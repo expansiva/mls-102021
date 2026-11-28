@@ -439,6 +439,11 @@ export function buildD1InputSnapshot(
   for (const usecase of generatedUsecases) {
     const chosen = callInputsOf(usecase.usecaseId, callGaps, answers);
     if (chosen.length) usecase.callInputs = chosen;
+    // d1_354: the key a request passes from the record that owns it is a field of the INPUT of the usecase that makes the call: the def says so, and the usecase never reads the owner.
+    for (const item of secrets.callInputs.filter(entry => entry.usecaseId === usecase.usecaseId)) {
+      const have = usecase.callInputs ?? [];
+      if (!have.some(other => other.call === item.input.call && other.field === item.input.field)) usecase.callInputs = [...have, item.input];
+    }
   }
   const snapshot: D1InputSnapshot = {
     schemaVersion: D1_INPUT_VERSION,

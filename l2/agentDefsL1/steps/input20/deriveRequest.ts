@@ -177,7 +177,7 @@ function classify(ctx: Context, key: string, body: string, many: boolean, parent
   }
   // d1_313: an interface nested in the interface of an entity output, under its `details` object (`details.lastCheck: BotLastCheck`), is that field of the
   // same entity when every member is an ontology path under it: its members are fields of the parent by prefix, and it is no other entity and needs no relationship.
-  const embeddedPaths = parent && !many ? embeddedPathsOf(ctx, parent, key, [...leaves, ...computed]) : null;
+  const embeddedPaths = parent && !many ? embeddedPathsOf(ctx, parent, key, [...leaves, ...computed], nested.length === 0) : null;
   if (parent && embeddedPaths) {
     const output: D1RequestOutput = { key, entity: parent.entity, many: false, parent: parent.key, mapped: embeddedPaths };
     ctx.outputs.push(output);
@@ -460,16 +460,18 @@ function matchEntity(ctx: Context, leaves: readonly string[]): EntityMatch {
   return { found, reason: `fields ${leaves.join(', ')} are not all fields of one entity or of one entity linked to it by an N:1 relationship.` };
 }
 
-/** `{ field, path }` of every member of a nested interface when each is an ontology path of the parent's entity under the nested key (d1_313); null otherwise. */
-function embeddedPathsOf(ctx: Context, parent: D1RequestOutput, key: string, members: readonly string[]): D1RequestMappedField[] | null {
+/** `{ field, path }` of every member of a nested interface when each is an ontology path of the parent's entity under the nested key (d1_313, d1_354: any object field of the entity); null otherwise. */
+function embeddedPathsOf(ctx: Context, parent: D1RequestOutput, key: string, members: readonly string[], leafOnly: boolean): D1RequestMappedField[] | null {
   if (!members.length || !key.startsWith(`${parent.key}.`)) return null;
   // Under an output whose own relationship is still a gap, only the gaps are kept (as `shadow` does): nothing below it is settled yet.
   if (parent.parent && !parent.relationship) return null;
   // A list item is not settled here: the fields of an item of a list stay as they were (the agents fixtures keep their outputs, d1_313).
   if (parent.many) return null;
   const relative = key.slice(parent.key.length + 1);
-  // Only under the `details` object of the entity, the one nested object every entity record has (`collect` reads it the same way).
-  if (relative !== 'details' && !relative.startsWith('details.')) return null;
+  // `details` is the one nested object every entity record has (`collect` reads it the same way). d1_354: an object field of the entity of its own (`lastDeliveryError`) is the same
+  // when the nested interface has no interface of its own below it (`understanding.actions` is a list with its own relationship to settle, which this does not do).
+  if (!leafOnly && relative !== 'details' && !relative.startsWith('details.')) return null;
+  if (leafOnly && relative !== 'details' && relative.startsWith('details.') === false && relative.includes('.')) return null;
   const owned = ctx.fields.get(parent.entity);
   if (!owned || !members.every(member => owned.has(`${relative}.${member}`))) return null;
   return members.map(member => ({ field: member, path: `${relative}.${member}` }));

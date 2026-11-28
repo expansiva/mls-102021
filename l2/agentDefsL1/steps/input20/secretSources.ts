@@ -10,7 +10,7 @@
 
 import { catalogOperations } from '/_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.js';
 import { topParams } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js';
-import type { D1CallInputGap, D1SecretSource, D1SelectedRequest, D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import type { D1CallInput, D1CallInputGap, D1SecretSource, D1SelectedRequest, D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 
 export interface SecretSourcesInput {
   usecases: readonly D1SelectedUsecase[];
@@ -34,6 +34,8 @@ export interface SecretSourceProblem {
 
 export interface SecretSourcesResult {
   problems: SecretSourceProblem[];
+  /** d1_354: the field the request passes is the field of the INPUT of the usecase that makes the call (it does not read the owner: the request does). */
+  callInputs: Array<{ usecaseId: string; input: D1CallInput }>;
   /** The fields with several candidate owners, for resolve25 (`callInput` gaps; the candidates are `secret:<Entity>.<path>`). */
   gaps: D1CallInputGap[];
 }
@@ -82,7 +84,7 @@ function idFieldOf(entity: string, inputNames: readonly string[]): string[] {
  * that reads the owner and `secretFrom` says which field is passed from which record. Several candidate owners are returned as gaps for resolve25 until one is answered.
  */
 export function applySecretSources(input: SecretSourcesInput): SecretSourcesResult {
-  const result: SecretSourcesResult = { problems: [], gaps: [] };
+  const result: SecretSourcesResult = { problems: [], gaps: [], callInputs: [] };
   const stored = storedSecrets(input);
   const gapped = new Set<string>();
   for (const request of input.requests) {
@@ -157,6 +159,7 @@ export function applySecretSources(input: SecretSourcesInput): SecretSourcesResu
           continue;
         }
         const source: D1SecretSource = { usecase: usecase.usecaseId, field, entity: owner.entity, path: owner.path, idFrom: ids[0], read: read.usecaseId };
+        if (!result.callInputs.some(item => item.usecaseId === usecase.usecaseId && item.input.field === field)) result.callInputs.push({ usecaseId: usecase.usecaseId, input: { call: usecase.call, field, from: { kind: 'input', field } } });
         if (!request.uses.includes(read.usecaseId)) request.uses.push(read.usecaseId);
         const have = request.secretFrom ?? [];
         if (!have.some(item => item.usecase === source.usecase && item.field === source.field)) request.secretFrom = [...have, source];

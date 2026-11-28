@@ -1,5 +1,10 @@
 # input20
 
+## 2026-11-28 (d1_354)
+
+- The key a request passes from the record that owns it (`secretFrom`) is also a field of the INPUT of the usecase that makes the call: that usecase's def gets `calls: [{ call, input: [{ field, from: { kind: 'input', field } }] }]` (`applySecretSources` returns `callInputs`, `gate.ts` adds them to `usecase.callInputs`). The usecase never reads the owner; the request does. Before, the def had no input and the usecase could only throw `SOURCE_GAP`.
+- An interface nested in the output of an entity that is an object field of the entity itself (`lastDeliveryError`, not only `details`) is that field by prefix (`embeddedPathsOf`), when it has no interface of its own below it: no relationship to the entity it is part of, so no `unresolved`.
+
 ## 2026-11-28 (d1_352)
 
 - A step of an entity the module stores that cites several calls is ONE usecase with the calls in the order of the lines of `integration.connections` (`D1SelectedUsecase.calls`), not one usecase per call. A WRITE (`create`, `update`, `transition`) of a stored entity is never divided by call (`activate`: check the bot, register the delivery, then the state); the division by call (d1_269) stays for a read (`list`/`get`) of a stored entity. The `update` of a step (d1_313) is a usecase of the STEP: `changeKey` carries `checkBotIdentity + setMessageDelivery`, `checkBot` keeps its one call, the plain `updateTelegramBot` stays. Steps that cite the same calls share the usecase. An external entity, and a step with one call, divide as before.

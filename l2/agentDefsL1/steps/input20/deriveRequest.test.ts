@@ -509,3 +509,47 @@ void test('a collection field two entities share is not matched by prefix (d1_26
   assert.equal(derived.outputs.some(output => output.key === 'changes' && output.entity === 'Behavior'), false);
   assert.equal(derived.unresolved.length > 0, true);
 });
+
+/** d1_354: an interface nested in the output of an entity that is an object field of the entity itself (not only `details`) is that field, by prefix: no relationship to the entity it is already part of. */
+function objectFieldContract(): string {
+  return `/// <mls fileReference="_102099_/l2/hub/web/contracts/status.defs.ts" enhancement="_blank"/>
+
+export interface DeliveryError {
+  message: string;
+  occurredAt: string;
+}
+
+export interface DeliveryStatusView {
+  deliveryAddressRegistered: boolean;
+  waitingMessageCount: number;
+  lastDeliveryError?: DeliveryError;
+}
+
+export interface StatusContracts {
+  'hub.status.view': {
+    kind: 'qry';
+    input: { id: string };
+    output: { deliveryStatus: DeliveryStatusView };
+    rules: [];
+    access: { actors: ['dev']; grants: ['devGrant']; scope: 'organization' };
+  };
+}
+`;
+}
+
+const OBJECT_FIELD_ENTITIES: Record<string, unknown> = {
+  DeliveryStatus: {
+    entityId: 'DeliveryStatus',
+    kind: 'external',
+    record: { fields: { deliveryAddressRegistered: { type: 'boolean' }, waitingMessageCount: { type: 'integer' }, lastDeliveryError: { type: 'object', fields: { message: { type: 'text' }, occurredAt: { type: 'timestamp' } } }, 'lastDeliveryError.message': { type: 'text' }, 'lastDeliveryError.occurredAt': { type: 'timestamp' } } },
+  },
+};
+
+void test('d1_354: an object field of the entity itself (lastDeliveryError) is that field of the same entity: mapped by prefix, no relationship gap', () => {
+  const definition = parseD2ContractV2(objectFieldContract());
+  const derived = deriveRequest(definition.routes[0], definition, OBJECT_FIELD_ENTITIES);
+  assert.deepEqual(derived.unresolved.filter(gap => gap.path.startsWith('output.')), []);
+  assert.deepEqual(derived.outputs.map(output => [output.key, output.entity, output.parent ?? '']), [['deliveryStatus', 'DeliveryStatus', ''], ['deliveryStatus.lastDeliveryError', 'DeliveryStatus', 'deliveryStatus']]);
+  assert.deepEqual(derived.outputs[1].mapped, [{ field: 'message', path: 'lastDeliveryError.message' }, { field: 'occurredAt', path: 'lastDeliveryError.occurredAt' }]);
+  assert.equal(derived.outputs[1].relationship, undefined);
+});
