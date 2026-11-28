@@ -3,7 +3,7 @@
 import type { IAgentAsync } from '/_102027_/l2/aiAgentBase.js';
 import { M12_EXTERNAL_UNIT_AGENT_NAME } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { modelWorkerAgent, type M12ModelLayerSpec } from '/_102021_/l2/agentMaterializeL1/helpers/m12ModelUnits.js';
-import { withFixedSettings, externalFacts, serveWithoutSecret } from '/_102021_/l2/agentMaterializeL1/steps/external15/declaration.js';
+import { declarationGrewOnly, withFixedSettings, externalFacts, serveWithoutSecret } from '/_102021_/l2/agentMaterializeL1/steps/external15/declaration.js';
 import { fixedTypesOf, withFixedTypes } from '/_102021_/l2/agentMaterializeL1/steps/external15/fixedTypes.js';
 import { removedTypesLines } from '/_102021_/l2/agentMaterializeL1/steps/external15/removedTypes.js';
 import { M12_EXTERNAL_TOOL, M12_EXTERNAL_TOOL_DESCRIPTION, externalAnswerProblems, loadExternalContext } from '/_102021_/l2/agentMaterializeL1/steps/external15/context.js';
@@ -28,6 +28,8 @@ export const EXTERNAL_SPEC: M12ModelLayerSpec = {
   },
   // A type of an operation that left the L4 is not kept: the trace says who in the module imports it (d1_257).
   prepare: removedTypesLines,
+  // d1_353 s2: a def that only gained operations repairs the file on disk (the names it already has stay).
+  grewOnly: (_ctx, unit, existing) => declarationGrewOnly(existing, externalFacts(unit.definition.data)),
   gate: externalAnswerProblems,
 };
 

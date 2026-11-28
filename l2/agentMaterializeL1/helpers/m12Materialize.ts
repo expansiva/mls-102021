@@ -10,7 +10,7 @@ import { auditImports, emitController, emitValueObject, type EmitFailure, type E
 import { behaviorNeedsLlm, emitBehavior } from '/_102021_/l2/agentMaterializeL1/emitters/emitBehavior.js';
 import { emitPersistence, type PersistenceEmit, type ReferenceSeedDataset } from '/_102021_/l2/agentMaterializeL1/emitters/emitPersistence.js';
 import { clip, errorText, LAYER_OF_TYPE, M12_LAYERS, type M12Layer, type M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
-import { compileDiagnostics, compileM12Files, isUnavailable, type M12Compiler } from '/_102021_/l2/agentMaterializeL1/helpers/m12Compile.js';
+import { compileDiagnostics, compileM12Files, importedFiles, isUnavailable, type M12Compiler } from '/_102021_/l2/agentMaterializeL1/helpers/m12Compile.js';
 import {
   COMPILE_UNAVAILABLE_L1,
   createReader,
@@ -211,7 +211,7 @@ export async function unitInputHash(ctx: M12Context, unit: M12Unit, extra: reado
  * (recipe, def, appEnv, L4 sources, rules, seeds). `hash` is the hash of every part in the old order, unchanged.
  * Doubt goes to `own`: an own change generates as before.
  */
-export async function unitInputParts(ctx: M12Context, unit: M12Unit, extra: readonly string[] = []): Promise<{ hash: string; own: string; deps: string }> {
+export async function unitInputParts(ctx: M12Context, unit: M12Unit, extra: readonly string[] = [], outputText?: string): Promise<{ hash: string; own: string; deps: string; imports: string }> {
   const parts: string[] = [M12_RECIPE_VERSION, unit.text, ctx.appEnv];
   const depIndex = new Set<number>();
   const dep = (...items: string[]): void => { for (const item of items) { depIndex.add(parts.length); parts.push(item); } };
@@ -275,7 +275,22 @@ export async function unitInputParts(ctx: M12Context, unit: M12Unit, extra: read
     hash: await hashParts(parts),
     own: await hashParts(parts.filter((_, index) => !depIndex.has(index))),
     deps: await hashParts(parts.filter((_, index) => depIndex.has(index))),
+    imports: await importedOutputsHash(ctx, outputText ?? (await readOptional(unit.output)) ?? ''),
   };
+}
+
+/**
+ * d1_353: the text of every file of THIS module that `source` imports (the types of a connection, an entity, a port, a usecase). The def cites
+ * only some of them, and the compiler reads all of them, so a kept file is compared against what it imports. A library or another project is not
+ * here: its hash would move with what is not this module's. It is not part of `hash` (the receipt of a file that was not touched keeps matching).
+ */
+async function importedOutputsHash(ctx: M12Context, source: string): Promise<string> {
+  const specifiers = [...new Set(importedFiles(source)
+    .filter(info => info.project === ctx.run.project && info.level === 1 && info.folder.split('/')[0] === ctx.run.module)
+    .map(info => `/_${info.project}_/l1/${info.folder}/${info.shortName}${info.extension === '.defs.ts' ? '.defs' : ''}.js`))].sort();
+  const parts: string[] = [];
+  for (const specifier of specifiers) parts.push(specifier, (await ctx.read(specifier)) ?? '<absent>');
+  return hashParts(parts);
 }
 
 function ruleRows(definition: M1Definition): Array<Record<string, unknown>> {
@@ -338,8 +353,8 @@ export async function writeAndProve(
   notApplicable: readonly M12RuleNotApplicable[] = [],
 ): Promise<M12UnitOutcome & { errors: string[] }> {
   const { project, module: moduleName } = ctx.run;
-  const halves = await unitInputParts(ctx, unit);
-  const keep = { inputParts: { own: halves.own, deps: halves.deps }, ...(notApplicable.length ? { notApplicable: notApplicable.map(item => ({ ruleId: item.ruleId, reason: item.reason })) } : {}) };
+  const halves = await unitInputParts(ctx, unit, [], source);
+  const keep = { inputParts: { own: halves.own, deps: halves.deps, imports: halves.imports }, ...(notApplicable.length ? { notApplicable: notApplicable.map(item => ({ ruleId: item.ruleId, reason: item.reason })) } : {}) };
   const previous = await readOptional(unit.output);
   const stored = await writeSource(unit.output, source);
   const results = await compileM12Files([{ info: unit.output, expected: stored.text }], ctx.compiler);

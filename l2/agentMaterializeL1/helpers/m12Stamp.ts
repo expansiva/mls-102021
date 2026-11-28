@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/helpers/m12Stamp.ts" enhancement="_blank"/>
 
+// d1_353: the stamp also adds `imports` (the text of the outputs of the module the file imports) to a receipt that has the other two halves. Run it before the rule is live in a module.
 // d1_329: the stamp. A receipt written before `inputParts` existed cannot tell "only a dependency moved" from "the def moved",
 // so a target would regenerate the unit from scratch. The stamp writes the halves, and only the halves, of a unit whose receipt
 // still matches its inputs (the hash of now equals the hash of the receipt). It uses no model and touches no output. `dry` only counts.
@@ -26,12 +27,14 @@ export async function stampModule(project: number, moduleName: string, scope: st
     const prior = await readUnitStatus(project, moduleName, unit.layer, unit.unitId);
     const onDisk = (await reuseDecision([unit.output], false)).kind === 'reuse';
     if (!prior || !onDisk || (prior.status !== 'done' && prior.status !== 'reused')) { count.noReceipt += 1; continue; }
-    if (prior.inputParts) { count.already += 1; continue; }
+    if (prior.inputParts?.imports !== undefined) { count.already += 1; continue; }
     const parts = await unitInputParts(ctx, unit);
     if (parts.hash !== prior.inputHash) { count.mismatch.push(`${unit.layer}/${unit.unitId}`); continue; }
+    // d1_353: a receipt that has the halves but not `imports` is stamped only when its halves are still those of the inputs now (nothing moved under it).
+    if (prior.inputParts && (prior.inputParts.own !== parts.own || prior.inputParts.deps !== parts.deps)) { count.mismatch.push(`${unit.layer}/${unit.unitId}`); continue; }
     if (!dry) {
       const { schemaVersion: _version, updatedAt: _at, ...status } = prior;
-      await writeUnitStatus(project, moduleName, { ...status, inputParts: { own: parts.own, deps: parts.deps } });
+      await writeUnitStatus(project, moduleName, { ...status, inputParts: { own: parts.own, deps: parts.deps, imports: parts.imports } });
     }
     count.stamped += 1;
   }

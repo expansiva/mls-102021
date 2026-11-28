@@ -412,6 +412,116 @@ void test('d1_329: a run by scope reuses a unit with its file, as before', async
   assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), []);
 });
 
+// d1_353: a scope run compares the halves of a kept unit. Only a dependency moved: the file is compiled against it (kept, or repaired with the compiler's answer). The def side moved, or no halves: reused as before, never from scratch.
+void test('d1_353: a scope run, only a dependency moved: the file that compiles is kept, the one that does not goes to the repair with the compiler error', async () => {
+  await seedReceipt(KEPT_TEXT, 'deps');
+  assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), []);
+  assert.notEqual((JSON.parse(receiptFile().content) as { inputParts: { deps: string } }).inputParts.deps, 'old-deps', 'the receipt follows');
+  const broken = 'export const openItem = 1; // FORCE_COMPILE_ERROR\n';
+  await seedReceipt(broken, 'deps');
+  assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), [{ project: PROJECT, module: MODULE, unitId: 'openItem', attempt: 2, force: false }]);
+  const receipt = JSON.parse(receiptFile().content) as { code: string; diagnostic: string };
+  assert.equal(receipt.code, 'MODEL_REPAIR');
+  assert.match(receipt.diagnostic, /forced compile error/u);
+  assert.equal(await readOptional(usecaseTs), broken, 'the file is the one on disk, not a new one');
+});
+
+void test('d1_353: a scope run, the def side moved alone: reused as before (a target generates it); the def side AND a dependency moved: compiled, never generated', async () => {
+  const broken = 'export const openItem = 1; // FORCE_COMPILE_ERROR\n';
+  for (const change of ['own', 'noParts', 'none'] as const) {
+    await seedReceipt(broken, change);
+    assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), [], change);
+    assert.equal(await readOptional(usecaseTs), broken, change);
+  }
+  // own AND deps moved (an L4 rule and an entity regenerated in the same change).
+  for (const [text, expected] of [[KEPT_TEXT, []], [broken, [{ project: PROJECT, module: MODULE, unitId: 'openItem', attempt: 2, force: false }]]] as const) {
+    await seedReceipt(text, 'none');
+    const receipt = JSON.parse(receiptFile().content) as M12UnitStatus & { inputParts: { own: string; deps: string } };
+    const { schemaVersion: _v, updatedAt: _u, ...status } = receipt;
+    await writeUnitStatus(PROJECT, MODULE, { ...status, inputParts: { own: 'old-own', deps: 'old-deps' } });
+    assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), expected);
+    assert.equal(await readOptional(usecaseTs), text, 'repaired from the file, never regenerated');
+  }
+  // A file edited by hand is not the one the receipt recorded: reused.
+  await seedReceipt(broken, 'deps');
+  await writeText(usecaseTs, `${broken}// by hand\n`);
+  assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), []);
+});
+
+const entityTs: M12FileInfo = { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain/entities`, shortName: 'item', extension: '.ts' };
+const libTs: M12FileInfo = { project: 102034, level: 1, folder: 'server/layer_2_controllers', shortName: 'contracts', extension: '.ts' };
+const IMPORT_ENTITY = `import type { Item } from '/_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/item.js';\nimport type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';\n`;
+const ENTITY_V1 = 'export type Item = { id: string };\n';
+const ENTITY_V2 = 'export type Item = { id: string; name: string };\n';
+
+/** A unit that imports a type of its module and a library, whose receipt has the halves (and, when `stamped`, the `imports` half of d1_353). */
+async function seedImporting(body: string, stamped: boolean): Promise<void> {
+  await seedReceipt(`${IMPORT_ENTITY}${body}`, 'none');
+  await writeText(entityTs, ENTITY_V1);
+  await writeText(libTs, 'export interface RequestContext { data: unknown }\n');
+  if (stamped) {
+    const { stampModule } = await import('/_102021_/l2/agentMaterializeL1/helpers/m12Stamp.js');
+    assert.deepEqual(await stampModule(PROJECT, MODULE, MODULE, false), { stamped: 1, already: 0, noReceipt: 0, mismatch: [] });
+  }
+}
+
+const importsOf = (): string | undefined => (JSON.parse(receiptFile().content) as { inputParts: { imports?: string } }).inputParts.imports;
+
+void test('d1_353: the stamp adds the imports half of the module; a reuse alone never does', async () => {
+  await seedImporting(KEPT_TEXT, false);
+  assert.equal(importsOf(), undefined, 'a receipt from before has no imports half');
+  assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), []);
+  assert.equal(importsOf(), undefined, 'a plain reuse does not stamp a file that was not looked at');
+  const { stampModule } = await import('/_102021_/l2/agentMaterializeL1/helpers/m12Stamp.js');
+  assert.deepEqual(await stampModule(PROJECT, MODULE, MODULE, true), { stamped: 1, already: 0, noReceipt: 0, mismatch: [] }, 'dry counts');
+  assert.equal(importsOf(), undefined, 'dry writes nothing');
+  assert.deepEqual(await stampModule(PROJECT, MODULE, MODULE, false), { stamped: 1, already: 0, noReceipt: 0, mismatch: [] });
+  assert.ok(importsOf(), 'stamped');
+  assert.deepEqual(await stampModule(PROJECT, MODULE, MODULE, false), { stamped: 0, already: 1, noReceipt: 0, mismatch: [] });
+});
+
+void test('d1_353: stamped, no type moved: a scope run sends nothing to the compiler or the repair (a file the compiler would refuse is reused untouched)', async () => {
+  const broken = '// FORCE_COMPILE_ERROR\nexport const openItem = 1;\n';
+  await seedImporting(broken, true);
+  const before = importsOf();
+  for (let run = 0; run < 2; run += 1) assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), [], `pass ${run + 1}`);
+  assert.equal(importsOf(), before);
+  assert.equal((JSON.parse(receiptFile().content) as { status: string }).status, 'reused');
+});
+
+void test('d1_353: a type of the module that the file imports moved (not cited by the def): the file is compiled, and goes to the repair with the error', async () => {
+  const broken = '// FORCE_COMPILE_ERROR\nexport const openItem = 1;\n';
+  await seedImporting(broken, true);
+  await writeText(entityTs, ENTITY_V2);
+  assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), [{ project: PROJECT, module: MODULE, unitId: 'openItem', attempt: 2, force: false }]);
+  const receipt = JSON.parse(receiptFile().content) as { code: string; diagnostic: string };
+  assert.equal(receipt.code, 'MODEL_REPAIR');
+  assert.match(receipt.diagnostic, /forced compile error/u);
+  assert.equal(await readOptional(usecaseTs), `${IMPORT_ENTITY}${broken}`, 'the repair starts from the file on disk');
+});
+
+void test('d1_353: a type moved and the file still compiles: kept, the receipt follows, and the next pass compares against the new text', async () => {
+  await seedImporting(KEPT_TEXT, true);
+  const before = importsOf();
+  await writeText(entityTs, ENTITY_V2);
+  assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), []);
+  assert.notEqual(importsOf(), before);
+  const after = importsOf();
+  assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), []);
+  assert.equal(importsOf(), after);
+});
+
+void test('d1_353: a library (another project) that the file imports moving does not move the unit; a receipt without the imports half is read as before', async () => {
+  const broken = '// FORCE_COMPILE_ERROR\nexport const openItem = 1;\n';
+  await seedImporting(broken, true);
+  await writeText(libTs, 'export interface RequestContext { data: unknown; other: string }\n');
+  assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), []);
+  await seedImporting(broken, false);
+  await writeText(entityTs, ENTITY_V2);
+  assert.deepEqual(workersOf(await dispatchRun({ scope: MODULE })), [], 'legacy receipt: reused, the stamp comes first');
+  assert.equal(importsOf(), undefined);
+});
+
 // d1_349 s2: the engine of the module was rewritten by this run (`engineMoved`, set by prepareWorkflows): a scope run compiles each unit with its file against it, whatever moved in the receipt; it never generates from scratch.
 const ENGINE_MOVED_SPEC: M12ModelLayerSpec = { ...OPEN_SPEC, prepare: async ctx => { ctx.engineMoved = true; return []; } };
 

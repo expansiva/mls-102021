@@ -95,6 +95,11 @@ export interface M12ModelLayerSpec {
   toolDescription: string;
   /** The human prompt of one unit (the system prompt is the step's prompt.md). */
   context(ctx: M12Context, unit: M12Unit, repair?: M12Repair): Promise<string>;
+  /**
+   * d1_353 s2: true when the def only GREW against the file on disk (something added, nothing taken out or changed). Such a file is repaired from its own text
+   * (the gate says what is missing) instead of written again from scratch, so what already worked keeps its names. Without it a def that moved generates as before.
+   */
+  grewOnly?(ctx: M12Context, unit: M12Unit, existing: string): Promise<boolean> | boolean;
   /** Problems of the answer, before anything is written. */
   gate(ctx: M12Context, unit: M12Unit, code: string, notApplicable: readonly M12RuleNotApplicable[]): Promise<string[]>;
 }
@@ -181,16 +186,25 @@ export function modelDispatcherAgent(agentName: string, description: string, spe
         let asserted = false;
         // d1_349 s2: the engine of the module was rewritten in this run (prepareWorkflows): every process with its file is compiled against it, like a dependency that moved.
         const againstEngine = ctx.engineMoved === true && !run.target;
-        if (onDisk && !scratch && (run.target || againstEngine)) {
+        // d1_353: a scope run compares too. A file kept by hash is compiled when a type it imports moved (a connection, an entity, a port regenerated in the same pass); the compiler decides: kept, or repaired.
+        // A scope run never rewrites a file that exists: with a hand edit or a receipt without halves it reuses it as before (the stamp gives it the halves).
+        const scopeOnly = !run.target && !againstEngine;
+        if (onDisk && !scratch) {
           // d1_329: a target without "force" does not redo a unit from scratch. Only a dependency moved: compile the file against it.
           let move = await dragOf(unit, prior, parts);
-          // A scope run never rewrites a file that exists (it reuses it); here it only compiles it: the def or the receipt moving does not send it to the model from scratch, the compiler decides (kept, or repaired).
+          // The engine of the module moved: the file is only compiled against it (the def or the receipt moving does not send it to the model from scratch).
           if (againstEngine) move = 'deps';
           // d1_349 s4: a target without "force" also checks a file whose inputs did not move: the gate of now may refuse a file an older gate let pass (the compiler and the gate decide: kept, or repaired). Nothing is generated from scratch for it.
           if (move === 'same' && run.target) move = 'deps';
           // d1_331: the operator asserts that the def and the L4 did not move; only a receipt without halves (stamping was not possible) is taken so.
           if (move === 'other' && run.asserted && await assertedOk(unit, prior)) { move = 'deps'; asserted = true; }
-          if (move === 'other') decision = { kind: 'generate' };
+          // d1_353: the def side moved too under an unedited file: a target generates it; a scope run never rewrites a file that exists, it compiles it.
+          const defMoved = move === 'own' || move === 'ownDeps';
+          if (move === 'own') move = 'other';
+          if (move === 'ownDeps') move = scopeOnly ? 'deps' : 'other';
+          // d1_353 s2: the def only grew (an operation added to a connection): the file on disk goes to the repair with what it lacks, whatever the run; it is not written again from scratch.
+          if (defMoved && move === 'other' && spec.grewOnly && await spec.grewOnly(ctx, unit, (await readOptional(unit.output)) ?? '')) move = 'deps';
+          if (move === 'other') { if (!scopeOnly) decision = { kind: 'generate' }; }
           else if (move === 'deps') {
             const checked = await checkKept(ctx, unit, spec, prior);
             if (checked.problems.length) { repairWith = checked; decision = { kind: 'generate' }; } else kept = true;
@@ -199,7 +213,8 @@ export function modelDispatcherAgent(agentName: string, description: string, spe
         if (decision.kind === 'reuse') {
           // The halves are those of the inputs the file was made from. A file kept after a compile (or whose hash did not move) is
           // made from the inputs of now. A reuse under a hash that moved keeps the old halves, or none (a receipt without halves stays without).
-          const halves = kept || prior?.inputHash === inputHash ? { own: parts.own, deps: parts.deps } : prior?.inputParts;
+          // `imports` is written only when the file was compiled against the imports of now (kept) or the receipt already had the half: a plain reuse never stamps a file that was not looked at.
+          const halves = kept ? { own: parts.own, deps: parts.deps, imports: parts.imports } : prior?.inputHash === inputHash ? { own: parts.own, deps: parts.deps, ...(prior?.inputParts?.imports !== undefined ? { imports: parts.imports } : {}) } : prior?.inputParts;
           await writeUnitStatus(run.project, run.module, { ...base, status: 'reused', code: '', diagnostic: '', inputHash, outputs: prior?.outputs ?? {}, ...(halves ? { inputParts: halves } : {}), ...(prior?.notApplicable ? { notApplicable: prior.notApplicable } : {}) });
           lines.push(`${unit.unitId}: ${kept ? `kept${asserted ? ' (asserted)' : ''} — only a dependency moved and the file compiles against it` : 'reused'}`);
           continue;
@@ -254,13 +269,17 @@ export function modelDispatcherAgent(agentName: string, description: string, spe
 /**
  * d1_329: what moved since the receipt. `same`: nothing. `deps`: only what other units and contracts give, on a receipt that
  * is ready, with the file as this agent wrote it. `other`: the def, the L4, a hand edit, or a receipt without halves (generate as before).
+ * d1_353: `own` is the def side moving under a file that is unedited (`other` for everything but s2); `ownDeps` is that AND a dependency or an imported file moved too:
+ * a target generates it as before; a scope run compiles it (the def side moving alone never does: that is the target's).
  */
-export async function dragOf(unit: M12Unit, prior: M12UnitStatus | null, parts: { own: string; deps: string }): Promise<'same' | 'deps' | 'other'> {
+export async function dragOf(unit: M12Unit, prior: M12UnitStatus | null, parts: { own: string; deps: string; imports?: string }): Promise<'same' | 'deps' | 'own' | 'ownDeps' | 'other'> {
   if (!prior?.inputParts || (prior.status !== 'done' && prior.status !== 'reused')) return 'other';
-  if (prior.inputParts.own !== parts.own) return 'other';
   const text = await readOptional(unit.output);
   if (text === null || (await sha256Text(text)) !== prior.outputs[unit.outputRef]) return 'other';
-  return prior.inputParts.deps === parts.deps ? 'same' : 'deps';
+  // d1_353: a receipt that has the `imports` half also moves when a file the unit imports changed; one from before it is read as before (the stamp adds the half).
+  const moved = prior.inputParts.deps !== parts.deps || (prior.inputParts.imports !== undefined && parts.imports !== undefined && prior.inputParts.imports !== parts.imports);
+  if (prior.inputParts.own !== parts.own) return moved ? 'ownDeps' : 'own';
+  return moved ? 'deps' : 'same';
 }
 
 /** d1_331: a ready receipt without halves whose output is still the bytes the receipt recorded (no hand edit). */

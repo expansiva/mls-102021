@@ -172,6 +172,22 @@ export function declarationLiteral(code: string): { value: unknown } | { problem
   return { problem: 'The declaration object is not closed.' };
 }
 
+/**
+ * d1_353 s2: the def of the system only GREW against the declaration on disk. The file carries, written by code and held by the gate, the text of the L4 operations it was made
+ * from (each with its direction and description), so the file is the old def: no operation was taken out or changed, and at least one is new. The settings are not compared: the code
+ * writes them from the L4 into every answer (`withFixedSettings`), the model never types them, and they carry no name the file's types keep. Anything else (a file that cannot be read,
+ * the title or the description of the system, an operation that moved) is not growth.
+ */
+export function declarationGrewOnly(code: string, facts: ExternalFacts): boolean {
+  const literal = declarationLiteral(code);
+  if ('problem' in literal || !isRecord(literal.value)) return false;
+  const value = literal.value;
+  if (value.systemId !== facts.systemId || value.title !== facts.title || value.description !== facts.description) return false;
+  const old = list(value.operations);
+  const kept = old.every(item => facts.operations.some(next => next.operationId === text(item.operationId) && next.direction === text(item.direction) && next.description === text(item.description)));
+  return old.length > 0 && kept && facts.operations.some(next => !old.some(item => text(item.operationId) === next.operationId));
+}
+
 function exportedNames(code: string): Set<string> {
   const names = new Set<string>();
   for (const match of code.matchAll(/export\s+(?:declare\s+)?(?:interface|type|class|enum)\s+([A-Za-z_$][\w$]*)/gu)) names.add(match[1]);
