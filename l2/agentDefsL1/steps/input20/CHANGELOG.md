@@ -1,5 +1,10 @@
 # input20
 
+## 2026-11-28 (d1_352)
+
+- A step of an entity the module stores that cites several calls is ONE usecase with the calls in the order of the lines of `integration.connections` (`D1SelectedUsecase.calls`), not one usecase per call. A `transition` is never divided by call (`activate`: check the bot, register the delivery, then the state); the `update` of a step (d1_313) is a usecase of the STEP: `changeKey` carries `checkBotIdentity + setMessageDelivery`, `checkBot` keeps its one call, the plain `updateTelegramBot` stays. Steps that cite the same calls share the usecase. An external entity, and a step with one call, divide as before.
+- `callInputGaps` asks the entries of every call of the usecase; the route picks, among the usecases that name calls, the ones whose calls the steps of its page all cite, without those whose calls are only part of another one chosen (`chooseNamed`, deriveServe.ts). The route still names the calls it runs in its `writes` key (d1_285): a route that writes `TelegramBot.update` without `+call` runs none.
+
 ## 2026-11-28 (d1_351)
 
 - The fields of an external call that carry a secret are the `inputSecrets` of the operation (and a required field named like a stored secret field). Owner: the stored entities' `secret` fields whose last segment is the field; with no name match, every secret field of the stored entities (the name is not the only bridge). One candidate is the source; several are a `callInput` gap for resolve25 (`secret:<Entity>.<path>`; the answer picks the source, `none` is a review); none is the review `INPUT_SECRET_WITHOUT_SOURCE` (never silent). The id of the record is the route input `id` or `<entity>Id`; none, two or no get/list usecase of the owner is the error `SECRET_OWNER_NOT_READABLE`.

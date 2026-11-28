@@ -233,6 +233,11 @@ export interface D1SelectedUsecase {
   /** `<connectionId>.<operationId>`: the one call of an external usecase (d1_195). Absent on every other usecase. */
   call?: string;
   /**
+   * d1_352: the calls of ONE usecase of a step that cites several (`<connectionId>.<operationId>`, in the order of the lines of `integration.connections`): the `activate`
+   * transition that checks the bot and registers the delivery, the `update` of the step that changes the key. Set only when there are two or more; with one, `call`.
+   */
+  calls?: string[];
+  /**
    * L4 `transitionId`s with `by: []` of the entity (d1_259 s1c): the moves that belong to a process and to no person. A `serve` that updates an
    * entity with a lifecycle gives its `update` usecase these; the arrival writes the state only through one of them. Absent on every other usecase.
    */

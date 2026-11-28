@@ -10,6 +10,7 @@ import {
   type D1SelectedUsecase,
 } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { parseD1Source } from '/_102021_/l2/agentDefsL1/steps/input20/source.js';
+import { namedCallsOf } from '/_102021_/l2/agentDefsL1/steps/input20/externalCalls.js';
 import { SERVE_OPERATION_OF_EFFECT } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalPairs.js';
 import { isUpsert, upsertKeyOf, type ArrivalUpsert } from '/_102021_/l2/helpers/l1Defs/arrivalUpsert.js';
 import { ns5ArrivalEffects, type Ns5ArrivalEffectsItem } from '/_102035_/l2/solution/arrivalEffects.js';
@@ -108,16 +109,16 @@ export function takeUsecase(args: {
     : args.usecases.filter(item => item.entity === args.entity && item.operation === args.operation);
   // Several external usecases (one per call) answer the same entity and operation: the route runs every one whose call the
   // steps of its page cite (the request service body chooses by the route input). None cited is an error, never the first.
-  const named = candidates.filter(item => item.call);
+  const named = candidates.filter(item => namedCallsOf(item));
   if (candidates.length > 1 && named.length === candidates.length) {
-    const chosen = named.filter(item => (args.routeCalls || []).includes(item.call || ''));
+    const chosen = chooseNamed(named, args.routeCalls || []);
     if (chosen.length === 0) {
       problem(
         args.problems,
         'error',
         'EXTERNAL_ROUTE_CALL_UNRESOLVED',
         args.path,
-        `Route ${args.routeName} needs ${args.entity}.${args.operation}, which has one usecase per call (${named.map(item => `${item.usecaseId} → ${item.call}`).join(', ')}). The steps of its page cite none of them: the L4 must say which call the route runs.`,
+        `Route ${args.routeName} needs ${args.entity}.${args.operation}, which has one usecase per call (${named.map(item => `${item.usecaseId} → ${(namedCallsOf(item) ?? []).join(' + ')}`).join(', ')}). The steps of its page cite none of them: the L4 must say which call the route runs.`,
         args.routeName,
       );
       return;
@@ -128,12 +129,12 @@ export function takeUsecase(args: {
   // d1_313: one usecase names a call and another of the same entity and operation names none (the write that calls the outside, and the plain one). The route
   // whose page cites that call runs the named one; every other route runs the plain one.
   if (named.length > 0 && named.length < candidates.length && args.operation !== 'list' && args.operation !== 'get') {
-    const chosen = named.filter(item => (args.routeCalls || []).includes(item.call || ''));
+    const chosen = chooseNamed(named, args.routeCalls || []);
     if (chosen.length > 0) {
       for (const item of chosen) if (!args.uses.includes(item.usecaseId)) args.uses.push(item.usecaseId);
       return;
     }
-    const plain = candidates.find(item => !item.call);
+    const plain = candidates.find(item => !namedCallsOf(item));
     if (plain) {
       if (!args.uses.includes(plain.usecaseId)) args.uses.push(plain.usecaseId);
       return;
@@ -164,6 +165,15 @@ export function takeUsecase(args: {
   });
   problem(args.problems, 'review', 'USECASE_FROM_CONTRACT', args.path, `Route ${args.routeName} needs ${args.entity}.${args.operation}, which is not in the planned pool. Usecase ${usecaseId} was created from the contract.`, usecaseId);
   args.uses.push(usecaseId);
+}
+
+/**
+ * The usecases a route runs among those that name calls: the ones whose calls are all cited by the steps of its page, without those whose calls are only part of the calls of another
+ * one chosen (d1_352: the step that changes the key cites the check and the delivery, and the usecase of the check alone is not run by it besides).
+ */
+function chooseNamed(named: readonly D1SelectedUsecase[], routeCalls: readonly string[]): D1SelectedUsecase[] {
+  const fits = named.filter(item => (namedCallsOf(item) ?? []).every(call => routeCalls.includes(call)));
+  return fits.filter(item => !fits.some(other => other !== item && (namedCallsOf(item) ?? []).every(call => (namedCallsOf(other) ?? []).includes(call)) && (namedCallsOf(other) ?? []).length > (namedCallsOf(item) ?? []).length));
 }
 
 function oneServe(input: DeriveServeInput, line: D1ServeLine): D1SelectedRequest | null {

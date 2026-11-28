@@ -45,18 +45,19 @@ export function externalCallsOf(args: D1ExternalCallsInput): D1ExternalCallMatch
     // d1_264: a call that names the entities it reads (`entityRefs`) does not serve the read (`list`/`get`) of another entity: the read of an entity
     // the module stores itself stays on its repository, even when a step of that entity cites the call (the cm list of agents shows the drafts' situation only).
     // A usecase that names its call (a split, below) serves only that call.
+    const named = namedCallsOf(usecase);
     const accepts = (row: Record<string, unknown>): boolean => {
       if ((usecase.operation === 'list' || usecase.operation === 'get') && storedByModule(args.entityKind, usecase.entity)) {
         const refs = strings(row.entityRefs);
         if (refs.length > 0 && !refs.includes(usecase.entity)) return false;
       }
-      return !usecase.call || usecase.call === `${text(row.connectionId)}.${text(row.operationId)}`;
+      return !named || named.includes(`${text(row.connectionId)}.${text(row.operationId)}`);
     };
     let serving = steps.filter(step => stepServes(step, usecase, reads));
     // d1_285: steps of one entity and effect that cite different calls are not one group. On an entity the module stores, the steps that cite no call keep
     // the usecase the plan named, and the calls of the other steps are not its: the usecase stays local (no `call`, never the consumer of those calls).
     // The routes of the other steps use the usecase of the call's own entity (`externalUsecaseForCall`). Steps that all cite a call stay one group (d1_269).
-    if (!usecase.call && isLocalEntity(args.entityKind, usecase.entity)) {
+    if (!named && isLocalEntity(args.entityKind, usecase.entity)) {
       // d1_313: a call that is another entity's read (`readOfOther`) is never this usecase's, so a step that cites only that call is still a step without one.
       const bare = serving.filter(step => !calls.some(row => accepts(row) && !readOfOther(row, usecase.entity) && strings(row.usedBy).includes(step.ref)));
       if (bare.length > 0 && bare.length < serving.length) serving = bare;
@@ -72,8 +73,11 @@ export function externalCallsOf(args: D1ExternalCallsInput): D1ExternalCallMatch
       }
     }
     // d1_313: a write usecase of an entity the module stores that names its call serves only the steps that cite that call.
-    if (usecase.call && isLocalEntity(args.entityKind, usecase.entity) && usecase.operation !== 'list' && usecase.operation !== 'get') {
-      const own = serving.filter(step => calls.some(row => accepts(row) && strings(row.usedBy).includes(step.ref)));
+    if (named && isLocalEntity(args.entityKind, usecase.entity) && usecase.operation !== 'list' && usecase.operation !== 'get') {
+      // d1_352: a usecase of one step that names several calls serves only the steps that cite every one of them.
+      const own = serving.filter(step => named.length > 1
+        ? named.every(key => calls.some(row => `${text(row.connectionId)}.${text(row.operationId)}` === key && strings(row.usedBy).includes(step.ref)))
+        : calls.some(row => accepts(row) && strings(row.usedBy).includes(step.ref)));
       if (own.length > 0) serving = own;
     }
     const refs = serving.map(step => step.ref);
@@ -191,7 +195,7 @@ function stepServes(step: JourneyStep, usecase: D1SelectedUsecase, reads: Readon
   if (step.kind === 'act') return operationMatchesEffect(usecase.operation, step.effect);
   if (step.kind !== 'locate' && step.kind !== 'inspect') return false;
   // A usecase that names its call serves every read step of the entity that cites it; the call, not the step kind, chose it.
-  if (usecase.call) return usecase.operation === 'list' || usecase.operation === 'get';
+  if (namedCallsOf(usecase)) return usecase.operation === 'list' || usecase.operation === 'get';
   return reads.get(`${step.entity}\0${step.kind}`) === usecase.operation;
 }
 
@@ -240,6 +244,12 @@ export function processConsumersOf(usedBy: readonly string[], processes: readonl
   return [...out].sort();
 }
 
+/** The calls a usecase names: `calls` (d1_352, a step that cites several), else its one `call`; null when it names none. */
+export function namedCallsOf(usecase: Pick<D1SelectedUsecase, 'call' | 'calls'>): readonly string[] | null {
+  if (usecase.calls && usecase.calls.length > 0) return usecase.calls;
+  return usecase.call ? [usecase.call] : null;
+}
+
 /** `<connectionId>.<operationId>` of a call reference. */
 function keyOf(call: D1ExternalCallRef): string {
   return `${call.connectionId}.${call.operationId}`;
@@ -280,7 +290,7 @@ export function splitExternalUsecases(args: D1ExternalCallsInput & { taken: Read
   const born = new Set<string>();
   for (const usecase of args.usecases) {
     const match = matches.get(usecase.usecaseId);
-    const own = args.splitStored === true && !usecase.call ? ownWriteCallUsecases(args, usecase, used) : [];
+    const own = args.splitStored === true && !namedCallsOf(usecase) ? ownWriteCallUsecases(args, usecase, used) : [];
     if (own.length > 0) {
       usecases.push(usecase);
       for (const item of own) {
@@ -293,8 +303,14 @@ export function splitExternalUsecases(args: D1ExternalCallsInput & { taken: Read
     // d1_269: an entity the module stores is split too when more than one call serves its usecase (RepositoryEntry: `listarConteudo` lists, `lerArquivo` reads, and
     // the one `list` usecase was the consumer of both). With one call, or none, a stored entity's usecase is left as it is: no `call` is put on it.
     const kind = args.entityKind.get(usecase.entity);
-    const storedSplit = args.splitStored === true && !!kind && kind !== 'external' && kind !== 'role' && (match?.calls.length ?? 0) > 1;
-    if (!match || match.calls.length === 0 || usecase.call || (kind !== 'external' && !storedSplit)) {
+    // d1_352: a `transition` of an entity the module stores is one change of state: the step that cites several calls (activate: check the bot, register the delivery) is ONE usecase
+    // with the calls in the order of the lines of the L4, never one usecase per call (each would carry the transition and none could reach the state).
+    const storedSplit = args.splitStored === true && !!kind && kind !== 'external' && kind !== 'role' && usecase.operation !== 'transition' && (match?.calls.length ?? 0) > 1;
+    if (match && match.calls.length > 1 && args.splitStored === true && usecase.operation === 'transition' && !!kind && kind !== 'external' && kind !== 'role' && !namedCallsOf(usecase)) {
+      usecases.push({ ...usecase, calls: match.calls.map(keyOf) });
+      continue;
+    }
+    if (!match || match.calls.length === 0 || namedCallsOf(usecase) || (kind !== 'external' && !storedSplit)) {
       usecases.push(usecase);
       continue;
     }
@@ -334,6 +350,8 @@ export function splitExternalUsecases(args: D1ExternalCallsInput & { taken: Read
  * usecase cite is not for the usecase every write step of the entity uses (`updateX` also serves the step that changes another field). The steps that cite it get a
  * usecase of their own: it names the call, it is born `toCreate`, and its id comes from the step (`checkBot`), or the step and the entity when that id is taken.
  * When every step of the usecase cites the call, nothing is born: the usecase is that one already.
+ * d1_352: the usecase is of the STEP, not of the call. A step that cites several of these calls gets ONE usecase with all of them (`calls`, in the order of the lines of
+ * `integration.connections`), and steps that cite the same calls share it. A step that cites one call keeps the usecase of that call, as before.
  */
 function ownWriteCallUsecases(
   args: D1ExternalCallsInput,
@@ -345,8 +363,9 @@ function ownWriteCallUsecases(
   const calls = args.connections.map(rec).filter(row => text(row.direction) === 'call');
   const reads = readTargets(args.usecases, args.entityKind, true);
   const serving = journeySteps(args.journeys).filter(step => stepServes(step, usecase, reads));
-  const out: Array<{ usecase: D1SelectedUsecase }> = [];
   const entity = `${usecase.entity.charAt(0).toUpperCase()}${usecase.entity.slice(1)}`;
+  /** The calls each step cites among the ones that are not for every step, in the order of the lines. */
+  const byStep = new Map<string, string[]>();
   for (const row of calls) {
     const effect = text(row.effect);
     // A `create` call stays out (d1_285: the cm `runAiPrompt` of the agents is run by the route, the tools are created by the plain `create`).
@@ -354,11 +373,21 @@ function ownWriteCallUsecases(
     if (strings(row.entityRefs)[0] !== usecase.entity) continue;
     const citing = serving.filter(step => strings(row.usedBy).includes(step.ref));
     if (citing.length === 0 || citing.length === serving.length) continue;
-    const stepId = citing[0].ref.slice(citing[0].ref.indexOf('.') + 1);
+    const key = `${text(row.connectionId)}.${text(row.operationId)}`;
+    for (const step of citing) byStep.set(step.ref, [...(byStep.get(step.ref) ?? []), key]);
+  }
+  const groups = new Map<string, { stepRef: string; keys: string[] }>();
+  for (const [stepRef, keys] of [...byStep].sort(([left], [right]) => left.localeCompare(right))) {
+    const group = keys.join('+');
+    if (!groups.has(group)) groups.set(group, { stepRef, keys });
+  }
+  const out: Array<{ usecase: D1SelectedUsecase }> = [];
+  for (const { stepRef, keys } of groups.values()) {
+    const stepId = stepRef.slice(stepRef.indexOf('.') + 1);
     const usecaseId = used.has(stepId) ? `${stepId}${entity}` : stepId;
     used.add(usecaseId);
     out.push({
-      usecase: { ...usecase, usecaseId, identity: usecaseId, routes: [], call: `${text(row.connectionId)}.${text(row.operationId)}`, status: 'toCreate', existing: '' },
+      usecase: { ...usecase, usecaseId, identity: usecaseId, routes: [], ...(keys.length === 1 ? { call: keys[0] } : { calls: keys }), status: 'toCreate', existing: '' },
     });
   }
   return out;
@@ -373,8 +402,9 @@ function ownWriteCallUsecases(
 function dropSplitDuplicates(usecases: D1SelectedUsecase[], splits: D1ExternalSplit[], born: ReadonlySet<string>): { usecases: D1SelectedUsecase[]; splits: D1ExternalSplit[] } {
   const groups = new Map<string, D1SelectedUsecase[]>();
   for (const item of usecases) {
-    if (!item.call) continue;
-    const key = [item.entity, item.operation, item.transitionRef ?? '', item.call].join('\0');
+    const named = namedCallsOf(item);
+    if (!named) continue;
+    const key = [item.entity, item.operation, item.transitionRef ?? '', named.join('+')].join('\0');
     groups.set(key, [...(groups.get(key) ?? []), item]);
   }
   const dropped = new Map<string, string>();

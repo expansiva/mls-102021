@@ -48,49 +48,52 @@ const TEXT_TYPES = new Set(['string', 'text', 'uuid']);
 export function callInputGaps(source: CallInputsSource): D1CallInputGap[] {
   const gaps: D1CallInputGap[] = [];
   for (const usecase of source.usecases) {
-    if (!usecase.call) continue;
+    // d1_352: a usecase of a step that cites several calls names all of them (`calls`); with one, `call`.
+    const usecaseCalls = usecase.calls && usecase.calls.length > 0 ? usecase.calls : usecase.call ? [usecase.call] : [];
     const kind = source.entityKind.get(usecase.entity);
-    if (!kind || kind === 'external' || kind === 'role') continue;
-    const [connectionId, operationId] = usecase.call.split('.');
-    const catalog = source.catalogTexts[connectionId];
-    const operation = catalog ? catalogOperations(catalog)?.find(item => item.operationId === operationId) : undefined;
-    if (!catalog || !operation) continue;
-    const required = topParams(catalog, operation.inputType).filter(param => !param.optional).map(param => param.name);
-    if (required.length === 0) continue;
-    const own = fieldsOf(usecase.entity, source.entities[usecase.entity]);
-    const params = [...new Set(source.requests.filter(request => (request.uses ?? []).includes(usecase.usecaseId)).flatMap(request => request.params.map(param => param.name)))].sort();
-    const named = new Set([...own.keys(), ...params]);
-    for (const field of required) {
-      if (named.has(field)) continue;
-      const candidates = new Set<string>();
-      for (const name of [...new Set([...params, ...own.keys()])].sort()) {
-        const type = own.get(name)?.type ?? '';
-        if (!type || TEXT_TYPES.has(type)) candidates.add(`input:${name}`);
-      }
-      for (const name of params) {
-        const target = own.get(name)?.ref;
-        const targetFields = target ? fieldsOf(target, source.entities[target]) : null;
-        if (!target || !targetFields || source.entityKind.get(target) === 'external') continue;
-        for (const [fieldName, info] of [...targetFields].sort(([left], [right]) => left.localeCompare(right))) {
-          if (TEXT_TYPES.has(info.type)) candidates.add(`entity:${target}.${fieldName}@${name}`);
+    if (usecaseCalls.length === 0 || !kind || kind === 'external' || kind === 'role') continue;
+    for (const call of usecaseCalls) {
+      const [connectionId, operationId] = call.split('.');
+      const catalog = source.catalogTexts[connectionId];
+      const operation = catalog ? catalogOperations(catalog)?.find(item => item.operationId === operationId) : undefined;
+      if (!catalog || !operation) continue;
+      const required = topParams(catalog, operation.inputType).filter(param => !param.optional).map(param => param.name);
+      if (required.length === 0) continue;
+      const own = fieldsOf(usecase.entity, source.entities[usecase.entity]);
+      const params = [...new Set(source.requests.filter(request => (request.uses ?? []).includes(usecase.usecaseId)).flatMap(request => request.params.map(param => param.name)))].sort();
+      const namedFields = new Set([...own.keys(), ...params]);
+      for (const field of required) {
+        if (namedFields.has(field)) continue;
+        const candidates = new Set<string>();
+        for (const name of [...new Set([...params, ...own.keys()])].sort()) {
+          const type = own.get(name)?.type ?? '';
+          if (!type || TEXT_TYPES.has(type)) candidates.add(`input:${name}`);
         }
-      }
-      const notes = [...candidates].map(candidate => {
-        const entityPick = /^entity:([^.]+)\.([^@]+)@(.+)$/u.exec(candidate);
-        if (entityPick) {
-          const info = fieldsOf(entityPick[1], source.entities[entityPick[1]]).get(entityPick[2]);
-          return `- ${candidate}: the field ${entityPick[2]} of the ${entityPick[1]} record that the id ${entityPick[3]} points to${info?.note ? ` (${info.note})` : ''}; empty when ${entityPick[3]} is absent.`;
+        for (const name of params) {
+          const target = own.get(name)?.ref;
+          const targetFields = target ? fieldsOf(target, source.entities[target]) : null;
+          if (!target || !targetFields || source.entityKind.get(target) === 'external') continue;
+          for (const [fieldName, info] of [...targetFields].sort(([left], [right]) => left.localeCompare(right))) {
+            if (TEXT_TYPES.has(info.type)) candidates.add(`entity:${target}.${fieldName}@${name}`);
+          }
         }
-        const name = candidate.slice('input:'.length);
-        const info = own.get(name);
-        return `- ${candidate}: the field ${name} of the usecase input${info?.note ? ` (${info.note})` : ''}.`;
-      });
-      const reason = [
-        `The usecase ${usecase.usecaseId} (${usecase.operation} of ${usecase.entity}) calls ${usecase.call}${operation.description ? `: ${operation.description}` : ''}.`,
-        `The operation requires \`${field}\` and no field of the usecase has that name. Which value does the usecase send?`,
-        ...notes,
-      ].join(' ');
-      gaps.push({ usecaseId: usecase.usecaseId, call: usecase.call, field, candidates: [...candidates], reason });
+        const notes = [...candidates].map(candidate => {
+          const entityPick = /^entity:([^.]+)\.([^@]+)@(.+)$/u.exec(candidate);
+          if (entityPick) {
+            const info = fieldsOf(entityPick[1], source.entities[entityPick[1]]).get(entityPick[2]);
+            return `- ${candidate}: the field ${entityPick[2]} of the ${entityPick[1]} record that the id ${entityPick[3]} points to${info?.note ? ` (${info.note})` : ''}; empty when ${entityPick[3]} is absent.`;
+          }
+          const name = candidate.slice('input:'.length);
+          const info = own.get(name);
+          return `- ${candidate}: the field ${name} of the usecase input${info?.note ? ` (${info.note})` : ''}.`;
+        });
+        const reason = [
+          `The usecase ${usecase.usecaseId} (${usecase.operation} of ${usecase.entity}) calls ${call}${operation.description ? `: ${operation.description}` : ''}.`,
+          `The operation requires \`${field}\` and no field of the usecase has that name. Which value does the usecase send?`,
+          ...notes,
+        ].join(' ');
+        gaps.push({ usecaseId: usecase.usecaseId, call, field, candidates: [...candidates], reason });
+      }
     }
   }
   return gaps;
