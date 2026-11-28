@@ -31,6 +31,8 @@ export interface CatalogOperation {
   noRowLimit: boolean;
   hiddenFromAgents: boolean;
   expectsVersion: boolean;
+  /** The input fields the call carries that must not be logged (`uses.inputSecrets` of the declaration). Empty when none. */
+  inputSecrets: string[];
 }
 
 /**
@@ -140,6 +142,7 @@ export function catalogOperations(source: string): CatalogOperation[] | null {
       noRowLimit: row.noRowLimit === true,
       hiddenFromAgents: row.hiddenFromAgents === true,
       expectsVersion: row.expectsVersion === true,
+      inputSecrets: isRecord(row.uses) && Array.isArray(row.uses.inputSecrets) ? row.uses.inputSecrets.filter((item): item is string => typeof item === 'string') : [],
     });
   }
   return operations;

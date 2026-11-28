@@ -7,6 +7,8 @@ import test from 'node:test';
 
 import type { D1SelectedRequest, D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { requestServiceIssues } from '/_102021_/l2/agentDefsL1/helpers/d1Artifact.js';
+import { callInputsOf } from '/_102021_/l2/agentDefsL1/steps/input20/callInputs.js';
+import { callInputUnits } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
 import { applySecretSources, secretPathsOf, type SecretSourcesInput } from '/_102021_/l2/agentDefsL1/steps/input20/secretSources.js';
 
 const CATALOG = `export type GetDeliveryStatusInput = {
@@ -17,7 +19,7 @@ export type GetDeliveryStatusOutput = { registered: boolean };
 const declaration = {
   "systemId": "telegram",
   "operations": [
-    { "operationId": "getDeliveryStatus", "inputType": "GetDeliveryStatusInput", "outputType": "GetDeliveryStatusOutput", "direction": "call", "kind": "operation" }
+    { "operationId": "getDeliveryStatus", "inputType": "GetDeliveryStatusInput", "outputType": "GetDeliveryStatusOutput", "direction": "call", "kind": "operation", "uses": { "settings": [], "secrets": [], "inputSecrets": ["accessKey"] } }
   ]
 };
 export default declaration;
@@ -45,12 +47,19 @@ function input(overrides: Partial<SecretSourcesInput> = {}): SecretSourcesInput 
   };
 }
 
-void test('the secret field of the call comes from the stored entity that owns it: the request reads it by id and its uses grow', () => {
+const CALLED = ['getTelegramDeliveryStatus', 'listTelegramBot'];
+const ROW = 'telegram.bots.viewBotDeliveryStatus';
+const SOURCE = { usecase: 'getTelegramDeliveryStatus', field: 'accessKey', entity: 'TelegramBot', path: 'details.accessKey', idFrom: 'id', read: 'listTelegramBot' };
+const OTHER = { record: { fields: { token: { type: 'string', secret: true } } } };
+const KIND = (...entries: Array<[string, string]>) => new Map<string, string>([...entries, ['TelegramDeliveryStatus', 'external']]);
+
+void test('the secret field of the call comes from the stored entity that owns it by name: the request reads it by id and its uses grow', () => {
   const source = input();
-  assert.deepEqual(applySecretSources(source), []);
+  const result = applySecretSources(source);
+  assert.deepEqual(result, { problems: [], gaps: [] });
   const [row] = source.requests;
   assert.deepEqual(row.uses, ['getTelegramDeliveryStatus', 'listTelegramBot']);
-  assert.deepEqual(row.secretFrom, [{ usecase: 'getTelegramDeliveryStatus', field: 'accessKey', entity: 'TelegramBot', path: 'details.accessKey', idFrom: 'id', read: 'listTelegramBot' }]);
+  assert.deepEqual(row.secretFrom, [SOURCE]);
 });
 
 void test('a get usecase of the owner is read before a list, and a second pass changes nothing', () => {
@@ -62,35 +71,72 @@ void test('a get usecase of the owner is read before a list, and a second pass c
   assert.equal(source.requests[0].secretFrom?.[0].read, 'getTelegramBot');
 });
 
-void test('no owner: the request is left as it is; an optional field of the call is not looked at', () => {
-  const source = input({ entities: { TelegramBot: { record: { fields: { details: { type: 'object', fields: { accessKey: { type: 'string' } } } } } }, TelegramDeliveryStatus: {} } });
-  assert.deepEqual(applySecretSources(source), []);
-  assert.deepEqual(source.requests[0].uses, ['getTelegramDeliveryStatus']);
-  assert.equal(source.requests[0].secretFrom, undefined);
-  const optional = input({ entities: { TelegramBot: { record: { fields: { note: { type: 'string', secret: true } } } }, TelegramDeliveryStatus: {} } });
-  assert.deepEqual(applySecretSources(optional), []);
-  assert.equal(optional.requests[0].secretFrom, undefined);
+void test('no name matches: every secret field of the stored entities is a candidate; one is the source (the name is not the only bridge)', () => {
+  const source = input({ entities: { TelegramBot: { record: { fields: { details: { type: 'object', fields: { token: { type: 'string', secret: true } } } } } }, TelegramDeliveryStatus: {} } });
+  assert.deepEqual(applySecretSources(source), { problems: [], gaps: [] });
+  assert.deepEqual(source.requests[0].secretFrom, [{ ...SOURCE, path: 'details.token' }]);
 });
 
-void test('two owners are never chosen by code; no id in the route input, or no read usecase, is said and the request is not changed', () => {
-  const two = input({ entities: { TelegramBot: bot, Other: { record: { fields: { accessKey: { type: 'string', secret: true } } } }, TelegramDeliveryStatus: {} }, entityKind: new Map([['TelegramBot', 'stored'], ['Other', 'stored'], ['TelegramDeliveryStatus', 'external']]) });
-  assert.deepEqual(applySecretSources(two).map(problem => problem.code), ['SECRET_OWNER_AMBIGUOUS']);
+void test('several candidates are a closed choice for resolve25 until answered; the answer picks the source; none is registered, never silent', () => {
+  const entities = { TelegramBot: bot, Other: OTHER, TelegramDeliveryStatus: {} };
+  const entityKind = KIND(['TelegramBot', 'stored'], ['Other', 'stored']);
+  const first = input({ entities, entityKind });
+  // a name matches only TelegramBot.details.accessKey: it is the source without asking
+  assert.deepEqual(applySecretSources(first).gaps, []);
+  assert.equal(first.requests[0].secretFrom?.[0].entity, 'TelegramBot');
+  // no name matches, two candidates: a gap that names both
+  const catalog = CATALOG.replaceAll('accessKey', 'apiToken');
+  const two = input({ entities: { TelegramBot: bot, Other: OTHER, TelegramDeliveryStatus: {} }, entityKind, catalogTexts: { telegram: catalog } });
+  const asked = applySecretSources(two);
   assert.equal(two.requests[0].secretFrom, undefined);
-  const noId = input({ routeInputs: new Map([['telegram.bots.viewBotDeliveryStatus', ['botName']]]) });
-  assert.deepEqual(applySecretSources(noId).map(problem => problem.code), ['SECRET_OWNER_NOT_READABLE']);
-  assert.deepEqual(noId.requests[0].uses, ['getTelegramDeliveryStatus']);
+  assert.deepEqual(asked.gaps.map(gap => `${gap.usecaseId}|${gap.call}|${gap.field}|${gap.candidates.join(',')}`), ['getTelegramDeliveryStatus|telegram.getDeliveryStatus|apiToken|secret:Other.token,secret:TelegramBot.details.accessKey']);
+  const answered = input({ entities, entityKind, catalogTexts: { telegram: catalog }, answers: new Map([['usecase:getTelegramDeliveryStatus', [{ path: 'telegram.getDeliveryStatus.apiToken', choice: 'secret:Other.token' }]]]) });
+  answered.routeInputs = new Map([[ROW, ['otherId']]]);
+  answered.usecases = [...answered.usecases, usecase('listOther', 'Other', 'list')];
+  assert.deepEqual(applySecretSources(answered), { problems: [], gaps: [] });
+  assert.deepEqual(answered.requests[0].secretFrom, [{ usecase: 'getTelegramDeliveryStatus', field: 'apiToken', entity: 'Other', path: 'token', idFrom: 'otherId', read: 'listOther' }]);
+  const none = input({ entities, entityKind, catalogTexts: { telegram: catalog }, answers: new Map([['usecase:getTelegramDeliveryStatus', [{ path: 'telegram.getDeliveryStatus.apiToken', choice: 'none' }]]]) });
+  const refused = applySecretSources(none);
+  assert.deepEqual(refused.gaps, []);
+  assert.deepEqual(refused.problems.map(problem => `${problem.code}|${problem.severity}`), ['INPUT_SECRET_WITHOUT_SOURCE|review']);
+  assert.equal(none.requests[0].secretFrom, undefined);
+});
+
+void test('an inputSecret with no secret field in the module is registered as a review, and the request is left as it is', () => {
+  const source = input({ entities: { TelegramBot: { record: { fields: { details: { type: 'object', fields: { accessKey: { type: 'string' } } } } } }, TelegramDeliveryStatus: {} } });
+  const result = applySecretSources(source);
+  assert.deepEqual(result.problems.map(problem => `${problem.code}|${problem.severity}`), ['INPUT_SECRET_WITHOUT_SOURCE|review']);
+  assert.deepEqual(source.requests[0].uses, ['getTelegramDeliveryStatus']);
+  assert.equal(source.requests[0].secretFrom, undefined);
+  // no inputSecrets declared and no secret field: nothing to say
+  const quiet = input({ catalogTexts: { telegram: CATALOG.replace(', "uses": { "settings": [], "secrets": [], "inputSecrets": ["accessKey"] }', '') }, entities: { TelegramBot: {}, TelegramDeliveryStatus: {} } });
+  assert.deepEqual(applySecretSources(quiet), { problems: [], gaps: [] });
+});
+
+void test('the id of the record is the route input that names the owner (`id` or `<entity>Id`); none, two, or no read usecase is a named error and the request is not changed', () => {
+  const byName = input({ routeInputs: new Map([[ROW, ['telegramBotId']]]) });
+  assert.deepEqual(applySecretSources(byName).problems, []);
+  assert.equal(byName.requests[0].secretFrom?.[0].idFrom, 'telegramBotId');
+  for (const names of [['botName'], ['id', 'telegramBotId']]) {
+    const bad = input({ routeInputs: new Map([[ROW, names]]) });
+    const result = applySecretSources(bad);
+    assert.deepEqual(result.problems.map(problem => `${problem.code}|${problem.severity}`), ['SECRET_OWNER_NOT_READABLE|error'], names.join());
+    assert.deepEqual(bad.requests[0].uses, ['getTelegramDeliveryStatus']);
+  }
   const noRead = input({ usecases: [usecase('getTelegramDeliveryStatus', 'TelegramDeliveryStatus', 'get', 'telegram.getDeliveryStatus')] });
-  assert.deepEqual(applySecretSources(noRead).map(problem => problem.code), ['SECRET_OWNER_NOT_READABLE']);
+  assert.deepEqual(applySecretSources(noRead).problems.map(problem => problem.code), ['SECRET_OWNER_NOT_READABLE']);
 });
 
 void test('an entity of kind external or role is not an owner, and a usecase of a stored entity is not looked at', () => {
   const external = input({ entityKind: new Map([['TelegramBot', 'external'], ['TelegramDeliveryStatus', 'external']]) });
-  assert.deepEqual(applySecretSources(external), []);
+  assert.deepEqual(applySecretSources(external).gaps, []);
   assert.equal(external.requests[0].secretFrom, undefined);
+  assert.deepEqual(applySecretSources(external).problems.map(problem => problem.code), ['INPUT_SECRET_WITHOUT_SOURCE']);
   const stored = input({ requests: [request('telegram.bots.checkBot', ['listTelegramBot'])] });
-  assert.deepEqual(applySecretSources(stored), []);
+  assert.deepEqual(applySecretSources(stored), { problems: [], gaps: [] });
   assert.equal(stored.requests[0].secretFrom, undefined);
   assert.deepEqual(secretPathsOf(bot.record.fields), ['details.accessKey']);
+  assert.deepEqual(CALLED, ['getTelegramDeliveryStatus', 'listTelegramBot']);
 });
 
 void test('the def row accepts a well formed secretFrom and refuses an empty list, a missing key and an unknown one', () => {
@@ -104,4 +150,15 @@ void test('the def row accepts a well formed secretFrom and refuses an empty lis
   assert.equal(issues([]).length, 1);
   assert.ok(issues([{ ...good[0], read: undefined }]).length >= 1);
   assert.ok(issues([{ ...good[0], extra: 'x' }]).length >= 1);
+});
+
+void test('the gap of several owners is a unit of resolve25 like any call input (none added by the unit), and its answer is not taken as a usecase input', () => {
+  const catalog = CATALOG.replaceAll('accessKey', 'apiToken');
+  const source = input({ entities: { TelegramBot: bot, Other: OTHER, TelegramDeliveryStatus: {} }, entityKind: KIND(['TelegramBot', 'stored'], ['Other', 'stored']), catalogTexts: { telegram: catalog } });
+  const { gaps } = applySecretSources(source);
+  const [unit] = callInputUnits(gaps);
+  assert.equal(unit.route, 'usecase:getTelegramDeliveryStatus');
+  assert.deepEqual(unit.gaps.map(gap => [gap.path, gap.kind, gap.candidates]), [['telegram.getDeliveryStatus.apiToken', 'callInput', ['secret:Other.token', 'secret:TelegramBot.details.accessKey', 'none']]]);
+  const answers = new Map([['usecase:getTelegramDeliveryStatus', [{ path: 'telegram.getDeliveryStatus.apiToken', choice: 'secret:Other.token' }]]]);
+  assert.deepEqual(callInputsOf('getTelegramDeliveryStatus', gaps, answers), []);
 });

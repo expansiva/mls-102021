@@ -2,7 +2,8 @@
 
 ## 2026-11-28 (d1_351)
 
-- A request that calls an external usecase whose required call input is a `secret` field of an entity the module keeps (same last segment, a single owner) reads that record by the `id` of the route: `uses` gains the usecase of the owner and the row carries `secretFrom` (`secretSources.ts`). No owner: nothing changes. Two owners, no `id` in the route input or no get/list usecase of the owner: `SECRET_OWNER_AMBIGUOUS` / `SECRET_OWNER_NOT_READABLE` (error). The materialize reads `secretFrom` (requests50 context and gate `SECRET_SOURCE_NOT_READ` / `SECRET_LEAKS`).
+- The fields of an external call that carry a secret are the `inputSecrets` of the operation (and a required field named like a stored secret field). Owner: the stored entities' `secret` fields whose last segment is the field; with no name match, every secret field of the stored entities (the name is not the only bridge). One candidate is the source; several are a `callInput` gap for resolve25 (`secret:<Entity>.<path>`; the answer picks the source, `none` is a review); none is the review `INPUT_SECRET_WITHOUT_SOURCE` (never silent). The id of the record is the route input `id` or `<entity>Id`; none, two or no get/list usecase of the owner is the error `SECRET_OWNER_NOT_READABLE`.
+- The request then reads the record by that id: `uses` gains the usecase of the owner (get, else list) and the row carries `secretFrom` (`secretSources.ts`). The materialize reads `secretFrom` (requests50 context, gates `SECRET_SOURCE_NOT_READ` / `SECRET_LEAKS`). `CatalogOperation.inputSecrets` is read from `uses.inputSecrets` of the declaration.
 
 ## 2026-10-05 (t1_13 s0)
 

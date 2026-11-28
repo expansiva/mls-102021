@@ -353,15 +353,19 @@ export function buildD1InputSnapshot(
     removedIds: planned.removed,
   });
   // d1_351: the secret input of an external usecase comes from the entity that owns it, read by the id of the route (never sent by the screen).
-  for (const problem of applySecretSources({
+  const secrets = applySecretSources({
     usecases: selectedUsecases,
     requests,
     catalogTexts: { ...(artifacts.catalogTexts ?? {}), ...(artifacts.declarationTexts ?? {}) },
     entities: artifacts.entities,
     entityKind,
     routeInputs: new Map([...contractV2.values()].flatMap(definition => definition.routes.map(route => [route.route, inputNamesOf(route.input)] as const))),
-  })) {
-    error(problems, problem.code, contractPath(moduleName, requests.find(request => request.route === problem.route)?.pageId ?? ''), problem.message, problem.route);
+    answers,
+  });
+  for (const problem of secrets.problems) {
+    const path = contractPath(moduleName, requests.find(request => request.route === problem.route)?.pageId ?? '');
+    if (problem.severity === 'error') error(problems, problem.code, path, problem.message, problem.route);
+    else review(problems, problem.code, path, problem.message, problem.route);
   }
   for (const usecase of selectedUsecases) {
     usecase.routes = requests
@@ -431,6 +435,7 @@ export function buildD1InputSnapshot(
     entities: artifacts.entities,
     entityKind,
   });
+  callGaps.push(...secrets.gaps);
   for (const usecase of generatedUsecases) {
     const chosen = callInputsOf(usecase.usecaseId, callGaps, answers);
     if (chosen.length) usecase.callInputs = chosen;
