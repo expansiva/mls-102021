@@ -52,6 +52,7 @@ export function serviceSourceOf(request: D1SelectedRequest): D1ServiceRequestSou
     })),
     ...(request.computedBy?.length ? { computedBy: request.computedBy.map(item => ({ ...item })) } : {}),
     ...(request.unresolved?.length ? { unresolved: request.unresolved.map(item => ({ path: item.path, reason: item.reason })) } : {}),
+    ...(request.secretFrom?.length ? { secretFrom: request.secretFrom.map(item => ({ ...item })) } : {}),
     ...(request.serves ? { serves: request.serves } : {}),
     ...(request.consumes ? { consumes: request.consumes } : {}),
   };
@@ -182,6 +183,7 @@ export function serviceRowsFor(
       output,
       params,
       rules: [...(route.rules || [])],
+      ...(source.secretFrom?.length ? { secretFrom: source.secretFrom.map(item => ({ ...item })) } : {}),
       ...(doc ? { doc } : {}),
     });
   }

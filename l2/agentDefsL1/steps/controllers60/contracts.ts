@@ -3,7 +3,7 @@
 import type { RequestDoc, RequestOutputNode } from '/_102021_/l2/helpers/l1Defs/requestTree.js';
 import type { D1Definition } from '/_102021_/l2/agentDefsL1/helpers/d1Artifact.js';
 import type { D1PipelineItem } from '/_102021_/l2/agentDefsL1/helpers/d1Refs.js';
-import type { D1ActiveStatus, D1RequestComputedBy, D1RequestOutput, D1RequestUnresolved } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import type { D1ActiveStatus, D1RequestComputedBy, D1RequestOutput, D1RequestUnresolved, D1SecretSource } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 
 export const D1_CONTROLLER_VERSION = '2026-10-01-d1-controllers-adapter' as const;
 
@@ -128,6 +128,8 @@ export interface D1ServiceRequestSource {
   computedBy?: D1RequestComputedBy[];
   /** What the derivation left open (d1_60). The `output.` ones become `unresolved` nodes of the tree (d1_61). */
   unresolved?: Array<Pick<D1RequestUnresolved, 'path' | 'reason'>>;
+  /** d1_351: the secret input of an external usecase of the route, read from the entity that owns it. */
+  secretFrom?: D1SecretSource[];
   /** `<connectionId>.<operationId>` when the request comes from a serve line. */
   serves?: string;
   /** `<publisherModule>.<eventId>` when the request comes from an inbound event line (d1_217). */
@@ -155,6 +157,8 @@ export interface D1ServiceRow {
   rules: string[];
   /** The route JSDoc the contract parser read. Absent when the route has none. */
   doc?: RequestDoc;
+  /** d1_351: where the secret input of an external usecase in `uses` comes from. */
+  secretFrom?: D1SecretSource[];
   /** `<connectionId>.<operationId>` on a serve route. The runtime reads this mark. */
   serves?: string;
   /** `<publisherModule>.<eventId>` on a route that receives a module event. The runtime reads this mark. */

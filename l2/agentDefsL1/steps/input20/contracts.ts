@@ -183,6 +183,21 @@ export interface D1RequestParam {
   optional?: boolean;
 }
 
+/** d1_351: the input of the call of an external usecase that is a `secret` field of an entity the module keeps. The request reads the record by the id of the route, on the server, and passes the field; the route never carries it. */
+export interface D1SecretSource {
+  /** The external usecase the request calls. */
+  usecase: string;
+  /** The field of its call input that carries the secret. */
+  field: string;
+  /** The entity the module keeps and the path of its `secret` field in the record (`details.accessKey`). */
+  entity: string;
+  path: string;
+  /** The field of the route input that holds the id of the record. */
+  idFrom: string;
+  /** The usecase of the entity that reads the record. */
+  read: string;
+}
+
 export interface D1SelectedRequest {
   route: string;
   pageId: string;
@@ -197,6 +212,8 @@ export interface D1SelectedRequest {
   consumes?: string;
   /** The entities this arrival creates or updates by key (d1_232). Present only when there is one. */
   upserts?: Array<{ entityId: string; key: string[]; keyKind: 'unique' | 'id' }>;
+  /** d1_351: where the secret input of an external usecase the route calls comes from. Present only when there is one. */
+  secretFrom?: D1SecretSource[];
   /** Readonly values tied to a route rule by a resolve25 answer (d1_62). Present only when there is one. */
   computedBy?: D1RequestComputedBy[];
   /** Present only when something was left unresolved (d1_60). */

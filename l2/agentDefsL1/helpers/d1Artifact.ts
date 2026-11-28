@@ -1029,7 +1029,7 @@ function requestRowIssues(row: unknown, path: string, issues: string[]): void {
     issues.push(`Missing field ${path}.`);
     return;
   }
-  unknownKeys(row, ['route', 'kind', 'uses', 'transaction', 'output', 'params', 'rules', 'doc', 'serves', 'consumes'], path, issues);
+  unknownKeys(row, ['route', 'kind', 'uses', 'transaction', 'output', 'params', 'rules', 'doc', 'secretFrom', 'serves', 'consumes'], path, issues);
   needString(row, 'route', path, issues);
   const kind = needString(row, 'kind', path, issues);
   oneOf(kind, ['qry', 'cmd'], `${path}.kind`, issues);
@@ -1043,9 +1043,27 @@ function requestRowIssues(row: unknown, path: string, issues: string[]): void {
   if (!Array.isArray(row.output) || (row.output.length === 0 && !serves)) issues.push(`Missing field ${path}.output.`);
   else if (row.output.length > 0 && readOutputTree(row.output) === null) issues.push(`Invalid field ${path}.output: each node is a classified contract path (entity, list, related, computed or unresolved).`);
   stringList(row.rules, `${path}.rules`, issues);
+  if (row.secretFrom !== undefined) secretFromIssues(row.secretFrom, `${path}.secretFrom`, issues);
   if (readRequestDoc(row.doc) === null) issues.push(`Invalid field ${path}.doc: raw text and the recognized sections.`);
   if (!Array.isArray(row.params)) issues.push(`Missing field ${path}.params.`);
   else row.params.forEach((param, index) => paramIssues(param, `${path}.params.${index}`, issues, serves));
+}
+
+/** d1_351: each source names the external usecase and its field, the entity and path of the secret, the route input that holds the id and the usecase that reads the record. */
+function secretFromIssues(value: unknown, path: string, issues: string[]): void {
+  if (!Array.isArray(value) || value.length === 0) {
+    issues.push(`Invalid field ${path}: a non-empty list of sources.`);
+    return;
+  }
+  value.forEach((item, index) => {
+    const at = `${path}.${index}`;
+    if (!isRecord(item)) {
+      issues.push(`Missing field ${at}.`);
+      return;
+    }
+    unknownKeys(item, ['usecase', 'field', 'entity', 'path', 'idFrom', 'read'], at, issues);
+    for (const key of ['usecase', 'field', 'entity', 'path', 'idFrom', 'read']) needString(item, key, at, issues);
+  });
 }
 
 function paramIssues(param: unknown, path: string, issues: string[], serves = false): void {

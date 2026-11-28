@@ -13,6 +13,7 @@ import { connectionCatalogSource, isCatalogImport, siblingDeclarationImports } f
 import { isRecord, parseDefinitionSource } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { systemIdentity } from '/_102021_/l2/helpers/l1Defs/disclosure.js';
 import { requestsObjectBodies } from '/_102021_/l2/agentMaterializeL1/helpers/codeScan.js';
+import { secretSourceProblems, secretSourceSection, secretSourcesOf, type SecretSourceRow } from '/_102021_/l2/agentMaterializeL1/helpers/secretSource.js';
 import { catalogOperations } from '/_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.js';
 import { resolveInputType } from '/_102021_/l2/agentMaterializeL1/emitters/typeResolve.js';
 import { PLATFORM_FILES } from '/_102021_/l2/agentMaterializeL1/emitters/context.js';
@@ -172,6 +173,8 @@ export interface M12RequestContext {
   serveUses: Array<{ route: string; uses: string[] }>;
   /** d1_347 s7 (stage 2): the routes served to the cm, whose function repeats by `once` (the gate asks for the call). */
   cmServeRoutes?: string[];
+  /** d1_351: the secret input of an external usecase a route calls, read from the record of the entity that owns it (the def's `secretFrom`). */
+  secretSources?: SecretSourceRow[];
   /** Routes of an arrival that creates and updates an entity by its key (d1_232): the body must look the record up first. */
   arrivalUpserts: RouteUpsert[];
   human: string;
@@ -1068,6 +1071,8 @@ export async function loadRequestContext(ctx: M12Context, unit: M12Unit, repair?
   if (onboardingModuleId(l5Config) === moduleName) {
     parts.push(registrationAccessSection(moduleName, l5Config, await ctx.read(REGISTRATION_REF)));
   }
+  const secretSources = secretSourcesOf(Array.isArray(unit.definition.data.requests) ? unit.definition.data.requests : []);
+  if (secretSources.length) parts.push(section('Secret input of an external usecase (read on the server from the entity that owns it)', secretSourceSection(secretSources)));
   if (repair) {
     parts.push(section('Repair', [
       'The previous answer was refused. Fix exactly these problems and return the whole file again:',
@@ -1076,7 +1081,7 @@ export async function loadRequestContext(ctx: M12Context, unit: M12Unit, repair?
     ].join('\n')));
   }
   const mdmInputs = mdmInputRoutes(routes, unowned);
-  return { pageId, contractsInterface, contractSpecifier, header, routes, contractRef, mdmInputs, workflowRoutes: flows, externalEnums, serveUses: [], arrivalUpserts: [], human: parts.join('\n') };
+  return { pageId, contractsInterface, contractSpecifier, header, routes, contractRef, mdmInputs, workflowRoutes: flows, externalEnums, serveUses: [], arrivalUpserts: [], secretSources, human: parts.join('\n') };
 }
 
 /**
@@ -1201,6 +1206,8 @@ export function requestGate(code: string, input: {
   platformTransaction?: boolean;
   /** d1_347 s7: the routes served to the cm (stage 2): the function of each calls `once`. */
   cmServeRoutes?: readonly string[];
+  /** d1_351: the secret input of an external usecase comes from the record the owner usecase read, and goes nowhere else. */
+  secretSources?: readonly SecretSourceRow[];
   /** Routes that create and update an entity by its key (d1_232): each body looks the record up. */
   arrivalUpserts?: readonly RouteUpsert[];
   /** The input fields of the usecases of the module (d1_224): a call may not fill a required one with an empty literal. */
@@ -1239,6 +1246,7 @@ export function requestGate(code: string, input: {
   problems.push(...consumeMessageProblems(code, input.consumeMessages ?? [], (input.serveUses ?? []).length > 0));
   problems.push(...untypedInputProblems(code));
   problems.push(...serveWithoutOnceProblems(code, input.cmServeRoutes ?? []));
+  problems.push(...secretSourceProblems(code, input.secretSources ?? []));
   if (/\bas\s+Parameters\s*</u.test(code)) {
     problems.push('No `as Parameters<typeof <usecase>>[0]`: it forces the contract input onto the usecase input and hides a field the usecase reads that the contract does not send (createProfissional read `input.details.person` and threw). Build the usecase input field by field from the contract input.');
   }
@@ -1350,7 +1358,7 @@ export async function requestAnswerProblems(ctx: M12Context, unit: M12Unit, code
   };
   return [
     ...waived.problems,
-    ...requestGate(code, { platformTransaction: stage2.on, cmServeRoutes: stage2.on ? data.cmServeRoutes ?? [] : [], siblingImports: await siblingDeclarationImports(ctx.read, ctx.run.project, ctx.run.module), header: data.header, contractsInterface: data.contractsInterface, routes: data.routes, project: ctx.run.project, moduleName: ctx.run.module, pageId: data.pageId, waived: waivedIds, externalEnums: data.externalEnums, serveUses: data.serveUses, arrivalUpserts: data.arrivalUpserts, usecaseInputs: await usecaseInputsOf(ctx), consumeMessages: consumeMarks(unit.definition.data).map(item => consumeMessageTypeName(item.mark)), ports: repositoryPortNames(ctx.units, item => String((item.definition.data as { interfaceName?: unknown }).interfaceName ?? item.definition.artifactId)), usecases: ctx.units.filter(item => item.definition.artifactType === 'usecase').map(item => item.unitId).sort() }),
+    ...requestGate(code, { platformTransaction: stage2.on, cmServeRoutes: stage2.on ? data.cmServeRoutes ?? [] : [], siblingImports: await siblingDeclarationImports(ctx.read, ctx.run.project, ctx.run.module), header: data.header, contractsInterface: data.contractsInterface, routes: data.routes, project: ctx.run.project, moduleName: ctx.run.module, pageId: data.pageId, waived: waivedIds, externalEnums: data.externalEnums, serveUses: data.serveUses, secretSources: data.secretSources, arrivalUpserts: data.arrivalUpserts, usecaseInputs: await usecaseInputsOf(ctx), consumeMessages: consumeMarks(unit.definition.data).map(item => consumeMessageTypeName(item.mark)), ports: repositoryPortNames(ctx.units, item => String((item.definition.data as { interfaceName?: unknown }).interfaceName ?? item.definition.artifactId)), usecases: ctx.units.filter(item => item.definition.artifactType === 'usecase').map(item => item.unitId).sort() }),
     ...mdmInputProblems(code, data.mdmInputs),
     ...workflowRouteProblems(code, data.workflowRoutes),
     // d1_276: a route that passes the version to a usecase whose call takes it as a string never converts it.

@@ -695,6 +695,11 @@ function entityLinks(entity: unknown): EntityLink[] {
   return out;
 }
 
+/** The names of the members of a route input (`{ id: string }`), in order. */
+export function inputNamesOf(input: string): string[] {
+  return members(input).map(member => member.name);
+}
+
 /** Members of an interface body or of an inline object type, in order. */
 function members(source: string): Member[] {
   let text = source.trim();

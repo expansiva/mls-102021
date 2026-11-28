@@ -1,5 +1,9 @@
 # input20
 
+## 2026-11-28 (d1_351)
+
+- A request that calls an external usecase whose required call input is a `secret` field of an entity the module keeps (same last segment, a single owner) reads that record by the `id` of the route: `uses` gains the usecase of the owner and the row carries `secretFrom` (`secretSources.ts`). No owner: nothing changes. Two owners, no `id` in the route input or no get/list usecase of the owner: `SECRET_OWNER_AMBIGUOUS` / `SECRET_OWNER_NOT_READABLE` (error). The materialize reads `secretFrom` (requests50 context and gate `SECRET_SOURCE_NOT_READ` / `SECRET_LEAKS`).
+
 ## 2026-10-05 (t1_13 s0)
 
 - List pages, wrappers, named `details`, optionals and relation `items` are classified at any depth, not only at the route-output root. Oracle fixtures with `meta` are unchanged.

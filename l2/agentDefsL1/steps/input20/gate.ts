@@ -34,7 +34,8 @@ import {
   type D1SourceDigest,
 } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { requestServiceDefPath } from '/_102021_/l2/agentDefsL1/helpers/d1Refs.js';
-import { applyResolutions } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
+import { applyResolutions, inputNamesOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
+import { applySecretSources } from '/_102021_/l2/agentDefsL1/steps/input20/secretSources.js';
 import { consumeLinesOf, deriveConsumeRequests } from '/_102021_/l2/agentDefsL1/steps/input20/deriveConsume.js';
 import { deriveProcessUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/deriveProcess.js';
 import { deriveServeRequests, processTriggerServes, takeUsecase, type D1ServeLine } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js';
@@ -351,6 +352,17 @@ export function buildD1InputSnapshot(
     plannedIds: planned.ids,
     removedIds: planned.removed,
   });
+  // d1_351: the secret input of an external usecase comes from the entity that owns it, read by the id of the route (never sent by the screen).
+  for (const problem of applySecretSources({
+    usecases: selectedUsecases,
+    requests,
+    catalogTexts: { ...(artifacts.catalogTexts ?? {}), ...(artifacts.declarationTexts ?? {}) },
+    entities: artifacts.entities,
+    entityKind,
+    routeInputs: new Map([...contractV2.values()].flatMap(definition => definition.routes.map(route => [route.route, inputNamesOf(route.input)] as const))),
+  })) {
+    error(problems, problem.code, contractPath(moduleName, requests.find(request => request.route === problem.route)?.pageId ?? ''), problem.message, problem.route);
+  }
   for (const usecase of selectedUsecases) {
     usecase.routes = requests
       .filter(request => request.uses.includes(usecase.usecaseId) || processKept.get(request.route)?.has(usecase.usecaseId))
