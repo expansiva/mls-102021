@@ -79,3 +79,21 @@ void test('an entity that is not stored still divides a step that cites several 
   const result = splitExternalUsecases({ journeys: agents, connections: lines, usecases: [usecase('updateAgent', 'Agent', 'update')], entityKind: new Map([['Agent', 'external']]), taken: new Set(), splitStored: true });
   assert.deepEqual(shape(result.usecases).sort(), ['getAgent|get|cm.readAgent|', 'updateAgent|update|cm.updateAgent|']);
 });
+
+void test('a write of a stored entity never divides by call, whatever its operation (create, update, transition); a read still does', () => {
+  const lines = [
+    { connectionId: 'x', operationId: 'first', direction: 'call', effect: 'create', entityRefs: ['Note'], usedBy: ['j.save'] },
+    { connectionId: 'x', operationId: 'second', direction: 'call', effect: 'create', entityRefs: ['Note'], usedBy: ['j.save'] },
+  ];
+  const notes = { j: { journeyId: 'j', business: { steps: [{ stepId: 'save', kind: 'act', entity: 'Note', effect: 'create' }] } } };
+  const kinds = new Map([['Note', 'stored']]);
+  const written = splitExternalUsecases({ journeys: notes, connections: lines, usecases: [usecase('createNote', 'Note', 'create')], entityKind: kinds, taken: new Set(), splitStored: true });
+  assert.deepEqual(shape(written.usecases), ['createNote|create||x.first+x.second']);
+  const reading = { j: { journeyId: 'j', business: { steps: [{ stepId: 'find', kind: 'locate', entity: 'Note' }, { stepId: 'open', kind: 'inspect', entity: 'Note' }] } } };
+  const readLines = [
+    { connectionId: 'x', operationId: 'listing', direction: 'call', effect: 'list', entityRefs: ['Note'], usedBy: ['j.find'] },
+    { connectionId: 'x', operationId: 'reading', direction: 'call', effect: 'read', entityRefs: ['Note'], usedBy: ['j.open'] },
+  ];
+  const read = splitExternalUsecases({ journeys: reading, connections: readLines, usecases: [usecase('listNote', 'Note', 'list')], entityKind: kinds, taken: new Set(), splitStored: true });
+  assert.deepEqual(shape(read.usecases).sort(), ['getNote|get|x.reading|', 'listNote|list|x.listing|']);
+});

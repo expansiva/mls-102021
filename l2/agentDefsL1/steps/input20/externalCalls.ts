@@ -303,10 +303,12 @@ export function splitExternalUsecases(args: D1ExternalCallsInput & { taken: Read
     // d1_269: an entity the module stores is split too when more than one call serves its usecase (RepositoryEntry: `listarConteudo` lists, `lerArquivo` reads, and
     // the one `list` usecase was the consumer of both). With one call, or none, a stored entity's usecase is left as it is: no `call` is put on it.
     const kind = args.entityKind.get(usecase.entity);
-    // d1_352: a `transition` of an entity the module stores is one change of state: the step that cites several calls (activate: check the bot, register the delivery) is ONE usecase
-    // with the calls in the order of the lines of the L4, never one usecase per call (each would carry the transition and none could reach the state).
-    const storedSplit = args.splitStored === true && !!kind && kind !== 'external' && kind !== 'role' && usecase.operation !== 'transition' && (match?.calls.length ?? 0) > 1;
-    if (match && match.calls.length > 1 && args.splitStored === true && usecase.operation === 'transition' && !!kind && kind !== 'external' && kind !== 'role' && !namedCallsOf(usecase)) {
+    // d1_352: a WRITE (`create`, `update`, `transition`) of an entity the module stores is one change: the step that cites several calls (activate: check the bot, register the delivery) is ONE usecase
+    // with the calls in the order of the lines of the L4, never one usecase per call (each would carry the write and none could do it whole). The division by call (d1_269) stays for a read
+    // (`list`/`get`) of a stored entity (repoHost: `listarConteudo` lists, `lerArquivo` reads), and for the entities kept outside.
+    const storedWrite = args.splitStored === true && !!kind && kind !== 'external' && kind !== 'role' && usecase.operation !== 'list' && usecase.operation !== 'get';
+    const storedSplit = args.splitStored === true && !!kind && kind !== 'external' && kind !== 'role' && !storedWrite && (match?.calls.length ?? 0) > 1;
+    if (storedWrite && match && match.calls.length > 1 && !namedCallsOf(usecase)) {
       usecases.push({ ...usecase, calls: match.calls.map(keyOf) });
       continue;
     }
