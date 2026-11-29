@@ -175,19 +175,19 @@ export function declarationLiteral(code: string): { value: unknown } | { problem
 }
 
 /**
- * d1_353 s2: the def of the system only GREW against the declaration on disk. The file carries, written by code and held by the gate, the text of the L4 operations it was made
- * from (each with its direction and description), so the file is the old def: no operation was taken out or changed, and at least one is new. The settings are not compared: the code
- * writes them from the L4 into every answer (`withFixedSettings`), the model never types them, and they carry no name the file's types keep. Anything else (a file that cannot be read,
- * the title or the description of the system, an operation that moved) is not growth.
+ * d1_353 s2, widened in d1_355 s2: the def of the system moved WITHOUT taking an operation out or changing one, against the declaration on disk. The file carries, written by code and held
+ * by the gate, the text of the L4 operations it was made from (each with its direction and description), so the file is the old def: every operation it has is still in the def with the same
+ * direction and description (the def may add some, or add none and move only its settings). The settings are not compared: the code writes them from the L4 into every answer
+ * (`withFixedSettings`), the model never types them, and they carry no name the file's types keep. Anything else (a file that cannot be read, the title or the description of the system,
+ * an operation that moved or left) is not this: the file is written again.
  */
-export function declarationGrewOnly(code: string, facts: ExternalFacts): boolean {
+export function declarationOperationsKept(code: string, facts: ExternalFacts): boolean {
   const literal = declarationLiteral(code);
   if ('problem' in literal || !isRecord(literal.value)) return false;
   const value = literal.value;
   if (value.systemId !== facts.systemId || value.title !== facts.title || value.description !== facts.description) return false;
   const old = list(value.operations);
-  const kept = old.every(item => facts.operations.some(next => next.operationId === text(item.operationId) && next.direction === text(item.direction) && next.description === text(item.description)));
-  return old.length > 0 && kept && facts.operations.some(next => !old.some(item => text(item.operationId) === next.operationId));
+  return old.length > 0 && old.every(item => facts.operations.some(next => next.operationId === text(item.operationId) && next.direction === text(item.direction) && next.description === text(item.description)));
 }
 
 function exportedNames(code: string): Set<string> {

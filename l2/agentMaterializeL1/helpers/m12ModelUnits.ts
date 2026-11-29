@@ -110,10 +110,15 @@ export interface M12ModelLayerSpec {
   /** The human prompt of one unit (the system prompt is the step's prompt.md). */
   context(ctx: M12Context, unit: M12Unit, repair?: M12Repair): Promise<string>;
   /**
-   * d1_353 s2: true when the def only GREW against the file on disk (something added, nothing taken out or changed). Such a file is repaired from its own text
-   * (the gate says what is missing) instead of written again from scratch, so what already worked keeps its names. Without it a def that moved generates as before.
+   * d1_353 s2, d1_355 s2: true when the def moved without taking anything out or changing it against the file on disk (it gained something, or only what the code writes moved). Such a file
+   * is repaired from its own text (the gate says what is missing) instead of written again from scratch, so what already worked keeps its names.
    */
-  grewOnly?(ctx: M12Context, unit: M12Unit, existing: string): Promise<boolean> | boolean;
+  repairFromFile?(ctx: M12Context, unit: M12Unit, existing: string): Promise<boolean> | boolean;
+  /**
+   * d1_355 s2: what code can write over the file on disk before the repair is asked of the model (the settings of the L4). A file whose only problems this answers is written by code, proved
+   * (gate, imports, compiler) and done; any other problem still goes to the repair with the file as it was.
+   */
+  fixByCode?(ctx: M12Context, unit: M12Unit, source: string): Promise<string> | string;
   /** d1_354 s2: the tool parameters of the answer when the layer's differ from `M12_CODE_SCHEMA` (a usecase also lists `sourceGaps`). */
   schema?: Record<string, unknown>;
   /** Problems of the answer, before anything is written. */
@@ -200,6 +205,7 @@ export function modelDispatcherAgent(agentName: string, description: string, spe
         let repairWith: { source: string; problems: string[] } | null = null;
         let kept = false;
         let asserted = false;
+        let fixedByCode = '';
         // d1_349 s2: the engine of the module was rewritten in this run (prepareWorkflows): every process with its file is compiled against it, like a dependency that moved.
         const againstEngine = ctx.engineMoved === true && !run.target;
         // d1_353: a scope run compares too. A file kept by hash is compiled when a type it imports moved (a connection, an entity, a port regenerated in the same pass); the compiler decides: kept, or repaired.
@@ -219,12 +225,26 @@ export function modelDispatcherAgent(agentName: string, description: string, spe
           if (move === 'own') move = 'other';
           if (move === 'ownDeps') move = scopeOnly ? 'deps' : 'other';
           // d1_353 s2: the def only grew (an operation added to a connection): the file on disk goes to the repair with what it lacks, whatever the run; it is not written again from scratch.
-          if (defMoved && move === 'other' && spec.grewOnly && await spec.grewOnly(ctx, unit, (await readOptional(unit.output)) ?? '')) move = 'deps';
+          if (defMoved && move === 'other' && spec.repairFromFile && await spec.repairFromFile(ctx, unit, (await readOptional(unit.output)) ?? '')) move = 'deps';
           if (move === 'other') { if (!scopeOnly) decision = { kind: 'generate' }; }
           else if (move === 'deps') {
             const checked = await checkKept(ctx, unit, spec, prior);
-            if (checked.problems.length) { repairWith = checked; decision = { kind: 'generate' }; } else kept = true;
+            if (checked.problems.length) {
+              repairWith = checked;
+              decision = { kind: 'generate' };
+              // d1_355 s2: the part of the problems that code answers (the settings) is written over the file, with no model; it must pass every gate and compile, or the repair goes on as it was.
+              const fixed = spec.fixByCode ? await spec.fixByCode(ctx, unit, checked.source) : checked.source;
+              if (fixed !== checked.source && !(await spec.gate(ctx, unit, fixed, prior?.notApplicable ?? [])).length && !(await missingImports(ctx, fixed)).length) {
+                const proved = await writeAndProve(ctx, unit, fixed, inputHash, 1);
+                releaseCompileModels();
+                if (proved.status === 'done') { fixedByCode = proved.line; repairWith = null; }
+              }
+            } else kept = true;
           }
+        }
+        if (fixedByCode) {
+          lines.push(`${unit.unitId}: repaired by code — the def moved only where code writes (the settings of the L4); the file on disk was fixed, proved and written, no model: ${fixedByCode}`);
+          continue;
         }
         if (decision.kind === 'reuse') {
           // The halves are those of the inputs the file was made from. A file kept after a compile (or whose hash did not move) is
