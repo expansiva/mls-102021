@@ -39,6 +39,20 @@ export const M12_CODE_SCHEMA: Record<string, unknown> = {
   },
 };
 
+/** d1_354 s2: the answer of a usecase also carries `sourceGaps` (what the source does not give and the code needs), as the workflow file does (d1_288). */
+export const M12_CODE_WITH_GAPS_SCHEMA: Record<string, unknown> = {
+  ...M12_CODE_SCHEMA,
+  required: ['code', 'notApplicable', 'sourceGaps'],
+  properties: {
+    ...(M12_CODE_SCHEMA.properties as Record<string, unknown>),
+    sourceGaps: {
+      type: 'array',
+      description: 'What the source (the l4, the definition, the catalog) does not give and the code needs. Empty when the source gives everything. Never write code that refuses at run time in its place.',
+      items: { type: 'object', additionalProperties: false, required: ['needs', 'why'], properties: { needs: { type: 'string' }, why: { type: 'string' } } },
+    },
+  },
+};
+
 /** d1_288: a thing the source does not give and the code needs, as the model lists it in `sourceGaps`. */
 export interface M12SourceGap {
   needs: string;
@@ -100,6 +114,8 @@ export interface M12ModelLayerSpec {
    * (the gate says what is missing) instead of written again from scratch, so what already worked keeps its names. Without it a def that moved generates as before.
    */
   grewOnly?(ctx: M12Context, unit: M12Unit, existing: string): Promise<boolean> | boolean;
+  /** d1_354 s2: the tool parameters of the answer when the layer's differ from `M12_CODE_SCHEMA` (a usecase also lists `sourceGaps`). */
+  schema?: Record<string, unknown>;
   /** Problems of the answer, before anything is written. */
   gate(ctx: M12Context, unit: M12Unit, code: string, notApplicable: readonly M12RuleNotApplicable[]): Promise<string[]>;
 }
@@ -388,7 +404,7 @@ export function modelWorkerAgent(description: string, spec: M12ModelLayerSpec): 
       }
       const human = await spec.context(ctx, unit, await repairInput(args));
       if (systemFile.length + human.length > M12_PROMPT_LIMIT) throw new Error(`M12_PROMPT_LIMIT: ${systemFile.length + human.length}`);
-      return [m12PromptReady(context, parentStep, step, hookSequential, { system: systemFile, human, toolName: spec.toolName, toolDescription: spec.toolDescription, parameters: M12_CODE_SCHEMA })];
+      return [m12PromptReady(context, parentStep, step, hookSequential, { system: systemFile, human, toolName: spec.toolName, toolDescription: spec.toolDescription, parameters: spec.schema ?? M12_CODE_SCHEMA })];
     } catch (error) {
       const diagnostic = clip(errorText(error));
       await writeUnitStatus(args.project, args.module, { layer: spec.layer, unitId: args.unitId, defRef: '', status: 'failed', code: 'PROMPT_FAILED', attempt: args.attempt, diagnostic, inputHash: '', outputs: {} });

@@ -130,4 +130,6 @@ declared filter that is never applied returns the records of every parent (the i
 
 ## Answer
 
-Return only the `writeUsecase` tool: the whole file in `code`, and `notApplicable` (empty when every mandatory rule under "Rules this usecase must apply" applies).
+When the source does not give something the code needs (a field, a value, an operation, a way to read a record), do not write code that refuses at run time to stand for it (no `SOURCE_GAP` thrown): list it in `sourceGaps` as `{ needs, why }` and the unit stops with that list. `sourceGaps` is `[]` when the source gives everything. A field of a call that the def says is a field of the usecase input is given: the input declares it and the call takes it as it comes.
+
+Return only the `writeUsecase` tool: the whole file in `code`, `notApplicable` (empty when every mandatory rule under "Rules this usecase must apply" applies) and `sourceGaps` (`[]`, or the gaps of the source).

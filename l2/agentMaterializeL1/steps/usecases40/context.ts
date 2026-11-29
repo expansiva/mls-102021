@@ -471,9 +471,14 @@ export async function connectionGatewaySection(ctx: M12Context, functionName: st
       // d1_269: the def says where a required field no field of the usecase names comes from; the model builds it from there.
       const own = ctx.units.find(item => item.definition.artifactType === 'usecase' && item.definition.artifactId === artifactId);
       const chosen = (own ? callInputsOfDef(own) : []).find(item => item.call === `${connectionId}.${row.operationId}`)?.input ?? [];
-      const sources = chosen.length
-        ? ` The def says where ${chosen.map(item => `\`${item.field}\``).join(', ')} comes from, and the usecase input does not declare it: ${chosen.map(item => `\`${item.field}\` is ${callInputSourceText(item.from)}`).join('; ')}. Build it from that source.`
-        : '';
+      // d1_354 s2: a field the def takes from the usecase INPUT is given, not missing: the input declares it (typed as the catalog types it) and the call takes it as it comes. A field read from a record is built from that record.
+      const fromInput = chosen.filter(item => item.from.kind === 'input');
+      const fromRecord = chosen.filter(item => item.from.kind !== 'input');
+      const sources = (fromInput.length
+        ? ` The def says ${fromInput.map(item => `\`${item.field}\` is ${callInputSourceText(item.from)}`).join('; ')}: the usecase input declares ${fromInput.length === 1 ? 'it' : 'them'}, typed as the catalog types the field, and the call takes ${fromInput.length === 1 ? 'it' : 'them'} as ${fromInput.length === 1 ? 'it comes' : 'they come'}. The caller fills ${fromInput.length === 1 ? 'it' : 'them'}; the file reads no other place for ${fromInput.length === 1 ? 'it' : 'them'} and never refuses at run time for ${fromInput.length === 1 ? 'it' : 'them'}.`
+        : '') + (fromRecord.length
+        ? ` The def says where ${fromRecord.map(item => `\`${item.field}\``).join(', ')} comes from, and the usecase input does not declare it: ${fromRecord.map(item => `\`${item.field}\` is ${callInputSourceText(item.from)}`).join('; ')}. Build it from that source.`
+        : '');
       if (viaClient(connectionId)) return `- \`cm(ctx).${operation.operationId}(input: ${operation.inputType}, options?: CmCallOptions, context?: CmCallContext): Promise<ConnectionResult<${operation.outputType}>>\`.${effect}${typed}${sources}${version}${later}`;
       return `- \`${operation.operationId}(input: ${operation.inputType}, ctx: RequestContext, opts?: CallConnectionOptions, context?: GatewayCallContext): Promise<${operation.outputType}>\`.${effect}${typed}${sources}${version}${later}`;
     });

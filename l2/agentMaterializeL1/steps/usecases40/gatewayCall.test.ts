@@ -253,6 +253,8 @@ void test('d1_269: the def says where a field of the call comes from; the contex
     const create = units.find(item => item.definition.artifactId === 'createContentFile')!;
     (create.definition.data as Record<string, unknown>).calls = [{ call: 'github.gravarArquivo', input: [{ field: 'caminho', from: { kind: 'input', field: 'path' } }] }];
     const text = await connectionGatewaySection(ctx, 'createContentFile', 'createContentFile');
-    assert.match(text, /The def says where `caminho` comes from, and the usecase input does not declare it: `caminho` is the field `path` of the usecase input\. Build it from that source\./u);
+    // d1_354 s2: a field the def takes from the usecase input is given (the input declares it, the call takes it as it comes); only a field read from a record is "built from that source".
+    assert.match(text, /The def says `caminho` is the field `path` of the usecase input: the usecase input declares it, typed as the catalog types the field, and the call takes it as it comes\. The caller fills it; the file reads no other place for it and never refuses at run time for it\./u);
+    assert.equal(/does not declare it/u.test(text), false);
   });
 });
