@@ -12,7 +12,7 @@ import { ADAPTER_SPEC } from '/_102021_/l2/agentMaterializeL1/steps/adapter17/ag
 import { M12_ADAPTER_AGENT_NAME } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { fileRef } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
-import { sha256Text, writeUnitStatus, type M12UnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
+import { readOptional, sha256Text, writeUnitStatus, type M12UnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { declarationLiteral, declarationOperationsKept, declarationProblems, externalFacts } from '/_102021_/l2/agentMaterializeL1/steps/external15/declaration.js';
 
 const PROJECT = 102099;
@@ -144,7 +144,7 @@ function declarationOf(operations: Op[]): string {
 }
 
 /** A declaration generated earlier (its receipt has the halves and the bytes it recorded), then the def moves to `next`; the run is a target or a scope. */
-async function dispatchMoved(oldOps: Op[], nextDef: string, run: Record<string, unknown>, edit?: (text: string) => string): Promise<{ workers: Array<{ attempt?: number }>; files: Record<string, FakeFile> }> {
+async function dispatchMoved(oldOps: Op[], nextDef: string, run: Record<string, unknown>, edit?: (text: string) => string, moveToOld = false): Promise<{ workers: Array<{ attempt?: number }>; files: Record<string, FakeFile> }> {
   // The session map of m12Io serves the bytes a phase wrote before the stor: one case's text must not reach the next.
   (globalThis as { __agentMaterializeL1Memory?: Map<string, string> }).__agentMaterializeL1Memory?.clear();
   const files: Record<string, FakeFile> = {};
@@ -167,6 +167,15 @@ async function dispatchMoved(oldOps: Op[], nextDef: string, run: Record<string, 
   await writeUnitStatus(PROJECT, MODULE, { ...status, status: 'done', outputs: { [fileRef({ project: PROJECT, level: 1, folder: FOLDER, shortName: 'repoHost', extension: '.ts' })]: await sha256Text(text) } });
   if (edit) declaration.content = edit(declaration.content);
   (Object.values(files).find(item => item.extension === '.defs.ts') as FakeFile).content = nextDef;
+  if (moveToOld) {
+    // d1_356: the effort's prepare moved the module aside: the declaration and its receipt are in `<module>_old`, nothing is in place.
+    const receiptNow = Object.values(files).find(item => item.extension === '.json' && item.shortName === 'repoHost') as FakeFile;
+    put(files, PROJECT, `${MODULE}_old/layer_1_external/connections`, 'repoHost', '.ts', declaration.content);
+    put(files, PROJECT, `${MODULE}_old/pipeline/agentMaterializeL1/external`, 'repoHost', '.json', receiptNow.content);
+    delete files[keyOf({ project: PROJECT, level: 1, folder: FOLDER, shortName: 'repoHost', extension: '.ts' })];
+    delete files[keyOf({ project: PROJECT, level: 1, folder: receiptNow.folder, shortName: 'repoHost', extension: '.json' })];
+    (globalThis as { __agentMaterializeL1Memory?: Map<string, string> }).__agentMaterializeL1Memory?.clear();
+  }
   const intents = await send(run);
   return { workers: intents.filter(item => item.type === 'add-step').map(item => JSON.parse((item.step as { prompt?: string }).prompt ?? '{}') as { attempt?: number }), files };
 }
@@ -250,4 +259,38 @@ void test('d1_355 s2: an operation that moved is still written again (a target),
   const moved = defOf([{ ...PUSHED, description: 'A change landed.' }], 'Reads the repository.');
   const { workers } = await dispatchSettingsMoved(moved, BY_TARGET, SETTINGS_ONLY_SPEC);
   assert.deepEqual(workers.map(item => item.attempt), [1]);
+});
+
+// d1_356: in the effort's run the module is moved to `<module>_old` before `/run` holds for the declaration, so nothing is in place when the connection is materialized.
+void test('d1_356: the declaration is found in `<module>_old`: a def that moved only in its settings gets it back, fixed by code, with no worker; `_old` is left as it was', async () => {
+  const moved = defOf([PUSHED], 'Reads the repository.').replace('"secret": true', '"secret": true,\n        "generated": true');
+  const original = EXTERNAL_SPEC.gate;
+  try {
+    Object.assign(EXTERNAL_SPEC, { gate: SETTINGS_ONLY_SPEC.gate });
+    const { workers, files } = await dispatchMoved([PUSHED], moved, BY_TARGET, undefined, true);
+    assert.deepEqual(workers, []);
+    // The file is created in place (the bytes the run wrote are what `readOptional` serves).
+    const written = await readOptional({ project: PROJECT, level: 1, folder: FOLDER, shortName: 'repoHost', extension: '.ts' });
+    const literal = declarationLiteral(written ?? '') as { value: { settings: Array<Record<string, unknown>>; operations: Array<Record<string, unknown>> } };
+    assert.deepEqual(literal.value.settings, [{ id: 'accessKey', title: 'Access key', description: 'Reads the repository.', secret: true, generated: true }]);
+    assert.deepEqual(literal.value.operations.map(item => item.operationId), ['changePushed']);
+    const old = Object.values(files).find(item => item.folder.startsWith(`${MODULE}_old`) && item.extension === '.ts') as FakeFile;
+    assert.equal(old.content, declarationOf([PUSHED]), 'the old file is read, never written');
+  } finally {
+    Object.assign(EXTERNAL_SPEC, { gate: original });
+  }
+});
+
+void test('d1_356: from `_old` too, an operation that moved is written again from nothing, a hand-edited old file is not trusted, and an operation added is repaired from the old file', async () => {
+  const original = EXTERNAL_SPEC.gate;
+  try {
+    Object.assign(EXTERNAL_SPEC, { gate: SETTINGS_ONLY_SPEC.gate });
+    assert.deepEqual((await dispatchMoved([PUSHED], defOf([{ ...PUSHED, description: 'A change landed.' }]), BY_TARGET, undefined, true)).workers.map(item => item.attempt), [1], 'operation moved');
+    assert.deepEqual((await dispatchMoved([PUSHED], defOf([PUSHED], 'Reads the repository.'), BY_TARGET, text => `${text}// by hand\n`, true)).workers.map(item => item.attempt), [1], 'old file edited by hand');
+  } finally {
+    Object.assign(EXTERNAL_SPEC, { gate: original });
+  }
+  const added = await dispatchMoved([PUSHED], defOf([PUSHED, STATUS]), BY_TARGET, undefined, true);
+  assert.deepEqual(added.workers.map(item => item.attempt), [2], 'operation added: repair from the old file');
+  assert.equal(Object.values(added.files).find(item => item.shortName === 'repoHost_code')?.content, declarationOf([PUSHED]), 'the repair starts from the old file');
 });

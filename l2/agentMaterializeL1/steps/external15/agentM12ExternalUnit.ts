@@ -29,6 +29,7 @@ export const EXTERNAL_SPEC: M12ModelLayerSpec = {
   // A type of an operation that left the L4 is not kept: the trace says who in the module imports it (d1_257).
   prepare: removedTypesLines,
   // d1_353 s2 / d1_355 s2: a def that took no operation out and changed none (it gained some, or only its settings moved) repairs the file on disk: the names it already has stay.
+  restoreFromOld: true,
   repairFromFile: (_ctx, unit, existing) => declarationOperationsKept(existing, externalFacts(unit.definition.data)),
   // d1_355 s2: what the gate says of the settings is written by code over the file, with no model (the other problems still go to the repair).
   fixByCode: (_ctx, unit, source) => withFixedSettings(source, externalFacts(unit.definition.data)),

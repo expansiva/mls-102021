@@ -119,6 +119,12 @@ export interface M12ModelLayerSpec {
    * (gate, imports, compiler) and done; any other problem still goes to the repair with the file as it was.
    */
   fixByCode?(ctx: M12Context, unit: M12Unit, source: string): Promise<string> | string;
+  /**
+   * d1_356: this layer's file may be found in `<module>_old` when the run is the effort's (`@@agentNewReleaseL1` moved the module aside and `/run` holds for the declaration of a system
+   * before `/compare` gives anything back). A unit with no file in place whose old file is the one its old receipt recorded gets that file and receipt back in place, and goes on as a file that was there
+   * (`dragOf`, `repairFromFile`, `fixByCode`, `checkKept`): what moved is looked at, and a model is called only for what code and the compiler cannot answer.
+   */
+  restoreFromOld?: boolean;
   /** d1_354 s2: the tool parameters of the answer when the layer's differ from `M12_CODE_SCHEMA` (a usecase also lists `sourceGaps`). */
   schema?: Record<string, unknown>;
   /** Problems of the answer, before anything is written. */
@@ -170,6 +176,24 @@ export function readNotApplicable(value: unknown, ruleIds: readonly string[], mo
   return { items, problems };
 }
 
+/**
+ * d1_356: the file and the receipt of `unit` in `<module>_old`, put back in place when the file is the one the old receipt recorded (a hand edit, a receipt without halves or an old file that is
+ * not ready are left alone). Null when nothing was restored.
+ */
+export async function restoreFromOld(ctx: M12Context, unit: M12Unit): Promise<M12UnitStatus | null> {
+  const { project, module: moduleName } = ctx.run;
+  const oldModule = `${moduleName}_old`;
+  const folder = unit.output.folder === moduleName || unit.output.folder.startsWith(`${moduleName}/`) ? `${oldModule}${unit.output.folder.slice(moduleName.length)}` : '';
+  if (!folder) return null;
+  const text = await readOptional({ ...unit.output, folder });
+  const status = await readUnitStatus(project, oldModule, unit.layer, unit.unitId);
+  if (text === null || !status?.inputParts || (status.status !== 'done' && status.status !== 'reused')) return null;
+  if ((await sha256Text(text)) !== status.outputs[unit.outputRef]) return null;
+  await writeText(unit.output, text);
+  const { schemaVersion: _version, updatedAt: _at, ...rest } = status;
+  return writeUnitStatus(project, moduleName, rest);
+}
+
 /** The phase step of a model layer: every selected unit of the layer goes to one worker. */
 export function modelDispatcherAgent(agentName: string, description: string, spec: M12ModelLayerSpec): IAgentAsync {
   async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, hookSequential: number, args?: string): Promise<mls.msg.AgentIntent[]> {
@@ -198,9 +222,13 @@ export function modelDispatcherAgent(agentName: string, description: string, spe
         }
         const parts = await unitInputParts(ctx, unit);
         const inputHash = parts.hash;
-        const prior = await readUnitStatus(run.project, run.module, spec.layer, unit.unitId);
+        let prior = await readUnitStatus(run.project, run.module, spec.layer, unit.unitId);
         const scratch = run.scratch ?? run.force;
-        const onDisk = (await reuseDecision([unit.output], false)).kind === 'reuse';
+        let onDisk = (await reuseDecision([unit.output], false)).kind === 'reuse';
+        if (!onDisk && !scratch && spec.restoreFromOld) {
+          const restored = await restoreFromOld(ctx, unit);
+          if (restored) { prior = restored; onDisk = true; }
+        }
         let decision = await reuseDecision([unit.output], scratch);
         let repairWith: { source: string; problems: string[] } | null = null;
         let kept = false;

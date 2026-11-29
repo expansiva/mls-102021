@@ -338,13 +338,13 @@ test('d1_210: an equal system def brings back the declaration, the adapter and b
   assert.equal(Object.keys(texts).some(path => path.includes('_old')), false);
 });
 
-test('d1_210: a changed system def drops the declaration and the adapter so both are generated again', async (t) => {
+test('d1_210: a system def that changed an operation drops the declaration and the adapter so both are generated again', async (t) => {
   const stor = installStor();
   t.after(() => stor.restore());
   seedPlan(stor.add);
   completeReport(stor.add);
   const changed = structuredClone(repoHost);
-  changed.data.settings = [...changed.data.settings, { id: 'repositoryAddress', title: 'Repository address', description: 'The repository.', secret: false }];
+  changed.data.operations = [{ ...changed.data.operations[0], description: 'The changes since the last push.' }];
   const folder = 'layer_1_external/connections';
   stor.add(1, `tarefas_old/${folder}`, 'repoHost', '.defs.ts', defText(repoHost));
   stor.add(1, `tarefas_old/${folder}`, 'repoHost', '.ts', 'OLD_DECLARATION\n');
@@ -1073,6 +1073,46 @@ test('d1_295: /compare names the table whose unique key changed, and only that t
   const result = await run();
   assert.match(result, /table message: mudou l1\/tarefas\/layer_1_external\/adapters\/persistence\/message\.defs\.ts/);
   assert.equal(result.match(/: mudou /g)?.length ?? 0, 1);
+});
+
+// d1_356: a system def that kept every operation (it gained some, or only its settings moved): the declaration and the adapter the materialize made for the new def stay.
+async function connectionRun(t: { after(fn: () => void): void }, mutate: (def: typeof repoHost) => void): Promise<{ result: string; texts: Record<string, string> }> {
+  const stor = installStor();
+  t.after(() => stor.restore());
+  seedPlan(stor.add);
+  completeReport(stor.add);
+  const changed = structuredClone(repoHost);
+  mutate(changed);
+  const folder = 'layer_1_external/connections';
+  stor.add(1, `tarefas_old/${folder}`, 'repoHost', '.defs.ts', defText(repoHost));
+  stor.add(1, `tarefas_old/${folder}`, 'repoHost', '.ts', 'OLD_DECLARATION\n');
+  stor.add(1, `tarefas_old/${folder}`, 'repoHostAdapter', '.ts', 'OLD_ADAPTER\n');
+  stor.add(1, `tarefas/${folder}`, 'repoHost', '.defs.ts', defText(changed));
+  stor.add(1, `tarefas/${folder}`, 'repoHost', '.ts', 'NEW_DECLARATION\n');
+  stor.add(1, `tarefas/${folder}`, 'repoHostAdapter', '.ts', 'NEW_ADAPTER\n');
+  stor.add(1, 'tarefas/pipeline/agentMaterializeL1/external', 'repoHost', '.json', '{"receipt":"fresh declaration"}\n');
+  return { result: await run(), texts: stor.texts() };
+}
+
+test('d1_356: a system def that moved only in its settings keeps the declaration and the adapter made for it', async (t) => {
+  const { result, texts } = await connectionRun(t, def => { def.data.settings = [{ ...def.data.settings[0], generated: true } as never]; });
+  assert.match(result, /externalConnection repoHost: mudou \(operations kept: the declaration and the adapter stay\) /);
+  const folder = 'layer_1_external/connections';
+  assert.equal(texts[`l1/tarefas/${folder}/repoHost.ts`], 'NEW_DECLARATION\n');
+  assert.equal(texts[`l1/tarefas/${folder}/repoHostAdapter.ts`], 'NEW_ADAPTER\n');
+  assert.equal(texts['l1/tarefas/pipeline/agentMaterializeL1/external/repoHost.json'], '{"receipt":"fresh declaration"}\n');
+  assert.equal(Object.keys(texts).some(path => path.includes('_old')), false);
+});
+
+test('d1_356: a system def that gained an operation keeps them too (the materialize repaired them from the old files); one that lost an operation does not', async (t) => {
+  const added = await connectionRun(t, def => { def.data.operations = [...def.data.operations, { operationId: 'getStatus', direction: 'call', description: 'Reads the status.' }]; });
+  assert.equal(added.texts['l1/tarefas/layer_1_external/connections/repoHost.ts'], 'NEW_DECLARATION\n');
+  assert.equal(added.texts['l1/tarefas/layer_1_external/connections/repoHostAdapter.ts'], 'NEW_ADAPTER\n');
+  const lost = await connectionRun(t, def => { def.data.operations = [{ operationId: 'other', direction: 'call', description: 'Other.' }]; });
+  assert.equal(lost.texts['l1/tarefas/layer_1_external/connections/repoHost.ts'], undefined);
+  assert.equal(lost.texts['l1/tarefas/layer_1_external/connections/repoHostAdapter.ts'], undefined);
+  const retitled = await connectionRun(t, def => { def.data.title = 'Another title'; });
+  assert.equal(retitled.texts['l1/tarefas/layer_1_external/connections/repoHost.ts'], undefined);
 });
 
 });

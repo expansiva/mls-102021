@@ -34,6 +34,8 @@ interface UnitRow {
   effortMaterialize?: boolean;
   /** Parenthetical after `mudou`, from a draft field the unit writes or calls. */
   draftNote?: string;
+  /** d1_356: a system outside the app whose def kept every operation (it gained some, or only its settings moved): the declaration and the adapter that the materialize made for the new def stay (they are not dropped). */
+  keepsOutputs?: boolean;
 }
 
 const SHAPE_KEYS = ['type', 'values', 'required', 'collection', 'to'] as const;
@@ -206,8 +208,30 @@ function rowsOf(
     const kind = typeof parsed?.artifactType === 'string' ? parsed.artifactType : 'def';
     const id = typeof parsed?.artifactId === 'string' ? parsed.artifactId : rel.split('/').pop()?.replace(/\.defs\.ts$/u, '') || 'unknown';
     const path = `l1/${moduleName}/${rel}`;
+    if (kind === EXTERNAL_KIND && verdict === 'mudou' && next && prior && operationsKept(texts.get(storeKey(next.info)) || '', texts.get(storeKey(prior.info)) || '')) {
+      return { kind, id, verdict, path, rel, keepsOutputs: true, draftNote: 'operations kept: the declaration and the adapter stay' };
+    }
     return { kind, id, verdict, path, rel };
   });
+}
+
+/**
+ * d1_356: the def of a system moved without taking an operation out or changing one (direction, description), and its id, title, description and dependencies are the same: it gained operations
+ * or only its settings moved. The declaration and the adapter that the materialize made for the new def (from the old files, by code and, for what code cannot answer, a repair) are the answer.
+ */
+export function operationsKept(next: string, prior: string): boolean {
+  try {
+    const left = structureOf(next) as { dependencies?: unknown; data?: Record<string, unknown> };
+    const right = structureOf(prior) as { dependencies?: unknown; data?: Record<string, unknown> };
+    const same = (key: string): boolean => JSON.stringify(left.data?.[key]) === JSON.stringify(right.data?.[key]);
+    if (!same('systemId') || !same('title') || !same('description') || JSON.stringify(left.dependencies) !== JSON.stringify(right.dependencies)) return false;
+    const rows = (value: unknown): Array<{ operationId?: unknown; direction?: unknown; description?: unknown }> => (Array.isArray(value) ? value.filter((row): row is { operationId?: unknown } => !!row && typeof row === 'object') : []);
+    const have = rows(left.data?.operations);
+    const old = rows(right.data?.operations);
+    return old.length > 0 && old.every(row => have.some(next => next.operationId === row.operationId && next.direction === row.direction && next.description === row.description));
+  } catch {
+    return false;
+  }
 }
 
 function sameText(texts: Map<string, string>, next: ListedFile, prior: ListedFile): boolean {
@@ -409,6 +433,8 @@ function dropsOf(
   const drops: Ns5FileInfo[] = [];
   for (const row of rows) {
     if (row.verdict !== 'mudou' && row.verdict !== 'nova') continue;
+    // d1_356: the declaration and the adapter made for a def that kept every operation are the answer: they stay.
+    if (row.keepsOutputs) continue;
     const base = row.rel.replace(/\.defs\.ts$/u, '');
     for (const file of freshFiles) {
       if (file.rel === `${base}.ts` || file.rel === `${base}.test.ts`) drops.push(file.info);
