@@ -277,9 +277,8 @@ async function effortLines(moduleName: string, rows: readonly UnitRow[]): Promis
     console.error(`agentNewReleaseL1 could not read changeEffort.json: ${reason}`);
     return [`effort check: not available (${reason})`];
   }
-  const perItem = perItemOf(parsed);
-  if (!perItem) return ['effort check: not available (perItem is missing)'];
-  const listed = masterUnits(perItem);
+  const listed = effortUnits(parsed);
+  if (!listed) return ['effort check: not available (perItem is missing)'];
   if (!listed.sawMaster) return [`effort check: not available (no answer from master ${MASTER_PROJECT})`];
   const byPath = new Map(rows.map(row => [row.path, row]));
   const effortPaths = new Set(listed.units.map(unit => unit.path));
@@ -305,6 +304,33 @@ async function effortLines(moduleName: string, rows: readonly UnitRow[]): Promis
   }
   if (lines.length === 0) return ['effort check: matches'];
   return lines;
+}
+
+/**
+ * d1_356: the units the effort lists. The `merged` of the file is what the effort asks as a whole (a unit whose def regenerates is not listed twice, as `materialize`);
+ * `perItem` is the working answer of each item of the change, where a unit that another item regenerates still shows as `materialize`. An effort of a change already
+ * implemented keeps its `perItem` forever, so reading it makes the old change decide the new pass: the compare reads `merged`. A file with no `merged` (an older one) is read as before.
+ */
+function effortUnits(value: unknown): { sawMaster: boolean; units: MasterUnit[] } | null {
+  const merged = value && typeof value === 'object' ? (value as { merged?: unknown }).merged : null;
+  if (merged && typeof merged === 'object' && !Array.isArray(merged) && EFFORT_BUCKETS.some(bucket => Array.isArray((merged as Record<string, unknown>)[bucket]))) {
+    const masters = (value as { masters?: unknown }).masters;
+    const units: MasterUnit[] = [];
+    for (const bucket of EFFORT_BUCKETS) {
+      const list = (merged as Record<string, unknown>)[bucket];
+      if (!Array.isArray(list)) continue;
+      for (const unit of list) {
+        if (!unit || typeof unit !== 'object') continue;
+        const record = unit as { project?: unknown; kind?: unknown; id?: unknown; path?: unknown };
+        if (String(record.project) !== MASTER_PROJECT || typeof record.path !== 'string' || !record.path) continue;
+        units.push({ kind: typeof record.kind === 'string' ? record.kind : 'def', id: typeof record.id === 'string' ? record.id : 'unknown', path: record.path, bucket });
+      }
+    }
+    const sawMaster = Array.isArray(masters) && masters.some(master => !!master && typeof master === 'object' && String((master as { project?: unknown }).project) === MASTER_PROJECT);
+    return { sawMaster, units };
+  }
+  const perItem = perItemOf(value);
+  return perItem ? masterUnits(perItem) : null;
 }
 
 function perItemOf(value: unknown): unknown[] | null {
@@ -522,9 +548,8 @@ async function markEffortMaterialize(moduleName: string, rows: UnitRow[]): Promi
     console.error(`agentNewReleaseL1 could not read changeEffort.json for materialize: ${reason}`);
     return;
   }
-  const perItem = perItemOf(parsed);
-  if (!perItem) return;
-  const listed = masterUnits(perItem);
+  const listed = effortUnits(parsed);
+  if (!listed) return;
   const paths = new Set<string>();
   for (const unit of listed.units) {
     if (unit.bucket !== 'materialize') continue;

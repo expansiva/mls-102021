@@ -1115,4 +1115,48 @@ test('d1_356: a system def that gained an operation keeps them too (the material
   assert.equal(retitled.texts['l1/tarefas/layer_1_external/connections/repoHost.ts'], undefined);
 });
 
+// d1_356: the effort of a change already implemented keeps its `perItem` for good. What the effort asks as a whole is its `merged`: a unit whose def regenerates is listed there as such, and not as `materialize`.
+function mergedEffort(perItemMaterialize: unknown[], merged: { regenerateDefs?: unknown[]; materialize?: unknown[] }): string {
+  return `${JSON.stringify({
+    masters: [{ project: '102021', kind: 'l1', device: 'web' }],
+    perItem: [{ answers: [{ master: { project: '102021', kind: 'l1' }, create: [], regenerateDefs: [], remove: [], materialize: perItemMaterialize }] }],
+    merged: { create: [], regenerateDefs: merged.regenerateDefs || [], materialize: merged.materialize || [], remove: [] },
+  })}\n`;
+}
+
+async function effortRun(t: { after(fn: () => void): void }, effort: string): Promise<{ result: string; texts: Record<string, string> }> {
+  const stor = installStor();
+  t.after(() => stor.restore());
+  seedPlan(stor.add);
+  completeReport(stor.add);
+  const body = defText(createTarefa);
+  stor.add(1, 'tarefas_old/layer_2_application/usecases', 'createTarefa', '.defs.ts', body);
+  stor.add(1, 'tarefas_old/layer_2_application/usecases', 'createTarefa', '.ts', 'OLD_TS\n');
+  stor.add(1, 'tarefas/layer_2_application/usecases', 'createTarefa', '.defs.ts', body);
+  stor.add(1, 'tarefas/layer_2_application/usecases', 'createTarefa', '.ts', 'NEW_TS\n');
+  stor.add(4, 'tarefas/pool/l4', 'changeEffort', '.json', effort);
+  return { result: await run(), texts: stor.texts() };
+}
+
+test('d1_356: the effort reads its merged: a unit that only the per-item answer lists as materialize (the merged regenerates it) does not make an equal def mudou', async (t) => {
+  const path = 'l1/tarefas/layer_2_application/usecases/createTarefa.defs.ts';
+  const unit = { kind: 'usecase', id: 'createTarefa', path };
+  const { result, texts } = await effortRun(t, mergedEffort([unit], { regenerateDefs: [{ project: '102021', ...unit }] }));
+  assert.match(result, /usecase createTarefa: igual /);
+  assert.equal(result.includes('effort materialize'), false);
+  assert.equal(texts['l1/tarefas/layer_2_application/usecases/createTarefa.ts'], 'OLD_TS\n');
+});
+
+test('d1_356: a unit the merged lists as materialize still comes out mudou (effort materialize); a merged of another master does not; a file with no merged is read per item as before', async (t) => {
+  const path = 'l1/tarefas/layer_2_application/usecases/createTarefa.defs.ts';
+  const unit = { kind: 'usecase', id: 'createTarefa', path };
+  const listed = await effortRun(t, mergedEffort([], { materialize: [{ project: '102021', ...unit }] }));
+  assert.match(listed.result, /usecase createTarefa: mudou \(effort materialize\) /);
+  assert.equal(listed.texts['l1/tarefas/layer_2_application/usecases/createTarefa.ts'], undefined);
+  const other = await effortRun(t, mergedEffort([], { materialize: [{ project: '102020', ...unit }] }));
+  assert.match(other.result, /usecase createTarefa: igual /);
+  const old = await effortRun(t, effortFile({ materialize: [unit] }));
+  assert.match(old.result, /usecase createTarefa: mudou \(effort materialize\) /);
+});
+
 });
