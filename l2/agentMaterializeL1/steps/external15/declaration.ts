@@ -149,6 +149,19 @@ export function withFixedSettings(code: string, facts: ExternalFacts): string {
   return `${code.slice(0, range.start)}${JSON.stringify(value, null, 2)}${code.slice(range.end)}`;
 }
 
+/**
+ * d1_357 s2: the description of each operation the declaration has is the one of the L4 (the gate asks for it as written), so code writes it over the file, by `operationId`, as it writes the
+ * settings. An operation the L4 does not have is left alone (the gate says so), and so is any other member of the operation. A file whose object cannot be read is returned as it came.
+ */
+export function withFixedOperationTexts(code: string, facts: ExternalFacts): string {
+  const range = declarationRange(code);
+  const literal = declarationLiteral(code);
+  if (!range || 'problem' in literal || !isRecord(literal.value) || !Array.isArray(literal.value.operations)) return code;
+  const wanted = new Map(facts.operations.map(item => [item.operationId, item.description]));
+  const operations = literal.value.operations.map(item => (isRecord(item) && wanted.has(text(item.operationId)) ? { ...item, description: wanted.get(text(item.operationId)) } : item));
+  return `${code.slice(0, range.start)}${JSON.stringify({ ...literal.value, operations }, null, 2)}${code.slice(range.end)}`;
+}
+
 export function declarationLiteral(code: string): { value: unknown } | { problem: string } {
   const start = defaultObjectStart(code);
   if (start < 0) return { problem: 'The file must default-export the declaration object: `export default { ... }` or `const declaration: ExternalSystemDeclaration = { ... }; export default declaration;`.' };
@@ -187,7 +200,8 @@ export function declarationOperationsKept(code: string, facts: ExternalFacts): b
   const value = literal.value;
   if (value.systemId !== facts.systemId || value.title !== facts.title || value.description !== facts.description) return false;
   const old = list(value.operations);
-  return old.length > 0 && old.every(item => facts.operations.some(next => next.operationId === text(item.operationId) && next.direction === text(item.direction) && next.description === text(item.description)));
+  // d1_357 s2: the description of an operation is the L4's text, written into the declaration by code (`withFixedOperationTexts`): a description that moved is not an operation that changed.
+  return old.length > 0 && old.every(item => facts.operations.some(next => next.operationId === text(item.operationId) && next.direction === text(item.direction)));
 }
 
 function exportedNames(code: string): Set<string> {

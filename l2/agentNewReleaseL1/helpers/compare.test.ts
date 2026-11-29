@@ -338,13 +338,13 @@ test('d1_210: an equal system def brings back the declaration, the adapter and b
   assert.equal(Object.keys(texts).some(path => path.includes('_old')), false);
 });
 
-test('d1_210: a system def that changed an operation drops the declaration and the adapter so both are generated again', async (t) => {
+test('d1_210: a system def that changed the direction of an operation drops the declaration and the adapter so both are generated again', async (t) => {
   const stor = installStor();
   t.after(() => stor.restore());
   seedPlan(stor.add);
   completeReport(stor.add);
   const changed = structuredClone(repoHost);
-  changed.data.operations = [{ ...changed.data.operations[0], description: 'The changes since the last push.' }];
+  changed.data.operations = [{ ...changed.data.operations[0], direction: 'serve' }];
   const folder = 'layer_1_external/connections';
   stor.add(1, `tarefas_old/${folder}`, 'repoHost', '.defs.ts', defText(repoHost));
   stor.add(1, `tarefas_old/${folder}`, 'repoHost', '.ts', 'OLD_DECLARATION\n');
@@ -1102,6 +1102,12 @@ test('d1_356: a system def that moved only in its settings keeps the declaration
   assert.equal(texts[`l1/tarefas/${folder}/repoHostAdapter.ts`], 'NEW_ADAPTER\n');
   assert.equal(texts['l1/tarefas/pipeline/agentMaterializeL1/external/repoHost.json'], '{"receipt":"fresh declaration"}\n');
   assert.equal(Object.keys(texts).some(path => path.includes('_old')), false);
+});
+
+test('d1_357: a system def that moved only the description of an operation keeps the declaration and the adapter too (the declaration gets the L4 text by code)', async (t) => {
+  const { texts } = await connectionRun(t, def => { def.data.operations = [{ ...def.data.operations[0], description: 'The changes since the last push.' }]; });
+  assert.equal(texts['l1/tarefas/layer_1_external/connections/repoHost.ts'], 'NEW_DECLARATION\n');
+  assert.equal(texts['l1/tarefas/layer_1_external/connections/repoHostAdapter.ts'], 'NEW_ADAPTER\n');
 });
 
 test('d1_356: a system def that gained an operation keeps them too (the materialize repaired them from the old files); one that lost an operation does not', async (t) => {

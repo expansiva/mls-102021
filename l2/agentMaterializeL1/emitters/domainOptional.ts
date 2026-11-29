@@ -18,6 +18,14 @@ import { systemIdentity, systemVersion } from '/_102021_/l2/helpers/l1Defs/discl
 export function domainOptionalPaths(entity: M1Definition, ontologySource: string | null): Set<string> | null {
   // An MDM entity too (07/10): the engine may lack what its l4 does not require (a patient with no docId).
   const target = text(entity.data.storageTarget);
+  // d1_357: an entity kept outside the module (`external`) is read, never written, and the other system may answer without an object (`lastDeliveryError` is there only when Telegram has one). An object
+  // field the l4 does not require is optional in its type, as on an entity the module stores; its required fields stay required inside it. The other fields of an external entity are typed as before.
+  if (target === 'external' && ontologySource !== null) {
+    const required = ontologyRequired(ontologySource);
+    if (!required) return null;
+    const names = (Array.isArray(entity.data.fields) ? entity.data.fields.filter(isRecord) : []).map(field => text(field.name)).filter(Boolean);
+    return new Set(names.filter(path => path !== 'details' && !required.has(path) && names.some(other => other.startsWith(`${path}.`))));
+  }
   if ((target !== 'moduleDatabase' && target !== 'mdm') || ontologySource === null) return new Set();
   const requiredFields = ontologyRequired(ontologySource);
   if (!requiredFields) return null;

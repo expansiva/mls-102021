@@ -216,7 +216,7 @@ function rowsOf(
 }
 
 /**
- * d1_356: the def of a system moved without taking an operation out or changing one (direction, description), and its id, title, description and dependencies are the same: it gained operations
+ * d1_356: the def of a system moved without taking an operation out or changing its direction (d1_357: the description is the L4's text, written by code), and its id, title, description and dependencies are the same: it gained operations
  * or only its settings moved. The declaration and the adapter that the materialize made for the new def (from the old files, by code and, for what code cannot answer, a repair) are the answer.
  */
 export function operationsKept(next: string, prior: string): boolean {
@@ -228,7 +228,8 @@ export function operationsKept(next: string, prior: string): boolean {
     const rows = (value: unknown): Array<{ operationId?: unknown; direction?: unknown; description?: unknown }> => (Array.isArray(value) ? value.filter((row): row is { operationId?: unknown } => !!row && typeof row === 'object') : []);
     const have = rows(left.data?.operations);
     const old = rows(right.data?.operations);
-    return old.length > 0 && old.every(row => have.some(next => next.operationId === row.operationId && next.direction === row.direction && next.description === row.description));
+    // d1_357 s2: the description of an operation is the L4's text; the declaration gets it by code. A description that moved is not an operation that changed.
+    return old.length > 0 && old.every(row => have.some(next => next.operationId === row.operationId && next.direction === row.direction));
   } catch {
     return false;
   }

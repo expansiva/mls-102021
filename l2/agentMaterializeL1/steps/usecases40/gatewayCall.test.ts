@@ -258,3 +258,22 @@ void test('d1_269: the def says where a field of the call comes from; the contex
     assert.equal(/does not declare it/u.test(text), false);
   });
 });
+
+void test('d1_357 s1: a field a request passes from the record that owns it (secretFrom) is said with who read it, from which record and by which id; a usecase with no secretFrom keeps the sentence of d1_354', async () => {
+  await withHost(async () => {
+    const { ctx } = setup('moduleDatabase');
+    const units = (ctx as unknown as { units: M12Unit[] }).units;
+    const create = units.find(item => item.definition.artifactId === 'createContentFile')!;
+    (create.definition.data as Record<string, unknown>).calls = [{ call: 'github.gravarArquivo', input: [{ field: 'caminho', from: { kind: 'input', field: 'caminho' } }] }];
+    const plainText = await connectionGatewaySection(ctx, 'createContentFile', 'createContentFile');
+    assert.equal(/already read it on the server/u.test(plainText), false, 'no secretFrom: no sentence about a read');
+    const request = unit('requestService', 'files', { requests: [{ route: 'conteudo.files.view', uses: ['createContentFile', 'listContentFile'], secretFrom: [{ usecase: 'createContentFile', field: 'caminho', entity: 'RepositoryEntry', path: 'details.path', idFrom: 'id', read: 'listContentFile' }] }] }, `_${PROJECT}_/l1/${MODULE}/layer_2_application/requests/files.defs.ts`);
+    units.push(request);
+    const text = await connectionGatewaySection(ctx, 'createContentFile', 'createContentFile');
+    assert.match(text, /The request conteudo\.files\.view already read it on the server: it reads the RepositoryEntry record that `input\.id` names \(with `listContentFile`\) and passes `details\.path` of that record as `caminho`\. That read is the server-side read the rules ask for: this usecase does not read the RepositoryEntry, has no repository of it, and has no gap to list for `caminho`\./u);
+    // The sentence is for the usecase the secretFrom names, not for another.
+    const other = units.find(item => item.definition.artifactId === 'listContentFile')!;
+    (other.definition.data as Record<string, unknown>).calls = [{ call: 'github.lerArquivo', input: [{ field: 'caminho', from: { kind: 'input', field: 'caminho' } }] }];
+    assert.equal(/already read it on the server/u.test(await connectionGatewaySection(ctx, 'listContentFile', 'listContentFile')), false);
+  });
+});

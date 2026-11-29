@@ -8,6 +8,7 @@ import { CM_CALL_RULES } from '/_102021_/l2/agentMaterializeL1/helpers/cmClientT
 import { stage2 } from '/_102021_/l2/agentMaterializeL1/helpers/m12Stage2.js';
 import { connectionCatalogSource, siblingDeclarationImports } from '/_102021_/l2/agentMaterializeL1/helpers/catalogSource.js';
 import { emitUsecase, emittedValueExports, ontologyRef } from '/_102021_/l2/agentMaterializeL1/emitters/emit.js';
+import { secretSourcesOf } from '/_102021_/l2/agentMaterializeL1/helpers/secretSource.js';
 import { catalogOperations, expectVersionType } from '/_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.js';
 import { PLATFORM_FILES } from '/_102021_/l2/agentMaterializeL1/emitters/context.js';
 import { READ_NEVER_FAILS } from '/_102021_/l2/agentMaterializeL1/helpers/readNeverFails.js';
@@ -474,8 +475,16 @@ export async function connectionGatewaySection(ctx: M12Context, functionName: st
       // d1_354 s2: a field the def takes from the usecase INPUT is given, not missing: the input declares it (typed as the catalog types it) and the call takes it as it comes. A field read from a record is built from that record.
       const fromInput = chosen.filter(item => item.from.kind === 'input');
       const fromRecord = chosen.filter(item => item.from.kind !== 'input');
+      // d1_357 s1: a field a request passes from the record that owns it (`secretFrom` of the request row) is said with who read it, from which record and by which id: that read, on the server, is
+      // the one the rules ask for, and this usecase does not read the owner. Without a `secretFrom` the sentence is the one of d1_354.
+      const secretRows = secretSourcesOf(ctx.units.filter(item => item.definition.artifactType === 'requestService').flatMap(item => (Array.isArray(item.definition.data.requests) ? item.definition.data.requests : [])))
+        .filter(item => item.usecase === artifactId || item.usecase === functionName);
+      const readBy = (field: string): string => {
+        const row = secretRows.find(item => item.field === field);
+        return row ? ` The request ${row.route} already read it on the server: it reads the ${row.entity} record that \`input.${row.idFrom}\` names (with \`${row.read}\`) and passes \`${row.path}\` of that record as \`${field}\`. That read is the server-side read the rules ask for: this usecase does not read the ${row.entity}, has no repository of it, and has no gap to list for \`${field}\`.` : '';
+      };
       const sources = (fromInput.length
-        ? ` The def says ${fromInput.map(item => `\`${item.field}\` is ${callInputSourceText(item.from)}`).join('; ')}: the usecase input declares ${fromInput.length === 1 ? 'it' : 'them'}, typed as the catalog types the field, and the call takes ${fromInput.length === 1 ? 'it' : 'them'} as ${fromInput.length === 1 ? 'it comes' : 'they come'}. The caller fills ${fromInput.length === 1 ? 'it' : 'them'}; the file reads no other place for ${fromInput.length === 1 ? 'it' : 'them'} and never refuses at run time for ${fromInput.length === 1 ? 'it' : 'them'}.`
+        ? ` The def says ${fromInput.map(item => `\`${item.field}\` is ${callInputSourceText(item.from)}`).join('; ')}: the usecase input declares ${fromInput.length === 1 ? 'it' : 'them'}, typed as the catalog types the field, and the call takes ${fromInput.length === 1 ? 'it' : 'them'} as ${fromInput.length === 1 ? 'it comes' : 'they come'}.${fromInput.map(item => readBy(item.field)).join('')} The caller fills ${fromInput.length === 1 ? 'it' : 'them'}; the file reads no other place for ${fromInput.length === 1 ? 'it' : 'them'} and never refuses at run time for ${fromInput.length === 1 ? 'it' : 'them'}.`
         : '') + (fromRecord.length
         ? ` The def says where ${fromRecord.map(item => `\`${item.field}\``).join(', ')} comes from, and the usecase input does not declare it: ${fromRecord.map(item => `\`${item.field}\` is ${callInputSourceText(item.from)}`).join('; ')}. Build it from that source.`
         : '');

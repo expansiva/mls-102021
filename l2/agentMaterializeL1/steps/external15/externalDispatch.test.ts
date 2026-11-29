@@ -13,7 +13,7 @@ import { M12_ADAPTER_AGENT_NAME } from '/_102021_/l2/agentMaterializeL1/helpers/
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { fileRef } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { readOptional, sha256Text, writeUnitStatus, type M12UnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
-import { declarationLiteral, declarationOperationsKept, declarationProblems, externalFacts } from '/_102021_/l2/agentMaterializeL1/steps/external15/declaration.js';
+import { declarationLiteral, declarationOperationsKept, declarationProblems, externalFacts, withFixedOperationTexts } from '/_102021_/l2/agentMaterializeL1/steps/external15/declaration.js';
 
 const PROJECT = 102099;
 const MODULE = 'codeReview';
@@ -194,14 +194,14 @@ void test('d1_353 s2: the def only gained an operation: the declaration on disk 
   }
 });
 
-void test('d1_353 s2: anything but growth is generated as before (a target): a text of an operation that moved, an operation taken out, a hand edit, a file that cannot be read', async () => {
-  const moved = (description: string): Op[] => [{ ...PUSHED, description }, STATUS];
-  assert.deepEqual((await dispatchMoved([PUSHED], defOf(moved('A change landed.')), BY_TARGET)).workers.map(item => item.attempt), [1], 'text of an old operation moved');
+void test('d1_353 s2: anything but growth is generated as before (a target): the direction of an operation that moved, an operation taken out, a hand edit, a file that cannot be read', async () => {
+  const moved = (direction: string): Op[] => [{ ...PUSHED, direction }, STATUS];
+  assert.deepEqual((await dispatchMoved([PUSHED], defOf(moved('call')), BY_TARGET)).workers.map(item => item.attempt), [1], 'direction of an old operation moved');
   assert.deepEqual((await dispatchMoved([PUSHED, STATUS], defOf([PUSHED]), BY_TARGET)).workers.map(item => item.attempt), [1], 'operation taken out');
   assert.deepEqual((await dispatchMoved([PUSHED], defOf([PUSHED, STATUS]), BY_TARGET, text => `${text}// by hand\n`)).workers.map(item => item.attempt), [1], 'hand edit');
   assert.deepEqual((await dispatchMoved([PUSHED], defOf([PUSHED, STATUS]), BY_TARGET, () => 'export default {')).workers.map(item => item.attempt), [1], 'unreadable file');
   // The same moves under a scope run: reused (a scope never rewrites a file that exists).
-  assert.deepEqual((await dispatchMoved([PUSHED], defOf(moved('A change landed.')), { scope: MODULE })).workers, []);
+  assert.deepEqual((await dispatchMoved([PUSHED], defOf(moved('call')), { scope: MODULE })).workers, []);
 });
 
 void test('d1_353 s2: a setting text that moved with the new operation is still growth (the code writes the settings, the model never types them)', async () => {
@@ -214,7 +214,7 @@ void test('d1_355 s2: declarationOperationsKept: operations kept as they were (a
   assert.equal(declarationOperationsKept(declarationOf([PUSHED, STATUS]), facts), true, 'none added: only the settings (or nothing) moved');
   assert.equal(declarationOperationsKept(declarationOf([]), facts), false, 'an empty declaration is written, not repaired');
   assert.equal(declarationOperationsKept(declarationOf([{ ...PUSHED, direction: 'call' }]), facts), false, 'a direction moved');
-  assert.equal(declarationOperationsKept(declarationOf([PUSHED, { ...STATUS, description: 'Other.' }]), facts), false, 'a description moved');
+  assert.equal(declarationOperationsKept(declarationOf([PUSHED, { ...STATUS, description: 'Other.' }]), facts), true, 'a description moved: code writes the L4 text (d1_357 s2)');
   assert.equal(declarationOperationsKept(declarationOf([PUSHED, STATUS, { operationId: 'gone', direction: 'call', description: 'Gone.' }]), facts), false, 'an operation left the def');
   assert.equal(declarationOperationsKept('export default {', facts), false);
 });
@@ -255,8 +255,8 @@ void test('d1_355 s2: a settings move together with an operation the file lacks:
   assert.deepEqual(workers.map(item => item.attempt), [2]);
 });
 
-void test('d1_355 s2: an operation that moved is still written again (a target), even when the settings moved too', async () => {
-  const moved = defOf([{ ...PUSHED, description: 'A change landed.' }], 'Reads the repository.');
+void test('d1_355 s2: an operation whose direction moved is still written again (a target), even when the settings moved too', async () => {
+  const moved = defOf([{ ...PUSHED, direction: 'call' }], 'Reads the repository.');
   const { workers } = await dispatchSettingsMoved(moved, BY_TARGET, SETTINGS_ONLY_SPEC);
   assert.deepEqual(workers.map(item => item.attempt), [1]);
 });
@@ -285,7 +285,7 @@ void test('d1_356: from `_old` too, an operation that moved is written again fro
   const original = EXTERNAL_SPEC.gate;
   try {
     Object.assign(EXTERNAL_SPEC, { gate: SETTINGS_ONLY_SPEC.gate });
-    assert.deepEqual((await dispatchMoved([PUSHED], defOf([{ ...PUSHED, description: 'A change landed.' }]), BY_TARGET, undefined, true)).workers.map(item => item.attempt), [1], 'operation moved');
+    assert.deepEqual((await dispatchMoved([PUSHED], defOf([{ ...PUSHED, direction: 'call' }]), BY_TARGET, undefined, true)).workers.map(item => item.attempt), [1], 'operation moved');
     assert.deepEqual((await dispatchMoved([PUSHED], defOf([PUSHED], 'Reads the repository.'), BY_TARGET, text => `${text}// by hand\n`, true)).workers.map(item => item.attempt), [1], 'old file edited by hand');
   } finally {
     Object.assign(EXTERNAL_SPEC, { gate: original });
@@ -293,4 +293,36 @@ void test('d1_356: from `_old` too, an operation that moved is written again fro
   const added = await dispatchMoved([PUSHED], defOf([PUSHED, STATUS]), BY_TARGET, undefined, true);
   assert.deepEqual(added.workers.map(item => item.attempt), [2], 'operation added: repair from the old file');
   assert.equal(Object.values(added.files).find(item => item.shortName === 'repoHost_code')?.content, declarationOf([PUSHED]), 'the repair starts from the old file');
+});
+
+// d1_357 s2: the description of an operation is the L4's text, written into the declaration by code. A def that moved only the description of an operation does not call the model, whether the file is in place or in `_old`.
+const TEXT_GATE = async (_ctx: unknown, unit: { definition: { data: Record<string, unknown> } }, code: string): Promise<string[]> => declarationProblems(code, externalFacts(unit.definition.data), '// declaration').filter(problem => /^settings must|^Operation \w+: description must be the one of the L4/u.test(problem));
+
+async function withTextGate<T>(body: () => Promise<T>): Promise<T> {
+  const original = EXTERNAL_SPEC.gate;
+  try {
+    Object.assign(EXTERNAL_SPEC, { gate: TEXT_GATE });
+    return await body();
+  } finally {
+    Object.assign(EXTERNAL_SPEC, { gate: original });
+  }
+}
+
+void test('d1_357 s2: the def moved only the description of an operation: the file is fixed by code (no worker) in place and from `_old`, and the other members of the operation stay', async () => {
+  const moved = defOf([{ ...PUSHED, description: 'A change landed on the host.' }]);
+  for (const [name, run, fromOld] of [['target', BY_TARGET, false], ['scope', { scope: MODULE }, false], ['target from _old', BY_TARGET, true]] as const) {
+    const { workers, files } = await withTextGate(() => dispatchMoved([PUSHED], moved, run, undefined, fromOld));
+    assert.deepEqual(workers, [], name);
+    const written = await readOptional({ project: PROJECT, level: 1, folder: FOLDER, shortName: 'repoHost', extension: '.ts' });
+    const literal = declarationLiteral(written ?? declarationText(files)) as { value: { operations: Array<Record<string, unknown>> } };
+    assert.equal(literal.value.operations[0].description, 'A change landed on the host.', name);
+    assert.deepEqual(literal.value.operations[0].verify, { kind: 'token' }, `${name}: what the model analysed stays`);
+  }
+});
+
+void test('d1_357 s2: withFixedOperationTexts writes the L4 text by operationId, leaves an operation the L4 does not have, and an unreadable file', () => {
+  const facts = externalFacts({ systemId: 'repoHost', title: 'Repository host', description: 'Where the code lives.', settings: [], operations: [{ ...PUSHED, description: 'New text.' }] });
+  const fixed = declarationLiteral(withFixedOperationTexts(declarationOf([PUSHED, { operationId: 'extra', direction: 'call', description: 'Kept.' }]), facts)) as { value: { operations: Array<Record<string, unknown>> } };
+  assert.deepEqual(fixed.value.operations.map(item => [item.operationId, item.description]), [['changePushed', 'New text.'], ['extra', 'Kept.']]);
+  assert.equal(withFixedOperationTexts('export default {', facts), 'export default {');
 });
