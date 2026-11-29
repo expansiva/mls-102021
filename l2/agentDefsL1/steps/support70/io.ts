@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/support70/io.ts" enhancement="_blank"/>
 
+import { withGeneratedSettings, type D1DeclaredSystem } from '/_102021_/l2/agentDefsL1/steps/support70/generatedSettings.js';
 import { stepRunOf, type D1StepRun } from '/_102021_/l2/agentDefsL1/helpers/d1RunSummary.js';
 import { isRecord } from '/_102021_/l2/agentDefsL1/helpers/d1Artifact.js';
 import { draftFile } from '/_102021_/l2/agentDefsL1/helpers/d1Core.js';
@@ -923,9 +924,10 @@ function journeyListsStep(journeys: Record<string, unknown>, ref: string): boole
 }
 
 /** The systems this module declares in its L4 `externalSystems`. */
-async function ownSystemsOf(project: number, moduleName: string): Promise<DeclaredSystem[]> {
+async function ownSystemsOf(project: number, moduleName: string): Promise<D1DeclaredSystem[]> {
   const text = await readLogical(project, inputPaths(moduleName).integration);
-  return declaredSystemsOf(text ? parseD1Source(text, 'defs') : null);
+  const integration = text ? parseD1Source(text, 'defs') : null;
+  return withGeneratedSettings(declaredSystemsOf(integration), integration);
 }
 
 /**

@@ -224,3 +224,45 @@ void test('d1_218 s1: the declaration of the first generation, with the body of 
   const header = GITHUB.split('\n')[0];
   assert.deepEqual(declarationProblems(GITHUB, facts, header), []);
 });
+
+// d1_355: a setting the def carries `generated: true` is written into the declaration by code (never by the model), compared by the gate, and absent for every other setting.
+const GENERATED_FACTS = externalFacts({
+  systemId: 'telegram', title: 'Telegram', description: 'Bots.',
+  settings: [
+    { id: 'incomingMessageSecret', title: 'Secret', description: 'Checks incoming messages.', secret: true, generated: true },
+    { id: 'region', title: 'Region', description: 'Where.', secret: false },
+  ],
+  operations: [{ operationId: 'sendText', direction: 'call', description: 'Sends.' }],
+});
+
+void test('d1_355: externalFacts and the fixed settings carry generated only where the def has it', () => {
+  assert.deepEqual(GENERATED_FACTS.settings, [
+    { id: 'incomingMessageSecret', title: 'Secret', description: 'Checks incoming messages.', secret: true, generated: true },
+    { id: 'region', title: 'Region', description: 'Where.', secret: false },
+  ]);
+  const fixed = fixedPart(GENERATED_FACTS) as { settings: Array<Record<string, unknown>> };
+  assert.deepEqual(fixed.settings, [
+    { id: 'incomingMessageSecret', title: 'Secret', description: 'Checks incoming messages.', secret: true, generated: true },
+    { id: 'region', title: 'Region', description: 'Where.', secret: false },
+  ]);
+  // The model leaves the mark out or puts it on another setting: the code writes the settings of the def over the answer.
+  const wrong = `export default ${JSON.stringify({ schemaVersion: 'external-system-v1', systemId: 'telegram', settings: [{ id: 'region', secret: false, generated: true }], operations: [] })};\n`;
+  const written = declarationLiteral(withFixedSettings(wrong, GENERATED_FACTS)) as { value: { settings: Array<Record<string, unknown>> } };
+  assert.deepEqual(written.value.settings, fixed.settings);
+});
+
+void test('d1_355: a def with no generated gives the settings of before, key for key', () => {
+  const facts = externalFacts({ systemId: 's', title: 'T', description: 'D', settings: [{ id: 'k', title: 'K', description: 'Key.', secret: true }], operations: [] });
+  assert.deepEqual(facts.settings, [{ id: 'k', title: 'K', description: 'Key.', secret: true }]);
+  assert.equal(JSON.stringify((fixedPart(facts) as { settings: unknown[] }).settings), JSON.stringify([{ id: 'k', title: 'K', description: 'Key.', secret: true }]));
+});
+
+void test('d1_355: the gate refuses a declaration that lost the generated mark, and one that put it where the def has none', () => {
+  const header = '/// <mls fileReference="_102099_/l1/m/layer_1_external/connections/telegram.ts" enhancement="_blank"/>';
+  const declaration = (settings: unknown[]): string => `${header}\nexport default ${JSON.stringify({ schemaVersion: 'external-system-v1', systemId: 'telegram', title: 'Telegram', description: 'Bots.', settings, operations: [{ operationId: 'sendText', direction: 'call', description: 'Sends.' }] })};\n`;
+  const right = [{ id: 'incomingMessageSecret', title: 'Secret', description: 'Checks incoming messages.', secret: true, generated: true }, { id: 'region', title: 'Region', description: 'Where.', secret: false }];
+  const settingProblems = (code: string): string[] => declarationProblems(code, GENERATED_FACTS, header).filter(problem => problem.startsWith('settings must be exactly'));
+  assert.deepEqual(settingProblems(declaration(right)), []);
+  assert.equal(settingProblems(declaration(right.map(({ generated: _g, ...rest }) => rest))).length, 1, 'mark lost');
+  assert.equal(settingProblems(declaration(right.map(item => ({ ...item, generated: true })))).length, 1, 'mark on another setting');
+});

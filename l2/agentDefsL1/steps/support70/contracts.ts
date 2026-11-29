@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/support70/contracts.ts" enhancement="_blank"/>
 
+import type { D1DeclaredSystem } from '/_102021_/l2/agentDefsL1/steps/support70/generatedSettings.js';
 import type { DeclaredSystem } from '/_102021_/l2/helpers/connections/catalogResolve.js';
 import type { D1_MEASURED_PUBLISH, D1Definition } from '/_102021_/l2/agentDefsL1/helpers/d1Artifact.js';
 import type { D1PipelineItem } from '/_102021_/l2/agentDefsL1/helpers/d1Refs.js';
@@ -416,7 +417,7 @@ export interface D1SupportRequest {
   /** One plan per L4 process. The def is not emitted here. */
   processes: D1ProcessPlan[];
   /** The systems this module declares in its L4 (d1_208): one `externalConnection` def each. Absent: none. */
-  externalSystems?: readonly DeclaredSystem[];
+  externalSystems?: readonly D1DeclaredSystem[];
 }
 
 export interface D1SupportEmit {

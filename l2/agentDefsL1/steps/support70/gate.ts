@@ -1202,7 +1202,7 @@ export function emitExternalConnections(
       systemId: system.id,
       title: system.title,
       description: system.description,
-      settings: system.settings.map(item => ({ id: item.id, title: item.title, description: item.description, secret: item.secret })),
+      settings: system.settings.map(item => ({ id: item.id, title: item.title, description: item.description, secret: item.secret, ...(item.generated === true ? { generated: true } : {}) })),
       operations: system.operations.map(item => ({ operationId: item.operationId, direction: item.direction, description: item.description })),
     };
     const definition = definitionFor(request, 'externalConnection', system.id, data, 'pending');

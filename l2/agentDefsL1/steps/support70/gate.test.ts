@@ -25,6 +25,7 @@ import { fileInfoFromDisplay, sha256Text } from '/_102021_/l2/agentDefsL1/steps/
 import { adapterPipelineId, agendaSeedRequest, coreSupportRequest } from '/_102021_/l2/agentDefsL1/steps/support70/fixtures/cases.js';
 import { assembleD1Support, catalogOperationsOf, connectionCatalogs, inboundOperation } from '/_102021_/l2/agentDefsL1/steps/support70/io.js';
 import { parseD1Source as parseSource } from '/_102021_/l2/agentDefsL1/steps/input20/source.js';
+import { definitionIssues } from '/_102021_/l2/agentDefsL1/helpers/d1Artifact.js';
 import { buildD1Support, emitEffects, emitExternalConnections, emitRegistry, emitScope, emitSeeds } from '/_102021_/l2/agentDefsL1/steps/support70/gate.js';
 import { supportFilesToRemove } from '/_102021_/l2/agentDefsL1/steps/support70/io.js';
 import { fixtureLogicalRel } from '/_102021_/l2/helpers/l1Fixtures/fixtureDisk.js';
@@ -1606,4 +1607,38 @@ void test('an unbound outbound event takes the module-event publisher and an eve
   assert.equal(bound.some(item => item.code === 'EVENT_WITHOUT_USECASE'), false);
   const boundData = boundResult.emit.find(item => item.definition.artifactType === 'integrationOutbound')?.definition.data as { events: Array<Record<string, string>> };
   assert.deepEqual(boundData.events.map(item => `${item.consumer}:${item.mechanism}`), [`concluirRecebimento:${D1_MODULE_EVENT_PUBLISH.symbol}`]);
+});
+
+// d1_355: a setting the L4 marks `generated: true` reaches the def of the connection (the platform reads the mark in the declaration, and only there). A setting without the mark
+// is the row of before: no `generated: false`, so the def of a module without it is byte for byte the same.
+void test('d1_355: generated on the setting of the L4 reaches the def row and the validator accepts it; only true, and absent is absent', async () => {
+  const { withGeneratedSettings } = await import('/_102021_/l2/agentDefsL1/steps/support70/generatedSettings.js');
+  const { declaredSystemsOf } = await import('/_102021_/l2/helpers/connections/catalogResolve.js');
+  const integration = { externalSystems: [{ id: 'telegram', title: 'Telegram', description: 'Bots.', settings: [
+    { id: 'incomingMessageSecret', title: 'Secret', description: 'Checks incoming messages.', secret: true, generated: true },
+    { id: 'region', title: 'Region', description: 'Where.', secret: false },
+  ], operations: [{ operationId: 'sendText', direction: 'call', description: 'Sends.' }] }] };
+  const plain = declaredSystemsOf(integration);
+  const systems = withGeneratedSettings(plain, integration);
+  assert.deepEqual(systems[0].settings, [
+    { id: 'incomingMessageSecret', title: 'Secret', description: 'Checks incoming messages.', secret: true, generated: true },
+    { id: 'region', title: 'Region', description: 'Where.', secret: false },
+  ]);
+  const request = connectionRequest([]);
+  request.externalSystems = systems;
+  const problems: D1SupportProblem[] = [];
+  const { emit } = emitExternalConnections(request, problems);
+  assert.deepEqual(problems, []);
+  assert.deepEqual((emit[0].definition.data as { settings: unknown[] }).settings, [
+    { id: 'incomingMessageSecret', title: 'Secret', description: 'Checks incoming messages.', secret: true, generated: true },
+    { id: 'region', title: 'Region', description: 'Where.', secret: false },
+  ]);
+  assert.deepEqual(definitionIssues(emit[0].definition), [], 'the validator accepts generated: true');
+  // Without the mark in the L4 the result is the resolver's own, key for key.
+  const bare = { externalSystems: [{ id: 'repoHost', title: 'R', description: 'D.', settings: [{ id: 'accessKey', title: 'A', description: 'B.', secret: true }], operations: [{ operationId: 'x', direction: 'call', description: 'y' }] }] };
+  assert.equal(JSON.stringify(withGeneratedSettings(declaredSystemsOf(bare), bare)), JSON.stringify(declaredSystemsOf(bare)));
+  // Only `true`: the def of `generated: false` (or anything else) is refused, as the declaration of the platform refuses it.
+  const refused = JSON.parse(JSON.stringify(emit[0].definition)) as { data: { settings: Array<Record<string, unknown>> } };
+  refused.data.settings[0].generated = false;
+  assert.equal(definitionIssues(refused as never).some(issue => /settings\.0\.generated must be true/u.test(issue)), true);
 });

@@ -12,7 +12,7 @@ export interface ExternalFacts {
   systemId: string;
   title: string;
   description: string;
-  settings: Array<{ id: string; title: string; description: string; secret: boolean }>;
+  settings: Array<{ id: string; title: string; description: string; secret: boolean; generated?: true }>;
   operations: Array<{ operationId: string; direction: string; description: string }>;
 }
 
@@ -38,7 +38,7 @@ export function externalFacts(data: Record<string, unknown>): ExternalFacts {
     systemId: text(data.systemId),
     title: text(data.title),
     description: text(data.description),
-    settings: list(data.settings).map(item => ({ id: text(item.id), title: text(item.title), description: text(item.description), secret: item.secret === true })),
+    settings: list(data.settings).map(item => ({ id: text(item.id), title: text(item.title), description: text(item.description), secret: item.secret === true, ...(item.generated === true ? { generated: true as const } : {}) })),
     operations: list(data.operations).map(item => ({ operationId: text(item.operationId), direction: text(item.direction), description: text(item.description) })),
   };
 }
@@ -72,6 +72,8 @@ export function settingsOf(facts: ExternalFacts): Array<Record<string, unknown>>
     ...(item.title ? { title: item.title } : {}),
     ...(item.description ? { description: item.description } : {}),
     secret: item.secret,
+    // d1_355: the platform reads the mark in the declaration; only a setting the L4 marks carries it, and the code writes it (the model never types it).
+    ...(item.generated === true ? { generated: true } : {}),
   }));
 }
 
@@ -218,7 +220,7 @@ export function declarationProblems(code: string, facts: ExternalFacts, header: 
   if (value.title !== facts.title) problems.push('title must be the title of the L4 system, as written.');
   if (value.description !== facts.description) problems.push('description must be the description of the L4 system, as written.');
   const settings = list(value.settings);
-  const key = (item: Record<string, unknown>) => `${text(item.id)}:${item.secret === true}:${text(item.title)}:${text(item.description)}`;
+  const key = (item: Record<string, unknown>) => `${text(item.id)}:${item.secret === true}:${text(item.title)}:${text(item.description)}${item.generated === true ? ':generated' : ''}`;
   const wanted = settingsOf(facts).map(key);
   const given = settings.map(key);
   if (!sameSet(given, wanted)) problems.push(`settings must be exactly those of the L4, with the same secret flag and the same title and description: ${wanted.join(', ') || '(none)'}. Found: ${given.join(', ') || '(none)'}.`);

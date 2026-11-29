@@ -909,7 +909,7 @@ export function externalConnectionIssues(data: unknown): string[] {
     data.settings.forEach((row, index) => {
       const path = `data.settings.${index}`;
       if (!isRecord(row)) { issues.push(`Missing field ${path}.`); return; }
-      unknownKeys(row, ['id', 'title', 'description', 'secret'], path, issues);
+      unknownKeys(row, ['id', 'title', 'description', 'secret', 'generated'], path, issues);
       const id = needString(row, 'id', path, issues);
       tokenAt(id, `${path}.id`, issues);
       if (id && seen.has(id)) issues.push(`Duplicate ${path}.id ${id}.`);
@@ -917,6 +917,8 @@ export function externalConnectionIssues(data: unknown): string[] {
       needString(row, 'title', path, issues);
       needString(row, 'description', path, issues);
       needBoolean(row, 'secret', path, issues);
+      // d1_355: optional, and only `true` (the declaration of the platform refuses `generated: false`).
+      if (row.generated !== undefined && row.generated !== true) issues.push(`${path}.generated must be true when present.`);
     });
   }
   if (!Array.isArray(data.operations) || data.operations.length === 0) issues.push('Missing field data.operations.');

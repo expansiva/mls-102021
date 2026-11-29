@@ -804,6 +804,7 @@ export const D1_FIELD_READERS = {
   'externalConnection.settings.title': 'externalConnectionIssues',
   'externalConnection.settings.description': 'externalConnectionIssues',
   'externalConnection.settings.secret': 'externalConnectionIssues',
+  'externalConnection.settings.generated': 'externalConnectionIssues',
   'externalConnection.operations': 'externalConnectionIssues',
   'externalConnection.operations.operationId': 'externalConnectionIssues',
   'externalConnection.operations.direction': 'externalConnectionIssues',
