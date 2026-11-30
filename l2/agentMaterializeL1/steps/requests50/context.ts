@@ -354,6 +354,9 @@ export function accessSection(routes: readonly M12ContractRoute[], contractText:
     '  Apply it where the JSDoc says the route works on the caller\'s records; a route whose JSDoc lists public records',
     '  (published events, a catalog) lists them as the JSDoc says. An entity a broader grant the caller also holds',
     '  covers (organization, related) is not narrowed by an own grant.',
+    // d1_368: a rule that only says who may use a screen is the grant the controller already applies; the route names it and does not check the session again.
+    '- A rule that only says who may use a screen is applied by the controller\'s grant: name it in a comment where the route starts;',
+    '  do not check `actorScope`, `activeCompanyId` or the session again for it.',
     ...(shared ? ['- A route of several roles returns to each caller only what their grants disclose ("sees only"): leave',
       '  out of the output a field none of the caller\'s grants allows, as the contract type permits.'] : []),
     '',
