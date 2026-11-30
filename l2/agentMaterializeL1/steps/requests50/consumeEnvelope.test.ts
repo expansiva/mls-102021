@@ -138,7 +138,7 @@ void test('d1_225: an event line that writes nothing is a request service writte
   assert.equal(name, 'RepoHostRepositorioAlteradoMessage');
   const gate = requestGate(source, {
     header: source.split('\n')[0], contractsInterface: requestsTypeOfConsume([{ route: CONTEUDO_ROW.route, messageType: name }]),
-    routes: [{ route: CONTEUDO_ROW.route, kind: 'cmd', inputFields: [], actors: [], rules: [] }], project: 102099, moduleName: 'conteudo', pageId: 'repoHost', waived: new Set<string>(), serveUses: [], consumeMessages: [name],
+    routes: [{ route: CONTEUDO_ROW.route, kind: 'cmd', inputFields: [], actors: [], rules: [] }], project: 102099, moduleName: 'conteudo', pageId: 'repoHost', serveUses: [], consumeMessages: [name],
   } as never);
   assert.deepEqual(gate, []);
   // It compiles against the platform contracts, and the real envelope of the runtime is a value of its message type.

@@ -81,7 +81,7 @@ void test('d1_217 s2: a publisher with no L4, an event it does not declare and a
 
 void test('d1_217 s2: the recorded route passes the gate and calls the usecase in the transaction; one that does not is refused', async () => {
   const loaded = await loadRequestContext(ctxOf(files()), unit());
-  const gate = { header: RECORDED.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'purchasing', waived: new Set<string>(), serveUses: loaded.serveUses };
+  const gate = { header: RECORDED.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'purchasing', serveUses: loaded.serveUses };
   assert.deepEqual(requestGate(RECORDED, gate), []);
   const idle = RECORDED.replace('await createStockMove({ productId: line.productId, quantity: line.quantity }, ctx);', 'void line;');
   assert.ok(requestGate(idle, gate).some(item => item.includes('createStockMove')), 'the route must call its usecase');
@@ -93,7 +93,7 @@ void test('d1_217 s2: the recorded route passes the gate and calls the usecase i
 
 void test('d1_347 s1: a served route needs no runInTransaction when the platform opens the transaction (serveCm), and still needs it when it does not', async () => {
   const loaded = await loadRequestContext(ctxOf(files()), unit());
-  const gate = { header: RECORDED.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'purchasing', waived: new Set<string>(), serveUses: loaded.serveUses };
+  const gate = { header: RECORDED.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'purchasing', serveUses: loaded.serveUses };
   const noTransaction = RECORDED.replace('ctx.data.moduleData.runInTransaction(async () => {', '(async () => {').replace('    });\n    return', '    })();\n    return');
   assert.ok(requestGate(noTransaction, gate).some(item => item.includes('runInTransaction')), 'the model opens it: as before');
   assert.ok(!requestGate(noTransaction, { ...gate, platformTransaction: true }).some(item => item.includes('runInTransaction')), 'the platform opens it');

@@ -1205,7 +1205,6 @@ export function requestGate(code: string, input: {
   project: number;
   moduleName: string;
   pageId: string;
-  waived: ReadonlySet<string>;
   /** Enum pairs the code must translate with a typed one to one map. */
   externalEnums?: readonly ExternalEnumPair[];
   /** Serve and consume routes with `uses`: the body of each must call every one of them (d1_230). */
@@ -1265,9 +1264,6 @@ export function requestGate(code: string, input: {
     // d1_347 s7: every route served to the cm runs in the transaction `serveCm` opens, whether the def names usecases (`uses`) or a process (the gate asked the process routes for their own `runInTransaction`: it contradicted the phrase).
     const serveOpens = input.platformTransaction === true && ((input.serveUses ?? []).some(item => item.route === route.route) || (input.cmServeRoutes ?? []).includes(route.route));
     if (route.kind === 'cmd' && !onlyConfirms && !serveOpens && !code.includes('runInTransaction')) problems.push(`Command ${route.route} must run inside ctx.data.moduleData.runInTransaction (the contract command is atomic).`);
-    for (const ruleId of route.rules) {
-      if (!input.waived.has(ruleId) && !code.includes(ruleId)) problems.push(`Rule ${ruleId} of ${route.route} is not applied: name it where it is applied (a ruleId of an AppError, or a comment on the calculation).`);
-    }
   }
   const known = new Set(input.routes.map(route => route.route));
   for (const match of code.matchAll(new RegExp(`["'](${input.moduleName}\\.${input.pageId}\\.[A-Za-z0-9_]+)["']\\s*:`, 'gu'))) {
@@ -1367,7 +1363,7 @@ export async function requestAnswerProblems(ctx: M12Context, unit: M12Unit, code
   };
   return [
     ...waived.problems,
-    ...requestGate(code, { platformTransaction: stage2.on, cmServeRoutes: stage2.on ? data.cmServeRoutes ?? [] : [], siblingImports: await siblingDeclarationImports(ctx.read, ctx.run.project, ctx.run.module), header: data.header, contractsInterface: data.contractsInterface, routes: data.routes, project: ctx.run.project, moduleName: ctx.run.module, pageId: data.pageId, waived: waivedIds, externalEnums: data.externalEnums, serveUses: data.serveUses, secretSources: data.secretSources, arrivalUpserts: data.arrivalUpserts, usecaseInputs: await usecaseInputsOf(ctx), consumeMessages: consumeMarks(unit.definition.data).map(item => consumeMessageTypeName(item.mark)), ports: repositoryPortNames(ctx.units, item => String((item.definition.data as { interfaceName?: unknown }).interfaceName ?? item.definition.artifactId)), usecases: ctx.units.filter(item => item.definition.artifactType === 'usecase').map(item => item.unitId).sort() }),
+    ...requestGate(code, { platformTransaction: stage2.on, cmServeRoutes: stage2.on ? data.cmServeRoutes ?? [] : [], siblingImports: await siblingDeclarationImports(ctx.read, ctx.run.project, ctx.run.module), header: data.header, contractsInterface: data.contractsInterface, routes: data.routes, project: ctx.run.project, moduleName: ctx.run.module, pageId: data.pageId, externalEnums: data.externalEnums, serveUses: data.serveUses, secretSources: data.secretSources, arrivalUpserts: data.arrivalUpserts, usecaseInputs: await usecaseInputsOf(ctx), consumeMessages: consumeMarks(unit.definition.data).map(item => consumeMessageTypeName(item.mark)), ports: repositoryPortNames(ctx.units, item => String((item.definition.data as { interfaceName?: unknown }).interfaceName ?? item.definition.artifactId)), usecases: ctx.units.filter(item => item.definition.artifactType === 'usecase').map(item => item.unitId).sort() }),
     ...mdmInputProblems(code, data.mdmInputs),
     ...workflowRouteProblems(code, data.workflowRoutes),
     // d1_276: a route that passes the version to a usecase whose call takes it as a string never converts it.

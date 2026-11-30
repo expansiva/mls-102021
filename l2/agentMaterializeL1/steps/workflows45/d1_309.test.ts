@@ -29,7 +29,6 @@ const FIRST_NEW_ID = '`createOccurrenceContext(ctx, recordId)` makes the first `
 const CALL_OUTPUT = 'The output type of a `call` is resolved the same way as the input (`resolveInputType`, cited types three levels down).';
 const GATEWAY_ERROR = "new AppError(result.code, result.message, STATUS[result.code], result.code === 'disabled' && result.missing ? { missing: result.missing } : undefined)";
 const CONFLICT_ENDS = 'is the repeat only when it is thrown by the write of the record the repeat search of the L4 reads';
-const NOT_A_GAP = 'Guarantees the L4 and the platform do not give are not a SOURCE_GAP.';
 
 function extract(root: string, commit: string, paths: string[]): void {
   if (existsSync(path.join(root, paths[0]))) return;
@@ -72,12 +71,7 @@ async function loaded(moduleName: string, root: string, commit: string, marker: 
   return { human, units };
 }
 
-void test('d1_309 s1: arrival processes of telegram carry the four phrases (0790236f)', async () => {
-  const prompt = readFileSync(path.join(HERE, 'prompt.md'), 'utf8');
-  assert.ok(prompt.includes(NOT_A_GAP), 'prompt');
-  assert.match(prompt, /exclusion beyond unique keys and the transaction/u);
-  assert.match(prompt, /exactly once with a system outside/u);
-  assert.match(prompt, /still a gap/u);
+void test('d1_309 s1: arrival processes of telegram carry the phrases of the context (0790236f)', async () => {
   const { human, units } = await loaded('telegram', '/tmp/d1_309_real_079', '0790236f', 'l4/telegram/workflows.defs.ts', ['l1/telegram', 'l2/telegram', 'l4/telegram', 'l4/organization', 'l5']);
   const arrivals = units.filter(item => item.definition.artifactType === 'workflowProcess' && item.definition.data && typeof item.definition.data === 'object' && item.definition.data.receives);
   assert.ok(arrivals.length > 0, 'arrivals');

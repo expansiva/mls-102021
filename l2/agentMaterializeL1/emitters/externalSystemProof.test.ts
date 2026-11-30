@@ -183,7 +183,7 @@ void test('d1_208 s3: an import may name the declaration of the sibling system a
   assert.equal(usecase(elsewhere, allowed).length, 1, 'the declaration of a system no line names stays refused');
   assert.equal(usecase(declaration).length, 1, 'without the line the declaration is refused as before');
 
-  const routeInput = { header: '/// <mls fileReference="x" enhancement="_blank"/>', contractsInterface: '', routes: [], project: PROJECT, moduleName: USER_MODULE, pageId: 'p', waived: new Set<string>() };
+  const routeInput = { header: '/// <mls fileReference="x" enhancement="_blank"/>', contractsInterface: '', routes: [], project: PROJECT, moduleName: USER_MODULE, pageId: 'p' };
   const request = (specifier: string, siblingImports?: readonly string[]) => outside(requestGate(body(specifier), { ...routeInput, ...(siblingImports ? { siblingImports } : {}) }));
   assert.deepEqual(request(declaration, allowed), []);
   assert.equal(request(other, allowed).length, 1);

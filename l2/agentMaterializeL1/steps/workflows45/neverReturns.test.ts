@@ -36,7 +36,6 @@ void test('d1_288 s3: the toolCatalogRefresh recorded in be5e6203 (a function th
   assert.equal(problems.length, 1, problems.join('\n'));
   assert.ok(problems[0].startsWith(`${WORKFLOW_FUNCTION_NEVER_RETURNS}: \`applyReleaseCatalog\``), problems[0]);
   assert.match(problems[0], /ApplyReleaseCatalogOutput/u);
-  assert.match(problems[0], /sourceGaps/u);
 });
 
 void test('d1_288 s3: every approved process of the generated trees passes (replay)', () => {

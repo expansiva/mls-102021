@@ -81,7 +81,7 @@ void test('d1_232: the request context of a serve route of an upsert says how to
   const plain = await loadRequestContext({ run: { project: PROJECT, module: MODULE }, units: [unit], read: async (ref: string) => (ref.replace(/^\//u, '') === CATALOG_REF ? CATALOG : ref.includes('integration') ? integration({ entityEffects: [{ entityId: 'Thing', effects: ['create'] }] }) : null) } as never, unit);
   assert.deepEqual(plain.arrivalUpserts, []);
   assert.equal(plain.human.includes('Upserts of the routes'), false);
-  const gate = { header: loaded.human.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'cm', waived: new Set<string>() };
+  const gate = { header: loaded.human.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'cm' };
   const body = (inner: string) => `export const requests = { '${MODULE}.cm.record': async (input, ctx) => { ${inner} } };\n`;
   const blind = requestGate(body('return { status: "recorded" };'), { ...gate, arrivalUpserts: loaded.arrivalUpserts }).filter(item => item.startsWith('ARRIVAL_'));
   assert.equal(blind.length, 1);

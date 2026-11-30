@@ -348,17 +348,17 @@ void test('the request gate holds the contract routes, the atomic command and th
     "  'm.p.load': async function (input, ctx) { /* subtotalCalc */ return {}; },",
     "  'm.p.close': async function (input, ctx) { return ctx.data.moduleData.runInTransaction(async () => { throw new AppError('X', 'y', 400, { ruleId: 'payRequired' }); }); },",
     '};'].join('\n');
-  assert.deepEqual(requestGate(good, { header, routes, project: 102047, moduleName: 'm', pageId: 'p', waived: new Set() }), []);
+  assert.deepEqual(requestGate(good, { header, routes, project: 102047, moduleName: 'm', pageId: 'p' }), []);
   const bad = [header, 'export const requests = {', "  'm.p.load': async function () { return {}; },", "  'm.p.extra': async function () { return {}; },", '};'].join('\n');
-  const problems = requestGate(bad, { header, routes, project: 102047, moduleName: 'm', pageId: 'p', waived: new Set(['subtotalCalc']) });
+  const problems = requestGate(bad, { header, routes, project: 102047, moduleName: 'm', pageId: 'p' });
   assert.ok(problems.some(item => item.includes('m.p.close of the contract has no function')));
   assert.ok(problems.some(item => item.includes('runInTransaction')));
   assert.ok(problems.some(item => item.includes('m.p.extra, which is not a route')));
   assert.ok(!problems.some(item => item.includes('subtotalCalc')), 'a rule declared not applicable is not required');
   const prescribed = good.replace('export const requests = {', 'export const requests: Record<string, (input: Record<string, unknown>, ctx: RequestContext) => Promise<Record<string, unknown>>> = {');
-  assert.ok(requestGate(prescribed, { header, routes, project: 102047, moduleName: 'm', pageId: 'p', waived: new Set() }).some(item => item.includes('Do not type a parameter `input: Record')), 'an input typed Record<…unknown> hides the contract input');
+  assert.ok(requestGate(prescribed, { header, routes, project: 102047, moduleName: 'm', pageId: 'p' }).some(item => item.includes('Do not type a parameter `input: Record')), 'an input typed Record<…unknown> hides the contract input');
   // With the page interface known, only the contract-mapped type passes, and escape casts are refused.
-  const withIface = { header, contractsInterface: 'PContracts', routes, project: 102047, moduleName: 'm', pageId: 'p', waived: new Set<string>() };
+  const withIface = { header, contractsInterface: 'PContracts', routes, project: 102047, moduleName: 'm', pageId: 'p' };
   assert.ok(requestGate(prescribed, withIface).some(item => item.includes('must be typed')), 'a Record<…unknown> type hides the output shape');
   const mappedGood = good.replace('export const requests = {', `export const requests: ${requestsTypeOf('PContracts')} = {`);
   assert.deepEqual(requestGate(mappedGood, withIface), []);
@@ -916,7 +916,7 @@ test('an l4 collection is a list, and an MDM entity follows the optionality of i
 test('a request never casts the contract input onto a usecase input', () => {
   const head = '/// <mls fileReference="_102047_/l1/agendaClinica/layer_2_application/requests/profissionais.ts" enhancement="_blank"/>';
   const code = `${head}\nexport const requests = { 'agendaClinica.profissionais.createProfessional': async function (input, ctx) { return { professional: await createProfissional(input as Parameters<typeof createProfissional>[0], ctx) }; } };`;
-  const problems = requestGate(code, { header: head, routes: [], project: 102047, moduleName: 'agendaClinica', pageId: 'profissionais', waived: new Set() });
+  const problems = requestGate(code, { header: head, routes: [], project: 102047, moduleName: 'agendaClinica', pageId: 'profissionais' });
   assert.ok(problems.some(problem => problem.includes('No `as Parameters<typeof <usecase>>[0]`')), problems.join('\n'));
 });
 

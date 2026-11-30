@@ -40,7 +40,7 @@ test('d1_248: AppError, a comment and a message with a value are not static plai
 });
 
 test('d1_248: requestGate carries the check', () => {
-  const problems = requestGate("export const requests = {};\nthrow new Error('Cannot be served');\n", { header: '', routes: [], project: 1, moduleName: 'm', pageId: 'p', waived: new Set() });
+  const problems = requestGate("export const requests = {};\nthrow new Error('Cannot be served');\n", { header: '', routes: [], project: 1, moduleName: 'm', pageId: 'p' });
   assert.equal(problems.some(item => item.startsWith('PLAIN_ERROR_STATIC')), true, problems.join('\n'));
 });
 
@@ -83,7 +83,7 @@ test('d1_251: the recorded my_conduct request of f45e1e26 imports listPersonalCo
   assert.deepEqual(unknownUsecaseImportProblems(code, [], own), [], 'no list, no check');
   // A usecase of another module (wfteste imports tarefas/listParticipante) is not this module's to judge.
   assert.deepEqual(unknownUsecaseImportProblems("import { listParticipante } from '/_102047_/l1/tarefas/layer_2_application/usecases/listParticipante.js';", ['x'], '/_102047_/l1/wfteste/'), []);
-  assert.equal(requestGate(code, { header: '', routes: [], project: 102047, moduleName: 'agents', pageId: 'my_conduct', waived: new Set(), usecases }).some(item => item.startsWith('USECASE_NOT_IN_MODULE')), true);
+  assert.equal(requestGate(code, { header: '', routes: [], project: 102047, moduleName: 'agents', pageId: 'my_conduct', usecases }).some(item => item.startsWith('USECASE_NOT_IN_MODULE')), true);
 });
 
 test('d1_254: the recorded agents request of f45e1e26 (AppError 502 before any read) is refused; the other recorded requests pass', () => {

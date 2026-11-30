@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/workflows45/neverReturns.ts" enhancement="_blank"/>
 
 // d1_288 s3: a function of the process whose result has fields and whose body never reaches a `return` with a value. It compiles when the body only throws, so the
-// compiler does not see it, and a function that always refuses is the code of a source that lacks something (the model should have said it in `sourceGaps`).
+// compiler does not see it, and a function that always refuses is the code of a source that lacks something.
 // No word is searched (no `unsupported`, no `NOT_IMPLEMENTED`, no error code): only the shape of the body. Pure text, no import of a runtime.
 
 import { codeOnly } from '/_102021_/l2/agentMaterializeL1/helpers/codeTokens.js';
@@ -68,7 +68,7 @@ export function neverReturnsProblems(source: string): string[] {
     const type = resultType(source.slice(found.start, found.bodyOpen));
     if (!resultHasFields(type, source)) continue;
     if (returnsAValue(source.slice(found.bodyOpen + 1, found.end - 1))) continue;
-    problems.push(`${WORKFLOW_FUNCTION_NEVER_RETURNS}: \`${found.name}\` returns \`${type}\` and no path of its body returns a value. If the source does not give what the result is made of, do not throw in its place: list it in \`sourceGaps\`.`);
+    problems.push(`${WORKFLOW_FUNCTION_NEVER_RETURNS}: \`${found.name}\` returns \`${type}\` and no path of its body returns a value.`);
   }
   return problems;
 }

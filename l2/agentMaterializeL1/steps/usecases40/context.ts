@@ -752,10 +752,7 @@ export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?
     ? ['The deterministic recipe produced this file. Keep what is right; it is a draft, not the answer.', fence('ts', draft.source.slice(0, 16000))].join('\n\n')
     : `The deterministic recipe could not produce this usecase: ${draft.refusal.slice(0, 16000)}`));
   if (rules.length) parts.push(section('Rules this usecase must apply (rulesApplied, with the l4 text; enforce each one, or declare it notApplicable with the reason)', rules.map(rule => `- ${rule.ruleId}: ${rule.text}`).join('\n')));
-  if (unbound.length) parts.push(section('Rules of this entity that no transition binds', [
-    'Honor those this operation governs; an `AppError` with `ruleId` only when the rule refuses something here.',
-    ...unbound.map(rule => `- ${rule.ruleId}: ${rule.text}`),
-  ].join('\n')));
+  if (unbound.length) parts.push(section('Rules of this entity that no transition binds (l4 text, for information)', unbound.map(rule => `- ${rule.ruleId}: ${rule.text}`).join('\n')));
   const authority = ctx.units.find(item => item.definition.artifactType === 'authorityMap');
   if (authority) {
     const authoritySource = await readOptional(authority.output) ?? JSON.stringify(authority.definition.data);
@@ -763,7 +760,7 @@ export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?
   }
   const shownRuleIds = new Set([...ruleIds, ...unboundIds]);
   const others = ruleTexts(rulesSource, allRuleIds(rulesSource).filter(ruleId => !shownRuleIds.has(ruleId)));
-  if (others.length) parts.push(section('Other rules of the module (l4 text: a rule about this entity and operation that the def missed is enforced here too)', others.map(rule => `- ${rule.ruleId}: ${rule.text}`).join('\n')));
+  if (others.length) parts.push(section('Other rules of the module (l4 text, for information)', others.map(rule => `- ${rule.ruleId}: ${rule.text}`).join('\n')));
   const dependencies = dependencyUnits(ctx, unit);
   const externalIds = externalEntityIds(ctx.units);
   for (const dep of dependencies) {

@@ -529,7 +529,6 @@ test('createExecutionSummary of agents: a reason waives the rules that do not go
       .join('\n');
     const code = `${loaded.header}\n${body}`;
     const unboundSection = loaded.human.split('## Rules of this entity that no transition binds')[1]?.split('\n## ')[0] ?? '';
-    assert.match(unboundSection, /Honor those this operation governs/u);
     assert.match(unboundSection, /activityNewestFirst: An agent's activity is listed newest first\./u);
     assert.equal(unboundSection.includes('notApplicable'), false);
     const unbound = (planned.definition.data.rulePlan as Array<{ ruleId: string; enforcement: string; gap: string }>)
@@ -581,7 +580,6 @@ test('createTool of agents: unbound rules are in the context and out of the gate
     const human = (await loadUsecaseContext(ctx as never, usecase)).human;
     const section = human.split('## Rules of this entity that no transition binds')[1]?.split('\n## ')[0] ?? '';
     assert.match(section, /toolNeverDeleted: A tool is never deleted from the catalog/u);
-    assert.match(section, /Honor those this operation governs/u);
     assert.equal(section.includes('notApplicable'), false);
   } finally {
     (globalThis as { mls: unknown }).mls = previous;

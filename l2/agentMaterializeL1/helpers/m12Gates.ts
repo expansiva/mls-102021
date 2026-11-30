@@ -1074,19 +1074,6 @@ export function upstreamThrowWithoutReadProblems(code: string): string[] {
   return problems;
 }
 
-/**
- * d1_354 s2: a usecase that refuses at run time with a `SOURCE_GAP` stands for something the source does not give. The model says what is missing in `sourceGaps`
- * (the unit then stops with that list), as the workflow service already does (d1_288); a file that throws it is a file that was marked ready with a hole in it.
- */
-export function sourceGapThrownProblems(code: string): string[] {
-  const clean = blankComments(code);
-  const problems: string[] = [];
-  for (const match of clean.matchAll(/\bnew\s+AppError\s*\(\s*(['"`])SOURCE_GAP\1/gu)) {
-    problems.push(`SOURCE_GAP_THROWN (line ${lineOf(clean, match.index ?? 0)}): the file refuses at run time with a SOURCE_GAP to stand for something the source does not give. Do not write code that refuses in its place: list what is missing in \`sourceGaps\` as { needs, why } and the unit stops with that list. If the source does give it (the def says where a field of the call comes from, the usecase input declares it), use it.`);
-  }
-  return problems;
-}
-
 /** The text of the block that opens at `open` (a `{`), without the braces; strings are not looked into. Null when it is not closed. */
 function blockBody(text: string, open: number): string | null {
   let depth = 0;
@@ -1160,7 +1147,6 @@ export function usecaseGate(code: string, input: M12CodeGateInput): string[] {
   if (/\bfetch\s*\(/u.test(code)) problems.push('No fetch().');
   if (/\blocalStorage\b|\bsessionStorage\b/u.test(code)) problems.push('No browser storage.');
   if (/catch\s*(\([^)]*\))?\s*\{\s*\}/u.test(code)) problems.push('No empty catch: an error names its cause.');
-  problems.push(...sourceGapThrownProblems(code));
   if (/\bas\s+unknown\s+as\b/u.test(code) || /\bas\s+any\b/u.test(code)) {
     problems.push('No `as unknown as` and no `as any`: they hide from the compiler an output that differs from the declared type (a list usecase returned a bare array while declaring { items, hasMore }). Return a value built with the declared type.');
   }

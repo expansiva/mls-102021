@@ -76,7 +76,6 @@ declared filter that is never applied returns the records of every parent (the i
 - The rules under "Rules this usecase must apply" are mandatory. One whose text is
   plainly about another operation or entity is not checked: list it in `notApplicable` with the reason.
   A rule under "Rules of this entity that no transition binds" is not mandatory and is not listed in `notApplicable`.
-  A rule of the module whose text is about this entity and operation is enforced even when the definition did not attach it.
 
 ## Typing (no compiler checks this file before it runs: write it so it compiles under `strict`)
 
@@ -130,6 +129,6 @@ declared filter that is never applied returns the records of every parent (the i
 
 ## Answer
 
-When the source does not give something the code needs (a field, a value, an operation, a way to read a record), do not write code that refuses at run time to stand for it (no `SOURCE_GAP` thrown): list it in `sourceGaps` as `{ needs, why }` and the unit stops with that list. `sourceGaps` is `[]` when the source gives everything. A field of a call that the def says is a field of the usecase input is given: the input declares it and the call takes it as it comes.
+A field of a call that the def says is a field of the usecase input is given: the input declares it and the call takes it as it comes.
 
-Return only the `writeUsecase` tool: the whole file in `code`, `notApplicable` (empty when every mandatory rule under "Rules this usecase must apply" applies) and `sourceGaps` (`[]`, or the gaps of the source).
+Return only the `writeUsecase` tool: the whole file in `code` and `notApplicable` (empty when every mandatory rule under "Rules this usecase must apply" applies).

@@ -1161,30 +1161,11 @@ export async function workflowAnswerProblems(ctx: M12Context, unit: M12Unit, cod
   ];
 }
 
-/** d1_288: what the source does not give. Each item: what the code needs and why the source does not carry it. Empty in the normal case. */
-const SOURCE_GAPS_SCHEMA: Record<string, unknown> = {
-  type: 'array',
-  description: 'What the source (the l4 process, the definition, the catalog) does not give and the code needs. Empty when the source gives everything. Never write code that refuses at run time in its place.',
-  items: {
-    type: 'object',
-    additionalProperties: false,
-    required: ['needs', 'why'],
-    properties: { needs: { type: 'string' }, why: { type: 'string' } },
-  },
-};
-
-const WORKFLOW_FILE_SCHEMA: Record<string, unknown> = {
-  ...M12_CODE_SCHEMA,
-  required: ['code', 'notApplicable', 'sourceGaps'],
-  properties: { ...(M12_CODE_SCHEMA.properties as Record<string, unknown>), sourceGaps: SOURCE_GAPS_SCHEMA },
-};
-
 const WORKFLOW_FUNCTION_SCHEMA: Record<string, unknown> = {
   type: 'object',
   additionalProperties: false,
-  required: ['code', 'notApplicable', 'sourceGaps'],
+  required: ['code', 'notApplicable'],
   properties: {
-    sourceGaps: SOURCE_GAPS_SCHEMA,
     code: { type: 'string', description: 'One function, from its comment through the closing brace of `export async function`.' },
     imports: { type: 'array', items: { type: 'string' }, description: 'New import lines this function needs. Omit a line the file already has.' },
     helpers: { type: 'string', description: 'New helper declarations inserted before the first exported function. Empty when none.' },
@@ -1293,7 +1274,7 @@ export const workflowSequence: M12SequenceSpec = {
     return (await ctx.read(fileRef(info))) ?? '';
   },
   parameters(phase) {
-    return phase === 'skeleton' || phase === 'final' ? WORKFLOW_FILE_SCHEMA : WORKFLOW_FUNCTION_SCHEMA;
+    return phase === 'skeleton' || phase === 'final' ? M12_CODE_SCHEMA : WORKFLOW_FUNCTION_SCHEMA;
   },
   async context(ctx, unit, phase, assembled, repair) {
     if (phase === 'final') return (await loadWorkflowContext(ctx, unit, repair)).human;

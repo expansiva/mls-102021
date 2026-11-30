@@ -123,7 +123,7 @@ void test('d1_256: the recorded requests of agents: the refused s11 attempt pass
 
 void test('d1_198: the request gate runs the map check only when the unit has pairs', () => {
   const header = '/// <mls fileReference="x" enhancement="_blank"/>';
-  const base = { header, routes: [], project: 7, moduleName: 'agents', pageId: 'p', waived: new Set<string>() };
+  const base = { header, routes: [], project: 7, moduleName: 'agents', pageId: 'p' };
   const code = `${header}\nexport const requests = {};\n`;
   assert.equal(requestGate(code, base).some(problem => /typed map/u.test(problem)), false);
   assert.equal(requestGate(`${code}${SENDS}`, { ...base, externalEnums: [INPUT_PAIR] }).some(problem => /typed map/u.test(problem)), true);

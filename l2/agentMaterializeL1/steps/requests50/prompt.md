@@ -49,12 +49,6 @@ leaves. You do not decide business: you do not invent a route, a field, a rule o
 - A command (`kind: 'cmd'`) is atomic: the whole function body runs inside
   `ctx.data.moduleData.runInTransaction(async (tx) => { const bound: RequestContext = { ...ctx, data: { ...ctx.data, moduleData: tx } }; … })`,
   and every usecase of the command is called with `bound`. Its return value is what the page redraws.
-- A rule a route lists is applied where the JSDoc says. Name it where it is applied: the `ruleId` of an
-  `AppError` (`new AppError('<CODE>', '<message>', <status>, { ruleId: '<ruleId>' })`) for a check, or a comment
-  with the rule id on a calculation. A rule a usecase already enforces for this call may be named in a comment
-  on that call only when that usecase really carries it (its code throws an AppError with that ruleId: see its
-  file under "Dependency"); a comment that hands a rule to a usecase that does not apply it is refused — check it
-  here instead. A listed rule that does not concern this route goes to `notApplicable`, with the reason.
 - A value a usecase returns may be `null` where the record has no such field (the platform MDM returns `null` for a
   document a patient does not have). `null` is the same as absent: test with `== null`, leave the optional field out of
   the output, and never throw because a field is `null`.

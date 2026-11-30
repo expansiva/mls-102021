@@ -110,7 +110,7 @@ void test('d1_224 s1: the route that calls the usecase with an empty text for a 
 
 void test('d1_224 s1: the three gates carry the cast and the empty literal, with the same messages', async () => {
   const inputs = await usecaseInputsOf(ctxFor('updateContentFile', UPDATE));
-  const requests = requestGate(ROUTE, { header: ROUTE.split('\n')[0], routes: [], project: 102047, moduleName: 'conteudo', pageId: 'repoHost', waived: new Set(), usecaseInputs: inputs });
+  const requests = requestGate(ROUTE, { header: ROUTE.split('\n')[0], routes: [], project: 102047, moduleName: 'conteudo', pageId: 'repoHost', usecaseInputs: inputs });
   assert.equal(requests.some(item => item.startsWith('EMPTY_REQUIRED_VALUE')), true);
   const usecase = usecaseGate(CREATE, { header: CREATE.split('\n')[0], functionName: 'createContentFile', project: 102047, moduleName: 'conteudo', ruleIds: [] });
   assert.equal(usecase.some(item => item.startsWith('CAST_EMPTY_RECORD')), true);

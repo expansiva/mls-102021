@@ -39,37 +39,6 @@ export const M12_CODE_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/** d1_354 s2: the answer of a usecase also carries `sourceGaps` (what the source does not give and the code needs), as the workflow file does (d1_288). */
-export const M12_CODE_WITH_GAPS_SCHEMA: Record<string, unknown> = {
-  ...M12_CODE_SCHEMA,
-  required: ['code', 'notApplicable', 'sourceGaps'],
-  properties: {
-    ...(M12_CODE_SCHEMA.properties as Record<string, unknown>),
-    sourceGaps: {
-      type: 'array',
-      description: 'What the source (the l4, the definition, the catalog) does not give and the code needs. Empty when the source gives everything. Never write code that refuses at run time in its place.',
-      items: { type: 'object', additionalProperties: false, required: ['needs', 'why'], properties: { needs: { type: 'string' }, why: { type: 'string' } } },
-    },
-  },
-};
-
-/** d1_288: a thing the source does not give and the code needs, as the model lists it in `sourceGaps`. */
-export interface M12SourceGap {
-  needs: string;
-  why: string;
-}
-
-/** The `sourceGaps` of an answer: a list the unit stops on, never repairs. Absent or empty: no gap. An item that is not `{ needs, why }` still counts, as text. */
-export function readSourceGaps(value: unknown): M12SourceGap[] {
-  if (!Array.isArray(value)) return [];
-  return value.map(item => {
-    const row = typeof item === 'object' && item !== null ? item as { needs?: unknown; why?: unknown } : {};
-    const needs = typeof row.needs === 'string' ? row.needs.trim() : typeof item === 'string' ? item.trim() : '';
-    const why = typeof row.why === 'string' ? row.why.trim() : '';
-    return { needs: needs || 'unnamed', why };
-  });
-}
-
 export interface M12Repair {
   problems: string[];
   previous: string | null;
@@ -125,8 +94,6 @@ export interface M12ModelLayerSpec {
    * (`dragOf`, `repairFromFile`, `fixByCode`, `checkKept`): what moved is looked at, and a model is called only for what code and the compiler cannot answer.
    */
   restoreFromOld?: boolean;
-  /** d1_354 s2: the tool parameters of the answer when the layer's differ from `M12_CODE_SCHEMA` (a usecase also lists `sourceGaps`). */
-  schema?: Record<string, unknown>;
   /** Problems of the answer, before anything is written. */
   gate(ctx: M12Context, unit: M12Unit, code: string, notApplicable: readonly M12RuleNotApplicable[]): Promise<string[]>;
 }
@@ -452,7 +419,7 @@ export function modelWorkerAgent(description: string, spec: M12ModelLayerSpec): 
       }
       const human = await spec.context(ctx, unit, await repairInput(args));
       if (systemFile.length + human.length > M12_PROMPT_LIMIT) throw new Error(`M12_PROMPT_LIMIT: ${systemFile.length + human.length}`);
-      return [m12PromptReady(context, parentStep, step, hookSequential, { system: systemFile, human, toolName: spec.toolName, toolDescription: spec.toolDescription, parameters: spec.schema ?? M12_CODE_SCHEMA })];
+      return [m12PromptReady(context, parentStep, step, hookSequential, { system: systemFile, human, toolName: spec.toolName, toolDescription: spec.toolDescription, parameters: M12_CODE_SCHEMA })];
     } catch (error) {
       const diagnostic = clip(errorText(error));
       await writeUnitStatus(args.project, args.module, { layer: spec.layer, unitId: args.unitId, defRef: '', status: 'failed', code: 'PROMPT_FAILED', attempt: args.attempt, diagnostic, inputHash: '', outputs: {} });
@@ -475,17 +442,8 @@ export function modelWorkerAgent(description: string, spec: M12ModelLayerSpec): 
       const { ctx, unit } = await unitOf(args);
       defRef = unit.defRef;
       inputHash = await unitInputHash(ctx, unit);
-      const payload = (m12ToolPayload(step, spec.toolName) ?? {}) as { code?: unknown; notApplicable?: unknown; sourceGaps?: unknown };
+      const payload = (m12ToolPayload(step, spec.toolName) ?? {}) as { code?: unknown; notApplicable?: unknown };
       const code = typeof payload.code === 'string' ? payload.code : '';
-      // d1_288: the model says the source does not give what the code needs. The unit stops refused with the list; a repair cannot create what the source lacks,
-      // and the file already on disk is left as it was (a sequence writes the file only when every function is accepted).
-      const gaps = readSourceGaps(payload.sourceGaps);
-      if (gaps.length) {
-        await writeDraft(args.project, args.module, spec.layer, args.unitId, DRAFT, code);
-        const diagnostic = gaps.map(gap => `${gap.needs}${gap.why ? `: ${gap.why}` : ''}`).map(line => clip(line, 600)).slice(0, 20).join('\n');
-        await writeUnitStatus(args.project, args.module, { layer: spec.layer, unitId: args.unitId, defRef, status: 'failed', code: 'SOURCE_GAP', attempt: args.attempt, diagnostic, inputHash, outputs: {} });
-        return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`M12_FAILED: SOURCE_GAP ${args.unitId}: ${diagnostic.replace(/\n/gu, ' | ')}`), 'input')];
-      }
       // Always overwrite: the repair must never read the draft of an older run.
       await writeDraft(args.project, args.module, spec.layer, args.unitId, DRAFT, code);
       if (spec.sequence) {

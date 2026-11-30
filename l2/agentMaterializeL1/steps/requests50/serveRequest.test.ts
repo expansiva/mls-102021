@@ -71,7 +71,7 @@ test('the serve gate accepts a catalog-typed requests and refuses fetch and call
     '};',
     '',
   ].join('\n');
-  const gate = { header, contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'cm', waived: new Set<string>(), catalogSpecifiers: loaded.catalogSpecifiers };
+  const gate = { header, contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'cm', catalogSpecifiers: loaded.catalogSpecifiers };
   assert.deepEqual(requestGate(good, gate), []);
   assert.ok(requestGate(`${good}\nconst gone = await fetch('https://example.test');\n`, gate).some(item => item.includes('fetch')));
   assert.ok(requestGate(`${good}\nawait callConnection('cm', 'record', {}, {});\n`, gate).some(item => item.includes('GATEWAY_BYPASS')));
@@ -336,7 +336,7 @@ void test('d1_207: the recorded route that applies the l4 rule (filters the assi
   const read = async (ref: string) => (ref.replace(/^\//u, '') === PLATFORM_CATALOG_REF.replace(/^\//u, '') ? PLATFORM_CATALOG : null);
   const loaded = await loadRequestContext({ run: { project: P47, module: MODULE }, units: [platform, process], read } as never, platform);
   const header = recorded.split('\n')[0];
-  const gate = { header, contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: P47, moduleName: MODULE, pageId: 'platform', waived: new Set<string>(), catalogSpecifiers: loaded.catalogSpecifiers };
+  const gate = { header, contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: P47, moduleName: MODULE, pageId: 'platform', catalogSpecifiers: loaded.catalogSpecifiers };
   assert.deepEqual(requestGate(recorded, gate), []);
   assert.match(recorded, /action\.assistant !== 'included'/u);
 });
@@ -386,7 +386,7 @@ void test('d1_211 s2: the recorded route of a serve of an outside system takes t
   };
   const loaded = await loadRequestContext({ run: { project: PROJECT, module: MODULE }, units: [service], read } as never, service);
   assert.equal(loaded.contractsInterface.includes('RepoHostChangePushedInput'), true, 'the input is the inputType of the declaration');
-  const gate = { header: route.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'repoHost', waived: new Set<string>(), catalogSpecifiers: loaded.catalogSpecifiers };
+  const gate = { header: route.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'repoHost', catalogSpecifiers: loaded.catalogSpecifiers };
   assert.deepEqual(requestGate(route, gate), []);
   // The notice is checked by the platform hook before the route: no primitive, no secret, no header read here.
   assert.equal(/verifyExternalNotice|\.secret|secret|signature|headers/iu.test(route.replace(/^\/\/.*$/gmu, '')), false);
@@ -428,7 +428,7 @@ void test('d1_218 s2: the route of a system outside the app is told the input is
   assert.ok(block.includes(keptRefusalText()), 'd1_308: the route says the same form of the refusal as the process');
   assert.equal(/robo|bot|telegram/iu.test(loaded.human.split('hookParams')[1]?.split('\n')[0] ?? ''), false, 'd1_297: generic text');
   // The recorded route takes the body as the declaration types it and hands the usecase the vocabulary of the module.
-  const gate = { header: route.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'github', waived: new Set<string>() };
+  const gate = { header: route.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'github' };
   assert.equal(loaded.contractsInterface.includes('RepositoryChangedInput'), true);
   assert.match(route, /input\.repository\.fullName/u);
   assert.match(route, /repositoryName:/u);
@@ -468,7 +468,7 @@ void test('d1_239 s3: the serve context of requests/cm carries RequestContext an
   assert.equal(loaded.human.includes('`ctx.requestMeta.connection`'), false);
   assert.match(loaded.human, /export interface RequestContext \{/u);
   assert.match(loaded.human, /connection\?: BffConnectionMeta;/u);
-  const gate = { header: cm.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: P47, moduleName: MODULE, pageId: 'cm', waived: new Set<string>(), catalogSpecifiers: loaded.catalogSpecifiers };
+  const gate = { header: cm.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: P47, moduleName: MODULE, pageId: 'cm', catalogSpecifiers: loaded.catalogSpecifiers };
   assert.deepEqual(requestGate(cm, gate), []);
 });
 
@@ -589,6 +589,6 @@ void test('d1_309: the `export const requests` check does not depend on the leng
   const header = `/// <mls fileReference="_${PROJECT}_/l1/${MODULE}/layer_2_application/requests/cm.ts" enhancement="_blank"/>`;
   const code = `${header}\nexport const requests: {\n${names.map(route).join('\n')}\n} = {\n};\n`;
   assert.ok(/export\s+const\s+requests\b[\s\S]{0,400}?=\s*\{/u.test(code) === false, 'the old window of 400 characters refused it');
-  const problems = requestGate(code, { header, contractsInterface: undefined, routes: [], project: PROJECT, moduleName: MODULE, pageId: 'cm', waived: new Set<string>() } as never);
+  const problems = requestGate(code, { header, contractsInterface: undefined, routes: [], project: PROJECT, moduleName: MODULE, pageId: 'cm' } as never);
   assert.equal(problems.some(item => item.includes('The file must export `const requests')), false);
 });
