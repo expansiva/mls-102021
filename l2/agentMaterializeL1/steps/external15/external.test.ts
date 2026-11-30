@@ -143,6 +143,20 @@ void test('d1_211 s1: the recorded declaration with a verify and a noticeId pass
   assert.match((await refused('x-change-id')).join('\n'), /noticeId is not an object/u);
 });
 
+void test('d1_358: a serve with a handshake of the contract shape passes; a wrong shape is refused by the runtime validator; the prompt says when to declare it', async () => {
+  const withHandshake = (handshake: unknown) => mutated(d => { d.operations[1].handshake = handshake; });
+  const refused = async (handshake: unknown) => (await externalAnswerProblems(ctx, unit(), withHandshake(handshake))).filter(item => item.startsWith('Declaration:'));
+  assert.deepEqual(await externalAnswerProblems(ctx, unit(), withHandshake({ when: { jsonPointer: '/type', equals: 'url_verification' }, reply: { jsonPointer: '/challenge' } })), []);
+  assert.match((await refused({ when: { jsonPointer: 'type', equals: 'x' }, reply: { jsonPointer: '/challenge' } })).join('\n'), /handshake/u);
+  assert.match((await refused({ when: { jsonPointer: '/type', equals: '' }, reply: { jsonPointer: '/challenge' } })).join('\n'), /handshake/u);
+  assert.match((await refused({ when: { jsonPointer: '/type', equals: 'x' }, reply: { jsonPointer: '/c' }, extra: 1 })).join('\n'), /handshake/u);
+  const onCall = mutated(d => { d.operations[0].handshake = { when: { jsonPointer: '/type', equals: 'x' }, reply: { jsonPointer: '/c' } }; });
+  assert.match((await externalAnswerProblems(ctx, unit(), onCall)).join('\n'), /handshake is only for serve operations/u);
+  const prompt = readFileSync(path.join(HERE, 'prompt.md'), 'utf8');
+  assert.match(prompt, /tests the address before it sends notices[^.]*`handshake`/u);
+  assert.equal(/slack/iu.test(prompt.slice(prompt.indexOf('For a `serve`'), prompt.indexOf('For a `serve`') + 1200)), false);
+});
+
 void test('d1_211 s1: the title and the description of each setting come from the L4 by code, whatever the model wrote', async () => {
   // The model dropped the texts and retyped one: the code puts the L4 ones back before the gate.
   const model = mutated(d => { d.settings = [{ id: 'repositoryAddress', secret: false }, { id: 'accessKey', title: 'Chave', description: 'outra', secret: true }]; });
