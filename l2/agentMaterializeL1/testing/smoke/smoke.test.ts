@@ -199,6 +199,13 @@ void test('d1_340 s0: the smoke checks the value written against the type of the
   assert.match(source, /code: wrong === 'timestamp with time zone' \? '22007' : '22P02'/u);
 });
 
+void test('d1_364: both sessions of the smoke carry the active company, as the platform puts it in the session (a generated requireAdmin reads it)', () => {
+  const source = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'runSmoke.ts'), 'utf8');
+  const sessions = source.match(/organizationId: '00000000-0000-4000-8000-0000000000aa'[^}]*\}/gu) ?? [];
+  assert.equal(sessions.length, 2, 'the session of a route and the session of a scenario');
+  for (const session of sessions) assert.match(session, /activeCompanyId: '00000000-0000-4000-8000-0000000000bb'/u);
+});
+
 // d1_347 s2: the cm of the script (installCmBench) and `bench.serve`: the arrival of the cm goes through the real `connectionServe`, the calls to the cm go through the script.
 const BASE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../../..');
 const HAS_BENCH = existsSync(path.join(BASE, 'mls-102034/l1/server/layer_1_external/connections/cm/cmBench.ts'))

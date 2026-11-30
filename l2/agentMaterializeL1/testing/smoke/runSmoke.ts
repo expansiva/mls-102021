@@ -382,7 +382,7 @@ async function main() {
         globalThis.__smokePort?.reset();
         const scope = item.actor ? [plan.module + ':' + item.actor] : [];
         const person = { mdmId: '00000000-0000-4000-8000-000000000001', name: 'Smoke Person' };
-        const session = { actorId: item.actor || undefined, actorScope: scope, actorSession: { actorId: item.actor || undefined, scope }, person, organizationId: '00000000-0000-4000-8000-0000000000aa' };
+        const session = { actorId: item.actor || undefined, actorScope: scope, actorSession: { actorId: item.actor || undefined, scope }, person, organizationId: '00000000-0000-4000-8000-0000000000aa', activeCompanyId: '00000000-0000-4000-8000-0000000000bb' };
         const ctx = createRequestContext(newRuntime(), { sandbox: true, sessionContext: session, moduleId: plan.module });
         // An arrival comes through the message path: the process reads the identity of the arrival, and the parameter of the delivery address, from the meta of the request.
         if (item.arrival) {
@@ -421,7 +421,7 @@ async function main() {
       resetShim();
       globalThis.__smokePort?.reset();
       const person = { mdmId: '00000000-0000-4000-8000-000000000001', name: 'Smoke Person' };
-      const sessionOf = actor => { const scope = actor ? [plan.module + ':' + actor] : []; return { actorId: actor || undefined, actorScope: scope, actorSession: { actorId: actor || undefined, scope }, person, organizationId: '00000000-0000-4000-8000-0000000000aa' }; };
+      const sessionOf = actor => { const scope = actor ? [plan.module + ':' + actor] : []; return { actorId: actor || undefined, actorScope: scope, actorSession: { actorId: actor || undefined, scope }, person, organizationId: '00000000-0000-4000-8000-0000000000aa', activeCompanyId: '00000000-0000-4000-8000-0000000000bb' }; };
       const runtime = newRuntime();
       const ctx = createRequestContext(runtime, { sandbox: true, sessionContext: sessionOf(''), moduleId: plan.module });
       const setup = [];
