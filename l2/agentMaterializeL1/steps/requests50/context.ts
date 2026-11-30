@@ -4,6 +4,7 @@
 // rules, access), the request-service def, the recipe attempt, the generated usecases it may call, the rule
 // texts and the platform signatures.
 
+import { MONEY_IMPORT, MONEY_SOURCE_REF, moneyPathsOf, moneySection } from '/_102021_/l2/agentMaterializeL1/helpers/moneyContext.js';
 import { CM_CLIENT_IMPORT, CM_REFUSAL, CM_SERVE_RULES } from '/_102021_/l2/agentMaterializeL1/helpers/cmClientText.js';
 import { serveWithoutOnceProblems } from '/_102021_/l2/agentMaterializeL1/helpers/cmServeOnce.js';
 import { keptRefusalText } from '/_102021_/l2/agentMaterializeL1/helpers/keptRefusal.js';
@@ -969,13 +970,17 @@ export async function loadRequestContext(ctx: M12Context, unit: M12Unit, repair?
   const externalEnums = enumPairs;
   if (externalEnums.length) parts.push(section('Enum values of an external entity (source: the L4 of the entity and the catalog)', enumMapSection(externalEnums)));
   const touched = routeEntities(unit.definition.data, cited);
+  const moneyEntries: Array<{ entityId: string; paths: string[] }> = [];
   for (const entity of ctx.units.filter(item => item.definition.artifactType === 'domainEntity' && touched.has(String(item.definition.data.entityId ?? item.definition.artifactId).toLowerCase()))) {
     const ref = `_${project}_/l4/${moduleName}/ontology/${String(entity.definition.data.entityId ?? entity.definition.artifactId)}.defs.ts`;
     const text = await ctx.read(ref);
     // A file that is not the JSON record keeps going as the source text, as before the trimming.
     const ontology = text ? (ontologyForPrompt(text) ?? fence('ts', text.slice(0, 20000))) : null;
     if (ontology) parts.push(section(`l4 ontology ${ref} (source)`, ontology));
+    moneyEntries.push({ entityId: String(entity.definition.data.entityId ?? entity.definition.artifactId), paths: moneyPathsOf(text) });
   }
+  const moneyText = moneySection(moneyEntries, moneyEntries.some(item => item.paths.length) ? exportSignatures((await ctx.read(MONEY_SOURCE_REF)) ?? '') : '');
+  if (moneyText) parts.push(moneyText);
   parts.push(section('Entities of the module', ctx.units.filter(item => item.definition.artifactType === 'domainEntity').map(item => {
     const fields = Array.isArray(item.definition.data.fields) ? item.definition.data.fields.filter(isRecord).map(field => `${String(field.name ?? '')}${field.derived ? ' (derived)' : ''}`) : [];
     return `- ${String(item.definition.data.entityId ?? item.definition.artifactId)}: ${fields.join(', ')}`;
@@ -1272,7 +1277,7 @@ export function requestGate(code: string, input: {
   const ownContracts = `/_${input.project}_/l2/${input.moduleName}/web/contracts/`;
   for (const specifier of importSpecifiers(code)) {
     if (!specifier.startsWith('/') || !specifier.endsWith('.js')) { problems.push(`Import "${specifier}" must start with / and end with .js.`); continue; }
-    if (!specifier.startsWith('/_102034_/l1/') && !isCatalogImport(specifier) && !specifier.startsWith(ownL1) && !specifier.startsWith(ownContracts) && !(input.siblingImports ?? []).includes(specifier)) {
+    if (!specifier.startsWith('/_102034_/l1/') && specifier !== MONEY_IMPORT && !isCatalogImport(specifier) && !specifier.startsWith(ownL1) && !specifier.startsWith(ownContracts) && !(input.siblingImports ?? []).includes(specifier)) {
       problems.push(`Import "${specifier}" is outside the platform (/_102034_/l1/), this module (${ownL1}) and its contracts (${ownContracts}).`);
     }
   }

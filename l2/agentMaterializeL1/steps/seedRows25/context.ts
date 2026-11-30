@@ -13,7 +13,7 @@ export interface SeedColumn {
   name: string;
   /** L4 field title. Empty when the def has none; the seed text then humanizes `name`. */
   title: string;
-  type: 'string' | 'integer' | 'number' | 'boolean' | 'timestamp' | 'uuid' | 'enum' | 'object' | 'json' | 'unknown';
+  type: 'string' | 'integer' | 'number' | 'decimal' | 'boolean' | 'timestamp' | 'uuid' | 'enum' | 'object' | 'json' | 'unknown';
   required: boolean;
   /** True when the l4 marks the field indexed, so persistence promotes it to a column. */
   indexed: boolean;
@@ -179,7 +179,7 @@ function serverAssignedOf(fields: unknown): Array<{ path: string; type: SeedColu
       if (!isRecord(meta)) continue;
       const path = prefix ? `${prefix}.${name}` : name;
       const type = columnType(meta);
-      if (meta.derived === true && meta.required === true && path !== 'id' && path !== 'version' && (type === 'string' || type === 'integer' || type === 'number' || type === 'boolean' || type === 'timestamp')) out.push({ path, type });
+      if (meta.derived === true && meta.required === true && path !== 'id' && path !== 'version' && (type === 'string' || type === 'integer' || type === 'number' || type === 'decimal' || type === 'boolean' || type === 'timestamp')) out.push({ path, type });
       if (isRecord(meta.fields)) walk(meta.fields, path);
     }
   };
@@ -313,6 +313,7 @@ export function seedRowsHuman(unit: SeedTableUnit, repair?: SeedRepair): string 
     `Create: ${unit.createText || '(none)'}`,
     `Fields: ${unit.fieldsText}`,
     `Columns: ${columns || '(none)'}`,
+    ...(unit.columns.some(column => column.type === 'decimal') ? ['A `decimal` field is a decimal text such as "12.30", never a JSON number.'] : []),
     `Unique keys: ${JSON.stringify(unit.uniqueKeys)}`,
     `States: ${unit.states.length ? unit.states.join(', ') : '(none listed)'}`,
     unit.stateField ? `State field: ${unit.stateField}` : 'State field: (none)',
@@ -340,6 +341,13 @@ function valueProblems(column: SeedColumn, value: unknown, path: string): string
     if (typeof value !== 'number' || !Number.isFinite(value)) return [`${path} is not a number.`];
     if (column.min !== null && value < column.min) return [`${path} is under ${column.min}.`];
     if (column.max !== null && value > column.max) return [`${path} is over ${column.max}.`];
+    return [];
+  }
+  if (column.type === 'decimal') {
+    // d1_373: an amount is a decimal text ("12.30"), the form of the platform money functions. The bounds of the platform are numbers: they are compared here, in the check of the seed only.
+    if (typeof value !== 'string' || !/^-?\d+(\.\d+)?$/u.test(value)) return [`${path} is not a decimal text.`];
+    if (column.min !== null && Number(value) < column.min) return [`${path} is under ${column.min}.`];
+    if (column.max !== null && Number(value) > column.max) return [`${path} is over ${column.max}.`];
     return [];
   }
   if (column.type === 'json') return [];
@@ -469,6 +477,12 @@ function placeholder(column: SeedColumn, token: string, uuidFor: (name: string) 
     if (column.max !== null && value > column.max) value = column.max;
     return Promise.resolve(value);
   }
+  if (column.type === 'decimal') {
+    let value = 1;
+    if (column.min !== null && value < column.min) value = column.min;
+    if (column.max !== null && value > column.max) value = column.max;
+    return Promise.resolve(value.toFixed(2));
+  }
   if (column.type === 'json') return Promise.resolve({});
   if (column.type === 'boolean') return Promise.resolve(true);
   if (column.type === 'timestamp') return Promise.resolve('2026-01-01T00:00:00.000Z');
@@ -524,6 +538,7 @@ export function serverAssignedValue(type: SeedColumn['type'], row: Record<string
     return known ? known[0] : '2026-01-01T00:00:00.000Z';
   }
   if (type === 'integer' || type === 'number') return 1;
+  if (type === 'decimal') return '1.00';
   if (type === 'boolean') return true;
   return 'sample';
 }

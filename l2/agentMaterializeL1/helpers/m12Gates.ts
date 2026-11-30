@@ -3,6 +3,7 @@
 // Deterministic gates on what a model returns, before anything is written. Each problem is one line the
 // repair prompt can act on.
 
+import { MONEY_IMPORT } from '/_102021_/l2/agentMaterializeL1/helpers/moneyContext.js';
 import { callerModuleProblems } from '/_102021_/l2/agentMaterializeL1/helpers/callerModule.js';
 import { isCatalogImport } from '/_102021_/l2/agentMaterializeL1/helpers/catalogSource.js';
 import { maskCode } from '/_102021_/l2/agentMaterializeL1/helpers/codeScan.js';
@@ -1151,7 +1152,7 @@ export function usecaseGate(code: string, input: M12CodeGateInput): string[] {
       problems.push(`Import "${specifier}" must start with / and end with .js.`);
       continue;
     }
-    if (!specifier.startsWith('/_102034_/l1/') && !isCatalogImport(specifier) && !specifier.startsWith(ownModule) && !(input.siblingImports ?? []).includes(specifier)) {
+    if (!specifier.startsWith('/_102034_/l1/') && specifier !== MONEY_IMPORT && !isCatalogImport(specifier) && !specifier.startsWith(ownModule) && !(input.siblingImports ?? []).includes(specifier)) {
       problems.push(`Import "${specifier}" is outside the platform (/_102034_/l1/) and this module (${ownModule}).`);
     }
   }

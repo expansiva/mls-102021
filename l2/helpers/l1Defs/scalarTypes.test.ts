@@ -26,7 +26,7 @@ void test('d1_346 s1: each scalar gives what fieldTs, postgresType and the seed 
     'text:string:TEXT:string',
     'integer:number:INTEGER:integer',
     'number:number:NUMERIC:number',
-    'money:string:TEXT:number',
+    'money:string:NUMERIC:decimal',
     'boolean:boolean:BOOLEAN:boolean',
     'date:string:TEXT:string',
     'timestamp:string:TIMESTAMPTZ:timestamp',

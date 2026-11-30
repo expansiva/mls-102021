@@ -33,6 +33,7 @@ import { l4RecordOf } from '/_102021_/l2/agentMaterializeL1/steps/requests50/aff
 import { arrivalInputOf } from '/_102021_/l2/agentMaterializeL1/helpers/arrivalInput.js';
 import { withoutComments } from '/_102021_/l2/agentMaterializeL1/helpers/codeTokens.js';
 import { typeLeakProblems } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
+import { MONEY_IMPORT, MONEY_SOURCE_REF, moneyPathsOf, moneySection } from '/_102021_/l2/agentMaterializeL1/helpers/moneyContext.js';
 import { answerTypeNames, catalogTypeBody, connectionGatewaySection, consumedConnectionIds, repositoryUniqueKeySection } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
 import { arrivalUpsertProblems, connectionRowsOf, emptyCastProblems, emptyRequiredProblems, recordCastProblems, externalEntityIds, gatewayBypassProblems, importSpecifiers, moduleGatewayNames, repositoryPortNames, repositoryProblems, typedResultDiscardedProblems, usesNodeBuiltin } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
 import { readOptional, storExists, writeSource, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
@@ -632,6 +633,7 @@ export async function loadWorkflowContext(ctx: M12Context, unit: M12Unit, repair
 
   const sent = new Set<string>();
   const enumLines: string[] = [];
+  const moneyEntries: Array<{ entityId: string; paths: string[] }> = [];
   for (const dep of dependencyUnits(ctx, unit)) {
     const generated = await readOptional(dep.output);
     if (!generated) continue;
@@ -694,9 +696,12 @@ export async function loadWorkflowContext(ctx: M12Context, unit: M12Unit, repair
         const cited = !core.has(entityId);
         if (!cited) enumLines.push(...entityEnumTypes(entityId, ontology).map(line => `- ${line}`));
         parts.push(section(`l4 ontology of ${item.definition.artifactId} (source: states, transitions, derived fields)`, fence('ts', cited ? citedOntology(ontology) : ontology.slice(0, 20000))));
+        moneyEntries.push({ entityId, paths: moneyPathsOf(ontology) });
       }
     }
   }
+  const moneyText = moneySection(moneyEntries, moneyEntries.some(item => item.paths.length) ? exportSignatures((await ctx.read(MONEY_SOURCE_REF)) ?? '') : '');
+  if (moneyText) parts.push(moneyText);
   if (enumLines.length) {
     parts.push(section('Entity enum fields this process writes', enumLines.join('\n')));
   }
@@ -865,7 +870,7 @@ export function workflowGate(code: string, input: { siblingImports?: readonly st
   const ownL1 = `/_${input.project}_/l1/${input.moduleName}/`;
   for (const specifier of importSpecifiers(code)) {
     if (!specifier.startsWith('/') || !specifier.endsWith('.js')) { problems.push(`Import "${specifier}" must start with / and end with .js.`); continue; }
-    if (!specifier.startsWith('/_102034_/l1/') && !isCatalogImport(specifier) && !specifier.startsWith(ownL1) && !(input.siblingImports ?? []).includes(specifier)) problems.push(`Import "${specifier}" is outside the platform (/_102034_/l1/) and this module (${ownL1}).`);
+    if (!specifier.startsWith('/_102034_/l1/') && specifier !== MONEY_IMPORT && !isCatalogImport(specifier) && !specifier.startsWith(ownL1) && !(input.siblingImports ?? []).includes(specifier)) problems.push(`Import "${specifier}" is outside the platform (/_102034_/l1/) and this module (${ownL1}).`);
   }
   if (usesNodeBuiltin(code)) problems.push('No node: import.');
   if (/\bfetch\s*\(/u.test(code)) problems.push('No fetch().');
@@ -1252,7 +1257,7 @@ export function functionTextProblems(code: string, project: number, moduleName: 
   const ownL1 = `/_${project}_/l1/${moduleName}/`;
   for (const specifier of importSpecifiers(code)) {
     if (!specifier.startsWith('/') || !specifier.endsWith('.js')) { problems.push(`Import "${specifier}" must start with / and end with .js.`); continue; }
-    if (!specifier.startsWith('/_102034_/l1/') && !isCatalogImport(specifier) && !specifier.startsWith(ownL1) && !siblingImports.includes(specifier)) problems.push(`Import "${specifier}" is outside the platform (/_102034_/l1/) and this module (${ownL1}).`);
+    if (!specifier.startsWith('/_102034_/l1/') && specifier !== MONEY_IMPORT && !isCatalogImport(specifier) && !specifier.startsWith(ownL1) && !siblingImports.includes(specifier)) problems.push(`Import "${specifier}" is outside the platform (/_102034_/l1/) and this module (${ownL1}).`);
   }
   if (usesNodeBuiltin(code)) problems.push('No node: import.');
   if (/\bfetch\s*\(/u.test(code)) problems.push('No fetch().');

@@ -124,7 +124,7 @@ test('d1_342: a required self reference with no root is a named problem, and a m
   assert.match(invented.join(' '), /is not the id of a RepositoryEntry row of this seed/u);
 });
 
-// d1_345: the seed reads the scalar kinds of the platform (money and number are numbers with bounds), and a json field gets an empty object; an entity with no unique key gets a scenario id.
+// d1_345: the seed reads the scalar kinds of the platform (number is a number with bounds, money a decimal text with the same bounds), and a json field gets an empty object; an entity with no unique key gets a scenario id.
 const TYPED_ONTOLOGY = ENTRY_ONTOLOGY.replace('"fields": {\n          "name": {', `"fields": {
           "price": { "type": "money", "required": true, "min": 5, "title": "Price" },
           "qty": { "type": "number", "required": true, "max": 0.5, "title": "Qty" },
@@ -136,12 +136,16 @@ void test('d1_345: a required money, number and json field inside details are fi
   const drafted = await draftScenarioRow(entryUnit(TYPED_ONTOLOGY, []));
   assert.ok('row' in drafted, 'problems' in drafted ? drafted.problems.join('; ') : '');
   const details = drafted.row.details as Record<string, unknown>;
-  assert.equal(details.price, 5, 'money: 1 lifted to the min of the platform bound');
+  assert.equal(details.price, '5.00', 'money: 1 lifted to the min of the platform bound, as a decimal text (d1_373)');
   assert.equal(details.qty, 0.5, 'number: 1 lowered to the max of the platform bound');
   assert.deepEqual(details.item, {});
-  const bad = seedRowProblems(entryUnit(TYPED_ONTOLOGY, []), [{ ...drafted.row, details: { ...details, price: 1, qty: 'x' } }]);
+  const bad = seedRowProblems(entryUnit(TYPED_ONTOLOGY, []), [{ ...drafted.row, details: { ...details, price: '1.00', qty: 'x' } }]);
   assert.match(bad.join(' '), /price is under 5/u);
   assert.match(bad.join(' '), /qty is not a number/u);
+  // d1_373: an amount is a decimal text: a JSON number or text that is not a decimal is refused, and a decimal inside the bounds passes.
+  assert.match(seedRowProblems(entryUnit(TYPED_ONTOLOGY, []), [{ ...drafted.row, details: { ...details, price: 7 } }]).join(' '), /price is not a decimal text/u);
+  assert.match(seedRowProblems(entryUnit(TYPED_ONTOLOGY, []), [{ ...drafted.row, details: { ...details, price: '7,50' } }]).join(' '), /price is not a decimal text/u);
+  assert.equal(seedRowProblems(entryUnit(TYPED_ONTOLOGY, []), [{ ...drafted.row, details: { ...details, price: '7.50' } }]).filter(item => item.includes('price')).length, 0);
 });
 
 void test('d1_345: a scenario row of an entity with no unique key gets a stable id from its scenario; an initial row of one still has no primary key', async () => {
@@ -156,4 +160,11 @@ void test('d1_345: a scenario row of an entity with no unique key gets a stable 
   const initial = await completeInitialRows(keyless, [row]);
   assert.ok('problems' in initial);
   assert.match(initial.problems.join(' '), /no unique key and the row is not a scenario row/u);
+});
+
+void test('d1_373: the human text of a seed unit names a decimal field and says it is a decimal text', async () => {
+  const { seedRowsHuman } = await import('/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js');
+  const unit = { scenarioId: 's', tableId: 't', entityId: 'E', description: '', initialData: '', createText: '', fieldsText: '', uniqueKeys: [], states: [], columns: [{ name: 'price', title: '', type: 'decimal', required: true, indexed: false, enumValues: [], pattern: '', maxLength: null, min: null, max: null, fields: [] }] } as never;
+  assert.match(seedRowsHuman(unit), /price:decimal required/u);
+  assert.match(seedRowsHuman(unit), /A `decimal` field is a decimal text such as "12\.30", never a JSON number\./u);
 });

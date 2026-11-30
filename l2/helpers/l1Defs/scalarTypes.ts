@@ -3,7 +3,7 @@
 // d1_346 s1: what each scalar of the L4 vocabulary is, in the three places of the L1 generator that read it: the TypeScript of the entity, the column of Postgres and the value of the seed. ONE table, typed by
 // `MdmScalarKind` of the platform (P:l1/mdm/defs/ontologyTypes.ts): a scalar the platform adds does not compile here until this table says what it is in the three. Before it, each place had a list of its own
 // (`fieldTs`, `postgresType`, the seed's `SCALAR_COLUMN`) and they differed on `money` (a number for the platform and the seed, a `string` in the entity). The values below are what each place produced before the table,
-// except `number`, whose column was `INTEGER` (a decimal would be cut) and is now `NUMERIC`; `money` stays `string` in the entity and `TEXT` in the column (d1_346: product and platform choose, not the generator).
+// except `number`, whose column was `INTEGER` (a decimal would be cut) and is now `NUMERIC`; `money` stays `string` in the entity and was `TEXT` in the column (d1_346: product and platform choose, not the generator).
 
 import type { MdmScalarKind } from '/_102034_/l1/mdm/defs/ontologyTypes.js';
 
@@ -13,7 +13,7 @@ export interface ScalarForm {
   /** The type of the column when the field has a column of its own (indexed or promoted). */
   sql: 'TEXT' | 'INTEGER' | 'NUMERIC' | 'BOOLEAN' | 'TIMESTAMPTZ';
   /** The kind of value the seed writes. */
-  seed: 'string' | 'integer' | 'number' | 'boolean' | 'timestamp' | 'uuid';
+  seed: 'string' | 'integer' | 'number' | 'decimal' | 'boolean' | 'timestamp' | 'uuid';
 }
 
 export const SCALAR_FORMS: Readonly<Record<MdmScalarKind, ScalarForm>> = {
@@ -21,7 +21,8 @@ export const SCALAR_FORMS: Readonly<Record<MdmScalarKind, ScalarForm>> = {
   text: { ts: 'string', sql: 'TEXT', seed: 'string' },
   integer: { ts: 'number', sql: 'INTEGER', seed: 'integer' },
   number: { ts: 'number', sql: 'NUMERIC', seed: 'number' },
-  money: { ts: 'string', sql: 'TEXT', seed: 'number' },
+  // d1_373: an amount is an exact decimal text (rt347: `ScalarOf<'money'>` is `string`, the `NUMERIC` column returns text); the seed writes the text, never a float.
+  money: { ts: 'string', sql: 'NUMERIC', seed: 'decimal' },
   boolean: { ts: 'boolean', sql: 'BOOLEAN', seed: 'boolean' },
   date: { ts: 'string', sql: 'TEXT', seed: 'string' },
   timestamp: { ts: 'string', sql: 'TIMESTAMPTZ', seed: 'timestamp' },
