@@ -332,9 +332,13 @@ async function emitSeeds(
   const fromActors = (await actorDatasets(definition.moduleName, output, read))
     .filter(item => item.rows.length > 0 && !taken.has(item.seedFor))
     .map(item => ({ seedFor: item.seedFor, purpose: 'test' as const, rows: item.rows }));
-  const rows = [...fromDef, ...fromUnit, ...fromActors].map(item => withLoadRelativeTime(item, moduleDefinitions));
+  // d1_365: a seed of a table of this module is addressed by the repository name the table file carries; any other target (the platform's MDM tables) keeps its name.
+  const ownTables = new Set(moduleDefinitions.filter(item => item.artifactType === 'table').map(item => text(item.data.tableId)).filter(Boolean));
+  const rows = [...fromDef, ...fromUnit, ...fromActors]
+    .map(item => withLoadRelativeTime(item, moduleDefinitions))
+    .map(item => (ownTables.has(item.seedFor) ? { ...item, seedFor: repositoryNameOf(definition.moduleName, item.seedFor) } : item));
   const planned = datasets
-    .filter(item => targets.includes(text(item.tableId)) && !Array.isArray(item.rows) && !rows.some(row => text(row.seedFor) === text(item.tableId)))
+    .filter(item => targets.includes(text(item.tableId)) && !Array.isArray(item.rows) && !rows.some(row => [text(item.tableId), repositoryNameOf(definition.moduleName, text(item.tableId))].includes(text(row.seedFor))))
     .map(item => text(item.tableId));
   let fixture: M1FixturePlan | null = null;
   if (definition.data.fixture !== undefined) {
@@ -595,6 +599,18 @@ function gatewayMethod(connectionId: string, item: CatalogOperation): string {
 }
 
 /**
+ * d1_365: the platform keeps one registry of tables per app and refuses a `repositoryName` that two tables share (`PERSISTENCE_MANIFEST_DUPLICATE`), so the name leads with
+ * the module: `messageAudit` of `slack` is `slackMessageAudit`. A table id that already starts with the module (`slackBot`: the module, then an upper-case letter or a digit,
+ * or nothing more) is kept. The physical `tableName` and the columns do not change. The table id stays the key inside the generator (defs, seeds); the name is made only
+ * where the file is written.
+ */
+export function repositoryNameOf(moduleName: string, tableId: string): string {
+  if (!moduleName || !tableId) return tableId;
+  const own = tableId.startsWith(moduleName) && (tableId.length === moduleName.length || /[A-Z0-9]/u.test(tableId.charAt(moduleName.length)));
+  return own ? tableId : `${moduleName}${tableId.charAt(0).toUpperCase()}${tableId.slice(1)}`;
+}
+
+/**
  * `optional`: the paths the l4 leaves optional (`domainOptionalPaths`, the one source). d1_339: a column is NOT NULL when it is in the primary key, is the time column of a series,
  * or is in a unique key AND the l4 requires it. Being in a unique key does not make a field required: the database lets many rows have no value in a unique column, which is what
  * an l4 that says "optional" asks for (the audit of an incoming message has no telegramMessageId; one that was refused has none either). Without `optional` (the l4 not read) the old rule stays.
@@ -675,7 +691,7 @@ export function buildLocalTable(definition: M1Definition, entity: M1Definition, 
   }
   const definitionBody: TableDefinition = {
     moduleId: definition.moduleName,
-    repositoryName: tableId,
+    repositoryName: repositoryNameOf(definition.moduleName, tableId),
     tableName: physical,
     purpose: 'transacao',
     description: physical,

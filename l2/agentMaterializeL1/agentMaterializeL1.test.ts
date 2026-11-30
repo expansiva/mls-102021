@@ -1884,9 +1884,9 @@ test('a flow run emits seeds.ts once, from seedRows25, and the persistence20 rec
   assert.equal(seedWrites, 1);
   assert.match(String(second.find(item => item.type === 'update-status')?.traceMsg ?? ''), /seeds\.ts emitted/);
   const source = files[keyOf({ project: PROJECT, level: 1, folder: `${moduleName}/layer_1_external/adapters/persistence`, shortName: 'seeds', extension: '.ts' })]?.content ?? '';
-  assert.match(source, /"seedFor":"country"/);
+  assert.match(source, /"seedFor":"refdataCountry"/);
   assert.match(source, /"code":"BR"/);
-  assert.match(source, /"seedFor":"privacyText"/);
+  assert.match(source, /"seedFor":"refdataPrivacyText"/);
   assert.match(source, /"version":1/);
   assert.match(source, /"seedFor":"noteKept"/);
   const seedReceipt = await readUnitStatus(PROJECT, moduleName, 'seedRows', 'seeds');

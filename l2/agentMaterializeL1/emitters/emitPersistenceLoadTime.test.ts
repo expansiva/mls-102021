@@ -23,7 +23,7 @@ void test('d1_314: a test row of a series with a retention carries its time fiel
     [table('audit', { timeSeries: true, timeField: 'writtenAt', retentionDays: 2 })]);
   assert.ok(!('code' in emitted), 'code' in emitted ? emitted.detail : '');
   if ('code' in emitted) return;
-  assert.match(emitted.source, /"seedFor":"audit","purpose":"test"/u);
+  assert.match(emitted.source, /"seedFor":"demoAudit","purpose":"test"/u, 'd1_365: a table of the module is addressed by its repository name');
   assert.equal(emitted.source.includes('2026-01-01T00:00:00.000Z'), false);
   const days = [...emitted.source.matchAll(/"writtenAt":new Date\(Date\.now\(\) - (\d+) \* 86400000\)\.toISOString\(\)/gu)].map(match => Number(match[1]));
   assert.deepEqual(days, [0, 1, 0]);

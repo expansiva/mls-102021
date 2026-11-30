@@ -10,7 +10,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { emitPersistence } from '/_102021_/l2/agentMaterializeL1/emitters/emitPersistence.js';
+import { emitPersistence, repositoryNameOf } from '/_102021_/l2/agentMaterializeL1/emitters/emitPersistence.js';
 import { parseDefinitionSource, readDefinition, renderDefinition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { parseP1Entity } from '/_102021_/l2/agentPlannerL1/steps/plan20/contracts.js';
 
@@ -80,7 +80,10 @@ void test('d1_294 s2: PainelRecebiveis stays ddm and recorded tables replay byte
       if (recorded) {
         const emitted = await emitPersistence('persistence.table', definition, `_${tree.repo.slice(4)}_/${output}`, read);
         assert.equal('code' in emitted, false, `${output} ${'code' in emitted ? `${emitted.code} ${emitted.detail}` : ''}`);
-        if (!('code' in emitted)) assert.equal(emitted.source, recorded, `${tree.repo}/${output}`);
+        // d1_365: the recorded files predate the module in the repository name; nothing else may differ.
+        const renamed = recorded.replace(/("repositoryName": )"([^"]+)"/u, (_all, key: string, id: string) => `${key}"${repositoryNameOf(definition.moduleName, id)}"`)
+          .replace(/(const REPOSITORY = )"([^"]+)";/u, (_all, key: string, id: string) => `${key}"${repositoryNameOf(definition.moduleName, id)}";`);
+        if (!('code' in emitted)) assert.equal(emitted.source, renamed, `${tree.repo}/${output}`);
       }
       const data = definition.data as { timeSeries?: unknown; retentionDays?: unknown; timeField?: unknown };
       assert.equal(data.timeSeries, undefined, file);
