@@ -96,6 +96,49 @@ export function adapterProblems(code: string, declarationSource: string, header:
   if (keys === null || members === null) return [...problems, 'The file must default-export the adapter object: `const adapter: ExternalSystemAdapter = { ... }; export default adapter;`.'];
   for (const found of validateExternalSystemAdapter(declaration, Object.fromEntries(keys.map(key => [key, () => undefined])))) problems.push(`Adapter: ${found.message}.`);
   problems.push(...failureMemberProblems(members, failureMembersOf(declarationSource)));
+  problems.push(...undeclaredReferenceProblems(members, withoutComments(code), declaration));
+  return problems;
+}
+
+const REFERENCE = /\{\{([^}]*)\}\}/gu;
+const REFERENCE_FORM = /^(secret|setting):([a-z][A-Za-z0-9]*)$/u;
+
+/** The references (`{{secret:<id>}}`, `{{setting:<id>}}`) a text cites, read as the platform reads them (`cited` of the send), and the placeholders that are neither. */
+function citedReferences(text: string): { secrets: string[]; settings: string[]; broken: string[] } {
+  const out = { secrets: new Set<string>(), settings: new Set<string>(), broken: new Set<string>() };
+  for (const match of text.matchAll(REFERENCE)) {
+    const inner = match[1] ?? '';
+    const parsed = REFERENCE_FORM.exec(inner);
+    if (parsed) (parsed[1] === 'secret' ? out.secrets : out.settings).add(parsed[2]);
+    // Only what starts like a reference counts as one that is malformed: a `{{` of the code itself is not a placeholder.
+    else if (/^\s*(secret|setting)\b/u.test(inner)) out.broken.add(inner);
+  }
+  return { secrets: [...out.secrets], settings: [...out.settings], broken: [...out.broken] };
+}
+
+/**
+ * d1_367: the platform refuses a send whose request cites a reference its operation does not list (`uses.secrets` / `uses.settings`; "reference is not declared", 403),
+ * so every call would fail. The same check, on the text of each function (its operation) and, for what is written outside every function, on the operations together.
+ * A field the operation lists in `uses.inputSecrets` is a value of the input, never a reference.
+ */
+function undeclaredReferenceProblems(members: ReadonlyArray<{ name: string; text: string }>, clean: string, declaration: ExternalSystemDeclaration): string[] {
+  const operations = new Map((Array.isArray(declaration.operations) ? declaration.operations : []).map(operation => [operation.operationId, operation] as const));
+  const problems: string[] = [];
+  const listed = (operation: { uses?: { secrets?: string[]; settings?: string[] } } | undefined, kind: 'secrets' | 'settings'): string[] => operation?.uses?.[kind] ?? [];
+  const why = (operation: { uses?: { inputSecrets?: string[] } } | undefined, id: string): string => (operation?.uses?.inputSecrets ?? []).includes(id)
+    ? ` \`${id}\` is a field of the input that the operation lists in uses.inputSecrets: that is the value itself, put it in the request where the system expects it, never a reference.`
+    : ' Cite only what the operation lists in uses.secrets and uses.settings (the ids of the settings of the declaration).';
+  const check = (where: string, text: string, operation: Parameters<typeof listed>[0], union: boolean): void => {
+    const cited = citedReferences(text);
+    const all = [...operations.values()].filter(item => item.direction === 'call');
+    const has = (kind: 'secrets' | 'settings', id: string): boolean => (union ? all.some(item => listed(item, kind).includes(id)) : listed(operation, kind).includes(id));
+    for (const id of cited.secrets) if (!has('secrets', id)) problems.push(`${where} cites {{secret:${id}}} and ${union ? 'no operation lists' : 'its operation does not list'} ${id} in uses.secrets: the platform refuses the send with "reference is not declared".${why(union ? undefined : operation, id)}`);
+    for (const id of cited.settings) if (!has('settings', id)) problems.push(`${where} cites {{setting:${id}}} and ${union ? 'no operation lists' : 'its operation does not list'} ${id} in uses.settings: the platform refuses the send with "reference is not declared".${why(undefined, id)}`);
+    for (const inner of cited.broken) problems.push(`${where} writes {{${inner}}}, which is not a reference: use {{secret:<id>}} or {{setting:<id>}} with the id of a setting (the platform refuses the send with "reference is not declared").`);
+  };
+  for (const member of members) check(`Operation ${member.name}`, member.text, operations.get(member.name), false);
+  const outside = members.reduce((text, member) => text.replace(member.text, ''), clean);
+  check('The adapter (outside its functions)', outside, undefined, true);
   return problems;
 }
 

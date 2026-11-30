@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { declaredSystemsOf, DECLARATION_TYPES_REF } from '/_102021_/l2/helpers/connections/catalogResolve.js';
 import { parseD1Source } from '/_102021_/l2/agentDefsL1/steps/input20/source.js';
 import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
-import { adapterKeys } from '/_102021_/l2/agentMaterializeL1/steps/adapter17/adapter.js';
+import { adapterKeys, adapterProblems } from '/_102021_/l2/agentMaterializeL1/steps/adapter17/adapter.js';
 import { adapterAnswerProblems, loadAdapterContext } from '/_102021_/l2/agentMaterializeL1/steps/adapter17/context.js';
 import { declarationLiteral } from '/_102021_/l2/agentMaterializeL1/steps/external15/declaration.js';
 import { createFakeAdapterContext, createFakeExternalSender } from '/_102034_/testing/connections/externalFixtures.js';
@@ -166,4 +166,29 @@ void test('d1_241 s1: an empty setting answered with invalid is refused, and dis
   assert.match(await problems(inject(emptyInvalid)), /Setting repositoryAddress is empty: return \{ ok: false, code: 'disabled', message: 'repositoryAddress is not configured', missing: \['repositoryAddress'\] \}/u);
   assert.deepEqual(await adapterAnswerProblems(ctx, unit(), inject(emptyDisabled)), [], 'disabled with missing is the answer for an empty setting');
   assert.match(await problems(GITHUB_HEAD), /Setting repositorio is empty/u);
+});
+
+// d1_367: the platform refuses a send that cites a reference its operation does not list; the same check on the file, and a field of the input is a value, not a reference.
+void test('d1_367: a reference to a secret or a setting the operation does not list is refused with the name; a listed one passes; an input secret used as a value passes', async () => {
+  const problems = async (code: string) => (await adapterAnswerProblems(ctx, unit(), code)).join('\n');
+  assert.deepEqual(await adapterAnswerProblems(ctx, unit(), ADAPTER), [], 'accessKey is listed in uses.secrets');
+  const refused = await problems(ADAPTER.replace('{{secret:accessKey}}', '{{secret:token}}'));
+  assert.match(refused, /Operation listChanges cites \{\{secret:token\}\} and its operation does not list token in uses\.secrets/u);
+  assert.match(refused, /reference is not declared/u);
+  assert.match(await problems(ADAPTER.replace('Bearer {{secret:accessKey}}', 'Bearer {{secret:accessKey}} {{setting:region}}')), /cites \{\{setting:region\}\} and its operation does not list region in uses\.settings/u);
+  assert.match(await problems(ADAPTER.replace('{{secret:accessKey}}', '{{secret: accessKey}}')), /writes \{\{secret: accessKey\}\}, which is not a reference/u);
+  assert.deepEqual(await adapterAnswerProblems(ctx, unit(), ADAPTER.replace("path: '/changes'", "path: '/changes?x={{setting:repositoryAddress}}'")).then(list => list.filter(item => item.includes('cites'))), [], 'a listed setting is cited freely');
+  // A field of the input listed in uses.inputSecrets is a value of the request, never a reference: the check names it when cited.
+  const withInput = DECLARATION.replace('"uses": { "settings": ["repositoryAddress"], "secrets": ["accessKey"] }', '"uses": { "settings": ["repositoryAddress"], "secrets": ["accessKey"], "inputSecrets": ["token"] }');
+  const header = ADAPTER.split('\n')[0].trim();
+  const importPath = `/_${PROJECT}_/l1/${MODULE}/layer_1_external/connections/repoHost.js`;
+  const asValue = ADAPTER.replace("headers: { authorization: 'Bearer {{secret:accessKey}}' },", "headers: { authorization: 'Bearer {{secret:accessKey}}', 'x-token': String((input as { token?: string }).token) },");
+  assert.deepEqual(adapterProblems(asValue, withInput, header, importPath).filter(item => item.includes('cites')), [], 'the value of an input secret goes in the request as a value');
+  const cited = adapterProblems(ADAPTER.replace('{{secret:accessKey}}', '{{secret:token}}'), withInput, header, importPath).join('\n');
+  assert.match(cited, /`token` is a field of the input that the operation lists in uses\.inputSecrets: that is the value itself/u);
+});
+
+void test('d1_367: the prompt tells the model that an input secret is a value, in general terms', () => {
+  const prompt = readFileSync(path.join(HERE, 'prompt.md'), 'utf8');
+  assert.match(prompt, /A field of the input listed in `uses\.inputSecrets` is the value itself: put it in the request where the system expects it/u);
 });
