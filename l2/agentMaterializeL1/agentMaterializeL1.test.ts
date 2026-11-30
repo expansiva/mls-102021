@@ -1989,6 +1989,18 @@ test('a request service waits for the workflow of the processes its routes reach
   assert.deepEqual(processUnitsOf(units, units[0]), [], 'only a request service waits for a process');
 });
 
+test('d1_360: a request whose route serves an arrival waits for the process that receives it; one that serves another arrival does not', () => {
+  const unit = (artifactType: string, unitId: string, data: Record<string, unknown>): M12Unit => ({ unitId, definition: { artifactType, artifactId: unitId, data, dependencies: [] } } as unknown as M12Unit);
+  const units = [
+    unit('workflowProcess', 'receiveX', { processId: 'receiveX', operations: [], receives: [{ function: 'accept', arrival: 'x.arrived' }] }),
+    unit('workflowProcess', 'receiveY', { processId: 'receiveY', operations: [], receives: [{ function: 'accept', arrival: 'y.arrived' }] }),
+  ];
+  const request = unit('requestService', 'x', { requests: [{ route: 'POST /x', uses: [], serves: 'x.arrived' }] });
+  assert.deepEqual(processUnitsOf(units, request).map(item => item.unitId), ['receiveX']);
+  assert.deepEqual(processUnitsOf(units, unit('requestService', 'z', { requests: [{ route: 'GET /z', uses: [] }] })), [], 'no serves, no wait');
+  assert.deepEqual(processUnitsOf(units, unit('requestService', 'z', { requests: [{ route: 'POST /z', uses: [], serves: 'z.arrived' }] })), [], 'an arrival no process receives');
+});
+
 test('an import the compiler did not load in time is the compiler, not the code: unproven, no repair (cicloTarefa, 19/10)', async () => {
   const text = 'export const a = 1;\n';
   const info = { project: 102047, level: 1, folder: 'tarefas/layer_2_application/workflows', shortName: 'cicloTarefa', extension: '.ts' };

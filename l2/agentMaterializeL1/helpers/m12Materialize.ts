@@ -158,7 +158,7 @@ export function dependencyUnits(ctx: M12Context, unit: M12Unit): M12Unit[] {
  */
 /**
  * The workflow units a request service waits for: the processes whose operations its routes reach through the
- * usecases they use (§11: the handler of such a route calls the process). Without the workflow file the request
+ * usecases they use, and the processes that receive an arrival one of its routes serves (d1_360) (§11: the handler of such a route calls the process). Without the workflow file the request
  * cannot import it; it waited for nothing and spent three model calls on a gate it could not pass (tarefas 19/10).
  */
 export function processUnitsOf(units: readonly M12Unit[], unit: M12Unit): M12Unit[] {
@@ -170,9 +170,11 @@ export function processUnitsOf(units: readonly M12Unit[], unit: M12Unit): M12Uni
     const entityId = String(item.definition.data.entityId ?? '');
     for (const op of [item.definition.data.operation, item.definition.data.transitionRef]) if (typeof op === 'string' && op) operations.add(`${entityId}.${op}`);
   }
+  // d1_360: a route that serves an arrival (`serves: "<connection>.<operation>"`, `uses: []`) calls the process that receives it (`data.receives[].arrival`).
+  const served = new Set(requests.map(row => String(row.serves ?? '')).filter(Boolean));
   return units.filter(candidate => candidate.definition.artifactType === 'workflowProcess'
-    && Array.isArray(candidate.definition.data.operations)
-    && candidate.definition.data.operations.some(row => isRecord(row) && operations.has(String(row.operation ?? ''))));
+    && ((Array.isArray(candidate.definition.data.operations) && candidate.definition.data.operations.some(row => isRecord(row) && operations.has(String(row.operation ?? ''))))
+      || (Array.isArray(candidate.definition.data.receives) && candidate.definition.data.receives.some(row => isRecord(row) && served.has(String(row.arrival ?? ''))))));
 }
 
 export async function blockingDependencies(ctx: M12Context, unit: M12Unit): Promise<string[]> {
