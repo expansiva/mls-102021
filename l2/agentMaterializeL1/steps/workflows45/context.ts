@@ -981,10 +981,24 @@ async function catalogOutputOf(ctx: M12Context, call: { connectionId: string; op
  */
 export async function receivedInputSection(ctx: M12Context, processData: Record<string, unknown>, focus?: string): Promise<string> {
   const blocks: string[] = [];
+  const siblings: string[] = [];
+  const receivers = new Set(processReceives(processData).values());
   for (const [arrival, fn] of processReceives(processData)) {
-    if (focus && focus !== fn) continue;
+    // d1_370: a function in focus that does not receive the arrival is called by the one that does, and its text depends on the same types.
+    const sibling = Boolean(focus) && focus !== fn && !receivers.has(focus as string);
+    if (focus && focus !== fn && !sibling) continue;
     const input = await arrivalInputOf(ctx.read, ctx.run.project, ctx.run.module, arrival);
     if (!input) continue;
+    if (sibling) {
+      const answer = await arrivalOutputOf(ctx, arrival);
+      siblings.push([
+        `- \`${fn}\` receives the arrival \`${arrival}\` and calls \`${focus}\` with the data it chooses to pass. The arrival comes with these types, which the data and the answer of this process are made of.`,
+        `  The input of the arrival is \`${input.inputType}\` (\`import type { ${input.inputType} } from '${input.importPath}'\`).`,
+        answer ? `  The output of the arrival is \`${answer.type}\` (\`import type { ${answer.type} } from '${input.importPath}'\`). Its definition: \`${answer.text}\`.` : '',
+        input.shapes.length ? `  The catalog types: ${input.shapes.join('; ')}.` : '',
+      ].filter(Boolean).join('\n'));
+      continue;
+    }
     const said = text(arrivalLineOf(await ctx.read(`_${ctx.run.project}_/l4/${ctx.run.module}/integration.defs.ts`), arrival)?.row.description);
     const output = await arrivalOutputOf(ctx, arrival);
     const emptyOutput = output ? outputReturnsEmpty(output.text) : false;
@@ -999,7 +1013,10 @@ export async function receivedInputSection(ctx: M12Context, processData: Record<
       input.shapes.length ? `  The catalog types: ${input.shapes.join('; ')}. Read the key, the origin and the items of the message from these fields, none else.` : '',
     ].filter(Boolean).join('\n'));
   }
-  return blocks.length ? section('What the functions that receive an arrival are called with', blocks.join('\n')) : '';
+  return [
+    blocks.length ? section('What the functions that receive an arrival are called with', blocks.join('\n')) : '',
+    siblings.length ? section('The arrival this process receives (the function in focus is called by the one that receives it)', siblings.join('\n')) : '',
+  ].filter(Boolean).join('\n');
 }
 
 /**

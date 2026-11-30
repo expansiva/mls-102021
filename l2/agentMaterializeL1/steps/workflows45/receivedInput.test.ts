@@ -77,7 +77,7 @@ void test('d1_282 s2: the function that receives the arrival is told its input t
   assert.match(section, /import type \{ PlatformReleaseCatalogChangedInput \} from '\/_102034_\/l2\/shared\/contracts\/connections\/platform\.js'/u);
   assert.match(section, /`PlatformCatalogAction` is `\{[^`]*route: string/u);
   assert.equal(isCatalogImport('/_102034_/l2/shared/contracts/connections/platform.js'), true, 'the import the section names is one the gate of the file accepts');
-  assert.equal(await receivedInputSection(ctx, data, 'chooseToolsForAgents'), '', 'a function with no receives gets nothing');
+  assert.equal((await receivedInputSection(ctx, data, 'chooseToolsForAgents')).includes('is called with the message of the arrival'), false, 'a function that does not receive the arrival is not told it receives the message (d1_370 gives it the sibling block)');
   assert.equal(await receivedInputSection(ctx, { ...data, receives: undefined }, 'applyReleaseCatalog'), '');
   const all = await receivedInputSection(ctx, data);
   assert.equal(all, section, 'no focus: every function that receives');
@@ -93,4 +93,31 @@ void test('d1_282 s2: the context of the function in focus carries the section',
   assert.match(focused.human, /PlatformReleaseCatalogChangedInput/u);
   const other = await loadWorkflowContext(ctx, withReceives as never, undefined, 'chooseToolsForAgents');
   assert.equal(other.human.includes('What the functions that receive an arrival are called with'), false);
+});
+
+void test('d1_370: a function of the process that does not receive the arrival gets the arrival and its types as the data of the one that receives it', async () => {
+  const { ctx } = await recorded();
+  const data = JSON.parse(fixture('toolCatalogRefresh.defs.ts.txt').replace(/^[\s\S]*?export const definition = /u, '').replace(/ as const;[\s\S]*$/u, '')).data as Record<string, unknown>;
+  const section = await receivedInputSection(ctx, data, 'chooseToolsForAgents');
+  assert.match(section, /## The arrival this process receives \(the function in focus is called by the one that receives it\)/u);
+  assert.match(section, /`applyReleaseCatalog` receives the arrival `platform.releaseCatalogChanged` and calls `chooseToolsForAgents` with the data it chooses to pass/u);
+  assert.match(section, /The input of the arrival is `PlatformReleaseCatalogChangedInput` \(`import type \{ PlatformReleaseCatalogChangedInput \} from '\/_102034_\/l2\/shared\/contracts\/connections\/platform\.js'`\)/u);
+  assert.match(section, /The output of the arrival is `PlatformReleaseCatalogChangedOutput`[^\n]*Its definition: `/u);
+  assert.match(section, /`PlatformCatalogAction` is `\{[^`]*route: string/u);
+  assert.equal(section.includes('the route passes the whole message'), false, 'the text of the receiving function is not repeated for this one');
+  // The function that receives keeps its own block and gets no sibling; with no focus there are no siblings either.
+  const receiving = await receivedInputSection(ctx, data, 'applyReleaseCatalog');
+  assert.equal(receiving.includes('The arrival this process receives'), false);
+  assert.equal((await receivedInputSection(ctx, data)).includes('The arrival this process receives'), false);
+  assert.equal(await receivedInputSection(ctx, { ...data, receives: undefined }, 'chooseToolsForAgents'), '', 'a process with no arrival gives nothing');
+});
+
+void test('d1_370: the context of the second function carries the sibling block', async () => {
+  const { ctx, units } = await recorded();
+  const unit = units.find(item => item.unitId === 'toolCatalogRefresh')!;
+  const withReceives = { ...unit, definition: { ...unit.definition, data: { ...unit.definition.data, receives: [{ function: 'applyReleaseCatalog', arrival: 'platform.releaseCatalogChanged' }] } } };
+  const other = await loadWorkflowContext(ctx, withReceives as never, undefined, 'chooseToolsForAgents');
+  assert.match(other.human, /## The arrival this process receives/u);
+  assert.match(other.human, /PlatformReleaseCatalogChangedInput/u);
+  assert.equal(other.human.includes('What the functions that receive an arrival are called with'), false, 'not the block of the receiving function');
 });
