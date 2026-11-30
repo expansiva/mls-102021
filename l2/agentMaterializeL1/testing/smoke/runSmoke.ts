@@ -110,7 +110,7 @@ export async function resolve(specifier, context, nextResolve) {
 }
 `;
 
-function runnerSource(project: number, module: string, controllers: readonly string[], parts: { register: boolean; seeds: boolean; outbound: boolean }): string {
+export function runnerSource(project: number, module: string, controllers: readonly string[], parts: { register: boolean; seeds: boolean; outbound: boolean }): string {
   const imports = controllers.map((name, index) => `import { routes as routes${index} } from '/_${project}_/l1/${module}/layer_1_external/adapters/http/controllers/${name}.js';`).join('\n');
   return `import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
 ${parts.outbound ? `import * as outbound from '/_${project}_/l1/${module}/layer_1_external/adapters/integration/outbound.js';` : 'const outbound = {};'}
@@ -133,10 +133,18 @@ function seedRows() {
   return datasets;
 }
 
+// d1_366: the seed of a table of the module is addressed by its repository name (d1_365: the module in front, unless the table id already starts with it): the same rule as emitPersistence.repositoryNameOf.
+function repositoryNameOf(moduleName, tableId) {
+  if (!moduleName || !tableId) return tableId;
+  const own = tableId.startsWith(moduleName) && (tableId.length === moduleName.length || /[A-Z0-9]/u.test(tableId.charAt(moduleName.length)));
+  return own ? tableId : moduleName + tableId.charAt(0).toUpperCase() + tableId.slice(1);
+}
+
 function setOf(spec, datasets) {
   const [entity] = spec.split('.');
   const wanted = entity.charAt(0).toLowerCase() + entity.slice(1);
-  return datasets.find(item => item.seedFor === wanted) ?? datasets.find(item => item.seedFor.toLowerCase() === entity.toLowerCase());
+  const named = repositoryNameOf(${JSON.stringify(module)}, wanted);
+  return datasets.find(item => item.seedFor === wanted) ?? datasets.find(item => item.seedFor === named) ?? datasets.find(item => item.seedFor.toLowerCase() === entity.toLowerCase());
 }
 
 function resolveSeed(spec, datasets, at = 0) {

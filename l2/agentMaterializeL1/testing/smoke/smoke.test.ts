@@ -51,7 +51,7 @@ void test('d1_321 B: an id param points at an entity of the output by the name, 
 });
 
 import { compareReports } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeCompare.js';
-import type { SmokeCaseResult, SmokeReport } from '/_102021_/l2/agentMaterializeL1/testing/smoke/runSmoke.js';
+import { runnerSource, type SmokeCaseResult, type SmokeReport } from '/_102021_/l2/agentMaterializeL1/testing/smoke/runSmoke.js';
 import { sampleOf, typeNodeOf, typeTableOf } from '/_102021_/l2/agentMaterializeL1/testing/smoke/typeModel.js';
 
 function arrivalTree(): string {
@@ -204,6 +204,22 @@ void test('d1_364: both sessions of the smoke carry the active company, as the p
   const sessions = source.match(/organizationId: '00000000-0000-4000-8000-0000000000aa'[^}]*\}/gu) ?? [];
   assert.equal(sessions.length, 2, 'the session of a route and the session of a scenario');
   for (const session of sessions) assert.match(session, /activeCompanyId: '00000000-0000-4000-8000-0000000000bb'/u);
+});
+
+void test('d1_366: the script of the smoke finds the seed set by the repository name of the module (d1_365), as before by the entity name', () => {
+  const setOfFor = (module: string): ((spec: string, datasets: Array<{ seedFor: string; rows: unknown[] }>) => { seedFor: string } | undefined) => {
+    const source = runnerSource(102047, module, [], { register: false, seeds: false, outbound: false });
+    const start = source.indexOf('function repositoryNameOf');
+    const end = source.indexOf('function resolveSeed');
+    assert.ok(start > 0 && end > start, 'the helpers are in the script');
+    return new Function(`${source.slice(start, end)}\nreturn setOf;`)() as never;
+  };
+  const sets = [{ seedFor: 'telegramBot', rows: [1] }, { seedFor: 'telegramMessageAudit', rows: [1, 2] }, { seedFor: 'mdmEntityIndex', rows: [] }];
+  assert.equal(setOfFor('telegram')('MessageAudit.id', sets)?.seedFor, 'telegramMessageAudit');
+  assert.equal(setOfFor('telegram')('TelegramBot.id', sets)?.seedFor, 'telegramBot', 'a table id that already starts with the module is found as before');
+  assert.equal(setOfFor('telegram')('MdmEntityIndex.mdmId', sets)?.seedFor, 'mdmEntityIndex', 'another target keeps its name');
+  assert.equal(setOfFor('slack')('MessageAudit.id', sets), undefined, 'the name of another module is not this module');
+  assert.equal(setOfFor('telegram')('MessageAudit.id', [{ seedFor: 'messageAudit', rows: [] }])?.seedFor, 'messageAudit', 'the old name still matches');
 });
 
 // d1_347 s2: the cm of the script (installCmBench) and `bench.serve`: the arrival of the cm goes through the real `connectionServe`, the calls to the cm go through the script.
