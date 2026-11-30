@@ -649,6 +649,56 @@ function fence(lang: string, text: string): string {
   return `\`\`\`${lang}\n${text.trim()}\n\`\`\``;
 }
 
+/** The tasks of one process object of the L4 workflows source, with their text. Read as JSON; empty when the process or its tasks are not there. */
+export function processTasksOf(source: string | null, processId: string): Array<{ taskId: string; description: string }> {
+  const match = source ? /=\s*(\{[\s\S]*\})\s*as const/u.exec(source) : null;
+  if (!match) return [];
+  try {
+    const found: Array<Record<string, unknown>> = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) { node.forEach(walk); return; }
+      if (!node || typeof node !== 'object') return;
+      const record = node as Record<string, unknown>;
+      if (record.processId === processId && Array.isArray(record.tasks)) found.push(record);
+      Object.values(record).forEach(walk);
+    };
+    walk(JSON.parse(match[1]));
+    return (found[0]?.tasks as unknown[] | undefined ?? []).flatMap(task => (task && typeof task === 'object' && typeof (task as Record<string, unknown>).taskId === 'string'
+      ? [{ taskId: String((task as Record<string, unknown>).taskId), description: String((task as Record<string, unknown>).description ?? '') }]
+      : []));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * d1_369: the process tasks that write an entity through this usecase (the def of a process lists `operations: <Entity>.<operation> -> task:<id>`). The processes are generated after the usecases,
+ * so the usecase does not see them; without this it accepts only what the screens and the other callers cite, and the process that writes one more field has nothing to call. '' for a
+ * usecase that is not a `create` or an `update`, or that no process writes through.
+ */
+export async function processWritesSection(ctx: M12Context, unit: M12Unit): Promise<string> {
+  const operation = String(unit.definition.data.operation ?? '');
+  if (operation !== 'update' && operation !== 'create') return '';
+  const key = `${String(unit.definition.data.entityId ?? '')}.${operation}`;
+  const lines: string[] = [];
+  for (const process of ctx.units.filter(item => item.definition.artifactType === 'workflowProcess')) {
+    const rows = Array.isArray(process.definition.data.operations) ? process.definition.data.operations : [];
+    const taskIds = rows.flatMap(row => (row && typeof row === 'object' && (row as Record<string, unknown>).operation === key && Array.isArray((row as Record<string, unknown>).steps)
+      ? ((row as Record<string, unknown>).steps as unknown[]).map(String).filter(step => step.startsWith('task:')).map(step => step.slice('task:'.length))
+      : []));
+    if (!taskIds.length) continue;
+    const processId = String(process.definition.data.processId ?? process.unitId);
+    const l4Ref = process.definition.dependencies.find(ref => ref.endsWith(`/l4/${ctx.run.module}/workflows.defs.ts`)) ?? `_${ctx.run.project}_/l4/${ctx.run.module}/workflows.defs.ts`;
+    const tasks = processTasksOf(await ctx.read(l4Ref), processId);
+    for (const taskId of [...new Set(taskIds)]) lines.push(`- ${processId} / ${taskId}: ${(tasks.find(task => task.taskId === taskId)?.description ?? '(no text in the l4)').replace(/\s+/gu, ' ').slice(0, 900)}`);
+  }
+  if (!lines.length) return '';
+  return section('Process tasks that write through this usecase', [
+    'These process tasks write through this usecase: its input accepts the fields they write (each text says which), whichever other callers the screens and requests have.',
+    ...lines,
+  ].join('\n'));
+}
+
 export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?: M12Repair): Promise<M12UsecaseContext> {
   const [functionName] = emittedValueExports(unit.definition);
   if (!functionName) throw new Error(`FUNCTION_MISSING: ${unit.defRef} has no function.${unit.planIssue ? ` ${unit.planIssue}` : ''}`);
@@ -690,6 +740,8 @@ export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?
   if (ontology) parts.push(section(`l4 ontology of the entity ${entityRef} (source)`, fence('ts', ontology.slice(0, 30000))));
   // The def carries the intent only (§10): entity, operation, transition, the rules to apply and the effects.
   parts.push(section('Definition (the intent: entity, operation, transitionRef, rulesApplied, effects; the how is yours, by the l4)', fence('json', JSON.stringify(unit.declared, null, 2))));
+  const processWrites = await processWritesSection(ctx, unit);
+  if (processWrites) parts.push(processWrites);
   parts.push(section('Scaffold (keep the exported names; the input members are a hint)', fence('ts', scaffold)));
   const draft = await recipeDraft(ctx, unit);
   parts.push(section('Recipe attempt', 'source' in draft
