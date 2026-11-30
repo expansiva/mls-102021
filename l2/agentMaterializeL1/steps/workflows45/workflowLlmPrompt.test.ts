@@ -200,6 +200,13 @@ test('an entity the process only names keeps its states and transitions, not its
   assert.equal(citedOntology('not an ontology'), 'not an ontology');
 });
 
+test('d1_361: the summary of an entity the process names carries its displayField (the engine rule says the title is the record by it)', () => {
+  const ontology = `export const x = ${JSON.stringify({ entityId: 'SlackBot', title: 'Slack bot', displayField: 'details.name', record: { fields: {} }, lifecycleStates: [], transitions: [] }, null, 2)} as const;`;
+  const slim = JSON.parse(citedOntology(ontology)) as Record<string, unknown>;
+  assert.equal(slim.displayField, 'details.name');
+  assert.deepEqual(Object.keys(slim).sort(), ['displayField', 'entityId', 'lifecycleStates', 'title', 'transitions']);
+});
+
 test('the worker context carries the wake handler type and the fixed forms, read from the 102034 index', async () => {
   const steps = workflowProcessSteps(processJson('cicloItem', TASKS));
   const index = "export type { ModuleWakeEvent, TaskOccurrenceLlmResult } from '/_102034_/l1/workflow/contracts.js';\nexport type { WorkflowWakeHandler } from '/_102034_/l1/workflow/wakeContracts.js';\nexport { workflowWakeCommandId } from '/_102034_/l1/workflow/wakeContracts.js';\nexport { registerWorkflowWakeHandler } from '/_102034_/l1/workflow/wakeRegistry.js';\n";

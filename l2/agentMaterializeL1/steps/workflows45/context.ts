@@ -264,7 +264,7 @@ export function citedOntology(source: string): string {
   try {
     const root = JSON.parse(source.slice(start + 2, end + 1)) as Record<string, unknown>;
     const kept: Record<string, unknown> = {};
-    for (const key of ['entityId', 'title', 'lifecycleStates', 'transitions']) if (key in root) kept[key] = root[key];
+    for (const key of ['entityId', 'title', 'displayField', 'lifecycleStates', 'transitions']) if (key in root) kept[key] = root[key];
     return JSON.stringify(kept, null, 2).slice(0, 20000);
   } catch {
     return source.slice(0, 20000);
