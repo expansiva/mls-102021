@@ -90,6 +90,17 @@ void test('d1_307 s1: the outside arrival reads the address from ctx; every func
   }
 });
 
+void test('d1_359: the address is read only when the L4 of the arrival says it carries something; the arrival of the platform has no sentence; the telegram keeps the instruction and the refusal', async () => {
+  const { human } = await loaded('telegram', '/tmp/d1_307_real_3f4', '3f481f59', 'l4/telegram/workflows.defs.ts', ['l1/telegram', 'l2/telegram', 'l4/telegram', 'l4/organization', 'l5']);
+  const deliver = await human('deliverIncomingMessage');
+  assert.match(deliver, /When the L4 says this arrival knows something by its address, read the only value from the `ctx` the route passes/u);
+  assert.ok(deliver.includes(ADDRESS) && deliver.includes('when that value is absent or empty, refuse the call; never invent a value'), 'the instruction stays, with the refusal');
+  assert.match(deliver, /When the L4 does not say so, the address carries nothing: the function does not read `hookParams` and does not refuse for it\./u);
+  assert.equal(deliver.includes('  The value of the public address is not a field of that message. Read the only value'), false, 'no unconditional order');
+  const agents = await loaded('agents', '/tmp/d1_307_agents_be5', 'be5e6203', 'l4/agents/workflows.defs.ts', ['l1/agents', 'l2/agents', 'l4/agents', 'l4/organization', 'l5']);
+  assert.equal((await agents.human('toolCatalogRefresh')).includes('knows something by its address, read the only value'), false, 'an arrival of the platform has no sentence');
+});
+
 void test('d1_307 s1b: a process shows the unique keys of the entity table and the conflict the repository create throws', async () => {
   const { human } = await loaded('telegram', '/tmp/d1_307_real_3f4', '3f481f59', 'l4/telegram/workflows.defs.ts', ['l1/telegram', 'l2/telegram', 'l4/telegram', 'l4/organization', 'l5']);
   for (const id of ['deliverIncomingMessage', 'sendCmMessage']) {
