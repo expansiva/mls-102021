@@ -204,7 +204,9 @@ export async function commitD1Unit(input: D1CommitUnitInput): Promise<D1CommitUn
   const writerHash = new Map<string, string | null>();
   const adoptedHash = await readAdoptedReceipts(input.project, input.moduleName);
   const earlier = await readProgress(input.project, input.moduleName, input.step, input.unitId);
-  if (earlier?.sourceKey && sourceKey && earlier.sourceKey !== sourceKey) {
+  // d1_363: a refused attempt saves the new key in its progress (`progress.sourceKey` below), so the retry would see the same key and drop the writer receipts: an unfinished earlier
+  // attempt does not tell which sources the def on disk was written from, so its receipts count too.
+  if (earlier?.sourceKey && sourceKey && (earlier.sourceKey !== sourceKey || !earlier.finalized)) {
     for (const receipt of await readWriterReceipts(input.project, input.moduleName)) {
       writerHash.set(receipt.defPath, writerHash.has(receipt.defPath) && writerHash.get(receipt.defPath) !== receipt.desiredHash ? null : receipt.desiredHash);
     }
@@ -228,7 +230,8 @@ export async function commitD1Unit(input: D1CommitUnitInput): Promise<D1CommitUn
       file,
       action,
       source: part.source,
-      receiptHash: adoptedHash.get(logical) ?? part.receiptHash ?? (receiptHashOf(live, logical) || writerHash.get(logical) || ''),
+      // d1_363: an empty `part.receiptHash` (support70 sends '' for a def the snapshot has no hash for: a process def is a `create`) falls back to the snapshot and the writer receipt, as `??` never did.
+      receiptHash: adoptedHash.get(logical) ?? (part.receiptHash || receiptHashOf(live, logical) || writerHash.get(logical) || ''),
       outputTs,
       previousHash: '',
       desiredHash: action === 'remove' ? '' : await sourceIdentityHash(part.source),

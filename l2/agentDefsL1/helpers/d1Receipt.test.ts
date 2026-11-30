@@ -11,7 +11,7 @@ import {
   type MaterializationReceipt,
 } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { pendingDefinition } from '/_102021_/l2/agentDefsL1/helpers/d1Artifact.js';
-import { pipelineFile, plannerPipelineFile } from '/_102021_/l2/agentDefsL1/helpers/d1Core.js';
+import { derivationFile, pipelineFile, plannerPipelineFile } from '/_102021_/l2/agentDefsL1/helpers/d1Core.js';
 import { hashesAgree, sourceIdentityHash } from '/_102021_/l2/helpers/l1Defs/identity.js';
 import { renderDefinition } from '/_102021_/l2/agentDefsL1/helpers/d1Write.js';
 import {
@@ -565,4 +565,67 @@ void test('a blocked receipt of another def does not keep the status', async () 
   assert.deepEqual(dropped.issues, []);
   assert.equal(host.files[fileKey(file)]?.content.includes('"status": "pending"'), true);
   assert.equal(host.files[fileKey(file)]?.content.includes('"status": "blocked"'), false);
+});
+
+// d1_363: a def the D1 wrote (workflow process: the entry is a `create`, the snapshot has no contentHash, the part brings an empty receipt) is rewritten when the
+// L4 changes (another source key): the writer receipt of the earlier run is the receipt. A def edited by hand has no matching receipt and stays refused.
+const SNAPSHOT_2 = 'sha256:snapshot-2';
+
+function derivationBody(sourceKey: string): string {
+  return `${JSON.stringify({ schemaVersion: '2026-10-01-d1-input-v2', project: PROJECT, moduleName: MODULE, snapshotHash: SNAPSHOT, sourceKey }, null, 2)}\n`;
+}
+
+async function writtenProcess(sourceKey: string): Promise<{ host: TestHost; file: ReturnType<typeof info>; path: string }> {
+  const host = await hostWith();
+  const path = `l1/${MODULE}/layer_2_application/workflows/receiveX.defs.ts`;
+  seed(host, derivationFile(PROJECT, MODULE), derivationBody(sourceKey), 'derivation-1');
+  const first = await commitD1Unit({ project: PROJECT, moduleName: MODULE, step: 'support70', unitId: 'support70', draftText: 'draft-1', snapshotHash: SNAPSHOT, runId: 'run-1', parts: [{ defPath: path, source: 'PROCESS-V1', receiptHash: '' }] });
+  assert.deepEqual(first.issues, []);
+  const file = info(path);
+  assert.equal(host.files[fileKey(file)]?.content, 'PROCESS-V1');
+  return { host, file, path };
+}
+
+void test('d1_363: a process def the D1 wrote is rewritten when the L4 changes, with an empty receipt in the part', async () => {
+  const { host, file, path } = await writtenProcess('sha256:key-1');
+  host.files[fileKey(derivationFile(PROJECT, MODULE))]!.content = derivationBody('sha256:key-2');
+  host.files[fileKey(inputFile(PROJECT, MODULE))]!.content = inputBody(SNAPSHOT_2);
+  const second = await commitD1Unit({ project: PROJECT, moduleName: MODULE, step: 'support70', unitId: 'support70', draftText: 'draft-2', snapshotHash: SNAPSHOT_2, runId: 'run-2', parts: [{ defPath: path, source: 'PROCESS-V2', receiptHash: '' }] });
+  assert.deepEqual(second.issues, []);
+  assert.equal(host.files[fileKey(file)]?.content, 'PROCESS-V2');
+});
+
+void test('d1_363: the same process def edited by hand is still refused, and so is a rewrite with the same sources (a changed generator is /rederive)', async () => {
+  const edited = await writtenProcess('sha256:key-1');
+  edited.host.files[fileKey(derivationFile(PROJECT, MODULE))]!.content = derivationBody('sha256:key-2');
+  edited.host.files[fileKey(inputFile(PROJECT, MODULE))]!.content = inputBody(SNAPSHOT_2);
+  edited.host.files[fileKey(edited.file)]!.content = 'EDITED-BY-HAND';
+  const refused = await commitD1Unit({ project: PROJECT, moduleName: MODULE, step: 'support70', unitId: 'support70', draftText: 'draft-2', snapshotHash: SNAPSHOT_2, runId: 'run-2', parts: [{ defPath: edited.path, source: 'PROCESS-V2', receiptHash: '' }] });
+  assert.match(refused.issues.join('\n'), /does not match the bytes on disk|exists without a receipt/u);
+  assert.equal(edited.host.files[fileKey(edited.file)]?.content, 'EDITED-BY-HAND');
+
+  const same = await writtenProcess('sha256:key-1');
+  same.host.files[fileKey(inputFile(PROJECT, MODULE))]!.content = inputBody(SNAPSHOT_2);
+  const sameSources = await commitD1Unit({ project: PROJECT, moduleName: MODULE, step: 'support70', unitId: 'support70', draftText: 'draft-2', snapshotHash: SNAPSHOT_2, runId: 'run-2', parts: [{ defPath: same.path, source: 'PROCESS-V2', receiptHash: '' }] });
+  assert.match(sameSources.issues.join('\n'), /exists without a receipt/u);
+  assert.equal(same.host.files[fileKey(same.file)]?.content, 'PROCESS-V1');
+});
+
+void test('d1_363: the retry of an attempt the first refusal left unfinished still counts the writer receipt: the bytes put back are rewritten, a hand edit is not', async () => {
+  const { host, file, path } = await writtenProcess('sha256:key-1');
+  host.files[fileKey(derivationFile(PROJECT, MODULE))]!.content = derivationBody('sha256:key-2');
+  host.files[fileKey(inputFile(PROJECT, MODULE))]!.content = inputBody(SNAPSHOT_2);
+  host.files[fileKey(file)]!.content = 'EDITED-BY-HAND';
+  const parts = [{ defPath: path, source: 'PROCESS-V2', receiptHash: '' }];
+  const refused = await commitD1Unit({ project: PROJECT, moduleName: MODULE, step: 'support70', unitId: 'support70', draftText: 'draft-2', snapshotHash: SNAPSHOT_2, runId: 'run-2', parts });
+  assert.ok(refused.issues.length > 0);
+  // Same sources, same edit: the retry is refused too.
+  const again = await commitD1Unit({ project: PROJECT, moduleName: MODULE, step: 'support70', unitId: 'support70', draftText: 'draft-2', snapshotHash: SNAPSHOT_2, runId: 'run-2', parts });
+  assert.ok(again.issues.length > 0);
+  assert.equal(host.files[fileKey(file)]?.content, 'EDITED-BY-HAND');
+  // The edit is undone: the bytes are the ones this unit wrote.
+  host.files[fileKey(file)]!.content = 'PROCESS-V1';
+  const third = await commitD1Unit({ project: PROJECT, moduleName: MODULE, step: 'support70', unitId: 'support70', draftText: 'draft-2', snapshotHash: SNAPSHOT_2, runId: 'run-2', parts });
+  assert.deepEqual(third.issues, []);
+  assert.equal(host.files[fileKey(file)]?.content, 'PROCESS-V2');
 });
