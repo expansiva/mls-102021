@@ -143,6 +143,7 @@ void test('an entity of kind external or role is not an owner, and a usecase of 
   assert.deepEqual(withoutCallInputs(applySecretSources(stored)), { problems: [], gaps: [] });
   assert.equal(stored.requests[0].secretFrom, undefined);
   assert.deepEqual(secretPathsOf(bot.record.fields), ['details.accessKey']);
+  assert.deepEqual(secretPathsOf({ key: { type: 'string', display: 'onRequest' }, quiet: { type: 'string', display: 'never' }, name: { type: 'string' } }), ['key', 'quiet']);
   assert.deepEqual(CALLED, ['getTelegramDeliveryStatus', 'listTelegramBot']);
 });
 

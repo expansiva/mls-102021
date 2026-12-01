@@ -28,6 +28,7 @@ export default {};`;
 void test('d1_350: the secret paths come down the fields of the ontology (details.accessKey)', () => {
   assert.deepEqual(secretFieldPaths({ id: { type: 'uuid' }, details: { type: 'object', fields: { accessKey: { type: 'string', secret: true }, name: { type: 'string' } } } }), ['details.accessKey']);
   assert.deepEqual(secretFieldPaths({ id: { type: 'uuid' } }), []);
+  assert.deepEqual(secretFieldPaths({ key: { type: 'string', display: 'onRequest' }, quiet: { type: 'string', display: 'never' }, name: { type: 'string', display: 'always' } }), ['key', 'quiet']);
 });
 
 void test('d1_350: only the outbound operations whose entities have a secret field are in the map and in the context', async () => {
@@ -36,7 +37,7 @@ void test('d1_350: only the outbound operations whose entities have a secret fie
   const map = await inputSecretFieldsOf(context(FILES), lines);
   assert.deepEqual([...map.keys()], ['check'], 'send reads an entity with no secret; arrive is a serve');
   assert.deepEqual(map.get('check'), [{ entityId: 'Bot', path: 'details.accessKey' }]);
-  assert.match(inputSecretsSection(map), /^- check: the entity Bot has secret field\(s\) `details\.accessKey` in the L4\. The operation must declare `uses\.inputSecrets`/u);
+  assert.match(inputSecretsSection(map), /^- check: the entity Bot has field\(s\) marked secret, onRequest or never `details\.accessKey` in the L4\. The operation must declare `uses\.inputSecrets`/u);
   assert.equal(inputSecretsSection(await inputSecretFieldsOf(context({ ...FILES, '_1_/l4/demo/ontology/Bot.defs.ts': PLAIN }), lines)), '', 'a module with no secret field: nothing added');
 });
 
@@ -46,7 +47,7 @@ void test('d1_350: the gate asks inputSecrets of an operation that reads a secre
   assert.deepEqual(inputSecretProblems(CODE, ok, map), []);
   const missing = inputSecretProblems(CODE, [{ operationId: 'check', inputType: 'CheckInput', uses: { settings: [], secrets: [], inputSecrets: [] } }], map);
   assert.equal(missing.length, 1);
-  assert.match(missing[0], /^Operation check reads Bot\.details\.accessKey, which the L4 marks secret: declare `uses\.inputSecrets`/u);
+  assert.match(missing[0], /^Operation check reads Bot\.details\.accessKey, which the L4 marks secret, onRequest or never: declare `uses\.inputSecrets`/u);
   assert.equal(inputSecretProblems(CODE, [{ operationId: 'check', inputType: 'CheckInput', uses: {} }], map).length, 1, 'no uses at all');
   const wrong = inputSecretProblems(CODE, [{ operationId: 'check', inputType: 'CheckInput', uses: { inputSecrets: ['accessKey'] } }], map);
   assert.equal(wrong.length, 1);

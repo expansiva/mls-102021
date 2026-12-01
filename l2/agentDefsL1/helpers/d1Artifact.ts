@@ -1063,8 +1063,10 @@ function secretFromIssues(value: unknown, path: string, issues: string[]): void 
       issues.push(`Missing field ${at}.`);
       return;
     }
-    unknownKeys(item, ['usecase', 'field', 'entity', 'path', 'idFrom', 'read'], at, issues);
+    unknownKeys(item, ['usecase', 'field', 'entity', 'path', 'idFrom', 'read', 'mark'], at, issues);
     for (const key of ['usecase', 'field', 'entity', 'path', 'idFrom', 'read']) needString(item, key, at, issues);
+    // d1_377: absent means `secret`. The key exists only for the other two marks.
+    if (item.mark !== undefined) oneOf(needString(item, 'mark', at, issues), ['onRequest', 'never'], `${at}.mark`, issues);
   });
 }
 

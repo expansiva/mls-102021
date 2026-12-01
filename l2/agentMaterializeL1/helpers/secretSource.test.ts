@@ -3,7 +3,9 @@
 // d1_351: the stored key goes from the record the owner usecase read into the call of the external usecase, and nowhere else.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { secretSourceProblems, secretSourceSection, secretSourcesOf } from '/_102021_/l2/agentMaterializeL1/helpers/secretSource.js';
 
@@ -18,10 +20,15 @@ const READ = `    const bot = (await listTelegramBot({ page: 1, pageSize: 200 },
 void test('the def rows give the sources of a route, and the context says what to pass and what never to do', () => {
   const rows = [{ route: SOURCE.route, secretFrom: [{ usecase: SOURCE.usecase, field: 'accessKey', entity: 'TelegramBot', path: 'details.accessKey', idFrom: 'id', read: 'listTelegramBot' }, { usecase: 'x' }] }, { route: 'other' }];
   assert.deepEqual(secretSourcesOf(rows), [SOURCE]);
+  const marked = { ...SOURCE, mark: 'onRequest' as const };
+  assert.deepEqual(secretSourcesOf([{ route: SOURCE.route, secretFrom: [{ ...marked, mark: 'onRequest' }, { usecase: SOURCE.usecase, field: 'x', entity: 'TelegramBot', path: 'details.x', idFrom: 'id', read: 'listTelegramBot', mark: 'secret' }] }]), [marked, { ...SOURCE, field: 'x', path: 'details.x' }]);
   const text = secretSourceSection([SOURCE]);
   assert.match(text, /details\.accessKey/u);
+  assert.match(text, /secret, onRequest, never/u);
+  assert.match(text, /Never log it/u);
   assert.match(text, /never ask the screen/u);
-  assert.match(text, /never return it/u);
+  assert.match(text, /Never return it/u);
+  assert.match(secretSourceSection([marked]), /Return it only from the route that shows it when the person asks/u);
 });
 
 void test('the key read from the record goes into the call and passes', () => {
@@ -52,4 +59,12 @@ void test('the file must read the owner record; a helper outside the route body 
   assert.deepEqual(secretSourceProblems(helper, [SOURCE]), []);
   assert.deepEqual(secretSourceProblems(noRead, []), []);
   assert.deepEqual(secretSourceProblems(file(READ), [SOURCE]), []);
+});
+
+const DRAFT = readFileSync(fileURLToPath(new URL('./fixtures/l1_d1_376_bots_code.txt', import.meta.url)), 'utf8');
+const DRAFT_SOURCE = { route: 'telegram.bots.viewBotDeliveryStatus', usecase: 'getDeliveryStatus', field: 'accessKey', entity: 'TelegramBot', path: 'details.accessKey', idFrom: 'id', read: 'listTelegramBot' };
+
+void test('d1_377: the refused bots draft leaks a source with no mark, and the same draft with onRequest does not', () => {
+  assert.match(secretSourceProblems(DRAFT, [DRAFT_SOURCE]).join('|'), /SECRET_LEAKS/u);
+  assert.equal(/SECRET_LEAKS/u.test(secretSourceProblems(DRAFT, [{ ...DRAFT_SOURCE, mark: 'onRequest' }]).join('|')), false);
 });

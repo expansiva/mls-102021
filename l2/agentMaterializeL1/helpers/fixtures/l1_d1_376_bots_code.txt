@@ -1,0 +1,280 @@
+/// <mls fileReference="_102047_/l1/telegram/layer_2_application/requests/bots.ts" enhancement="_blank"/>
+import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
+import type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
+import type { BotsContracts, BotDetail, BotSummary, CmAgentOption } from '/_102047_/l2/telegram/web/contracts/bots.defs.js';
+import { listTelegramBot } from '/_102047_/l1/telegram/layer_2_application/usecases/listTelegramBot.js';
+import { listCmAgent } from '/_102047_/l1/telegram/layer_2_application/usecases/listCmAgent.js';
+import { listTelegramConversation } from '/_102047_/l1/telegram/layer_2_application/usecases/listTelegramConversation.js';
+import { listMessageAudit } from '/_102047_/l1/telegram/layer_2_application/usecases/listMessageAudit.js';
+import { getDeliveryStatus } from '/_102047_/l1/telegram/layer_2_application/usecases/getDeliveryStatus.js';
+import { createTelegramBot } from '/_102047_/l1/telegram/layer_2_application/usecases/createTelegramBot.js';
+import { checkBot } from '/_102047_/l1/telegram/layer_2_application/usecases/checkBot.js';
+import { activate } from '/_102047_/l1/telegram/layer_2_application/usecases/activate.js';
+import { pause } from '/_102047_/l1/telegram/layer_2_application/usecases/pause.js';
+import { resume } from '/_102047_/l1/telegram/layer_2_application/usecases/resume.js';
+import { updateTelegramBot } from '/_102047_/l1/telegram/layer_2_application/usecases/updateTelegramBot.js';
+import { changeKey } from '/_102047_/l1/telegram/layer_2_application/usecases/changeKey.js';
+import { deactivate } from '/_102047_/l1/telegram/layer_2_application/usecases/deactivate.js';
+
+type Bot = Awaited<ReturnType<typeof listTelegramBot>>['items'][number];
+type Conversation = Awaited<ReturnType<typeof listTelegramConversation>>['items'][number];
+type Audit = Awaited<ReturnType<typeof listMessageAudit>>['items'][number];
+
+async function allBots(ctx: RequestContext, filters: { status?: string; audience?: string } = {}): Promise<Bot[]> {
+  const items: Bot[] = [];
+  for (let page = 1; ; page++) {
+    const result = await listTelegramBot({ ...filters, page, pageSize: 200 }, ctx);
+    items.push(...result.items);
+    if (!result.hasMore) return items;
+  }
+}
+
+async function getStoredBot(id: string, ctx: RequestContext): Promise<Bot> {
+  const bot = (await allBots(ctx)).find(item => item.id === id);
+  if (bot == null) throw new AppError('NOT_FOUND', 'Bot not found.', 404);
+  return bot;
+}
+
+async function agents(ctx: RequestContext): Promise<CmAgentOption[]> {
+  const result = await listCmAgent({}, ctx);
+  return result.agents.map(agent => ({ agentId: agent.agentId, name: agent.name }));
+}
+
+async function activity(botId: string, ctx: RequestContext): Promise<{ conversationCount: number; lastActivityAt?: string }> {
+  const conversations: Conversation[] = [];
+  for (let page = 1; ; page++) {
+    const result = await listTelegramConversation({ botId, page, pageSize: 200 }, ctx);
+    conversations.push(...result.items);
+    if (!result.hasMore) break;
+  }
+  const audits: Audit[] = [];
+  for (let page = 1; ; page++) {
+    const result = await listMessageAudit({ botId, page, pageSize: 200 }, ctx);
+    audits.push(...result.items);
+    if (!result.hasMore) break;
+  }
+  let lastActivityAt: string | undefined;
+  for (const audit of audits) {
+    if (lastActivityAt == null || Date.parse(audit.writtenAt) > Date.parse(lastActivityAt)) lastActivityAt = audit.writtenAt;
+  }
+  return { conversationCount: conversations.length, ...(lastActivityAt != null ? { lastActivityAt } : {}) };
+}
+
+async function summary(bot: Bot, choices: CmAgentOption[], ctx: RequestContext): Promise<BotSummary> {
+  const cmAgent = choices.find(agent => agent.agentId === bot.agentId);
+  const figures = await activity(bot.id, ctx);
+  return {
+    id: bot.id, name: bot.name, audience: bot.audience, agentId: bot.agentId,
+    ...(cmAgent != null ? { cmAgent: { agentId: cmAgent.agentId, name: cmAgent.name } } : {}),
+    status: bot.status,
+    details: { conversationCount: figures.conversationCount, ...(figures.lastActivityAt != null ? { lastActivityAt: figures.lastActivityAt } : {}) }
+  };
+}
+
+async function detail(bot: Bot, choices: CmAgentOption[], ctx: RequestContext): Promise<BotDetail> {
+  const cmAgent = choices.find(agent => agent.agentId === bot.agentId);
+  const figures = await activity(bot.id, ctx);
+  const check = bot.details.lastCheck;
+  const pauseRecord = bot.details.pause;
+  return {
+    id: bot.id, version: bot.version, name: bot.name, audience: bot.audience, agentId: bot.agentId,
+    ...(cmAgent != null ? { cmAgent: { agentId: cmAgent.agentId, name: cmAgent.name } } : {}),
+    status: bot.status,
+    details: {
+      ...(check != null ? { lastCheck: {
+        checkedAt: check.checkedAt, result: check.result,
+        ...(check.reportedName != null ? { reportedName: check.reportedName } : {}),
+        ...(check.failureReason != null ? { failureReason: check.failureReason } : {})
+      } } : {}),
+      ...(pauseRecord != null ? { pause: { pausedBy: pauseRecord.pausedBy, pausedAt: pauseRecord.pausedAt, reason: pauseRecord.reason } } : {}),
+      ...(bot.details.activatedAt != null ? { activatedAt: bot.details.activatedAt } : {}),
+      ...(bot.details.activatedBy != null ? { activatedBy: bot.details.activatedBy } : {}),
+      ...(bot.details.deactivatedAt != null ? { deactivatedAt: bot.details.deactivatedAt } : {}),
+      conversationCount: figures.conversationCount,
+      ...(figures.lastActivityAt != null ? { lastActivityAt: figures.lastActivityAt } : {})
+    }
+  };
+}
+
+async function redraw(id: string, ctx: RequestContext): Promise<{ bot: BotDetail }> {
+  const [bot, choices] = await Promise.all([getStoredBot(id, ctx), agents(ctx)]);
+  return { bot: await detail(bot, choices, ctx) };
+}
+
+function pagination(page: number, pageSize: number): { page: number; pageSize: number } {
+  return {
+    page: Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1,
+    pageSize: Number.isFinite(pageSize) && pageSize >= 1 ? Math.min(Math.floor(pageSize), 200) : 20
+  };
+}
+
+function normalized(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+async function botPage(input: BotsContracts['telegram.bots.findBots']['input'], choices: CmAgentOption[], ctx: RequestContext): Promise<BotsContracts['telegram.bots.findBots']['output']['bots']> {
+  const { page, pageSize } = pagination(input.page, input.pageSize);
+  const filters = {
+    ...(input.status != null ? { status: input.status } : {}),
+    ...(input.audience != null ? { audience: input.audience } : {})
+  };
+  const term = input.search == null ? undefined : normalized(input.search);
+  const records = (await allBots(ctx, filters))
+    .filter(bot => term == null || normalized(bot.name).includes(term))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const start = (page - 1) * pageSize;
+  return {
+    items: await Promise.all(records.slice(start, start + pageSize).map(bot => summary(bot, choices, ctx))),
+    page, pageSize, hasMore: start + pageSize < records.length
+  };
+}
+
+function extractKey(text: string): string {
+  const matches = Array.from(text.matchAll(/\b\d+:[^\s]+/g), match => match[0]);
+  if (matches.length !== 1) throw new AppError('VALIDATION_ERROR', 'Provide exactly one Telegram access key.', 400);
+  return matches[0];
+}
+
+function requireAgent(agentId: string, choices: CmAgentOption[]): void {
+  if (!choices.some(agent => agent.agentId === agentId)) {
+    throw new AppError('NOT_FOUND', 'The selected CM agent is not available.', 404);
+  }
+}
+
+async function currentVersion(id: string, version: number, ctx: RequestContext): Promise<Bot> {
+  const bot = await getStoredBot(id, ctx);
+  if (bot.version !== version) throw new AppError('CONFLICT', `The bot ${bot.name} has changed. Refresh it and try again.`, 409);
+  return bot;
+}
+
+export const requests: { [K in keyof BotsContracts]: (input: BotsContracts[K]['input'], ctx: RequestContext) => Promise<BotsContracts[K]['output']> } = {
+  'telegram.bots.loadBots': async function (input, ctx) {
+    // adminOnlyScreens: the controller enforces the company-admin grant.
+    const choices = await agents(ctx);
+    return { bots: await botPage({ page: input.page, pageSize: input.pageSize }, choices, ctx), agents: choices };
+  },
+  'telegram.bots.findBots': async function (input, ctx) {
+    // adminOnlyScreens: the controller enforces the company-admin grant.
+    const choices = await agents(ctx);
+    return { bots: await botPage(input, choices, ctx) };
+  },
+  'telegram.bots.getBot': async function (input, ctx) {
+    // adminOnlyScreens: the controller enforces the company-admin grant.
+    return redraw(input.id, ctx);
+  },
+  'telegram.bots.viewBotDeliveryStatus': async function (input, ctx) {
+    // adminOnlyScreens and deliveryStatusAdminOnly: the controller enforces the company-admin grant.
+    const bot = await getStoredBot(input.id, ctx);
+    try {
+      const result = await getDeliveryStatus({ accessKey: bot.details.accessKey }, ctx);
+      return { deliveryStatus: {
+        deliveryAddressRegistered: result.deliveryAddressRegistered,
+        waitingMessageCount: result.waitingMessageCount,
+        ...(result.lastDeliveryError != null ? { lastDeliveryError: {
+          // The connection must remove the module secret; additionally remove the key and URLs here.
+          message: result.lastDeliveryError.message.split(bot.details.accessKey).join('[key removed]').replace(/https?:\/\/\S+/gi, '[address removed]'),
+          occurredAt: result.lastDeliveryError.occurredAt
+        } } : {})
+      } };
+    } catch (error) {
+      // Do not log the upstream error: it may contain credentials or delivery addresses.
+      ctx.log.error('Telegram delivery status failed', { cause: 'Telegram delivery-status operation failed' });
+      throw new AppError('UPSTREAM_ERROR', 'Could not read Telegram delivery status.', 502);
+    }
+  },
+  'telegram.bots.revealBotAccessKey': async function (input, ctx) {
+    // adminOnlyScreens and accessKeyAdminOnly: the controller enforces the company-admin grant.
+    // Source gap: RequestContext has no response-header API; the transport must mark this response non-cacheable.
+    const bot = await getStoredBot(input.id, ctx);
+    return { accessKey: bot.details.accessKey };
+  },
+  'telegram.bots.registerBot': async function (input, ctx) {
+    // adminOnlyScreens and accessKeyAdminOnly: the controller enforces the company-admin grant.
+    return ctx.data.moduleData.runInTransaction(async tx => {
+      const bound: RequestContext = { ...ctx, data: { ...ctx.data, moduleData: tx } };
+      const key = extractKey(input.details.accessKey);
+      const choices = await agents(bound);
+      requireAgent(input.agentId, choices);
+      if ((await allBots(bound)).some(bot => bot.name === input.name)) {
+        throw new AppError('CONFLICT', `A bot named ${input.name} already exists.`, 409);
+      }
+      const created = await createTelegramBot({ name: input.name, audience: input.audience, agentId: input.agentId, details: { accessKey: key } }, bound);
+      const stored = await getStoredBot(created.id, bound);
+      return { bot: await detail(stored, choices, bound) };
+    });
+  },
+  'telegram.bots.checkBot': async function (input, ctx) {
+    // adminOnlyScreens and accessKeyAdminOnly: the controller enforces the company-admin grant.
+    return ctx.data.moduleData.runInTransaction(async tx => {
+      const bound: RequestContext = { ...ctx, data: { ...ctx.data, moduleData: tx } };
+      await currentVersion(input.id, input.version, bound);
+      const updated = await checkBot({ id: input.id, version: input.version }, bound);
+      return redraw(updated.id, bound);
+    });
+  },
+  'telegram.bots.activateBot': async function (input, ctx) {
+    // adminOnlyScreens: the controller enforces the company-admin grant.
+    // Source gap: retaining a check when delivery registration fails requires support from the activation usecase and transaction runtime.
+    return ctx.data.moduleData.runInTransaction(async tx => {
+      const bound: RequestContext = { ...ctx, data: { ...ctx.data, moduleData: tx } };
+      const bot = await currentVersion(input.id, input.version, bound);
+      if (bot.status !== 'notConfigured') throw new AppError('CONFLICT', `The bot ${bot.name} is not awaiting configuration.`, 409);
+      const updated = await activate({ id: input.id, version: input.version }, bound);
+      return redraw(updated.id, bound);
+    });
+  },
+  'telegram.bots.pauseBot': async function (input, ctx) {
+    // adminOnlyScreens: the controller enforces the company-admin grant.
+    return ctx.data.moduleData.runInTransaction(async tx => {
+      const bound: RequestContext = { ...ctx, data: { ...ctx.data, moduleData: tx } };
+      const bot = await currentVersion(input.id, input.version, bound);
+      if (bot.status !== 'active') throw new AppError('CONFLICT', `The bot ${bot.name} is not active.`, 409);
+      if (!input.details.pause.reason.trim()) throw new AppError('VALIDATION_ERROR', 'A pause reason is required.', 400);
+      const updated = await pause({ id: input.id, version: input.version, details: { pause: { reason: input.details.pause.reason } } }, bound);
+      return redraw(updated.id, bound);
+    });
+  },
+  'telegram.bots.resumeBot': async function (input, ctx) {
+    // adminOnlyScreens and cmPauseUndoneOnlyByAdmin: the controller enforces the company-admin grant.
+    return ctx.data.moduleData.runInTransaction(async tx => {
+      const bound: RequestContext = { ...ctx, data: { ...ctx.data, moduleData: tx } };
+      const bot = await currentVersion(input.id, input.version, bound);
+      if (bot.status !== 'paused') throw new AppError('CONFLICT', `The bot ${bot.name} is not paused.`, 409);
+      const updated = await resume({ id: input.id, version: input.version }, bound);
+      return redraw(updated.id, bound);
+    });
+  },
+  'telegram.bots.changeAgent': async function (input, ctx) {
+    // adminOnlyScreens: the controller enforces the company-admin grant.
+    return ctx.data.moduleData.runInTransaction(async tx => {
+      const bound: RequestContext = { ...ctx, data: { ...ctx.data, moduleData: tx } };
+      await currentVersion(input.id, input.version, bound);
+      const choices = await agents(bound);
+      requireAgent(input.agentId, choices);
+      const updated = await updateTelegramBot({ id: input.id, version: input.version, agentId: input.agentId }, bound);
+      const stored = await getStoredBot(updated.id, bound);
+      return { bot: await detail(stored, choices, bound) };
+    });
+  },
+  'telegram.bots.changeAccessKey': async function (input, ctx) {
+    // adminOnlyScreens and accessKeyAdminOnly: the controller enforces the company-admin grant.
+    // The changeKey usecase owns identity validation and coordination of delivery registration.
+    return ctx.data.moduleData.runInTransaction(async tx => {
+      const bound: RequestContext = { ...ctx, data: { ...ctx.data, moduleData: tx } };
+      await currentVersion(input.id, input.version, bound);
+      const key = extractKey(input.details.accessKey);
+      const updated = await changeKey({ id: input.id, version: input.version, details: { accessKey: key } }, bound);
+      return redraw(updated.id, bound);
+    });
+  },
+  'telegram.bots.deactivateBot': async function (input, ctx) {
+    // adminOnlyScreens: the controller enforces the company-admin grant.
+    return ctx.data.moduleData.runInTransaction(async tx => {
+      const bound: RequestContext = { ...ctx, data: { ...ctx.data, moduleData: tx } };
+      const bot = await currentVersion(input.id, input.version, bound);
+      if (bot.status === 'deactivated') throw new AppError('CONFLICT', `The bot ${bot.name} is already deactivated.`, 409);
+      const updated = await deactivate({ id: input.id, version: input.version }, bound);
+      return redraw(updated.id, bound);
+    });
+  }
+};

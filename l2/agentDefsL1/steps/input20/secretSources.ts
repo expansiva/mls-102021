@@ -11,6 +11,7 @@
 import { catalogOperations } from '/_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.js';
 import { topParams } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js';
 import type { D1CallInput, D1CallInputGap, D1SecretSource, D1SelectedRequest, D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { markedFields } from '/_102021_/l2/helpers/fieldMark/markedFields.js';
 
 export interface SecretSourcesInput {
   usecases: readonly D1SelectedUsecase[];
@@ -44,17 +45,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** The paths of `fields` (nested through `fields`) that the ontology marks `secret: true`. */
+/** The paths of `fields` (nested through `fields`) marked `secret`, `onRequest` or `never`. */
 export function secretPathsOf(fields: unknown, prefix = ''): string[] {
-  if (!isRecord(fields)) return [];
-  const out: string[] = [];
-  for (const [name, meta] of Object.entries(fields)) {
-    if (!isRecord(meta)) continue;
-    const path = prefix ? `${prefix}.${name}` : name;
-    if (meta.secret === true) out.push(path);
-    out.push(...secretPathsOf(meta.fields, path));
-  }
-  return out;
+  return markedFields(fields, prefix).map(field => field.path);
 }
 
 function lastSegment(path: string): string {

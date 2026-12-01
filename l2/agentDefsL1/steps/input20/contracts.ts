@@ -183,19 +183,21 @@ export interface D1RequestParam {
   optional?: boolean;
 }
 
-/** d1_351: the input of the call of an external usecase that is a `secret` field of an entity the module keeps. The request reads the record by the id of the route, on the server, and passes the field; the route never carries it. */
+/** d1_351 / d1_377: the input of the call of an external usecase that is a marked field (`secret`, `onRequest` or `never`) of an entity the module keeps. The request reads the record by the id of the route, on the server, and passes the field. Absent `mark` means `secret`, so defs written before d1_377 stay the same. */
 export interface D1SecretSource {
   /** The external usecase the request calls. */
   usecase: string;
-  /** The field of its call input that carries the secret. */
+  /** The field of its call input that carries the marked value. */
   field: string;
-  /** The entity the module keeps and the path of its `secret` field in the record (`details.accessKey`). */
+  /** The entity the module keeps and the path of its marked field in the record (`details.accessKey`). */
   entity: string;
   path: string;
   /** The field of the route input that holds the id of the record. */
   idFrom: string;
   /** The usecase of the entity that reads the record. */
   read: string;
+  /** Present only when the field is not `secret`. */
+  mark?: 'onRequest' | 'never';
 }
 
 export interface D1SelectedRequest {

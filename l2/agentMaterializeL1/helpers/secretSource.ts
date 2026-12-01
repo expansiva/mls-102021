@@ -15,6 +15,8 @@ export interface SecretSourceRow {
   path: string;
   idFrom: string;
   read: string;
+  /** Absent means `secret`. */
+  mark?: 'onRequest' | 'never';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -29,14 +31,21 @@ export function secretSourcesOf(rows: readonly unknown[]): SecretSourceRow[] {
     for (const item of row.secretFrom) {
       if (!isRecord(item)) continue;
       const [usecase, field, entity, path, idFrom, read] = ['usecase', 'field', 'entity', 'path', 'idFrom', 'read'].map(key => (typeof item[key] === 'string' ? item[key] : ''));
-      if (usecase && field && entity && path && idFrom && read) out.push({ route: row.route, usecase, field, entity, path, idFrom, read });
+      const mark = item.mark === 'onRequest' || item.mark === 'never' ? item.mark : undefined;
+      if (usecase && field && entity && path && idFrom && read) out.push({ route: row.route, usecase, field, entity, path, idFrom, read, ...(mark ? { mark } : {}) });
     }
   }
   return out;
 }
 
 export function secretSourceSection(sources: readonly SecretSourceRow[]): string {
-  return sources.map(source => `- ${source.route} calls \`${source.usecase}\`, and its input \`${source.field}\` is the secret field \`${source.path}\` of ${source.entity}. Read the ${source.entity} record that \`input.${source.idFrom}\` names with \`${source.read}\` (on the server) and pass \`${source.field}: <that record>.${source.path}\`. The route input has no \`${source.field}\`: never ask the screen for it, never pass \`input.${source.idFrom}\` or any other value in its place, and never return it, put it in an error message or log it.`).join('\n');
+  return sources.map(source => {
+    const mark = source.mark ?? 'secret';
+    const kept = mark === 'onRequest'
+      ? 'Return it only from the route that shows it when the person asks.'
+      : 'Never return it or put it in an error message.';
+    return `- ${source.route} calls \`${source.usecase}\`, and its input \`${source.field}\` is the \`${mark}\` field \`${source.path}\` of ${source.entity} (marks: secret, onRequest, never). Read the ${source.entity} record that \`input.${source.idFrom}\` names with \`${source.read}\` (on the server) and pass \`${source.field}: <that record>.${source.path}\`. Never log it. The route input has no \`${source.field}\`: never ask the screen for it and never pass \`input.${source.idFrom}\` or any other value in its place. ${kept}`;
+  }).join('\n');
 }
 
 /** The text of the arguments of the first call of `name(` in `text` (balanced parentheses; strings are not looked into), or null when it is not called. */
@@ -88,7 +97,8 @@ export function secretSourceProblems(code: string, sources: readonly SecretSourc
       continue;
     }
     const rest = body.replace(args, '');
-    if (new RegExp(`\\.${last}\\b`, 'u').test(rest)) {
+    // d1_377: a marked field (`onRequest` or `never`) may be read outside the call. `secret` (no mark) may not.
+    if (!source.mark && new RegExp(`\\.${last}\\b`, 'u').test(rest)) {
       problems.push(`SECRET_LEAKS: route ${source.route} reads \`.${last}\` outside the call to ${source.usecase}. The stored key goes into that call and nowhere else: not in the answer, not in an error message, not in a log.`);
     }
   }

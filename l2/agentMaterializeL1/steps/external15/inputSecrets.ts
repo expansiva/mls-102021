@@ -7,6 +7,7 @@
 import { withoutComments } from '/_102021_/l2/agentMaterializeL1/helpers/codeTokens.js';
 import { ontologyEntityOf } from '/_102021_/l2/agentMaterializeL1/steps/requests50/arrivalUpsert.js';
 import type { M12Context } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
+import { markedFields } from '/_102021_/l2/helpers/fieldMark/markedFields.js';
 
 export interface InputSecretField {
   entityId: string;
@@ -18,17 +19,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** The paths of `fields` (nested through `fields`) the ontology marks `secret: true`. */
+/** The paths of `fields` (nested through `fields`) marked `secret`, `onRequest` or `never`. */
 export function secretFieldPaths(fields: unknown, prefix = ''): string[] {
-  if (!isRecord(fields)) return [];
-  const out: string[] = [];
-  for (const [name, meta] of Object.entries(fields)) {
-    if (!isRecord(meta)) continue;
-    const path = prefix ? `${prefix}.${name}` : name;
-    if (meta.secret === true) out.push(path);
-    out.push(...secretFieldPaths(meta.fields, path));
-  }
-  return out;
+  return markedFields(fields, prefix).map(field => field.path);
 }
 
 /** For each outbound (`call`) operation of the system, the secret fields of the entities its line names. An operation with none is not in the map. */
@@ -56,7 +49,7 @@ export async function inputSecretFieldsOf(
 /** The section of the context: one line per operation that reads a secret field; '' when no operation does. */
 export function inputSecretsSection(secrets: ReadonlyMap<string, readonly InputSecretField[]>): string {
   if (secrets.size === 0) return '';
-  return [...secrets].map(([operationId, fields]) => `- ${operationId}: the entity ${[...new Set(fields.map(field => field.entityId))].join(', ')} has secret field(s) ${fields.map(field => `\`${field.path}\``).join(', ')} in the L4. The operation must declare \`uses.inputSecrets\`, with the name(s) of the field(s) of its input that carry the secret.`).join('\n');
+  return [...secrets].map(([operationId, fields]) => `- ${operationId}: the entity ${[...new Set(fields.map(field => field.entityId))].join(', ')} has field(s) marked secret, onRequest or never ${fields.map(field => `\`${field.path}\``).join(', ')} in the L4. The operation must declare \`uses.inputSecrets\`, with the name(s) of the field(s) of its input that carry the value.`).join('\n');
 }
 
 /** The top-level member names of the declared input type in the file (an interface or `type X = { … }`); null when it is not declared so. Text only: this file runs in the Studio, which does not carry the TypeScript API. */
@@ -104,7 +97,7 @@ export function inputSecretProblems(code: string, operations: ReadonlyArray<Reco
     const declared = Array.isArray(uses.inputSecrets) ? uses.inputSecrets.filter((item): item is string => typeof item === 'string') : [];
     const fields = secrets.get(operationId);
     if (fields && declared.length === 0) {
-      problems.push(`Operation ${operationId} reads ${fields.map(field => `${field.entityId}.${field.path}`).join(', ')}, which the L4 marks secret: declare \`uses.inputSecrets\` with the name of the field of the input that carries it.`);
+      problems.push(`Operation ${operationId} reads ${fields.map(field => `${field.entityId}.${field.path}`).join(', ')}, which the L4 marks secret, onRequest or never: declare \`uses.inputSecrets\` with the name of the field of the input that carries it.`);
     }
     const inputType = typeof operation.inputType === 'string' ? operation.inputType : '';
     const names = declared.length > 0 && inputType ? inputFieldNames(code, inputType) : null;
