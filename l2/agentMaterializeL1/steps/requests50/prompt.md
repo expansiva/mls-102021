@@ -94,6 +94,9 @@ leaves. You do not decide business: you do not invent a route, a field, a rule o
   that day), and paginate what you kept yourself (`page`, `pageSize`, `hasMore` over the kept records).
 - A rule is enforced by its text: when the text is about the state of another record (the comanda of an item, the
   mesa of a comanda), read that record and check it.
+- Text the l4 says is shown as an outside system reports it (a value a call returns, not the error a failed call
+  throws) goes to the output as it is: never filter it, keep an allow-list of texts, mask it or replace it by a
+  generic message unless the l4 asks for it.
 
 ## Answer
 
