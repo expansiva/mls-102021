@@ -170,3 +170,15 @@ void test('the gap of several owners is a unit of resolve25 like any call input 
   const answers = new Map([['usecase:getTelegramDeliveryStatus', [{ path: 'telegram.getDeliveryStatus.apiToken', choice: 'secret:Other.token' }]]]);
   assert.deepEqual(callInputsOf('getTelegramDeliveryStatus', gaps, answers), []);
 });
+
+void test('d1_377 s2: a field marked onRequest or never is the source with its mark; `secret` carries no mark key', () => {
+  const marked = (display: string) => ({ record: { fields: { name: { type: 'string' }, details: { type: 'object', fields: { accessKey: { type: 'string', display } } } } } });
+  for (const display of ['onRequest', 'never'] as const) {
+    const source = input({ entities: { TelegramBot: marked(display), TelegramDeliveryStatus: { record: { fields: {} } } } });
+    assert.deepEqual(withoutCallInputs(applySecretSources(source)), { problems: [], gaps: [] });
+    assert.deepEqual(source.requests[0].secretFrom, [{ ...SOURCE, mark: display }]);
+  }
+  const plain = input();
+  applySecretSources(plain);
+  assert.equal('mark' in (plain.requests[0].secretFrom?.[0] ?? {}), false);
+});

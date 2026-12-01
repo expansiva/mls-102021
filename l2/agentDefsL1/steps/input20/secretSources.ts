@@ -54,14 +54,14 @@ function lastSegment(path: string): string {
   return path.slice(path.lastIndexOf('.') + 1);
 }
 
-/** Every secret field of the entities the module keeps, by entity. */
-function storedSecrets(input: SecretSourcesInput): Array<{ entity: string; path: string }> {
-  const out: Array<{ entity: string; path: string }> = [];
+/** Every marked field (`secret`, `onRequest` or `never`) of the entities the module keeps, by entity. `mark` is set only when it is not `secret` (d1_377). */
+function storedSecrets(input: SecretSourcesInput): Array<{ entity: string; path: string; mark?: 'onRequest' | 'never' }> {
+  const out: Array<{ entity: string; path: string; mark?: 'onRequest' | 'never' }> = [];
   for (const [entityId, entity] of Object.entries(input.entities).sort(([left], [right]) => left.localeCompare(right))) {
     const kind = input.entityKind.get(entityId);
     if (!kind || kind === 'external' || kind === 'role') continue;
     const record = isRecord(entity) && isRecord(entity.record) ? entity.record : null;
-    for (const path of secretPathsOf(record?.fields)) out.push({ entity: entityId, path });
+    for (const field of markedFields(record?.fields)) out.push({ entity: entityId, path: field.path, ...(field.mark === 'secret' ? {} : { mark: field.mark }) });
   }
   return out;
 }
@@ -151,7 +151,7 @@ export function applySecretSources(input: SecretSourcesInput): SecretSourcesResu
           });
           continue;
         }
-        const source: D1SecretSource = { usecase: usecase.usecaseId, field, entity: owner.entity, path: owner.path, idFrom: ids[0], read: read.usecaseId };
+        const source: D1SecretSource = { usecase: usecase.usecaseId, field, entity: owner.entity, path: owner.path, idFrom: ids[0], read: read.usecaseId, ...(owner.mark ? { mark: owner.mark } : {}) };
         if (!result.callInputs.some(item => item.usecaseId === usecase.usecaseId && item.input.field === field)) result.callInputs.push({ usecaseId: usecase.usecaseId, input: { call: usecase.call, field, from: { kind: 'input', field } } });
         if (!request.uses.includes(read.usecaseId)) request.uses.push(read.usecaseId);
         const have = request.secretFrom ?? [];
