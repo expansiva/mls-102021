@@ -2,6 +2,7 @@
 
 import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { scalarForm } from '/_102021_/l2/helpers/l1Defs/scalarTypes.js';
+import { sampleOfPattern } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/patternSample.js';
 
 // Rows for a seed table whose l4 entity says the module seed loads it. The def stays without a rows key.
 
@@ -19,6 +20,8 @@ export interface SeedColumn {
   indexed: boolean;
   enumValues: string[];
   pattern: string;
+  /** L4 `default` when it is a string. The same read the actor rows already use. */
+  defaultValue: string | null;
   maxLength: number | null;
   /** d1_345: the bounds of a number or money field (the platform `min`/`max`). */
   min: number | null;
@@ -132,6 +135,7 @@ function columnsOf(fields: unknown): SeedColumn[] {
       indexed: meta.indexed === true,
       enumValues,
       pattern: typeof meta.pattern === 'string' ? meta.pattern : '',
+      defaultValue: typeof meta.default === 'string' ? meta.default : null,
       maxLength: typeof meta.maxLength === 'number' ? meta.maxLength : null,
       min: typeof meta.min === 'number' ? meta.min : null,
       max: typeof meta.max === 'number' ? meta.max : null,
@@ -456,15 +460,25 @@ function readableSeedText(column: SeedColumn, scenarioIndex: number): string {
   return `${title.slice(0, room)}${suffix}`;
 }
 
+function patternMatches(pattern: string, text: string): boolean {
+  try { return new RegExp(pattern, 'u').test(text); } catch { return false; }
+}
+
 function stringPlaceholder(column: SeedColumn, token: string, scenarioIndex: number): string {
   const readable = readableSeedText(column, scenarioIndex);
   let text = readable;
-  if (column.pattern) {
-    let matches = false;
-    try { matches = new RegExp(column.pattern).test(readable); } catch { matches = false; }
-    if (!matches) text = token || 'seed';
+  if (column.pattern && !patternMatches(column.pattern, readable)) {
+    const fallback = column.defaultValue;
+    if (typeof fallback === 'string' && patternMatches(column.pattern, fallback)) text = fallback;
+    else {
+      const sample = sampleOfPattern(column.pattern);
+      text = sample && patternMatches(column.pattern, sample) ? sample : (token || 'seed');
+    }
   }
-  return column.maxLength !== null ? text.slice(0, column.maxLength) : text;
+  if (column.maxLength === null) return text;
+  const sliced = text.slice(0, column.maxLength);
+  if (!column.pattern || patternMatches(column.pattern, sliced) || !patternMatches(column.pattern, text)) return sliced;
+  return text;
 }
 
 function placeholder(column: SeedColumn, token: string, uuidFor: (name: string) => Promise<string>, scenarioIndex: number): Promise<unknown> {

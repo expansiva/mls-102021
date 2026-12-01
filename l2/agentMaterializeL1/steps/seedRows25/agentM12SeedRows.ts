@@ -258,6 +258,8 @@ export async function scenarioSeedOutcome(ctx: M12Context): Promise<{ datasets: 
     }
     const row = completed.rows[0];
     const rows = grouped.get(scenario.tableId) ?? [];
+    // d1_375: a field whose pattern fixes the value (a country code) gives every scenario the same key; the row already in the table serves the scenario (the same primary key twice is refused by the table).
+    if (typeof row.id === 'string' && rows.some(item => item.id === row.id)) continue;
     rows.push(row);
     grouped.set(scenario.tableId, rows);
     const links: Record<string, string> = {};
