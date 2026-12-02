@@ -155,3 +155,32 @@ export interface MinhasTarefasContracts {
   assert.equal(built.problems.some(item => item.code === 'FILTER_UNRESOLVED' && item.message.includes('input filtro')), false);
   assert.equal(built.problems.some(item => item.code === 'FILTER_UNRESOLVED' && item.message.includes('input termo')), true);
 });
+
+void test('d1_384: an output that is one onRequest field of an entity is a whole-member node of that entity, with the field path, and no unparsed gap', () => {
+  const contract = `/// <mls fileReference="_102099_/l2/hub/web/contracts/vault.defs.ts" enhancement="_blank"/>
+
+export interface VaultContracts {
+  'hub.vault.reveal': {
+    kind: 'qry';
+    input: { id: string };
+    output: { apiKey: string };
+    rules: [];
+    access: { actors: ['dev']; grants: ['devGrant']; scope: 'organization' };
+  };
+}
+`;
+  const definition = readContractV2(contract);
+  assert.ok(definition);
+  const source = {
+    route: 'hub.vault.reveal',
+    pageId: 'vault',
+    kind: 'qry' as const,
+    uses: ['getAccount'],
+    outputs: [{ key: 'apiKey', entity: 'Account', many: false, mapped: [{ field: 'apiKey', path: 'details.apiKey' }] }],
+    params: [{ name: 'id', target: 'apiKey', field: 'id' }],
+  };
+  const { rows, problems } = serviceRowsFor('vault', definition, [source]);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(rows[0].output, [{ kind: 'entity', path: 'apiKey', entity: 'Account', fields: [{ field: 'apiKey', path: 'details.apiKey' }] }]);
+  assert.deepEqual(outputViews(rows[0].output).map(view => [view.key, view.entity, view.fields]), [['apiKey', 'Account', ['apiKey']]]);
+});

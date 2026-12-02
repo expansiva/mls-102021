@@ -2,6 +2,7 @@
 
 import type { D2ContractV2Definition, D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
 import { ontologyFieldPaths } from '/_102021_/l2/agentDefsL1/steps/controllers60/requestService.js';
+import { markedFields } from '/_102021_/l2/helpers/fieldMark/markedFields.js';
 import {
   D1_GAP_NONE,
   type D1RequestComputedBy,
@@ -82,6 +83,8 @@ interface Context {
   pageKeys: Set<string>;
   /** Under an output that is still a gap: only the gaps are kept, so they all show in one pass. */
   shadow: boolean;
+  /** d1_384: the ontology paths marked `onRequest` of the entities the module keeps, by entity. */
+  onRequest: Map<string, string[]>;
 }
 
 export function deriveRequest(
@@ -109,6 +112,7 @@ export function applyResolutions(source: D1DeriveSource, answers: readonly D1Req
     listIds: new Map(),
     pageKeys: new Set(),
     shadow: false,
+    onRequest: onRequestPaths(entities),
   };
   const root = members(route.output);
   const flat = flatPaging(root);
@@ -147,7 +151,33 @@ function visit(ctx: Context, key: string, type: string, parent: D1RequestOutput 
     classify(ctx, key, trimmed, false, parent, key);
     return;
   }
+  // d1_384: a value the route shows on request is the field the L4 marks `onRequest` of the entity the module keeps: its read is that entity's.
+  const owner = parent === null ? onRequestOwner(ctx, key) : null;
+  if (owner) {
+    ctx.outputs.push({ key, entity: owner.entity, many: false, mapped: [{ field: key, path: owner.path }] });
+    return;
+  }
   ask(ctx, `output.${key}`, 'value', `Output ${key} is a value (${trimmed}), not an interface; no entity owns it.`, []);
+}
+
+/** d1_384: the `onRequest` fields of the entities the module keeps (an external entity or a role is not kept here). */
+function onRequestPaths(entities: Readonly<Record<string, unknown>>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [entityId, entity] of Object.entries(entities)) {
+    if (entity === null || typeof entity !== 'object') continue;
+    const row = entity as { kind?: unknown; record?: { fields?: unknown } };
+    if (row.kind === 'external' || row.kind === 'role') continue;
+    const paths = markedFields(row.record?.fields).filter(field => field.mark === 'onRequest').map(field => field.path);
+    if (paths.length) out.set(entityId, paths);
+  }
+  return out;
+}
+
+/** d1_384: the one `onRequest` field whose last segment is the output key; none or several leave the output a gap. */
+function onRequestOwner(ctx: Context, key: string): { entity: string; path: string } | null {
+  const found: Array<{ entity: string; path: string }> = [];
+  for (const [entity, paths] of ctx.onRequest) for (const path of paths) if (path === key || path.endsWith(`.${key}`)) found.push({ entity, path });
+  return found.length === 1 ? found[0] : null;
 }
 
 function classify(ctx: Context, key: string, body: string, many: boolean, parent: D1RequestOutput | null, typeName: string): void {

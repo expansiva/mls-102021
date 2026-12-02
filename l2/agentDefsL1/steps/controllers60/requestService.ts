@@ -237,6 +237,12 @@ function outputTree(
     const located = locateMember(parent ? parent.body : route.output, relative, definition);
     const path = parent ? `${parent.path}.${located?.path ?? relative}` : (located?.path ?? derived.key);
     const body = located ? located.body : null;
+    // d1_384: an output that is a value and is one field of the entity (an `onRequest` field the route shows) is the whole member: its own field is named by the member.
+    const wholeValue = !parent && !derived.many && located === null && derived.mapped?.length === 1 && derived.mapped[0].field === derived.key ? derived.mapped[0] : null;
+    if (wholeValue) {
+      nodes.push({ kind: 'entity', path, entity: derived.entity, fields: [{ field: derived.key, path: wholeValue.path }] });
+      continue;
+    }
     const page = body !== null && isPage(derived) ? pageItems(body, definition) : null;
     const element = page ? { path: `${path}.${page.name}`, body: page.body } : body === null ? null : { path, body };
     const leaves = element ? interfaceFieldPaths(element.body) : null;
