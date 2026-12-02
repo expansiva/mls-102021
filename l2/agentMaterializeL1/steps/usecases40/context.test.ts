@@ -618,3 +618,41 @@ test('the five hand-fixed agents drafts pass the rule gate without the hand comm
     ] } } as never, code), [], id);
   }
 });
+
+// d1_384: the read usecase of an entity with an onRequest field is told the field is returned with the record, for the server only; every other context stays as it was.
+async function contextOf(operation: string, fields: unknown): Promise<string> {
+  const previous = globalThis.mls;
+  const rulesInfo: M12FileInfo = { project: PROJECT, level: 4, folder: MODULE, shortName: 'rules', extension: '.defs.ts' };
+  const rulesFile = { ...rulesInfo, status: 'changed', getContent: async () => RULES, getValueInfo: async () => ({ content: RULES }) };
+  (globalThis as { mls: unknown }).mls = { actualProject: PROJECT, stor: { files: { [keyOf(rulesInfo)]: rulesFile }, getKeyToFile: keyOf } };
+  const vaultOntology = `_${PROJECT}_/l4/${MODULE}/ontology/Vault.defs.ts`;
+  const files = new Map<string, string>([[vaultOntology, ontology({ title: 'Vault', record: { fields } })]]);
+  const id = `${operation}Vault`;
+  const usecase = unit('usecase', id, {
+    usecaseId: id,
+    entityId: 'Vault',
+    operation,
+    functions: [{ functionName: id, input: [{ name: 'id', type: 'string' }], output: [{ name: 'id', type: 'string' }] }],
+    rulePlan: [],
+  }, `_${PROJECT}_/l1/${MODULE}/layer_2_application/usecases/${id}.ts`, [vaultOntology]);
+  try {
+    return (await loadUsecaseContext({ run: { project: PROJECT, module: MODULE }, units: [usecase], read: async (ref: string) => files.get(ref) ?? null } as never, usecase)).human;
+  } finally {
+    (globalThis as { mls: unknown }).mls = previous;
+  }
+}
+
+test('d1_384: a get or list usecase of an entity with an onRequest field says the read returns it for the server, and a request shows it only on its route', async () => {
+  const marked = { id: { type: 'uuid', derived: true }, details: { type: 'object', fields: { key: { type: 'string', display: 'onRequest' }, label: { type: 'string' } } } };
+  for (const operation of ['get', 'list']) {
+    const human = await contextOf(operation, marked);
+    assert.match(human, /## Fields shown only on request \(the l4 marks them onRequest\)\n\nThe field `details\.key` of this entity is marked onRequest\. The read returns it with the record, as it is stored, for the server only: a request shows it only on the route that reveals it, and no other route lists it\. Do not leave it out of the result and do not mask it; never log it or put it in an error message\.\n/u, operation);
+  }
+});
+
+test('d1_384: no other operation, and no entity without an onRequest field, gets the section (the context stays as it was)', async () => {
+  const marked = { details: { type: 'object', fields: { key: { type: 'string', display: 'onRequest' } } } };
+  const plain = { details: { type: 'object', fields: { key: { type: 'string', secret: true }, label: { type: 'string', display: 'never' } } } };
+  for (const operation of ['create', 'update']) assert.equal((await contextOf(operation, marked)).includes('Fields shown only on request'), false, operation);
+  for (const operation of ['get', 'list', 'create']) assert.equal((await contextOf(operation, plain)).includes('Fields shown only on request'), false, operation);
+});

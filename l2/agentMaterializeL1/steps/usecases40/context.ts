@@ -22,6 +22,7 @@ import { callInputSourceText, connectionRowsOf, externalEntityIds, externalRepos
 import { MDM_LIST_USERS_PAGE_SIZE_MAX } from '/_102021_/l2/agentMaterializeL1/helpers/mdmPlatformLimits.js';
 import { moduleMdmLinksSection } from '/_102021_/l2/agentMaterializeL1/helpers/m12MdmLinks.js';
 import { readNotApplicable, type M12Repair } from '/_102021_/l2/agentMaterializeL1/helpers/m12ModelUnits.js';
+import { onRequestPathsOf, onRequestText } from '/_102021_/l2/agentMaterializeL1/helpers/onRequestContext.js';
 import { MONEY_SOURCE_REF, moneyPathsOf, moneySection } from '/_102021_/l2/agentMaterializeL1/helpers/moneyContext.js';
 import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { catalogFilePath, catalogImportPath } from '/_102020_/l2/helpers/connections/catalogPath.js';
@@ -742,6 +743,8 @@ export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?
   const moneyPaths = moneyPathsOf(ontology);
   const moneyText = moneySection([{ entityId: String(unit.definition.data.entityId ?? ''), paths: moneyPaths }], moneyPaths.length ? exportSignatures((await ctx.read(MONEY_SOURCE_REF)) ?? '') : '');
   if (moneyText) parts.push(moneyText);
+  const onRequest = onRequestText(String(unit.definition.data.operation ?? ''), onRequestPathsOf(ontology));
+  if (onRequest) parts.push(section('Fields shown only on request (the l4 marks them onRequest)', onRequest));
   // The def carries the intent only (§10): entity, operation, transition, the rules to apply and the effects.
   parts.push(section('Definition (the intent: entity, operation, transitionRef, rulesApplied, effects; the how is yours, by the l4)', fence('json', JSON.stringify(unit.declared, null, 2))));
   const processWrites = await processWritesSection(ctx, unit);
