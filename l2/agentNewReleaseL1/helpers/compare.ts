@@ -216,7 +216,7 @@ function rowsOf(
 }
 
 /**
- * d1_356: the def of a system moved without taking an operation out or changing its direction (d1_357: the description is the L4's text, written by code), and its id, title, description and dependencies are the same: it gained operations
+ * d1_356: the def of a system moved without taking an operation out or changing its direction (d1_357: the description is the L4's text, written by code), and its id, title and dependencies are the same (d1_379: the description of the system may move, it is prose): it gained operations
  * or only its settings moved. The declaration and the adapter that the materialize made for the new def (from the old files, by code and, for what code cannot answer, a repair) are the answer.
  */
 export function operationsKept(next: string, prior: string): boolean {
@@ -224,7 +224,8 @@ export function operationsKept(next: string, prior: string): boolean {
     const left = structureOf(next) as { dependencies?: unknown; data?: Record<string, unknown> };
     const right = structureOf(prior) as { dependencies?: unknown; data?: Record<string, unknown> };
     const same = (key: string): boolean => JSON.stringify(left.data?.[key]) === JSON.stringify(right.data?.[key]);
-    if (!same('systemId') || !same('title') || !same('description') || JSON.stringify(left.dependencies) !== JSON.stringify(right.dependencies)) return false;
+    // d1_379: the description of the system is prose of the L4, like the description of an operation: it moving does not send the declaration back to nothing (its types are fixed by d1_257 only while the file is there).
+    if (!same('systemId') || !same('title') || JSON.stringify(left.dependencies) !== JSON.stringify(right.dependencies)) return false;
     const rows = (value: unknown): Array<{ operationId?: unknown; direction?: unknown; description?: unknown }> => (Array.isArray(value) ? value.filter((row): row is { operationId?: unknown } => !!row && typeof row === 'object') : []);
     const have = rows(left.data?.operations);
     const old = rows(right.data?.operations);

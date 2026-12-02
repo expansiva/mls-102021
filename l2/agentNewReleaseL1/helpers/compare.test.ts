@@ -1121,6 +1121,18 @@ test('d1_356: a system def that gained an operation keeps them too (the material
   assert.equal(retitled.texts['l1/tarefas/layer_1_external/connections/repoHost.ts'], undefined);
 });
 
+// d1_379: the description of the system is prose of the L4, like the description of an operation: a def that moved it and nothing else keeps the declaration and the adapter the materialize made
+// (they carry the types the other files import, fixed by d1_257); dropping them left the scope run nothing to fix the types from (the `_old` is gone after the compare).
+test('d1_379: a system def that moved only the description of the system keeps the declaration and the adapter made for it; an operation that left the def still drops them', async (t) => {
+  const { result, texts } = await connectionRun(t, def => { def.data.description = 'Where the code lives, and how it is reached.'; });
+  assert.match(result, /externalConnection repoHost: mudou \(operations kept: the declaration and the adapter stay\) /);
+  assert.equal(texts['l1/tarefas/layer_1_external/connections/repoHost.ts'], 'NEW_DECLARATION\n');
+  assert.equal(texts['l1/tarefas/layer_1_external/connections/repoHostAdapter.ts'], 'NEW_ADAPTER\n');
+  assert.equal(texts['l1/tarefas/pipeline/agentMaterializeL1/external/repoHost.json'], '{"receipt":"fresh declaration"}\n');
+  const moved = await connectionRun(t, def => { def.data.description = 'Other prose.'; def.data.operations = [{ operationId: 'other', direction: 'call', description: 'Other.' }]; });
+  assert.equal(moved.texts['l1/tarefas/layer_1_external/connections/repoHost.ts'], undefined, 'an operation that left the def still drops the declaration');
+});
+
 // d1_356: the effort of a change already implemented keeps its `perItem` for good. What the effort asks as a whole is its `merged`: a unit whose def regenerates is listed there as such, and not as `materialize`.
 function mergedEffort(perItemMaterialize: unknown[], merged: { regenerateDefs?: unknown[]; materialize?: unknown[] }): string {
   return `${JSON.stringify({
