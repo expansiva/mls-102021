@@ -289,9 +289,16 @@ void test('an update keeps the done handlers of the same page and plans the othe
   const data = emitted?.definition.data as { handlers: Array<{ route: string; grantIds: string[] }> };
   assert.deepEqual(data.handlers.find(item => item.route === query)?.grantIds, original);
 
+  // d1_381: usecases done and no handler on disk: the contract gained the route over usecases that already existed. It is a new route (its handler is made), not a refusal.
   const missing = seed();
   for (const usecase of missing.usecases) if (row.uses.includes(usecase.usecaseId)) usecase.status = 'done';
-  assert.equal(buildD1Controllers(missing).problems.some(item => item.code === 'HANDLER_MISSING' && item.path === query), true);
+  const created = buildD1Controllers(missing);
+  assert.equal(created.problems.some(item => item.code === 'HANDLER_MISSING'), false, errors(created));
+  assert.equal(created.ok, true, errors(created));
+  const madeHere = handler(created.controllers.flatMap(item => item.handlers), query);
+  assert.equal(madeHere.status, 'toCreate');
+  assert.equal(madeHere.preserved, false);
+  assert.equal(madeHere.grantIds.length > 0, true);
 
   const changed = seed();
   for (const usecase of changed.usecases) if (row.uses.includes(usecase.usecaseId)) usecase.status = 'done';
@@ -302,6 +309,25 @@ void test('an update keeps the done handlers of the same page and plans the othe
     unreadable: false,
   }];
   assert.equal(buildD1Controllers(changed).problems.some(item => item.code === 'STALE_ARTIFACT' && item.path === query), true);
+});
+
+// d1_381: only a done route with NO handler on disk changed (it is new). Every route that has its handler stays done and preserved, with the grants of the file.
+void test('with every usecase done and every handler on disk, every route stays done and preserved (nothing becomes new)', () => {
+  const request = seed();
+  const fresh = buildD1Controllers(seed());
+  for (const usecase of request.usecases) usecase.status = 'done';
+  request.existing = request.pages.map(page => {
+    const handlers = fresh.controllers.find(item => item.pageId === page.pageId)?.handlers || [];
+    return { pageId: page.pageId, routes: handlers.map(item => item.route), handlers: handlers.map(item => ({ route: item.route, kind: item.kind, usecaseId: '', serviceFunction: item.serviceFunction, grantIds: [...item.grantIds] })), unreadable: false };
+  });
+  const build = buildD1Controllers(request);
+  const handlers = build.controllers.flatMap(item => item.handlers);
+  assert.equal(handlers.length > 0, true);
+  assert.equal(build.problems.some(item => item.code === 'HANDLER_MISSING'), false, errors(build));
+  for (const item of handlers) {
+    assert.equal(item.status, 'done', item.route);
+    assert.equal(item.preserved, true, item.route);
+  }
 });
 
 void test('removing one route keeps the page controller; removing the page reports its def', () => {

@@ -78,7 +78,7 @@ export function buildD1Controllers(request: D1ControllerRequest): D1ControllerBu
         page: service.pageId,
         kind: row.kind,
         usecaseRef: '',
-        status: routeStatus(request, row.uses),
+        status: routeStatus(request, service.pageId, row),
       };
       const binding = bindAdapter(request, route, row, problems);
       const list = byPage.get(service.pageId) || [];
@@ -409,13 +409,16 @@ function finishGrants(
 /**
  * A handler is done only when every usecase it calls is done (the rule input20 uses for the
  * controller file). A request that calls no selected usecase is new.
+ * d1_381: a route whose usecases are all done but that has no handler on disk is a route the contract gained over usecases that already
+ * existed: it is new, and its handler is made like any new one (a done route with no handler to keep is no longer refused).
  */
-function routeStatus(request: D1ControllerRequest, uses: readonly string[]): D1ActiveStatus {
-  const statuses = uses.flatMap(usecaseId => {
+function routeStatus(request: D1ControllerRequest, pageId: string, row: Pick<D1ServiceRow, 'route' | 'uses'>): D1ActiveStatus {
+  const statuses = row.uses.flatMap(usecaseId => {
     const usecase = request.usecases.find(item => item.usecaseId === usecaseId);
     return usecase ? [usecase.status] : [];
   });
-  return statuses.length === uses.length && uses.length > 0 ? worstOfList(statuses) : 'toCreate';
+  const status = statuses.length === row.uses.length && row.uses.length > 0 ? worstOfList(statuses) : 'toCreate';
+  return status === 'done' && !existingHandler(request, { page: pageId, route: row.route }) ? 'toCreate' : status;
 }
 
 function liveRoutes(pageId: string, services: readonly D1RequestServiceItem[]): Set<string> {
@@ -500,7 +503,7 @@ function scopePlans(
   });
 }
 
-function existingHandler(request: D1ControllerRequest, route: D1ControllerRoute): D1ExistingHandler | null {
+function existingHandler(request: D1ControllerRequest, route: Pick<D1ControllerRoute, 'page' | 'route'>): D1ExistingHandler | null {
   const page = request.existing.find(item => item.pageId === route.page);
   if (!page || page.unreadable) return null;
   return page.handlers.find(item => item.route === route.route) || null;
@@ -573,7 +576,7 @@ function requestServices(request: D1ControllerRequest, problems: D1ControllerPro
         page: contract.pageId,
         kind: row.kind,
         usecaseRef: '',
-        status: routeStatus(request, row.uses),
+        status: routeStatus(request, contract.pageId, row),
       };
       sealRoute(request, route, row, problems);
     }
@@ -613,7 +616,7 @@ function requestServices(request: D1ControllerRequest, problems: D1ControllerPro
         page: pageId,
         kind: row.kind,
         usecaseRef: '',
-        status: routeStatus(request, row.uses),
+        status: routeStatus(request, pageId, row),
       };
       sealRoute(request, route, row, problems);
     }
