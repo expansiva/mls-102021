@@ -324,7 +324,8 @@ function peopleOfSmoke(datasets) {
 let counter = 0;
 
 function describe(error) {
-  const status = typeof error?.status === 'number' ? error.status : null;
+  // d1_383: the AppError of the platform keeps its HTTP status in statusCode; status stays for an error that carries only it.
+  const status = typeof error?.statusCode === 'number' ? error.statusCode : typeof error?.status === 'number' ? error.status : null;
   const skippedCase = error?.name === 'SmokeUnresolved' || String(error?.cause?.name ?? '') === 'SmokeUnresolved';
   // A database error (SQLSTATE, five digits) is not a decision of the route: it is an exception, with its stack.
   const isApp = error instanceof AppError || (typeof error?.code === 'string' && !/^[0-9][0-9A-Z]{4}$/.test(error.code));
@@ -348,7 +349,10 @@ async function call(route, item, ctx, datasets, session, at) {
     return { verdict: response && response.ok === false ? 'refused' : 'ok', status: response?.status ?? 200, code: null, message: null, stack: null, output: response && response.ok === false ? null : response?.data ?? null };
   } catch (error) {
     if (globalThis.__smokeUnresolved) { const method = globalThis.__smokeUnresolved; globalThis.__smokeUnresolved = false; return { verdict: 'skipped', status: null, code: 'ERROR', message: 'smoke: the output type of ' + method + ' is not declared in the catalog files', stack: null, output: null }; }
-    return { ...describe(error), output: null };
+    const described = describe(error);
+    // d1_383: in the failure pass the outside system is down on purpose, and a route that passes on a 5xx after it called that system does what the rule asks (the error of the outside goes to the route as it reports). A 5xx with no call to the system is the route's own: it stays failed.
+    if (described.verdict === 'failed' && globalThis.__smokePass === 'failure' && Object.keys(calls).length > 0) return { ...described, verdict: 'refused', stack: null, output: null };
+    return { ...described, output: null };
   }
 }
 

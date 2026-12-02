@@ -268,3 +268,40 @@ void test('d1_347 s2b: by the border of the cm a route that throws is an error w
   const unresolved = agents.results.filter(item => item.route === 'agents.platform.releaseCatalogChanged');
   assert.ok(unresolved.length > 0 && unresolved.every(item => item.verdict === 'skipped'), 'a type the catalog does not declare is skipped');
 });
+
+import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
+
+/** d1_383: the `describe()` of the runner, taken from the generated source and evaluated with the real `AppError` of the platform. */
+function describeOfRunner(): (error: unknown) => { verdict: string; status: number | null; code: string } {
+  const source = runnerSource(102099, 'demo', [], { register: false, seeds: false, outbound: false });
+  const start = source.indexOf('function describe(error) {');
+  const end = source.indexOf('\n}\n', start);
+  assert.ok(start >= 0 && end > start, 'the runner has a describe()');
+  return new Function('AppError', `${source.slice(start, end + 2)}\nreturn describe;`)(AppError) as ReturnType<typeof describeOfRunner>;
+}
+
+void test('d1_383: an AppError of a page route is read by its statusCode: a 5xx is failed, a 4xx is refused with its status', () => {
+  const describe = describeOfRunner();
+  const gap = describe(new AppError('SOURCE_GAP', 'no source', 500));
+  assert.deepEqual([gap.verdict, gap.status, gap.code], ['failed', 500, 'SOURCE_GAP']);
+  const forbidden = describe(new AppError('FORBIDDEN', 'not you', 403));
+  assert.deepEqual([forbidden.verdict, forbidden.status, forbidden.code], ['refused', 403, 'FORBIDDEN']);
+  // `status` stays an alternative for an error that carries only it.
+  const legacy = describe(Object.assign(new Error('x'), { code: 'LEGACY', status: 503 }));
+  assert.deepEqual([legacy.verdict, legacy.status], ['failed', 503]);
+});
+
+void test('d1_383: a 5xx the route throws before any call to the outside system is failed in both passes; one passed on after the outside was called (the failure pass) is a refusal', { skip: !HAS_BENCH && 'needs mls-102034 with cmBench and mls-102047@25b9ae8d' }, () => {
+  const tree = mkdtempSync(path.join(os.tmpdir(), 'smoke-5xx-'));
+  extractModule(path.join(BASE, 'mls-102047'), '25b9ae8d', 'telegram', tree);
+  const file = path.join(tree, 'l1/telegram/layer_2_application/requests/bots.ts');
+  const text = readFileSync(file, 'utf8').replace("  'telegram.bots.loadBots': async function (input, ctx) {\n", "  'telegram.bots.loadBots': async function (input, ctx) {\n    throw new AppError('SOURCE_GAP', 'no source for it', 500);\n");
+  assert.ok(text.includes('SOURCE_GAP'), 'the fixture was patched');
+  writeFileSync(file, text);
+  const report = smokeModule('telegram', tree, mkdtempSync(path.join(os.tmpdir(), 'smoke-5xx-out-')));
+  const own = report.results.filter(item => item.route === 'telegram.bots.loadBots');
+  assert.deepEqual(own.map(item => [item.pass, item.verdict, item.status, item.code]), [['happy', 'failed', 500, 'SOURCE_GAP'], ['failure', 'failed', 500, 'SOURCE_GAP']]);
+  // The routes that call the outside system keep passing on its failure in the failure pass: a refusal, not a failure.
+  const passed = report.results.filter(item => item.pass === 'failure' && item.route === 'telegram.bots.getBot');
+  assert.ok(passed.length > 0 && passed.every(item => item.verdict !== 'failed'), 'the error of the outside goes to the route as it reports');
+});
