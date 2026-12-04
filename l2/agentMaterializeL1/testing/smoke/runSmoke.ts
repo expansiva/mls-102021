@@ -9,7 +9,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, sym
 import path from 'node:path';
 
 import { installConnectionShim, installMemoryPort } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokePort.js';
-import { planSmoke, type SmokePlan } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokePlan.js';
+import { declaredGapOf, seedEntitiesOf, withDeclaredGap } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
+import { planSmoke, seedDeclarationOf, type SmokePlan } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokePlan.js';
 import { conformsTo, typeNodeOf, typeTableOf } from '/_102021_/l2/agentMaterializeL1/testing/smoke/typeModel.js';
 
 export interface SmokeCaseResult {
@@ -18,13 +19,15 @@ export interface SmokeCaseResult {
   kind: string;
   /** d1_330: which way an arrival with a union input was called ('' or absent when one). */
   variant?: string;
-  /** `ok`: the route answered; `refused`: a 4xx the route chose; `error`: an exception that is not an AppError; `failed`: a 5xx or a 501; `skipped`: the case could not be built (a gateway answer of an unresolved type). */
+  /** `ok`: the route answered; `refused`: a 4xx the route chose; `error`: an exception that is not an AppError; `failed`: a 5xx or a 501; `skipped`: the case could not be built (a gateway answer of an unresolved type), or it is a 5xx that depends on a gap the seeds declare (`gap`). */
   verdict: 'ok' | 'refused' | 'error' | 'failed' | 'skipped';
   status: number | null;
   code: string | null;
   message: string | null;
   /** Problems of the output against the contract type (empty for a refusal). */
   conforms: string[];
+  /** d1_396: the gap the seeds declare that this case depends on; the case is `skipped` with it instead of `failed`. */
+  gap?: { code: string; owner: string };
   output: unknown;
   /** d1_336: the stack of an exception or of a 5xx. */
   stack?: string | null;
@@ -519,6 +522,7 @@ export function runSmoke(input: { tree: string; project: number; module: string;
     maxBuffer: 64 * 1024 * 1024,
   });
   const raw = `${run.stdout}\n${run.stderr}`;
+  const seeds = seedDeclarationOf(input.tree, input.module);
   const lines = `${run.stdout}`.split('\n').filter(line => line.startsWith('RESULT ')).map(line => JSON.parse(line.slice('RESULT '.length)) as Omit<SmokeCaseResult, 'conforms'>);
   const results = lines.map(line => {
     const route = plan.routes.find(item => item.route === line.route && (item.variant ?? null) === (String(line.variant ?? '').replace(/ ?(@row\d+|\[scenario:[^\]]+\])$/u, '').trim() || null));
@@ -528,7 +532,9 @@ export function runSmoke(input: { tree: string; project: number; module: string;
       conforms = conformsTo(line.output, typeNodeOf(route.outputType), table).slice(0, 8);
     }
     const failed = line.verdict === 'failed' || line.status === 501 || line.code === 'NOT_IMPLEMENTED';
-    return { ...line, verdict: failed ? 'failed' as const : line.verdict, conforms };
+    // d1_396: a 5xx of a case that depends on a gap the seeds declare (a gap with an owner) is skipped with that gap; one with no gap declared stays failed.
+    const gap = route ? declaredGapOf(seedEntitiesOf(route.input, route.hookSeed), seeds) : null;
+    return withDeclaredGap({ ...line, verdict: failed ? 'failed' as const : line.verdict, conforms }, gap);
   });
   return { module: input.module, routes: plan.routes.length, executed: results.length, results, raw: raw.slice(0, 20000), seconds: Math.round((Date.now() - started) / 100) / 10, memoryPort, connectionShim };
 }

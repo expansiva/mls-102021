@@ -86,6 +86,17 @@ export interface D1ControllerRelationship {
   required: boolean;
 }
 
+/**
+ * The entity named before the dot of the `field` owns the column. A relationship the L4 declares from the other side is read from the column:
+ * `from` is the owner and `to` is the entity the column points at. With no entity before the dot, or one that is neither side, it stays as declared.
+ */
+export function relationshipByColumn(rel: D1ControllerRelationship): D1ControllerRelationship {
+  const dot = rel.field.indexOf('.');
+  const owner = dot > 0 ? rel.field.slice(0, dot) : '';
+  if (!owner || owner === rel.from || owner !== rel.to) return rel;
+  return { ...rel, from: rel.to, to: rel.from };
+}
+
 export interface D1ContractSource {
   pageId: string;
   path: string;

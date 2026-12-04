@@ -27,7 +27,7 @@ import {
   siblingModuleNames,
   type DeclaredSystem,
 } from '/_102021_/l2/helpers/connections/catalogResolve.js';
-import { D1_CONTROLLER_VERSION } from '/_102021_/l2/agentDefsL1/steps/controllers60/contracts.js';
+import { D1_CONTROLLER_VERSION, relationshipByColumn } from '/_102021_/l2/agentDefsL1/steps/controllers60/contracts.js';
 import { serveControllerGrants } from '/_102021_/l2/agentDefsL1/steps/controllers60/serveGrants.js';
 import { D1_DOMAIN_VERSION } from '/_102021_/l2/agentDefsL1/steps/domain30/contracts.js';
 import { D1_PERSISTENCE_VERSION } from '/_102021_/l2/agentDefsL1/steps/persistence40/contracts.js';
@@ -419,18 +419,18 @@ async function entitiesOf(project: number, moduleName: string, index: unknown): 
   return out;
 }
 
-function relationshipsOf(index: unknown): D1ControllerRelationship[] {
+export function relationshipsOf(index: unknown): D1ControllerRelationship[] {
   if (!isRecord(index) || !Array.isArray(index.relationships)) return [];
   const out: D1ControllerRelationship[] = [];
   for (const rel of index.relationships) {
     if (!isRecord(rel) || typeof rel.relationshipId !== 'string') continue;
-    out.push({
+    out.push(relationshipByColumn({
       relationshipId: rel.relationshipId,
       from: typeof rel.from === 'string' ? rel.from : '',
       to: typeof rel.to === 'string' ? rel.to : '',
       field: typeof rel.field === 'string' ? rel.field : '',
       required: rel.required === true,
-    });
+    }));
   }
   return out;
 }

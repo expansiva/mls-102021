@@ -20,6 +20,7 @@ import {
   type D1ExistingController,
   type D1ExistingHandler,
   type D1RemovedRoute,
+  relationshipByColumn,
 } from '/_102021_/l2/agentDefsL1/steps/controllers60/contracts.js';
 import { serviceSourceOf } from '/_102021_/l2/agentDefsL1/steps/controllers60/requestService.js';
 import { affectedPortsByPage } from '/_102021_/l2/agentDefsL1/steps/controllers60/affectedPorts.js';
@@ -325,18 +326,18 @@ function withDisclosureProblems(build: D1ControllerBuild, problems: readonly D1C
   return { ...build, ok: false, problems: [...build.problems, ...problems], emit: [] };
 }
 
-function relationshipsOf(index: unknown): D1ControllerRelationship[] {
+export function relationshipsOf(index: unknown): D1ControllerRelationship[] {
   if (!isRecord(index) || !Array.isArray(index.relationships)) return [];
   const out: D1ControllerRelationship[] = [];
   for (const rel of index.relationships) {
     if (!isRecord(rel) || typeof rel.relationshipId !== 'string') continue;
-    out.push({
+    out.push(relationshipByColumn({
       relationshipId: rel.relationshipId,
       from: typeof rel.from === 'string' ? rel.from : '',
       to: typeof rel.to === 'string' ? rel.to : '',
       field: typeof rel.field === 'string' ? rel.field : '',
       required: rel.required === true,
-    });
+    }));
   }
   return out;
 }

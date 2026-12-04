@@ -116,3 +116,38 @@ void test('d1_348: a real body or a grown body refused by the validation of the 
   assert.deepEqual(verdict.blocks.map(item => [item.kind, item.key]), [['input', 'happy telegram.telegram.messageArrived [real:update-start @row0]'], ['input', 'happy telegram.telegram.messageArrived [update_id+grown @row0]']]);
   assert.match(verdict.blocks[0].detail, /is_bot is not permitted/u);
 });
+
+import { declaredGapOf, seedEntitiesOf, withDeclaredGap, type SmokeSeedDeclaration } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
+
+const declared: SmokeSeedDeclaration = {
+  refs: { Order: ['Person', 'Item'], Item: [] },
+  gaps: { Person: { code: 'RUNTIME_MDM_FIXTURE_UNREFERENCED', owner: 'runtime' } },
+};
+
+void test('h18 L1-c: a 5xx of a route whose seed points at an entity with a gap the seeds declare is skipped with the gap, and does not block', () => {
+  const entities = seedEntitiesOf({ id: '<seed:Order.id>', other: ['<seed:Item.id>'], plain: 'x' });
+  assert.deepEqual(entities, ['Order', 'Item']);
+  const gap = declaredGapOf(entities, declared);
+  assert.deepEqual(gap, { code: 'RUNTIME_MDM_FIXTURE_UNREFERENCED', owner: 'runtime' });
+  const failed = { pass: 'happy', route: 'r', kind: 'qry', verdict: 'failed' as const, status: 500, code: 'SOURCE_GAP', message: 'no source', conforms: [] };
+  const result = withDeclaredGap(failed, gap);
+  assert.equal(result.verdict, 'skipped');
+  assert.match(String(result.message), /gap: RUNTIME_MDM_FIXTURE_UNREFERENCED, owner: runtime/u);
+  const verdict = evaluateSmoke({ results: [result], differences: [], accepted: [], against: null });
+  assert.deepEqual(verdict.blocks, []);
+  assert.deepEqual(verdict.skipped, ['happy r (gap: RUNTIME_MDM_FIXTURE_UNREFERENCED, owner: runtime)']);
+  assert.equal(verdict.counts.failed, 0);
+  assert.equal(verdict.counts.skipped, 1);
+});
+
+void test('h18 L1-c: a 500 with no gap declared stays failed and blocks; so do a 501 and a refusal that depend on one', () => {
+  assert.equal(declaredGapOf(seedEntitiesOf({ id: '<seed:Item.id>' }), declared), null);
+  assert.equal(declaredGapOf([], declared), null);
+  const failed = { pass: 'happy', route: 'r', kind: 'qry', verdict: 'failed' as const, status: 500, code: 'SOURCE_GAP', message: 'no source', conforms: [] };
+  const alone = withDeclaredGap(failed, null);
+  assert.equal(alone.verdict, 'failed');
+  assert.deepEqual(evaluateSmoke({ results: [alone], differences: [], accepted: [], against: null }).blocks.map(item => [item.kind, item.key]), [['failed', 'happy r']]);
+  const gap = declaredGapOf(['Order'], declared);
+  assert.equal(withDeclaredGap({ ...failed, status: 501, code: 'NOT_IMPLEMENTED' }, gap).verdict, 'failed');
+  assert.equal(withDeclaredGap({ ...failed, verdict: 'refused' as const, status: 400 }, gap).verdict, 'refused');
+});

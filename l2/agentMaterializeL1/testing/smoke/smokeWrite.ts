@@ -100,7 +100,7 @@ export async function smokeWrite(module: string, repo: string, options: SmokeWri
     ...file.blocks.flatMap(item => [`  BLOCK ${item.kind}: ${item.key} — ${item.detail}`, ...(item.kind === 'difference' ? [`    to accept it, on purpose: --accept "${item.key}" --reason "<why this one changed>" --by <name>`] : [])]),
     ...file.accepted.map(item => `  accepted: ${item.case} (${item.reason}; ${item.by})`),
     ...file.stale.map(item => `  stale accepted entry: ${item.case} ${item.before} → ${item.after} against ${item.against}`),
-    ...file.skipped.map(item => `  skipped (type not resolved): ${item}`),
+    ...file.skipped.map(item => `  skipped${item.includes('(gap: ') ? '' : ' (type not resolved)'}: ${item}`),
     ...problems.map(item => `  PROBLEM: ${item}`),
   ];
   if (!options.dry && problems.length === 0) {

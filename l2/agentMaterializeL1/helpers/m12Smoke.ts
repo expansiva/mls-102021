@@ -20,6 +20,45 @@ export interface SmokeCaseLike {
   code?: string | null;
   message?: string | null;
   conforms: string[];
+  /** The gap the seeds declare that this case depends on (the case is then `skipped`, not `failed`). */
+  gap?: SmokeDeclaredGap | null;
+}
+
+/** A gap with an owner, as the seeds declare it (`fixture.runtime[]`: `gap` is `CODE: text`, `owner` is the queue that closes it). */
+export interface SmokeDeclaredGap {
+  code: string;
+  owner: string;
+}
+
+/** What the seeds def says that the smoke needs: the entities each seed entity points at by its refs, and the gaps by entity. */
+export interface SmokeSeedDeclaration {
+  refs: Readonly<Record<string, readonly string[]>>;
+  gaps: Readonly<Record<string, SmokeDeclaredGap>>;
+}
+
+/** The entities named by the `<seed:Entity.field>` specs of an input (and by the seed of a delivery address). */
+export function seedEntitiesOf(input: unknown, hookSeed?: string): string[] {
+  const specs = [...JSON.stringify(input ?? null).matchAll(/<seed:([A-Za-z_]\w*)\./gu)].map(match => match[1]);
+  const hooked = hookSeed ? /^([A-Za-z_]\w*)\./u.exec(hookSeed)?.[1] : undefined;
+  return [...new Set([...specs, ...(hooked ? [hooked] : [])])];
+}
+
+/** The gap a case depends on: one of its seed entities, or an entity that one points at by a ref, has a declared gap. One hop. */
+export function declaredGapOf(entities: readonly string[], seeds: SmokeSeedDeclaration): SmokeDeclaredGap | null {
+  for (const entity of entities) {
+    for (const candidate of [entity, ...(seeds.refs[entity] ?? [])]) {
+      const gap = seeds.gaps[candidate];
+      if (gap) return gap;
+    }
+  }
+  return null;
+}
+
+/** A 5xx that depends on a declared gap is `skipped`, with the gap; a 501 (not implemented) and any other verdict stay as they are. */
+export function withDeclaredGap<T extends { verdict: SmokeCaseLike['verdict']; status?: number | null; code?: string | null; message?: string | null; stack?: string | null }>(result: T, gap: SmokeDeclaredGap | null): T & { gap?: SmokeDeclaredGap } {
+  const notImplemented = result.status === 501 || result.code === 'NOT_IMPLEMENTED';
+  if (!gap || result.verdict !== 'failed' || notImplemented) return result;
+  return { ...result, verdict: 'skipped', code: gap.code, message: `gap: ${gap.code}, owner: ${gap.owner}; the route answered ${result.status ?? ''} ${result.code ?? ''}`.trim(), stack: null, gap };
 }
 
 export interface SmokeDiffLike {
@@ -121,7 +160,7 @@ export function evaluateSmoke(input: {
     used,
     stale,
     counts: { routes: new Set(routes.map(item => item.route)).size, executed: routes.length, ok: count('ok'), refused: count('refused'), failed: count('failed'), error: count('error'), skipped: count('skipped'), outsideType: routes.filter(item => item.verdict === 'ok' && item.conforms.length > 0).length },
-    skipped: input.results.filter(item => item.verdict === 'skipped').map(caseKey),
+    skipped: input.results.filter(item => item.verdict === 'skipped').map(item => item.gap ? `${caseKey(item)} (gap: ${item.gap.code}, owner: ${item.gap.owner})` : caseKey(item)),
     arrivals: { cases: arrivals.length, refused: arrivals.filter(item => item.verdict === 'refused').length, error: arrivals.filter(item => item.verdict === 'error' || item.verdict === 'failed').length, differences: input.differences.filter(item => item.arrival).length },
   };
 }

@@ -9,6 +9,7 @@ import path from 'node:path';
 import ts from 'typescript';
 
 import { catalogOperations } from '/_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.js';
+import type { SmokeDeclaredGap, SmokeSeedDeclaration } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
 import { moduleAdapterIds } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokePort.js';
 import { hasUnresolved, sampleOf, typeNodeOf, typeTableOf, type TypeTable } from '/_102021_/l2/agentMaterializeL1/testing/smoke/typeModel.js';
 
@@ -149,6 +150,33 @@ function seedTargets(tree: string, module: string, pageId: string): Map<string, 
     }
   } catch { /* an unreadable def gives no seed target */ }
   return out;
+}
+
+/**
+ * What the seeds def of the module declares for the smoke (d1_396): the entities each seed entity points at by its refs, and the gaps of the runtime needs of the MDM (`fixture.runtime`, with their owner).
+ * A def that cannot be read declares nothing: a 5xx then stays `failed`.
+ */
+export function seedDeclarationOf(tree: string, module: string): SmokeSeedDeclaration {
+  const refs: Record<string, string[]> = {};
+  const gaps: Record<string, SmokeDeclaredGap> = {};
+  const text = readIf(path.join(tree, 'l1', module, 'layer_1_external', 'adapters', 'persistence', 'seeds.defs.ts'));
+  const match = text ? /=\s*(\{[\s\S]*\})\s*as const/u.exec(text) : null;
+  if (!match) return { refs, gaps };
+  try {
+    const def = JSON.parse(match[1]) as { data?: { scenarios?: Array<{ entityId?: string; refs?: Array<{ entityId?: string }> }>; fixture?: { runtime?: Array<{ kind?: string; entityId?: string; gap?: string; owner?: string }> } } };
+    for (const scenario of def.data?.scenarios ?? []) {
+      if (!scenario.entityId) continue;
+      refs[scenario.entityId] = [...new Set([...(refs[scenario.entityId] ?? []), ...(scenario.refs ?? []).flatMap(ref => ref.entityId ? [ref.entityId] : [])])].sort();
+    }
+    for (const need of def.data?.fixture?.runtime ?? []) {
+      if (need.kind !== 'mdm' || !need.entityId || !need.gap || !need.owner || gaps[need.entityId]) continue;
+      gaps[need.entityId] = { code: need.gap.split(':')[0].trim(), owner: need.owner };
+    }
+  } catch (error) {
+    // an unreadable seeds def declares no gap: the case stays as the route answered
+    console.warn(`smoke: the seeds def of ${module} could not be read, so no gap is declared (${error instanceof Error ? error.message : String(error)})`);
+  }
+  return { refs, gaps };
 }
 
 /** The gateways of `outbound.ts` with the answers made from the catalog types the file imports. */
