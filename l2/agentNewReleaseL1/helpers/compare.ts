@@ -703,7 +703,7 @@ function collectFields(nodes: unknown, prefix: string, out: Map<string, { derive
     const path = prefix ? `${prefix}.${name}` : name;
     const shape: Record<string, unknown> = {};
     for (const key of SHAPE_KEYS) shape[key] = rec[key];
-    out.set(path, { derived: rec.derived === true, shape: JSON.stringify(shape) });
+    out.set(path, { derived: rec.derived === true || rec.filledBy === 'system', shape: JSON.stringify(shape) });
     if (Array.isArray(rec.fields)) collectFields(rec.fields, path, out);
   }
 }

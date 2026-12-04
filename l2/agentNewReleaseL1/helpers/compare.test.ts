@@ -790,7 +790,7 @@ test('a controller of a page whose request is in the effort is not missing', asy
 });
 
 function domainDraft(
-  fields: Array<{ name: string; type: string; derived?: boolean }>,
+  fields: Array<{ name: string; type: string; derived?: boolean; filledBy?: 'system' }>,
   transitions: Array<{ transitionId: string; payload: string[] }> = [],
 ): string {
   return `${JSON.stringify({
@@ -870,6 +870,39 @@ test('a derived field and a transition with an empty payload stay igual', async 
   const result = await run();
   assert.match(result, /usecase createTarefa: igual /);
   assert.match(result, /usecase moveTarefa: igual /);
+});
+
+async function createStaysIgual(
+  t: { after(fn: () => void): void },
+  oldFields: Array<{ name: string; type: string; derived?: boolean; filledBy?: 'system' }>,
+  nextFields: Array<{ name: string; type: string; derived?: boolean; filledBy?: 'system' }>,
+): Promise<void> {
+  const stor = installStor();
+  t.after(() => stor.restore());
+  seedPlan(stor.add);
+  completeReport(stor.add);
+  const create = usecaseDef('createTarefa', 'create');
+  stor.add(1, 'tarefas_old/pipeline/agentDefsL1/drafts', 'domain30', '.json', domainDraft(oldFields));
+  stor.add(1, 'tarefas/pipeline/agentDefsL1/drafts', 'domain30', '.json', domainDraft(nextFields));
+  stor.add(1, 'tarefas_old/layer_2_application/usecases', 'createTarefa', '.defs.ts', create);
+  stor.add(1, 'tarefas/layer_2_application/usecases', 'createTarefa', '.defs.ts', create);
+  assert.match(await run(), /usecase createTarefa: igual /);
+}
+
+test('d1_396 s4a: trading derived for filledBy system on a field is not a change', async (t) => {
+  await createStaysIgual(
+    t,
+    [{ name: 'title', type: 'string' }, { name: 'rank', type: 'number', derived: true }],
+    [{ name: 'title', type: 'string' }, { name: 'rank', type: 'number', filledBy: 'system' }],
+  );
+});
+
+test('d1_396 s4a: a new field filled by the system stays igual, as a new derived field does', async (t) => {
+  await createStaysIgual(
+    t,
+    [{ name: 'title', type: 'string' }],
+    [{ name: 'title', type: 'string' }, { name: 'openedAt', type: 'datetime', filledBy: 'system' }],
+  );
 });
 
 test('a reshaped field marks a transition that carries a payload', async (t) => {

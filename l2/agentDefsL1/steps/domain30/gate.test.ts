@@ -691,3 +691,35 @@ function agendaBuild(artifacts: D1InputArtifacts, snapshot: D1InputSnapshot): D1
     catalogs: {},
   });
 }
+
+void test('d1_396 s4a: filledBy system reads as the derived mark; derived true alone stays; a field with neither has no mark', () => {
+  const built = buildD1Domain(requestFrom({
+    Country: {
+      entityId: 'Country',
+      kind: 'entity',
+      storage: { target: 'moduleDatabase' },
+      record: {
+        fields: {
+          id: { type: 'uuid', derived: true },
+          name: { type: 'string' },
+          openedAt: { type: 'datetime', filledBy: 'system' },
+          closedAt: { type: 'datetime', derived: true, filledBy: 'system' },
+          score: { type: 'number', derived: false },
+          note: { type: 'string', filledBy: 'someone' },
+        },
+      },
+    },
+  }));
+  assert.equal(built.ok, true, JSON.stringify(built.problems));
+  const fields = dataOf(built.entities[0]).fields;
+  assert.deepEqual(fields, [
+    { name: 'id', type: 'uuid', derived: true },
+    { name: 'name', type: 'string' },
+    { name: 'openedAt', type: 'datetime', derived: true },
+    { name: 'closedAt', type: 'datetime', derived: true },
+    { name: 'score', type: 'number' },
+    { name: 'note', type: 'string' },
+  ]);
+  assert.equal(fields.some(field => Object.hasOwn(field, 'filledBy')), false);
+  assert.equal(built.normalizations.some(item => item.code === 'FIELD_KEYS_OMITTED' && item.detail.includes('filledBy')), false);
+});

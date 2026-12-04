@@ -39,7 +39,7 @@ import { ns5InitialState, ns5InitialStateIssues } from '/_102035_/l2/solution/li
 import mdm from '/_102034_/l4/ontology/mdm.defs.js';
 
 const REACHED = ['actor', 'command', 'time'] as const;
-const FIELD_CONSUMED = new Set(['type', 'derived', 'to', 'fields', 'values']);
+const FIELD_CONSUMED = new Set(['type', 'derived', 'filledBy', 'to', 'fields', 'values']);
 
 export interface D1DomainRequest {
   project: number;
@@ -734,7 +734,9 @@ function readDerived(
   blocked: Set<string>,
   entityId: string,
 ): boolean | undefined {
-  if (raw.derived === undefined) return undefined;
+  // The L4 `filledBy: 'system'` says what the L1 `derived: true` says: the system fills the stored value.
+  const systemFills = raw.filledBy === 'system';
+  if (raw.derived === undefined) return systemFills ? true : undefined;
   if (typeof raw.derived !== 'boolean') {
     error(problems, 'FIELD_DERIVED', origin, `Field ${origin} derived is not a boolean.`);
     blocked.add(entityId);

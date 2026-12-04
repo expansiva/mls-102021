@@ -1,5 +1,10 @@
 # domain30
 
+## 2026-12-03 (d1_396 s4a)
+
+- A field of the L4 with `filledBy: 'system'` is read as `derived: true` (the system fills the stored value): the def keeps the one mark, with no new key. `filledBy` is consumed, not listed in `FIELD_KEYS_OMITTED`. Any other value is not a mark.
+- The New Release compare reads `filledBy: 'system'` the way it reads `derived`, so trading one for the other is not a change.
+
 ## 2026-09-21 (d1_04)
 
 - Writes domain entity defs, and a value object only when a record reference names it.
