@@ -77,3 +77,21 @@ void test('the chosen candidates are the sources; none, an unknown answer and a 
   assert.deepEqual(derivedSourcesOf('PainelCompras', gaps, answers('SolicitacaoCompra', 'none')), [], 'a choice that is not that gap candidate');
   assert.deepEqual(derivedSourcesOf('PainelCompras', gaps, new Map()), []);
 });
+
+void test('an entity with only read.window is a window-read ddm; aggregate.byWindow stays one; neither is not', () => {
+  const panel = { capabilities: { 'read.window': 'Resume by window.' }, description: 'Panel by window.' };
+  const series = { capabilities: { 'aggregate.byWindow': 'Resume by month.' }, description: 'Series by window.' };
+  const row = { record: { fields: { id: { type: 'uuid' } } } };
+  const list = (entity: string): D1SelectedUsecase => usecase(entity, 'list');
+  const windowGaps = derivedSourcesGaps({
+    usecases: [list('Panel'), list('Row')],
+    entities: { Panel: panel, Row: row },
+  });
+  assert.deepEqual(windowGaps, [{ entityId: 'Panel', candidates: ['Row'], description: 'Panel by window.' }]);
+  const seriesGaps = derivedSourcesGaps({
+    usecases: [list('Series'), list('Row')],
+    entities: { Series: series, Row: row },
+  });
+  assert.deepEqual(seriesGaps, [{ entityId: 'Series', candidates: ['Row'], description: 'Series by window.' }]);
+  assert.deepEqual(derivedSourcesGaps({ usecases: [list('Row'), list('Task')], entities: { Row: row, Task: row } }), []);
+});

@@ -36,6 +36,41 @@ void test('PainelCompras read shape comes from the ontology', () => {
   });
 });
 
+function windowPanel(capability: string): Record<string, unknown> {
+  return {
+    description: 'Resume of the rows.',
+    capabilities: { [capability]: 'Resume by window.' },
+    record: {
+      fields: {
+        id: { type: 'uuid' },
+        period: { type: 'timestamp', derived: true, indexed: true },
+        bucket: { type: 'string', derived: true, indexed: true },
+        details: { fields: { total: { type: 'number', derived: true } } },
+      },
+    },
+  };
+}
+
+void test('an entity with only read.window has a calculated read; aggregate.byWindow stays one; neither has none', () => {
+  const expected = {
+    mode: 'onRead',
+    sources: ['Row'],
+    windowField: 'period',
+    groupBy: ['bucket'],
+    measures: ['details.total'],
+  };
+  const byRead = derivedReadOf(windowPanel('read.window'), ['Row']);
+  assert.ok(byRead);
+  assert.deepEqual(byRead.problems, []);
+  assert.deepEqual(byRead.derivedRead, expected);
+  const byAggregate = derivedReadOf(windowPanel('aggregate.byWindow'), ['Row']);
+  assert.ok(byAggregate);
+  assert.deepEqual(byAggregate.derivedRead, expected);
+  const plain = windowPanel('read.window');
+  delete (plain.capabilities as Record<string, unknown>)['read.window'];
+  assert.equal(derivedReadOf(plain, ['Row']), null);
+});
+
 void test('a tdm ontology has no derived read', () => {
   assert.equal(derivedReadOf(ontology('PedidoCompra'), SOURCES), null);
 });

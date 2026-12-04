@@ -594,3 +594,54 @@ void test('d1_384: a value named as a field that is not marked, as a marked fiel
   assert.deepEqual(two.outputs, []);
   assert.deepEqual(two.unresolved.filter(gap => gap.path.startsWith('output.')).map(gap => gap.path), ['output.apiKey']);
 });
+
+function windowPanelContract(): string {
+  return `/// <mls fileReference="_102099_/l2/hub/web/contracts/board.defs.ts" enhancement="_blank"/>
+
+export interface PanelView {
+  readonly period: string;
+  readonly total: number;
+  block: BlockLoose;
+}
+
+export interface BlockLoose {
+  readonly mark: string;
+}
+
+export interface BoardContracts {
+  'hub.board.panel': {
+    kind: 'qry';
+    input: {};
+    output: { summary: PanelView };
+    rules: [];
+    access: { actors: ['clerk']; grants: ['manageBoard']; scope: 'organization' };
+  };
+}
+`;
+}
+
+function windowPanelEntity(capabilities: Record<string, string> | undefined): Record<string, unknown> {
+  return {
+    entityId: 'Panel',
+    record: {
+      fields: {
+        period: { type: 'timestamp', derived: true },
+        total: { type: 'integer', derived: true },
+      },
+    },
+    ...(capabilities ? { capabilities } : {}),
+  };
+}
+
+void test('an entity with only read.window is in ctx.ddm: the readonly window is one list output; aggregate.byWindow stays that; neither stays a gap', () => {
+  const definition = parseD2ContractV2(windowPanelContract());
+  const route = definition.routes[0];
+  const windowRead = deriveRequest(route, definition, { Panel: windowPanelEntity({ 'read.window': 'Resume by window.' }) });
+  assert.deepEqual(windowRead.outputs.find(item => item.key === 'summary'), { key: 'summary', entity: 'Panel', many: true });
+  assert.equal(windowRead.unresolved.some(item => item.kind === 'computedRule' && item.path.startsWith('output.summary.') && item.path !== 'output.summary.block'), false);
+  const byWindow = deriveRequest(route, definition, { Panel: windowPanelEntity({ 'aggregate.byWindow': 'Resume by month.' }) });
+  assert.deepEqual(byWindow.outputs.find(item => item.key === 'summary'), { key: 'summary', entity: 'Panel', many: true });
+  const plain = deriveRequest(route, definition, { Panel: windowPanelEntity(undefined) });
+  assert.equal(plain.outputs.some(item => item.key === 'summary'), false);
+  assert.equal(plain.unresolved.some(item => item.kind === 'computedRule' && item.path.startsWith('output.summary.') && item.path !== 'output.summary.block'), true);
+});

@@ -5,6 +5,7 @@ import { classifyEntityKind } from '/_102021_/l2/agentPlannerL1/helpers/defsSour
 import type { L1Inventory, L1InventoryUsecase } from '/_102021_/l2/agentPlannerL1/helpers/l1Inventory.js';
 import { P1_DEVICE, P1_NEEDS_SCHEMA, type P1Device } from '/_102021_/l2/agentPlannerL1/helpers/p1Core.js';
 import { L1_OPERATIONS, L1_OPERATION_TRAITS, collidingTransitionIds, isL1Operation, transitionUsecaseId, type L1Operation, type L1TransitionWrite } from '/_102021_/l2/helpers/l1Defs/operations.js';
+import { hasWindowRead } from '/_102021_/l2/helpers/l1Defs/windowRead.js';
 import type { PoolMessage } from '/_102035_/l2/solution/pool.js';
 import type {
   PoolBackendChange,
@@ -999,7 +1000,7 @@ function familyOf(input: {
   if (input.storageKind === 'timeSeries' && SERIES_WRITERS.has(input.writer)) return 'tdm';
   if (input.familyField && isP1NeedsFamily(input.familyField)) return input.familyField;
   if (input.kind === 'role' || input.storageTarget === 'mdm') return 'mdm';
-  if (input.storageKind === 'timeSeries' || input.capabilities.includes('aggregate.byWindow')) return 'ddm';
+  if (input.storageKind === 'timeSeries' || hasWindowRead(input.capabilities)) return 'ddm';
   return 'tdm';
 }
 

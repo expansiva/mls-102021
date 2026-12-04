@@ -838,3 +838,11 @@ void test('d1_294: a time series with a declared writer is tdm; without one it s
     capabilities: { 'aggregate.byWindow': true },
   })?.family, 'ddm');
 });
+
+void test('a relational entity with only read.window is ddm; aggregate.byWindow stays ddm; neither stays tdm', () => {
+  const storage = { target: 'moduleDatabase', kind: 'relational' };
+  assert.equal(parseP1Entity({ entityId: 'Panel', storage, capabilities: { 'read.window': 'Resume by window.' } })?.family, 'ddm');
+  assert.equal(parseP1Entity({ entityId: 'Series', storage, capabilities: { 'aggregate.byWindow': 'Resume by month.' } })?.family, 'ddm');
+  assert.equal(parseP1Entity({ entityId: 'Row', storage })?.family, 'tdm');
+  assert.equal(parseP1Entity({ entityId: 'Task', storage, capabilities: { 'read.mdmRecord': 'Master record.' } })?.family, 'tdm');
+});

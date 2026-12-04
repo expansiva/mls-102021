@@ -12,7 +12,7 @@ export interface D1DerivedRead {
 }
 
 /**
- * The read shape of a `ddm`, or `null` when the ontology has no `aggregate.byWindow`.
+ * The read shape of a `ddm`, or `null` when the ontology has no window-read summary (`read.window` or `aggregate.byWindow`).
  * `sources` are the entities resolve25 chose for it (d1_396 s2). `problems` names each gap. `derivedRead` still carries whatever was readable.
  */
 export function derivedReadOf(

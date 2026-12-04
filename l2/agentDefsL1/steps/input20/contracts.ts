@@ -288,7 +288,7 @@ export const D1_REQUEST_SOURCES_ROUTE_PREFIX = 'requestSources:';
 export const D1_REQUEST_VALUE_ROUTE_PREFIX = 'requestValue:';
 
 /**
- * d1_396 s2: a `ddm` the module reads (a read usecase of an entity with `aggregate.byWindow`) is computed from other entities of the module. Which ones is an open
+ * d1_396 s2: a `ddm` the module reads (a read usecase of an entity with a window-read summary, `read.window` or `aggregate.byWindow`) is computed from other entities of the module. Which ones is an open
  * part of resolve25: the code closes the candidates (the other entities with a `list`), the model chooses one or more or none, reading `description`.
  */
 export interface D1DerivedSourcesGap {

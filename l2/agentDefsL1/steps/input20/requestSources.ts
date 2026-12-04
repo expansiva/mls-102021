@@ -106,7 +106,7 @@ export function requestSourcePath(candidate: string): string {
   return `source.${candidate}`;
 }
 
-/** One gap per stored entity with a derived field, and one per qry whose output is a value. Sorted: entities, then routes. */
+/** One gap per stored entity with a derived field, and one per qry whose output is a value. A window-read summary is left out. Sorted: entities, then routes. */
 export function requestSourcesGaps(input: RequestSourcesInput): D1RequestSourcesGap[] {
   const listed = listedEntities(input.usecases);
   const gaps: D1RequestSourcesGap[] = [];

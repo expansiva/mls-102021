@@ -72,6 +72,30 @@ void test('an entity with a derived field asks the other lists; none and a missi
   assert.deepEqual(requestSourcesOf(gaps[0], new Map()), []);
 });
 
+void test('a panel with only read.window is not asked; aggregate.byWindow stays unasked', () => {
+  const row = body('Row', {
+    fields: { total: { type: 'number', derived: true, description: 'Sum of the lines.' } },
+  });
+  const entities = {
+    Window: body('Window', {
+      capabilities: { 'read.window': 'Resume by window.' },
+      fields: { total: { type: 'number', derived: true, description: 'Sum of the window.' } },
+    }),
+    Series: body('Series', {
+      capabilities: { 'aggregate.byWindow': 'Resume by month.' },
+      fields: { total: { type: 'number', derived: true, description: 'Sum of the month.' } },
+    }),
+    Row: row,
+  };
+  const gaps = requestSourcesGaps({
+    usecases: [usecase('Window', 'list'), usecase('Series', 'list'), usecase('Row', 'list')],
+    entities,
+    requests: [],
+    processing: new Map(),
+  });
+  assert.deepEqual(gaps.map(item => item.entityId), ['Row']);
+});
+
 void test('a panel with byWindow, a role, filledBy system, and id/version alone are not asked', () => {
   const entities = {
     Panel: body('Panel', {

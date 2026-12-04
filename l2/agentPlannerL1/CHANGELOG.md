@@ -1,5 +1,9 @@
 # agentPlannerL1
 
+## 2026-12-04 (d1_402 A1)
+
+- `plan20` family `ddm` uses the shared window-read predicate (`read.window` or `aggregate.byWindow`).
+
 ## 2026-09-27 (p1_12)
 
 - `backend.json` v1.2 adds `testSupport[]`: units of test preparation (identity,

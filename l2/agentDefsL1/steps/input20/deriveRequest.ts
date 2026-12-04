@@ -3,6 +3,7 @@
 import type { D2ContractV2Definition, D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
 import { ontologyFieldPaths } from '/_102021_/l2/agentDefsL1/steps/controllers60/requestService.js';
 import { markedFields } from '/_102021_/l2/helpers/fieldMark/markedFields.js';
+import { hasWindowRead } from '/_102021_/l2/helpers/l1Defs/windowRead.js';
 import {
   D1_GAP_NONE,
   type D1RequestComputedBy,
@@ -70,7 +71,7 @@ interface Context {
   /** Ontology paths whose type is text: the candidates of a filter that names no field (d1_62 r2b). */
   texts: Map<string, string[]>;
   links: Map<string, EntityLink[]>;
-  /** Entity ids whose ontology declares `aggregate.byWindow` (a `ddm`). */
+  /** Entity ids whose ontology declares a window-read summary (a `ddm`: `read.window` or `aggregate.byWindow`). */
   ddm: Set<string>;
   rules: readonly string[];
   answers: ReadonlyMap<string, string>;
@@ -190,7 +191,7 @@ function classify(ctx: Context, key: string, body: string, many: boolean, parent
   if (!leaves.length) {
     if (!parent && nested.length) {
       // A group of outputs, not an entity: each member is read on its own. A readonly value of the group has no owner.
-      // A ddm (aggregate.byWindow) is the owner of its own readonly window: one list output, no computedRule (d1_176).
+      // A ddm (window-read summary) is the owner of its own readonly window: one list output, no computedRule (d1_176).
       const ddm = computed.length ? sameDdm(ctx, computed) : null;
       if (ddm) ctx.outputs.push({ key, entity: ddm, many: true });
       for (const path of computed) {
@@ -511,18 +512,10 @@ function ownedByAny(ctx: Context, path: string): boolean {
   return [...ctx.fields.values()].some(fields => fields.has(path));
 }
 
-/** Capability text on the ontology body, the same shape `capabilityNames` reads. */
-function hasCapability(entity: unknown, name: string): boolean {
-  if (!entity || typeof entity !== 'object' || Array.isArray(entity)) return false;
-  const caps = (entity as { capabilities?: unknown }).capabilities;
-  if (!caps || typeof caps !== 'object' || Array.isArray(caps)) return false;
-  return typeof (caps as Record<string, unknown>)[name] === 'string';
-}
-
 function ddmIds(entities: Readonly<Record<string, unknown>>): Set<string> {
   const ids = new Set<string>();
   for (const [entityId, entity] of Object.entries(entities)) {
-    if (hasCapability(entity, 'aggregate.byWindow')) ids.add(entityId);
+    if (hasWindowRead(entity)) ids.add(entityId);
   }
   return ids;
 }

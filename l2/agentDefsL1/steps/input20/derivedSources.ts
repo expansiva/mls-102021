@@ -4,9 +4,9 @@
 // the module with a `list`) and resolve25 asks the model, which reads the `description` of the aggregate entity and chooses one or more, or none.
 
 import { D1_DERIVED_ROUTE_PREFIX, type D1DerivedSourcesGap, type D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { BY_WINDOW, hasWindowRead } from '/_102021_/l2/helpers/l1Defs/windowRead.js';
 
-/** The capability that makes an entity a `ddm`: a summary computed over a window. */
-export const BY_WINDOW = 'aggregate.byWindow';
+export { BY_WINDOW };
 
 const READ_OPERATIONS = new Set(['list', 'get']);
 
@@ -19,9 +19,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** True when the ontology of the entity declares `aggregate.byWindow`. */
+/** True when the ontology of the entity declares a window-read summary (`read.window` or `aggregate.byWindow`). */
 export function hasByWindow(body: unknown): boolean {
-  return isRecord(body) && isRecord(body.capabilities) && typeof body.capabilities[BY_WINDOW] === 'string';
+  return hasWindowRead(body);
 }
 
 /** The `description` of the entity in L4, or empty. */

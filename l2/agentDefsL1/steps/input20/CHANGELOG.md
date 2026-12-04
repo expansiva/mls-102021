@@ -1,5 +1,9 @@
 # input20
 
+## 2026-12-04 (d1_402 A2)
+
+- `requestSources` leaves out a window-read summary (`read.window` or `aggregate.byWindow`). The source question of a derived field still asks the other stored entities.
+
 ## 2026-12-04 (d1_399 s1)
 
 - `requestSources.ts`: a `moduleDatabase` entity with a derived field (not `id`/`version`/`filledBy: system`, not a `ddm`, not a role) and a qry whose output is a value get an open part for resolve25 (`selection.requestSourcesGaps`). The answer of `requestSources:<entityId>` or `requestValue:<route>` (one gap per candidate, `<candidate>` or `none`) is `selection.requestSources`, empty until it comes. Input20 applies the answer on `uses` (`list<Fonte>`, closed by transitivity). Both keys are absent when there is nothing to ask.

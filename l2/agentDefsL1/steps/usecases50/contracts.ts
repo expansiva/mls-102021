@@ -101,7 +101,7 @@ export interface D1UsecaseEntity {
   capabilities?: string[];
   /** Non-derived platform field paths. The MDM binding maps each one to a facade patch key. */
   platformFields?: string[];
-  /** Set only when the ontology declares `aggregate.byWindow`. */
+  /** Set only when the ontology declares a window-read summary (`read.window` or `aggregate.byWindow`). */
   derivedRead?: D1DerivedRead;
   /** Gaps from that read. Empty when `derivedRead` is complete. */
   derivedReadProblems?: string[];
