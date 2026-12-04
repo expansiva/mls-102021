@@ -126,12 +126,12 @@ test('the gate requires the llm export names only when the process has an llm st
 });
 
 test('the prompt and the engine rules name resolveStepPerson for a human step', () => {
-  assert.match(prompt, /resolveStepPerson\(ctx, \{ actorRef, step, history \}\)/);
-  assert.match(prompt, /Never return `null` or `''`/);
-  assert.match(prompt, /never query the MDM/i);
-  assert.match(prompt, /helper's error is thrown as it is/);
-  const rules = engineUseRules('pedido', 'cicloItem');
+  assert.equal(prompt.includes('resolveStepPerson'), false);
+  const rules = engineUseRules('pedido', 'cicloItem', '', true);
   assert.match(rules, /resolveStepPerson\(ctx, \{ actorRef, step, history \}\)/);
+  assert.match(rules, /Never return `null` or `''`/);
+  assert.match(rules, /never query the MDM/i);
+  assert.match(rules, /helper's error is thrown as it is/);
   assert.match(rules, /Never return `null`/);
   assert.match(rules, /never query the MDM/i);
 });

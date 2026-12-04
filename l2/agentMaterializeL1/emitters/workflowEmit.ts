@@ -41,6 +41,11 @@ export interface WorkflowTableEmit {
   steps: WorkflowStepEmit[];
 }
 
+/** The module engine exports `resolveStepPerson` only when some table has a human step. */
+export function tablesHaveHumanStep(tables: readonly WorkflowTableEmit[]): boolean {
+  return tables.some(table => table.steps.some(step => step.kind === 'human'));
+}
+
 /** The module tick, next to the module's composition root (the persistence folder the runtime already loads). */
 export function moduleTickFile(project: number, moduleName: string): M12FileInfo {
   return { project, level: 1, folder: `${moduleName}/layer_1_external/adapters/persistence`, shortName: 'moduleTick', extension: '.ts' };
@@ -282,7 +287,7 @@ export function workflowEngineSource(project: number, moduleName: string, tables
   const info = workflowEngineFile(project, moduleName);
   const targetLines = Object.keys(targets).sort().map(id => `  ${ident(id)}: ${JSON.stringify(targets[id])},`);
   const llm = tables.some(table => table.steps.some(step => step.kind === 'llm'));
-  const human = tables.some(table => table.steps.some(step => step.kind === 'human'));
+  const human = tablesHaveHumanStep(tables);
   const portType = llm ? 'TaskOccurrenceLlmPort' : 'TaskOccurrencePort';
   const engineType = llm ? 'TaskWorkflowLlmEngine' : 'TaskWorkflowEngine';
   const llmTypes = llm ? ', type TaskWorkflowLlmStep' : '';

@@ -1111,7 +1111,8 @@ test('the workflow service: its facts, its l4 process, the usecase of each opera
   assert.match(workflowPrompt, /<taskId>:<step>:<wake\.seq>/);
   assert.match(workflowPrompt, /expectedRevision/);
   assert.match(workflowPrompt, /kind: 'routine'/);
-  assert.match(workflowPrompt, /concluirAviso/);
+  assert.equal(workflowPrompt.includes('concluirAviso'), false);
+  assert.match(workflowPrompt, /success transition and `to: 'end'/);
   assert.match(workflowPrompt, /falharAviso/);
   assert.match(workflowPrompt, /ctx\.clock/);
   assert.match(workflowPrompt, /WORKFLOW_CM_BUSY/);

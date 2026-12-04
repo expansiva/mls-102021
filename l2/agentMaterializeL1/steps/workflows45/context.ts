@@ -16,7 +16,7 @@ import { routeUpsertsOf } from '/_102021_/l2/agentMaterializeL1/steps/requests50
 import { arrivalLineOf } from '/_102021_/l2/agentMaterializeL1/steps/requests50/serveSource.js';
 import { PLATFORM_FILES } from '/_102021_/l2/agentMaterializeL1/emitters/context.js';
 import { ontologyRef } from '/_102021_/l2/agentMaterializeL1/emitters/emit.js';
-import { bindHumanPages, moduleSpecifier, transitionDestinations, workflowEngineFile, workflowEngineSource, workflowTablesFromL4, type HumanPageSource, type WorkflowStepEmit } from '/_102021_/l2/agentMaterializeL1/emitters/workflowEmit.js';
+import { bindHumanPages, moduleSpecifier, tablesHaveHumanStep, transitionDestinations, workflowEngineFile, workflowEngineSource, workflowTablesFromL4, type HumanPageSource, type WorkflowStepEmit } from '/_102021_/l2/agentMaterializeL1/emitters/workflowEmit.js';
 import { clip } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { compileDiagnostics, compileM12Files, isUnavailable } from '/_102021_/l2/agentMaterializeL1/helpers/m12Compile.js';
 import { catalogOperations } from '/_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.js';
@@ -152,13 +152,13 @@ export function routineOwnerRule(triggerKind: string): string {
  * Rules every process function follows when it calls the module engine. The engine does the owner action;
  * the function supplies the command and applies the L4 system transition from the returned notice state only.
  */
-export function engineUseRules(moduleName: string, processId: string, triggerKind = ''): string {
+export function engineUseRules(moduleName: string, processId: string, triggerKind = '', humanStep = false): string {
   return [
     'Open with `engine.open(ctx, { key, plan, title, firstStep, actorNow, owner, origin, executor, room, message? })`. Advance with `engine.advance(ctx, key, { commandId, expectedRevision, from, to, actorNow, executor, note?, wake?, message? })`. No step table on `advance`. `find` is `engine.find(ctx, key)`.',
-    'The function whose L4 prose returns the person of a human step calls `resolveStepPerson(ctx, { actorRef, step, history })` from this module engine and returns that result. `actorRef` and `step` are that step in the engine table; `history` is the `history` of the `find` of the same call. Never return `null` or `\'\'`, never query the MDM on your own and never invent who holds the actor. The helper\'s error is thrown as it is.',
+    ...(humanStep ? ['The function whose L4 prose returns the person of a human step calls `resolveStepPerson(ctx, { actorRef, step, history })` from this module engine and returns that result. `actorRef` and `step` are that step in the engine table; `history` is the `history` of the `find` of the same call. Never return `null` or `\'\'`, never query the MDM on your own and never invent who holds the actor. The helper\'s error is thrown as it is.'] : []),
     '`commandId`: from a person, `requestMeta.requestId`; from a routine, `<recordId>:<to>` (the same value on a retry, a different value only for a new command); from a wake, `<taskId>:<step>:<wake.seq>`.',
     '`expectedRevision` is the `revision` of the `find` of the same call. `executor` is `{ kind: \'person\', mdmId }` or `{ kind: \'routine\', name: \'<module>.<processId>.<function>\' }` (here `' + moduleName + '.' + processId + '.<function>`). `title` is the business record by its display field. `origin` is the screen, the channel, or the schedule.',
-    'The notice result decides the L4 system transition, only from the state returned (`moduleMessage`, or `noticeState` when the module engine exports it). `sent` → the success transition (in `tarefas`, `concluirAviso`) and `to: \'end\'`. A definitive port error (below) → the failure transition (`falharAviso`, `motivoFalha` with no personal data) and `to: \'end\'`. `pending` or absent → the record stays `pending` and the Task stays on the step. Never a second message and never another `commandId` to repeat the same command.',
+    'The notice result decides the L4 system transition, only from the state returned (`moduleMessage`, or `noticeState` when the module engine exports it). `sent` → the success transition and `to: \'end\'`. A definitive port error (below) → the failure transition (`falharAviso`, `motivoFalha` with no personal data) and `to: \'end\'`. `pending` or absent → the record stays `pending` and the Task stays on the step. Never a second message and never another `commandId` to repeat the same command.',
     'A notice still `pending` from an earlier run is settled by the next run of the start function, **for that recipient only**: if its message is `sent`, apply the success transition; otherwise apply the failure transition with `motivoFalha` = `NOTICE_DELIVERY_NOT_CONFIRMED`; then that recipient\'s new notice starts. A `sent` that arrives after the failure is only logged. A pending notice of one recipient never blocks another.',
     'A `wait` step requests a wake only when the L4 gives it a time (a deadline, a reminder or a period in the step description or in a rule) and names the function that handles it; `everyMinutes`/`until` come from that text and `routine` is that function. Otherwise the step has no wake: the wait ends by the action of the next step\'s owner. Never invent an interval.',
     ...(triggerKind === 'event' || triggerKind === 'scheduled' ? [routineOwnerRule(triggerKind)] : []),
@@ -711,7 +711,8 @@ export async function loadWorkflowContext(ctx: M12Context, unit: M12Unit, repair
 
   const adapter = workflowEngineFile(project, moduleName);
   const adapterSource = await readOptional(adapter);
-  if (adapterSource) parts.push(section('The module engine (one engine per process, the step tables, the destination status of each operation)', [`Import from \`${moduleSpecifier(adapter)}\`. Open and advance through it. \`transitionTo\` is the destination status of each operation. The function that returns the person of a human step calls \`resolveStepPerson\` from this file.`, fence('ts', workflowEngineShown(adapterSource))].join('\n\n')));
+  const humanStep = tablesHaveHumanStep(workflowTablesFromL4(await ctx.read(l4Ref)));
+  if (adapterSource) parts.push(section('The module engine (one engine per process, the step tables, the destination status of each operation)', [`Import from \`${moduleSpecifier(adapter)}\`. Open and advance through it. \`transitionTo\` is the destination status of each operation.${humanStep ? ' The function that returns the person of a human step calls `resolveStepPerson` from this file.' : ''}`, fence('ts', workflowEngineShown(adapterSource))].join('\n\n')));
   // d1_304: an upsert of the occurrence entity is not a creation (the record exists from the second arrival on): only a plain `<entity>.create` is (a create that the process also upserts is not).
   const createsOccurrence = Boolean(facts.occurrence) && facts.operations.some(row => row.operation === `${facts.occurrence}.create`) && !upserts.some(item => item.entityId === facts.occurrence);
   const receivesArrival = processReceives(unit.definition.data).size > 0;
@@ -739,7 +740,7 @@ export async function loadWorkflowContext(ctx: M12Context, unit: M12Unit, repair
       FIRST_NEW_ID,
       'Import `occurrenceRecordId` and `createOccurrenceContext` from `/_102034_/l1/workflow/index.js`. The version of an occurrence is the one the engine stored (the release, or `null`).',
     ].join('\n')));
-  parts.push(section('How every process function uses the engine', engineUseRules(moduleName, facts.processId, facts.trigger.kind)));
+  parts.push(section('How every process function uses the engine', engineUseRules(moduleName, facts.processId, facts.trigger.kind, humanStep)));
   const processSteps = workflowProcessSteps(readProcess);
   const platform = [WORKFLOW_INDEX_REF, WORKFLOW_ENGINE_REF, WORKFLOW_CONTRACTS_REF, WORKFLOW_RECORD_ID_REF, PLATFORM_FILES.requestContext, PLATFORM_FILES.repositoryRegistry, ...(facts.trigger.kind === 'scheduled' ? [EVALUATE_SCHEDULE_REF] : [])];
   const platformSources = await Promise.all(platform.slice(0, 3).map(ref => ctx.read(ref)));
@@ -820,7 +821,7 @@ export function transitionCalls(code: string): Array<{ record: string; transitio
 
 /**
  * A port `transition(record, '<id>')` whose record never takes the state the transition leads to. The adapter stores
- * the record as given (the id is a label): the daily notice called concluirAviso and stayed `pending` (tarefas, 16/10),
+ * the record as given (the id is a label): a notice applied the success transition and stayed `pending`,
  * first with a variable, then with the object built inside the call. The state must be written on a field
  * (`status: '<to>'`): inside the object when the call builds it, anywhere in the file when it passes a variable. A bare
  * `return '<to>'` is not a write. The states come from the module lifecycles: nothing here names one.
