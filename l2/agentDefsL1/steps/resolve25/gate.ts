@@ -1,7 +1,8 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/gate.ts" enhancement="_blank"/>
 
-import { D1_DERIVED_ROUTE_PREFIX, D1_GAP_NONE, type D1CallInputGap, type D1DerivedSourcesGap, type D1InputArtifacts, type D1RequestGapAnswer, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_DERIVED_ROUTE_PREFIX, D1_GAP_NONE, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1CallInputGap, type D1DerivedSourcesGap, type D1InputArtifacts, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { derivedSourcePath, derivedSourcesRoute } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
+import { requestSourcePath, requestSourcesAnswerRoute } from '/_102021_/l2/agentDefsL1/steps/input20/requestSources.js';
 import { applyResolutions, deriveRequest } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
 import {
@@ -45,6 +46,49 @@ export function isDerivedUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
   return unit.route.startsWith(D1_DERIVED_ROUTE_PREFIX);
 }
 
+/** d1_399 s2: a calculated-field source has no route. `requestSources:<entityId>` or `requestValue:<route>`. */
+export const REQUEST_SOURCES_PAGE = 'requestSources';
+export const REQUEST_VALUE_PAGE = 'requestValue';
+
+export function isRequestSourcesUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
+  return unit.route.startsWith(D1_REQUEST_SOURCES_ROUTE_PREFIX) || unit.route.startsWith(D1_REQUEST_VALUE_ROUTE_PREFIX);
+}
+
+/**
+ * d1_399 s2: one unit per entity with a calculated field, and one per qry whose output is a value.
+ * One gap per candidate, `<candidate>` or `none`. The reason carries the field descriptions (or the route processing),
+ * the candidate title and relationship, and that `none` means the value comes from the record itself.
+ */
+export function requestSourcesUnits(gaps: readonly D1RequestSourcesGap[]): Array<Omit<D1ResolveUnit, 'unitId'>> {
+  return [...gaps].sort((left, right) => requestSourcesAnswerRoute(left).localeCompare(requestSourcesAnswerRoute(right))).map(gap => ({
+    route: requestSourcesAnswerRoute(gap),
+    pageId: gap.entityId ? REQUEST_SOURCES_PAGE : REQUEST_VALUE_PAGE,
+    gaps: gap.candidates.map((candidate, index) => ({
+      gapId: `g${index}`,
+      path: requestSourcePath(candidate.entityId),
+      kind: 'derivedSource' as const,
+      reason: requestSourceReason(gap, candidate),
+      candidates: [candidate.entityId, D1_GAP_NONE],
+    })),
+  }));
+}
+
+function requestSourceReason(gap: D1RequestSourcesGap, candidate: D1RequestSourcesGap['candidates'][number]): string {
+  const subject = gap.entityId
+    ? `A request that returns a calculated field of ${gap.entityId} may need the list of another entity.`
+    : `The read ${gap.route ?? ''} returns a value that may be computed from the list of another entity.`;
+  const text = gap.entityId
+    ? (gap.description ? `Calculated fields: ${gap.description}` : 'It has no field description.')
+    : (gap.description ? `Processing: ${gap.description}` : 'It has no processing text.');
+  const relation = candidate.relationship ? `, related as ${candidate.relationship}` : '';
+  return [
+    subject,
+    text,
+    `${candidate.entityId} (${candidate.title}${relation}).`,
+    `Answer ${candidate.entityId} when that list is a source. Answer none when the value comes from the record itself.`,
+  ].join(' ');
+}
+
 /**
  * d1_396 s2: one unit per `ddm` read. One gap per candidate, `<candidate>` or `none`, so the model may choose several. The reason carries the L4 description of
  * the aggregate entity, which is what says what it is computed from.
@@ -84,11 +128,12 @@ export function callInputUnits(gaps: readonly D1CallInputGap[]): Array<Omit<D1Re
   }));
 }
 
-/** One unit per contract route the derivation leaves with a gap, in route order; then one per usecase call with a field no name gives (d1_269); then one per `ddm` read (d1_396 s2). */
+/** One unit per contract route the derivation leaves with a gap, in route order; then one per usecase call with a field no name gives (d1_269); then one per `ddm` read (d1_396 s2); then one per calculated-field source (d1_399 s2). */
 export function resolveUnits(
   artifacts: Pick<D1InputArtifacts, 'contractTexts' | 'entities'>,
   callGaps: readonly D1CallInputGap[] = [],
   derivedGaps: readonly D1DerivedSourcesGap[] = [],
+  requestGaps: readonly D1RequestSourcesGap[] = [],
 ): D1ResolveUnit[] {
   const routes: Array<Omit<D1ResolveUnit, 'unitId'>> = [];
   for (const [pageId, definition] of readContractV2(artifacts.contractTexts)) {
@@ -109,7 +154,7 @@ export function resolveUnits(
     }
   }
   routes.sort((left, right) => left.route.localeCompare(right.route));
-  routes.push(...callInputUnits(callGaps), ...derivedSourcesUnits(derivedGaps));
+  routes.push(...callInputUnits(callGaps), ...derivedSourcesUnits(derivedGaps), ...requestSourcesUnits(requestGaps));
   return routes.map((item, index) => ({ unitId: `r${index}`, ...item }));
 }
 
@@ -227,7 +272,10 @@ export function withKeptAnswers(built: D1ResolveReceipt, previous: D1ResolveRece
   return { ...built, routes };
 }
 
-/** True when the receipt answers every gap of every unit that has no route (a usecase call, a `ddm` read) by its gap key: a unit it has no answer for must be asked. */
+/**
+ * True when the receipt answers every gap of every unit that has no route (a usecase call, a `ddm` read) by its gap key: a unit it has no answer for must be asked.
+ * d1_399 s2b: a calculated-field source (`requestSources:` / `requestValue:`) does not decide this. A receipt saved before those units existed stays kept.
+ */
 export function callUnitsAnswered(receipt: D1ResolveReceipt, units: readonly D1ResolveUnit[]): boolean {
   return units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit)).every(unit => {
     const row = receipt.routes.find(item => item.route === unit.route);
