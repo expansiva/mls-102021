@@ -1,5 +1,9 @@
 # input20
 
+## 2026-12-03 (d1_396 s1)
+
+- `secretSources.ts` no longer reproves a secret input that has no source, nor an owner the route cannot read by id. It still sets `secretFrom` and the call input when a source is found; with none, the request is left as it is and the module goes on. The result has `gaps` and `callInputs` only.
+
 ## 2026-11-28 (d1_354)
 
 - The key a request passes from the record that owns it (`secretFrom`) is also a field of the INPUT of the usecase that makes the call: that usecase's def gets `calls: [{ call, input: [{ field, from: { kind: 'input', field } }] }]` (`applySecretSources` returns `callInputs`, `gate.ts` adds them to `usecase.callInputs`). The usecase never reads the owner; the request does. Before, the def had no input and the usecase could only throw `SOURCE_GAP`.
@@ -12,7 +16,7 @@
 
 ## 2026-11-28 (d1_351)
 
-- The fields of an external call that carry a secret are the `inputSecrets` of the operation (and a required field named like a stored secret field). Owner: the stored entities' `secret` fields whose last segment is the field; with no name match, every secret field of the stored entities (the name is not the only bridge). One candidate is the source; several are a `callInput` gap for resolve25 (`secret:<Entity>.<path>`; the answer picks the source, `none` is a review); none is the review `INPUT_SECRET_WITHOUT_SOURCE` (never silent). The id of the record is the route input `id` or `<entity>Id`; none, two or no get/list usecase of the owner is the error `SECRET_OWNER_NOT_READABLE`.
+- The fields of an external call that carry a secret are the `inputSecrets` of the operation (and a required field named like a stored secret field). Owner: the stored entities' `secret` fields whose last segment is the field; with no name match, every secret field of the stored entities (the name is not the only bridge). One candidate is the source; several are a `callInput` gap for resolve25 (`secret:<Entity>.<path>`; the answer picks the source, `none` sets no source). The id of the record is the route input `id` or `<entity>Id`; with none or two, or no get/list usecase of the owner, no source is set (d1_396: nothing is reproved).
 - The request then reads the record by that id: `uses` gains the usecase of the owner (get, else list) and the row carries `secretFrom` (`secretSources.ts`). The materialize reads `secretFrom` (requests50 context, gates `SECRET_SOURCE_NOT_READ` / `SECRET_LEAKS`). `CatalogOperation.inputSecrets` is read from `uses.inputSecrets` of the declaration.
 
 ## 2026-10-05 (t1_13 s0)

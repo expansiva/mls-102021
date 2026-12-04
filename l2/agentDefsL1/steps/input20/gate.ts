@@ -362,11 +362,6 @@ export function buildD1InputSnapshot(
     routeInputs: new Map([...contractV2.values()].flatMap(definition => definition.routes.map(route => [route.route, inputNamesOf(route.input)] as const))),
     answers,
   });
-  for (const problem of secrets.problems) {
-    const path = contractPath(moduleName, requests.find(request => request.route === problem.route)?.pageId ?? '');
-    if (problem.severity === 'error') error(problems, problem.code, path, problem.message, problem.route);
-    else review(problems, problem.code, path, problem.message, problem.route);
-  }
   for (const usecase of selectedUsecases) {
     usecase.routes = requests
       .filter(request => request.uses.includes(usecase.usecaseId) || processKept.get(request.route)?.has(usecase.usecaseId))

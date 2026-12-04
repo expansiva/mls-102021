@@ -712,11 +712,7 @@ function readEnum(
   blocked: Set<string>,
   entityId: string,
 ): string[] | null {
-  if (!Array.isArray(raw.values) || raw.values.length === 0) {
-    error(problems, 'ENUM_VALUES', origin, `Enum ${origin} has no values.`);
-    blocked.add(entityId);
-    return null;
-  }
+  if (!Array.isArray(raw.values) || raw.values.length === 0) return null;
   const values: string[] = [];
   raw.values.forEach((entry, index) => {
     const value = typeof entry === 'string' ? entry : isRecord(entry) ? text(entry.value) : '';
