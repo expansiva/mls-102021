@@ -116,6 +116,9 @@ function citedReferences(text: string): { secrets: string[]; settings: string[];
   return { secrets: [...out.secrets], settings: [...out.settings], broken: [...out.broken] };
 }
 
+/** What the reference check reads of an operation. `direction` is there so a `serve` operation (no `uses`) still shares a property with it: a type of only optional properties refuses an object with none in common. */
+type OperationUses = { direction?: string; uses?: { secrets?: string[]; settings?: string[]; inputSecrets?: string[] } };
+
 /**
  * d1_367: the platform refuses a send whose request cites a reference its operation does not list (`uses.secrets` / `uses.settings`; "reference is not declared", 403),
  * so every call would fail. The same check, on the text of each function (its operation) and, for what is written outside every function, on the operations together.
@@ -124,11 +127,11 @@ function citedReferences(text: string): { secrets: string[]; settings: string[];
 function undeclaredReferenceProblems(members: ReadonlyArray<{ name: string; text: string }>, clean: string, declaration: ExternalSystemDeclaration): string[] {
   const operations = new Map((Array.isArray(declaration.operations) ? declaration.operations : []).map(operation => [operation.operationId, operation] as const));
   const problems: string[] = [];
-  const listed = (operation: { uses?: { secrets?: string[]; settings?: string[] } } | undefined, kind: 'secrets' | 'settings'): string[] => operation?.uses?.[kind] ?? [];
-  const why = (operation: { uses?: { inputSecrets?: string[] } } | undefined, id: string): string => (operation?.uses?.inputSecrets ?? []).includes(id)
+  const listed = (operation: OperationUses | undefined, kind: 'secrets' | 'settings'): string[] => operation?.uses?.[kind] ?? [];
+  const why = (operation: OperationUses | undefined, id: string): string => (operation?.uses?.inputSecrets ?? []).includes(id)
     ? ` \`${id}\` is a field of the input that the operation lists in uses.inputSecrets: that is the value itself, put it in the request where the system expects it, never a reference.`
     : ' Cite only what the operation lists in uses.secrets and uses.settings (the ids of the settings of the declaration).';
-  const check = (where: string, text: string, operation: Parameters<typeof listed>[0], union: boolean): void => {
+  const check = (where: string, text: string, operation: OperationUses | undefined, union: boolean): void => {
     const cited = citedReferences(text);
     const all = [...operations.values()].filter(item => item.direction === 'call');
     const has = (kind: 'secrets' | 'settings', id: string): boolean => (union ? all.some(item => listed(item, kind).includes(id)) : listed(operation, kind).includes(id));
