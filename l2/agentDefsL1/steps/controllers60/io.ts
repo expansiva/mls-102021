@@ -27,7 +27,7 @@ import { affectedPortsByPage } from '/_102021_/l2/agentDefsL1/steps/controllers6
 import { childWritersOf, loadWriterJourneys } from '/_102021_/l2/agentDefsL1/steps/usecases50/childWriters.js';
 import { isMarkedRoute, serveControllerGrants, technicalCaller, type D1RouteMark } from '/_102021_/l2/agentDefsL1/steps/controllers60/serveGrants.js';
 import { D1_USECASE_VERSION } from '/_102021_/l2/agentDefsL1/steps/usecases50/contracts.js';
-import { resolveAllowedFields } from '/_102021_/l2/helpers/l1Defs/disclosure.js';
+import { entityDeclaresAggregate, resolveAllowedFields } from '/_102021_/l2/helpers/l1Defs/disclosure.js';
 
 export async function assembleD1Controllers(
   project: number,
@@ -272,7 +272,7 @@ function actorsOf(needs: unknown): Map<string, string[]> {
   return out;
 }
 
-/** `summaryOnly` is the L4 name of `fieldsOnly`. Any other mode is an error on the grant. */
+/** `summaryOnly` is the L4 name of `fieldsOnly`. `aggregateOnly` stays, except on an entity the ontology already marks as an aggregate, where it is `fullRecord`. `aggregateOnly` with data scope `own` is an error. Any other mode is an error on the grant. */
 export function accessGrantsOf(
   access: unknown,
   ontology: Record<string, unknown>,
@@ -287,18 +287,30 @@ export function accessGrantsOf(
     const disclosure = isRecord(grant.disclosure) ? grant.disclosure : {};
     const scope = isRecord(grant.dataScope) ? grant.dataScope : {};
     const declared = disclosure.mode;
-    const known = declared === 'fullRecord' || declared === 'fieldsOnly' || declared === 'summaryOnly';
+    const known = declared === 'fullRecord' || declared === 'fieldsOnly' || declared === 'summaryOnly' || declared === 'aggregateOnly';
     if (!known) {
       problems.push({
         severity: 'error',
         code: 'DISCLOSURE_MODE',
         path: grant.grantId,
-        message: `Grant ${grant.grantId} disclosure mode ${JSON.stringify(declared ?? null)} is not fullRecord, fieldsOnly, or summaryOnly.`,
+        message: `Grant ${grant.grantId} disclosure mode ${JSON.stringify(declared ?? null)} is not fullRecord, fieldsOnly, summaryOnly, or aggregateOnly.`,
       });
       continue;
     }
-    const mode = declared === 'summaryOnly' ? 'fieldsOnly' : declared;
+    if (declared === 'aggregateOnly' && scope.mode === 'own') {
+      problems.push({
+        severity: 'error',
+        code: 'DISCLOSURE_MODE',
+        path: grant.grantId,
+        message: `Grant ${grant.grantId} disclosure mode aggregateOnly with data scope own is not covered.`,
+      });
+      continue;
+    }
     const entityRefs = stringList(grant.entityRefs);
+    const aggregateRecord = declared === 'aggregateOnly'
+      && entityRefs.length > 0
+      && entityRefs.every(entityId => entityDeclaresAggregate(ontology[entityId]));
+    const mode = declared === 'summaryOnly' ? 'fieldsOnly' : aggregateRecord ? 'fullRecord' : declared;
     const allowedFields = stringList(disclosure.allowedFields);
     grants.push({
       grantId: grant.grantId,
