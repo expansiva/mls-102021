@@ -8,6 +8,7 @@ import {
   writeSourceText,
   type Ns5FileInfo,
 } from '/_102035_/l2/solution/fs.js';
+import { serverFillsField } from '/_102021_/l2/agentDefsL1/steps/domain30/gate.js';
 import { keptLines } from '/_102021_/l2/agentNewReleaseL1/helpers/keptUsecases.js';
 import { removeIndexed, undoPrepared, type PreparedRecord } from '/_102021_/l2/agentNewReleaseL1/helpers/undo.js';
 
@@ -661,7 +662,7 @@ function fieldDiffs(prior: Record<string, unknown>, fresh: Record<string, unknow
       if (field.derived) continue;
       const previous = oldFields.get(path);
       if (!previous) diffs.push({ entityId, path, op: 'added' });
-      else if (previous.shape !== field.shape) diffs.push({ entityId, path, op: 'changed' });
+      else if (previous.derived || previous.shape !== field.shape) diffs.push({ entityId, path, op: 'changed' });
     }
   }
   return diffs;
@@ -671,6 +672,16 @@ function fieldsByEntity(domain: Record<string, unknown>): Map<string, Map<string
   const out = new Map<string, Map<string, { derived: boolean; shape: string }>>();
   const entities = domain.entities;
   if (!Array.isArray(entities)) return out;
+  const platform = new Set<string>();
+  for (const entity of entities) {
+    if (!entity || typeof entity !== 'object') continue;
+    const record = entity as { entityId?: unknown; definition?: unknown };
+    const data = definitionData(record.definition);
+    const entityId = typeof record.entityId === 'string' && record.entityId
+      ? record.entityId
+      : typeof data?.entityId === 'string' ? data.entityId : '';
+    if (entityId && data?.storageTarget === 'mdm') platform.add(entityId);
+  }
   for (const entity of entities) {
     if (!entity || typeof entity !== 'object') continue;
     const record = entity as { entityId?: unknown; definition?: unknown };
@@ -680,7 +691,7 @@ function fieldsByEntity(domain: Record<string, unknown>): Map<string, Map<string
       : typeof data?.entityId === 'string' ? data.entityId : '';
     if (!entityId || !data) continue;
     const fields = new Map<string, { derived: boolean; shape: string }>();
-    collectFields(data.fields, '', fields);
+    collectFields(data.fields, '', fields, platform);
     out.set(entityId, fields);
   }
   return out;
@@ -693,7 +704,7 @@ function definitionData(definition: unknown): Record<string, unknown> | null {
   return data as Record<string, unknown>;
 }
 
-function collectFields(nodes: unknown, prefix: string, out: Map<string, { derived: boolean; shape: string }>): void {
+function collectFields(nodes: unknown, prefix: string, out: Map<string, { derived: boolean; shape: string }>, platform: ReadonlySet<string>): void {
   if (!Array.isArray(nodes)) return;
   for (const node of nodes) {
     if (!node || typeof node !== 'object') continue;
@@ -703,8 +714,11 @@ function collectFields(nodes: unknown, prefix: string, out: Map<string, { derive
     const path = prefix ? `${prefix}.${name}` : name;
     const shape: Record<string, unknown> = {};
     for (const key of SHAPE_KEYS) shape[key] = rec[key];
-    out.set(path, { derived: rec.derived === true || rec.filledBy === 'system', shape: JSON.stringify(shape) });
-    if (Array.isArray(rec.fields)) collectFields(rec.fields, path, out);
+    const ref = typeof rec.ref === 'string' ? rec.ref : '';
+    const type = typeof rec.type === 'string' ? rec.type : '';
+    const system = rec.filledBy === 'system' && serverFillsField({ type, ref }, platform.has(ref));
+    out.set(path, { derived: rec.derived === true || system, shape: JSON.stringify(shape) });
+    if (Array.isArray(rec.fields)) collectFields(rec.fields, path, out, platform);
   }
 }
 

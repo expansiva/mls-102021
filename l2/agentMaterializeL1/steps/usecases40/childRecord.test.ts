@@ -12,7 +12,7 @@ import test from 'node:test';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { childRecordProblems } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
-import { childRecordFieldsOf, childRecordSection, childRecordsOf, loadUsecaseContext, usecaseAnswerProblems } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
+import { childRecordFieldsOf, childRecordSection, childRecordsOf, loadUsecaseContext, systemFieldsSection, usecaseAnswerProblems } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
 
 const PROJECT = 102099;
 const MODULE = 'conteudo';
@@ -304,6 +304,17 @@ void test('d1_396 s3b: on a create the usecase writes the origin of each field t
   assert.match(section, /- closedAt \(timestamp\): the moment of the write: `ctx\.clock\.nowIso\(\)`/u);
   assert.match(section, IGNORED, 'the value of the screen or the input is ignored');
   assert.equal(/keeps the value (already )?stored/u.test(section), false, 'a create has no stored value to keep');
+});
+
+void test('d1_398 s1: the create section tells the model to leave a moment empty when the l4 description names a later operation', () => {
+  const text = systemFieldsSection([{
+    path: 'finishedAt',
+    type: 'timestamp',
+    origin: 'the moment of the write: `ctx.clock.nowIso()`',
+  }], 'create');
+  assert.match(text, /does not name a later moment/);
+  assert.match(text, /leaves that field empty/);
+  assert.match(text, /l4 description decides/u);
 });
 
 void test('d1_396 s3b: on an update the usecase keeps the stored value, never the screen\'s, and writes the origin only when the l4 description marks the last change', async () => {

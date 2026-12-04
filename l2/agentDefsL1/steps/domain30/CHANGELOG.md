@@ -1,5 +1,9 @@
 # domain30
 
+## 2026-12-04 (d1_398 s1)
+
+- `filledBy: 'system'` is `derived` only when `serverFillsField` says the server fills it (a timestamp, or a reference to a platform role). Any other field stays an input. The create section says a moment whose l4 description names a later operation stays empty.
+
 ## 2026-12-03 (d1_396 s5)
 
 - `EXTERNAL_ENTITY_WITHOUT_CONNECTION` is a review, not an error: the entity is no longer blocked and its def is emitted.

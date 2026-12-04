@@ -889,20 +889,41 @@ async function createStaysIgual(
   assert.match(await run(), /usecase createTarefa: igual /);
 }
 
-test('d1_396 s4a: trading derived for filledBy system on a field is not a change', async (t) => {
-  await createStaysIgual(
-    t,
+test('d1_398 s1: trading derived for filledBy system on a field the server does not fill is a change', async (t) => {
+  const stor = installStor();
+  t.after(() => stor.restore());
+  seedPlan(stor.add);
+  completeReport(stor.add);
+  const create = usecaseDef('createTarefa', 'create');
+  stor.add(1, 'tarefas_old/pipeline/agentDefsL1/drafts', 'domain30', '.json', domainDraft(
     [{ name: 'title', type: 'string' }, { name: 'rank', type: 'number', derived: true }],
+  ));
+  stor.add(1, 'tarefas/pipeline/agentDefsL1/drafts', 'domain30', '.json', domainDraft(
     [{ name: 'title', type: 'string' }, { name: 'rank', type: 'number', filledBy: 'system' }],
-  );
+  ));
+  stor.add(1, 'tarefas_old/layer_2_application/usecases', 'createTarefa', '.defs.ts', create);
+  stor.add(1, 'tarefas/layer_2_application/usecases', 'createTarefa', '.defs.ts', create);
+  assert.match(await run(), /usecase createTarefa: mudou \(changed field Tarefa\.rank\)/);
 });
 
-test('d1_396 s4a: a new field filled by the system stays igual, as a new derived field does', async (t) => {
+test('d1_398 s1: a new timestamp the system fills stays igual; a new datetime the system fills is a new field', async (t) => {
   await createStaysIgual(
     t,
     [{ name: 'title', type: 'string' }],
-    [{ name: 'title', type: 'string' }, { name: 'openedAt', type: 'datetime', filledBy: 'system' }],
+    [{ name: 'title', type: 'string' }, { name: 'openedAt', type: 'timestamp', filledBy: 'system' }],
   );
+  const stor = installStor();
+  t.after(() => stor.restore());
+  seedPlan(stor.add);
+  completeReport(stor.add);
+  const create = usecaseDef('createTarefa', 'create');
+  stor.add(1, 'tarefas_old/pipeline/agentDefsL1/drafts', 'domain30', '.json', domainDraft([{ name: 'title', type: 'string' }]));
+  stor.add(1, 'tarefas/pipeline/agentDefsL1/drafts', 'domain30', '.json', domainDraft(
+    [{ name: 'title', type: 'string' }, { name: 'notedAt', type: 'datetime', filledBy: 'system' }],
+  ));
+  stor.add(1, 'tarefas_old/layer_2_application/usecases', 'createTarefa', '.defs.ts', create);
+  stor.add(1, 'tarefas/layer_2_application/usecases', 'createTarefa', '.defs.ts', create);
+  assert.match(await run(), /usecase createTarefa: mudou \(new field Tarefa\.notedAt\)/);
 });
 
 test('a reshaped field marks a transition that carries a payload', async (t) => {

@@ -17,6 +17,7 @@ import { rulesFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { flatFieldsOf, usecaseInputsOf } from '/_102021_/l2/agentMaterializeL1/helpers/m12Required.js';
 import { resolveInputType } from '/_102021_/l2/agentMaterializeL1/emitters/typeResolve.js';
 import { identityField, versionField } from '/_102021_/l2/agentMaterializeL1/emitters/domainOptional.js';
+import { serverFillsField } from '/_102021_/l2/agentDefsL1/steps/domain30/gate.js';
 import { dependencyUnits, recipeDraft, rulesToEnforce, rulesUnbound, type M12Context, type M12RuleNotApplicable } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { callInputSourceText, connectionRowsOf, externalEntityIds, externalRepositoryPort, gatewayNameOf, moduleGatewayNames, repositoryPortNames, typeMemberNames, usecaseGate, type M12CallInputs, type M12ChildRecord, type M12ConsumerCall, type M12GatewayOutput, type M12EventPublisher, type M12ParentRule } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
 import { MDM_LIST_USERS_PAGE_SIZE_MAX } from '/_102021_/l2/agentMaterializeL1/helpers/mdmPlatformLimits.js';
@@ -643,8 +644,10 @@ export function systemFieldsOf(ctx: M12Context, unit: M12Unit): M12SystemField[]
     const type = String(field.type ?? '');
     const ref = typeof field.ref === 'string' ? field.ref : '';
     if (!path || field.derived !== true) continue;
+    const platform = Boolean(ref) && entityStoredInPlatform(ctx, ref);
+    if (!serverFillsField({ type, ref }, platform)) continue;
     if (type === 'timestamp') out.push({ path, type, origin: MOMENT_OF_WRITE });
-    else if (ref && entityStoredInPlatform(ctx, ref)) out.push({ path, type: `reference to ${ref}`, origin: personOrigin(ref, true) });
+    else out.push({ path, type: `reference to ${ref}`, origin: personOrigin(ref, true) });
   }
   return out;
 }
@@ -668,6 +671,7 @@ export function systemFieldsSection(fields: readonly M12SystemField[], operation
   return section('Fields the system fills in this entity', [
     'The l4 does not leave these fields to the person: on a create the usecase ignores any value the screen or the input carries for them and writes the origin below. They are not input members.',
     listed,
+    'A moment is written on a create only when the l4 description of the field does not name a later moment (an operation or a transition). When the description names one, the create leaves that field empty and the named operation writes it. The l4 description decides, never a fixed value.',
     another,
   ].join('\n\n'));
 }

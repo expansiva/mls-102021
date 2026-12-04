@@ -695,33 +695,44 @@ function agendaBuild(artifacts: D1InputArtifacts, snapshot: D1InputSnapshot): D1
   });
 }
 
-void test('d1_396 s4a: filledBy system reads as the derived mark; derived true alone stays; a field with neither has no mark', () => {
+void test('d1_398 s1: filledBy system is derived only for a timestamp or a reference to a platform role; derived true alone stays', () => {
   const built = buildD1Domain(requestFrom({
-    Country: {
-      entityId: 'Country',
+    Person: {
+      entityId: 'Person',
+      kind: 'role',
+      record: { fields: { id: { type: 'uuid', derived: true } } },
+    },
+    Item: {
+      entityId: 'Item',
       kind: 'entity',
       storage: { target: 'moduleDatabase' },
       record: {
         fields: {
           id: { type: 'uuid', derived: true },
           name: { type: 'string' },
-          openedAt: { type: 'datetime', filledBy: 'system' },
-          closedAt: { type: 'datetime', derived: true, filledBy: 'system' },
-          score: { type: 'number', derived: false },
+          openedAt: { type: 'timestamp', filledBy: 'system' },
+          notedAt: { type: 'datetime', filledBy: 'system' },
+          score: { type: 'number', derived: true },
+          rank: { type: 'number', derived: false, filledBy: 'system' },
           note: { type: 'string', filledBy: 'someone' },
+          ownerId: { type: 'record', to: ['Person'], filledBy: 'system' },
+          peerId: { type: 'record', to: ['Item'], filledBy: 'system' },
         },
       },
     },
   }));
   assert.equal(built.ok, true, JSON.stringify(built.problems));
-  const fields = dataOf(built.entities[0]).fields;
+  const fields = dataOf(built.entities.find(entity => entity.entityId === 'Item')!).fields;
   assert.deepEqual(fields, [
     { name: 'id', type: 'uuid', derived: true },
     { name: 'name', type: 'string' },
-    { name: 'openedAt', type: 'datetime', derived: true },
-    { name: 'closedAt', type: 'datetime', derived: true },
-    { name: 'score', type: 'number' },
+    { name: 'openedAt', type: 'timestamp', derived: true },
+    { name: 'notedAt', type: 'datetime' },
+    { name: 'score', type: 'number', derived: true },
+    { name: 'rank', type: 'number' },
     { name: 'note', type: 'string' },
+    { name: 'ownerId', type: 'record', ref: 'Person', derived: true },
+    { name: 'peerId', type: 'record', ref: 'Item' },
   ]);
   assert.equal(fields.some(field => Object.hasOwn(field, 'filledBy')), false);
   assert.equal(built.normalizations.some(item => item.code === 'FIELD_KEYS_OMITTED' && item.detail.includes('filledBy')), false);
