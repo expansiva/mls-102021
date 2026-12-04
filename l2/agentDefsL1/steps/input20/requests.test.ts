@@ -749,7 +749,7 @@ void test('a ddm panel carries an open part with the other lists as candidates, 
   planPortTable(artifacts, 'PainelMes', 'PainelMesRepository', 'painelMes');
   const answers = resolverAnswers(artifacts);
   const asked = buildD1InputSnapshot({ project: 102047, moduleName: 'ledgerDesk' }, artifacts, null, answers);
-  assert.deepEqual(asked.selection.derivedSourcesGaps, [{ entityId: 'PainelMes', candidates: ['DeskNote'], description }]);
+  assert.deepEqual(asked.selection.derivedSourcesGaps, [{ entityId: 'PainelMes', candidates: ['DeskNote', 'Slip'], description }]);
   assert.deepEqual(asked.selection.derivedSources, { PainelMes: [] });
 
   answers.set('derivedRead:PainelMes', [{ path: 'source.DeskNote', choice: 'DeskNote' }]);
@@ -758,6 +758,47 @@ void test('a ddm panel carries an open part with the other lists as candidates, 
 
   const plain = deskOf([listNote], [qryRoute('ledgerDesk.board.load', 'notes', 'DeskNote', true)]);
   assert.equal(buildD1InputSnapshot({ project: 102047, moduleName: 'ledgerDesk' }, plain, null, resolverAnswers(plain)).selection.derivedSourcesGaps, undefined, 'no ddm: nothing is asked');
+});
+
+/** d1_405 B: a table in the plan whose list no request calls is still a candidate; chosen, that list is selected. */
+void test('a planned table with no selected list is a panel source and, once chosen, its list is selected', () => {
+  const listPainel: PoolRow = { usecaseId: 'listPainelMes', entity: 'PainelMes', operation: 'list', status: 'toCreate', existing: '' };
+  const listShelf: PoolRow = { usecaseId: 'listShelf', entity: 'Shelf', operation: 'list', status: 'toCreate', existing: '' };
+  const artifacts = deskOf([listPainel, listNote, listShelf], null);
+  artifacts.contractTexts = { board: `${panelContract([
+    panelRoute('ledgerDesk.board.painel', 'resumo', 'ResumoMes'),
+    qryRoute('ledgerDesk.board.load', 'notes', 'DeskNote', true),
+  ])}\nexport interface NoteSave {\n  id: string;\n  version: number;\n}\n` };
+  const description = 'Resume by month the notes of the desk.';
+  registerEntity(artifacts, { ...ontologyBody('PainelMes', DDM_FIELDS, { 'aggregate.byWindow': 'Resume by month over the named sources.' }), description });
+  registerEntity(artifacts, ontologyBody('Shelf', { id: { type: 'uuid' } }));
+  planPortTable(artifacts, 'PainelMes', 'PainelMesRepository', 'painelMes');
+  planPortTable(artifacts, 'Shelf', 'ShelfRepository', 'shelf');
+  const answers = resolverAnswers(artifacts);
+  const asked = buildD1InputSnapshot({ project: 102047, moduleName: 'ledgerDesk' }, artifacts, null, answers);
+  assert.equal(asked.selection.derivedSourcesGaps?.[0]?.candidates.includes('Shelf'), true);
+  assert.equal(asked.selection.usecases.some(item => item.usecaseId === 'listShelf'), false);
+  assert.equal(asked.selection.tables.some(item => item.entity === 'Shelf'), false);
+  const askedUses = asked.selection.requests.find(item => item.route === 'ledgerDesk.board.painel')?.uses ?? [];
+
+  answers.set('derivedRead:PainelMes', [{ path: 'source.Shelf', choice: 'Shelf' }]);
+  const answered = buildD1InputSnapshot({ project: 102047, moduleName: 'ledgerDesk' }, artifacts, null, answers);
+  assert.deepEqual(answered.selection.derivedSources?.PainelMes, ['Shelf']);
+  const painel = answered.selection.requests.find(item => item.route === 'ledgerDesk.board.painel');
+  assert.equal(painel?.uses.includes('listShelf'), true);
+  assert.equal(answered.selection.usecases.some(item => item.usecaseId === 'listShelf' && item.routes.includes('ledgerDesk.board.painel')), true);
+  assert.equal(answered.selection.tables.some(item => item.tableId === 'shelf'), true);
+  assert.equal(answered.selection.ports.some(item => item.portId === 'ShelfRepository'), true);
+  assert.equal(answered.selection.entities.includes('Shelf'), true);
+
+  const declined = resolverAnswers(artifacts);
+  declined.set('derivedRead:PainelMes', [{ path: 'source.Shelf', choice: 'none' }]);
+  const left = buildD1InputSnapshot({ project: 102047, moduleName: 'ledgerDesk' }, artifacts, null, declined);
+  assert.deepEqual(left.selection.derivedSources?.PainelMes, []);
+  assert.deepEqual(left.selection.requests.find(item => item.route === 'ledgerDesk.board.painel')?.uses, askedUses);
+  assert.equal(left.selection.usecases.some(item => item.usecaseId === 'listShelf'), false);
+  assert.equal(left.selection.tables.some(item => item.entity === 'Shelf'), false);
+  assert.equal(left.selection.entities.includes('Shelf'), false);
 });
 
 /** d1_176: a ddm window is one list output. A tdm and an ownerless group stay gaps. */

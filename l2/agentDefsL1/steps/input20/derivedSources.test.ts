@@ -78,6 +78,27 @@ void test('the chosen candidates are the sources; none, an unknown answer and a 
   assert.deepEqual(derivedSourcesOf('PainelCompras', gaps, new Map()), []);
 });
 
+void test('an entity anchored by a table, with no list usecase, is a candidate; one with neither a table nor a list is not; one with only a list stays', () => {
+  const panel = { capabilities: { 'read.window': 'Resume by window.' }, description: 'Panel by window.' };
+  const row = { record: { fields: { id: { type: 'uuid' } } } };
+  const gaps = derivedSourcesGaps({
+    usecases: [usecase('Panel', 'list')],
+    entities: { Panel: panel, Row: row, Other: row },
+    anchored: ['Panel', 'Row'],
+  });
+  assert.deepEqual(gaps, [{ entityId: 'Panel', candidates: ['Row'], description: 'Panel by window.' }]);
+  assert.deepEqual(derivedSourcesGaps({
+    usecases: [usecase('Panel', 'list')],
+    entities: { Panel: panel, Other: row },
+    anchored: ['Panel'],
+  }), [], 'no table and no list: not a candidate');
+  assert.deepEqual(derivedSourcesGaps({
+    usecases: [usecase('Panel', 'list'), usecase('Role', 'list')],
+    entities: { Panel: panel, Role: row },
+    anchored: ['Panel'],
+  }), [{ entityId: 'Panel', candidates: ['Role'], description: 'Panel by window.' }], 'a role with a selected list and no table stays a candidate');
+});
+
 void test('an entity with only read.window is a window-read ddm; aggregate.byWindow stays one; neither is not', () => {
   const panel = { capabilities: { 'read.window': 'Resume by window.' }, description: 'Panel by window.' };
   const series = { capabilities: { 'aggregate.byWindow': 'Resume by month.' }, description: 'Series by window.' };

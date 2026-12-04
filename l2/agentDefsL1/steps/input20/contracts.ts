@@ -289,11 +289,11 @@ export const D1_REQUEST_VALUE_ROUTE_PREFIX = 'requestValue:';
 
 /**
  * d1_396 s2: a `ddm` the module reads (a read usecase of an entity with a window-read summary, `read.window` or `aggregate.byWindow`) is computed from other entities of the module. Which ones is an open
- * part of resolve25: the code closes the candidates (the other entities with a `list`), the model chooses one or more or none, reading `description`.
+ * part of resolve25: the code closes the candidates (the other entities with a port or a table in the plan, and those with a selected `list`), the model chooses one or more or none, reading `description`.
  */
 export interface D1DerivedSourcesGap {
   entityId: string;
-  /** Entities of the module, other than `entityId`, with a selected `list` usecase. Sorted. Never `none`. */
+  /** Other entities of the module with a port or a table in the plan, or with a selected `list` usecase. Sorted. Never `none`. */
   candidates: string[];
   /** The `description` of the entity in L4. Empty when it has none. */
   description: string;

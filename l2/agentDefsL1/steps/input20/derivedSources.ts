@@ -1,9 +1,10 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/input20/derivedSources.ts" enhancement="_blank"/>
 
-// d1_396 s2: the entities a `ddm` read is computed from. The code does not find them in the prose of the L4: it closes the candidates (the other entities of
-// the module with a `list`) and resolve25 asks the model, which reads the `description` of the aggregate entity and chooses one or more, or none.
+// d1_396 s2: the entities a `ddm` read is computed from. The code does not find them in the prose of the L4: it closes the candidates and resolve25 asks
+// the model, which reads the `description` of the aggregate entity and chooses one or more, or none.
+// d1_405 B: when the caller passes the entities that have a port or a table in the plan, those are candidates too (a selected `list` is not required); an entity with a selected `list` stays one.
 
-import { D1_DERIVED_ROUTE_PREFIX, type D1DerivedSourcesGap, type D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_DERIVED_ROUTE_PREFIX, type D1DerivedSourcesGap, type D1RequestGapAnswer, type D1SelectedRequest, type D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { BY_WINDOW, hasWindowRead } from '/_102021_/l2/helpers/l1Defs/windowRead.js';
 
 export { BY_WINDOW };
@@ -13,6 +14,11 @@ const READ_OPERATIONS = new Set(['list', 'get']);
 export interface DerivedSourcesInput {
   usecases: readonly D1SelectedUsecase[];
   entities: Readonly<Record<string, unknown>>;
+  /**
+   * Entities with a port or a table in the plan (`selectedPorts` / `selectedTables`, before the closure filter).
+   * When set, they are candidates together with the entities that have a selected `list`. When omitted, candidates stay the other entities with a `list`.
+   */
+  anchored?: readonly string[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -39,15 +45,17 @@ export function derivedSourcePath(candidate: string): string {
   return `source.${candidate}`;
 }
 
-/** One gap per `ddm` that has a read usecase and at least one other entity with a `list`. Sorted by entity. */
+/** One gap per `ddm` that has a read usecase and at least one other candidate. Sorted by entity. */
 export function derivedSourcesGaps(input: DerivedSourcesInput): D1DerivedSourcesGap[] {
   const listed = [...new Set(input.usecases.filter(usecase => usecase.operation === 'list').map(usecase => usecase.entity))].sort();
+  // An entity with a port or a table in the plan, plus the ones a selected `list` already reads (a role has no table: its `list` is its only mark).
+  const pool = input.anchored ? [...new Set([...input.anchored, ...listed])].sort() : listed;
   const gaps: D1DerivedSourcesGap[] = [];
   const readers = [...new Set(input.usecases.filter(usecase => READ_OPERATIONS.has(usecase.operation)).map(usecase => usecase.entity))].sort();
   for (const entityId of readers) {
     const body = input.entities[entityId];
     if (!hasByWindow(body)) continue;
-    const candidates = listed.filter(id => id !== entityId);
+    const candidates = pool.filter(id => id !== entityId);
     if (candidates.length === 0) continue;
     gaps.push({ entityId, candidates, description: entityDescription(body) });
   }
@@ -64,4 +72,27 @@ export function derivedSourcesOf(
   const given = answers.get(derivedSourcesRoute(entityId)) ?? [];
   if (!gap) return [];
   return gap.candidates.filter(candidate => given.find(item => item.path === derivedSourcePath(candidate))?.choice === candidate);
+}
+
+function listUsecaseId(usecases: readonly D1SelectedUsecase[], entity: string): string | undefined {
+  return [...usecases].filter(item => item.entity === entity && item.operation === 'list').sort((left, right) => left.usecaseId.localeCompare(right.usecaseId))[0]?.usecaseId;
+}
+
+/**
+ * Adds `list<Fonte>` (from the plan, whether or not a route already calls it) to each request whose output is a sourced panel.
+ * One pass: the source is not walked as another panel.
+ */
+export function applyDerivedSourceUses(
+  requests: D1SelectedRequest[],
+  usecases: readonly D1SelectedUsecase[],
+  gaps: readonly D1DerivedSourcesGap[],
+  answers: ReadonlyMap<string, ReadonlyArray<D1RequestGapAnswer>>,
+): void {
+  for (const request of requests) {
+    const sources = [...new Set(request.outputs.flatMap(output => derivedSourcesOf(output.entity, gaps, answers)))].sort();
+    for (const entityId of sources) {
+      const usecaseId = listUsecaseId(usecases, entityId);
+      if (usecaseId && !request.uses.includes(usecaseId)) request.uses.push(usecaseId);
+    }
+  }
 }

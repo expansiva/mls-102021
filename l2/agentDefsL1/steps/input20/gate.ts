@@ -40,7 +40,7 @@ import { consumeLinesOf, deriveConsumeRequests } from '/_102021_/l2/agentDefsL1/
 import { deriveProcessUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/deriveProcess.js';
 import { deriveServeRequests, processTriggerServes, takeUsecase, type D1ServeLine } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js';
 import { callInputGaps, callInputsOf } from '/_102021_/l2/agentDefsL1/steps/input20/callInputs.js';
-import { derivedSourcesGaps, derivedSourcesOf } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
+import { applyDerivedSourceUses, derivedSourcesGaps, derivedSourcesOf } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { applyRequestSourceUses, requestSourcesGaps, requestSourcesMap } from '/_102021_/l2/agentDefsL1/steps/input20/requestSources.js';
 import { callNamesEntity, externalCallsOf, externalUsecaseForCall, routeCallsOf, routeWriteCalls, splitExternalUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/externalCalls.js';
 import { parseD2WriteKey } from '/_102020_/l2/helpers/defsInput/writeKey.js';
@@ -378,6 +378,21 @@ export function buildD1InputSnapshot(
     processing,
   });
   applyRequestSourceUses(requests, selectedUsecases, requestGaps, answers);
+  // d1_405 B: candidates are the other entities with a port or a table in the plan. `plannedPorts` / `plannedTables`
+  // (below) drop an entity outside the closure, which is exactly an entity whose `list` no request calls, so the
+  // candidates are read from `selectedPorts` / `selectedTables`. The chosen `list` is attached before routes are
+  // assigned, once: the next lines then give it a route and the closure keeps its port and table. No second pass.
+  const usedBeforeDerived = new Set<string>();
+  for (const request of requests) {
+    for (const usecaseId of request.uses) usedBeforeDerived.add(usecaseId);
+    for (const usecaseId of processKept.get(request.route) ?? []) usedBeforeDerived.add(usecaseId);
+  }
+  const derivedGaps = derivedSourcesGaps({
+    usecases: selectedUsecases.filter(usecase => usedBeforeDerived.has(usecase.usecaseId)),
+    entities: artifacts.entities,
+    anchored: [...new Set([...selectedPorts.map(port => port.entity), ...selectedTables.map(table => table.entity)])],
+  });
+  applyDerivedSourceUses(requests, selectedUsecases, derivedGaps, answers);
   for (const usecase of selectedUsecases) {
     usecase.routes = requests
       .filter(request => request.uses.includes(usecase.usecaseId) || processKept.get(request.route)?.has(usecase.usecaseId))
@@ -456,8 +471,7 @@ export function buildD1InputSnapshot(
       if (!have.some(other => other.call === item.input.call && other.field === item.input.field)) usecase.callInputs = [...have, item.input];
     }
   }
-  // d1_396 s2: the entities a ddm read is computed from are asked of the model (resolve25); the answer is applied here, empty until it comes.
-  const derivedGaps = derivedSourcesGaps({ usecases: generatedUsecases, entities: artifacts.entities });
+  // d1_396 s2 / d1_405 B: the gaps were closed above, before routes, from the ports and tables of the plan. The answer is applied there.
   const snapshot: D1InputSnapshot = {
     schemaVersion: D1_INPUT_VERSION,
     project: identity.project,

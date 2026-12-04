@@ -1,5 +1,9 @@
 # input20
 
+## 2026-12-04 (d1_405 B)
+
+- `derivedSourcesGaps`: when the caller passes the entities that have a port or a table in the plan (`selectedPorts` / `selectedTables`, before the closure drops an entity no request calls), those are candidates too, together with the entities that already have a selected `list` (a role has no table; its `list` is its only mark). A selected `list` is not required. The answer still selects `list<Fonte>` from the plan and input20 adds it to `uses` of the requests that read the panel, once, before routes are assigned, so the source enters the closure and its port and table stay planned.
+
 ## 2026-12-04 (d1_405 C, again)
 
 - `classify` follows an inline relationship only when it resolves with no question: one entity already owns the other fields, the name is one relationship of that entity, and the other side has every field. An output that is still an `entity` gap, an inline that is the whole interface, more than one owner or relationship, a missing field, or a role without the field in the plan stays the gap it already was.
