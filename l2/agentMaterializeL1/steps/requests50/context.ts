@@ -314,6 +314,60 @@ export function routeGrantIds(contractText: string, route: string): string[] {
   return [...grants.matchAll(/['"]([A-Za-z0-9_]+)['"]/gu)].map(match => match[1]);
 }
 
+function returnedEntities(value: unknown, names: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) returnedEntities(item, names);
+    return;
+  }
+  if (!isRecord(value)) return;
+  const unresolved = value.kind === 'unresolved' || value.field === 'unresolved';
+  if (!unresolved && typeof value.entity === 'string' && value.entity) names.add(value.entity);
+  for (const child of Object.values(value)) returnedEntities(child, names);
+}
+
+function grantEntityRefs(grant: Record<string, unknown>): string[] {
+  return Array.isArray(grant.entityRefs) ? grant.entityRefs.map(String) : [];
+}
+
+/**
+ * d1_400 s3: entities a route reads only to calculate. Each is the entity of a cited usecase, absent from the
+ * route output, and every grant of the route's actors that names it is `aggregateOnly`. '' when there is none,
+ * so a prompt with no such source stays the text it had.
+ */
+export function aggregateReadLines(
+  contractText: string,
+  rows: readonly Record<string, unknown>[],
+  usecases: readonly { id: string; entityId: string }[],
+  grants: readonly Record<string, unknown>[],
+): string {
+  const byUsecase = new Map(usecases.filter(item => item.entityId).map(item => [item.id, item.entityId]));
+  const lines: string[] = [];
+  for (const row of rows) {
+    const route = String(row.route ?? '');
+    if (!route) continue;
+    const returned = new Set<string>();
+    returnedEntities(row.output, returned);
+    const sources = new Set<string>();
+    for (const id of Array.isArray(row.uses) ? row.uses.map(String) : []) {
+      const entityId = byUsecase.get(id);
+      if (entityId && !returned.has(entityId)) sources.add(entityId);
+    }
+    const named = grants.filter(grant => routeGrantIds(contractText, route).includes(String(grant.grantId ?? '')));
+    const actors = new Set(named.map(grant => String(grant.actorRef ?? '')));
+    const pool = grants.filter(grant => actors.has(String(grant.actorRef ?? '')));
+    const covered = [...sources].filter(entityId => {
+      const hits = pool.filter(grant => grantEntityRefs(grant).includes(entityId));
+      return hits.length > 0 && hits.every(grant => String(grant.disclosure ?? '') === 'aggregateOnly');
+    }).sort();
+    if (covered.length) lines.push(`- ${route}: ${covered.join(', ')}`);
+  }
+  if (!lines.length) return '';
+  return [
+    'The actor reads these entities only to calculate (a total, a count, or a situation). The response never carries records or fields of them.',
+    ...lines,
+  ].join('\n');
+}
+
 /**
  * Who may call each route and what they may see (materializadorL1.md §9 and the own scope per entity). The controller
  * lets in a caller who holds ONE grant of the route; this service decides, by the grants the caller holds, which
@@ -1060,6 +1114,17 @@ export async function loadRequestContext(ctx: M12Context, unit: M12Unit, repair?
   }
   const access = accessSection(routes, contractText, scopeGrants);
   if (access) parts.push(section('Access of the routes (source: the contract access and the module access scope)', access));
+  const aggregate = aggregateReadLines(
+    contractText,
+    Array.isArray(unit.definition.data.requests) ? unit.definition.data.requests.filter(isRecord) : [],
+    ctx.units.filter(item => item.definition.artifactType === 'usecase').flatMap(item => {
+      const entityId = String(item.definition.data.entityId ?? '');
+      const ids = [item.unitId, String(item.definition.data.usecaseId ?? ''), String(item.definition.artifactId ?? '')].filter(Boolean);
+      return [...new Set(ids)].map(id => ({ id, entityId }));
+    }),
+    scopeGrants,
+  );
+  if (aggregate) parts.push(section('Entities read only to calculate', aggregate));
   const unowned = unownedMdmEntities(ctx.units)
     .filter(entity => contractNamesEntity(contractText, entity));
   if (unowned.length) {
