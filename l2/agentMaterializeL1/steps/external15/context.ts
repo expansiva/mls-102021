@@ -19,6 +19,7 @@ import {
 } from '/_102021_/l2/agentMaterializeL1/steps/external15/declaration.js';
 import { inputSecretFieldsOf, inputSecretsSection } from '/_102021_/l2/agentMaterializeL1/steps/external15/inputSecrets.js';
 import { fixedTypeProblems, fixedTypesOf, fixedTypesSection } from '/_102021_/l2/agentMaterializeL1/steps/external15/fixedTypes.js';
+import { ontologyEntityOf } from '/_102021_/l2/agentMaterializeL1/steps/requests50/arrivalUpsert.js';
 
 export const M12_EXTERNAL_TOOL = 'writeExternalDeclaration' as const;
 export const M12_EXTERNAL_TOOL_DESCRIPTION = 'Return the whole declaration TypeScript file of the system';
@@ -31,11 +32,47 @@ function fence(lang: string, body: string): string {
   return `\`\`\`${lang}\n${body.trim()}\n\`\`\``;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+const SYSTEM_SENTENCE = 'What the L4 says of the system and of each operation. It carries no address, method, format or type: those are yours to decide, from what the system is.';
+const SYSTEM_SENTENCE_WITH_ENTITIES = 'What the L4 says of the system and of each operation. It carries no address, method or format: those are yours to decide, from what the system is. When the L4 declares external entities of this system, types follow the fields and the values of those entities.';
+
+/** External entities of the L4 whose `connectionId` is this system: their fields are the source of the types. None means the context stays as it was. */
+async function externalEntitiesOf(ctx: M12Context, systemId: string): Promise<Record<string, unknown>[]> {
+  const index = ontologyEntityOf(await ctx.read(`_${ctx.run.project}_/l4/${ctx.run.module}/ontology/index.defs.ts`));
+  if (!isRecord(index) || !Array.isArray(index.entities)) return [];
+  const found: Record<string, unknown>[] = [];
+  for (const row of index.entities) {
+    if (!isRecord(row) || row.kind !== 'external' || typeof row.entityId !== 'string') continue;
+    const entity = ontologyEntityOf(await ctx.read(`_${ctx.run.project}_/l4/${ctx.run.module}/ontology/${row.entityId}.defs.ts`));
+    if (!isRecord(entity) || entity.kind !== 'external' || entity.connectionId !== systemId) continue;
+    found.push(entity);
+  }
+  return found;
+}
+
+/** Fields and enum values of one external entity, the part the declaration types follow. */
+function entityFieldsOf(entity: Record<string, unknown>): Record<string, unknown> {
+  const record = isRecord(entity.record) && isRecord(entity.record.fields) ? entity.record.fields : {};
+  const fields: Record<string, unknown> = {};
+  for (const [name, field] of Object.entries(record)) {
+    if (!isRecord(field)) continue;
+    const values = field.type === 'enum' && Array.isArray(field.values)
+      ? field.values.map(item => typeof item === 'string' ? item : isRecord(item) && typeof item.value === 'string' ? item.value : '').filter(Boolean)
+      : [];
+    fields[name] = values.length ? { type: field.type, values } : { type: field.type };
+  }
+  return { entityId: entity.entityId, fields };
+}
+
 export async function loadExternalContext(ctx: M12Context, unit: M12Unit, repair?: M12Repair): Promise<string> {
   const facts = externalFacts(unit.definition.data);
   const l4Ref = `_${ctx.run.project}_/${integrationLogicalPath(ctx.run.module)}`;
   const lines = connectionLinesOf(await ctx.read(l4Ref), facts.systemId);
   const typeSource = await ctx.read(DECLARATION_TYPES_REF);
+  const entities = await externalEntitiesOf(ctx, facts.systemId);
   const parts: string[] = [];
   parts.push(section('Task', [
     `Write the declaration of the system \`${facts.systemId}\` of module ${ctx.run.module}, file \`${unit.outputRef}\`.`,
@@ -43,9 +80,15 @@ export async function loadExternalContext(ctx: M12Context, unit: M12Unit, repair
     'The platform reads this file to allow and to show every access of the module to the system. Nothing in it is code that runs.',
   ].join('\n')));
   parts.push(section('The system (l4, source)', [
-    'What the L4 says of the system and of each operation. It carries no address, method, format or type: those are yours to decide, from what the system is.',
+    entities.length ? SYSTEM_SENTENCE_WITH_ENTITIES : SYSTEM_SENTENCE,
     fence('json', JSON.stringify({ title: facts.title, description: facts.description, settings: facts.settings, operations: facts.operations }, null, 2)),
   ].join('\n\n')));
+  if (entities.length) {
+    parts.push(section('External entities of this system (l4 ontology, source)', [
+      'These entities are kept by this system. The types of a call follow their fields and their values.',
+      fence('json', JSON.stringify(entities.map(entityFieldsOf), null, 2)),
+    ].join('\n\n')));
+  }
   if (lines.length) {
     parts.push(section('What the module does with each operation (l4 connections, source)', lines.map(line => [
       `- ${line.direction} ${line.operationId}${line.usedBy.length ? ` (usedBy: ${line.usedBy.join(' | ')})` : ''}`,

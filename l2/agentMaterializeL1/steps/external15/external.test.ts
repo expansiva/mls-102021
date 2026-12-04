@@ -280,3 +280,47 @@ void test('d1_355: the gate refuses a declaration that lost the generated mark, 
   assert.equal(settingProblems(declaration(right.map(({ generated: _g, ...rest }) => rest))).length, 1, 'mark lost');
   assert.equal(settingProblems(declaration(right.map(item => ({ ...item, generated: true })))).length, 1, 'mark on another setting');
 });
+
+const INDEX = `export const ontologyIndex = ${JSON.stringify({
+  entities: [
+    { entityId: 'ListedItem', kind: 'external' },
+    { entityId: 'LocalNote', kind: 'entity' },
+    { entityId: 'OtherSide', kind: 'external' },
+  ],
+})} as const;`;
+
+const LISTED = `export const listed = ${JSON.stringify({
+  entityId: 'ListedItem',
+  kind: 'external',
+  connectionId: system.id,
+  record: { fields: { kind: { type: 'enum', values: [{ value: 'alpha' }, { value: 'beta' }, { value: 'gamma' }, { value: 'delta' }] } } },
+})} as const;`;
+
+const OTHER = `export const other = ${JSON.stringify({
+  entityId: 'OtherSide',
+  kind: 'external',
+  connectionId: 'otherSystem',
+  record: { fields: { kind: { type: 'enum', values: ['nope'] } } },
+})} as const;`;
+
+void test('d1_398 s2: an external entity of this system puts its enum in the context; none leaves the context as it is', async () => {
+  const plain = await loadExternalContext(ctx, unit());
+  assert.match(plain, /those are yours to decide, from what the system is\./u);
+  assert.equal(plain.includes('alpha'), false);
+  const ontology = (ref: string) => {
+    const name = norm(ref);
+    if (name.endsWith('/ontology/index.defs.ts')) return INDEX;
+    if (name.endsWith('/ontology/ListedItem.defs.ts')) return LISTED;
+    if (name.endsWith('/ontology/OtherSide.defs.ts')) return OTHER;
+    return null;
+  };
+  const withEntity = await loadExternalContext({ ...ctx as object, read: async (ref: string) => ontology(ref) ?? await read(ref) } as never, unit());
+  assert.match(withEntity, /alpha/u);
+  assert.match(withEntity, /beta/u);
+  assert.match(withEntity, /gamma/u);
+  assert.match(withEntity, /delta/u);
+  assert.equal(withEntity.includes('nope'), false, 'an external entity of another system stays out');
+  assert.match(withEntity, /types follow the fields/u);
+  const absent = await loadExternalContext({ ...ctx as object, read: async (ref: string) => norm(ref).includes('/ontology/') ? null : await read(ref) } as never, unit());
+  assert.equal(absent, plain);
+});
