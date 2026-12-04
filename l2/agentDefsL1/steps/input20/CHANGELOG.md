@@ -1,5 +1,9 @@
 # input20
 
+## 2026-12-04 (d1_402 B)
+
+- `processConsumersOf`: a `usedBy` of the form `<processId>.<taskId>` that names an `alert` task of an L4 process also makes that process the consumer of the call, same as `mechanical` and `llm`. A `human` task and a task with no `usedBy` stay out.
+
 ## 2026-12-04 (d1_402 A2)
 
 - `requestSources` leaves out a window-read summary (`read.window` or `aggregate.byWindow`). The source question of a derived field still asks the other stored entities.

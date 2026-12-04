@@ -217,8 +217,8 @@ function text(value: unknown): string {
 }
 
 /**
- * The process tasks a call serves (d1_195). A `usedBy` of the form `<processId>.<taskId>` that names a `mechanical` or
- * `llm` task of an L4 process makes that process the consumer of the call: its code, not a usecase of the entity,
+ * The process tasks a call serves (d1_195). A `usedBy` of the form `<processId>.<taskId>` that names a `mechanical`,
+ * `llm` or `alert` task of an L4 process makes that process the consumer of the call: its code, not a usecase of the entity,
  * runs the call. `processes` is `workflows.processes` of the L4; the result is the process ids, sorted.
  */
 export function processConsumersOf(usedBy: readonly string[], processes: readonly unknown[]): string[] {
@@ -230,7 +230,7 @@ export function processConsumersOf(usedBy: readonly string[], processes: readonl
     const set = new Set<string>();
     for (const task of rows(process.tasks)) {
       const kind = text(task.kind);
-      if ((kind === 'mechanical' || kind === 'llm') && text(task.taskId)) set.add(text(task.taskId));
+      if ((kind === 'mechanical' || kind === 'llm' || kind === 'alert') && text(task.taskId)) set.add(text(task.taskId));
     }
     tasks.set(processId, set);
   }

@@ -145,6 +145,20 @@ void test('a call cited by a mechanical or llm task of a process is consumed by 
   ]), ['a', 'b']);
 });
 
+void test('a call cited by an alert task of a process is consumed by that process; a human task and a task with no usedBy are not', () => {
+  const processes = [{
+    processId: 'proc',
+    tasks: [
+      { taskId: 'taskAlert', kind: 'alert' },
+      { taskId: 'taskHuman', kind: 'human' },
+      { taskId: 'taskIdle', kind: 'alert' },
+    ],
+  }];
+  assert.deepEqual(processConsumersOf(['proc.taskAlert'], processes), ['proc']);
+  assert.deepEqual(processConsumersOf(['proc.taskHuman'], processes), []);
+  assert.deepEqual(processConsumersOf([], processes), []);
+});
+
 
 const splitJourneys = {
   browse: {
