@@ -656,7 +656,7 @@ void test('d1_294: a written time series is a hypertable def that only appends',
   assert.equal(build.adapters[0].bindings.some(binding => binding.field === 'occurredAt'), false);
 });
 
-void test('d1_294: a time series unique key without the time, or an update, is a visible error', () => {
+void test('d1_294: a time series unique key without the time is an error; an update on a series is a review (d1_396 s5)', () => {
   const keyed = {
     Message: {
       ...messageEntity.Message,
@@ -692,8 +692,9 @@ void test('d1_294: a time series unique key without the time, or an update, is a
     entities: messageEntity,
     operations: ['create', 'update', 'delete'],
   }));
-  assert.equal(update.ok, false);
-  assert.equal(update.problems.some(problem => problem.code === 'TIMESERIES_APPEND_ONLY'), true);
+  assert.equal(update.ok, true, JSON.stringify(update.problems));
+  assert.equal(update.problems.some(problem => problem.code === 'TIMESERIES_APPEND_ONLY' && problem.severity === 'review'), true);
+  assert.equal(update.tables.length, 1);
 
   const unread = buildD1Persistence(planned({
     moduleName: 'telegram',
@@ -731,7 +732,7 @@ void test('d1_293: retentionDays on a written time series reaches the table def'
   assert.equal(table.timeSeries, true);
 });
 
-void test('d1_293: retentionDays on an entity that is not a written time series is a visible error', () => {
+void test('d1_293: retentionDays on an entity that is not a written time series is a review and stays off the table (d1_396 s5)', () => {
   const build = buildD1Persistence(planned({
     moduleName: 'sampleModule',
     entityId: 'Note',
@@ -745,12 +746,13 @@ void test('d1_293: retentionDays on an entity that is not a written time series 
     },
     operations: ['create'],
   }));
-  assert.equal(build.ok, false);
-  assert.equal(build.problems.some(problem => problem.code === 'RETENTION_NOT_SERIES' && problem.path === 'Note'), true);
-  assert.equal(build.tables.length, 0);
+  assert.equal(build.ok, true, JSON.stringify(build.problems));
+  assert.equal(build.problems.some(problem => problem.code === 'RETENTION_NOT_SERIES' && problem.path === 'Note' && problem.severity === 'review'), true);
+  assert.equal(build.tables.length, 1);
+  assert.equal((build.tables[0].definition!.data as D1TableData).retentionDays, undefined);
 });
 
-void test('d1_293: retentionDays that is not an integer greater than 0 is a visible error', () => {
+void test('d1_293: retentionDays that is not an integer greater than 0 is a review and stays off the table (d1_396 s5)', () => {
   const build = buildD1Persistence(planned({
     moduleName: 'telegram',
     entityId: 'Message',
@@ -764,9 +766,10 @@ void test('d1_293: retentionDays that is not an integer greater than 0 is a visi
     },
     operations: ['create'],
   }));
-  assert.equal(build.ok, false);
-  assert.equal(build.problems.some(problem => problem.code === 'RETENTION_DAYS' && problem.path === 'Message'), true);
-  assert.equal(build.tables.length, 0);
+  assert.equal(build.ok, true, JSON.stringify(build.problems));
+  assert.equal(build.problems.some(problem => problem.code === 'RETENTION_DAYS' && problem.path === 'Message' && problem.severity === 'review'), true);
+  assert.equal(build.tables.length, 1);
+  assert.equal((build.tables[0].definition!.data as D1TableData).retentionDays, undefined);
 });
 
 const timedMessage = {
@@ -810,7 +813,7 @@ void test('d1_295: a written series with timeField uses that field as the time c
   }]);
 });
 
-void test('d1_295: timeField that is missing, optional, or not a date and time is a visible error', () => {
+void test('d1_295: timeField that is missing, optional, or not a date and time is a review; the generated time column serves (d1_396 s5)', () => {
   const withField = (sentAt: Record<string, unknown> | undefined, timeField: unknown) => buildD1Persistence(planned({
     moduleName: 'telegram',
     entityId: 'Message',
@@ -830,18 +833,20 @@ void test('d1_295: timeField that is missing, optional, or not a date and time i
     },
     operations: ['create'],
   }));
-  const missing = withField(undefined, 'sentAt');
-  assert.equal(missing.ok, false);
-  assert.equal(missing.problems.some(problem => problem.code === 'TIME_FIELD' && problem.path === 'Message' && problem.message.includes('not a field')), true);
-  const optional = withField({ type: 'timestamp', required: false }, 'sentAt');
-  assert.equal(optional.problems.some(problem => problem.code === 'TIME_FIELD' && problem.path === 'Message' && problem.message.includes('not required')), true);
-  const text = withField({ type: 'text', required: true }, 'sentAt');
-  assert.equal(text.problems.some(problem => problem.code === 'TIME_FIELD' && problem.path === 'Message' && problem.message.includes('not a date and time')), true);
-  const date = withField({ type: 'date', required: true }, 'sentAt');
-  assert.equal(date.problems.some(problem => problem.code === 'TIME_FIELD' && problem.path === 'Message' && problem.message.includes('not a date and time')), true);
+  const refused = (build: ReturnType<typeof withField>, part: string) => {
+    assert.equal(build.ok, true, JSON.stringify(build.problems));
+    assert.equal(build.problems.some(problem => problem.code === 'TIME_FIELD' && problem.severity === 'review' && problem.path === 'Message' && problem.message.includes(part)), true);
+    const table = build.tables[0].definition!.data as D1TableData;
+    assert.equal(table.timeField, undefined);
+    assert.deepEqual(table.primaryKey, ['id', 'occurredAt']);
+  };
+  refused(withField(undefined, 'sentAt'), 'not a field');
+  refused(withField({ type: 'timestamp', required: false }, 'sentAt'), 'not required');
+  refused(withField({ type: 'text', required: true }, 'sentAt'), 'not a date and time');
+  refused(withField({ type: 'date', required: true }, 'sentAt'), 'not a date and time');
 });
 
-void test('d1_295: timeField on an entity that is not a written time series is a visible error', () => {
+void test('d1_295: timeField on an entity that is not a written time series is a review and stays off the table (d1_396 s5)', () => {
   const build = buildD1Persistence(planned({
     moduleName: 'sampleModule',
     entityId: 'Note',
@@ -861,9 +866,10 @@ void test('d1_295: timeField on an entity that is not a written time series is a
     },
     operations: ['create'],
   }));
-  assert.equal(build.ok, false);
-  assert.equal(build.problems.some(problem => problem.code === 'TIME_NOT_SERIES' && problem.path === 'Note'), true);
-  assert.equal(build.tables.length, 0);
+  assert.equal(build.ok, true, JSON.stringify(build.problems));
+  assert.equal(build.problems.some(problem => problem.code === 'TIME_NOT_SERIES' && problem.path === 'Note' && problem.severity === 'review'), true);
+  assert.equal(build.tables.length, 1);
+  assert.equal((build.tables[0].definition!.data as D1TableData).timeField, undefined);
 });
 
 void test('d1_295: a unique key that omits timeField is refused, and a series without timeField still requires occurredAt', () => {

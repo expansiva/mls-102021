@@ -215,8 +215,7 @@ function planEntity(
   const indexes = indexesFor(physical, keys, leaves, primaryKey, problems, normalizations);
   if (blocked.has(entityId)) return;
   const series = writtenTimeSeries(body);
-  const timeField = timeFieldOf(entityId, body, leaves, series, problems, blocked);
-  if (blocked.has(entityId)) return;
+  const timeField = timeFieldOf(entityId, body, leaves, series, problems);
   if (series) {
     const timeColumn = timeField ?? TIME_COLUMN;
     if (!timeField && leaves.some(leaf => leaf.path === TIME_COLUMN)) {
@@ -231,11 +230,10 @@ function planEntity(
     }
     const forbidden = methods.filter(method => method.name === 'update' || method.name === 'delete').map(method => method.name);
     if (forbidden.length > 0) {
-      error(problems, 'TIMESERIES_APPEND_ONLY', entityId, `Entity ${entityId} is a time series and only appends. ${forbidden.join(', ')} was not planned.`);
-      blocked.add(entityId);
+      review(problems, 'TIMESERIES_APPEND_ONLY', entityId, `Entity ${entityId} is a time series and only appends. ${forbidden.join(', ')} was not planned.`);
     }
   }
-  const retentionDays = retentionDaysOf(entityId, body, series, problems, blocked);
+  const retentionDays = retentionDaysOf(entityId, body, series, problems);
   if (blocked.has(entityId)) return;
   const tablePrimaryKey = series ? [...primaryKey, timeField ?? TIME_COLUMN] : primaryKey;
 
@@ -582,20 +580,14 @@ function retentionDaysOf(
   body: Record<string, unknown>,
   series: boolean,
   problems: D1PersistenceProblem[],
-  blocked: Set<string>,
 ): number | undefined {
   const storage = isRecord(body.storage) ? body.storage : null;
   if (!storage || !Object.prototype.hasOwnProperty.call(storage, 'retentionDays')) return undefined;
   const value = storage.retentionDays;
   const whole = typeof value === 'number' && Number.isInteger(value) && value > 0;
-  if (!whole) {
-    error(problems, 'RETENTION_DAYS', entityId, `Entity ${entityId} retentionDays is not an integer greater than 0.`);
-    blocked.add(entityId);
-  }
-  if (!series) {
-    error(problems, 'RETENTION_NOT_SERIES', entityId, `Entity ${entityId} declares retentionDays and is not a written time series.`);
-    blocked.add(entityId);
-  }
+  // d1_396 s5: a review; the retention is left off the def (the return below) and the entity is still planned.
+  if (!whole) review(problems, 'RETENTION_DAYS', entityId, `Entity ${entityId} retentionDays is not an integer greater than 0.`);
+  if (!series) review(problems, 'RETENTION_NOT_SERIES', entityId, `Entity ${entityId} declares retentionDays and is not a written time series.`);
   return whole && series ? value : undefined;
 }
 
@@ -606,27 +598,23 @@ function timeFieldOf(
   leaves: Leaf[],
   series: boolean,
   problems: D1PersistenceProblem[],
-  blocked: Set<string>,
 ): string | undefined {
   const storage = isRecord(body.storage) ? body.storage : null;
   if (!storage || !Object.prototype.hasOwnProperty.call(storage, 'timeField')) return undefined;
   const name = typeof storage.timeField === 'string' ? storage.timeField : '';
   const leaf = name && !name.includes('.') ? leaves.find(item => item.path === name) : undefined;
+  // d1_396 s5: a review; a timeField that is unusable, or on an entity that is not a written series, is left off the def (the generated time column serves).
   if (!leaf) {
-    error(problems, 'TIME_FIELD', entityId, `Entity ${entityId} timeField ${name || '(missing)'} is not a field of the entity.`);
-    blocked.add(entityId);
+    review(problems, 'TIME_FIELD', entityId, `Entity ${entityId} timeField ${name || '(missing)'} is not a field of the entity.`);
   } else if (!leaf.required) {
-    error(problems, 'TIME_FIELD', entityId, `Entity ${entityId} timeField ${name} is not required.`);
-    blocked.add(entityId);
+    review(problems, 'TIME_FIELD', entityId, `Entity ${entityId} timeField ${name} is not required.`);
   } else if (leaf.type !== 'timestamp') {
-    error(problems, 'TIME_FIELD', entityId, `Entity ${entityId} timeField ${name} is not a date and time.`);
-    blocked.add(entityId);
+    review(problems, 'TIME_FIELD', entityId, `Entity ${entityId} timeField ${name} is not a date and time.`);
   }
   if (!series) {
-    error(problems, 'TIME_NOT_SERIES', entityId, `Entity ${entityId} declares timeField and is not a written time series.`);
-    blocked.add(entityId);
+    review(problems, 'TIME_NOT_SERIES', entityId, `Entity ${entityId} declares timeField and is not a written time series.`);
   }
-  return blocked.has(entityId) ? undefined : name;
+  return series && leaf && leaf.required && leaf.type === 'timestamp' ? name : undefined;
 }
 
 function primaryKeyOf(

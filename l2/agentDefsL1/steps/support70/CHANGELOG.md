@@ -1,5 +1,9 @@
 # support70
 
+## 2026-12-03 (d1_396 s5)
+
+- `CONNECTION_CATALOG_MISSING`, `OPERATION_NOT_IN_CATALOG`, `OPERATION_NOT_CALL` and `EXTERNAL_CALL_WITHOUT_CONSUMER` are reviews, not errors: the call stays out of `integrationOutbound` and the rest is emitted. `SIBLING_DECLARATION_MISSING` stays an error.
+
 ## 2026-11-19 (d1_216)
 
 - An outbound event with an empty mechanism takes `publishModuleEvent` and `mechanismRef` `mls-102034/l1/server/layer_1_external/events/publishModuleEvent.ts` (the E2 publisher). It is no longer `INTEGRATION_UNBOUND`. Inbound items and plugins with an empty mechanism stay unbound.

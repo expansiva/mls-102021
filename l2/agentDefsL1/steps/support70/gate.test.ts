@@ -823,7 +823,7 @@ void test('a catalog call becomes a connections row', async () => {
   assert.equal(problems.some(item => item.code === 'INTEGRATION_UNBOUND'), false);
 });
 
-void test('a call outside the catalog, a missing catalog and an unresolved consumer are diagnosed', async () => {
+void test('a call outside the catalog, a missing catalog and an unresolved consumer are diagnosed as reviews and left out (d1_396 s5)', async () => {
   const catalog = await catalogOperationsOf(readFileSync(path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     '../../../../../mls-102034/l2/shared/contracts/connections/cm.ts',
@@ -842,10 +842,12 @@ void test('a call outside the catalog, a missing catalog and an unresolved consu
   assert.equal(problems.some(item => item.code === 'CONNECTION_CATALOG_MISSING'), true);
   assert.equal(problems.some(item => item.code === 'OPERATION_NOT_CALL'), true);
   assert.equal(problems.some(item => item.code === 'CONNECTION_CONSUMER_UNRESOLVED' && item.severity === 'review'), false);
-  // The unresolved consumer is an error (d1_195): a call that nothing consumes is never silent.
+  // d1_396 s5: none of them stops the step; each is a review in the report. A call that nothing consumes is still never silent (d1_195).
+  assert.equal(problems.some(item => item.severity === 'error'), false, JSON.stringify(problems));
+  for (const code of ['OPERATION_NOT_IN_CATALOG', 'CONNECTION_CATALOG_MISSING', 'OPERATION_NOT_CALL']) assert.equal(problems.find(item => item.code === code)?.severity, 'review');
   const noConsumer = problems.filter(item => item.code === 'EXTERNAL_CALL_WITHOUT_CONSUMER');
   assert.equal(noConsumer.length, 1, JSON.stringify(problems));
-  assert.equal(noConsumer[0].severity, 'error');
+  assert.equal(noConsumer[0].severity, 'review');
   assert.equal(noConsumer[0].path, 'cm.simulateAgent');
 });
 

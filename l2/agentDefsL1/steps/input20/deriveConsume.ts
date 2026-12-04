@@ -92,12 +92,12 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
     const route = `${input.moduleName}.${line.from}.${line.eventId}`;
     const path = `l4/${input.moduleName}/integration.defs.ts`;
     if (seen.has(consumes)) {
-      input.problems.push({ severity: 'error', code: 'CONSUMES_DUPLICATE', path, message: `Event ${consumes} is received by more than one inbound line: the platform delivers it to one route of the module.`, ownerRef: route } as D1InputProblem);
+      input.problems.push({ severity: 'review', code: 'CONSUMES_DUPLICATE', path, message: `Event ${consumes} is received by more than one inbound line: the platform delivers it to one route of the module.`, ownerRef: route } as D1InputProblem);
       continue;
     }
     seen.add(consumes);
     if (input.takenPages.has(line.from)) {
-      input.problems.push({ severity: 'error', code: 'CONSUMES_PAGE_COLLISION', path, message: `The publisher module ${line.from} uses the same id as a page or a connection of this module: their request service would share one file.`, ownerRef: route } as D1InputProblem);
+      input.problems.push({ severity: 'review', code: 'CONSUMES_PAGE_COLLISION', path, message: `The publisher module ${line.from} uses the same id as a page or a connection of this module: their request service would share one file.`, ownerRef: route } as D1InputProblem);
       continue;
     }
     const uses: string[] = [];
@@ -109,7 +109,7 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
       ? ['none']
       : entry.effects.filter(effect => !INBOUND_OPERATION_OF_EFFECT[effect] && !(effect === 'transition' && line.transitionRef !== '')));
     if (unusable.length > 0) {
-      input.problems.push({ severity: 'error', code: 'CONSUMES_EFFECT_UNKNOWN', path, message: `Event ${consumes} has an effect (${[...new Set(unusable)].join(', ')}) that is not create, update or a transition with a transitionRef: no usecase can be named.`, ownerRef: route } as D1InputProblem);
+      input.problems.push({ severity: 'review', code: 'CONSUMES_EFFECT_UNKNOWN', path, message: `Event ${consumes} has an effect (${[...new Set(unusable)].join(', ')}) that is not create, update or a transition with a transitionRef: no usecase can be named.`, ownerRef: route } as D1InputProblem);
       continue;
     }
     for (const entry of entries) {
@@ -132,7 +132,7 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
       if (isUpsert(entry)) {
         const key = upsertKeyOf(input.entities[entry.entityId]);
         if (key) upserts.push({ entityId: entry.entityId, ...key });
-        else input.problems.push({ severity: 'error', code: 'ARRIVAL_UPSERT_WITHOUT_KEY', path, message: `Route ${route} creates or updates ${entry.entityId}, which has no uniqueKeys and no id field to find the record by. The L4 must give the entity a key.`, ownerRef: route } as D1InputProblem);
+        else input.problems.push({ severity: 'review', code: 'ARRIVAL_UPSERT_WITHOUT_KEY', path, message: `Route ${route} creates or updates ${entry.entityId}, which has no uniqueKeys and no id field to find the record by. The L4 must give the entity a key.`, ownerRef: route } as D1InputProblem);
       }
     }
     const single = entries.length === 1 && entries[0].effects.length === 1 ? `${entries[0].entityId}.${entries[0].effects[0]}` : '';

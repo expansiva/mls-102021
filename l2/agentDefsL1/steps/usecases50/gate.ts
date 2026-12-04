@@ -147,7 +147,7 @@ function planUsecase(
 /**
  * d1_259 s1c: what an `update` a `serve` arrival calls carries of the lifecycle: for each listed transition its id, where it starts, where it leads
  * and its rules, and the field that holds the state (the enum field whose values are the states of the transitions). A transition the entity does
- * not have, or one that a person makes (`by` not empty), is an error: the arrival applies process moves only.
+ * not have, or one that a person makes (`by` not empty), is a review and is left out of the list (d1_396 s5): the arrival applies process moves only.
  */
 export function arrivalTransitionsOf(
   entity: D1UsecaseEntity,
@@ -160,11 +160,11 @@ export function arrivalTransitionsOf(
   for (const transitionId of listed) {
     const transition = entity.transitions.find(item => item.transitionId === transitionId);
     if (!transition) {
-      error(problems, 'ARRIVAL_TRANSITION_UNKNOWN', path, `Usecase ${path} lists transition ${transitionId}, which is not in the ${entity.entityId} lifecycle.`);
+      review(problems, 'ARRIVAL_TRANSITION_UNKNOWN', path, `Usecase ${path} lists transition ${transitionId}, which is not in the ${entity.entityId} lifecycle.`);
       continue;
     }
     if (transition.by.length > 0) {
-      error(problems, 'ARRIVAL_TRANSITION_BY_PERSON', path, `Transition ${transitionId} of ${entity.entityId} is made by ${transition.by.join(', ')}: an arrival applies only the moves no person makes (by: []).`);
+      review(problems, 'ARRIVAL_TRANSITION_BY_PERSON', path, `Transition ${transitionId} of ${entity.entityId} is made by ${transition.by.join(', ')}: an arrival applies only the moves no person makes (by: []).`);
       continue;
     }
     out.push({ transitionId, from: [...transition.from], to: transition.to, ruleRefs: [...transition.ruleRefs] });

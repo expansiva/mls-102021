@@ -1,5 +1,9 @@
 # input20
 
+## 2026-12-03 (d1_396 s5)
+
+- `ARRIVAL_UPSERT_WITHOUT_KEY`, `CONNECTION_CATALOG_MISSING`, `CONSUMES_DUPLICATE`, `CONSUMES_EFFECT_UNKNOWN`, `CONSUMES_PAGE_COLLISION`, `EXTERNAL_PORT`, `EXTERNAL_ROUTE_CALL_UNRESOLVED`, `EXTERNAL_STEP_WITHOUT_CALL`, `EXTERNAL_TABLE`, `OPERATION_NOT_IN_CATALOG`, `OPERATION_NOT_SERVE` and `SERVE_CONNECTION_PAGE_COLLISION` are reviews, not errors. They stay in the report and no longer stop the step; the line, table or port each one already left out stays left out.
+
 ## 2026-12-03 (d1_396 s2)
 
 - `derivedSources.ts`: an entity with `aggregate.byWindow` that has a read usecase (`list`/`get`) and at least one other entity with a selected `list` gets an open part for resolve25: `selection.derivedSourcesGaps` (`entityId`, sorted `candidates`, the L4 `description`). The answer of the unit `derivedRead:<entityId>` (one gap per candidate, `<candidate>` or `none`, path `source.<candidate>`) is `selection.derivedSources[entityId]`, empty until it comes. Both keys are absent when there is no such entity.

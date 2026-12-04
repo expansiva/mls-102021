@@ -572,15 +572,18 @@ void test('a connection catalog typed `export const cm: ConnectionCatalog = {…
   assert.equal(built.problems.some(problem => problem.code === 'CATALOG_UNREAD'), false);
 });
 
-void test('d1_197: an external entity names its connection by connectionId only; a source with no connectionId is an error', () => {
+void test('d1_197: an external entity names its connection by connectionId only; a source with no connectionId is a review, and the entity is still emitted (d1_396 s5)', () => {
   const source = '/_102034_/l2/shared/contracts/connections/cm.ts';
   const catalog = { operations: [{ operationId: 'readAgent', direction: 'call' }] };
   const body = { entityId: 'RemoteAgent', kind: 'external', source, record: { fields: { name: { type: 'string' } } } };
   const old = buildD1Domain(requestFrom({ RemoteAgent: body }, { rules: {} }, { [source]: catalog }));
-  assert.equal(old.ok, false);
-  assert.equal(codes(old, 'error').includes('EXTERNAL_ENTITY_WITHOUT_CONNECTION'), true);
+  assert.equal(old.ok, true, JSON.stringify(old.problems));
+  assert.equal(codes(old, 'review').includes('EXTERNAL_ENTITY_WITHOUT_CONNECTION'), true);
+  assert.equal(codes(old, 'error').includes('EXTERNAL_ENTITY_WITHOUT_CONNECTION'), false);
+  assert.notEqual(old.entities[0].definition, null);
   const bad = buildD1Domain(requestFrom({ RemoteAgent: { ...body, source: undefined, connectionId: 'not a name' } }, { rules: {} }, {}));
-  assert.equal(codes(bad, 'error').includes('EXTERNAL_ENTITY_WITHOUT_CONNECTION'), true);
+  assert.equal(codes(bad, 'review').includes('EXTERNAL_ENTITY_WITHOUT_CONNECTION'), true);
+  assert.equal(bad.ok, true, JSON.stringify(bad.problems));
 });
 
 void test('d1_197: catalogInfo reads the connection catalog only at the path of the single helper', () => {

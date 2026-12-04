@@ -1,5 +1,9 @@
 # domain30
 
+## 2026-12-03 (d1_396 s5)
+
+- `EXTERNAL_ENTITY_WITHOUT_CONNECTION` is a review, not an error: the entity is no longer blocked and its def is emitted.
+
 ## 2026-12-03 (d1_396 s4a)
 
 - A field of the L4 with `filledBy: 'system'` is read as `derived: true` (the system fills the stored value): the def keeps the one mark, with no new key. `filledBy` is consumed, not listed in `FIELD_KEYS_OMITTED`. Any other value is not a mark.

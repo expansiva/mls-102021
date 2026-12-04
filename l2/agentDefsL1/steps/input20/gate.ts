@@ -235,7 +235,7 @@ export function buildD1InputSnapshot(
       continue;
     }
     if (entityKind.get(entity) === 'external') {
-      error(problems, 'EXTERNAL_TABLE', paths.backend, `Table ${tableId} is declared for external entity ${entity}. No local table is planned.`, tableId);
+      review(problems, 'EXTERNAL_TABLE', paths.backend, `Table ${tableId} is declared for external entity ${entity}. No local table is planned.`, tableId);
       continue;
     }
     selectedTables.push({ tableId, entity, status: text(left.status) as D1ActiveStatus });
@@ -252,7 +252,7 @@ export function buildD1InputSnapshot(
       continue;
     }
     if (entityKind.get(entity) === 'external') {
-      error(problems, 'EXTERNAL_PORT', paths.backend, `Port ${portId} is declared for external entity ${entity}. No local port is planned.`, portId);
+      review(problems, 'EXTERNAL_PORT', paths.backend, `Port ${portId} is declared for external entity ${entity}. No local port is planned.`, portId);
       continue;
     }
     selectedPorts.push({ portId, entity, status: status as D1ActiveStatus });
@@ -314,7 +314,7 @@ export function buildD1InputSnapshot(
   const serveLines: D1ServeLine[] = [];
   for (const line of serveLinesOf(integration)) {
     if (pageIds.has(line.connectionId)) {
-      error(problems, 'SERVE_CONNECTION_PAGE_COLLISION', paths.integration, `Connection ${line.connectionId} uses the same id as a page.`, line.connectionId);
+      review(problems, 'SERVE_CONNECTION_PAGE_COLLISION', paths.integration, `Connection ${line.connectionId} uses the same id as a page.`, line.connectionId);
       continue;
     }
     serveLines.push(line);
@@ -1260,7 +1260,7 @@ function oneRequest(
       });
       const resolved = routeWriteCalls({ suffix, siblingSuffixed, connections, pageCalls: routeCalls(pageId, entity, operation, namedTransition ? written : '') });
       for (const item of resolved.unresolved) {
-        error(problems, 'EXTERNAL_ROUTE_CALL_UNRESOLVED', path, `Route ${route.route} writes '${route.writes}', and '${item.operationId}' is not one call of the L4 (${item.candidates.length ? item.candidates.join(', ') : 'no call line'}).`, route.route);
+        review(problems, 'EXTERNAL_ROUTE_CALL_UNRESOLVED', path, `Route ${route.route} writes '${route.writes}', and '${item.operationId}' is not one call of the L4 (${item.candidates.length ? item.candidates.join(', ') : 'no call line'}).`, route.route);
       }
       take(entity, operation, namedTransition ? written : '', resolved.calls);
       // An entity the module keeps has no usecase per call: its route also uses the usecase of the entity each call belongs to.
@@ -1270,7 +1270,7 @@ function oneRequest(
           const found = externalUsecaseForCall({ call, usecases, entityKind, connections });
           if (!found && callNamesEntity(call, entity, connections)) continue;
           if (!found) {
-            error(problems, 'EXTERNAL_ROUTE_CALL_UNRESOLVED', path, `Route ${route.route} runs ${call}, and no usecase of an external entity has that call: only steps of entities the module keeps cite it.`, route.route);
+            review(problems, 'EXTERNAL_ROUTE_CALL_UNRESOLVED', path, `Route ${route.route} runs ${call}, and no usecase of an external entity has that call: only steps of entities the module keeps cite it.`, route.route);
           } else if (!uses.includes(found.usecaseId)) {
             uses.push(found.usecaseId);
           }
@@ -1537,11 +1537,11 @@ function noteExternalEffects(
   });
   for (const match of matches) {
     if (!match.steps.length) {
-      error(problems, 'EXTERNAL_STEP_WITHOUT_CALL', path, `External usecase ${match.usecaseId}: no step serves it.`, match.usecaseId);
+      review(problems, 'EXTERNAL_STEP_WITHOUT_CALL', path, `External usecase ${match.usecaseId}: no step serves it.`, match.usecaseId);
       continue;
     }
     if (match.calls.length) continue;
-    error(problems, 'EXTERNAL_STEP_WITHOUT_CALL', path, `External usecase ${match.usecaseId} has no call for ${match.steps.join(', ')}.`, match.usecaseId);
+    review(problems, 'EXTERNAL_STEP_WITHOUT_CALL', path, `External usecase ${match.usecaseId} has no call for ${match.steps.join(', ')}.`, match.usecaseId);
   }
 }
 

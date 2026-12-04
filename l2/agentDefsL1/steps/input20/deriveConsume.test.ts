@@ -63,14 +63,16 @@ void test('d1_217: the usecase already in the plan is the one used, for a create
   assert.deepEqual(requests.map(item => [item.consumes, item.uses]), [['purchasing.goodsReceived', ['createStockMove']], ['sales.orderClosed', ['Reservation.release']]]);
 });
 
-void test('d1_217: two lines for one event, a publisher that shares a page id and an effect no usecase can answer are errors with a name', () => {
+void test('d1_217: two lines for one event, a publisher that shares a page id and an effect no usecase can answer are reviews with a name, and the line is left out (d1_396 s5)', () => {
   const line: D1ConsumeLine = { from: 'purchasing', eventId: 'goodsReceived', entries: [{ entityId: 'StockMove', effects: ['create'] }], transitionRef: '' };
-  assert.deepEqual(run([line, line]).problems.filter(item => item.severity === 'error').map(item => item.code), ['CONSUMES_DUPLICATE']);
+  const twice = run([line, line]);
+  assert.deepEqual(twice.problems.filter(item => item.code === 'CONSUMES_DUPLICATE').map(item => item.severity), ['review']);
+  assert.deepEqual(twice.problems.filter(item => item.severity === 'error'), []);
   const taken = run([line], [], ['purchasing']);
-  assert.deepEqual(taken.problems.map(item => item.code), ['CONSUMES_PAGE_COLLISION']);
+  assert.deepEqual(taken.problems.map(item => [item.code, item.severity]), [['CONSUMES_PAGE_COLLISION', 'review']]);
   assert.deepEqual(taken.requests, []);
   const odd = run([{ ...line, entries: [{ entityId: 'StockMove', effects: ['remove'] }] }]);
-  assert.deepEqual(odd.problems.map(item => item.code), ['CONSUMES_EFFECT_UNKNOWN']);
+  assert.deepEqual(odd.problems.map(item => [item.code, item.severity]), [['CONSUMES_EFFECT_UNKNOWN', 'review']]);
 });
 
 void test('d1_217: the technical caller of a consumes route is the publisher module, and of a serve route the connection', () => {
@@ -95,7 +97,7 @@ void test('d1_217: the request service row of a consumes route carries the mark 
   assert.equal(requestServiceIssues({ pageId: 'purchasing', requests: [{ ...rows[0], consumes: 'bad mark' }] }).some(issue => issue.includes('consumes')), true);
 });
 
-void test('d1_232: an inbound line says its effects per entity: [create, update] is an upsert; an entity with no key is refused by name', () => {
+void test('d1_232: an inbound line says its effects per entity: [create, update] is an upsert; an entity with no key is a review by name (d1_396 s5)', () => {
   const entities = { Product: { record: { fields: { id: {}, details: {} } } }, Blank: { record: { fields: { name: {} } } }, Invoice: {}, Payer: {} };
   const go = (item: Record<string, unknown>) => {
     const problems: D1InputProblem[] = [];
@@ -107,7 +109,9 @@ void test('d1_232: an inbound line says its effects per entity: [create, update]
   assert.deepEqual(upsert.requests[0]?.upserts, [{ entityId: 'Product', key: ['id'], keyKind: 'id' }]);
   assert.equal(upsert.requests[0]?.writes, '', 'two effects: no single pair');
   const none = go({ entityEffects: [{ entityId: 'Blank', effects: ['create', 'update'] }] });
-  assert.deepEqual(none.problems.filter(item => item.severity === 'error').map(item => item.code), ['ARRIVAL_UPSERT_WITHOUT_KEY']);
+  assert.deepEqual(none.problems.filter(item => item.code === 'ARRIVAL_UPSERT_WITHOUT_KEY').map(item => item.severity), ['review']);
+  assert.deepEqual(none.problems.filter(item => item.severity === 'error'), []);
+  assert.equal(none.requests[0]?.upserts, undefined, 'no key: the route is kept without the upsert');
   const two = go({ entityEffects: [{ entityId: 'Invoice', effects: ['create'] }, { entityId: 'Payer', effects: ['create'] }] });
   assert.deepEqual(two.requests[0]?.uses, ['createInvoice', 'createPayer']);
   const old = go({ writes: ['Invoice', 'Payer'], effect: 'create' });

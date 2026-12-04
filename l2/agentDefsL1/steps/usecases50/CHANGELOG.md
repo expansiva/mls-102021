@@ -1,5 +1,9 @@
 # usecases50
 
+## 2026-12-03 (d1_396 s5)
+
+- `ARRIVAL_TRANSITION_UNKNOWN` and `ARRIVAL_TRANSITION_BY_PERSON` are reviews, not errors: the transition stays out of the arrival and the usecase is emitted.
+
 ## 2026-12-03 (d1_396 s2)
 
 - The sources of a `derivedRead` are no longer found by the word of an entity id in the L4 descriptions (`namedSources`, `DDM_SOURCE_UNREADABLE` are gone): they are the entities resolve25 chose (`selection.derivedSources` of `input.json`). `derivedReadOf(body, sources)` takes them. With none chosen the read is refused as before, with the code `DDM_SOURCE_NONE` and the L4 description of the entity in the message; `DDM_SOURCE_WITHOUT_LIST` is unchanged. Window, groups and measures are still read from the ontology.

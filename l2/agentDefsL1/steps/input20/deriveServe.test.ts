@@ -143,12 +143,12 @@ void test('takeUsecase: when the page cites both calls the route lists both usec
   assert.equal(usecases.length, 2);
 });
 
-void test('takeUsecase: when the page cites none of the calls the route is EXTERNAL_ROUTE_CALL_UNRESOLVED and takes nothing', () => {
+void test('takeUsecase: when the page cites none of the calls the route is a review EXTERNAL_ROUTE_CALL_UNRESOLVED and takes nothing (d1_396 s5)', () => {
   const usecases = [behaviorUsecase('updateAgentBehavior', 'cm.updateAgent'), behaviorUsecase('undoAgentChange', 'cm.undoAgentChange')];
   for (const routeCalls of [[], undefined, ['cm.other']]) {
     const { problems, uses } = take(usecases, routeCalls);
     assert.deepEqual(uses, []);
-    assert.deepEqual(problems.map(item => [item.severity, item.code]), [['error', 'EXTERNAL_ROUTE_CALL_UNRESOLVED']]);
+    assert.deepEqual(problems.map(item => [item.severity, item.code]), [['review', 'EXTERNAL_ROUTE_CALL_UNRESOLVED']]);
     assert.match(problems[0].message, /updateAgentBehavior → cm\.updateAgent/u);
     assert.match(problems[0].message, /undoAgentChange → cm\.undoAgentChange/u);
   }
@@ -219,14 +219,14 @@ void test('d1_208: a serve line of a declared system names an operation the L4 d
   const base = { moduleName: MODULE, catalogTexts: {}, usecases: [], entities: {}, plannedIds: new Map(), removedIds: new Set(), declaredSystems };
   const missing: D1InputProblem[] = [];
   deriveServeRequests({ ...base, lines: [{ connectionId: 'repoHost', operationId: 'nothing' }], problems: missing });
-  assert.equal(missing.some(item => item.code === 'OPERATION_NOT_IN_CATALOG'), true);
+  assert.equal(missing.some(item => item.code === 'OPERATION_NOT_IN_CATALOG' && item.severity === 'review'), true);
   const wrong: D1InputProblem[] = [];
   deriveServeRequests({ ...base, lines: [{ connectionId: 'repoHost', operationId: 'listChanges' }], problems: wrong });
-  assert.equal(wrong.some(item => item.code === 'OPERATION_NOT_SERVE'), true);
+  assert.equal(wrong.some(item => item.code === 'OPERATION_NOT_SERVE' && item.severity === 'review'), true);
   // An id no catalog and no declared system owns keeps the refusal it always had.
   const unknown: D1InputProblem[] = [];
   deriveServeRequests({ ...base, lines: [{ connectionId: 'nowhere', operationId: 'x' }], problems: unknown });
-  assert.equal(unknown.some(item => item.code === 'CONNECTION_CATALOG_MISSING'), true);
+  assert.equal(unknown.some(item => item.code === 'CONNECTION_CATALOG_MISSING' && item.severity === 'review'), true);
 });
 
 void test('d1_208: a platform catalog wins over a declared system of the same id', () => {
@@ -313,7 +313,7 @@ void test('d1_232: a serve says its effects per entity: [create, update] on one 
   const none = run1([{ entityId: 'Bare', effects: ['create', 'update'] }]);
   const refusal = none.problems.find(item => item.code === 'ARRIVAL_UPSERT_WITHOUT_KEY');
   assert.ok(refusal);
-  assert.equal(refusal.severity, 'error');
+  assert.equal(refusal.severity, 'review');
   assert.match(refusal.message, /desk\.cm\.record creates or updates Bare/);
   assert.equal(none.requests[0]?.upserts, undefined);
   const single = run1([{ entityId: 'Item', effects: ['create'] }]);

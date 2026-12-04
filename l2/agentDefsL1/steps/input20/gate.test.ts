@@ -163,8 +163,9 @@ void test('integration v2 and v3 are accepted; an external entity plans no table
   const snapshot = build(external);
   assert.equal(snapshot.selection.tables.some(table => table.entity === 'MovimentacaoEstoque'), false);
   assert.equal(snapshot.selection.ports.some(port => port.entity === 'MovimentacaoEstoque'), false);
-  assert.equal(snapshot.problems.some(problem => problem.code === 'EXTERNAL_TABLE'), true);
-  assert.equal(snapshot.problems.some(problem => problem.code === 'EXTERNAL_PORT'), true);
+  // d1_396 s5: a table or a port declared for an external entity is a review (it is left out of the selection), not an error.
+  assert.equal(snapshot.problems.some(problem => problem.code === 'EXTERNAL_TABLE' && problem.severity === 'review'), true);
+  assert.equal(snapshot.problems.some(problem => problem.code === 'EXTERNAL_PORT' && problem.severity === 'review'), true);
 });
 
 void test('the v2 seed is cut by the contract routes, not by backend endpoints', () => {
@@ -322,6 +323,7 @@ void test('a serving step with no citing call is EXTERNAL_STEP_WITHOUT_CALL', ()
   const snapshot = build(artifacts);
   const missing = snapshot.problems.find(problem => problem.code === 'EXTERNAL_STEP_WITHOUT_CALL' && problem.ownerRef === 'createMovimentacaoEstoque');
   assert.ok(missing);
+  assert.equal(missing.severity, 'review', 'd1_396 s5: a review, not an error');
   assert.match(missing.message, /registrarMovimentacaoEstoque\.registrarMovimentacao/);
   assert.equal(snapshot.problems.some(problem => problem.code === 'EXTERNAL_STEP_WITHOUT_CALL' && problem.ownerRef === 'listMovimentacaoEstoque'), false);
 });
@@ -756,7 +758,7 @@ void test('d1_206: the serve a process starts on (L4 trigger event) plans no use
   assert.equal(snapshot.problems.some(problem => problem.code === 'USECASE_FROM_CONTRACT' && problem.ownerRef === 'createMovimentacaoEstoque'), false);
 });
 
-void test('a connection id that matches a page is refused and is not merged into that page', () => {
+void test('a connection id that matches a page is a review and is not merged into that page (d1_396 s5)', () => {
   const artifacts = withServe('describe', undefined, undefined);
   const integration = artifacts.integration as { connections: Array<Record<string, unknown>> };
   integration.connections[0].connectionId = 'movimentacoes';
@@ -764,18 +766,19 @@ void test('a connection id that matches a page is refused and is not merged into
   const snapshot = build(artifacts);
   const problem = snapshot.problems.find(item => item.code === 'SERVE_CONNECTION_PAGE_COLLISION');
   assert.ok(problem);
+  assert.equal(problem.severity, 'review');
   assert.equal(problem.ownerRef, 'movimentacoes');
   const page = snapshot.selection.pages.find(item => item.pageId === 'movimentacoes');
   assert.equal(page?.routes.some(route => route.endsWith('.movimentacoes.describe')), false);
   assert.equal(snapshot.selection.requests.some(item => item.serves), false);
 });
 
-void test('a serve line without catalog text is refused and plans no request', () => {
+void test('a serve line without catalog text is a review and plans no request (d1_396 s5)', () => {
   const artifacts = withServe('record', 'create', 'MovimentacaoEstoque');
   const snapshot = build(artifacts);
   const problem = snapshot.problems.find(item => item.code === 'CONNECTION_CATALOG_MISSING');
   assert.ok(problem);
-  assert.equal(problem.severity, 'error');
+  assert.equal(problem.severity, 'review');
   assert.equal(snapshot.selection.requests.some(item => item.serves), false);
   assert.equal(fileOf(snapshot, 'httpController', 'cm'), undefined);
 });

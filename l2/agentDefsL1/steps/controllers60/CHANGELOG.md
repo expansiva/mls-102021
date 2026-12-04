@@ -1,5 +1,9 @@
 # controllers60
 
+## 2026-12-03 (d1_396 s5)
+
+- `AFFECTED_STEP_UNSERVED` is a review, not an error. The disclosure problems stop the step and empty `emit` only when one of them is an error.
+
 ## 2026-10-05 (d1_65)
 
 - An aggregate no entity owns (a `computed` node without `entity`) takes its authority from the route `access.grants` the L4 access artifact has, for an actor of the page (and of the route, when the parser split the actors). A route grant L4 does not have, or of another actor, is `CONTRACT_ACCESS_DIVERGENT` (error); no valid one is `NO_AUTHORITY`. A route that also reads an entity keeps the entity authority and needs a valid route grant among it.

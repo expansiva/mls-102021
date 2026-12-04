@@ -1041,21 +1041,21 @@ function acceptedConnectionRows(
       continue;
     }
     if (operation.catalogOps == null) {
-      if (problems) error(problems, 'CONNECTION_CATALOG_MISSING', label, `Connection catalog ${connectionId} was not read.`);
+      if (problems) review(problems, 'CONNECTION_CATALOG_MISSING', label, `Connection catalog ${connectionId} was not read.`);
       continue;
     }
     const listed = operation.catalogOps.find(item => item.operationId === operationId);
     if (!listed) {
-      if (problems) error(problems, 'OPERATION_NOT_IN_CATALOG', label, `Operation ${operationId} is not in the connection catalog.`);
+      if (problems) review(problems, 'OPERATION_NOT_IN_CATALOG', label, `Operation ${operationId} is not in the connection catalog.`);
       continue;
     }
     if (listed.direction !== 'call') {
-      if (problems) error(problems, 'OPERATION_NOT_CALL', label, `Operation ${operationId} is serve. A call line was not written.`);
+      if (problems) review(problems, 'OPERATION_NOT_CALL', label, `Operation ${operationId} is serve. A call line was not written.`);
       continue;
     }
     if (!operation.consumer) {
       if (problems) {
-        error(
+        review(
           problems,
           'EXTERNAL_CALL_WITHOUT_CONSUMER',
           label,

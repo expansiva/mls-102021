@@ -1076,13 +1076,13 @@ void test('d1_259 s1c: the usecase def of an arrival lists the transitions with 
   assert.equal((build.emit[0]?.definition.data as { rulesApplied: string[] }).rulesApplied.includes('consultationTransitionFlow'), true);
 });
 
-void test('d1_259 s1c: a transition the entity does not have, or one a person makes, is refused; an update without them has no list', () => {
+void test('d1_259 s1c: a transition the entity does not have, or one a person makes, is left out with a review (d1_396 s5); an update without them has no list', () => {
   const unknown = buildD1Usecases(arrivalRequest(['naoExiste']));
-  assert.equal(unknown.problems.some(item => item.code === 'ARRIVAL_TRANSITION_UNKNOWN'), true);
-  assert.equal(unknown.ok, false);
+  assert.equal(unknown.problems.some(item => item.code === 'ARRIVAL_TRANSITION_UNKNOWN' && item.severity === 'review'), true);
+  assert.equal(unknown.ok, true, unknown.problems.map(item => item.message).join('; '));
   const person = buildD1Usecases(arrivalRequest(['confirmarConsulta'], ['recepcionista']));
-  assert.equal(person.problems.some(item => item.code === 'ARRIVAL_TRANSITION_BY_PERSON'), true);
-  assert.equal(person.ok, false);
+  assert.equal(person.problems.some(item => item.code === 'ARRIVAL_TRANSITION_BY_PERSON' && item.severity === 'review'), true);
+  assert.equal(person.ok, true, person.problems.map(item => item.message).join('; '));
   const plain = buildD1Usecases(arrivalRequest([]));
   assert.equal(plain.ok, true, plain.problems.map(item => item.message).join('; '));
   assert.equal((plain.emit[0]?.definition.data as { arrivalTransitions?: unknown }).arrivalTransitions, undefined);

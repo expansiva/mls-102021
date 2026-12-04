@@ -108,14 +108,14 @@ export function takeUsecase(args: {
     ? args.usecases.filter(item => item.entity === args.entity && item.operation === 'transition' && item.transitionRef === args.transitionKey)
     : args.usecases.filter(item => item.entity === args.entity && item.operation === args.operation);
   // Several external usecases (one per call) answer the same entity and operation: the route runs every one whose call the
-  // steps of its page cite (the request service body chooses by the route input). None cited is an error, never the first.
+  // steps of its page cite (the request service body chooses by the route input). None cited is a review (the route runs none), never the first.
   const named = candidates.filter(item => namedCallsOf(item));
   if (candidates.length > 1 && named.length === candidates.length) {
     const chosen = chooseNamed(named, args.routeCalls || []);
     if (chosen.length === 0) {
       problem(
         args.problems,
-        'error',
+        'review',
         'EXTERNAL_ROUTE_CALL_UNRESOLVED',
         args.path,
         `Route ${args.routeName} needs ${args.entity}.${args.operation}, which has one usecase per call (${named.map(item => `${item.usecaseId} → ${(namedCallsOf(item) ?? []).join(' + ')}`).join(', ')}). The steps of its page cite none of them: the L4 must say which call the route runs.`,
@@ -190,33 +190,33 @@ function oneServe(input: DeriveServeInput, line: D1ServeLine): D1SelectedRequest
   if (!source && declared) {
     const declaredOperation = declared.find(item => item.operationId === operationId);
     if (!declaredOperation) {
-      problem(input.problems, 'error', 'OPERATION_NOT_IN_CATALOG', path, `Operation ${serves} is not in the L4 systems of this module.`, route);
+      problem(input.problems, 'review', 'OPERATION_NOT_IN_CATALOG', path, `Operation ${serves} is not in the L4 systems of this module.`, route);
       return null;
     }
     if (declaredOperation.direction !== 'serve') {
-      problem(input.problems, 'error', 'OPERATION_NOT_SERVE', path, `Operation ${serves} is not a serve operation.`, route);
+      problem(input.problems, 'review', 'OPERATION_NOT_SERVE', path, `Operation ${serves} is not a serve operation.`, route);
       return null;
     }
     kind = 'cmd';
     params = [];
   } else {
     if (!source) {
-      problem(input.problems, 'error', 'CONNECTION_CATALOG_MISSING', path, `Connection ${connectionId} has no catalog text.`, route);
+      problem(input.problems, 'review', 'CONNECTION_CATALOG_MISSING', path, `Connection ${connectionId} has no catalog text.`, route);
       return null;
     }
     const operations = catalogOperations(source);
     const operation = operations?.find(item => item.operationId === operationId) ?? null;
     if (!operations || !operation) {
-      problem(input.problems, 'error', 'OPERATION_NOT_IN_CATALOG', path, `Operation ${serves} is not in the connection catalog.`, route);
+      problem(input.problems, 'review', 'OPERATION_NOT_IN_CATALOG', path, `Operation ${serves} is not in the connection catalog.`, route);
       return null;
     }
     if (operation.direction !== 'serve') {
-      problem(input.problems, 'error', 'OPERATION_NOT_SERVE', path, `Operation ${serves} is not a serve operation.`, route);
+      problem(input.problems, 'review', 'OPERATION_NOT_SERVE', path, `Operation ${serves} is not a serve operation.`, route);
       return null;
     }
     kind = operation.kind === 'command' ? 'cmd' : operation.kind === 'query' ? 'qry' : '';
     if (!kind) {
-      problem(input.problems, 'error', 'OPERATION_NOT_IN_CATALOG', path, `Operation ${serves} has no query or command kind.`, route);
+      problem(input.problems, 'review', 'OPERATION_NOT_IN_CATALOG', path, `Operation ${serves} has no query or command kind.`, route);
       return null;
     }
     params = topParams(source, operation.inputType);
@@ -258,7 +258,7 @@ function oneServe(input: DeriveServeInput, line: D1ServeLine): D1SelectedRequest
     if (upsert) {
       const key = upsertKeyOf(input.entities[entry.entityId]);
       if (key) upserts.push({ entityId: entry.entityId, ...key });
-      else problem(input.problems, 'error', 'ARRIVAL_UPSERT_WITHOUT_KEY', path, `Route ${route} creates or updates ${entry.entityId}, which has no uniqueKeys and no id field to find the record by. The L4 must give the entity a key.`, route);
+      else problem(input.problems, 'review', 'ARRIVAL_UPSERT_WITHOUT_KEY', path, `Route ${route} creates or updates ${entry.entityId}, which has no uniqueKeys and no id field to find the record by. The L4 must give the entity a key.`, route);
     }
   }
   return {

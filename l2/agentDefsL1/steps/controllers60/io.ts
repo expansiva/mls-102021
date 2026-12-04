@@ -215,7 +215,7 @@ async function affectedPortsOf(
   return {
     ports: found.byPage,
     problems: found.unserved.map(item => ({
-      severity: 'error' as const,
+      severity: 'review' as const,
       code: 'AFFECTED_STEP_UNSERVED',
       path: `${item.journeyId}/${item.stepId}`,
       message: `The step ${item.journeyId}/${item.stepId} lists ${item.entityId} in affects, no process runs it and no command of any page serves it: nobody would write ${item.entityId}.`,
@@ -323,6 +323,8 @@ export function accessGrantsOf(
 
 function withDisclosureProblems(build: D1ControllerBuild, problems: readonly D1ControllerProblem[]): D1ControllerBuild {
   if (problems.length === 0) return build;
+  // d1_396 s5: only an error stops the step; a review (AFFECTED_STEP_UNSERVED) is added to the report and the emit stays.
+  if (!problems.some(problem => problem.severity === 'error')) return { ...build, problems: [...build.problems, ...problems] };
   return { ...build, ok: false, problems: [...build.problems, ...problems], emit: [] };
 }
 

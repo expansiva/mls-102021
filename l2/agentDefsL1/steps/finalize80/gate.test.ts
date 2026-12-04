@@ -656,7 +656,7 @@ void test('an MDM table does not complete', () => {
   assert.equal(codes(report, 'TABLE_MDM'), 1);
 });
 
-void test('a table of an external entity does not complete', () => {
+void test('a table of an external entity is a review and does not hold the module (d1_396 s5)', () => {
   const rows = parts();
   const consulta = rows.find(row => row.logical === PATHS.consulta);
   assert.ok(consulta);
@@ -664,9 +664,10 @@ void test('a table of an external entity does not complete', () => {
   const input = request();
   input.observed = observedOf(rows);
   const report = buildD1Finalize(input);
-  assert.equal(report.outcome, 'held');
   assert.equal(codes(report, 'TABLE_EXTERNAL'), 1);
+  assert.equal(report.findings.find(item => item.code === 'TABLE_EXTERNAL')?.severity, 'review');
   assert.equal(codes(report, 'TABLE_MDM'), 0);
+  assert.equal(report.outcome, 'complete', JSON.stringify(report.findings.filter(item => item.severity === 'error')));
 });
 
 void test('a persisted outbound that names the MDM queue is not a binding', () => {

@@ -269,8 +269,7 @@ function planEntity(
   const kind = body ? text(body.kind) || row?.kind || '' : row?.kind || '';
   const source = body ? entityCatalogSource(kind === 'external' ? { ...body, kind } : body, request.catalogRefs) : '';
   if (body && kind === 'external' && !source) {
-    error(problems, 'EXTERNAL_ENTITY_WITHOUT_CONNECTION', entityId, `External entity ${entityId} has no valid connectionId. The catalog is named by connectionId and nothing else.`);
-    blocked.add(entityId);
+    review(problems, 'EXTERNAL_ENTITY_WITHOUT_CONNECTION', entityId, `External entity ${entityId} has no valid connectionId. The catalog is named by connectionId and nothing else.`);
   }
   const catalog = source && Object.prototype.hasOwnProperty.call(request.catalogs, source) ? request.catalogs[source] : undefined;
   const refusal = body && kind === 'external' ? request.catalogProblems?.[externalConnectionId(body)] : undefined;

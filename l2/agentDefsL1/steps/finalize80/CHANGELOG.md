@@ -1,5 +1,9 @@
 # finalize80
 
+## 2026-12-03 (d1_396 s5)
+
+- `TABLE_EXTERNAL` is a review, not an error.
+
 ## 2026-09-28 (d1_38)
 
 - `approval.json` is gone. A complete report traces each dispatch entry10 listed and still in
