@@ -450,7 +450,7 @@
         "actorRef": { "type": "string", "minLength": 1 },
         "anchorEntity": { "type": "string", "minLength": 1 },
         "entityRefs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "disclosure": { "type": "string", "enum": ["fieldsOnly", "fullRecord"] },
+        "disclosure": { "type": "string", "enum": ["fieldsOnly", "fullRecord", "aggregateOnly"] },
         "allowedFields": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "scopeMode": { "type": "string", "enum": ["organization", "assigned", "own", "related", "public", "custom"] },
         "session": { "type": "string", "enum": ["verified"] },

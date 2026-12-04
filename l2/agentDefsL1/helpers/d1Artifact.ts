@@ -227,7 +227,7 @@ export interface D1Grant {
   actorRef: string;
   anchorEntity?: string;
   entityRefs: string[];
-  disclosure: 'fieldsOnly' | 'fullRecord';
+  disclosure: 'fieldsOnly' | 'fullRecord' | 'aggregateOnly';
   allowedFields?: string[];
   /** Declared mode. own and organization stay distinct. Never a permissive fallback. */
   scopeMode: string;
@@ -1176,12 +1176,13 @@ export function accessScopeIssues(data: unknown): string[] {
     const technicalCaller = typeof grant.actorRef === 'string' && (grant.actorRef.startsWith('connection:') || grant.actorRef.startsWith('module:'));
     if (Array.isArray(grant.entityRefs) && refs.length === 0 && !technicalCaller) issues.push(`Missing field ${path}.entityRefs.`);
     const disclosure = needString(grant, 'disclosure', path, issues);
-    oneOf(disclosure, ['fieldsOnly', 'fullRecord'], `${path}.disclosure`, issues);
+    oneOf(disclosure, ['fieldsOnly', 'fullRecord', 'aggregateOnly'], `${path}.disclosure`, issues);
     if (disclosure === 'fieldsOnly') {
       const allowed = stringList(grant.allowedFields, `${path}.allowedFields`, issues);
       if (!Array.isArray(grant.allowedFields) || allowed.length === 0) issues.push(`Missing field ${path}.allowedFields.`);
     } else if (grant.allowedFields !== undefined) {
-      issues.push(`${path}.allowedFields is not valid for fullRecord.`);
+      const mode = disclosure === 'aggregateOnly' ? 'aggregateOnly' : 'fullRecord';
+      issues.push(`${path}.allowedFields is not valid for ${mode}.`);
     }
     const mode = needString(grant, 'scopeMode', path, issues);
     oneOf(mode, SCOPE_MODES, `${path}.scopeMode`, issues);
@@ -1307,7 +1308,7 @@ function readSerializedGrant(
   const path = readEntityPaths(grant.path);
   if (!path) return { issue: `Grant ${grantId} does not keep its relationship path.` };
   const entityRefs = Array.isArray(grant.entityRefs) ? grant.entityRefs.filter((item): item is string => typeof item === 'string' && !!item) : [];
-  const disclosure = grant.disclosure === 'fieldsOnly' || grant.disclosure === 'fullRecord' ? grant.disclosure : '';
+  const disclosure = grant.disclosure === 'fieldsOnly' || grant.disclosure === 'fullRecord' || grant.disclosure === 'aggregateOnly' ? grant.disclosure : '';
   // A connection's technical caller has no entity of its own (A2, d1_189): its grant names none.
   const technicalCaller = typeof grant.actorRef === 'string' && (grant.actorRef.startsWith('connection:') || grant.actorRef.startsWith('module:'));
   if (!grantId || typeof grant.actorRef !== 'string' || !grant.actorRef || (!entityRefs.length && !technicalCaller) || !disclosure) {
