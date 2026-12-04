@@ -1,5 +1,9 @@
 # input20
 
+## 2026-12-04 (d1_399 s1)
+
+- `requestSources.ts`: a `moduleDatabase` entity with a derived field (not `id`/`version`/`filledBy: system`, not a `ddm`, not a role) and a qry whose output is a value get an open part for resolve25 (`selection.requestSourcesGaps`). The answer of `requestSources:<entityId>` or `requestValue:<route>` (one gap per candidate, `<candidate>` or `none`) is `selection.requestSources`, empty until it comes. Input20 applies the answer on `uses` (`list<Fonte>`, closed by transitivity). Both keys are absent when there is nothing to ask.
+
 ## 2026-12-03 (d1_396 s5)
 
 - `ARRIVAL_UPSERT_WITHOUT_KEY`, `CONNECTION_CATALOG_MISSING`, `CONSUMES_DUPLICATE`, `CONSUMES_EFFECT_UNKNOWN`, `CONSUMES_PAGE_COLLISION`, `EXTERNAL_PORT`, `EXTERNAL_ROUTE_CALL_UNRESOLVED`, `EXTERNAL_STEP_WITHOUT_CALL`, `EXTERNAL_TABLE`, `OPERATION_NOT_IN_CATALOG`, `OPERATION_NOT_SERVE` and `SERVE_CONNECTION_PAGE_COLLISION` are reviews, not errors. They stay in the report and no longer stop the step; the line, table or port each one already left out stays left out.

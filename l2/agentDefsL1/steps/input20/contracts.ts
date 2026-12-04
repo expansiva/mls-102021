@@ -281,6 +281,12 @@ export interface D1CallInputGap {
 /** The route a `derivedRead` unit of resolve25 is named by, per entity: `derivedRead:<entityId>`. The unit of a usecase call is `usecase:<usecaseId>`. */
 export const D1_DERIVED_ROUTE_PREFIX = 'derivedRead:';
 
+/** The route a request-source unit of resolve25 is named by, per entity: `requestSources:<entityId>`. */
+export const D1_REQUEST_SOURCES_ROUTE_PREFIX = 'requestSources:';
+
+/** The route a request-value unit of resolve25 is named by, per qry: `requestValue:<route>`. */
+export const D1_REQUEST_VALUE_ROUTE_PREFIX = 'requestValue:';
+
 /**
  * d1_396 s2: a `ddm` the module reads (a read usecase of an entity with `aggregate.byWindow`) is computed from other entities of the module. Which ones is an open
  * part of resolve25: the code closes the candidates (the other entities with a `list`), the model chooses one or more or none, reading `description`.
@@ -290,6 +296,29 @@ export interface D1DerivedSourcesGap {
   /** Entities of the module, other than `entityId`, with a selected `list` usecase. Sorted. Never `none`. */
   candidates: string[];
   /** The `description` of the entity in L4. Empty when it has none. */
+  description: string;
+}
+
+/** One other entity with a selected `list`, offered as a source of a calculated field (d1_399 s1). */
+export interface D1RequestSourcesCandidate {
+  entityId: string;
+  title: string;
+  /** The L4 relationship with the asked entity, or empty when there is none. */
+  relationship: string;
+}
+
+/**
+ * d1_399 s1: which other lists a request may need to compute a derived field. One gap per `moduleDatabase` entity
+ * with a derived field (not `id`/`version`/`filledBy: system`, not a `ddm`, not a role), and one per qry whose
+ * output is a value. The model chooses; `none` and a missing answer leave `uses` as they are.
+ */
+export interface D1RequestSourcesGap {
+  /** Present on the entity question. */
+  entityId?: string;
+  /** Present on the route question (`requestValue:<route>`). */
+  route?: string;
+  candidates: D1RequestSourcesCandidate[];
+  /** Descriptions of the derived fields, or the route `processing` text. */
   description: string;
 }
 
@@ -348,6 +377,10 @@ export interface D1InputSnapshot {
     derivedSourcesGaps?: D1DerivedSourcesGap[];
     /** The sources chosen for each of those, by entity: empty until resolve25 answers, or when it answers `none`. Present with `derivedSourcesGaps`. */
     derivedSources?: Record<string, string[]>;
+    /** The entities and value-output routes whose calculated fields may come from another list (d1_399 s1). Present only when there is one. */
+    requestSourcesGaps?: D1RequestSourcesGap[];
+    /** The sources chosen for each of those, by entityId or route: empty until resolve25 answers, or when it answers `none`. Present with `requestSourcesGaps`. */
+    requestSources?: Record<string, string[]>;
   };
   files: D1PlannedFile[];
   removed: D1RemovedItem[];

@@ -41,6 +41,7 @@ import { deriveProcessUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/de
 import { deriveServeRequests, processTriggerServes, takeUsecase, type D1ServeLine } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js';
 import { callInputGaps, callInputsOf } from '/_102021_/l2/agentDefsL1/steps/input20/callInputs.js';
 import { derivedSourcesGaps, derivedSourcesOf } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
+import { applyRequestSourceUses, requestSourcesGaps, requestSourcesMap } from '/_102021_/l2/agentDefsL1/steps/input20/requestSources.js';
 import { callNamesEntity, externalCallsOf, externalUsecaseForCall, routeCallsOf, routeWriteCalls, splitExternalUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/externalCalls.js';
 import { parseD2WriteKey } from '/_102020_/l2/helpers/defsInput/writeKey.js';
 import type {
@@ -363,6 +364,20 @@ export function buildD1InputSnapshot(
     routeInputs: new Map([...contractV2.values()].flatMap(definition => definition.routes.map(route => [route.route, inputNamesOf(route.input)] as const))),
     answers,
   });
+  const processing = new Map<string, string>();
+  for (const definition of contractV2.values()) {
+    for (const route of definition.routes) {
+      const text = route.jsdoc?.processing?.trim();
+      if (text) processing.set(route.route, text);
+    }
+  }
+  const requestGaps = requestSourcesGaps({
+    usecases: selectedUsecases,
+    entities: artifacts.entities,
+    requests,
+    processing,
+  });
+  applyRequestSourceUses(requests, selectedUsecases, requestGaps, answers);
   for (const usecase of selectedUsecases) {
     usecase.routes = requests
       .filter(request => request.uses.includes(usecase.usecaseId) || processKept.get(request.route)?.has(usecase.usecaseId))
@@ -462,6 +477,10 @@ export function buildD1InputSnapshot(
       ...(derivedGaps.length ? {
         derivedSourcesGaps: derivedGaps,
         derivedSources: Object.fromEntries(derivedGaps.map(gap => [gap.entityId, derivedSourcesOf(gap.entityId, derivedGaps, answers)])),
+      } : {}),
+      ...(requestGaps.length ? {
+        requestSourcesGaps: requestGaps,
+        requestSources: requestSourcesMap(requestGaps, answers),
       } : {}),
     },
     files,
