@@ -190,3 +190,87 @@ void test('d1_224 s2: the section lists the fields of the child from the def and
     (globalThis as { mls: unknown }).mls = previous;
   }
 });
+
+// d1_396 s3: a field the system fills is not the screen's. A reference to a person of the MDM is the person of the session, a moment is `nowIso`, and the value of the input is ignored.
+const PERSON_ORIGIN = /person\.mdmId/u;
+const IGNORED = /ignore/iu;
+
+async function publicationWith(mutate: (fields: Array<Record<string, unknown>>) => Array<Record<string, unknown>>, extraEntities: string[] = []) {
+  const publicationDef = (JSON.parse(/definition = (\{[\s\S]*\}) as const;/u.exec(fixture('conteudo1ed8ee26/publication.defs.recorded.txt'))![1]) as { data: Record<string, unknown> }).data;
+  const data = { ...publicationDef, fields: mutate(publicationDef.fields as Array<Record<string, unknown>>) };
+  const publicationTs = fixture('conteudo1ed8ee26/publication.recorded.txt');
+  const { ctx: base, create } = setup(true);
+  const entityUnit = unit('domainEntity', 'Publication', data, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/publication.ts`);
+  const baseUnits = (base as unknown as { units: M12Unit[] }).units.filter(item => !(item.definition.artifactType === 'domainEntity' && item.definition.artifactId === 'Publication'));
+  const editorUnit = unit('domainEntity', 'Editor', { entityId: 'Editor', storageTarget: 'mdm', fields: [] }, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/editor.ts`);
+  const others = extraEntities.map(id => unit('domainEntity', id, { entityId: id, storageTarget: 'moduleDatabase', fields: [] }, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/${id}.ts`));
+  const ctx = { ...(base as object), units: [...baseUnits, entityUnit, editorUnit, ...others] } as never;
+  const previous = globalThis.mls;
+  (globalThis as { mls: unknown }).mls = { actualProject: PROJECT, stor: { files: { [keyOf(entityUnit.output as M12FileInfo)]: { getContent: async () => publicationTs } }, getKeyToFile: keyOf } };
+  try {
+    const [records] = [await childRecordFieldsOf(ctx, create)];
+    return new Map(records[0].fields.map(field => [field.path, field]));
+  } finally {
+    (globalThis as { mls: unknown }).mls = previous;
+  }
+}
+
+void test('d1_396 s3: a reference to a person of the MDM that the system fills is the person of the session, and the value of the screen is ignored', async () => {
+  const byPath = await publicationWith(fields => fields.map(field => (field.name === 'editorId' ? { ...field, derived: true } : field)));
+  const origin = byPath.get('editorId')?.origin ?? '';
+  assert.match(origin, PERSON_ORIGIN);
+  assert.match(origin, IGNORED, 'the value the screen or the input carries is not used');
+  assert.equal(/not `actorId`/u.test(origin), true, 'never the actor id');
+  assert.equal(/from the input/u.test(origin), false);
+  assert.match(origin, /throw an error that names the field/u, 'no person in the session is an error, not a fallback');
+});
+
+void test('d1_396 s3: the moment the system fills is `ctx.clock.nowIso()`, and a derived reference to an entity of the module is a reference of the input, as any other', async () => {
+  const byPath = await publicationWith(fields => [...fields.map(field => (field.name === 'editorId' ? { ...field, derived: true } : field)), { name: 'relatedId', type: 'record', ref: 'Related', derived: true }], ['Related']);
+  assert.equal(byPath.get('publishedAt')?.origin, 'the moment of the write: `ctx.clock.nowIso()`');
+  assert.match(byPath.get('relatedId')?.origin ?? '', /^Related: the id of that record, from the input;/u);
+  const plain = await publicationWith(fields => fields);
+  assert.match(plain.get('editorId')?.origin ?? '', /^Editor, the person of the session: `ctx\.sessionContext\.person\.mdmId` \(not `actorId`\); when the session has no person, throw an error that names the field$/u, 'a reference that is not derived keeps its origin');
+});
+
+void test('d1_396 s3: the section of the child says what a system value without a fixed origin follows', () => {
+  const text = childRecordSection([{ entityId: 'Child', port: 'ChildRepository', parentId: 'Parent', fields: [] }], []);
+  assert.match(text, /Another value the system fills is the one the l4 description of the field gives, never the screen's and never a value made up/u);
+});
+
+void test('d1_396 s3: the entity a create or an update writes gets the fields the system fills, each with its origin, and a read or a calculation gets none', async () => {
+  const ownFields = [
+    { name: 'id', type: 'uuid', derived: true }, { name: 'version', type: 'integer', derived: true },
+    { name: 'openedById', type: 'record', ref: 'Editor', derived: true },
+    { name: 'reviewerId', type: 'record', ref: 'Editor' },
+    { name: 'closedAt', type: 'timestamp', derived: true },
+    { name: 'total', type: 'number', derived: true },
+    { name: 'path', type: 'string' },
+  ];
+  const operations = ['create', 'update', 'list'];
+  await withHost(async () => {
+    for (const operation of operations) {
+      const { ctx: base } = setup(false);
+      const baseCtx = base as unknown as { units: M12Unit[] };
+      const own = unit('domainEntity', 'ContentFile', { entityId: 'ContentFile', storageTarget: 'moduleDatabase', fields: ownFields }, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/contentFile.ts`);
+      const editor = unit('domainEntity', 'Editor', { entityId: 'Editor', storageTarget: 'mdm', fields: [] }, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/editor.ts`);
+      const usecase = unit('usecase', `${operation}ContentFile`, {
+        usecaseId: `${operation}ContentFile`, entityId: 'ContentFile', operation, rulesApplied: [], effects: [],
+        functions: [{ functionName: `${operation}ContentFile`, input: [{ name: 'path', type: 'string' }], output: [{ name: 'id', type: 'string' }] }],
+      }, `_${PROJECT}_/l1/${MODULE}/layer_2_application/usecases/${operation}ContentFile.ts`, [portRef('contentFile').replace('.ts', '.defs.ts')]);
+      const ctx = { ...(base as object), units: [...baseCtx.units.filter(item => item.definition.artifactType !== 'domainEntity' && item.definition.artifactType !== 'usecase'), own, editor, usecase] } as never;
+      const loaded = await loadUsecaseContext(ctx, usecase);
+      const start = loaded.human.indexOf('## Fields the system fills in this entity');
+      if (operation === 'list') {
+        assert.equal(start, -1, 'a read writes nothing');
+        continue;
+      }
+      assert.notEqual(start, -1, `${operation}: the prompt carries the section`);
+      const section = loaded.human.slice(start).split('\n## ')[0];
+      assert.match(section, /- openedById \(reference to Editor\): Editor, the person of the session: `ctx\.sessionContext\.person\.mdmId` \(not `actorId`\)/u);
+      assert.match(section, /- closedAt \(timestamp\): the moment of the write: `ctx\.clock\.nowIso\(\)`/u);
+      assert.match(section, IGNORED, 'the value of the input is ignored');
+      assert.equal(/reviewerId|total|- path|- id |- version/u.test(section), false, 'a field the person fills, a calculation, the identity and the version are not listed');
+    }
+  });
+});

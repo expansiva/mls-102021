@@ -988,7 +988,8 @@ test('an MDM entity no usecase owns is written by the request, the own anchor be
   const unowned = unownedMdmEntities(units);
   assert.deepEqual(unowned, [{ entityId: 'Participante', key: 'participante', anchor: { grantIds: ['publicoMinhasInscricoes'], recordField: 'participanteId' } }], 'a usecase owns Colaborador; a table entity is not MDM');
   const text = unownedMdmSection('inscricaoEvento', unowned);
-  assert.ok(text.includes('`ctx.sessionContext.actorId`') && text.includes('into `participanteId`') && text.includes("attachRole(mdmId, 'inscricaoEvento.Participante')"), text);
+  // d1_396 s3: the id of the login is `person.mdmId` (the test froze `actorId`, which is the sign-in service id when the login is not in the MDM).
+  assert.ok(text.includes('`ctx.sessionContext.person.mdmId`') && text.includes('into `participanteId`') && text.includes("attachRole(mdmId, 'inscricaoEvento.Participante')"), text);
   const routes = [
     { route: 'inscricaoEvento.eventos_abertos.inscreverEmEvento', kind: 'cmd' as const, inputFields: ['eventoId', 'participante'], actors: ['publico'], rules: [] },
     { route: 'inscricaoEvento.eventos_abertos.obterEventoPublico', kind: 'qry' as const, inputFields: ['eventoId'], actors: ['publico'], rules: [] },
@@ -2025,4 +2026,18 @@ test('an import the compiler did not load in time is the compiler, not the code:
   assert.ok(!isUnavailable(unreadable.errors[0]), 'a source that cannot be read is not a fetch failure');
   const [ok] = await compileM12Files([{ info, expected: text }], fake([]));
   assert.deepEqual(ok.errors, []);
+});
+
+test('d1_396 s3: the id of the login the own anchor gives is `ctx.sessionContext.person.mdmId`, for any role, and the section does not send the model to `actorId` for it', () => {
+  const unit = (artifactType: string, data: Record<string, unknown>): M12Unit => ({ definition: { artifactType, artifactId: String(data.entityId ?? data.usecaseId ?? artifactType), data, dependencies: [] } } as unknown as M12Unit);
+  const unowned = unownedMdmEntities([
+    unit('domainEntity', { entityId: 'Member', storageTarget: 'mdm' }),
+    unit('domainEntity', { entityId: 'Entry', storageTarget: 'moduleDatabase' }),
+    unit('accessScope', { grants: [{ grantId: 'ownEntries', scopeMode: 'own', anchorEntity: 'Member', path: [{ entityId: 'Entry', steps: [{ from: 'Entry', to: 'Member', field: 'Entry.memberId' }], pending: '' }] }] }),
+  ]);
+  const text = unownedMdmSection('m', unowned);
+  assert.match(text, /Its mdmId is `ctx\.sessionContext\.person\.mdmId`/u);
+  assert.equal(/Its mdmId is `ctx\.sessionContext\.actorId`/u.test(text), false, 'actorId is not where the id comes from');
+  assert.equal(/replaces the\s+actor id/u.test(text), false);
+  assert.match(text, /no person[^\n]*FORBIDDEN_ACTOR/iu, 'without a person in the MDM the error is explicit');
 });

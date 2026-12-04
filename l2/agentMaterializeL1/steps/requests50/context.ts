@@ -288,10 +288,10 @@ export function unownedMdmSection(moduleName: string, entities: readonly M12Unow
       const field = entity.anchor.recordField;
       lines.push(
         `- It is the anchor of the own scope (${entity.anchor.grantIds.join(', ')}): the ${entity.entityId} of a session is the logged`,
-        '  person. Its mdmId is `ctx.sessionContext.actorId`: when the login is found in the MDM the platform replaces the',
-        `  actor id with the person's mdmId (\`ctx.sessionContext.person.mdmId\`)${field ? `, and the controller writes that same value into \`${field}\`` : ''}.`,
+        '  person. Its mdmId is `ctx.sessionContext.person.mdmId`, for any role (not `actorId`: when the login is not in the MDM it is the id of',
+        `  the sign-in service)${field ? `, and the controller writes the value of the session into \`${field}\`` : ''}.`,
         `  Use it as the id of this ${entity.entityId}${field ? ` and as the \`${field}\` of a record you create` : ''}; never take it from the input and never create`,
-        `  another ${entity.entityId} for the actor. No actorId: \`new AppError('FORBIDDEN_ACTOR', 'You have no identity for this scope.', 403)\`.`,
+        `  another ${entity.entityId} for the actor. No person in the session: \`new AppError('FORBIDDEN_ACTOR', 'You have no identity for this scope.', 403)\`.`,
       );
     }
     lines.push(

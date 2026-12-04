@@ -543,6 +543,22 @@ export function childRecordsOf(ctx: M12Context, unit: M12Unit): M12ChildRecord[]
   return out.sort((a, b) => a.entityId.localeCompare(b.entityId));
 }
 
+const MOMENT_OF_WRITE = 'the moment of the write: `ctx.clock.nowIso()`';
+
+/** True when `entityId` is an entity of the module kept in the platform MDM (a person or a role): it has no table here. */
+function entityStoredInPlatform(ctx: M12Context, entityId: string): boolean {
+  return ctx.units.some(item => item.definition.artifactType === 'domainEntity'
+    && String(item.definition.data.entityId ?? '') === entityId && item.definition.data.storageTarget === 'mdm');
+}
+
+/**
+ * d1_396 s3: the login of the session is `ctx.sessionContext.person.mdmId`, for any role. `actorId` is the id of the sign-in service when the login is
+ * not in the MDM, so it is never the fallback. A field the system fills (`derived`) also ignores the value the screen or the input carries.
+ */
+function personOrigin(ref: string, systemFills: boolean): string {
+  return `${ref}, the person of the session: \`ctx.sessionContext.person.mdmId\` (not \`actorId\`);${systemFills ? ' the system fills it, so ignore any value the screen or the input carries;' : ''} when the session has no person, throw an error that names the field`;
+}
+
 /** A field of the child the usecase fills, with where its value comes from. */
 export interface M12ChildField {
   path: string;
@@ -562,7 +578,8 @@ export interface M12ChildRecordFields extends M12ChildRecord {
  * - the identity and the version are the ones the module gives any new record (`serverAssigned`: `ctx.idGenerator.newId()` and `1`);
  * - a derived timestamp is the moment of the write, `ctx.clock.nowIso()`;
  * - a reference to the entity this usecase writes is its identity; a reference to an entity kept in the platform is the person of the session,
- *   `ctx.sessionContext.person.mdmId` (and nothing else: not `actorId`); any other reference comes from the input;
+ *   `ctx.sessionContext.person.mdmId` (and nothing else: not `actorId`), derived or not (d1_396 s3: when the system fills it, the input is ignored);
+ *   any other reference comes from the input;
  * - the rest is a value of the step: the input or the answer of the outside call.
  * A derived field with no such origin (a calculation), and an object that only holds the members listed below it, are not listed.
  */
@@ -577,8 +594,6 @@ export async function childRecordFieldsOf(ctx: M12Context, unit: M12Unit): Promi
     const generated = entity ? await readOptional(entity.output) : null;
     const resolved = generated ? await resolveInputType({ entry: generated, typeName: record.entityId, readImport: async () => null }) : null;
     const known = new Map(flatFieldsOf(resolved?.text ?? '').map(field => [field.path, field.optional]));
-    const storedInPlatform = (entityId: string): boolean => ctx.units.some(item => item.definition.artifactType === 'domainEntity'
-      && String(item.definition.data.entityId ?? '') === entityId && item.definition.data.storageTarget === 'mdm');
     const fields: M12ChildField[] = [];
     for (const field of defined) {
       const path = String(field.name ?? '');
@@ -589,18 +604,59 @@ export async function childRecordFieldsOf(ctx: M12Context, unit: M12Unit): Promi
       let origin = '';
       if (path === identity) origin = 'the identity of a new record: `ctx.idGenerator.newId()`';
       else if (path === version) origin = 'the version of a new record: `1`';
-      else if (derived && type === 'timestamp') origin = 'the moment of the write: `ctx.clock.nowIso()`';
-      else if (derived) continue;
+      else if (derived && type === 'timestamp') origin = MOMENT_OF_WRITE;
       else if (ref === parentId) origin = `the identity of the ${parentId} this usecase writes`;
-      else if (ref && storedInPlatform(ref)) origin = `${ref}, the person of the session: \`ctx.sessionContext.person.mdmId\` (not \`actorId\`); when the session has no person, throw an error that names the field`;
+      else if (ref && entityStoredInPlatform(ctx, ref)) origin = personOrigin(ref, derived);
       else if (ref) origin = `${ref}: the id of that record, from the input; if the input does not carry it, throw an error that names the field`;
-      else if (type === 'timestamp') origin = 'the moment of the write: `ctx.clock.nowIso()`';
+      else if (derived) continue;
+      else if (type === 'timestamp') origin = MOMENT_OF_WRITE;
       else origin = 'a value of the step: the input of this usecase or the answer of the outside call, never a default';
       fields.push({ path, type: ref ? `reference to ${ref}` : type, required: known.has(path) ? known.get(path) === false : true, origin });
     }
     out.push({ ...record, parentId, fields });
   }
   return out;
+}
+
+/** A field of the entity this usecase writes that the system fills, with where its value comes from. */
+export interface M12SystemField {
+  path: string;
+  type: string;
+  origin: string;
+}
+
+/**
+ * d1_396 s3: the fields of the entity a `create` or an `update` writes that the system fills (`derived` in the def of the entity), each with the origin
+ * the module gives it: a reference to a person of the MDM is `ctx.sessionContext.person.mdmId`, a moment is `ctx.clock.nowIso()`. A calculation (no such
+ * origin), a reference to an entity of the module, the identity and the version are not listed; the usecase never reads these from the screen either.
+ */
+export function systemFieldsOf(ctx: M12Context, unit: M12Unit): M12SystemField[] {
+  const operation = String(unit.definition.data.operation ?? '');
+  if (operation !== 'create' && operation !== 'update') return [];
+  const entityId = String(unit.definition.data.entityId ?? '');
+  const entity = ctx.units.find(item => item.definition.artifactType === 'domainEntity' && String(item.definition.data.entityId ?? '') === entityId);
+  if (!entity || entity.definition.data.storageTarget === 'mdm' || entity.definition.data.storageTarget === 'external') return [];
+  const defined = Array.isArray(entity.definition.data.fields) ? entity.definition.data.fields as Array<Record<string, unknown>> : [];
+  const out: M12SystemField[] = [];
+  for (const field of defined) {
+    const path = String(field.name ?? '');
+    const type = String(field.type ?? '');
+    const ref = typeof field.ref === 'string' ? field.ref : '';
+    if (!path || field.derived !== true) continue;
+    if (type === 'timestamp') out.push({ path, type, origin: MOMENT_OF_WRITE });
+    else if (ref && entityStoredInPlatform(ctx, ref)) out.push({ path, type: `reference to ${ref}`, origin: personOrigin(ref, true) });
+  }
+  return out;
+}
+
+/** What the model writes for the fields of its own entity the system fills; '' when there is none. */
+export function systemFieldsSection(fields: readonly M12SystemField[]): string {
+  if (fields.length === 0) return '';
+  return section('Fields the system fills in this entity', [
+    'The l4 does not leave these fields to the person: on a create and on an update the usecase ignores any value the screen or the input carries for them and writes the origin below. They are not input members.',
+    fields.map(field => `- ${field.path} (${field.type}): ${field.origin}`).join('\n'),
+    'Another value the system fills is the one the l4 description of the field gives, never the screen\'s and never a value made up.',
+  ].join('\n\n'));
 }
 
 /** Unique keys of the entity table (`table` def, `uniqueKeys`) and the error the generated repository throws on a repeat. '' when the table has none. */
@@ -627,7 +683,7 @@ export function childRecordSection(records: readonly M12ChildRecordFields[] | re
     'The L4 says the entity below has no step of its own: the usecase that writes its parent records it. Each one is a port dependency of this usecase.',
     ...records.map(record => `- ${record.entityId}: \`const repository = resolveRepository<${record.port}>(ctx, '${record.port}')\`, then \`await repository.create(record)\`.`),
     order,
-    'The fields the system fills (who did it, when, the id of the entity written) come from `ctx` and from the answer of the write. A value the L4 does not give is not made up: if one is missing, say so in the error, do not use a default.',
+    'The fields the system fills (who did it, when, the id of the entity written) come from `ctx` and from the answer of the write; the value the screen or the input carries for one of them is ignored. Another value the system fills is the one the l4 description of the field gives, never the screen\'s and never a value made up. A value the L4 does not give is not made up: if one is missing, say so in the error, do not use a default.',
     ...(listed.length ? [listed.join('\n')] : []),
   ].join('\n\n'));
 }
@@ -866,6 +922,8 @@ export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?
   if (gateways) parts.push(gateways);
   const publishing = eventPublishSection(ctx, eventPublishersOf(ctx, unit));
   if (publishing) parts.push(publishing);
+  const systemFields = systemFieldsSection(systemFieldsOf(ctx, unit));
+  if (systemFields) parts.push(systemFields);
   const recording = childRecordSection(await childRecordFieldsOf(ctx, unit), consumerCallsOf(ctx, functionName, unit.definition.artifactId).map(call => call.operationId));
   if (recording) parts.push(recording);
   for (const ref of [PLATFORM_FILES.requestContext, PLATFORM_FILES.repositoryRegistry]) {
