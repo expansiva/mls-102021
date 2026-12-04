@@ -627,7 +627,7 @@ export interface M12SystemField {
 
 /**
  * d1_396 s3: the fields of the entity a `create` or an `update` writes that the system fills (`derived` in the def of the entity), each with the origin
- * the module gives it: a reference to a person of the MDM is `ctx.sessionContext.person.mdmId`, a moment is `ctx.clock.nowIso()`. A calculation (no such
+ * the module gives it (a create writes it; an update keeps the stored value, see `systemFieldsSection`): a reference to a person of the MDM is `ctx.sessionContext.person.mdmId`, a moment is `ctx.clock.nowIso()`. A calculation (no such
  * origin), a reference to an entity of the module, the identity and the version are not listed; the usecase never reads these from the screen either.
  */
 export function systemFieldsOf(ctx: M12Context, unit: M12Unit): M12SystemField[] {
@@ -649,13 +649,26 @@ export function systemFieldsOf(ctx: M12Context, unit: M12Unit): M12SystemField[]
   return out;
 }
 
-/** What the model writes for the fields of its own entity the system fills; '' when there is none. */
-export function systemFieldsSection(fields: readonly M12SystemField[]): string {
+/**
+ * What the model writes for the fields of its own entity the system fills; '' when there is none. A create writes the origin; an update keeps the stored
+ * value and never takes the screen's, unless the l4 description of the field says it marks the last change (d1_396 s3b: the model decides, no fixed value).
+ */
+export function systemFieldsSection(fields: readonly M12SystemField[], operation: string): string {
   if (fields.length === 0) return '';
+  const another = 'Another value the system fills is the one the l4 description of the field gives, never the screen\'s and never a value made up.';
+  const listed = fields.map(field => `- ${field.path} (${field.type}): ${field.origin}`).join('\n');
+  if (operation === 'update') {
+    return section('Fields the system fills in this entity', [
+      'The l4 does not leave these fields to the person: on an update the usecase keeps the value already stored in the record and never takes one from the screen or the input, and it does not write the origin below. They are not input members.',
+      listed,
+      'The origin above applies only to a field whose l4 description says it marks the last change (who or when the record was last changed): the l4 description of the field decides whether the update writes it, never a fixed rule.',
+      another,
+    ].join('\n\n'));
+  }
   return section('Fields the system fills in this entity', [
-    'The l4 does not leave these fields to the person: on a create and on an update the usecase ignores any value the screen or the input carries for them and writes the origin below. They are not input members.',
-    fields.map(field => `- ${field.path} (${field.type}): ${field.origin}`).join('\n'),
-    'Another value the system fills is the one the l4 description of the field gives, never the screen\'s and never a value made up.',
+    'The l4 does not leave these fields to the person: on a create the usecase ignores any value the screen or the input carries for them and writes the origin below. They are not input members.',
+    listed,
+    another,
   ].join('\n\n'));
 }
 
@@ -922,7 +935,7 @@ export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?
   if (gateways) parts.push(gateways);
   const publishing = eventPublishSection(ctx, eventPublishersOf(ctx, unit));
   if (publishing) parts.push(publishing);
-  const systemFields = systemFieldsSection(systemFieldsOf(ctx, unit));
+  const systemFields = systemFieldsSection(systemFieldsOf(ctx, unit), String(unit.definition.data.operation ?? ''));
   if (systemFields) parts.push(systemFields);
   const recording = childRecordSection(await childRecordFieldsOf(ctx, unit), consumerCallsOf(ctx, functionName, unit.definition.artifactId).map(call => call.operationId));
   if (recording) parts.push(recording);

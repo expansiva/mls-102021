@@ -105,7 +105,7 @@ declared filter that is never applied returns the records of every parent (the i
   never read from storage: it is calculated from its description and rule every time it is returned or checked.
   Never read it as a property of a record (`mesa.details.disponivel`): it is not stored, so the read is `undefined`.
   Compute it into a local value (a mesa is available when it has no open comanda: list the open comandas of the mesa)
-  and check or return that value. Do not store it on a create or update either.
+  and check or return that value. A calculation is never stored on a create or update; a field the section "Fields the system fills in this entity" lists is not one: the server fills it from the origin that section gives (on a create; an update follows the section), it is stored and read as a property of the record, and the input never carries it.
 - A list usecase returns `{ items, hasMore }` (its declared output) on every path. With no filter it returns every
   record of the entity, paginated; a filter only narrows (an empty result without a filter is a defect).
 - Lists are 1-based: `page` 1 is the first page, `pageSize` 20 by default and at most 200 (the platform's

@@ -274,3 +274,44 @@ void test('d1_396 s3: the entity a create or an update writes gets the fields th
     }
   });
 });
+
+// d1_396 s3b: the system fills the origin on a create; an update keeps the value stored, unless the l4 description says the field marks the last change.
+async function systemSectionOf(operation: 'create' | 'update'): Promise<string> {
+  return withHost(async () => {
+    const { ctx: base } = setup(false);
+    const baseCtx = base as unknown as { units: M12Unit[] };
+    const ownFields = [
+      { name: 'openedById', type: 'record', ref: 'Editor', derived: true },
+      { name: 'closedAt', type: 'timestamp', derived: true },
+      { name: 'path', type: 'string' },
+    ];
+    const own = unit('domainEntity', 'ContentFile', { entityId: 'ContentFile', storageTarget: 'moduleDatabase', fields: ownFields }, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/contentFile.ts`);
+    const editor = unit('domainEntity', 'Editor', { entityId: 'Editor', storageTarget: 'mdm', fields: [] }, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/editor.ts`);
+    const usecase = unit('usecase', `${operation}ContentFile`, {
+      usecaseId: `${operation}ContentFile`, entityId: 'ContentFile', operation, rulesApplied: [], effects: [],
+      functions: [{ functionName: `${operation}ContentFile`, input: [{ name: 'path', type: 'string' }], output: [{ name: 'id', type: 'string' }] }],
+    }, `_${PROJECT}_/l1/${MODULE}/layer_2_application/usecases/${operation}ContentFile.ts`, [portRef('contentFile').replace('.ts', '.defs.ts')]);
+    const ctx = { ...(base as object), units: [...baseCtx.units.filter(item => item.definition.artifactType !== 'domainEntity' && item.definition.artifactType !== 'usecase'), own, editor, usecase] } as never;
+    const loaded = await loadUsecaseContext(ctx, usecase);
+    return loaded.human.slice(loaded.human.indexOf('## Fields the system fills in this entity')).split('\n## ')[0];
+  });
+}
+
+void test('d1_396 s3b: on a create the usecase writes the origin of each field the system fills', async () => {
+  const section = await systemSectionOf('create');
+  assert.match(section, /on a create the usecase ignores any value the screen or the input carries for them and writes the origin below/u);
+  assert.match(section, /- openedById \(reference to Editor\): Editor, the person of the session: `ctx\.sessionContext\.person\.mdmId`/u);
+  assert.match(section, /- closedAt \(timestamp\): the moment of the write: `ctx\.clock\.nowIso\(\)`/u);
+  assert.match(section, IGNORED, 'the value of the screen or the input is ignored');
+  assert.equal(/keeps the value (already )?stored/u.test(section), false, 'a create has no stored value to keep');
+});
+
+void test('d1_396 s3b: on an update the usecase keeps the stored value, never the screen\'s, and writes the origin only when the l4 description marks the last change', async () => {
+  const section = await systemSectionOf('update');
+  assert.match(section, /on an update the usecase keeps the value already stored in the record and never takes one from the screen or the input/u);
+  assert.match(section, /does not write the origin below/u, 'an update does not write the origin');
+  assert.match(section, /whose l4 description says it marks the last change/u, 'the exception is the l4 description, which the model decides');
+  assert.equal(/on a create and on an update/u.test(section), false, 'no longer one rule for both operations');
+  assert.equal(/writes the origin below\./u.test(section), false, 'the update is not told to write the origin');
+  assert.match(section, /- openedById \(reference to Editor\): .*person\.mdmId/u, 'the origin stays named, for the exception');
+});
