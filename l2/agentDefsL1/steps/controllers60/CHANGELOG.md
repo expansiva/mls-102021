@@ -4,6 +4,10 @@
 
 - `accessGrantsOf` accepts `aggregateOnly`. Data scope `own` is an error that says the mode is not covered. An entity the ontology marks as an aggregate is read as `fullRecord`.
 
+## 2026-12-04 (d1_400 s2)
+
+- An `aggregateOnly` grant covers an entity only when the route does not return that entity. A route that returns its records or fields still needs `fullRecord` or `fieldsOnly`.
+
 ## 2026-12-03 (d1_396 s5)
 
 - `AFFECTED_STEP_UNSERVED` is a review, not an error. The disclosure problems stop the step and empty `emit` only when one of them is an error.
