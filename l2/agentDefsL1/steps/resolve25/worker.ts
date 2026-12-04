@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/worker.ts" enhancement="_blank"/>
 
 import type { D2ContractV2Definition, D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
+import { D1_DERIVED_ROUTE_PREFIX } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import type { D1ResolveUnit } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 
 export const RESOLVE_TOOL_NAME = 'resolveRouteGaps';
@@ -58,9 +59,16 @@ export function resolveHumanPrompt(input: {
   return lines.join('\n');
 }
 
-/** d1_269: the unit of a usecase's call. There is no route: the gap `reason` says the usecase, the call, the field and what each candidate is. */
+/**
+ * d1_269: the unit of a usecase's call. There is no route: the gap `reason` says the usecase, the call, the field and what each candidate is.
+ * d1_396 s2: the unit of a `ddm` read is the same, its reason says what the entity is (its L4 description) and which candidate is asked.
+ */
 export function resolveCallHumanPrompt(input: { unit: D1ResolveUnit; feedback?: string }): string {
-  const lines = [`Usecase call (${input.unit.route.slice('usecase:'.length)}).`, '', 'Open parts. Answer each id with one of its candidates:'];
+  const route = input.unit.route;
+  const heading = route.startsWith(D1_DERIVED_ROUTE_PREFIX)
+    ? `Read computed from other entities (${route.slice(D1_DERIVED_ROUTE_PREFIX.length)}).`
+    : `Usecase call (${route.slice('usecase:'.length)}).`;
+  const lines = [heading, '', 'Open parts. Answer each id with one of its candidates:'];
   for (const gap of input.unit.gaps) {
     lines.push(`- ${gap.gapId}: ${gap.path} [${gap.kind}] ${gap.reason} Candidates: ${gap.candidates.join(', ')}.`);
   }

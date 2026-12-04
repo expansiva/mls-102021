@@ -1,5 +1,9 @@
 # usecases50
 
+## 2026-12-03 (d1_396 s2)
+
+- The sources of a `derivedRead` are no longer found by the word of an entity id in the L4 descriptions (`namedSources`, `DDM_SOURCE_UNREADABLE` are gone): they are the entities resolve25 chose (`selection.derivedSources` of `input.json`). `derivedReadOf(body, sources)` takes them. With none chosen the read is refused as before, with the code `DDM_SOURCE_NONE` and the L4 description of the entity in the message; `DDM_SOURCE_WITHOUT_LIST` is unchanged. Window, groups and measures are still read from the ontology.
+
 ## 2026-10-02 (d1_55)
 
 - A first worker attempt whose catalog leaves no choice is not sent to the model (`derive.ts`): no rule, no effect, no transition, and one data call — one port call on list/get/create/update, or one MDM pair on get/update. Steps are `context` then that call, the one sequence every recorded reply of those groups had. The attempt is `parsed` with `derived: true`, the call log records `derived` (not a prompt, not a reply), and the barrier runs the same gate and fidelity. A repair still goes to the model with the refusal.

@@ -40,6 +40,7 @@ import { consumeLinesOf, deriveConsumeRequests } from '/_102021_/l2/agentDefsL1/
 import { deriveProcessUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/deriveProcess.js';
 import { deriveServeRequests, processTriggerServes, takeUsecase, type D1ServeLine } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js';
 import { callInputGaps, callInputsOf } from '/_102021_/l2/agentDefsL1/steps/input20/callInputs.js';
+import { derivedSourcesGaps, derivedSourcesOf } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { callNamesEntity, externalCallsOf, externalUsecaseForCall, routeCallsOf, routeWriteCalls, splitExternalUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/externalCalls.js';
 import { parseD2WriteKey } from '/_102020_/l2/helpers/defsInput/writeKey.js';
 import type {
@@ -440,6 +441,8 @@ export function buildD1InputSnapshot(
       if (!have.some(other => other.call === item.input.call && other.field === item.input.field)) usecase.callInputs = [...have, item.input];
     }
   }
+  // d1_396 s2: the entities a ddm read is computed from are asked of the model (resolve25); the answer is applied here, empty until it comes.
+  const derivedGaps = derivedSourcesGaps({ usecases: generatedUsecases, entities: artifacts.entities });
   const snapshot: D1InputSnapshot = {
     schemaVersion: D1_INPUT_VERSION,
     project: identity.project,
@@ -456,6 +459,10 @@ export function buildD1InputSnapshot(
       entities: [...entityClosure.ids],
       outbound: outbound.map(item => item.id),
       ...(callGaps.length ? { callInputGaps: callGaps } : {}),
+      ...(derivedGaps.length ? {
+        derivedSourcesGaps: derivedGaps,
+        derivedSources: Object.fromEntries(derivedGaps.map(gap => [gap.entityId, derivedSourcesOf(gap.entityId, derivedGaps, answers)])),
+      } : {}),
     },
     files,
     removed,

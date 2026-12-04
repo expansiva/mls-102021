@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/gate.ts" enhancement="_blank"/>
 
-import { D1_GAP_NONE, type D1CallInputGap, type D1InputArtifacts, type D1RequestGapAnswer, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_DERIVED_ROUTE_PREFIX, D1_GAP_NONE, type D1CallInputGap, type D1DerivedSourcesGap, type D1InputArtifacts, type D1RequestGapAnswer, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { derivedSourcePath, derivedSourcesRoute } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { applyResolutions, deriveRequest } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
 import {
@@ -37,6 +38,35 @@ export function isCallUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
   return unit.route.startsWith('usecase:');
 }
 
+/** d1_396 s2: the unit of a `ddm` read is named `derivedRead:<entityId>`; it has no route either. */
+export const DERIVED_UNIT_PAGE = 'derivedRead';
+
+export function isDerivedUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
+  return unit.route.startsWith(D1_DERIVED_ROUTE_PREFIX);
+}
+
+/**
+ * d1_396 s2: one unit per `ddm` read. One gap per candidate, `<candidate>` or `none`, so the model may choose several. The reason carries the L4 description of
+ * the aggregate entity, which is what says what it is computed from.
+ */
+export function derivedSourcesUnits(gaps: readonly D1DerivedSourcesGap[]): Array<Omit<D1ResolveUnit, 'unitId'>> {
+  return [...gaps].sort((left, right) => left.entityId.localeCompare(right.entityId)).map(gap => ({
+    route: derivedSourcesRoute(gap.entityId),
+    pageId: DERIVED_UNIT_PAGE,
+    gaps: gap.candidates.map((candidate, index) => ({
+      gapId: `g${index}`,
+      path: derivedSourcePath(candidate),
+      kind: 'derivedSource' as const,
+      reason: [
+        `The read of ${gap.entityId} is computed when it is read, from the lists of other entities of the module.`,
+        gap.description ? `Its description in L4: ${gap.description}` : 'It has no description in L4.',
+        `Is ${candidate} one of the entities it is computed from?`,
+      ].join(' '),
+      candidates: [candidate, D1_GAP_NONE],
+    })),
+  }));
+}
+
 /** One unit per usecase whose call has a required field with no source by name: the gaps are the fields, the candidates the sources the code closed. */
 export function callInputUnits(gaps: readonly D1CallInputGap[]): Array<Omit<D1ResolveUnit, 'unitId'>> {
   const byUsecase = new Map<string, D1CallInputGap[]>();
@@ -54,8 +84,12 @@ export function callInputUnits(gaps: readonly D1CallInputGap[]): Array<Omit<D1Re
   }));
 }
 
-/** One unit per contract route the derivation leaves with a gap, in route order; then one per usecase call with a field no name gives (d1_269). */
-export function resolveUnits(artifacts: Pick<D1InputArtifacts, 'contractTexts' | 'entities'>, callGaps: readonly D1CallInputGap[] = []): D1ResolveUnit[] {
+/** One unit per contract route the derivation leaves with a gap, in route order; then one per usecase call with a field no name gives (d1_269); then one per `ddm` read (d1_396 s2). */
+export function resolveUnits(
+  artifacts: Pick<D1InputArtifacts, 'contractTexts' | 'entities'>,
+  callGaps: readonly D1CallInputGap[] = [],
+  derivedGaps: readonly D1DerivedSourcesGap[] = [],
+): D1ResolveUnit[] {
   const routes: Array<Omit<D1ResolveUnit, 'unitId'>> = [];
   for (const [pageId, definition] of readContractV2(artifacts.contractTexts)) {
     for (const route of definition.routes) {
@@ -75,7 +109,7 @@ export function resolveUnits(artifacts: Pick<D1InputArtifacts, 'contractTexts' |
     }
   }
   routes.sort((left, right) => left.route.localeCompare(right.route));
-  routes.push(...callInputUnits(callGaps));
+  routes.push(...callInputUnits(callGaps), ...derivedSourcesUnits(derivedGaps));
   return routes.map((item, index) => ({ unitId: `r${index}`, ...item }));
 }
 
@@ -193,9 +227,9 @@ export function withKeptAnswers(built: D1ResolveReceipt, previous: D1ResolveRece
   return { ...built, routes };
 }
 
-/** True when the receipt answers every gap of every call unit by its gap key: a unit it has no answer for must be asked. */
+/** True when the receipt answers every gap of every unit that has no route (a usecase call, a `ddm` read) by its gap key: a unit it has no answer for must be asked. */
 export function callUnitsAnswered(receipt: D1ResolveReceipt, units: readonly D1ResolveUnit[]): boolean {
-  return units.filter(isCallUnit).every(unit => {
+  return units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit)).every(unit => {
     const row = receipt.routes.find(item => item.route === unit.route);
     return !!row && unit.gaps.every(gap => row.answers.some(answer => answer.gapKey === resolveGapKey(unit.route, gap)));
   });

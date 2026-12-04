@@ -22,6 +22,9 @@ import type { D1UsecaseContext, D1UsecaseEntity, D1UsecaseRequest, D1UsecaseSele
 import { loadD1Fixture } from '/_102021_/l2/agentDefsL1/fixtures/readFixture.js';
 import { parseD1Source } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
 import { derivedReadOf } from '/_102021_/l2/agentDefsL1/steps/usecases50/derivedRead.js';
+import { derivedSourcesGaps, derivedSourcesOf } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
+import { D1_RESOLVE_VERSION, type D1ResolveWork } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
+import { answersByRoute, buildResolveReceipt, checkResolveReply, derivedSourcesUnits } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
 
 void test('the frozen core is 13 usecases for 22 routes, and listConsulta and listProfissional are unique', () => {
   assert.equal(frozenRouteCount(), 22);
@@ -771,17 +774,40 @@ void test('a panel whose sources are not selected is not emitted', () => {
   assert.equal(build.usecases.find(item => item.usecaseId === 'listPainelCompras')?.definition, null);
 });
 
-void test('a panel with no readable source is not emitted', () => {
-  const request = painelRequest(['listPainelCompras', 'listSolicitacaoCompra', 'listPedidoCompra']);
-  const panel = request.entities.find(item => item.entityId === 'PainelCompras');
-  assert.ok(panel?.derivedRead);
-  panel.derivedRead = { ...panel.derivedRead, sources: [] };
-  panel.derivedReadProblems = ['DDM_SOURCE_UNREADABLE: description names no other entity id of this module as a whole word.'];
-  const build = buildD1Usecases(request);
+void test('the answer of resolve25 fills the sources of the panel and the gate passes', () => {
+  const sources = chosenSources('PedidoCompra', 'SolicitacaoCompra');
+  assert.deepEqual(sources, ['PedidoCompra', 'SolicitacaoCompra']);
+  const build = buildD1Usecases(painelRequest(['listPainelCompras', 'listSolicitacaoCompra', 'listPedidoCompra'], sources));
+  assert.equal(build.ok, true, build.problems.map(item => item.message).join('; '));
+  const panel = build.emit.find(item => item.definition.artifactId === 'listPainelCompras');
+  assert.deepEqual((panel?.definition.data.derivedRead as { sources: string[] } | undefined)?.sources, ['PedidoCompra', 'SolicitacaoCompra']);
+  assert.match((panel?.definition.dependencies || []).join('\n'), /listPedidoCompra\.defs\.ts/);
+});
+
+void test('a panel whose answer is none is not emitted, and the error carries the description', () => {
+  const sources = chosenSources('none', 'none');
+  assert.deepEqual(sources, []);
+  const build = buildD1Usecases(painelRequest(['listPainelCompras', 'listSolicitacaoCompra', 'listPedidoCompra'], sources));
   assert.equal(build.ok, false);
   assert.equal(build.emit.length, 0);
-  assert.equal(build.problems.some(item => item.code === 'DDM_SOURCE_UNREADABLE'), true);
+  const problem = build.problems.find(item => item.code === 'DDM_SOURCE_NONE');
+  assert.ok(problem, build.problems.map(item => item.code).join(','));
+  assert.equal(problem.severity, 'error');
+  assert.ok(problem.message.includes(String(painelOntology('PainelCompras').description)), problem.message);
 });
+
+/** The sources of the panel after resolve25 answered its open part: reply, receipt, snapshot selection. */
+function chosenSources(...replies: string[]): string[] {
+  const entities = Object.fromEntries(PAINEL_IDS.map(entityId => [entityId, painelOntology(entityId)]));
+  const usecases = PAINEL_IDS.map(entityId => ({ usecaseId: `list${entityId}`, entity: entityId, operation: 'list', status: 'toCreate' as const, existing: '', identity: `list${entityId}`, routes: [] }));
+  const gaps = derivedSourcesGaps({ usecases, entities });
+  const [unit] = derivedSourcesUnits(gaps).map(item => ({ unitId: 'r0', ...item }));
+  const checked = checkResolveReply(unit, { answers: Object.fromEntries(replies.map((choice, index) => [`g${index}`, choice])) });
+  assert.deepEqual(checked.problems, []);
+  const work: D1ResolveWork = { schemaVersion: D1_RESOLVE_VERSION, project: 102047, moduleName: 'm', sourceKey: 'src', units: [unit], repairs: 0 };
+  const receipt = buildResolveReceipt(work, [{ unitId: 'r0', status: 'parsed', trace: '', unitAttempts: 1, planId: 'plan-1', calls: 1, answers: checked.answers }]);
+  return derivedSourcesOf('PainelCompras', gaps, answersByRoute(receipt));
+}
 
 function painelOntology(name: string): Record<string, unknown> {
   const text = loadD1Fixture('compras-painel')[`l4/compras/ontology/${name}.defs.ts`];
@@ -790,8 +816,8 @@ function painelOntology(name: string): Record<string, unknown> {
   return body as Record<string, unknown>;
 }
 
-function painelRequest(ids: string[]): D1UsecaseRequest {
-  const entities = PAINEL_IDS.map(entityId => painelEntity(entityId));
+function painelRequest(ids: string[], sources: readonly string[] = ['SolicitacaoCompra', 'PedidoCompra']): D1UsecaseRequest {
+  const entities = PAINEL_IDS.map(entityId => painelEntity(entityId, sources));
   const usecases: D1UsecaseSelection[] = ids.map(usecaseId => ({
     usecaseId,
     entity: usecaseId.replace(/^(list|create|get)/, ''),
@@ -814,8 +840,8 @@ function painelRequest(ids: string[]): D1UsecaseRequest {
   };
 }
 
-function painelEntity(entityId: string): D1UsecaseEntity {
-  const read = derivedReadOf(painelOntology(entityId), PAINEL_IDS, entityId);
+function painelEntity(entityId: string, sources: readonly string[]): D1UsecaseEntity {
+  const read = derivedReadOf(painelOntology(entityId), sources);
   return {
     entityId,
     storageTarget: 'moduleDatabase',

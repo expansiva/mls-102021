@@ -152,7 +152,7 @@ export interface D1RequestRelatedField {
 }
 
 /** What a gap asks (d1_62). Each kind has its own closed candidates, computed by code. */
-export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput';
+export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource';
 
 /** The answer that leaves a gap open. Always the last candidate. */
 export const D1_GAP_NONE = 'none';
@@ -278,6 +278,21 @@ export interface D1CallInputGap {
   reason: string;
 }
 
+/** The route a `derivedRead` unit of resolve25 is named by, per entity: `derivedRead:<entityId>`. The unit of a usecase call is `usecase:<usecaseId>`. */
+export const D1_DERIVED_ROUTE_PREFIX = 'derivedRead:';
+
+/**
+ * d1_396 s2: a `ddm` the module reads (a read usecase of an entity with `aggregate.byWindow`) is computed from other entities of the module. Which ones is an open
+ * part of resolve25: the code closes the candidates (the other entities with a `list`), the model chooses one or more or none, reading `description`.
+ */
+export interface D1DerivedSourcesGap {
+  entityId: string;
+  /** Entities of the module, other than `entityId`, with a selected `list` usecase. Sorted. Never `none`. */
+  candidates: string[];
+  /** The `description` of the entity in L4. Empty when it has none. */
+  description: string;
+}
+
 export interface D1SelectedPort {
   portId: string;
   entity: string;
@@ -329,6 +344,10 @@ export interface D1InputSnapshot {
     outbound: string[];
     /** The required fields of a call that no field of the usecase names (d1_269). Present only when there is one. */
     callInputGaps?: D1CallInputGap[];
+    /** The entities a `ddm` read may be computed from (d1_396 s2). Present only when there is one. */
+    derivedSourcesGaps?: D1DerivedSourcesGap[];
+    /** The sources chosen for each of those, by entity: empty until resolve25 answers, or when it answers `none`. Present with `derivedSourcesGaps`. */
+    derivedSources?: Record<string, string[]>;
   };
   files: D1PlannedFile[];
   removed: D1RemovedItem[];

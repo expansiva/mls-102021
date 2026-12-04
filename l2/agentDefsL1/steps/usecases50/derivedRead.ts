@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/usecases50/derivedRead.ts" enhancement="_blank"/>
 
-import { capabilityNames } from '/_102021_/l2/agentDefsL1/steps/usecases50/context.js';
+import { entityDescription, hasByWindow } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 
 /** What a `ddm` read computes. The materializer owns how. */
 export interface D1DerivedRead {
@@ -11,25 +11,21 @@ export interface D1DerivedRead {
   measures: string[];
 }
 
-const BY_WINDOW = 'aggregate.byWindow';
-
 /**
  * The read shape of a `ddm`, or `null` when the ontology has no `aggregate.byWindow`.
- * `problems` names each gap. `derivedRead` still carries whatever was readable.
+ * `sources` are the entities resolve25 chose for it (d1_396 s2). `problems` names each gap. `derivedRead` still carries whatever was readable.
  */
 export function derivedReadOf(
   body: unknown,
-  moduleEntityIds: readonly string[],
-  entityId: string,
+  sources: readonly string[],
 ): { derivedRead: D1DerivedRead; problems: string[] } | null {
-  if (!capabilityNames(body).includes(BY_WINDOW)) return null;
+  if (!hasByWindow(body)) return null;
   const fields = topFields(body);
   const windows = fields.filter(field => isWindow(field)).map(field => field.name);
   const groupBy = fields
     .filter(field => isGroup(field) && !windows.includes(field.name))
     .map(field => field.name);
   const measures = measurePaths(fields);
-  const sources = namedSources(body, moduleEntityIds, entityId);
   const problems: string[] = [];
   let windowField = '';
   if (windows.length !== 1) {
@@ -40,12 +36,13 @@ export function derivedReadOf(
     windowField = windows[0];
   }
   if (sources.length === 0) {
+    const description = entityDescription(body);
     problems.push(
-      'DDM_SOURCE_UNREADABLE: description names no other entity id of this module as a whole word.',
+      `DDM_SOURCE_NONE: no entity of this module was chosen as the source of this read${description ? `. Its description in L4: ${description}` : ''}`,
     );
   }
   return {
-    derivedRead: { mode: 'onRead', sources, windowField, groupBy, measures },
+    derivedRead: { mode: 'onRead', sources: [...sources], windowField, groupBy, measures },
     problems,
   };
 }
@@ -98,25 +95,4 @@ function walkDerivedLeaves(fields: Record<string, unknown>, prefix: string, out:
     }
     if (value.derived === true) out.push(path);
   }
-}
-
-function namedSources(body: unknown, moduleEntityIds: readonly string[], entityId: string): string[] {
-  const descriptions: string[] = [];
-  collectDescriptions(body, descriptions);
-  const text = descriptions.join('\n');
-  return moduleEntityIds.filter(id => id !== entityId && wholeWord(text, id));
-}
-
-function collectDescriptions(value: unknown, out: string[]): void {
-  if (!isRecord(value)) return;
-  for (const [key, child] of Object.entries(value)) {
-    if (key === 'title') continue;
-    if (key === 'description' && typeof child === 'string') out.push(child);
-    else collectDescriptions(child, out);
-  }
-}
-
-function wholeWord(text: string, id: string): boolean {
-  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`).test(text);
 }

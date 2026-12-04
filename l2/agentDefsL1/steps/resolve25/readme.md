@@ -16,6 +16,9 @@ with `readD1InputArtifacts`, the same loader as input20, and their `d1SourceKey`
 - Gaps: one worker per route (`resolve25-worker-r<n>`) on `helpers/d1Fanout.ts`, the fan-out, barrier and
   repair usecases50 also uses. The prompt carries the route JSDoc, the input and output types with the
   interfaces they name, the rules, and the gaps. The tool `resolveRouteGaps` has one `enum` per gap.
+- d1_396 s2: a `ddm` the module reads has a unit `derivedRead:<entityId>` (no route, like the usecase call of d1_269). One gap per
+  candidate (the other entities with a `list`), `<candidate>` or `none`, so the model may choose several; the reason carries the L4
+  `description` of the aggregate entity. The choices are the sources of its `derivedRead` (usecases50). All `none`: usecases50 refuses the read.
 - The gate (`checkResolveReply`) accepts only a candidate for every gap. Otherwise the barrier opens one
   repair with the refusal; after it, a gap without an accepted choice is `none`. An operational failure
   pauses.

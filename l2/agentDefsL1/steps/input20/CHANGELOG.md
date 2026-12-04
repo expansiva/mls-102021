@@ -1,5 +1,9 @@
 # input20
 
+## 2026-12-03 (d1_396 s2)
+
+- `derivedSources.ts`: an entity with `aggregate.byWindow` that has a read usecase (`list`/`get`) and at least one other entity with a selected `list` gets an open part for resolve25: `selection.derivedSourcesGaps` (`entityId`, sorted `candidates`, the L4 `description`). The answer of the unit `derivedRead:<entityId>` (one gap per candidate, `<candidate>` or `none`, path `source.<candidate>`) is `selection.derivedSources[entityId]`, empty until it comes. Both keys are absent when there is no such entity.
+
 ## 2026-12-03 (d1_396 s1)
 
 - `secretSources.ts` no longer reproves a secret input that has no source, nor an owner the route cannot read by id. It still sets `secretFrom` and the call input when a source is found; with none, the request is left as it is and the module goes on. The result has `gaps` and `callInputs` only.

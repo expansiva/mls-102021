@@ -736,6 +736,30 @@ function panelRoute(route: string, key: string, typeName: string): string {
   };`;
 }
 
+/** d1_396 s2: the entities a ddm read is computed from are asked of resolve25, and the answer is the `derivedSources` of the snapshot. */
+void test('a ddm panel carries an open part with the other lists as candidates, and the answer becomes its sources', () => {
+  const listPainel: PoolRow = { usecaseId: 'listPainelMes', entity: 'PainelMes', operation: 'list', status: 'toCreate', existing: '' };
+  const artifacts = deskOf([listPainel, listNote], null);
+  artifacts.contractTexts = { board: `${panelContract([
+    panelRoute('ledgerDesk.board.painel', 'resumo', 'ResumoMes'),
+    qryRoute('ledgerDesk.board.load', 'notes', 'DeskNote', true),
+  ])}\nexport interface NoteSave {\n  id: string;\n  version: number;\n}\n` };
+  const description = 'Resume by month the notes of the desk.';
+  registerEntity(artifacts, { ...ontologyBody('PainelMes', DDM_FIELDS, { 'aggregate.byWindow': 'Resume by month over the named sources.' }), description });
+  planPortTable(artifacts, 'PainelMes', 'PainelMesRepository', 'painelMes');
+  const answers = resolverAnswers(artifacts);
+  const asked = buildD1InputSnapshot({ project: 102047, moduleName: 'ledgerDesk' }, artifacts, null, answers);
+  assert.deepEqual(asked.selection.derivedSourcesGaps, [{ entityId: 'PainelMes', candidates: ['DeskNote'], description }]);
+  assert.deepEqual(asked.selection.derivedSources, { PainelMes: [] });
+
+  answers.set('derivedRead:PainelMes', [{ path: 'source.DeskNote', choice: 'DeskNote' }]);
+  const answered = buildD1InputSnapshot({ project: 102047, moduleName: 'ledgerDesk' }, artifacts, null, answers);
+  assert.deepEqual(answered.selection.derivedSources, { PainelMes: ['DeskNote'] });
+
+  const plain = deskOf([listNote], [qryRoute('ledgerDesk.board.load', 'notes', 'DeskNote', true)]);
+  assert.equal(buildD1InputSnapshot({ project: 102047, moduleName: 'ledgerDesk' }, plain, null, resolverAnswers(plain)).selection.derivedSourcesGaps, undefined, 'no ddm: nothing is asked');
+});
+
 /** d1_176: a ddm window is one list output. A tdm and an ownerless group stay gaps. */
 void test('a ddm panel reads through its planned list; a tdm and an ownerless aggregate stay unresolved', () => {
   const listPainel: PoolRow = { usecaseId: 'listPainelMes', entity: 'PainelMes', operation: 'list', status: 'toCreate', existing: '' };

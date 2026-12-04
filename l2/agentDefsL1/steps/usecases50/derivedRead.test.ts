@@ -6,7 +6,7 @@ import { loadD1Fixture } from '/_102021_/l2/agentDefsL1/fixtures/readFixture.js'
 import { parseD1Source } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
 import { derivedReadOf } from '/_102021_/l2/agentDefsL1/steps/usecases50/derivedRead.js';
 
-const IDS = ['SolicitacaoCompra', 'PedidoCompra', 'PainelCompras'] as const;
+const SOURCES = ['SolicitacaoCompra', 'PedidoCompra'];
 const MEASURES = [
   'details.solicitacoesAguardandoAutorizacao',
   'details.pedidosEmAberto',
@@ -24,7 +24,7 @@ function ontology(name: string): Record<string, unknown> {
 }
 
 void test('PainelCompras read shape comes from the ontology', () => {
-  const read = derivedReadOf(ontology('PainelCompras'), IDS, 'PainelCompras');
+  const read = derivedReadOf(ontology('PainelCompras'), SOURCES);
   assert.ok(read);
   assert.deepEqual(read.problems, []);
   assert.deepEqual(read.derivedRead, {
@@ -37,52 +37,26 @@ void test('PainelCompras read shape comes from the ontology', () => {
 });
 
 void test('a tdm ontology has no derived read', () => {
-  assert.equal(derivedReadOf(ontology('PedidoCompra'), IDS, 'PedidoCompra'), null);
+  assert.equal(derivedReadOf(ontology('PedidoCompra'), SOURCES), null);
 });
 
-void test('a panel whose descriptions name no source is unreadable', () => {
+void test('a panel with no chosen source is a refusal that carries its description', () => {
   const body = ontology('PainelCompras');
-  stripIds(body);
-  const read = derivedReadOf(body, IDS, 'PainelCompras');
+  const read = derivedReadOf(body, []);
   assert.ok(read);
   assert.deepEqual(read.derivedRead.sources, []);
   assert.equal(read.problems.length, 1);
-  assert.match(read.problems[0], /DDM_SOURCE_UNREADABLE/);
+  assert.match(read.problems[0], /^DDM_SOURCE_NONE: /);
+  assert.ok(read.problems[0].includes(String(body.description)), read.problems[0]);
 });
 
 void test('a panel without one window field is unreadable', () => {
   const body = ontology('PainelCompras');
   const record = body.record as { fields: Record<string, unknown> };
   delete record.fields.periodo;
-  const read = derivedReadOf(body, IDS, 'PainelCompras');
+  const read = derivedReadOf(body, SOURCES);
   assert.ok(read);
   assert.equal(read.derivedRead.windowField, '');
   assert.equal(read.problems.length, 1);
   assert.match(read.problems[0], /DDM_WINDOW_UNREADABLE/);
 });
-
-void test('an entity id that appears only in a title is not a source', () => {
-  const body = ontology('PainelCompras');
-  const record = body.record as { fields: Record<string, { title?: string }> };
-  record.fields.fornecedorId.title = 'FornecedorMestre';
-  const read = derivedReadOf(body, [...IDS, 'FornecedorMestre'], 'PainelCompras');
-  assert.ok(read);
-  assert.deepEqual(read.derivedRead.sources, ['SolicitacaoCompra', 'PedidoCompra']);
-  assert.deepEqual(read.problems, []);
-});
-
-function stripIds(value: unknown): void {
-  if (!value || typeof value !== 'object') return;
-  if (Array.isArray(value)) {
-    for (const item of value) stripIds(item);
-    return;
-  }
-  const record = value as Record<string, unknown>;
-  for (const [key, child] of Object.entries(record)) {
-    if (key === 'description' && typeof child === 'string') {
-      record[key] = child.replaceAll('SolicitacaoCompra', 'a request').replaceAll('PedidoCompra', 'an order');
-    } else {
-      stripIds(child);
-    }
-  }
-}

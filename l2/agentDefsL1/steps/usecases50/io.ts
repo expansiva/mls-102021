@@ -331,7 +331,7 @@ async function usecaseRequest(
     ...snapshot.selection.entities,
   ])];
   const bundle = await loadVerifiedSources(project, moduleName, snapshot, entityIds);
-  const entities: D1UsecaseEntity[] = domain.entities.map(plan => entityView(plan, bundle.bodies[plan.entityId] ?? null, entityIds));
+  const entities: D1UsecaseEntity[] = domain.entities.map(plan => entityView(plan, bundle.bodies[plan.entityId] ?? null, snapshot.selection.derivedSources?.[plan.entityId] ?? []));
   const usecases = snapshot.selection.usecases.map(usecase => ({
     usecaseId: usecase.usecaseId,
     entity: usecase.entity,
@@ -375,7 +375,7 @@ async function usecaseRequest(
   };
 }
 
-function entityView(plan: D1DomainBuild['entities'][number], body: unknown | null, moduleEntityIds: readonly string[]): D1UsecaseEntity {
+function entityView(plan: D1DomainBuild['entities'][number], body: unknown | null, derivedSources: readonly string[]): D1UsecaseEntity {
   const data = plan.definition && isRecord(plan.definition.data) ? plan.definition.data : {};
   const fields = Array.isArray(data.fields) ? data.fields.flatMap(field => {
     if (!isRecord(field) || typeof field.name !== 'string' || typeof field.type !== 'string') return [];
@@ -408,16 +408,15 @@ function entityView(plan: D1DomainBuild['entities'][number], body: unknown | nul
     enumerations: (plan.enumerations || []).map(item => ({ path: item.path, values: [...item.values] })),
     capabilities: capabilityNames(body),
     platformFields: platformFieldPaths(body),
-    ...derivedReadFields(body, moduleEntityIds, plan.entityId),
+    ...derivedReadFields(body, derivedSources),
   };
 }
 
 function derivedReadFields(
   body: unknown | null,
-  moduleEntityIds: readonly string[],
-  entityId: string,
+  derivedSources: readonly string[],
 ): { derivedRead: D1UsecaseEntity['derivedRead']; derivedReadProblems: string[] } | Record<string, never> {
-  const read = derivedReadOf(body, moduleEntityIds, entityId);
+  const read = derivedReadOf(body, derivedSources);
   if (!read) return {};
   return { derivedRead: read.derivedRead, derivedReadProblems: read.problems };
 }
