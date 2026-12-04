@@ -645,3 +645,54 @@ void test('an entity with only read.window is in ctx.ddm: the readonly window is
   assert.equal(plain.outputs.some(item => item.key === 'summary'), false);
   assert.equal(plain.unresolved.some(item => item.kind === 'computedRule' && item.path.startsWith('output.summary.') && item.path !== 'output.summary.block'), true);
 });
+
+function flatReadonlyContract(): string {
+  return `/// <mls fileReference="_102099_/l2/hub/web/contracts/gauge.defs.ts" enhancement="_blank"/>
+
+export interface FlatRead {
+  readonly span: string;
+  readonly amount: number;
+}
+
+export interface GaugeContracts {
+  'hub.gauge.read': {
+    kind: 'qry';
+    input: {};
+    output: { flat: FlatRead };
+    rules: [];
+    access: { actors: ['clerk']; grants: ['manageBoard']; scope: 'organization' };
+  };
+}
+`;
+}
+
+function gaugeEntity(capabilities: Record<string, string> | undefined): Record<string, unknown> {
+  return {
+    entityId: 'Gauge',
+    record: {
+      fields: {
+        span: { type: 'timestamp', derived: true },
+        amount: { type: 'integer', derived: true },
+      },
+    },
+    ...(capabilities ? { capabilities } : {}),
+  };
+}
+
+void test('d1_405 A: a flat all-readonly interface whose fields belong to one window entity is a list of that entity, with no computedRule', () => {
+  const definition = parseD2ContractV2(flatReadonlyContract());
+  const route = definition.routes[0];
+  const windowRead = deriveRequest(route, definition, { Gauge: gaugeEntity({ 'read.window': 'Resume by window.' }) });
+  assert.deepEqual(windowRead.outputs.find(item => item.key === 'flat'), { key: 'flat', entity: 'Gauge', many: true });
+  assert.equal(windowRead.unresolved.some(item => item.kind === 'computedRule'), false);
+});
+
+void test('d1_405 A: a flat all-readonly interface that is not a window stays a computedRule, as before', () => {
+  const definition = parseD2ContractV2(flatReadonlyContract());
+  const route = definition.routes[0];
+  const plain = deriveRequest(route, definition, { Gauge: gaugeEntity(undefined) });
+  assert.equal(plain.outputs.some(item => item.key === 'flat'), false);
+  assert.deepEqual(plain.unresolved.filter(item => item.kind === 'computedRule').map(item => item.path), ['output.flat']);
+});
+
+/** d1_405 C: an inline object named as a relationship of the entity that owns the other fields. */

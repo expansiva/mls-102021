@@ -1,5 +1,9 @@
 # input20
 
+## 2026-12-04 (d1_405 A)
+
+- `classify`: a flat interface whose members are all `readonly`, and that has no parent, tries `sameDdm` before `computedRule`. One window that owns every readonly field is a list output of that window, with no `computedRule`. No match stays as before.
+
 ## 2026-12-04 (d1_402 B)
 
 - `processConsumersOf`: a `usedBy` of the form `<processId>.<taskId>` that names an `alert` task of an L4 process also makes that process the consumer of the call, same as `mechanical` and `llm`. A `human` task and a task with no `usedBy` stay out.

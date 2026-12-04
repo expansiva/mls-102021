@@ -202,6 +202,14 @@ function classify(ctx: Context, key: string, body: string, many: boolean, parent
       for (const item of nested) visit(ctx, `${key}.${item.path}`, item.type, null);
       return;
     }
+    // d1_405: a flat interface that is all readonly is the same window when one ddm owns every readonly field.
+    if (!parent && computed.length) {
+      const ddm = sameDdm(ctx, computed);
+      if (ddm) {
+        ctx.outputs.push({ key, entity: ddm, many: true });
+        return;
+      }
+    }
     const rule = ask(ctx, `output.${key}`, 'computedRule', `Interface ${typeName} has no field that is not readonly, so no entity owns it.`, ctx.rules);
     if (rule) ctx.computedBy.push({ path: key, rule });
     return;
