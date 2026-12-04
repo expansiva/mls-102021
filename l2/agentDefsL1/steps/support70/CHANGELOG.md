@@ -1,5 +1,9 @@
 # support70
 
+## 2026-12-04 (d1_400 s1)
+
+- `aggregateOnly` is a known disclosure mode. With data scope `own` the grant is `DISCLOSURE_MODE` and the message says that pair is not covered. On an entity whose ontology capability id starts with `aggregate.`, the mode is read as `fullRecord`. A scope plan keeps `aggregateOnly`.
+
 ## 2026-12-03 (d1_396 s5)
 
 - `CONNECTION_CATALOG_MISSING`, `OPERATION_NOT_IN_CATALOG`, `OPERATION_NOT_CALL` and `EXTERNAL_CALL_WITHOUT_CONSUMER` are reviews, not errors: the call stays out of `integrationOutbound` and the rest is emitted. `SIBLING_DECLARATION_MISSING` stays an error.

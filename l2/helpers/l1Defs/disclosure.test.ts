@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { coveringGrants, pathDisclosure, resolveAllowedFields, systemFieldPaths, type DisclosureGrant } from '/_102021_/l2/helpers/l1Defs/disclosure.js';
+import { coveringGrants, nodeDisclosure, pathDisclosure, resolveAllowedFields, systemFieldPaths, type DisclosureGrant } from '/_102021_/l2/helpers/l1Defs/disclosure.js';
 
 const grant = (disclosure: string, entityRefs: string[], allowedFields: string[] = [], actorRef?: string): DisclosureGrant => ({
   disclosure, entityRefs, allowedFields, ...(actorRef == null ? {} : { actorRef }),
@@ -74,6 +74,14 @@ void test('a concurrency field that the entity does not declare is not released'
   const grants = [grant('fieldsOnly', ['Crate'], ['Crate.label'])];
   assert.equal(pathDisclosure(grants, 'Crate', 'stamp', entity), 'blocked');
   assert.equal(pathDisclosure(grants, 'Crate', 'version', entity), 'blocked');
+});
+
+void test('aggregateOnly discloses a value no entity owns and refuses an entity field', () => {
+  const grants = [grant('aggregateOnly', ['Item'], [], 'actorA')];
+  const none = () => undefined;
+  assert.equal(nodeDisclosure(grants, { kind: 'computed', field: 'total', entity: '' }, none), 'disclosed');
+  assert.equal(nodeDisclosure(grants, { kind: 'entity', field: 'label', entity: 'Item', path: 'label' }, none), 'blocked');
+  assert.equal(pathDisclosure(grants, 'Item', 'label'), 'blocked');
 });
 
 void test('fieldsOnly covers a branch and its descendants, not its parent or a sibling', () => {

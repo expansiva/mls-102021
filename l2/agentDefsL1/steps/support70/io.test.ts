@@ -119,7 +119,54 @@ void test('a serve request without an L4 grant adds one connection grant to acce
   assert.equal(plain.grants[0]?.grantId, 'pessoaVeEmpresa');
 });
 
-void test('a disclosure mode outside fullRecord, fieldsOnly and summaryOnly is an error on the grant', () => {
+void test('aggregateOnly is kept when the entity is not an aggregate', () => {
+  const read = accessGrantsOf({
+    grants: [{
+      grantId: 'grantA',
+      actorRef: 'actorA',
+      entityRefs: ['Item'],
+      disclosure: { mode: 'aggregateOnly' },
+      dataScope: { mode: 'organization' },
+    }],
+  }, { Item: { capabilities: { 'storage.row': true } } });
+  assert.deepEqual(read.problems, []);
+  assert.equal(read.grants.length, 1);
+  assert.equal(read.grants[0]?.disclosure, 'aggregateOnly');
+});
+
+void test('aggregateOnly with data scope own is an error that says the mode is not covered', () => {
+  const read = accessGrantsOf({
+    grants: [{
+      grantId: 'grantA',
+      actorRef: 'actorA',
+      entityRefs: ['Ledger'],
+      disclosure: { mode: 'aggregateOnly' },
+      dataScope: { mode: 'own' },
+    }],
+  }, {});
+  assert.deepEqual(read.grants, []);
+  assert.equal(read.problems.length, 1);
+  assert.equal(read.problems[0]?.severity, 'error');
+  assert.match(read.problems[0]?.message ?? '', /aggregateOnly/);
+  assert.match(read.problems[0]?.message ?? '', /own/);
+  assert.match(read.problems[0]?.message ?? '', /not covered/);
+});
+
+void test('aggregateOnly on an entity the ontology marks as an aggregate is fullRecord', () => {
+  const read = accessGrantsOf({
+    grants: [{
+      grantId: 'grantA',
+      actorRef: 'actorA',
+      entityRefs: ['Summary'],
+      disclosure: { mode: 'aggregateOnly' },
+      dataScope: { mode: 'organization' },
+    }],
+  }, { Summary: { capabilities: { 'aggregate.byWindow': true } } });
+  assert.deepEqual(read.problems, []);
+  assert.equal(read.grants[0]?.disclosure, 'fullRecord');
+});
+
+void test('a disclosure mode outside fullRecord, fieldsOnly, summaryOnly and aggregateOnly is an error on the grant', () => {
   const read = accessGrantsOf({
     grants: [{
       grantId: 'pessoaVeEmpresa',

@@ -188,7 +188,16 @@ function isIdent(name: string): boolean {
 }
 
 /** The disclosure modes a grant may declare. */
-const DECLARED_MODES: readonly string[] = ['fullRecord', 'fieldsOnly', 'summaryOnly'];
+const DECLARED_MODES: readonly string[] = ['fullRecord', 'fieldsOnly', 'summaryOnly', 'aggregateOnly'];
+
+/** True when the ontology marks the entity as an aggregate: a capability id that starts with `aggregate.`. */
+export function entityDeclaresAggregate(entityDefinition: unknown): boolean {
+  const data = recordData(entityDefinition);
+  if (!data) return false;
+  const capabilities = isRecord(data.capabilities) ? data.capabilities : null;
+  if (!capabilities) return false;
+  return Object.keys(capabilities).some(id => id.startsWith('aggregate.'));
+}
 
 function grantDiscloses(grant: DisclosureGrant, entity: string, path: string): boolean {
   if (grant.disclosure === 'fullRecord') return true;

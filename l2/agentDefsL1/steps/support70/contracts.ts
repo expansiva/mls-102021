@@ -140,7 +140,7 @@ export interface D1ScopeResolution {
   grantId: string;
   actorRef: string;
   entityRefs: string[];
-  disclosure: 'fieldsOnly' | 'fullRecord';
+  disclosure: 'fieldsOnly' | 'fullRecord' | 'aggregateOnly';
   allowedFields: string[];
   anchorEntity: string;
   /** The mode the access artifact declared. Never replaced by a permissive fallback. */

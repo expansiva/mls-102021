@@ -71,7 +71,7 @@ export interface D1ControllerGrant {
   grantId: string;
   actorRef: string;
   entityRefs: string[];
-  disclosure: 'fieldsOnly' | 'fullRecord';
+  disclosure: 'fieldsOnly' | 'fullRecord' | 'aggregateOnly';
   allowedFields: string[];
   anchorEntity: string;
   scopeMode: string;
@@ -222,7 +222,7 @@ export interface D1ScopeGrantPlan {
   grantId: string;
   actorRef: string;
   entityRefs: string[];
-  disclosure: 'fieldsOnly' | 'fullRecord';
+  disclosure: 'fieldsOnly' | 'fullRecord' | 'aggregateOnly';
   allowedFields: string[];
   anchorEntity: string;
   relationships: D1ScopeRelationship[];
