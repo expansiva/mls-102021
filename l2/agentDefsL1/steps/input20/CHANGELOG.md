@@ -1,5 +1,13 @@
 # input20
 
+## 2026-12-04 (d1_405 C, again)
+
+- `classify` follows an inline relationship only when it resolves with no question: one entity already owns the other fields, the name is one relationship of that entity, and the other side has every field. An output that is still an `entity` gap, an inline that is the whole interface, more than one owner or relationship, a missing field, or a role without the field in the plan stays the gap it already was.
+
+## 2026-12-04 (d1_405 C)
+
+- `classify`: an inline object whose name is one relationship of the entity that owns the other fields is followed. Its fields are read from the other side, as a referenced interface is. More than one relationship with that name, a field the other side does not have, or a role on the other side without that field in the plan, stays an open gap. A name that is not a relationship stays as before.
+
 ## 2026-12-04 (d1_405 A)
 
 - `classify`: a flat interface whose members are all `readonly`, and that has no parent, tries `sameDdm` before `computedRule`. One window that owns every readonly field is a list output of that window, with no `computedRule`. No match stays as before.

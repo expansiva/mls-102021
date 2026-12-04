@@ -646,6 +646,7 @@ void test('an entity with only read.window is in ctx.ddm: the readonly window is
   assert.equal(plain.unresolved.some(item => item.kind === 'computedRule' && item.path.startsWith('output.summary.') && item.path !== 'output.summary.block'), true);
 });
 
+/** d1_405 A: a flat interface whose members are all readonly. */
 function flatReadonlyContract(): string {
   return `/// <mls fileReference="_102099_/l2/hub/web/contracts/gauge.defs.ts" enhancement="_blank"/>
 
@@ -696,3 +697,95 @@ void test('d1_405 A: a flat all-readonly interface that is not a window stays a 
 });
 
 /** d1_405 C: an inline object named as a relationship of the entity that owns the other fields. */
+function inlineRelationContract(body: string): D2ContractV2Definition {
+  return parseD2ContractV2(`/// <mls fileReference="_102099_/l2/hub/web/contracts/brief.defs.ts" enhancement="_blank"/>
+
+export interface Brief {
+  ${body}
+}
+
+export interface BriefContracts {
+  'hub.brief.load': {
+    kind: 'qry';
+    input: {};
+    output: { brief: Brief };
+    rules: [];
+    access: { actors: ['clerk']; grants: ['manageBoard']; scope: 'organization' };
+  };
+}
+`);
+}
+
+function noteEntity(relationships: Record<string, unknown> | undefined): Record<string, unknown> {
+  return {
+    entityId: 'Note',
+    capabilities: { 'read.window': 'Resume by window.' },
+    record: { fields: { code: { type: 'string', derived: true } } },
+    ...(relationships ? { relationships } : {}),
+  };
+}
+
+const holderLink = { relationshipId: 'holderOfNote', to: 'Party', cardinality: 'N:1' };
+
+const partyEntity = {
+  entityId: 'Party',
+  record: { fields: { details: { type: 'object', fields: { label: { type: 'string' } } } } },
+};
+
+void test('d1_405 C: an inline object named as one relationship reads its fields from the other side', () => {
+  const definition = inlineRelationContract('readonly code: string;\n  holder: { details: { label: string } };');
+  const derived = deriveRequest(definition.routes[0], definition, {
+    Note: noteEntity({ holder: holderLink }),
+    Party: partyEntity,
+  });
+  assert.deepEqual(derived.outputs.find(item => item.key === 'brief'), { key: 'brief', entity: 'Note', many: false });
+  assert.deepEqual(derived.outputs.find(item => item.key === 'brief.holder'), {
+    key: 'brief.holder', entity: 'Party', many: false, parent: 'brief', relationship: 'holderOfNote',
+  });
+  assert.equal(derived.unresolved.some(item => item.kind === 'fieldPath' || item.kind === 'computedRule'), false);
+});
+
+void test('d1_405 C: an inline name that is not a relationship stays a field gap, as before', () => {
+  const definition = inlineRelationContract('code: string;\n  extra: { label: string };');
+  const derived = deriveRequest(definition.routes[0], definition, { Note: noteEntity(undefined), Party: partyEntity });
+  assert.equal(derived.outputs.some(item => item.key === 'brief'), false);
+  assert.ok(derived.unresolved.some(item => item.path === 'output.brief.extra.label' && item.kind === 'fieldPath'));
+});
+
+void test('d1_405 C: an inline name that matches a relationship of more than one owning entity stays the field gap of before', () => {
+  const definition = inlineRelationContract('readonly code: string;\n  holder: { details: { label: string } };');
+  const other = { ...holderLink, relationshipId: 'holderOfCopy' };
+  const derived = deriveRequest(definition.routes[0], definition, {
+    Note: noteEntity({ holder: holderLink }),
+    Copy: { ...noteEntity({ holder: other }), entityId: 'Copy' },
+    Party: partyEntity,
+  });
+  assert.equal(derived.outputs.length, 0);
+  assert.equal(derived.unresolved.some(item => item.kind === 'relationship'), false);
+  assert.ok(derived.unresolved.some(item => item.path === 'output.brief.holder.details.label' && item.kind === 'fieldPath' && item.reason.includes('is not a field of any entity')));
+});
+
+void test('d1_405 C: a field the relationship does not have stays the field gap of before', () => {
+  const definition = inlineRelationContract('readonly code: string;\n  holder: { missing: string };');
+  const derived = deriveRequest(definition.routes[0], definition, {
+    Note: noteEntity({ holder: holderLink }),
+    Party: partyEntity,
+  });
+  assert.equal(derived.outputs.length, 0);
+  assert.equal(derived.unresolved.some(item => item.kind === 'relationship'), false);
+  assert.ok(derived.unresolved.some(item => item.path === 'output.brief.holder.missing' && item.kind === 'fieldPath' && item.reason.includes('is not a field of any entity')));
+});
+
+void test('d1_405 C: a relationship whose other side is a role without the field in the plan stays the field gap of before', () => {
+  const definition = inlineRelationContract('readonly code: string;\n  holder: { label: string };');
+  const derived = deriveRequest(definition.routes[0], definition, {
+    Note: noteEntity({ holder: { relationshipId: 'holderOfNote', to: 'Person', cardinality: 'N:1' } }),
+    Person: { entityId: 'Person', kind: 'role', record: { fields: {} } },
+  });
+  assert.equal(derived.outputs.length, 0);
+  assert.equal(derived.unresolved.some(item => item.kind === 'relationship'), false);
+  const gap = derived.unresolved.find(item => item.kind === 'fieldPath');
+  assert.ok(gap);
+  assert.equal(gap.path, 'output.brief.holder.label');
+  assert.ok(gap.reason.includes('is not a field of any entity'));
+});

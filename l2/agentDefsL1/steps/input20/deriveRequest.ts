@@ -60,6 +60,8 @@ interface Member {
 }
 
 interface EntityLink {
+  /** Key of the relationship on the entity (`relationships` object). */
+  name: string;
   to: string;
   relationshipId: string;
   cardinality: string;
@@ -71,6 +73,8 @@ interface Context {
   /** Ontology paths whose type is text: the candidates of a filter that names no field (d1_62 r2b). */
   texts: Map<string, string[]>;
   links: Map<string, EntityLink[]>;
+  /** `kind` of each ontology entry (`role` has no fields to read when the plan does not carry them). */
+  kinds: Map<string, string>;
   /** Entity ids whose ontology declares a window-read summary (a `ddm`: `read.window` or `aggregate.byWindow`). */
   ddm: Set<string>;
   rules: readonly string[];
@@ -104,6 +108,7 @@ export function applyResolutions(source: D1DeriveSource, answers: readonly D1Req
     fields: new Map(Object.entries(entities).map(([entityId, entity]) => [entityId, new Set(ontologyFieldPaths(entity))])),
     texts: new Map(Object.entries(entities).map(([entityId, entity]) => [entityId, textFieldPaths(entity)])),
     links: new Map(Object.entries(entities).map(([entityId, entity]) => [entityId, entityLinks(entity)])),
+    kinds: new Map(Object.entries(entities).map(([entityId, entity]) => [entityId, isRecord(entity) && typeof entity.kind === 'string' ? entity.kind : ''])),
     ddm: ddmIds(entities),
     rules: route.rules || [],
     answers: new Map(answers.map(item => [item.path, item.choice])),
@@ -188,6 +193,22 @@ function classify(ctx: Context, key: string, body: string, many: boolean, parent
   const computed: string[] = [];
   const nested: Array<{ path: string; type: string }> = [];
   collect(ctx, list, '', leaves, computed, nested);
+  // d1_405: an inline object whose name is one relationship of the one entity that owns the other fields is that
+  // relationship, and only when the other side already has every field (no question). Anything else stays as it was.
+  const followed = followInlineRelations(ctx, list, leaves, computed);
+  if (followed) {
+    for (const member of followed.members) nested.push({ path: member.name, type: member.type });
+    if (!leaves.length) {
+      const output: D1RequestOutput = { key, entity: followed.entity, many };
+      ctx.outputs.push(output);
+      attachRelationship(ctx, key, output, parent);
+      const readonly = readonlyFields(ctx, key, typeName, computed, followed.entity);
+      if (readonly.calculated.length) output.computed = readonly.calculated;
+      if (readonly.mapped.length) output.mapped = readonly.mapped;
+      for (const item of nested) visit(ctx, `${key}.${item.path}`, item.type, output);
+      return;
+    }
+  }
   if (!leaves.length) {
     if (!parent && nested.length) {
       // A group of outputs, not an entity: each member is read on its own. A readonly value of the group has no owner.
@@ -282,14 +303,7 @@ function classify(ctx: Context, key: string, body: string, many: boolean, parent
   }
   const output: D1RequestOutput = { key, entity: chosen.entity, many };
   ctx.outputs.push(output);
-  if (parent && !ctx.shadow) {
-    const ids = relationshipIds(ctx, parent.entity, chosen.entity);
-    output.parent = parent.key;
-    const relationship = ids.length === 1
-      ? ids[0]
-      : ask(ctx, `output.${key}`, 'relationship', `${chosen.entity} inside ${parent.entity} needs one L4 relationship between them; found ${ids.length}.`, ids);
-    if (relationship) output.relationship = relationship;
-  }
+  attachRelationship(ctx, key, output, parent);
   const readonly = readonlyFields(ctx, key, typeName, computed, chosen.entity);
   mapped.push(...readonly.mapped);
   const calculated = [...readonly.calculated, ...server];
@@ -562,6 +576,79 @@ function gap(ctx: Context, path: string, kind: D1RequestGapKind, reason: string,
   ctx.unresolved.push({ path, reason, kind, candidates: [...closed, D1_GAP_NONE] });
 }
 
+/**
+ * d1_405: inline objects that are relationships of the one entity that owns the other fields.
+ * Follows only when that entity is already one (the other fields say so, and this output is not still an `entity`
+ * gap), the name is one relationship of it, and the other side has every field of the object. Then those paths leave
+ * `leaves` and `computed`, and `visit` reads the other side. Every other case returns null and changes nothing:
+ * no owner yet (an inline that is the whole interface, as `behavior.agent` is under an open `entity` gap), more
+ * than one owner or relationship, a field the other side does not have, or a role without that field in the plan.
+ */
+function followInlineRelations(
+  ctx: Context,
+  list: readonly Member[],
+  leaves: string[],
+  computed: string[],
+): { entity: string; members: Member[] } | null {
+  if (ctx.shadow) return null;
+  const inlines = list.filter(member => {
+    const type = member.type.trim();
+    if (member.name === 'details' || !type.startsWith('{') || canonicalList(ctx, members(type))) return false;
+    return [...ctx.links.values()].some(links => links.some(link => link.name === member.name));
+  });
+  if (!inlines.length) return null;
+  const under = (path: string): boolean => inlines.some(member => path === member.name || path.startsWith(`${member.name}.`));
+  const ownLeaves = leaves.filter(path => !under(path));
+  const ownComputed = computed.filter(path => !under(path) && ownedByAny(ctx, path));
+  const basis = ownLeaves.length ? ownLeaves : ownComputed;
+  // An empty basis is true of every entity (`every` on no path). That is not one determined owner.
+  if (!basis.length) return null;
+  const owners = [...ctx.fields.keys()].filter(entityId => {
+    const fields = ctx.fields.get(entityId);
+    return Boolean(fields && basis.every(path => fields.has(path)));
+  });
+  if (owners.length !== 1) return null;
+  const entityId = owners[0];
+  const taken: Member[] = [];
+  for (const member of inlines) {
+    const links = (ctx.links.get(entityId) || []).filter(link => link.name === member.name);
+    if (!links.length) continue;
+    if (links.length !== 1) return null;
+    const link = links[0];
+    const innerLeaves: string[] = [];
+    const innerComputed: string[] = [];
+    const innerNested: Array<{ path: string; type: string }> = [];
+    collect(ctx, members(member.type), '', innerLeaves, innerComputed, innerNested);
+    if (innerNested.length) return null;
+    const targetFields = ctx.fields.get(link.to);
+    const missing = [...innerLeaves, ...innerComputed].filter(leaf => !targetFields?.has(leaf));
+    if (missing.length) return null;
+    taken.push(member);
+  }
+  if (!taken.length) return null;
+  const drop = (paths: string[]): void => {
+    const keep = paths.filter(path => !taken.some(member => path === member.name || path.startsWith(`${member.name}.`)));
+    paths.length = 0;
+    paths.push(...keep);
+  };
+  drop(leaves);
+  drop(computed);
+  return { entity: entityId, members: taken };
+}
+
+/** The relationship between a nested output and its parent: the inline name when it is one relationship, otherwise the only link between the two entities. */
+function attachRelationship(ctx: Context, key: string, output: D1RequestOutput, parent: D1RequestOutput | null): void {
+  if (!parent || ctx.shadow) return;
+  const objectName = key.split('.').pop() || key;
+  const named = (ctx.links.get(parent.entity) || []).filter(link => link.name === objectName && link.to === output.entity);
+  const ids = named.length ? named.map(link => link.relationshipId) : relationshipIds(ctx, parent.entity, output.entity);
+  output.parent = parent.key;
+  const relationship = ids.length === 1
+    ? ids[0]
+    : ask(ctx, `output.${key}`, 'relationship', `${output.entity} inside ${parent.entity} needs one L4 relationship between them; found ${ids.length}.`, ids);
+  if (relationship) output.relationship = relationship;
+}
+
 function relationshipIds(ctx: Context, left: string, right: string): string[] {
   const ids = new Set<string>();
   for (const link of ctx.links.get(left) || []) if (link.to === right) ids.add(link.relationshipId);
@@ -721,9 +808,9 @@ function textFieldPaths(entity: unknown): string[] {
 function entityLinks(entity: unknown): EntityLink[] {
   const relationships = isRecord(entity) && isRecord(entity.relationships) ? entity.relationships : {};
   const out: EntityLink[] = [];
-  for (const value of Object.values(relationships)) {
+  for (const [name, value] of Object.entries(relationships)) {
     if (!isRecord(value) || typeof value.to !== 'string' || typeof value.relationshipId !== 'string') continue;
-    out.push({ to: value.to, relationshipId: value.relationshipId, cardinality: typeof value.cardinality === 'string' ? value.cardinality : '' });
+    out.push({ name, to: value.to, relationshipId: value.relationshipId, cardinality: typeof value.cardinality === 'string' ? value.cardinality : '' });
   }
   return out;
 }
