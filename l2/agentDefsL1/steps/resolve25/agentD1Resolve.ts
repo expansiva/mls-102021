@@ -208,7 +208,7 @@ async function prepareWorker(
   if (!instructions) return stopStep(context, parentStep, step, hookSequential, 'resolve25 prompt is missing.');
   const artifacts = await readD1InputArtifacts(arg.project, arg.moduleName);
   // d1_269: the unit of a usecase's call has no contract route; its gaps carry what the model reads. d1_396 s2: nor has the unit of a ddm read.
-  const callUnit = isCallUnit(unit) || isDerivedUnit(unit) || isRequestSourcesUnit(unit) || isFieldOriginUnit(unit);
+  const callUnit = isCallUnit(unit) || isDerivedUnit(unit) || isRequestSourcesUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit);
   const definition = callUnit ? undefined : readContractV2(artifacts.contractTexts).get(unit.pageId);
   const route = definition?.routes.find(item => item.route === unit.route);
   const prior = await readResolveAttempt(arg.project, arg.moduleName, arg.unitId);
