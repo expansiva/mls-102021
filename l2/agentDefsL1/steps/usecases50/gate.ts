@@ -20,6 +20,8 @@ import { declaredFieldsFor, domainSignature, mdmInputFields, preconditionsFor } 
 import { enforcedRuleIds, rulePlanForUsecase } from '/_102021_/l2/agentDefsL1/steps/usecases50/rulePlan.js';
 import { readUsecaseFidelity } from '/_102021_/l2/agentDefsL1/steps/usecases50/fidelity.js';
 import { capabilityApplies, bindMdm, mdmForOperation, isForeignMdmPatchKey } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
+import { entitySubtype } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
+import { entityPath } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { childrenFor, originsFor, type D1FieldOrigin } from '/_102021_/l2/agentDefsL1/steps/usecases50/origins.js';
 import type { D1DerivedRead } from '/_102021_/l2/agentDefsL1/steps/usecases50/derivedRead.js';
 import type { D1CallInput } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
@@ -437,6 +439,16 @@ const WRITE_OPERATIONS = new Set(['create', 'update', 'transition']);
  * the field origin is recorded either way. A call the entity binding already has is not repeated.
  */
 /** Route fields answered for this usecase. Empty when the module stored no `mdmArguments`. */
+/** Subtype declared on the role ontology. Empty when the file or the field is absent. */
+function roleSubtypeArg(
+  request: D1UsecaseRequest,
+  entityId: string,
+): { roleSubtype: string } | Record<string, never> {
+  const text = request.files?.find(file => file.path === entityPath(request.moduleName, entityId))?.text ?? null;
+  const subtype = entitySubtype(text);
+  return subtype ? { roleSubtype: subtype } : {};
+}
+
 function choiceArg(
   usecase: D1UsecaseSelection,
   request: D1UsecaseRequest,
@@ -480,6 +492,7 @@ function mergeResolveCalls(
         outputFields: [],
         operation: 'create',
         ...choiceArg(usecase, request),
+        ...roleSubtypeArg(request, target.entityId),
       });
       for (const call of bound.calls) {
         if (!calls.some(item => item.id === call.id && item.method === call.method)) calls.push(call);

@@ -320,6 +320,11 @@ export interface MdmBindInput {
    * Absent or empty: the plan is the contract-shaped plan.
    */
   argumentChoices?: ReadonlyArray<{ path: string; choice: string }>;
+  /**
+   * d1_414 s2d. Subtype the role ontology declares (`Person`).
+   * Absent: the person `create` does not send `subtype`.
+   */
+  roleSubtype?: string;
 }
 
 /** One field of the usecase signature output. */
@@ -827,7 +832,10 @@ function createOrAttachCalls(
     }
   }
   const patches = patchesFromChoices(input, capability, platform);
-  if (!patches.length && !gaps.some(gap => gap.capability === capability)) {
+  const personSubtype = input.roleSubtype && /^[A-Za-z][A-Za-z0-9]*$/u.test(input.roleSubtype)
+    ? literalArg('subtype', 'patch', input.roleSubtype, input.roleSubtype)
+    : null;
+  if (!patches.length && !personSubtype && !gaps.some(gap => gap.capability === capability)) {
     gaps.push({
       capability,
       code: 'MDM_PATCH_UNBOUND',
@@ -843,7 +851,7 @@ function createOrAttachCalls(
     capabilities: [capability],
     alternative: false,
     when: locateIds.map(call => ({ kind: 'prior', call, path: 'mdmId', present: false })),
-    arguments: [...patches],
+    arguments: personSubtype ? [personSubtype, ...patches] : [...patches],
     result: ['mdmId', 'version', 'alreadyExists'],
   });
   if (chosenContacts.length && input.capabilities.includes('link.contact')) {

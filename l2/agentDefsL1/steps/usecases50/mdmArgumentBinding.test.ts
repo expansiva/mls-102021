@@ -91,6 +91,26 @@ void test('d1_414 s2c: a contact type outside the platform enum is refused', () 
   assert.match(gap.evidence, /fax/);
 });
 
+void test('d1_414 s2d: the role subtype is a literal on the person create', () => {
+  const bound = bindMdm({
+    ...ROLE,
+    roleSubtype: 'Person',
+    argumentChoices: [
+      { path: 'email', choice: 'contact:email' },
+      { path: 'name', choice: 'name' },
+    ],
+  });
+  const person = bound.calls.find(call => call.id === 'createPerson');
+  assert.ok(person);
+  assert.equal(person.arguments.find(arg => arg.name === 'subtype')?.value, 'Person');
+  assert.equal(person.arguments.find(arg => arg.name === 'subtype')?.origin.kind, 'literal');
+  const plain = bindMdm({
+    ...ROLE,
+    argumentChoices: [{ path: 'name', choice: 'name' }],
+  });
+  assert.equal(plain.calls.find(call => call.id === 'createPerson')?.arguments.some(arg => arg.name === 'subtype'), false);
+});
+
 void test('d1_414 s2b: contact without link.contact does not create the channel', () => {
   const bound = bindMdm({
     ...ROLE,

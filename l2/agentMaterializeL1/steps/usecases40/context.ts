@@ -1043,7 +1043,7 @@ export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?
     const platformRuleIds = (Array.isArray(unit.definition.data.rulePlan) ? unit.definition.data.rulePlan : [])
       .map(row => (row && typeof row === 'object' ? String((row as { ruleId?: unknown }).ruleId ?? '') : ''))
       .filter(ruleId => ruleId.startsWith('rule-'));
-    parts.push(section('The platform MDM (source: how the engine stores and returns this entity today)', mdmContextSection(ctx.run.module, await ctx.read(MDM_ONTOLOGY_REF), await ctx.read(MDM_FACADE_REF), [...new Set(platformRuleIds)], await ctx.read(MDM_MODULE_REF), entitySubtype(ontology), mdmBoundCalls(unit.definition.data))));
+    parts.push(section('The platform MDM (source: how the engine stores and returns this entity today)', mdmContextSection(ctx.run.module, await ctx.read(MDM_ONTOLOGY_REF), await ctx.read(MDM_FACADE_REF), [...new Set(platformRuleIds)], await ctx.read(MDM_MODULE_REF), entitySubtype(ontology), plannedCalls(unit.definition.data))));
   }
   const links = await moduleMdmLinksSection(ctx);
   if (links) parts.push(section('Links of the platform MDM (source: the compact keys each link is stored under)', links));
@@ -1172,22 +1172,108 @@ const MDM_TARGET_CLASS: Record<string, string> = {
   identity: 'MdmIdentity',
 };
 
-/** Calls the def binds. Empty when `data.mdm.calls` is absent. */
-export function mdmBoundCalls(data: { mdm?: unknown }): MdmBoundCall[] {
+interface MdmCallArgument {
+  name: string;
+  path?: string;
+  value?: string;
+  kind?: string;
+  calls?: string[];
+}
+
+interface MdmCallWhen {
+  kind?: string;
+  path?: string;
+  call?: string;
+  present?: boolean;
+}
+
+/** One planned call, in def order, with the arguments and the condition the def already bound. */
+interface MdmPlannedView extends MdmBoundCall {
+  id: string;
+  arguments: MdmCallArgument[];
+  when: MdmCallWhen[];
+}
+
+function plannedCalls(data: { mdm?: unknown }): MdmPlannedView[] {
   const mdm = data.mdm;
   if (!mdm || typeof mdm !== 'object' || Array.isArray(mdm)) return [];
   const calls = (mdm as { calls?: unknown }).calls;
   if (!Array.isArray(calls)) return [];
-  const out: MdmBoundCall[] = [];
+  const out: MdmPlannedView[] = [];
   for (const item of calls) {
     if (!item || typeof item !== 'object') continue;
-    const target = String((item as { target?: unknown }).target ?? '');
-    const method = String((item as { method?: unknown }).method ?? '');
+    const record = item as { target?: unknown; method?: unknown; alternative?: unknown; id?: unknown; arguments?: unknown; when?: unknown };
+    const target = String(record.target ?? '');
+    const method = String(record.method ?? '');
     if (!/^[A-Za-z][A-Za-z0-9]*$/u.test(target) || !/^[A-Za-z][A-Za-z0-9]*$/u.test(method)) continue;
-    const alternative = (item as { alternative?: unknown }).alternative === true;
-    const same = out.find(call => call.target === target && call.method === method);
-    if (same) same.alternative = same.alternative && alternative;
-    else out.push({ target, method, alternative });
+    const id = typeof record.id === 'string' && record.id ? record.id : method;
+    out.push({
+      target,
+      method,
+      id,
+      alternative: record.alternative === true,
+      arguments: readCallArguments(record.arguments),
+      when: readCallWhen(record.when),
+    });
+  }
+  return out;
+}
+
+function readCallArguments(value: unknown): MdmCallArgument[] {
+  if (!Array.isArray(value)) return [];
+  const out: MdmCallArgument[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as { name?: unknown; path?: unknown; value?: unknown; origin?: { kind?: unknown; path?: unknown; calls?: unknown } };
+    const name = typeof record.name === 'string' ? record.name : '';
+    if (!/^[A-Za-z][A-Za-z0-9]*$/u.test(name)) continue;
+    const origin = record.origin;
+    const calls = Array.isArray(origin?.calls) ? origin.calls.filter((call): call is string => typeof call === 'string') : undefined;
+    out.push({
+      name,
+      ...(typeof record.path === 'string' ? { path: record.path } : {}),
+      ...(typeof record.value === 'string' ? { value: record.value } : {}),
+      ...(typeof origin?.kind === 'string' ? { kind: origin.kind } : {}),
+      ...(calls?.length ? { calls } : {}),
+      ...(!record.path && typeof origin?.path === 'string' ? { path: origin.path } : {}),
+    });
+  }
+  return out;
+}
+
+function readCallWhen(value: unknown): MdmCallWhen[] {
+  if (!Array.isArray(value)) return [];
+  const out: MdmCallWhen[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as { kind?: unknown; path?: unknown; call?: unknown; present?: unknown };
+    out.push({
+      ...(typeof record.kind === 'string' ? { kind: record.kind } : {}),
+      ...(typeof record.path === 'string' ? { path: record.path } : {}),
+      ...(typeof record.call === 'string' ? { call: record.call } : {}),
+      ...(typeof record.present === 'boolean' ? { present: record.present } : {}),
+    });
+  }
+  return out;
+}
+
+/** A second `create`, a locate-by-contact or a link: the prompt lists each call. Otherwise the method list stays the one it was. */
+function mdmCallsNeedDetail(calls: readonly MdmPlannedView[]): boolean {
+  let creates = 0;
+  for (const call of calls) {
+    if (call.method === 'create') creates += 1;
+    if (call.method === 'findByContact' || call.method === 'link') return true;
+  }
+  return creates > 1;
+}
+
+/** Calls the def binds. Empty when `data.mdm.calls` is absent. */
+export function mdmBoundCalls(data: { mdm?: unknown }): MdmBoundCall[] {
+  const out: MdmBoundCall[] = [];
+  for (const call of plannedCalls(data)) {
+    const same = out.find(item => item.target === call.target && item.method === call.method);
+    if (same) same.alternative = same.alternative && call.alternative;
+    else out.push({ target: call.target, method: call.method, alternative: call.alternative });
   }
   return out;
 }
@@ -1484,6 +1570,61 @@ function boundCallText(moduleName: string, call: MdmBoundCall, facadeSource: str
   return signature ? `${line}\n  Facade: \`${signature}\`.` : line;
 }
 
+function normalizePlanned(calls: readonly MdmBoundCall[]): MdmPlannedView[] {
+  return calls.map(call => {
+    const record = call as MdmPlannedView & { id?: string };
+    return {
+      target: call.target,
+      method: call.method,
+      id: record.id || call.method,
+      alternative: call.alternative,
+      arguments: readCallArguments(record.arguments),
+      when: readCallWhen(record.when),
+    };
+  });
+}
+
+function collapseBoundCalls(calls: readonly MdmPlannedView[]): MdmBoundCall[] {
+  const out: MdmBoundCall[] = [];
+  for (const call of calls) {
+    const same = out.find(item => item.target === call.target && item.method === call.method);
+    if (same) same.alternative = same.alternative && call.alternative;
+    else out.push({ target: call.target, method: call.method, alternative: call.alternative });
+  }
+  return out;
+}
+
+function boundArgumentText(arg: MdmCallArgument): string {
+  if (arg.kind === 'literal' && arg.value) return `\`${arg.name}\` literal \`${arg.value}\``;
+  if (arg.kind === 'prior' && arg.calls?.length) return `\`${arg.name}\` from \`${arg.calls.join(' or ')}.${arg.path ?? ''}\``;
+  if (arg.path) return `\`${arg.name}\` from the contract field \`${arg.path}\``;
+  if (arg.value) return `\`${arg.name}\` literal \`${arg.value}\``;
+  return `\`${arg.name}\``;
+}
+
+function boundWhenText(when: readonly MdmCallWhen[]): string {
+  if (!when.length) return '';
+  const parts = when.map(clause => {
+    if (clause.kind === 'prior' && clause.call) {
+      const produced = clause.present === false ? 'did not produce' : 'produced';
+      return `\`${clause.call}\` ${produced} \`${clause.path ?? ''}\``;
+    }
+    const present = clause.present === false ? 'absent' : 'present';
+    return `\`${clause.path ?? ''}\` is ${present}`;
+  });
+  return ` only when ${parts.join(' and ')}`;
+}
+
+/** One planned call: its condition, the arguments the def bound, and the facade signature. */
+function boundDetailText(call: MdmPlannedView, facadeSource: string | null): string {
+  const signature = facadeMethodSignature(facadeSource, call.target, call.method);
+  const args = (call.arguments ?? []).map(boundArgumentText).join('; ');
+  const line = `- \`${call.id || call.method}\` \`ctx.mdm.${call.target}.${call.method}\`${boundWhenText(call.when ?? [])}.`;
+  const argLine = args ? `\n  Arguments: ${args}.` : '';
+  const facadeLine = signature ? `\n  Facade: \`${signature}\`.` : '';
+  return `${line}${argLine}${facadeLine}`;
+}
+
 /**
  * How the platform MDM stores and returns an entity today, for a usecase of an MDM entity. The ontology of the
  * module groups the fields (`details.identification.name`); the engine is FLAT (`details.name`), which the MDM
@@ -1496,8 +1637,13 @@ export function mdmContextSection(moduleName: string, ontologySource: string | n
   const shape = ontologyShape(ontologyTree(ontologySource), subtype);
   const groupText = shape.groups.length ? shape.groups.map(group => '`' + group + '`').join(', ') : 'the groups the MDM ontology names';
   const fieldText = shape.fields.length ? shape.fields.map(field => '`details.' + field + '`').join(', ') : '`details.<field>`';
-  const callLines = boundCalls
-    ? boundCalls.map(call => boundCallText(moduleName, call, facadeSource))
+  const planned = boundCalls ? normalizePlanned(boundCalls) : [];
+  const detail = boundCalls ? mdmCallsNeedDetail(planned) : false;
+  const shown = boundCalls
+    ? (detail ? planned : collapseBoundCalls(planned))
+    : undefined;
+  const callLines = shown
+    ? (detail ? planned.map(call => boundDetailText(call, facadeSource)) : shown.map(call => boundCallText(moduleName, call, facadeSource)))
     : [
       '- `ctx.mdm.entity.get({ mdmId })`, `create`, `update`, `attachRole` and `findByDocument` return',
       '  the read result the facade exports: read `result.mdmId`, `result.version` and',
@@ -1512,7 +1658,7 @@ export function mdmContextSection(moduleName: string, ontologySource: string | n
       '  row with flat `details` and NO `version`:',
       '  when the output needs the version, `get` the record. `hasMore` is `page * pageSize < total`.',
     ];
-  const facadeForDump = boundCalls ? boundFacadeExcerpt(facadeSource, boundCalls) : facadeSource;
+  const facadeForDump = shown ? boundFacadeExcerpt(facadeSource, shown) : facadeSource;
   const lines = [
     'This entity is kept in the platform MDM, not in a table of the module. Read and write it through `ctx.mdm` as below.',
     '',
