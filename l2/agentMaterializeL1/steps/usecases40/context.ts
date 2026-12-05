@@ -529,6 +529,8 @@ export function eventPublishersOf(ctx: M12Context, unit: M12Unit): Array<M12Even
 /**
  * d1_221: the entities this usecase records with the one it writes. The D1 gave the def the port of each as a dependency (the entity the
  * L4 says its parent writes), so the port of an entity other than its own, in the module database, is one to create through.
+ * d1_413 s6b: `owned` is the child the parent possesses (`def.data.children[].childId`). A port that is not there is a record the operation
+ * adds (`affects`): the gate and the prompt keep asking for `repository.create` on every operation.
  */
 export function childRecordsOf(ctx: M12Context, unit: M12Unit): M12ChildRecord[] {
   const own = String(unit.definition.data.entityId ?? '');
@@ -538,7 +540,7 @@ export function childRecordsOf(ctx: M12Context, unit: M12Unit): M12ChildRecord[]
     if (dep.definition.artifactType !== 'repositoryPort') continue;
     const entityId = String(dep.definition.data.entityId ?? '');
     if (!entityId || entityId === own || external.has(entityId) || out.some(item => item.entityId === entityId)) continue;
-    out.push({ entityId, port: dep.definition.artifactId });
+    out.push({ entityId, port: dep.definition.artifactId, owned: writtenChildOf(unit, entityId) !== undefined });
   }
   return out.sort((a, b) => a.entityId.localeCompare(b.entityId));
 }
@@ -785,35 +787,44 @@ export function repositoryUniqueKeySection(units: readonly { definition: { artif
   return `Unique keys: ${keys.map(key => `(${key.join(', ')})`).join(', ')}. On a violation, the repository \`create\` throws \`AppError('CONFLICT', 'Unique key already stored.', 409)\`.`;
 }
 
-/** What the model must do for each entity the usecase records with its parent. `cardinality: 'many'` is a list on a create and a read-and-update on an update or a transition. */
+/** What the model must do for each entity the usecase records with its parent. On a create, `cardinality: 'many'` is a list. An owned child on an update or a transition stays stored. A record the operation adds is created on every operation. */
 export function childRecordSection(records: readonly M12ChildRecordFields[] | readonly M12ChildRecord[], afterOperations: readonly string[], operation = 'create'): string {
   if (records.length === 0) return '';
-  const many = records.some(record => (record as { cardinality?: string }).cardinality === 'many');
+  const rows = records as readonly (Partial<M12ChildRecordFields> & M12ChildRecord)[];
+  const laterWrite = operation === 'update' || operation === 'transition';
+  const stored = rows.filter(record => laterWrite && record.owned === true);
+  const written = rows.filter(record => !(laterWrite && record.owned === true));
   const order = afterOperations.length
     ? `The entity this usecase writes lives outside the module: record the child only once the call to ${afterOperations.map(name => `\`${name}\``).join(', ')} has answered with success, never before it and never when it refused.`
-    : operation !== 'create' && many
-      ? 'Read the children already stored and update them in the same transaction as the entity. Do not create an item.'
-      : 'Record the child after the write of the entity, in the same transaction, so both are saved or neither is.';
-  const listed = (records as readonly Partial<M12ChildRecordFields>[]).flatMap(record => record.fields?.length
+    : 'Record the child after the write of the entity, in the same transaction, so both are saved or neither is.';
+  const listed = written.flatMap(record => record.fields?.length
     ? [`Fields of ${record.entityId} (a missing one is an error that names it, not a value made up):`, ...record.fields.map(field => `- ${field.path} (${field.type}, ${field.required ? 'required' : 'optional'}): ${field.origin}`)]
     : []);
   const lineOf = (record: { entityId: string; port: string; cardinality?: string; relationshipId?: string }): string => {
-    if (record.cardinality === 'many' && operation !== 'create') {
-      return `- ${record.entityId}: read the records already stored through \`const repository = resolveRepository<${record.port}>(ctx, '${record.port}')\`, then update each one as the l4 describes. Do not create an item.`;
-    }
     if (record.cardinality === 'many') {
       const member = record.relationshipId || `${record.entityId.charAt(0).toLowerCase()}${record.entityId.slice(1)}s`;
       return `- ${record.entityId}: the input carries \`${member}: ${record.entityId}[]\`. For each item, \`const repository = resolveRepository<${record.port}>(ctx, '${record.port}')\`, then \`await repository.create(item)\`. One create per item. Do not create an item the input does not carry.`;
     }
     return `- ${record.entityId}: \`const repository = resolveRepository<${record.port}>(ctx, '${record.port}')\`, then \`await repository.create(record)\`.`;
   };
-  return section('Records this usecase writes with its entity', [
-    'The L4 says the entity below has no step of its own: the usecase that writes its parent records it. Each one is a port dependency of this usecase.',
-    ...records.map(record => lineOf(record)),
-    order,
-    'A field whose origin is named below comes from that origin. Another value the system fills is the one the l4 description of the field gives, never the screen\'s and never a value made up. A value the L4 does not give is not made up: if one is missing, say so in the error, do not use a default.',
-    ...(listed.length ? [listed.join('\n')] : []),
-  ].join('\n\n'));
+  const parts: string[] = [];
+  if (stored.length) {
+    parts.push(
+      'The L4 says the entity below has no step of its own. Each one is a port dependency of this usecase.',
+      ...stored.map(record => `- ${record.entityId}`),
+      'The stored child records stay as they are, unless the L4 says this operation changes them. Never create a child record.',
+    );
+  }
+  if (written.length) {
+    parts.push(
+      'The L4 says the entity below has no step of its own: the usecase that writes its parent records it. Each one is a port dependency of this usecase.',
+      ...written.map(record => lineOf(record)),
+      order,
+      'A field whose origin is named below comes from that origin. Another value the system fills is the one the l4 description of the field gives, never the screen\'s and never a value made up. A value the L4 does not give is not made up: if one is missing, say so in the error, do not use a default.',
+      ...(listed.length ? [listed.join('\n')] : []),
+    );
+  }
+  return section('Records this usecase writes with its entity', parts.join('\n\n'));
 }
 
 /** What the model must do for each event of the usecase: publish it after the write, in the transaction, with the bound context. */

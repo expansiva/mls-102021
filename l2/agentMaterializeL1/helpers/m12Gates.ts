@@ -204,29 +204,28 @@ export function emptyRequiredProblems(code: string, inputs: ReadonlyMap<string, 
 export interface M12ChildRecord {
   entityId: string;
   port: string;
+  /** d1_413 s6b: the parent owns this child (`def.data.children`). Absent or false: the operation adds the record (`affects`). */
+  owned?: boolean;
 }
 
 /**
- * d1_221: on a `create` (and on any operation that is not `update` or `transition`, and when the operation is absent) the usecase records
- * each child with its parent: the repository of the child's port is resolved and `<repository>.create(` is called, and when the usecase
- * makes calls of a connection (an outside parent) the record comes after the last of them, since the L4 says it is written once the outside
- * system accepts. Reading the port, importing it or naming it does not count.
- * d1_413 s5: on `update` and `transition` the child already exists. The usecase resolves the port and does not call `.create(` on it.
+ * d1_221: the usecase records each added record (`affects`, `owned` not set) with the entity it writes, on every operation: the repository
+ * of the port is resolved and `<repository>.create(` is called, and when the usecase makes calls of a connection (an outside parent) the
+ * record comes after the last of them, since the L4 says it is written once the outside system accepts. Reading the port, importing it or
+ * naming it does not count. The same rule holds for an owned child on `create`, on any other operation, and when the operation is absent.
+ * d1_413 s6b: an owned child (`def.data.children`) on `update` or `transition` stays stored. The only refusal is `<repository>.create(`
+ * (`CHILD_CREATED_ON_UPDATE`). Resolving the port, or reading it, is allowed and not required.
  */
 export function childRecordProblems(code: string, records: readonly M12ChildRecord[], afterOperations: readonly string[], operation?: string): string[] {
   const clean = withoutComments(code);
   const problems: string[] = [];
-  const keepsStored = operation === 'update' || operation === 'transition';
+  const laterWrite = operation === 'update' || operation === 'transition';
   for (const record of records) {
     const bound = new RegExp(String.raw`(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=\s*(?:await\s+)?resolveRepository\s*<\s*${record.port}\s*>`, 'u').exec(clean)?.[1] ?? '';
     const create = bound ? new RegExp(String.raw`\b${bound}\s*\.\s*create\s*\(`, 'u').exec(clean) : null;
-    if (keepsStored) {
-      if (!bound) {
-        problems.push(`CHILD_PORT_UNUSED: the usecase must resolve the port of ${record.entityId} to read the stored children and update them, without creating an item`);
-        continue;
-      }
+    if (laterWrite && record.owned === true) {
       if (create) {
-        problems.push(`CHILD_CREATED_ON_UPDATE: ${record.entityId} is created only by the usecase that creates its parent; read the stored items through the port and update them, do not create one`);
+        problems.push(`CHILD_CREATED_ON_UPDATE: ${record.entityId} is created only by the usecase that creates its parent. The stored child records stay as they are, unless the L4 says this operation changes them. Never create a child record.`);
       }
       continue;
     }

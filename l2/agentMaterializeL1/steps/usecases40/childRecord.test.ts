@@ -60,7 +60,7 @@ async function withHost<T>(run: () => Promise<T>): Promise<T> {
 
 void test('d1_221 s2: the entities a usecase records are the ports of its def that are not its own entity, and only those', () => {
   const withChild = setup(true);
-  assert.deepEqual(childRecordsOf(withChild.ctx, withChild.create), [{ entityId: 'Publication', port: 'PublicationRepository' }]);
+  assert.deepEqual(childRecordsOf(withChild.ctx, withChild.create), [{ entityId: 'Publication', port: 'PublicationRepository', owned: false }]);
   const alone = setup(false);
   assert.deepEqual(childRecordsOf(alone.ctx, alone.create), []);
 });
@@ -359,11 +359,16 @@ void test('d1_413 s4: origins name the field, and a many child is a list only on
   assert.match(lines, /price: read from MenuItem\.details\.price through the usecase `listMenuItem`/u);
   assert.match(lines, /registrantId: through the MDM call `createPerson` and `attachRole` \(`register\.createOrAttach`\)/u);
   assert.match(lines, /openedAt: the moment of the write/u);
-  const child = { entityId: 'ContratoItem', port: 'ContratoItemRepository', cardinality: 'many', relationshipId: 'contratoItens' };
+  const child = { entityId: 'ContratoItem', port: 'ContratoItemRepository', cardinality: 'many', relationshipId: 'contratoItens', owned: true };
   const created = childRecordSection([child], [], 'create');
   assert.match(created, /contratoItens: ContratoItem\[\]/u);
   assert.match(created, /One create per item/u);
   const returned = childRecordSection([child], [], 'transition');
-  assert.match(returned, /Do not create an item/u);
-  assert.equal(/repository\.create/u.test(returned), false);
+  // s6b: only an owned child stays stored. The prompt does not tell the model to read or update it.
+  assert.match(returned, /The stored child records stay as they are, unless the L4 says this operation changes them\. Never create a child record\./u);
+  assert.equal(/resolveRepository|repository\.create|read the records|Read the children/u.test(returned), false);
+  const added = childRecordSection([{ entityId: 'ConductChange', port: 'ConductChangeRepository', owned: false }], [], 'update');
+  assert.match(added, /resolveRepository<ConductChangeRepository>\(ctx, 'ConductChangeRepository'\)/u);
+  assert.match(added, /await repository\.create\(record\)/u);
+  assert.equal(/stay as they are/u.test(added), false);
 });
