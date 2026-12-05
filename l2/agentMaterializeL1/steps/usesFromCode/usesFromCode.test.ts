@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { applyUsesFromCodeHolds, buildM12Report } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
 import { applyUsesFromCode, mergeReceipts, resolveDefReceipt } from '/_102021_/l2/agentMaterializeL1/steps/usesFromCode/applyUsesFromCode.js';
 import { runUsesFromCode } from '/_102021_/l2/agentMaterializeL1/steps/usesFromCode/agentM12UsesFromCode.js';
 import { calledUsecaseImports, usesFromCodeReport, type UsesFromCodeReport } from '/_102021_/l2/agentMaterializeL1/steps/usesFromCode/usesFromCode.js';
@@ -461,4 +462,35 @@ void test('a commit keeps the receipts of the defs it does not rewrite', () => {
   assert.equal(next.get(`l1/${MOD}/layer_1_external/adapters/http/controllers/other.defs.ts`), 'sha256:other');
   assert.equal(next.get(`l1/${MOD}/layer_1_external/adapters/http/controllers/${PAGE}.defs.ts`), 'sha256:new');
   assert.equal(prior.get(`l1/${MOD}/layer_1_external/adapters/http/controllers/${PAGE}.defs.ts`), 'sha256:old');
+});
+
+void test('a report with no usesFromCode hold stays complete', () => {
+  const absent = buildM12Report(PROJECT, MOD, [], [], [], null);
+  applyUsesFromCodeHolds(absent, null);
+  assert.equal(absent.status, 'complete');
+  const empty = buildM12Report(PROJECT, MOD, [], [], [], null);
+  applyUsesFromCodeHolds(empty, { refusals: [], notWritten: [] });
+  assert.equal(empty.status, 'complete');
+  assert.deepEqual(empty.open, []);
+});
+
+void test('notWritten, a refusal, unresolved and an error make the report partial', () => {
+  const report = buildM12Report(PROJECT, MOD, [], [], [], null);
+  applyUsesFromCodeHolds(report, {
+    notWritten: [`page ${PAGE} was not written: no D1 receipt for the request def`],
+    refusals: [{ route: ROUTE_A, usecase: 'readEntB', entity: 'EntB' }],
+    unresolved: 'grants missing',
+    error: 'write failed',
+  });
+  assert.equal(report.status, 'partial');
+  assert.equal(report.open[0]?.unitId, PAGE);
+  assert.equal(report.open[0]?.status, 'blocked');
+  assert.equal(report.open[1]?.unitId, ROUTE_A);
+  assert.match(report.open[1]?.diagnostic || '', /no grant on EntB/);
+  assert.deepEqual(report.open.map(item => item.code), [
+    'USES_FROM_CODE_NOT_WRITTEN',
+    'AUTHORITY_REQUIRED_BY_CODE',
+    'USES_FROM_CODE_UNRESOLVED',
+    'USES_FROM_CODE_UNRESOLVED',
+  ]);
 });

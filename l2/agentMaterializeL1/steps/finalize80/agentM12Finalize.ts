@@ -46,6 +46,50 @@ function isServeSkip(item: { status: string; code: string }): boolean {
   return item.status === 'skipped' && item.code === SERVE_ROUTE_NO_PAGE_TEST;
 }
 
+/** `open` has no `held`. `blocked` is the state the report already uses for a unit that is waiting. */
+const USES_FROM_CODE_WAIT: M12UnitState = 'blocked';
+
+export interface UsesFromCodeHoldFile {
+  notWritten?: unknown;
+  refusals?: unknown;
+  unresolved?: unknown;
+  error?: unknown;
+}
+
+/** Pages the uses-from-code step left unwritten, and refusals it recorded. Empty when the file says nothing. */
+export function openFromUsesFromCode(file: UsesFromCodeHoldFile | null | undefined): M12Report['open'] {
+  if (!file || typeof file !== 'object') return [];
+  const open: M12Report['open'] = [];
+  const notes = Array.isArray(file.notWritten) ? file.notWritten : [];
+  for (const note of notes) {
+    const text = String(note);
+    const page = /^page (\S+) was not written\b/u.exec(text)?.[1] ?? 'usesFromCode';
+    open.push({ layer: 'requests', unitId: page, status: USES_FROM_CODE_WAIT, code: 'USES_FROM_CODE_NOT_WRITTEN', diagnostic: clip(text, 600) });
+  }
+  const refusals = Array.isArray(file.refusals) ? file.refusals : [];
+  for (const item of refusals) {
+    const refusal = item && typeof item === 'object' ? item as { route?: unknown; usecase?: unknown; entity?: unknown } : {};
+    const route = String(refusal.route ?? '');
+    open.push({
+      layer: 'requests',
+      unitId: route || 'usesFromCode',
+      status: USES_FROM_CODE_WAIT,
+      code: 'AUTHORITY_REQUIRED_BY_CODE',
+      diagnostic: clip(`route ${route} cannot use ${String(refusal.usecase ?? '')}: the actor has no grant on ${String(refusal.entity ?? '')}`, 600),
+    });
+  }
+  if (file.unresolved) open.push({ layer: 'requests', unitId: 'usesFromCode', status: USES_FROM_CODE_WAIT, code: 'USES_FROM_CODE_UNRESOLVED', diagnostic: clip(String(file.unresolved), 600) });
+  if (file.error) open.push({ layer: 'requests', unitId: 'usesFromCode', status: USES_FROM_CODE_WAIT, code: 'USES_FROM_CODE_UNRESOLVED', diagnostic: clip(String(file.error), 600) });
+  return open;
+}
+
+export function applyUsesFromCodeHolds(report: M12Report, file: UsesFromCodeHoldFile | null | undefined): void {
+  const extra = openFromUsesFromCode(file);
+  if (!extra.length) return;
+  report.open.push(...extra);
+  report.status = 'partial';
+}
+
 export function buildM12Report(project: number, moduleName: string, units: readonly M12UnitStatus[], missing: readonly string[], defProblems: M12Report['defProblems'], registration: M12Report['registration'], smoke?: M12SmokeState): M12Report {
   const counts: Record<M12UnitState, number> = { done: 0, reused: 0, blocked: 0, gap: 0, failed: 0, skipped: 0 };
   const byLayer: M12Report['byLayer'] = {};
@@ -135,6 +179,7 @@ export async function writeModuleReport(run: M12RunArgs, selected: readonly M12U
     ? await readJsonOptional<{ action: string; detail: string }>(registrationFile(project, moduleName))
     : null;
   const report = buildM12Report(project, moduleName, units, missing, problems, registration ? { action: registration.action, detail: registration.detail } : null, await readSmokeState(project, moduleName));
+  applyUsesFromCodeHolds(report, await readJsonOptional<UsesFromCodeHoldFile>({ project, level: 1, folder: `${moduleName}/pipeline/agentMaterializeL1`, shortName: 'usesFromCode', extension: '.json' }));
   const dropped = await readJsonOptional<{ drops?: string[] }>(seedDropsFile(project, moduleName));
   if (dropped?.drops?.length) report.seedDrops = dropped.drops;
   await writeJson(reportFile(project, moduleName), { ...report, scope: run.scope, target: run.target, force: run.force });
