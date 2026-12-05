@@ -123,7 +123,7 @@ function planUsecase(
   const origins = usecase.operation === 'create'
     ? originsFor(entity.entityId, request.fieldOrigins, entity.relationships ?? [])
     : [];
-  const withResolve = mergeResolveCalls(request, entity, mdm, origins);
+  const withResolve = mergeResolveCalls(request, usecase, entity, mdm, origins);
   const children = childrenFor(entity.entityId, usecase.operation, request.childWriters, entity.relationships ?? []);
 
   const integrationPath = `l4/${request.moduleName}/integration.defs.ts`;
@@ -307,6 +307,7 @@ function resolveMdm(
     outputFields: output.map(field => ({ path: field.name })),
     contractUnread: read.unread.join('; '),
     operation: usecase.operation,
+    ...choiceArg(usecase, request),
   });
   if (!selected.length) {
     error(problems, 'MDM_CAPABILITY_MISSING', path, `MDM role ${entity.entityId} has no capability for operation ${usecase.operation}. No call was invented.`);
@@ -435,8 +436,26 @@ const WRITE_OPERATIONS = new Set(['create', 'update', 'transition']);
  * A `resolve:` origin adds the MDM call `bindMdm` already knows. Gaps of that extra call are not a refusal:
  * the field origin is recorded either way. A call the entity binding already has is not repeated.
  */
+/** Route fields answered for this usecase. Empty when the module stored no `mdmArguments`. */
+function choiceArg(
+  usecase: D1UsecaseSelection,
+  request: D1UsecaseRequest,
+): { argumentChoices: Array<{ path: string; choice: string }> } | Record<string, never> {
+  const answers = request.mdmArguments;
+  if (!answers) return {};
+  const argumentChoices: Array<{ path: string; choice: string }> = [];
+  for (const route of usecase.routes) {
+    const prefix = `${route}.`;
+    for (const [key, choice] of Object.entries(answers)) {
+      if (key.startsWith(prefix) && choice) argumentChoices.push({ path: key.slice(prefix.length), choice });
+    }
+  }
+  return argumentChoices.length ? { argumentChoices } : {};
+}
+
 function mergeResolveCalls(
   request: D1UsecaseRequest,
+  usecase: D1UsecaseSelection,
   entity: D1UsecaseEntity,
   mdm: D1UsecaseMdm | null,
   origins: readonly D1FieldOrigin[],
@@ -460,6 +479,7 @@ function mergeResolveCalls(
         inputFields: [],
         outputFields: [],
         operation: 'create',
+        ...choiceArg(usecase, request),
       });
       for (const call of bound.calls) {
         if (!calls.some(item => item.id === call.id && item.method === call.method)) calls.push(call);

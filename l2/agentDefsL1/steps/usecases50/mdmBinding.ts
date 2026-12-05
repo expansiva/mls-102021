@@ -47,6 +47,7 @@ const PLATFORM_BRANCHES = new Set<string>([
 ]);
 
 const UNRECOGNIZED_PLATFORM_SET = `MDM_PLATFORM_DETAIL_KEYS set was not recognized in ${PLATFORM_KEYS_FILE_NAME}.`;
+const UNRECOGNIZED_CONTACT_TYPES = 'ContactChannel.contactType values were not read from the platform ontology.';
 
 type ReadFacadeText = (file: D1FileInfo) => Promise<string | null>;
 
@@ -55,6 +56,22 @@ let platformKeys: ReadonlySet<string> | null = null;
 function loadedPlatformKeys(): ReadonlySet<string> {
   if (!platformKeys) throw new Error(NOT_LOADED);
   return platformKeys;
+}
+
+/** Enum values of `ContactChannel.contactType` on the ontology this file already imports. */
+function contactChannelTypes(): readonly string[] {
+  const field = mdm.subtypes.ContactChannel?.fields?.contactType;
+  const values = field && 'values' in field ? field.values : null;
+  if (!Array.isArray(values) || values.some(item => typeof item !== 'string')) {
+    throw new Error(UNRECOGNIZED_CONTACT_TYPES);
+  }
+  return values;
+}
+
+/** `contact:<tipo>` token matched to one enum value, ignoring case. Unknown stays null. */
+function platformContactType(token: string): string | null {
+  const folded = token.toLowerCase();
+  return contactChannelTypes().find(value => value.toLowerCase() === folded) ?? null;
 }
 
 /** Literals and `...Name` spreads. Anything else is an unrecognized form. */
@@ -298,6 +315,11 @@ export interface MdmBindInput {
   outputFields?: readonly MdmOutputField[] | null;
   /** Set by `mdmForOperation`. List places a packed read into `items`; other operations do not. */
   operation?: string;
+  /**
+   * d1_414 s2b. One closed answer per route field (a contact type, a doc type, `name` or `none`).
+   * Absent or empty: the plan is the contract-shaped plan.
+   */
+  argumentChoices?: ReadonlyArray<{ path: string; choice: string }>;
 }
 
 /** One field of the usecase signature output. */
@@ -602,7 +624,8 @@ export function mdmFlowGaps(
     }
   }
   if (input.inputFields && calls.some(call => call.method === 'findByContact')) {
-    if (!contactPair(input.inputFields)) {
+    const fromChoice = (input.argumentChoices ?? []).some(item => item.choice.startsWith('contact:'));
+    if (!contactPair(input.inputFields) && !fromChoice) {
       push('locate.byContact', 'findByContact needs contactType and value on this input. The locate capability does not add them.');
     }
   }
@@ -638,6 +661,22 @@ function platformPatches(input: MdmBindInput, capability: string, gaps: D1MdmGap
     if (seen.has(resolved.key)) continue;
     seen.add(resolved.key);
     args.push(contractArg(resolved.key, 'patch', resolved.argPath, capability));
+  }
+  return args;
+}
+
+/** `name` answers write `details.identification.name` through the facade key `name`. */
+function patchesFromChoices(
+  input: MdmBindInput,
+  capability: string,
+  platform: readonly D1MdmArgument[],
+): D1MdmArgument[] {
+  const args = [...platform];
+  const seen = new Set(args.map(arg => arg.name));
+  for (const item of input.argumentChoices ?? []) {
+    if (item.choice !== 'name' || seen.has('name')) continue;
+    seen.add('name');
+    args.push(contractArg('name', 'patch', item.path, capability));
   }
   return args;
 }
@@ -755,7 +794,40 @@ function createOrAttachCalls(
       contractArg('value', 'selector', contact.value.path),
     ], presentWhen(fields, [contact.type.path, contact.value.path]), 'findContact'));
   }
-  if (!platform.length && !gaps.some(gap => gap.capability === capability)) {
+  const chosenContacts: Array<{ path: string; tipo: string }> = [];
+  let docChoice = 0;
+  const docPrefix = 'doc' + 'ument:';
+  for (const item of input.argumentChoices ?? []) {
+    if (item.choice.startsWith(docPrefix) && !documentOnInput && input.capabilities.includes('locate.byDocument')) {
+      const docType = item.choice.slice(docPrefix.length);
+      if (!docType) continue;
+      docChoice += 1;
+      calls.push(point('findByDocument', capability, [
+        literalArg('docType', 'selector', docType, 'doc' + 'ument'),
+        contractArg('docId', 'selector', item.path),
+      ], [], docChoice === 1 ? 'findDocument' : 'findDocument' + String(docChoice)));
+    }
+    if (item.choice.startsWith('contact:') && !contact && input.capabilities.includes('locate.byContact')) {
+      const tipo = item.choice.slice('contact:'.length);
+      if (!tipo) continue;
+      const enumValue = platformContactType(tipo);
+      if (!enumValue) {
+        gaps.push({
+          capability: 'locate.byContact',
+          code: 'MDM_CONTACT_TYPE_UNKNOWN',
+          evidence: `Contact type ${tipo} is not a ContactChannel.contactType value.`,
+        });
+        continue;
+      }
+      chosenContacts.push({ path: item.path, tipo: enumValue });
+      calls.push(point('findByContact', capability, [
+        literalArg('contactType', 'selector', enumValue, 'contact'),
+        contractArg('value', 'selector', item.path),
+      ], [], chosenContacts.length === 1 ? 'findContact' : 'findContact' + String(chosenContacts.length)));
+    }
+  }
+  const patches = patchesFromChoices(input, capability, platform);
+  if (!patches.length && !gaps.some(gap => gap.capability === capability)) {
     gaps.push({
       capability,
       code: 'MDM_PATCH_UNBOUND',
@@ -771,9 +843,46 @@ function createOrAttachCalls(
     capabilities: [capability],
     alternative: false,
     when: locateIds.map(call => ({ kind: 'prior', call, path: 'mdmId', present: false })),
-    arguments: [...platform],
+    arguments: [...patches],
     result: ['mdmId', 'version', 'alreadyExists'],
   });
+  if (chosenContacts.length && input.capabilities.includes('link.contact')) {
+    const born: D1MdmClause = { kind: 'prior', call: 'createPerson', path: 'mdmId', present: true };
+    chosenContacts.forEach((item, index) => {
+      const createId = chosenContacts.length === 1 ? 'createContact' : 'createContact' + String(index + 1);
+      const linkId = chosenContacts.length === 1 ? 'linkContact' : 'linkContact' + String(index + 1);
+      calls.push({
+        id: createId,
+        method: 'create',
+        target: 'entity',
+        shape: 'write',
+        capabilities: ['link.contact'],
+        alternative: false,
+        when: [born],
+        arguments: [
+          literalArg('subtype', 'patch', 'ContactChannel', 'ContactChannel'),
+          literalArg('contactType', 'patch', item.tipo, 'contact'),
+          contractArg('value', 'patch', item.path, 'link.contact'),
+        ],
+        result: ['mdmId', 'version', 'alreadyExists'],
+      });
+      calls.push({
+        id: linkId,
+        method: 'link',
+        target: 'entity',
+        shape: 'write',
+        capabilities: ['link.contact'],
+        alternative: false,
+        when: [born],
+        arguments: [
+          priorArg('fromId', 'selector', ['createPerson'], 'mdmId'),
+          priorArg('toId', 'selector', [createId], 'mdmId'),
+          literalArg('type', 'parameter', 'HasContact', 'HasContact'),
+        ],
+        result: ['id', 'fromId', 'toId', 'type'],
+      });
+    });
+  }
   calls.push({
     id: 'attachRole',
     method: 'attachRole',
@@ -1091,9 +1200,10 @@ function proveArgument(
     }
     if (arg.name === 'expectedVersion' || input.inputFields == null) return;
     // A facade object (privacyConsent) is one argument. The input may list only a subfield.
+    // A route field named by an mdmArgument answer is a source even when the MDM contract does not list it.
     const onInput = input.inputFields.some(field =>
       field.path === origin.path || field.path.startsWith(`${origin.path}.`),
-    );
+    ) || (input.argumentChoices ?? []).some(item => item.path === origin.path);
     if (!onInput) {
       push(capability, `${call.id} argument ${arg.name} reads ${origin.path}, which is not on this input.`);
       return;

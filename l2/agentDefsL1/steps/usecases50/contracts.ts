@@ -359,6 +359,8 @@ export interface D1UsecaseRequest {
   childWriters?: D1ChildWriter[];
   /** d1_413: `<Entity>.<field>` → accepted origin. Absent when the module asked nothing. */
   fieldOrigins?: Record<string, string>;
+  /** d1_414 s2b: `<route>.<field>` → `contact:<tipo>` | `document:<tipo>` | `name` | `none`. Absent when no route asked. */
+  mdmArguments?: Record<string, string>;
   sourceFindings?: D1SourceFinding[];
   sourceHashes?: D1SourceHash[];
   /** Raw dependency texts. The fidelity reader uses these, not the draft. */
@@ -428,8 +430,9 @@ export interface D1MdmGap {
    * MDM_PATCH_UNBOUND: a field the facade cannot patch.
    * MDM_ARGUMENT_UNBOUND: a required argument has no contract, context, literal or earlier result.
    * MDM_CONTRACT_UNREAD: the route contract was not read, so a call that needs one was not emitted.
+   * MDM_CONTACT_TYPE_UNKNOWN: a contact: answer does not match a ContactChannel.contactType value.
    */
-  code: 'MDM_UNBOUND' | 'MDM_PATCH_UNBOUND' | 'MDM_ARGUMENT_UNBOUND' | 'MDM_CONTRACT_UNREAD';
+  code: 'MDM_UNBOUND' | 'MDM_PATCH_UNBOUND' | 'MDM_ARGUMENT_UNBOUND' | 'MDM_CONTRACT_UNREAD' | 'MDM_CONTACT_TYPE_UNKNOWN';
   evidence: string;
 }
 

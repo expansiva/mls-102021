@@ -375,7 +375,9 @@ function originResolveCalls(data: Record<string, unknown>, mdm: D1UsecaseMdm, en
       return [item.capability];
     }),
   );
-  return mdm.calls.length > 0 && mdm.calls.every(call => call.capabilities.every(name => allowed.has(name)));
+  // d1_414 s2b: the contact channel and its HasContact link belong to the same resolve plan.
+  return mdm.calls.length > 0 && mdm.calls.every(call => call.capabilities.every(name =>
+    allowed.has(name) || name === 'link.contact'));
 }
 
 function readMdm(data: Record<string, unknown>): D1UsecaseMdm | null {

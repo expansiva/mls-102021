@@ -369,6 +369,7 @@ async function usecaseRequest(
     contexts,
     childWriters: bundle.childWriters,
     ...(snapshot.selection.fieldOrigins ? { fieldOrigins: snapshot.selection.fieldOrigins } : {}),
+    ...(snapshot.selection.mdmArguments ? { mdmArguments: snapshot.selection.mdmArguments } : {}),
     sourceFindings: bundle.findings,
     sourceHashes: bundle.hashes,
     files: bundle.files,
