@@ -39,7 +39,7 @@ import { assembleD1Input, d1SourceKey, persistD1Input, readD1Derivation, readD1I
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
 import { D1_RESOLVE_VERSION, type D1ResolveAttempt, type D1ResolveReceipt, type D1ResolveUnit, type D1ResolveWork } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 import { recordHeldReport } from '/_102021_/l2/agentDefsL1/steps/finalize80/heldReport.js';
-import { answersByRoute, buildResolveReceipt, callInputUnits, callUnitsAnswered, checkResolveReply, derivedSourcesUnits, fieldOriginUnits, isCallUnit, isDerivedUnit, isFieldOriginUnit, isRequestSourcesUnit, KEPT_TRACE, keptRoutes, receiptAnswersDerived, requestSourcesUnits, resolveUnits, settledGapAnswers, sourcesDrift, unaskedGaps, withKeptAnswers } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
+import { answersByRoute, buildResolveReceipt, callInputUnits, callUnitsAnswered, checkResolveReply, derivedSourcesUnits, fieldOriginUnits, isCallUnit, isDerivedUnit, isFieldOriginUnit, isMdmArgumentUnit, isRequestSourcesUnit, KEPT_TRACE, keptRoutes, mdmArgumentUnits, receiptAnswersDerived, requestSourcesUnits, resolveUnits, settledGapAnswers, sourcesDrift, unaskedGaps, withKeptAnswers } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
 import {
   readResolveAttempt,
   readResolveReceipt,
@@ -102,7 +102,7 @@ export async function beforeD1ResolvePromptStep(
     return stopStep(context, parentStep, step, hookSequential, `Sources changed after input20 sealed the snapshot${drift.length ? `: ${drift.join(', ')}` : ''}. resolve25 wrote nothing. Run /run again.`);
   }
   const kept = await readResolveReceipt(project, moduleName);
-  const units = resolveUnits(artifacts, derivation.selection?.callInputGaps ?? [], derivation.selection?.derivedSourcesGaps ?? [], derivation.selection?.requestSourcesGaps ?? [], derivation.selection?.fieldOriginGaps ?? []);
+  const units = resolveUnits(artifacts, derivation.selection?.callInputGaps ?? [], derivation.selection?.derivedSourcesGaps ?? [], derivation.selection?.requestSourcesGaps ?? [], derivation.selection?.fieldOriginGaps ?? [], derivation.selection?.mdmArgumentGaps ?? []);
   // Same sources: the receipt is kept only when it answers every gap the derivation with those answers opens now.
   if (kept && kept.sourceKey === sourceKey && receiptAnswersDerived(kept, artifacts) && callUnitsAnswered(kept, units)) {
     return finish(context, parentStep, step, hookSequential, pipeline, kept, `resolve25 kept the answers for ${moduleName}. No model was called.`, 0);
@@ -345,8 +345,8 @@ async function barrier(
   // d1_269: the answers of the routes may bring a usecase into the plan (the route `lerArquivo` takes `getRepositoryEntry`, which the derivation without
   // answers drops): a required field of its call that no field names is asked in this round, once. d1_396 s2: the same for the sources of a ddm read.
   const answered = await assembleD1Input(prompt.project, prompt.moduleName, settledGapAnswers(work, attempts));
-  const askedCalls = new Set(work.units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isRequestSourcesUnit(unit) || isFieldOriginUnit(unit)).map(unit => unit.route));
-  for (const unit of [...callInputUnits(answered.selection.callInputGaps ?? []), ...derivedSourcesUnits(answered.selection.derivedSourcesGaps ?? []), ...requestSourcesUnits(answered.selection.requestSourcesGaps ?? []), ...fieldOriginUnits(answered.selection.fieldOriginGaps ?? [])]) {
+  const askedCalls = new Set(work.units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isRequestSourcesUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit)).map(unit => unit.route));
+  for (const unit of [...callInputUnits(answered.selection.callInputGaps ?? []), ...derivedSourcesUnits(answered.selection.derivedSourcesGaps ?? []), ...requestSourcesUnits(answered.selection.requestSourcesGaps ?? []), ...fieldOriginUnits(answered.selection.fieldOriginGaps ?? []), ...mdmArgumentUnits(answered.selection.mdmArgumentGaps ?? [])]) {
     if (askedCalls.has(unit.route) || ask.some(item => item.route === unit.route)) continue;
     ask.push({ unitId: `c${work.units.length + ask.length}`, ...unit });
   }

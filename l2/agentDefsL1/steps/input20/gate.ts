@@ -43,6 +43,7 @@ import { callInputGaps, callInputsOf } from '/_102021_/l2/agentDefsL1/steps/inpu
 import { applyDerivedSourceUses, derivedSourcesGaps, derivedSourcesOf } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { applyRequestSourceUses, requestSourcesGaps, requestSourcesMap } from '/_102021_/l2/agentDefsL1/steps/input20/requestSources.js';
 import { fieldOriginGaps, fieldOriginKey, readFieldOrigins } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
+import { mdmArgumentGaps, mdmArgumentKey, readMdmArguments } from '/_102021_/l2/agentDefsL1/steps/input20/mdmArguments.js';
 import { callNamesEntity, externalCallsOf, externalUsecaseForCall, routeCallsOf, routeWriteCalls, splitExternalUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/externalCalls.js';
 import { parseD2WriteKey } from '/_102020_/l2/helpers/defsInput/writeKey.js';
 import type {
@@ -474,6 +475,27 @@ export function buildD1InputSnapshot(
       item.entityId,
     );
   }
+  const argumentGaps = mdmArgumentGaps({
+    entities: artifacts.entities,
+    usecases: generatedUsecases,
+    requests,
+    routes: [...contractV2.values()].flatMap(definition => definition.routes.map(route => ({
+      route: route.route,
+      input: route.input,
+      description: route.jsdoc?.input?.trim() || route.jsdoc?.raw?.trim() || '',
+    }))),
+    origins: origins.origins,
+  });
+  const argumentChoices = readMdmArguments(argumentGaps, answers);
+  for (const item of argumentChoices.invalid) {
+    error(
+      problems,
+      'MDM_ARGUMENT_INVALID',
+      mdmArgumentKey(item.route, item.field),
+      `Field ${item.route}.${item.field} answered '${item.choice}', which is not a candidate. Choose one of: ${item.candidates.join(', ')}.`,
+      item.route,
+    );
+  }
   for (const usecase of generatedUsecases) {
     const chosen = callInputsOf(usecase.usecaseId, callGaps, answers);
     if (chosen.length) usecase.callInputs = chosen;
@@ -511,6 +533,10 @@ export function buildD1InputSnapshot(
       ...(originGaps.length ? {
         fieldOriginGaps: originGaps,
         fieldOrigins: origins.origins,
+      } : {}),
+      ...(argumentGaps.length ? {
+        mdmArgumentGaps: argumentGaps,
+        mdmArguments: argumentChoices.arguments,
       } : {}),
     },
     files,

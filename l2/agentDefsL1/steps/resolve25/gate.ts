@@ -1,8 +1,9 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/gate.ts" enhancement="_blank"/>
 
-import { D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_GAP_NONE, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1CallInputGap, type D1DerivedSourcesGap, type D1FieldOriginGap, type D1InputArtifacts, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_GAP_NONE, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1CallInputGap, type D1DerivedSourcesGap, type D1FieldOriginGap, type D1InputArtifacts, type D1MdmArgumentGap, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { derivedSourcePath, derivedSourcesRoute } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { fieldOriginKey, fieldOriginRoute } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
+import { mdmArgumentKey, mdmArgumentRoute } from '/_102021_/l2/agentDefsL1/steps/input20/mdmArguments.js';
 import { requestSourcePath, requestSourcesAnswerRoute } from '/_102021_/l2/agentDefsL1/steps/input20/requestSources.js';
 import { applyResolutions, deriveRequest } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
@@ -60,6 +61,28 @@ export const FIELD_ORIGIN_PAGE = 'fieldOrigin';
 
 export function isFieldOriginUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
   return unit.route.startsWith(D1_FIELD_ORIGIN_ROUTE_PREFIX);
+}
+
+/** d1_414 s2a: one MDM argument, `mdmArgument:<route>.<field>`. It has no contract route. Asked after a `resolve:*` answer. */
+export const MDM_ARGUMENT_PAGE = 'mdmArgument';
+
+export function isMdmArgumentUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
+  return unit.route.startsWith(D1_MDM_ARGUMENT_ROUTE_PREFIX);
+}
+
+/** One unit per route field. One gap, the candidates the code closed, `none` last. */
+export function mdmArgumentUnits(gaps: readonly D1MdmArgumentGap[]): Array<Omit<D1ResolveUnit, 'unitId'>> {
+  return [...gaps].sort((left, right) => mdmArgumentRoute(left.route, left.field).localeCompare(mdmArgumentRoute(right.route, right.field))).map(gap => ({
+    route: mdmArgumentRoute(gap.route, gap.field),
+    pageId: MDM_ARGUMENT_PAGE,
+    gaps: [{
+      gapId: 'g0',
+      path: mdmArgumentKey(gap.route, gap.field),
+      kind: 'mdmArgument' as const,
+      reason: gap.description,
+      candidates: [...gap.candidates],
+    }],
+  }));
 }
 
 /** One unit per field. One gap, the candidates the code closed, and no `none`. */
@@ -158,6 +181,7 @@ export function resolveUnits(
   derivedGaps: readonly D1DerivedSourcesGap[] = [],
   requestGaps: readonly D1RequestSourcesGap[] = [],
   originGaps: readonly D1FieldOriginGap[] = [],
+  argumentGaps: readonly D1MdmArgumentGap[] = [],
 ): D1ResolveUnit[] {
   const routes: Array<Omit<D1ResolveUnit, 'unitId'>> = [];
   for (const [pageId, definition] of readContractV2(artifacts.contractTexts)) {
@@ -178,7 +202,7 @@ export function resolveUnits(
     }
   }
   routes.sort((left, right) => left.route.localeCompare(right.route));
-  routes.push(...callInputUnits(callGaps), ...derivedSourcesUnits(derivedGaps), ...requestSourcesUnits(requestGaps), ...fieldOriginUnits(originGaps));
+  routes.push(...callInputUnits(callGaps), ...derivedSourcesUnits(derivedGaps), ...requestSourcesUnits(requestGaps), ...fieldOriginUnits(originGaps), ...mdmArgumentUnits(argumentGaps));
   return routes.map((item, index) => ({ unitId: `r${index}`, ...item }));
 }
 
@@ -301,7 +325,7 @@ export function withKeptAnswers(built: D1ResolveReceipt, previous: D1ResolveRece
  * d1_399 s2b: a calculated-field source (`requestSources:` / `requestValue:`) does not decide this. A receipt saved before those units existed stays kept.
  */
 export function callUnitsAnswered(receipt: D1ResolveReceipt, units: readonly D1ResolveUnit[]): boolean {
-  return units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isFieldOriginUnit(unit)).every(unit => {
+  return units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit)).every(unit => {
     const row = receipt.routes.find(item => item.route === unit.route);
     return !!row && unit.gaps.every(gap => row.answers.some(answer => answer.gapKey === resolveGapKey(unit.route, gap)));
   });

@@ -152,7 +152,7 @@ export interface D1RequestRelatedField {
 }
 
 /** What a gap asks (d1_62). Each kind has its own closed candidates, computed by code. */
-export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'fieldOrigin';
+export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'fieldOrigin' | 'mdmArgument';
 
 /** The answer that leaves a gap open. Always the last candidate. */
 export const D1_GAP_NONE = 'none';
@@ -290,10 +290,28 @@ export const D1_REQUEST_VALUE_ROUTE_PREFIX = 'requestValue:';
 /** The route a field-origin unit of resolve25 is named by, per field: `fieldOrigin:<Entity>.<field>`. */
 export const D1_FIELD_ORIGIN_ROUTE_PREFIX = 'fieldOrigin:';
 
+/** The route an MDM-argument unit of resolve25 is named by, per route field: `mdmArgument:<route>.<field>`. */
+export const D1_MDM_ARGUMENT_ROUTE_PREFIX = 'mdmArgument:';
+
 /**
  * d1_413 s2: where a `filledBy: system` field of an entity a write usecase stores gets its value.
  * The code closes the candidates (`input`, `session` only for a person role, `fromRelated:<relationship>.<field>`, `resolve:<capability>`). No `none`.
  */
+/**
+ * d1_414 s2a: one input field of a route whose `uses` include a `create` of an entity a `resolve:*` field origin names.
+ * The code closes the candidates from the role that field points at. `none` is always last.
+ */
+export interface D1MdmArgumentGap {
+  /** Contract route, `inscricaoEvento.eventos_publico.registerToEvent`. */
+  route: string;
+  /** Scalar input path. Nested members use dots (`event.id`). */
+  field: string;
+  /** Closed choices. `none` is last. */
+  candidates: string[];
+  /** What the model reads: the field path, its type, and the route input text. */
+  description: string;
+}
+
 export interface D1FieldOriginGap {
   entityId: string;
   /** Field path. Nested scalars use dots (`details.unitPrice`). */
@@ -402,6 +420,13 @@ export interface D1InputSnapshot {
     fieldOriginGaps?: D1FieldOriginGap[];
     /** `<Entity>.<field>` → the accepted choice. A field still unanswered is absent. Present with `fieldOriginGaps`. */
     fieldOrigins?: Record<string, string>;
+    /**
+     * d1_414 s2a: which input of a route that writes an entity through `resolve:*` feeds the MDM call.
+     * Present only when there is one. Absent, the snapshot matches a run that never asked.
+     */
+    mdmArgumentGaps?: D1MdmArgumentGap[];
+    /** `<route>.<field>` → the accepted choice. A field still unanswered is absent. Present with `mdmArgumentGaps`. */
+    mdmArguments?: Record<string, string>;
   };
   files: D1PlannedFile[];
   removed: D1RemovedItem[];

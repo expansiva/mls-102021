@@ -820,6 +820,25 @@ export function inputNamesOf(input: string): string[] {
   return members(input).map(member => member.name);
 }
 
+/** Scalar members of a route input, including those under an inline object. An object and an array are not scalars. */
+export function inputScalarsOf(input: string): Array<{ path: string; type: string }> {
+  const out: Array<{ path: string; type: string }> = [];
+  const walk = (source: string, prefix: string): void => {
+    for (const member of members(source)) {
+      const path = prefix ? `${prefix}.${member.name}` : member.name;
+      const type = member.type.trim();
+      if (type.startsWith('{')) {
+        walk(type, path);
+        continue;
+      }
+      if (type.endsWith('[]') || type.startsWith('Array<')) continue;
+      out.push({ path, type });
+    }
+  };
+  walk(input, '');
+  return out;
+}
+
 /** Members of an interface body or of an inline object type, in order. */
 function members(source: string): Member[] {
   let text = source.trim();
