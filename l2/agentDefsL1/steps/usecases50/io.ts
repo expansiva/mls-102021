@@ -12,6 +12,7 @@ import type { D1InputSnapshot } from '/_102021_/l2/agentDefsL1/steps/input20/con
 import { readD1Input } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
 import { buildUsecaseContexts, capabilityNames, loadVerifiedSources, namespaceOf, ontologyTransitions, platformFieldPaths } from '/_102021_/l2/agentDefsL1/steps/usecases50/context.js';
 import { derivedReadOf } from '/_102021_/l2/agentDefsL1/steps/usecases50/derivedRead.js';
+import { l4FieldRefs, l4Relationships } from '/_102021_/l2/agentDefsL1/steps/usecases50/origins.js';
 import { D1_PERSISTENCE_VERSION, type D1PersistenceBuild } from '/_102021_/l2/agentDefsL1/steps/persistence40/contracts.js';
 import type { D1AttemptTrace } from '/_102021_/l2/agentDefsL1/steps/usecases50/dispatch.js';
 import { buildD1Usecases } from '/_102021_/l2/agentDefsL1/steps/usecases50/gate.js';
@@ -367,6 +368,7 @@ async function usecaseRequest(
     contracts: bundle.contracts,
     contexts,
     childWriters: bundle.childWriters,
+    ...(snapshot.selection.fieldOrigins ? { fieldOrigins: snapshot.selection.fieldOrigins } : {}),
     sourceFindings: bundle.findings,
     sourceHashes: bundle.hashes,
     files: bundle.files,
@@ -408,7 +410,18 @@ function entityView(plan: D1DomainBuild['entities'][number], body: unknown | nul
     enumerations: (plan.enumerations || []).map(item => ({ path: item.path, values: [...item.values] })),
     capabilities: capabilityNames(body),
     platformFields: platformFieldPaths(body),
+    ...relationshipFields(body),
     ...derivedReadFields(body, derivedSources),
+  };
+}
+
+function relationshipFields(body: unknown | null): { relationships?: ReturnType<typeof l4Relationships>; fieldRefs?: Record<string, string[]> } {
+  const relationships = l4Relationships(body);
+  const fieldRefs = l4FieldRefs(body);
+  if (!relationships.length && !Object.keys(fieldRefs).length) return {};
+  return {
+    ...(relationships.length ? { relationships } : {}),
+    ...(Object.keys(fieldRefs).length ? { fieldRefs } : {}),
   };
 }
 

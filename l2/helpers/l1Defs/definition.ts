@@ -79,7 +79,7 @@ const DATA_KEYS: Record<M1ArtifactType, { required: readonly string[]; optional:
   repositoryAdapter: { required: ['entityId', 'portId', 'tableId', 'columns'], optional: [], nonempty: ['columns'] },
   usecase: {
     required: ['usecaseId', 'entityId', 'operation', 'rulesApplied', 'effects'],
-    optional: ['transitionRef', 'mdm', 'derivedRead', 'arrivalTransitions', 'stateFrom', 'calls'],
+    optional: ['transitionRef', 'mdm', 'derivedRead', 'arrivalTransitions', 'stateFrom', 'calls', 'origins', 'children'],
     nonempty: [],
   },
   httpController: { required: ['pageId', 'handlers'], optional: [], nonempty: ['handlers'] },
@@ -601,6 +601,50 @@ export function callsIssues(data: Record<string, unknown>, issues: string[]): vo
   });
 }
 
+const ORIGIN_KINDS = ['input', 'session', 'computed', 'fromRelated', 'resolve'] as const;
+
+/** d1_413 s3: closed field origins and 1:N children on a write usecase. Absent when there is nothing to say. */
+export function fieldOriginUseIssues(data: Record<string, unknown>, issues: string[]): void {
+  if (data.origins !== undefined) {
+    if (!Array.isArray(data.origins)) issues.push('Missing field data.origins.');
+    else data.origins.forEach((item, index) => originItemIssues(item, `data.origins.${index}`, issues));
+  }
+  if (data.children !== undefined) {
+    if (!Array.isArray(data.children)) issues.push('Missing field data.children.');
+    else data.children.forEach((item, index) => childItemIssues(item, `data.children.${index}`, issues));
+  }
+}
+
+function originItemIssues(item: unknown, path: string, issues: string[]): void {
+  if (!isRecord(item)) {
+    issues.push(`Missing field ${path}.`);
+    return;
+  }
+  const kind = item.kind;
+  if (typeof kind !== 'string' || !(ORIGIN_KINDS as readonly string[]).includes(kind)) {
+    issues.push(`Missing field ${path}.kind.`);
+    return;
+  }
+  const allowed = kind === 'fromRelated'
+    ? ['field', 'kind', 'relationship', 'source']
+    : kind === 'resolve'
+      ? ['field', 'kind', 'capability']
+      : ['field', 'kind'];
+  for (const key of Object.keys(item)) if (!allowed.includes(key)) issues.push(`Unknown field ${path}.${key}.`);
+  for (const key of allowed) if (typeof item[key] !== 'string' || !String(item[key]).trim()) issues.push(`Missing field ${path}.${key}.`);
+}
+
+function childItemIssues(item: unknown, path: string, issues: string[]): void {
+  if (!isRecord(item)) {
+    issues.push(`Missing field ${path}.`);
+    return;
+  }
+  const allowed = ['childId', 'relationshipId', 'cardinality'];
+  for (const key of Object.keys(item)) if (!allowed.includes(key)) issues.push(`Unknown field ${path}.${key}.`);
+  for (const key of allowed) if (typeof item[key] !== 'string' || !String(item[key]).trim()) issues.push(`Missing field ${path}.${key}.`);
+  if (item.cardinality !== undefined && item.cardinality !== 'many') issues.push(`${path}.cardinality is invalid.`);
+}
+
 /** Alpha read of a `ddm`: calculated on read, from the named sources, window and groups. */
 export function derivedReadIssues(value: unknown, issues: string[]): void {
   const path = 'data.derivedRead';
@@ -650,6 +694,7 @@ function dataIssues(type: M1ArtifactType, data: Record<string, unknown>): string
   if (type === 'usecase' && data.derivedRead !== undefined) derivedReadIssues(data.derivedRead, issues);
   if (type === 'usecase') arrivalTransitionsIssues(data, issues);
   if (type === 'usecase') callsIssues(data, issues);
+  if (type === 'usecase') fieldOriginUseIssues(data, issues);
   for (const key of spec.required) {
     if (data[key] === undefined) issues.push(`Missing field data.${key}.`);
   }

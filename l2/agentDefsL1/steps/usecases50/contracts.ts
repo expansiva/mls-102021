@@ -101,6 +101,10 @@ export interface D1UsecaseEntity {
   capabilities?: string[];
   /** Non-derived platform field paths. The MDM binding maps each one to a facade patch key. */
   platformFields?: string[];
+  /** L4 relationships. Used to place a fromRelated read and a 1:N child. Absent on a hand-built fixture. */
+  relationships?: Array<{ id: string; to: string; cardinality: string }>;
+  /** Scalar ref path → target entity ids. */
+  fieldRefs?: Record<string, string[]>;
   /** Set only when the ontology declares a window-read summary (`read.window` or `aggregate.byWindow`). */
   derivedRead?: D1DerivedRead;
   /** Gaps from that read. Empty when `derivedRead` is complete. */
@@ -353,6 +357,8 @@ export interface D1UsecaseRequest {
   contexts?: D1UsecaseContext[];
   /** d1_221: entities the L4 says are written by their parent (the NS5 rule). Their port is a dependency of the usecases that write the parent. */
   childWriters?: D1ChildWriter[];
+  /** d1_413: `<Entity>.<field>` → accepted origin. Absent when the module asked nothing. */
+  fieldOrigins?: Record<string, string>;
   sourceFindings?: D1SourceFinding[];
   sourceHashes?: D1SourceHash[];
   /** Raw dependency texts. The fidelity reader uses these, not the draft. */

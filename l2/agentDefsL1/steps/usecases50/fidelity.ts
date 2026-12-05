@@ -179,7 +179,7 @@ export function readUsecaseFidelity(
         }
       }
     }
-  } else if (mdm) {
+  } else if (mdm && !originResolveCalls(data, mdm, entityId)) {
     fail(problems, 'MDM_NAMESPACE', usecaseId, `Usecase ${usecaseId} names MDM for ${entityId}, which is not an MDM role.`);
   }
 
@@ -364,6 +364,18 @@ function outboundMechanismProblems(files: readonly FidelityFile[]): FidelityProb
     }
   }
   return problems;
+}
+
+/** A resolve origin calls another role. That block is not the usecase entity pretending to be MDM. */
+function originResolveCalls(data: Record<string, unknown>, mdm: D1UsecaseMdm, entityId: string): boolean {
+  if (mdm.role.endsWith(`.${entityId}`)) return false;
+  const allowed = new Set(
+    (Array.isArray(data.origins) ? data.origins : []).flatMap(item => {
+      if (!isRecord(item) || item.kind !== 'resolve' || typeof item.capability !== 'string') return [];
+      return [item.capability];
+    }),
+  );
+  return mdm.calls.length > 0 && mdm.calls.every(call => call.capabilities.every(name => allowed.has(name)));
 }
 
 function readMdm(data: Record<string, unknown>): D1UsecaseMdm | null {

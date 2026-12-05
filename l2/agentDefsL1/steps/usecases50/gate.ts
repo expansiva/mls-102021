@@ -19,7 +19,8 @@ import { readContractAst } from '/_102021_/l2/agentDefsL1/steps/usecases50/contr
 import { declaredFieldsFor, domainSignature, mdmInputFields, preconditionsFor } from '/_102021_/l2/agentDefsL1/steps/usecases50/context.js';
 import { enforcedRuleIds, rulePlanForUsecase } from '/_102021_/l2/agentDefsL1/steps/usecases50/rulePlan.js';
 import { readUsecaseFidelity } from '/_102021_/l2/agentDefsL1/steps/usecases50/fidelity.js';
-import { capabilityApplies, mdmForOperation, isForeignMdmPatchKey } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
+import { capabilityApplies, bindMdm, mdmForOperation, isForeignMdmPatchKey } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
+import { childrenFor, originsFor, type D1FieldOrigin } from '/_102021_/l2/agentDefsL1/steps/usecases50/origins.js';
 import type { D1DerivedRead } from '/_102021_/l2/agentDefsL1/steps/usecases50/derivedRead.js';
 import type { D1CallInput } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import {
@@ -118,6 +119,12 @@ function planUsecase(
   }
   const derivedRead = readDerived(request, entity, usecase, path, problems);
   if (derivedRead === 'refused') return { ...blank, mdm };
+  // d1_413 s3b: the system fills the field on create. An update or a transition keeps the stored value.
+  const origins = usecase.operation === 'create'
+    ? originsFor(entity.entityId, request.fieldOrigins, entity.relationships ?? [])
+    : [];
+  const withResolve = mergeResolveCalls(request, entity, mdm, origins);
+  const children = childrenFor(entity.entityId, usecase.operation, request.childWriters, entity.relationships ?? []);
 
   const integrationPath = `l4/${request.moduleName}/integration.defs.ts`;
   const transitionRef = transitionRefOf(usecase);
@@ -132,8 +139,10 @@ function planUsecase(
     // d1_272: the field of the message that names the state: the materializer tells the usecase to choose the transition by it.
     ...(arrival.transitions.length && usecase.stateFrom ? { stateFrom: usecase.stateFrom } : {}),
     ...(usecase.callInputs?.length ? { calls: callsOf(usecase.callInputs) } : {}),
-    ...(mdm ? { mdm: storedMdm(mdm) } : {}),
+    ...(withResolve ? { mdm: storedMdm(withResolve) } : {}),
     ...(derivedRead ? { derivedRead } : {}),
+    ...(origins.length ? { origins } : {}),
+    ...(children.length ? { children } : {}),
   };
   const definition = pendingDefinition('usecase', usecase.usecaseId, request.moduleName, data);
   const issues = definitionIssues(definition);
@@ -404,10 +413,72 @@ function dependencyPaths(request: D1UsecaseRequest, item: D1UsecaseItem): string
       if (listed?.defPath) paths.add(listed.defPath);
     }
   }
+  if (Array.isArray(data.origins) && entity) {
+    for (const origin of data.origins) {
+      if (!isRecord(origin) || origin.kind !== 'fromRelated' || typeof origin.relationship !== 'string') continue;
+      const rel = entity.relationships?.find(item => item.id === origin.relationship);
+      if (!rel) continue;
+      const listed = request.usecases.find(item => item.entity === rel.to && item.operation === 'list');
+      if (listed?.defPath) paths.add(listed.defPath);
+      const dest = request.entities.find(item => item.entityId === rel.to);
+      const port = request.ports.find(item => item.entityId === rel.to);
+      if (port?.defPath && dest?.storageTarget === 'moduleDatabase') paths.add(port.defPath);
+    }
+  }
   return [...paths].sort();
 }
 
 const READ_OPERATIONS = new Set(['list', 'get']);
+const WRITE_OPERATIONS = new Set(['create', 'update', 'transition']);
+
+/**
+ * A `resolve:` origin adds the MDM call `bindMdm` already knows. Gaps of that extra call are not a refusal:
+ * the field origin is recorded either way. A call the entity binding already has is not repeated.
+ */
+function mergeResolveCalls(
+  request: D1UsecaseRequest,
+  entity: D1UsecaseEntity,
+  mdm: D1UsecaseMdm | null,
+  origins: readonly D1FieldOrigin[],
+): D1UsecaseMdm | null {
+  const resolves = origins.filter(item => item.kind === 'resolve' && item.capability);
+  if (!resolves.length) return mdm;
+  const calls = [...(mdm?.calls ?? [])];
+  let namespace = mdm?.namespace ?? '';
+  let role = mdm?.role ?? '';
+  for (const origin of resolves) {
+    const targets = entity.fieldRefs?.[origin.field] ?? [];
+    for (const entityId of targets) {
+      const target = request.entities.find(item => item.entityId === entityId);
+      if (!target?.namespace || !target.capabilities?.includes(origin.capability!)) continue;
+      const bound = bindMdm({
+        entityId: target.entityId,
+        namespace: target.namespace,
+        capabilities: target.capabilities,
+        selected: [origin.capability!],
+        platformFields: target.platformFields ?? [],
+        inputFields: [],
+        outputFields: [],
+        operation: 'create',
+      });
+      for (const call of bound.calls) {
+        if (!calls.some(item => item.id === call.id && item.method === call.method)) calls.push(call);
+      }
+      if (!namespace) {
+        namespace = target.namespace;
+        role = `${target.namespace}.${target.entityId}`;
+      }
+    }
+  }
+  if (!calls.length) return mdm;
+  return {
+    namespace,
+    role,
+    atomic: calls.length === 1 && (mdm?.gaps.length ?? 0) === 0,
+    calls,
+    gaps: mdm?.gaps ?? [],
+  };
+}
 
 /** `null` when this operation does not carry a derived read. `'refused'` when the usecase must not be emitted. */
 function readDerived(

@@ -5,6 +5,7 @@ import {
   arrivalTransitionsIssues,
   callsIssues,
   derivedReadIssues,
+  fieldOriginUseIssues,
   definitionIssues as envelopeIssues,
   M1_ARTIFACT_TYPES,
   M1_DEFINITION_SCHEMA,
@@ -767,6 +768,7 @@ export function usecaseIssues(data: unknown): string[] {
   if (data.derivedRead !== undefined) derivedReadIssues(data.derivedRead, issues);
   arrivalTransitionsIssues(data, issues);
   callsIssues(data, issues);
+  fieldOriginUseIssues(data, issues);
   issues.push(...projectionIssues(data));
   issues.push(...usecaseV1Issues(data));
   return issues;
