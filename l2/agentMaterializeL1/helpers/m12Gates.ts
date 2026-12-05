@@ -207,16 +207,29 @@ export interface M12ChildRecord {
 }
 
 /**
- * d1_221: the usecase records each child with its parent: the repository of the child's port is resolved and `<repository>.create(` is
- * called, and when the usecase makes calls of a connection (an outside parent) the record comes after the last of them, since the L4 says
- * it is written once the outside system accepts. Reading the port, importing it or naming it does not count.
+ * d1_221: on a `create` (and on any operation that is not `update` or `transition`, and when the operation is absent) the usecase records
+ * each child with its parent: the repository of the child's port is resolved and `<repository>.create(` is called, and when the usecase
+ * makes calls of a connection (an outside parent) the record comes after the last of them, since the L4 says it is written once the outside
+ * system accepts. Reading the port, importing it or naming it does not count.
+ * d1_413 s5: on `update` and `transition` the child already exists. The usecase resolves the port and does not call `.create(` on it.
  */
-export function childRecordProblems(code: string, records: readonly M12ChildRecord[], afterOperations: readonly string[]): string[] {
+export function childRecordProblems(code: string, records: readonly M12ChildRecord[], afterOperations: readonly string[], operation?: string): string[] {
   const clean = withoutComments(code);
   const problems: string[] = [];
+  const keepsStored = operation === 'update' || operation === 'transition';
   for (const record of records) {
     const bound = new RegExp(String.raw`(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=\s*(?:await\s+)?resolveRepository\s*<\s*${record.port}\s*>`, 'u').exec(clean)?.[1] ?? '';
     const create = bound ? new RegExp(String.raw`\b${bound}\s*\.\s*create\s*\(`, 'u').exec(clean) : null;
+    if (keepsStored) {
+      if (!bound) {
+        problems.push(`CHILD_PORT_UNUSED: the usecase must resolve the port of ${record.entityId} to read the stored children and update them, without creating an item`);
+        continue;
+      }
+      if (create) {
+        problems.push(`CHILD_CREATED_ON_UPDATE: ${record.entityId} is created only by the usecase that creates its parent; read the stored items through the port and update them, do not create one`);
+      }
+      continue;
+    }
     if (!create) {
       problems.push(`CHILD_RECORD_MISSING: the usecase must record ${record.entityId} with the entity it writes: \`const repository = resolveRepository<${record.port}>(ctx, '${record.port}')\` (with the \`bound\` context when in a transaction) and \`await repository.create(…)\`. Reading it, or importing the port, is not recording.`);
       continue;
@@ -1167,7 +1180,7 @@ export function usecaseGate(code: string, input: M12CodeGateInput): string[] {
   problems.push(...typeLeakProblems(code));
   problems.push(...gatewayInputCastProblems(code, (input.consumerCalls ?? []).map(call => call.operationId)));
   problems.push(...gatewayInputFieldProblems(code, input.callInputs ?? []));
-  problems.push(...childRecordProblems(code, input.childRecords ?? [], (input.consumerCalls ?? []).map(call => call.operationId)));
+  problems.push(...childRecordProblems(code, input.childRecords ?? [], (input.consumerCalls ?? []).map(call => call.operationId), input.operation));
   problems.push(...emptyCastProblems(code));
   problems.push(...recordCastProblems(code));
   problems.push(...emptyRequiredProblems(code, input.usecaseInputs ?? new Map()));
