@@ -41,24 +41,32 @@ function entityTitle(body: unknown, entityId: string): string {
   return isRecord(body) && typeof body.title === 'string' && body.title.trim() ? body.title.trim() : entityId;
 }
 
-/** Descriptions of `derived: true` fields, skipping `id`, `version` and `filledBy: system`. */
+/**
+ * Descriptions of `derived: true` fields, skipping `id`, `version` and `filledBy: system`.
+ * On a role, only fields under an object whose `owner` is `module`. An object with another
+ * owner, or with no owner, stays out. Other entities walk every object, as before.
+ */
 export function derivedFieldDescriptions(body: unknown): string[] {
+  const moduleOwnedOnly = entityKind(body) === 'role';
   const out: string[] = [];
-  const walk = (fields: unknown, prefix: string): void => {
+  const walk = (fields: unknown, prefix: string, underModule: boolean): void => {
     if (!isRecord(fields)) return;
     for (const [name, value] of Object.entries(fields)) {
       if (!isRecord(value)) continue;
       const path = prefix ? `${prefix}.${name}` : name;
+      const owner = typeof value.owner === 'string' ? value.owner : '';
+      if (moduleOwnedOnly && owner !== '' && owner !== 'module') continue;
+      const here = owner === 'module' || (owner === '' && underModule);
       const skip = name === 'id' || name === 'version' || value.filledBy === 'system';
-      if (!skip && value.derived === true) {
+      if (!skip && value.derived === true && (!moduleOwnedOnly || here)) {
         const description = typeof value.description === 'string' ? value.description.trim() : '';
         out.push(description || path);
       }
-      if (value.type === 'object') walk(value.fields, path);
+      if (value.type === 'object') walk(value.fields, path, moduleOwnedOnly ? here : false);
     }
   };
   const record = isRecord(body) && isRecord(body.record) ? body.record : body;
-  walk(isRecord(record) ? record.fields : null, '');
+  walk(isRecord(record) ? record.fields : null, '', false);
   return out;
 }
 
@@ -106,14 +114,15 @@ export function requestSourcePath(candidate: string): string {
   return `source.${candidate}`;
 }
 
-/** One gap per stored entity with a derived field, and one per qry whose output is a value. A window-read summary is left out. Sorted: entities, then routes. */
+/** One gap per moduleDatabase entity with a derived field, one per role that has a derived field under `owner: "module"`, and one per qry whose output is a value. A window-read summary and an external stay out. Sorted: entities, then routes. */
 export function requestSourcesGaps(input: RequestSourcesInput): D1RequestSourcesGap[] {
   const listed = listedEntities(input.usecases);
   const gaps: D1RequestSourcesGap[] = [];
   for (const entityId of Object.keys(input.entities).sort()) {
     const body = input.entities[entityId];
-    if (storageTarget(body) !== 'moduleDatabase') continue;
-    if (entityKind(body) === 'role' || entityKind(body) === 'external') continue;
+    const kind = entityKind(body);
+    if (kind === 'external') continue;
+    if (kind !== 'role' && storageTarget(body) !== 'moduleDatabase') continue;
     if (hasByWindow(body)) continue;
     const description = derivedFieldDescriptions(body).join('\n');
     if (!description) continue;

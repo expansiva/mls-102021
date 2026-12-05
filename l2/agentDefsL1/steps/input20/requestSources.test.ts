@@ -96,7 +96,11 @@ void test('a panel with only read.window is not asked; aggregate.byWindow stays 
   assert.deepEqual(gaps.map(item => item.entityId), ['Row']);
 });
 
-void test('a panel with byWindow, a role, filledBy system, and id/version alone are not asked', () => {
+function detailsOf(groups: Record<string, unknown>): Record<string, unknown> {
+  return { details: { type: 'object', fields: groups } };
+}
+
+void test('a role with a module-owned derived field is asked; platform, organization, and no owner stay out of the description', () => {
   const entities = {
     Panel: body('Panel', {
       capabilities: { 'aggregate.byWindow': 'Resume by month.' },
@@ -105,7 +109,51 @@ void test('a panel with byWindow, a role, filledBy system, and id/version alone 
     Clerk: body('Clerk', {
       kind: 'role',
       storage: { target: 'mdm' },
-      fields: { score: { type: 'number', derived: true, description: 'Count of desks.' } },
+      fields: detailsOf({
+        identification: {
+          type: 'object',
+          owner: 'platform',
+          fields: { label: { type: 'string', derived: true, description: 'Platform label.' } },
+        },
+        general: {
+          type: 'object',
+          owner: 'organization',
+          fields: { note: { type: 'string', derived: true, description: 'Organization note.' } },
+        },
+        loose: {
+          type: 'object',
+          fields: { extra: { type: 'string', derived: true, description: 'Field with no owner.' } },
+        },
+        desk: {
+          type: 'object',
+          owner: 'module',
+          fields: {
+            score: { type: 'number', derived: true, description: 'Count of desks.' },
+            code: { type: 'string', description: 'A stored code.' },
+          },
+        },
+      }),
+    }),
+    Guest: body('Guest', {
+      kind: 'role',
+      storage: { target: 'mdm' },
+      fields: detailsOf({
+        identification: {
+          type: 'object',
+          owner: 'platform',
+          fields: { label: { type: 'string', derived: true, description: 'Platform label only.' } },
+        },
+      }),
+    }),
+    Vendor: body('Vendor', {
+      kind: 'external',
+      fields: detailsOf({
+        desk: {
+          type: 'object',
+          owner: 'module',
+          fields: { score: { type: 'number', derived: true, description: 'Count of vendors.' } },
+        },
+      }),
     }),
     Stamp: body('Stamp', {
       fields: {
@@ -117,12 +165,21 @@ void test('a panel with byWindow, a role, filledBy system, and id/version alone 
     Line: body('Line'),
   };
   const gaps = requestSourcesGaps({
-    usecases: [usecase('Panel', 'list'), usecase('Clerk', 'list'), usecase('Stamp', 'list'), usecase('Line', 'list')],
+    usecases: [
+      usecase('Panel', 'list'),
+      usecase('Clerk', 'list'),
+      usecase('Guest', 'list'),
+      usecase('Vendor', 'list'),
+      usecase('Stamp', 'list'),
+      usecase('Line', 'list'),
+    ],
     entities,
     requests: [],
     processing: new Map(),
   });
-  assert.deepEqual(gaps, []);
+  assert.deepEqual(gaps.map(item => item.entityId), ['Clerk']);
+  assert.equal(gaps[0].description, 'Count of desks.');
+  assert.deepEqual(gaps[0].candidates.map(item => item.entityId), ['Guest', 'Line', 'Panel', 'Stamp', 'Vendor']);
 });
 
 type PoolRow = { usecaseId: string; entity: string; operation: string; status: string; existing: string };
@@ -365,7 +422,7 @@ void test('a value output of a qry is a separate question; the processing text i
   assert.deepEqual(usesOf(answered, 'ledgerDesk.board.total'), ['listBoard', 'listLine']);
 });
 
-void test('a panel entity stays on derivedSources and is not asked here; a role is not asked', () => {
+void test('a panel entity stays on derivedSources and is not asked here; a role with a module-owned derived field is asked', () => {
   const pool: PoolRow[] = [
     { usecaseId: 'listPanel', entity: 'Panel', operation: 'list', status: 'toCreate', existing: '' },
     { usecaseId: 'listLine', entity: 'Line', operation: 'list', status: 'toCreate', existing: '' },
@@ -377,12 +434,28 @@ void test('a panel entity stays on derivedSources and is not asked here; a role 
     total: { type: 'number', derived: true, description: 'Sum of the month.' },
   }, { capabilities: { 'aggregate.byWindow': 'Resume by month over the named sources.' } }));
   registerEntity(artifacts, ontologyBody('Clerk', {
-    score: { type: 'number', derived: true, description: 'Count of desks.' },
+    details: {
+      type: 'object',
+      fields: {
+        identification: {
+          type: 'object',
+          owner: 'platform',
+          fields: { label: { type: 'string', derived: true, description: 'Platform label.' } },
+        },
+        desk: {
+          type: 'object',
+          owner: 'module',
+          fields: { score: { type: 'number', derived: true, description: 'Count of desks.' } },
+        },
+      },
+    },
   }, { kind: 'role', storage: { target: 'mdm' } }));
   registerEntity(artifacts, ontologyBody('Line', LINE_FIELDS));
   planPortTable(artifacts, 'Panel', 'PanelRepository', 'panel');
   planPortTable(artifacts, 'Line', 'LineRepository', 'line');
   const snapshot = buildD1InputSnapshot({ project: 102047, moduleName: 'ledgerDesk' }, artifacts, null, resolverAnswers(artifacts));
   assert.equal(snapshot.selection.requestSourcesGaps?.some(item => item.entityId === 'Panel'), false);
-  assert.equal(snapshot.selection.requestSourcesGaps?.some(item => item.entityId === 'Clerk'), false);
+  const clerk = snapshot.selection.requestSourcesGaps?.find(item => item.entityId === 'Clerk');
+  assert.ok(clerk);
+  assert.equal(clerk.description, 'Count of desks.');
 });

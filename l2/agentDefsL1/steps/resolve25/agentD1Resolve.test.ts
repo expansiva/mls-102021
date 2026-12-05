@@ -29,6 +29,7 @@ import { readD1Derivation, readD1Input } from '/_102021_/l2/agentDefsL1/steps/in
  * resolve25 end to end on the hooks, with a test resolver in place of the model. The resolver answers from the
  * contract `meta`, which only this test reads. controleEstoque-39a5166 leaves four open parts on two routes: three
  * on the movements load and, since the filter inputs are derived (d1_62 r2b), the `search` filter of the products load.
+ * d1_407: the role with a module-owned calculated field adds `requestSources:Produto`. It has no contract route; the stand-in answers `none`.
  */
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ID = 'controleEstoque-39a5166';
@@ -127,6 +128,20 @@ async function answer(run: Run, worker: mls.msg.AIAgentStep, pick: (gap: D1Resol
   return ready;
 }
 
+function isSourcesQuestion(route: string): boolean {
+  return route.startsWith('requestSources:') || route.startsWith('requestValue:');
+}
+
+/** A calculated-field question has no contract route. The stand-in answers `none`; a contract route uses the meta resolver. */
+async function answerUnit(run: Run, stepId: number, arg: string, unit: { route: string }, pick?: (gap: D1ResolveGap, route: D2ContractV2Route) => string): Promise<void> {
+  if (isSourcesQuestion(unit.route)) {
+    await answer(run, agentStep(stepId, arg), () => D1_GAP_NONE);
+    return;
+  }
+  const route = await routeOf(unit.route);
+  await answer(run, agentStep(stepId, arg), gap => pick ? pick(gap, route) : metaResolver(route, gap));
+}
+
 async function routeOf(unitRoute: string): Promise<D2ContractV2Route> {
   const artifacts = await readD1InputArtifacts(PROJECT, MODULE);
   for (const definition of readContractV2(artifacts.contractTexts).values()) {
@@ -147,13 +162,18 @@ void test('resolve25 sends one worker per route with an open part; the tool has 
   const work = await readResolveWork(PROJECT, MODULE);
   assert.ok(work);
   assert.equal(args.length, work.units.length);
-  assert.equal(work.units.length, 2);
-  assert.equal(work.units.reduce((sum, item) => sum + item.gaps.length, 0), 4);
+  const sources = work.units.filter(unit => isSourcesQuestion(unit.route));
+  const contracts = work.units.filter(unit => !isSourcesQuestion(unit.route));
+  assert.equal(contracts.length, 2);
+  assert.equal(contracts.reduce((sum, item) => sum + item.gaps.length, 0), 4);
+  assert.deepEqual(sources.map(unit => unit.route), ['requestSources:Produto']);
+  assert.equal(sources[0].gaps.length > 0, true);
+  assert.equal(work.units.length, 3);
   assert.equal(intents.some(intent => intent.type === 'add-step' && intent.step.planning?.planId === 'resolve25-barrier'), true);
 
   for (const [index, unit] of work.units.entries()) {
-    const route = await routeOf(unit.route);
-    const ready = await answer(run, agentStep(251 + index * 10, args[index]), gap => metaResolver(route, gap));
+    const route = isSourcesQuestion(unit.route) ? undefined : await routeOf(unit.route);
+    const ready = await answer(run, agentStep(251 + index * 10, args[index]), gap => route ? metaResolver(route, gap) : D1_GAP_NONE);
     // Closed values: one enum per gap, candidates plus none, nothing free.
     const tool = ready.tools?.[0] as unknown as { function: { parameters: { properties: { answers: { properties: Record<string, { enum: string[] }>; required: string[] } } } } };
     const props = tool.function.parameters.properties.answers.properties;
@@ -164,7 +184,8 @@ void test('resolve25 sends one worker per route with an open part; the tool has 
       assert.match(ready.humanPrompt, new RegExp(`${gap.gapId}: `));
     }
     assert.match(ready.systemPrompt || '', /<!-- modelType: reasoning -->/);
-    assert.equal(ready.humanPrompt.includes(unit.route), true);
+    const named = isSourcesQuestion(unit.route) ? unit.route.slice(unit.route.indexOf(':') + 1) : unit.route;
+    assert.equal(ready.humanPrompt.includes(named), true, unit.route);
   }
 
   const barrier = agentStep(252, JSON.stringify({ planId: 'resolve25-barrier', moduleName: MODULE, project: PROJECT, command: 'run' }), 'resolve25-barrier');
@@ -172,12 +193,13 @@ void test('resolve25 sends one worker per route with an open part; the tool has 
   assert.equal(closed.some(intent => intent.type === 'add-step' && intent.step.planning?.planId === 'resolve25-done'), true);
   const receipt = await readResolveReceipt(PROJECT, MODULE);
   assert.ok(receipt);
-  assert.equal(receipt.llmCalls, 2);
-  assert.equal(receipt.routes.length, 2);
+  assert.equal(receipt.llmCalls, 3);
+  assert.equal(receipt.routes.length, 3);
   for (const row of receipt.routes) {
     const unitId = work.units.find(item => item.route === row.route)?.unitId;
     for (const item of row.answers) {
-      assert.notEqual(item.choice, D1_GAP_NONE, item.path);
+      if (isSourcesQuestion(row.route)) assert.equal(item.choice, D1_GAP_NONE, item.path);
+      else assert.notEqual(item.choice, D1_GAP_NONE, item.path);
       assert.equal(item.call, `resolve25-worker-${unitId}`);
     }
   }
@@ -186,11 +208,15 @@ void test('resolve25 sends one worker per route with an open part; the tool has 
   // resolve25 writes the final input.json with the answers: the routes are closed and the consumers released.
   const final = await readD1Input(PROJECT, MODULE);
   assert.equal(final?.consumersReleased, true);
-  for (const unit of work.units) assert.equal(final?.selection.requests.find(item => item.route === unit.route)?.unresolved, undefined, unit.route);
+  for (const unit of work.units) {
+    if (isSourcesQuestion(unit.route)) continue;
+    assert.equal(final?.selection.requests.find(item => item.route === unit.route)?.unresolved, undefined, unit.route);
+  }
 
   // The receipt, read through the one selection, gives each route as meta selects it today.
   const artifacts = await readD1InputArtifacts(PROJECT, MODULE);
   for (const unit of work.units) {
+    if (isSourcesQuestion(unit.route)) continue;
     const route = await routeOf(unit.route);
     const definition = [...readContractV2(artifacts.contractTexts).values()].find(item => item.routes.some(r => r.route === unit.route))!;
     const resolved = applyResolutions({ route, definition, entities: artifacts.entities }, resolveAnswers(receipt, unit.route));
@@ -255,6 +281,10 @@ void test('resolve25 with no open part calls no model', async () => {
     file.content = file.content.replace(' produtos: ProdutoLoad[];', '').replace("; produtos: { entity: 'Produto'; many: true }", '');
     const products = contractFile(host, 'produtos');
     products.content = products.content.replace('input: { search?: string; page?: number;', 'input: { page?: number;');
+    // The role's module-owned calculated fields would open requestSources. This case is "nothing open".
+    const role = Object.values(host.files).find(file => file.project === PROJECT && file.shortName === 'Produto' && file.extension === '.defs.ts');
+    assert.ok(role, 'Produto.defs');
+    role.content = role.content.replaceAll('"derived": true,', '');
   });
   const run = await throughInput();
   assert.deepEqual(resolveUnits(await readD1InputArtifacts(PROJECT, MODULE)), []);
@@ -319,13 +349,11 @@ void test('resolve25 keeps every answered route when the sources change and the 
   const args = workerArgsOf(intents);
   const work = await readResolveWork(PROJECT, MODULE);
   assert.ok(work);
-  for (const [index, unit] of work.units.entries()) {
-    const route = await routeOf(unit.route);
-    await answer(run, agentStep(251 + index * 10, args[index]), gap => metaResolver(route, gap));
-  }
+  for (const [index, unit] of work.units.entries()) await answerUnit(run, 251 + index * 10, args[index], unit);
   await run.agent.beforePromptStep!(meta(), run.ctx, run.parent, agentStep(290, JSON.stringify({ planId: 'resolve25-barrier', moduleName: MODULE, project: PROJECT, command: 'run' }), 'resolve25-barrier'), run.seq++);
   const previous = await readResolveReceipt(PROJECT, MODULE);
   assert.ok(previous);
+  assert.equal(previous.routes.some(row => row.route === 'requestSources:Produto'), true);
   const before = await readD1Derivation(PROJECT, MODULE);
   const produtos = contractFile(host, 'produtos');
   produtos.content = produtos.content.replace(
@@ -354,13 +382,11 @@ void test('resolve25 asks only the route whose gaps are not on the previous rece
   const args = workerArgsOf(intents);
   const work = await readResolveWork(PROJECT, MODULE);
   assert.ok(work);
-  for (const [index, unit] of work.units.entries()) {
-    const route = await routeOf(unit.route);
-    await answer(run, agentStep(251 + index * 10, args[index]), gap => metaResolver(route, gap));
-  }
+  for (const [index, unit] of work.units.entries()) await answerUnit(run, 251 + index * 10, args[index], unit);
   await run.agent.beforePromptStep!(meta(), run.ctx, run.parent, agentStep(290, JSON.stringify({ planId: 'resolve25-barrier', moduleName: MODULE, project: PROJECT, command: 'run' }), 'resolve25-barrier'), run.seq++);
   const previous = await readResolveReceipt(PROJECT, MODULE);
   assert.ok(previous);
+  assert.equal(previous.routes.some(row => row.route === 'requestSources:Produto'), true);
   const file = contractFile(host, 'produtos');
   file.content = file.content.replace(
     '  };\n}',
@@ -438,8 +464,7 @@ export interface ProdutosContracts {`,
   assert.ok(cascade);
   assert.deepEqual(cascade.gaps.map(gap => gap.path), ['output.access.loginEmail']);
   for (const [index, unit] of work.units.entries()) {
-    const route = await routeOf(unit.route);
-    await answer(run, agentStep(251 + index * 10, args[index]), gap => unit.route.endsWith('.cascade') ? D1_GAP_NONE : metaResolver(route, gap));
+    await answerUnit(run, 251 + index * 10, args[index], unit, (gap, route) => unit.route.endsWith('.cascade') ? D1_GAP_NONE : metaResolver(route, gap));
   }
   const opened = await run.agent.beforePromptStep!(meta(), run.ctx, run.parent, agentStep(290, JSON.stringify({ planId: 'resolve25-barrier', moduleName: MODULE, project: PROJECT, command: 'run' }), 'resolve25-barrier'), run.seq++);
   const second = workerArgsOf(opened);
@@ -505,10 +530,9 @@ void test('resolve25: an attempt left by an earlier run is neither an answer nor
 
   // Each worker runs once: one call each, the stale attempt adds none.
   const work = await readResolveWork(PROJECT, MODULE);
-  const route = await routeOf(work!.units[0].route);
-  await answer(run, agentStep(251, args[0]), gap => metaResolver(route, gap));
-  const other = await routeOf(work!.units[1].route);
-  await answer(run, agentStep(261, args[1]), gap => metaResolver(other, gap));
+  assert.equal(args.length, work!.units.length);
+  assert.equal(work!.units.filter(unit => isSourcesQuestion(unit.route)).length, 1);
+  for (const [index, unit] of work!.units.entries()) await answerUnit(run, 251 + index * 10, args[index], unit);
   await run.agent.beforePromptStep!(meta(), run.ctx, run.parent, agentStep(253, barrierPrompt, 'resolve25-barrier'), run.seq++);
-  assert.equal((await readResolveReceipt(PROJECT, MODULE))?.llmCalls, 2);
+  assert.equal((await readResolveReceipt(PROJECT, MODULE))?.llmCalls, work!.units.length);
 });

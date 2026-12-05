@@ -1,5 +1,9 @@
 # input20
 
+## 2026-12-04 (d1_407)
+
+- `requestSourcesGaps`: a `role` with a `derived` field under a `details` object of `owner: "module"` is asked, and the description is only those fields. A `derived` field under `owner: "platform"`, `owner: "organization"`, or an object with no `owner` stays out. An `external` stays out. A `moduleDatabase` entity is unchanged.
+
 ## 2026-12-04 (d1_405 B)
 
 - `derivedSourcesGaps`: when the caller passes the entities that have a port or a table in the plan (`selectedPorts` / `selectedTables`, before the closure drops an entity no request calls), those are candidates too, together with the entities that already have a selected `list` (a role has no table; its `list` is its only mark). A selected `list` is not required. The answer still selects `list<Fonte>` from the plan and input20 adds it to `uses` of the requests that read the panel, once, before routes are assigned, so the source enters the closure and its port and table stay planned.
