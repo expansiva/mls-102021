@@ -10,7 +10,7 @@ import { writeJson } from '/_102021_/l2/agentDefsL1/helpers/d1Stor.js';
 import { fileKey, installStudio, seed, type TestHost } from '/_102021_/l2/agentDefsL1/helpers/d1TestHost.js';
 import { renderDefinition, stampDefinition } from '/_102021_/l2/agentDefsL1/helpers/d1Write.js';
 import { catalogInfo } from '/_102021_/l2/agentDefsL1/steps/domain30/io.js';
-import { D1_INPUT_VERSION, contractPath, type D1InputSnapshot } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { arrivalPendingText, D1_INPUT_VERSION, contractPath, type D1InputSnapshot } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { fileInfoFromDisplay } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
 import { parseFinalizeReport, type D1FinalizeObserved, type D1FinalizeRequest } from '/_102021_/l2/agentDefsL1/steps/finalize80/contracts.js';
 import { buildD1Finalize, connectionPageIds } from '/_102021_/l2/agentDefsL1/steps/finalize80/gate.js';
@@ -1046,4 +1046,22 @@ void test('d1_271: a def of an earlier format (data.ports) is an error when the 
   assert.ok(review);
   assert.equal(review.severity, 'review');
   assert.match(review.message, /Unknown field data\.ports\. It is a removed def no route reads/u);
+});
+
+void test('d1_415: a pending arrival is listed and does not change the outcome; none leaves the report as it is', () => {
+  const row = { route: 'mod.seller.arrived', consumes: 'seller.arrived', needs: [{ field: 'Item.qty', from: '', status: 'noSource' as const }], usecases: ['createItem', 'updateItem'] };
+  const phrase = 'Arrival seller.arrived not generated: integration pending (Item.qty: noSource); usecases createItem, updateItem are ready with no caller until the pending item is resolved.';
+  assert.equal(arrivalPendingText(row), phrase);
+  const plain = request();
+  const withArrival = request();
+  assert.ok(withArrival.snapshot);
+  withArrival.snapshot.selection.pendingArrivals = [row];
+  withArrival.snapshot.problems = [...withArrival.snapshot.problems, { severity: 'review', code: 'ARRIVAL_PENDING_INTEGRATION', path: 'l4/mod/integration.defs.ts', message: phrase, ownerRef: row.route }];
+  const before = buildD1Finalize(plain);
+  const after = buildD1Finalize(withArrival);
+  assert.equal(before.pendingArrivals, undefined);
+  assert.equal(JSON.stringify(before).includes('pendingArrivals'), false);
+  assert.equal(after.outcome, before.outcome);
+  assert.deepEqual(after.pendingArrivals, [{ event: 'seller.arrived', route: row.route, needs: [{ field: 'Item.qty', status: 'noSource' }], usecases: ['createItem', 'updateItem'] }]);
+  assert.equal(after.findings.some(item => item.code === 'ARRIVAL_PENDING_INTEGRATION' && item.message === phrase && item.severity === 'review'), true);
 });

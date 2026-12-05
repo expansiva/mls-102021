@@ -138,6 +138,13 @@ export interface D1FinalizeInventory {
   tableIds: string[];
 }
 
+export interface D1ReportArrival {
+  event: string;
+  route: string;
+  needs: Array<{ field: string; status: string }>;
+  usecases: string[];
+}
+
 export interface D1FinalizeReport {
   schemaVersion: typeof D1_REPORT_VERSION;
   project: number;
@@ -164,6 +171,11 @@ export interface D1FinalizeReport {
   coverage: { checked: boolean; gaps: string[] };
   inventory: D1FinalizeInventory;
   snapshotHash: string;
+  /**
+   * d1_415: arrivals whose route was not born. Omitted when there is none, so a report without one stays the same.
+   * `event` is `<publisher>.<event>`. A review, not an error: `outcome` does not change.
+   */
+  pendingArrivals?: D1ReportArrival[];
   /**
    * Pool trace of the l1 dispatches this agent consumed (optional transport, d1_38). Written
    * before each delete; absent when no dispatch was ever consumed. Not an authorization.

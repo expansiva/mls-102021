@@ -10,6 +10,8 @@ import { registrationFile, reportFile, seedDropsFile, smokeFile } from '/_102021
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { emitterTargetLayer, registersModule, requestModules, storEntries, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { smokeInputsHash, smokeState, type M12SmokeState, type SmokeFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
+import { arrivalPendingText, type D1PendingArrival } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { readD1Input } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
 
 export function createAgent(): IAgentAsync {
   return { agentName: M12_FINALIZE_AGENT_NAME, agentProject: 102021, agentFolder: 'agentMaterializeL1/steps/finalize80', agentDescription: 'Report every unit of the run from its status file', visibility: 'private', beforePromptStep };
@@ -39,7 +41,16 @@ export interface M12Report {
   smoke?: M12SmokeState;
   /** d1_345: the scenario seed rows the last seed emission left out (`table/scenario: reason`). Listed, never hidden; not an open item. */
   seedDrops?: string[];
+  /** d1_415: arrivals the defs left ungenerated. Omitted when there is none, so a report without one stays the same. */
+  pendingArrivals?: M12PendingArrival[];
   createdAt: string;
+}
+
+export interface M12PendingArrival {
+  event: string;
+  route: string;
+  needs: Array<{ field: string; status: string }>;
+  usecases: string[];
 }
 
 function isServeSkip(item: { status: string; code: string }): boolean {
@@ -83,6 +94,18 @@ export function openFromUsesFromCode(file: UsesFromCodeHoldFile | null | undefin
   return open;
 }
 
+/** Reads `pendingArrivals` already on the defs snapshot. Does not recompute the fit. Absent or empty: the report is unchanged. */
+export function applyPendingArrivals(report: M12Report, rows: readonly D1PendingArrival[] | undefined): void {
+  if (!rows?.length) return;
+  report.pendingArrivals = rows.map(row => ({
+    event: row.consumes,
+    route: row.route,
+    needs: row.needs.map(need => ({ field: need.field, status: need.status })),
+    usecases: [...row.usecases],
+  }));
+  report.status = 'partial';
+}
+
 export function applyUsesFromCodeHolds(report: M12Report, file: UsesFromCodeHoldFile | null | undefined): void {
   const extra = openFromUsesFromCode(file);
   if (!extra.length) return;
@@ -119,9 +142,11 @@ export function summarizeM12Report(report: M12Report): string {
     if (row) lines.push(`- ${layer}: ${Object.entries(row).map(([state, count]) => `${state} ${count}`).join(', ')}`);
   }
   const notGenerated = report.open.filter(item => !isServeSkip(item));
-  if (notGenerated.length) {
+  const arrivals = report.pendingArrivals ?? [];
+  if (notGenerated.length || arrivals.length) {
     lines.push('', 'Not generated:');
     for (const item of notGenerated) lines.push(`- ${item.layer}/${item.unitId}: ${item.status} ${item.code} — ${clip(item.diagnostic, 240)}`);
+    for (const row of arrivals) lines.push(`- ${arrivalPendingText({ consumes: row.event, needs: row.needs, usecases: row.usecases })}`);
   }
   if (report.serveNotTested.length) lines.push('', `Serve units with no test (SERVE_ROUTE_NO_PAGE_TEST): ${report.serveNotTested.join(', ')}. The monitor tests pages; nothing runs these routes.`);
   if (report.notCompiled.length) lines.push('', `Generated, not proven by a compiler (COMPILE_UNAVAILABLE_L1): ${report.notCompiled.length} unit(s).`);
@@ -182,6 +207,8 @@ export async function writeModuleReport(run: M12RunArgs, selected: readonly M12U
   applyUsesFromCodeHolds(report, await readJsonOptional<UsesFromCodeHoldFile>({ project, level: 1, folder: `${moduleName}/pipeline/agentMaterializeL1`, shortName: 'usesFromCode', extension: '.json' }));
   const dropped = await readJsonOptional<{ drops?: string[] }>(seedDropsFile(project, moduleName));
   if (dropped?.drops?.length) report.seedDrops = dropped.drops;
+  const snapshot = await readD1Input(project, moduleName);
+  applyPendingArrivals(report, snapshot?.selection.pendingArrivals);
   await writeJson(reportFile(project, moduleName), { ...report, scope: run.scope, target: run.target, force: run.force });
   return { report };
 }

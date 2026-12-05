@@ -49,7 +49,7 @@ import { borrowedModelScopeSize } from '/_102035_/l2/solution/studioCompile.js';
 import { contractRoutes } from '/_102021_/l2/agentMaterializeL1/steps/tests60/context.js';
 import { exportSignatures, ruleTexts } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
 import { normalizeTestCases, orderCases, renderPageTests } from '/_102021_/l2/agentMaterializeL1/steps/tests60/render.js';
-import { buildM12Report } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
+import { applyPendingArrivals, buildM12Report, summarizeM12Report } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -269,6 +269,19 @@ void test('the report keeps every unit that is not generated, with its code', ()
   assert.equal(report.status, 'partial');
   assert.deepEqual(report.open.map(item => `${item.unitId}:${item.code}`), ['b:RULE_NOT_EMITTED', 'c:MECHANISM_UNBOUND']);
   assert.equal(buildM12Report(PROJECT, MODULE, [status('a', 'done'), status('c', 'gap', 'MECHANISM_UNBOUND')], [], [], null).status, 'complete');
+});
+
+void test('d1_415: a pending arrival is listed under Not generated and the module is partial; none leaves the text as it is', () => {
+  const done = buildM12Report(PROJECT, MODULE, [], [], [], null);
+  const same = buildM12Report(PROJECT, MODULE, [], [], [], null);
+  applyPendingArrivals(same, []);
+  assert.equal(summarizeM12Report(same), summarizeM12Report(done));
+  assert.equal(same.status, 'complete');
+  assert.equal('pendingArrivals' in same, false);
+  const pending = buildM12Report(PROJECT, MODULE, [], [], [], null);
+  applyPendingArrivals(pending, [{ route: 'mod.seller.arrived', consumes: 'seller.arrived', needs: [{ field: 'Item.qty', from: '', status: 'noSource' }], usecases: ['createItem'] }]);
+  assert.equal(pending.status, 'partial');
+  assert.match(summarizeM12Report(pending), /Not generated:\n- Arrival seller\.arrived not generated: integration pending \(Item\.qty: noSource\); usecases createItem are ready with no caller until the pending item is resolved\./u);
 });
 
 void test('a worker call that never answers fails by name instead of hanging the phase', async () => {

@@ -7,6 +7,7 @@
 
 import { takeUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js';
 import {
+  arrivalPendingText,
   isSafeToken,
   type D1InboundMap,
   type D1InputProblem,
@@ -231,7 +232,7 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
           severity: 'review',
           code: 'ARRIVAL_PENDING_INTEGRATION',
           path,
-          message: `Event ${consumes} is not generated: integration pending (${open.map(need => `${need.field}: ${need.status}`).join(', ')}). Usecases ${uses.join(', ') || '(none)'} stay, with no caller until the pending fields are resolved.`,
+          message: arrivalPendingText({ consumes, needs: open, usecases: uses }),
           ownerRef: route,
         } as D1InputProblem);
         input.pendingArrivals?.push({ route, consumes, needs: open, usecases: [...uses] });

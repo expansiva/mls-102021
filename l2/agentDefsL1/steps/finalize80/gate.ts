@@ -88,6 +88,12 @@ export function buildD1Finalize(request: D1FinalizeRequest): D1FinalizeReport {
   if (chainApproved) checkCoverage(request, parsed, findings, coverageGaps);
   const materializationPending = chainApproved ? pendingOutputs(parsed, request) : [];
   const inventory = inventoryOf(parsed);
+  const pendingArrivals = (request.snapshot?.selection.pendingArrivals ?? []).map(row => ({
+    event: row.consumes,
+    route: row.route,
+    needs: row.needs.map(need => ({ field: need.field, status: need.status })),
+    usecases: [...row.usecases],
+  }));
   const errors = findings.filter(item => item.severity === 'error');
   const defsStatus = !chainApproved ? 'notRun' as const : errors.length ? 'incomplete' as const : 'complete' as const;
   const outcome = heldEarlier || defsStatus !== 'complete' ? 'held' as const : 'complete' as const;
@@ -119,6 +125,7 @@ export function buildD1Finalize(request: D1FinalizeRequest): D1FinalizeReport {
     coverage: { checked: chainApproved, gaps: [...coverageGaps].sort() },
     inventory,
     snapshotHash: request.snapshot?.snapshotHash || '',
+    ...(pendingArrivals.length ? { pendingArrivals } : {}),
   };
 }
 

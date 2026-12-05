@@ -227,6 +227,12 @@ export interface D1PendingArrival {
   usecases: string[];
 }
 
+/** The one sentence the defs report, the input problem and the materialize report use for a pending arrival (d1_415 s3). */
+export function arrivalPendingText(arrival: { consumes: string; needs: ReadonlyArray<{ field: string; status: string }>; usecases: readonly string[] }): string {
+  const needs = arrival.needs.map(need => `${need.field}: ${need.status}`).join(', ');
+  return `Arrival ${arrival.consumes} not generated: integration pending (${needs}); usecases ${arrival.usecases.join(', ')} are ready with no caller until the pending item is resolved.`;
+}
+
 export interface D1SelectedRequest {
   route: string;
   pageId: string;
