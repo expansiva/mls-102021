@@ -202,8 +202,31 @@ export function resolveUnits(
     }
   }
   routes.sort((left, right) => left.route.localeCompare(right.route));
-  routes.push(...callInputUnits(callGaps), ...derivedSourcesUnits(derivedGaps), ...requestSourcesUnits(requestGaps), ...fieldOriginUnits(originGaps), ...mdmArgumentUnits(argumentGaps));
+  routes.push(...selectionAskedUnits({
+    callInputGaps: callGaps,
+    derivedSourcesGaps: derivedGaps,
+    requestSourcesGaps: requestGaps,
+    fieldOriginGaps: originGaps,
+    mdmArgumentGaps: argumentGaps,
+  }));
   return routes.map((item, index) => ({ unitId: `r${index}`, ...item }));
+}
+
+/** Units a settled inventory asks: the same list the second round appends after `assembleD1Input`. */
+export function selectionAskedUnits(selection: {
+  callInputGaps?: ReadonlyArray<D1CallInputGap>;
+  derivedSourcesGaps?: ReadonlyArray<D1DerivedSourcesGap>;
+  requestSourcesGaps?: ReadonlyArray<D1RequestSourcesGap>;
+  fieldOriginGaps?: ReadonlyArray<D1FieldOriginGap>;
+  mdmArgumentGaps?: ReadonlyArray<D1MdmArgumentGap>;
+}): Array<Omit<D1ResolveUnit, 'unitId'>> {
+  return [
+    ...callInputUnits(selection.callInputGaps ?? []),
+    ...derivedSourcesUnits(selection.derivedSourcesGaps ?? []),
+    ...requestSourcesUnits(selection.requestSourcesGaps ?? []),
+    ...fieldOriginUnits(selection.fieldOriginGaps ?? []),
+    ...mdmArgumentUnits(selection.mdmArgumentGaps ?? []),
+  ];
 }
 
 export interface D1ResolveCheck {
@@ -324,11 +347,29 @@ export function withKeptAnswers(built: D1ResolveReceipt, previous: D1ResolveRece
  * True when the receipt answers every gap of every unit that has no route (a usecase call, a `ddm` read) by its gap key: a unit it has no answer for must be asked.
  * d1_399 s2b: a calculated-field source (`requestSources:` / `requestValue:`) does not decide this. A receipt saved before those units existed stays kept.
  */
-export function callUnitsAnswered(receipt: D1ResolveReceipt, units: readonly D1ResolveUnit[]): boolean {
+export function callUnitsAnswered(receipt: D1ResolveReceipt, units: ReadonlyArray<Pick<D1ResolveUnit, 'route' | 'gaps'>>): boolean {
   return units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit)).every(unit => {
     const row = receipt.routes.find(item => item.route === unit.route);
     return !!row && unit.gaps.every(gap => row.answers.some(answer => answer.gapKey === resolveGapKey(unit.route, gap)));
   });
+}
+
+/**
+ * d1_414 s2e: the receipt stays only when it also answers the units its own answers open
+ * (`fieldOrigin` → `mdmArgument`, and the other call units of that inventory).
+ */
+export function receiptStillValid(input: {
+  kept: D1ResolveReceipt | null;
+  sourceKey: string;
+  artifacts: Pick<D1InputArtifacts, 'contractTexts' | 'entities'>;
+  units: ReadonlyArray<D1ResolveUnit>;
+  openedByAnswers: ReadonlyArray<Pick<D1ResolveUnit, 'route' | 'gaps'>>;
+}): boolean {
+  const { kept, sourceKey, artifacts, units, openedByAnswers } = input;
+  return !!kept
+    && kept.sourceKey === sourceKey
+    && receiptAnswersDerived(kept, artifacts)
+    && callUnitsAnswered(kept, [...units, ...openedByAnswers]);
 }
 
 /** Identity of one gap. Synchronous, not a hash. */
