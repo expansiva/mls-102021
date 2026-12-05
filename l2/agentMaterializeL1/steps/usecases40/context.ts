@@ -1172,12 +1172,18 @@ const MDM_TARGET_CLASS: Record<string, string> = {
   identity: 'MdmIdentity',
 };
 
+interface MdmCallSource {
+  call: string;
+  path: string;
+}
+
 interface MdmCallArgument {
   name: string;
   path?: string;
   value?: string;
   kind?: string;
   calls?: string[];
+  sources?: MdmCallSource[];
 }
 
 interface MdmCallWhen {
@@ -1185,6 +1191,14 @@ interface MdmCallWhen {
   path?: string;
   call?: string;
   present?: boolean;
+  count?: 'many';
+}
+
+interface MdmCallRefusal {
+  code: string;
+  status: number;
+  message: string;
+  when: MdmCallWhen[];
 }
 
 /** One planned call, in def order, with the arguments and the condition the def already bound. */
@@ -1192,6 +1206,7 @@ interface MdmPlannedView extends MdmBoundCall {
   id: string;
   arguments: MdmCallArgument[];
   when: MdmCallWhen[];
+  refusals: MdmCallRefusal[];
 }
 
 function plannedCalls(data: { mdm?: unknown }): MdmPlannedView[] {
@@ -1202,7 +1217,7 @@ function plannedCalls(data: { mdm?: unknown }): MdmPlannedView[] {
   const out: MdmPlannedView[] = [];
   for (const item of calls) {
     if (!item || typeof item !== 'object') continue;
-    const record = item as { target?: unknown; method?: unknown; alternative?: unknown; id?: unknown; arguments?: unknown; when?: unknown };
+    const record = item as { target?: unknown; method?: unknown; alternative?: unknown; id?: unknown; arguments?: unknown; when?: unknown; refusals?: unknown };
     const target = String(record.target ?? '');
     const method = String(record.method ?? '');
     if (!/^[A-Za-z][A-Za-z0-9]*$/u.test(target) || !/^[A-Za-z][A-Za-z0-9]*$/u.test(method)) continue;
@@ -1214,6 +1229,7 @@ function plannedCalls(data: { mdm?: unknown }): MdmPlannedView[] {
       alternative: record.alternative === true,
       arguments: readCallArguments(record.arguments),
       when: readCallWhen(record.when),
+      refusals: readCallRefusals(record.refusals),
     });
   }
   return out;
@@ -1224,18 +1240,24 @@ function readCallArguments(value: unknown): MdmCallArgument[] {
   const out: MdmCallArgument[] = [];
   for (const item of value) {
     if (!item || typeof item !== 'object') continue;
-    const record = item as { name?: unknown; path?: unknown; value?: unknown; origin?: { kind?: unknown; path?: unknown; calls?: unknown } };
+    const record = item as {
+      name?: unknown; path?: unknown; value?: unknown; kind?: unknown; calls?: unknown; sources?: unknown;
+      origin?: { kind?: unknown; path?: unknown; calls?: unknown; sources?: unknown };
+    };
     const name = typeof record.name === 'string' ? record.name : '';
     if (!/^[A-Za-z][A-Za-z0-9]*$/u.test(name)) continue;
     const origin = record.origin;
-    const calls = Array.isArray(origin?.calls) ? origin.calls.filter((call): call is string => typeof call === 'string') : undefined;
+    const calls = readStringList(origin?.calls ?? record.calls);
+    const sources = readCallSources(origin?.sources ?? record.sources);
+    const path = typeof record.path === 'string' ? record.path : typeof origin?.path === 'string' ? origin.path : undefined;
+    const kind = typeof origin?.kind === 'string' ? origin.kind : typeof record.kind === 'string' ? record.kind : undefined;
     out.push({
       name,
-      ...(typeof record.path === 'string' ? { path: record.path } : {}),
+      ...(path ? { path } : {}),
       ...(typeof record.value === 'string' ? { value: record.value } : {}),
-      ...(typeof origin?.kind === 'string' ? { kind: origin.kind } : {}),
-      ...(calls?.length ? { calls } : {}),
-      ...(!record.path && typeof origin?.path === 'string' ? { path: origin.path } : {}),
+      ...(kind ? { kind } : {}),
+      ...(calls.length ? { calls } : {}),
+      ...(sources.length ? { sources } : {}),
     });
   }
   return out;
@@ -1246,13 +1268,45 @@ function readCallWhen(value: unknown): MdmCallWhen[] {
   const out: MdmCallWhen[] = [];
   for (const item of value) {
     if (!item || typeof item !== 'object') continue;
-    const record = item as { kind?: unknown; path?: unknown; call?: unknown; present?: unknown };
+    const record = item as { kind?: unknown; path?: unknown; call?: unknown; present?: unknown; count?: unknown };
     out.push({
       ...(typeof record.kind === 'string' ? { kind: record.kind } : {}),
       ...(typeof record.path === 'string' ? { path: record.path } : {}),
       ...(typeof record.call === 'string' ? { call: record.call } : {}),
       ...(typeof record.present === 'boolean' ? { present: record.present } : {}),
+      ...(record.count === 'many' ? { count: 'many' as const } : {}),
     });
+  }
+  return out;
+}
+
+function readStringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.length > 0) : [];
+}
+
+function readCallSources(value: unknown): MdmCallSource[] {
+  if (!Array.isArray(value)) return [];
+  const out: MdmCallSource[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as { call?: unknown; path?: unknown };
+    if (typeof record.call === 'string' && record.call && typeof record.path === 'string' && record.path) {
+      out.push({ call: record.call, path: record.path });
+    }
+  }
+  return out;
+}
+
+function readCallRefusals(value: unknown): MdmCallRefusal[] {
+  if (!Array.isArray(value)) return [];
+  const out: MdmCallRefusal[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as { code?: unknown; status?: unknown; message?: unknown; when?: unknown };
+    if (typeof record.code !== 'string' || !record.code) continue;
+    if (typeof record.message !== 'string') continue;
+    if (typeof record.status !== 'number') continue;
+    out.push({ code: record.code, status: record.status, message: record.message, when: readCallWhen(record.when) });
   }
   return out;
 }
@@ -1580,6 +1634,7 @@ function normalizePlanned(calls: readonly MdmBoundCall[]): MdmPlannedView[] {
       alternative: call.alternative,
       arguments: readCallArguments(record.arguments),
       when: readCallWhen(record.when),
+      refusals: readCallRefusals(record.refusals),
     };
   });
 }
@@ -1595,24 +1650,47 @@ function collapseBoundCalls(calls: readonly MdmPlannedView[]): MdmBoundCall[] {
 }
 
 function boundArgumentText(arg: MdmCallArgument): string {
+  if (arg.sources?.length) {
+    return `\`${arg.name}\` from ${arg.sources.map(source => `\`${source.call}.${source.path}\``).join(' or ')}`;
+  }
   if (arg.kind === 'literal' && arg.value) return `\`${arg.name}\` literal \`${arg.value}\``;
-  if (arg.kind === 'prior' && arg.calls?.length) return `\`${arg.name}\` from \`${arg.calls.join(' or ')}.${arg.path ?? ''}\``;
+  if (arg.kind === 'prior' && arg.calls?.length) {
+    const path = arg.path ?? '';
+    if (arg.calls.length > 1 && path) {
+      return `\`${arg.name}\` from ${arg.calls.map(call => `\`${call}.${path}\``).join(' or ')}`;
+    }
+    return `\`${arg.name}\` from \`${arg.calls.join(' or ')}.${path}\``;
+  }
   if (arg.path) return `\`${arg.name}\` from the contract field \`${arg.path}\``;
   if (arg.value) return `\`${arg.name}\` literal \`${arg.value}\``;
   return `\`${arg.name}\``;
 }
 
+/** `owner` is the single owner; `owners` is the list. `count: many` says whether that list has more than one id. */
+function priorWhenText(clause: MdmCallWhen): string {
+  const path = clause.path === 'owner' ? 'the single owner' : (clause.path ?? '');
+  if (clause.count === 'many') {
+    const produced = clause.present === false ? 'did not produce more than one' : 'produced more than one';
+    return `\`${clause.call}\` ${produced} \`${path}\``;
+  }
+  const produced = clause.present === false ? 'did not produce' : 'produced';
+  return `\`${clause.call}\` ${produced} \`${path}\``;
+}
+
 function boundWhenText(when: readonly MdmCallWhen[]): string {
   if (!when.length) return '';
   const parts = when.map(clause => {
-    if (clause.kind === 'prior' && clause.call) {
-      const produced = clause.present === false ? 'did not produce' : 'produced';
-      return `\`${clause.call}\` ${produced} \`${clause.path ?? ''}\``;
-    }
+    if (clause.kind === 'prior' && clause.call) return priorWhenText(clause);
     const present = clause.present === false ? 'absent' : 'present';
     return `\`${clause.path ?? ''}\` is ${present}`;
   });
   return ` only when ${parts.join(' and ')}`;
+}
+
+function boundRefusalText(refusal: MdmCallRefusal): string {
+  const clause = refusal.when.find(item => item.count === 'many' && item.call && item.path);
+  const subject = clause ? `\`${clause.call}.${clause.path}\`` : 'the prior result';
+  return `when ${subject} has more than one id throw \`new AppError('${refusal.code}', '${refusal.message}', ${refusal.status})\` before any write`;
 }
 
 /** One planned call: its condition, the arguments the def bound, and the facade signature. */
@@ -1622,7 +1700,8 @@ function boundDetailText(call: MdmPlannedView, facadeSource: string | null): str
   const line = `- \`${call.id || call.method}\` \`ctx.mdm.${call.target}.${call.method}\`${boundWhenText(call.when ?? [])}.`;
   const argLine = args ? `\n  Arguments: ${args}.` : '';
   const facadeLine = signature ? `\n  Facade: \`${signature}\`.` : '';
-  return `${line}${argLine}${facadeLine}`;
+  const refusalLine = (call.refusals ?? []).map(refusal => `\n  ${boundRefusalText(refusal)}.`).join('');
+  return `${line}${argLine}${facadeLine}${refusalLine}`;
 }
 
 /**
@@ -1668,6 +1747,10 @@ export function mdmContextSection(moduleName: string, ontologySource: string | n
     '  - a field of a platform group is `details.<field>` (from the ontology: ' + fieldText + ');',
     '  - a group the ontology keeps as its own object stays an object; this module\'s own branch is `details.' + moduleName + '` (an object, may be absent).',
     ...callLines,
+    ...(planned.some(call => call.method === 'findByContact') ? [
+      '- `findByContact` returns the **ContactChannel** record, not the person: its `details.relationshipRefs.contactOwners` (a string[], absent when empty) lists the owners; `owner` of the plan = that list when it has exactly one id; never pass the channel `mdmId` to `attachRole` or use it as the record\'s person id.',
+      '- `link({ fromId, toId, type })` with the channel already found does not create another channel.',
+    ] : []),
     '- Build the output in the grouped shape this usecase declares (the entity of the module), placing each flat field',
     '  into its group. Never expect the groups in what the engine returns. A field the engine does not have is absent,',
     '  not an error: do not require an optional field; a',

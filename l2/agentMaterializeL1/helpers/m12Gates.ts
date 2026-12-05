@@ -1020,6 +1020,38 @@ export function mdmBoundCallProblems(code: string, calls: readonly { target: str
 }
 
 /**
+ * d1_414 s2g2: `findByContact` returns the channel. The code reads `contactOwners` and does not pass that channel's
+ * `mdmId` to `attachRole`. `findByDocument` is not this check.
+ */
+export function mdmContactChannelProblems(code: string, calls: readonly { method: string }[]): string[] {
+  if (!calls.some(call => call.method === 'findByContact')) return [];
+  const clean = blankComments(code);
+  if (!clean.includes('ctx.mdm.entity.findByContact(')) return [];
+  const problems: string[] = [];
+  if (!clean.includes('contactOwners')) {
+    problems.push('MDM_CONTACT_OWNERS_UNREAD: `findByContact` returns the ContactChannel. Read `details.relationshipRefs.contactOwners` and use the single owner as the person. Do not use the channel `mdmId` as the person id.');
+  }
+  const channels = new Set<string>();
+  const channelIds = new Set<string>();
+  const name = String.raw`[A-Za-z_$][\w$]*`;
+  for (const match of clean.matchAll(new RegExp(String.raw`(?:const|let|var)?\s*(${name})\s*=\s*(?:await\s+)?ctx\.mdm\.entity\.findByContact\s*\(`, 'gu'))) {
+    channels.add(match[1]);
+  }
+  for (const match of clean.matchAll(new RegExp(String.raw`(?:const|let|var)?\s*(${name})\s*=\s*(${name})\s*\??\.\s*mdmId\b`, 'gu'))) {
+    if (channels.has(match[2])) channelIds.add(match[1]);
+  }
+  for (const match of clean.matchAll(/ctx\.mdm\.entity\.attachRole\s*\(\s*([^,)]+)/gu)) {
+    const arg = match[1].trim();
+    const dotted = new RegExp(String.raw`^(${name})\s*\??\.\s*mdmId$`, 'u').exec(arg);
+    const passed = (dotted && channels.has(dotted[1])) || channelIds.has(arg);
+    if (passed) {
+      problems.push('MDM_CONTACT_CHANNEL_AS_PERSON: `attachRole` receives the `mdmId` of the `findByContact` result. That result is the ContactChannel. Pass the single owner from `contactOwners`, or the person `create` returned.');
+    }
+  }
+  return problems;
+}
+
+/**
  * d1_245: `identity.listUsers` takes `pageSize` from 1 to the MDM cap and answers 400 above it. A literal above the cap
  * inside the call (a ternary or a spread of options included) is refused. A number that is not a literal is not read.
  */
@@ -1184,6 +1216,7 @@ export function usecaseGate(code: string, input: M12CodeGateInput): string[] {
   problems.push(...recordCastProblems(code));
   problems.push(...emptyRequiredProblems(code, input.usecaseInputs ?? new Map()));
   problems.push(...mdmBoundCallProblems(code, input.mdmCalls ?? []));
+  problems.push(...mdmContactChannelProblems(code, input.mdmCalls ?? []));
   problems.push(...listUsersPageSizeProblems(code));
   // The rules of a write on an external entity are met by the external system: the call answers (or refuses) with them.
   for (const ruleId of input.externalEntity ? [] : input.ruleIds) {
