@@ -1,7 +1,8 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/gate.ts" enhancement="_blank"/>
 
-import { D1_DERIVED_ROUTE_PREFIX, D1_GAP_NONE, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1CallInputGap, type D1DerivedSourcesGap, type D1InputArtifacts, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_GAP_NONE, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1CallInputGap, type D1DerivedSourcesGap, type D1FieldOriginGap, type D1InputArtifacts, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { derivedSourcePath, derivedSourcesRoute } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
+import { fieldOriginKey, fieldOriginRoute } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
 import { requestSourcePath, requestSourcesAnswerRoute } from '/_102021_/l2/agentDefsL1/steps/input20/requestSources.js';
 import { applyResolutions, deriveRequest } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
@@ -52,6 +53,28 @@ export const REQUEST_VALUE_PAGE = 'requestValue';
 
 export function isRequestSourcesUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
   return unit.route.startsWith(D1_REQUEST_SOURCES_ROUTE_PREFIX) || unit.route.startsWith(D1_REQUEST_VALUE_ROUTE_PREFIX);
+}
+
+/** d1_413 s2: one field origin, `fieldOrigin:<Entity>.<field>`. It has no contract route. */
+export const FIELD_ORIGIN_PAGE = 'fieldOrigin';
+
+export function isFieldOriginUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
+  return unit.route.startsWith(D1_FIELD_ORIGIN_ROUTE_PREFIX);
+}
+
+/** One unit per field. One gap, the candidates the code closed, and no `none`. */
+export function fieldOriginUnits(gaps: readonly D1FieldOriginGap[]): Array<Omit<D1ResolveUnit, 'unitId'>> {
+  return [...gaps].sort((left, right) => fieldOriginRoute(left.entityId, left.field).localeCompare(fieldOriginRoute(right.entityId, right.field))).map(gap => ({
+    route: fieldOriginRoute(gap.entityId, gap.field),
+    pageId: FIELD_ORIGIN_PAGE,
+    gaps: [{
+      gapId: 'g0',
+      path: fieldOriginKey(gap.entityId, gap.field),
+      kind: 'fieldOrigin' as const,
+      reason: gap.description,
+      candidates: [...gap.candidates],
+    }],
+  }));
 }
 
 /**
@@ -134,6 +157,7 @@ export function resolveUnits(
   callGaps: readonly D1CallInputGap[] = [],
   derivedGaps: readonly D1DerivedSourcesGap[] = [],
   requestGaps: readonly D1RequestSourcesGap[] = [],
+  originGaps: readonly D1FieldOriginGap[] = [],
 ): D1ResolveUnit[] {
   const routes: Array<Omit<D1ResolveUnit, 'unitId'>> = [];
   for (const [pageId, definition] of readContractV2(artifacts.contractTexts)) {
@@ -154,7 +178,7 @@ export function resolveUnits(
     }
   }
   routes.sort((left, right) => left.route.localeCompare(right.route));
-  routes.push(...callInputUnits(callGaps), ...derivedSourcesUnits(derivedGaps), ...requestSourcesUnits(requestGaps));
+  routes.push(...callInputUnits(callGaps), ...derivedSourcesUnits(derivedGaps), ...requestSourcesUnits(requestGaps), ...fieldOriginUnits(originGaps));
   return routes.map((item, index) => ({ unitId: `r${index}`, ...item }));
 }
 
@@ -277,7 +301,7 @@ export function withKeptAnswers(built: D1ResolveReceipt, previous: D1ResolveRece
  * d1_399 s2b: a calculated-field source (`requestSources:` / `requestValue:`) does not decide this. A receipt saved before those units existed stays kept.
  */
 export function callUnitsAnswered(receipt: D1ResolveReceipt, units: readonly D1ResolveUnit[]): boolean {
-  return units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit)).every(unit => {
+  return units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isFieldOriginUnit(unit)).every(unit => {
     const row = receipt.routes.find(item => item.route === unit.route);
     return !!row && unit.gaps.every(gap => row.answers.some(answer => answer.gapKey === resolveGapKey(unit.route, gap)));
   });

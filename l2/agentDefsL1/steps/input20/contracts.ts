@@ -152,7 +152,7 @@ export interface D1RequestRelatedField {
 }
 
 /** What a gap asks (d1_62). Each kind has its own closed candidates, computed by code. */
-export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource';
+export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'fieldOrigin';
 
 /** The answer that leaves a gap open. Always the last candidate. */
 export const D1_GAP_NONE = 'none';
@@ -287,6 +287,23 @@ export const D1_REQUEST_SOURCES_ROUTE_PREFIX = 'requestSources:';
 /** The route a request-value unit of resolve25 is named by, per qry: `requestValue:<route>`. */
 export const D1_REQUEST_VALUE_ROUTE_PREFIX = 'requestValue:';
 
+/** The route a field-origin unit of resolve25 is named by, per field: `fieldOrigin:<Entity>.<field>`. */
+export const D1_FIELD_ORIGIN_ROUTE_PREFIX = 'fieldOrigin:';
+
+/**
+ * d1_413 s2: where a `filledBy: system` field of an entity a write usecase stores gets its value.
+ * The code closes the candidates (`input`, `session` only for a person role, `fromRelated:<relationship>.<field>`, `resolve:<capability>`). No `none`.
+ */
+export interface D1FieldOriginGap {
+  entityId: string;
+  /** Field path. Nested scalars use dots (`details.unitPrice`). */
+  field: string;
+  /** Closed choices, `input` first. Never includes `none`. */
+  candidates: string[];
+  /** Field description, the entity relationships and the MDM capabilities of the reference target. What the model reads. */
+  description: string;
+}
+
 /**
  * d1_396 s2: a `ddm` the module reads (a read usecase of an entity with a window-read summary, `read.window` or `aggregate.byWindow`) is computed from other entities of the module. Which ones is an open
  * part of resolve25: the code closes the candidates (the other entities with a port or a table in the plan, and those with a selected `list`), the model chooses one or more or none, reading `description`.
@@ -381,6 +398,10 @@ export interface D1InputSnapshot {
     requestSourcesGaps?: D1RequestSourcesGap[];
     /** The sources chosen for each of those, by entityId or route: empty until resolve25 answers, or when it answers `none`. Present with `requestSourcesGaps`. */
     requestSources?: Record<string, string[]>;
+    /** Where each `filledBy: system` field of a written entity comes from (d1_413 s2). Present only when there is one. */
+    fieldOriginGaps?: D1FieldOriginGap[];
+    /** `<Entity>.<field>` → the accepted choice. A field still unanswered is absent. Present with `fieldOriginGaps`. */
+    fieldOrigins?: Record<string, string>;
   };
   files: D1PlannedFile[];
   removed: D1RemovedItem[];

@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/worker.ts" enhancement="_blank"/>
 
 import type { D2ContractV2Definition, D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
-import { D1_DERIVED_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import type { D1ResolveUnit } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 
 export const RESOLVE_TOOL_NAME = 'resolveRouteGaps';
@@ -78,6 +78,7 @@ function callHeading(route: string): string {
   if (route.startsWith(D1_DERIVED_ROUTE_PREFIX)) return `Read computed from other entities (${route.slice(D1_DERIVED_ROUTE_PREFIX.length)}).`;
   if (route.startsWith(D1_REQUEST_SOURCES_ROUTE_PREFIX)) return `Calculated fields of ${route.slice(D1_REQUEST_SOURCES_ROUTE_PREFIX.length)}.`;
   if (route.startsWith(D1_REQUEST_VALUE_ROUTE_PREFIX)) return `Value returned by ${route.slice(D1_REQUEST_VALUE_ROUTE_PREFIX.length)}.`;
+  if (route.startsWith(D1_FIELD_ORIGIN_ROUTE_PREFIX)) return `Where ${route.slice(D1_FIELD_ORIGIN_ROUTE_PREFIX.length)} gets its value. Choose one candidate; there is no none.`;
   return `Usecase call (${route.slice('usecase:'.length)}).`;
 }
 

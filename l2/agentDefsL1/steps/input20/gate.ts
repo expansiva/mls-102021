@@ -42,6 +42,7 @@ import { deriveServeRequests, processTriggerServes, takeUsecase, type D1ServeLin
 import { callInputGaps, callInputsOf } from '/_102021_/l2/agentDefsL1/steps/input20/callInputs.js';
 import { applyDerivedSourceUses, derivedSourcesGaps, derivedSourcesOf } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { applyRequestSourceUses, requestSourcesGaps, requestSourcesMap } from '/_102021_/l2/agentDefsL1/steps/input20/requestSources.js';
+import { fieldOriginGaps, fieldOriginKey, readFieldOrigins } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
 import { callNamesEntity, externalCallsOf, externalUsecaseForCall, routeCallsOf, routeWriteCalls, splitExternalUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/externalCalls.js';
 import { parseD2WriteKey } from '/_102020_/l2/helpers/defsInput/writeKey.js';
 import type {
@@ -462,6 +463,17 @@ export function buildD1InputSnapshot(
     entityKind,
   });
   callGaps.push(...secrets.gaps);
+  const originGaps = fieldOriginGaps({ entities: artifacts.entities, usecases: generatedUsecases });
+  const origins = readFieldOrigins(originGaps, answers);
+  for (const item of origins.invalid) {
+    error(
+      problems,
+      'FIELD_ORIGIN_INVALID',
+      fieldOriginKey(item.entityId, item.field),
+      `Field ${item.entityId}.${item.field} answered '${item.choice}', which is not a candidate. Choose one of: ${item.candidates.join(', ')}.`,
+      item.entityId,
+    );
+  }
   for (const usecase of generatedUsecases) {
     const chosen = callInputsOf(usecase.usecaseId, callGaps, answers);
     if (chosen.length) usecase.callInputs = chosen;
@@ -495,6 +507,10 @@ export function buildD1InputSnapshot(
       ...(requestGaps.length ? {
         requestSourcesGaps: requestGaps,
         requestSources: requestSourcesMap(requestGaps, answers),
+      } : {}),
+      ...(originGaps.length ? {
+        fieldOriginGaps: originGaps,
+        fieldOrigins: origins.origins,
       } : {}),
     },
     files,

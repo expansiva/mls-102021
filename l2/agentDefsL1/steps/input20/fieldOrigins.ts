@@ -1,0 +1,208 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.ts" enhancement="_blank"/>
+
+// d1_413 s2: one closed question per field the system fills on an entity a write usecase stores.
+// The code lists the candidates. resolve25 asks. A choice outside that list is an error, never a silent drop.
+
+import {
+  D1_FIELD_ORIGIN_ROUTE_PREFIX,
+  type D1FieldOriginGap,
+  type D1RequestGapAnswer,
+} from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { lifecyclePath } from '/_102021_/l2/agentDefsL1/steps/support70/enumerations.js';
+
+const WRITE_OPERATIONS = new Set(['create', 'update', 'transition']);
+
+export function fieldOriginRoute(entityId: string, field: string): string {
+  return `${D1_FIELD_ORIGIN_ROUTE_PREFIX}${entityId}.${field}`;
+}
+
+export function fieldOriginKey(entityId: string, field: string): string {
+  return `${entityId}.${field}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** A platform person: L4 `kind: 'role'` and `subtype: 'Person'` (the same mark `ontologyShape` reads). */
+export function isPersonRole(body: unknown): boolean {
+  return isRecord(body) && body.kind === 'role' && body.subtype === 'Person';
+}
+
+function writtenEntities(usecases: readonly { entity: string; operation: string }[]): Set<string> {
+  return new Set(usecases.filter(item => WRITE_OPERATIONS.has(item.operation)).map(item => item.entity));
+}
+
+interface ScalarField {
+  path: string;
+  body: Record<string, unknown>;
+}
+
+/** Scalar fields, including those under an object. The object itself is not a field origin. */
+function scalarFields(record: unknown): ScalarField[] {
+  const out: ScalarField[] = [];
+  const root = isRecord(record) && isRecord(record.record) ? record.record : record;
+  const walk = (fields: unknown, prefix: string): void => {
+    if (!isRecord(fields)) return;
+    for (const [name, value] of Object.entries(fields)) {
+      if (!isRecord(value)) continue;
+      const path = prefix ? `${prefix}.${name}` : name;
+      if (value.type === 'object') {
+        walk(value.fields, path);
+        continue;
+      }
+      out.push({ path, body: value });
+    }
+  };
+  walk(isRecord(root) ? root.fields : null, '');
+  return out;
+}
+
+function targetsOf(field: Record<string, unknown>): string[] {
+  const to = field.to;
+  if (typeof to === 'string' && to) return [to];
+  if (!Array.isArray(to)) return [];
+  return to.filter((item): item is string => typeof item === 'string' && item.length > 0);
+}
+
+function relationshipsOf(body: unknown): Array<{ id: string; to: string }> {
+  if (!isRecord(body) || !isRecord(body.relationships)) return [];
+  const out: Array<{ id: string; to: string }> = [];
+  for (const [key, value] of Object.entries(body.relationships)) {
+    if (!isRecord(value) || typeof value.to !== 'string' || !value.to) continue;
+    const id = typeof value.relationshipId === 'string' && value.relationshipId ? value.relationshipId : key;
+    out.push({ id, to: value.to });
+  }
+  return out.sort((left, right) => left.id.localeCompare(right.id) || left.to.localeCompare(right.to));
+}
+
+function capabilitiesOf(body: unknown): string[] {
+  if (!isRecord(body) || !isRecord(body.capabilities)) return [];
+  return Object.keys(body.capabilities).filter(name => name.startsWith('register.')).sort();
+}
+
+function allCapabilities(body: unknown): string[] {
+  if (!isRecord(body) || !isRecord(body.capabilities)) return [];
+  return Object.keys(body.capabilities).sort();
+}
+
+function qualifies(path: string, field: Record<string, unknown>): boolean {
+  if (field.filledBy !== 'system') return false;
+  if (field.type === 'timestamp') return false;
+  if (field.derived === true) return false;
+  const name = path.split('.').pop();
+  return name !== 'id' && name !== 'version';
+}
+
+function enumValues(field: Record<string, unknown>): string[] {
+  if (field.type !== 'enum' || !Array.isArray(field.values)) return [];
+  return field.values.flatMap(entry => {
+    if (typeof entry === 'string' && entry) return [entry];
+    if (isRecord(entry) && typeof entry.value === 'string' && entry.value) return [entry.value];
+    return [];
+  });
+}
+
+function lifecycleStateNames(entity: unknown): string[] {
+  if (!isRecord(entity) || !Array.isArray(entity.lifecycleStates)) return [];
+  return entity.lifecycleStates.flatMap(entry => {
+    if (typeof entry === 'string' && entry) return [entry];
+    if (isRecord(entry) && typeof entry.state === 'string' && entry.state) return [entry.state];
+    return [];
+  });
+}
+
+/** The lifecycle state field, by the same value-set match `lifecyclePath` already uses. Empty when there is none. */
+function stateFieldPath(entityId: string, entity: unknown): string {
+  const states = lifecycleStateNames(entity);
+  if (!states.length || !isRecord(entity)) return '';
+  const enumerations = scalarFields(entity)
+    .map(field => ({ entityId, path: field.path, values: enumValues(field.body) }))
+    .filter(item => item.values.length > 0);
+  return lifecyclePath(entityId, states, enumerations);
+}
+
+function isReference(field: Record<string, unknown>): boolean {
+  return targetsOf(field).length > 0 || field.type === 'record' || typeof field.ref === 'string';
+}
+
+function describe(field: Record<string, unknown>, entity: unknown, targets: readonly string[], entities: Readonly<Record<string, unknown>>): string {
+  const description = typeof field.description === 'string' && field.description.trim() ? field.description.trim() : 'It has no description in L4.';
+  const relations = relationshipsOf(entity).map(item => `${item.id} → ${item.to}`).join(', ') || '(none)';
+  const caps = targets.flatMap(id => allCapabilities(entities[id]).map(name => `${id}.${name}`)).join(', ') || '(none)';
+  return `Field: ${description} Relationships: ${relations}. MDM capabilities of the target: ${caps}.`;
+}
+
+/** One gap per qualifying field of an entity a create, update or transition of the selection writes. Sorted. */
+export function fieldOriginGaps(input: {
+  entities: Readonly<Record<string, unknown>>;
+  usecases: readonly { entity: string; operation: string }[];
+}): D1FieldOriginGap[] {
+  const written = writtenEntities(input.usecases);
+  const gaps: D1FieldOriginGap[] = [];
+  for (const entityId of [...written].sort()) {
+    const entity = input.entities[entityId];
+    if (!isRecord(entity)) continue;
+    const stateField = stateFieldPath(entityId, entity);
+    for (const field of scalarFields(entity)) {
+      if (!qualifies(field.path, field.body)) continue;
+      if (field.path === stateField) continue;
+      const targets = targetsOf(field.body).filter(id => input.entities[id] !== undefined);
+      const candidates = ['input'];
+      if (targets.length > 0 && targets.every(id => isPersonRole(input.entities[id]))) candidates.push('session');
+      if (!isReference(field.body)) candidates.push('computed');
+      const related: string[] = [];
+      for (const rel of relationshipsOf(entity)) {
+        const dest = input.entities[rel.to];
+        if (!isRecord(dest)) continue;
+        for (const other of scalarFields(dest)) {
+          if (other.body.type !== field.body.type) continue;
+          related.push(`fromRelated:${rel.id}.${other.path}`);
+        }
+      }
+      related.sort();
+      const resolve = [...new Set(targets.flatMap(id => capabilitiesOf(input.entities[id]).map(name => `resolve:${name}`)))].sort();
+      candidates.push(...related, ...resolve);
+      gaps.push({
+        entityId,
+        field: field.path,
+        candidates,
+        description: describe(field.body, entity, targets, input.entities),
+      });
+    }
+  }
+  return gaps.sort((left, right) => fieldOriginKey(left.entityId, left.field).localeCompare(fieldOriginKey(right.entityId, right.field)));
+}
+
+export interface FieldOriginInvalid {
+  entityId: string;
+  field: string;
+  choice: string;
+  candidates: string[];
+}
+
+/**
+ * Accepted choices. A route with no answer stays out (resolve25 still asks). A route that was answered
+ * with anything outside its candidates, including `none` and an empty choice, is invalid.
+ */
+export function readFieldOrigins(
+  gaps: readonly D1FieldOriginGap[],
+  answers: ReadonlyMap<string, ReadonlyArray<D1RequestGapAnswer>>,
+): { origins: Record<string, string>; invalid: FieldOriginInvalid[] } {
+  const origins: Record<string, string> = {};
+  const invalid: FieldOriginInvalid[] = [];
+  for (const gap of gaps) {
+    const route = fieldOriginRoute(gap.entityId, gap.field);
+    if (!answers.has(route)) continue;
+    const key = fieldOriginKey(gap.entityId, gap.field);
+    const given = answers.get(route) ?? [];
+    const found = given.find(item => item.path === key || item.path === gap.field);
+    const choice = found?.choice ?? '';
+    if (!gap.candidates.includes(choice)) {
+      invalid.push({ entityId: gap.entityId, field: gap.field, choice, candidates: gap.candidates });
+      continue;
+    }
+    origins[key] = choice;
+  }
+  return { origins, invalid };
+}

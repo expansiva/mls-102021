@@ -9,7 +9,7 @@ Read the JSDoc first: its purpose, input, processing and output say what the rou
 
 Return only the `resolveRouteGaps` tool, with one answer per id.
 
-Choose `none` when the JSDoc and the types do not say which candidate it is. A wrong choice is worse than `none`.
+Choose `none` when the JSDoc and the types do not say which candidate it is. A wrong choice is worse than `none`. A field origin (`fieldOrigin:`) has no `none`: choose the one candidate that says where the value comes from. `computed` means the usecase calculates the value from its own data.
 
 Do not write a value that is not among the candidates. Do not rename a field, an entity, a list or a rule.
 
