@@ -1,13 +1,14 @@
 /// <mls fileReference="_102021_/l2/agentPlannerL1/steps/entry10/agentP1Entry.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import { setModuleRoot } from '/_102035_/l2/solution/fs.js';
+import { moduleFile, readJson, setModuleRoot, type Ns5FileInfo } from '/_102035_/l2/solution/fs.js';
 import {
   P1_FLOW_STEP_IDS,
   buildP1PlannedSteps,
   executeP1Entry,
   moduleTokenOk,
   parseP1StepPrompt,
+  p1BackendFile,
   type P1ExecuteResult,
 } from '/_102021_/l2/agentPlannerL1/helpers/p1Core.js';
 import {
@@ -35,6 +36,8 @@ export async function beforeP1EntryPromptStep(
   const source = parsed.kind === 'step'
     ? { kind: 'step' as const, moduleName: parsed.moduleName, thread: parsed.thread, file: parsed.file, candidate: parsed.candidate }
     : { kind: 'hand' as const, moduleName: parsed.moduleName, candidate: parsed.candidate };
+  const stale = await refuseStaleL1Plan(source.moduleName);
+  if (stale) return refuse(context, parentStep, step, hookSequential, stale);
   const result = await executeP1Entry(source, new Date());
   if ('refusal' in result) {
     return refuse(context, parentStep, step, hookSequential, result.refusal);
@@ -64,6 +67,50 @@ export async function afterP1EntryPromptStep(
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
   return [updateStatus(context, parentStep, step, hookSequential, 'completed', 'entry10 already recorded.')];
+}
+
+const staleL1Plan = (moduleName: string): string => `the l1/${moduleName} changed after the plan; redo the pool`;
+
+async function refuseStaleL1Plan(moduleName: string): Promise<string | null> {
+  const backend = await readJson<Record<string, unknown>>(p1BackendFile(moduleName));
+  if (!backend || backend.inventoryPresent !== true) return null;
+  const missing = missingDoneUsecases(moduleName, backend);
+  if (!missing.length) return null;
+  return `${staleL1Plan(moduleName)}: ${missing.slice(0, 5).join(', ')}`;
+}
+
+function missingDoneUsecases(moduleName: string, backend: Record<string, unknown>): string[] {
+  const project = moduleFile(moduleName).project;
+  const missing: string[] = [];
+  const usecases = Array.isArray(backend.usecases) ? backend.usecases : [];
+  for (const raw of usecases) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const row = raw as Record<string, unknown>;
+    if (row.status !== 'done') continue;
+    const existing = typeof row.existing === 'string' ? row.existing.trim() : '';
+    if (!existing) continue;
+    if (!l1FilePresent(project, existing)) missing.push(existing);
+  }
+  return missing;
+}
+
+function l1FilePresent(project: number, display: string): boolean {
+  const info = parseL1Display(project, display);
+  if (!info) return false;
+  const file = (mls.stor.files as Record<string, { status?: string } | undefined>)[mls.stor.getKeyToFile(info)];
+  return !!file && file.status !== 'deleted';
+}
+
+function parseL1Display(project: number, display: string): Ns5FileInfo | null {
+  const match = /^l1\/(.+)\/([^/]+)(\.[A-Za-z0-9.]+)$/.exec(display);
+  if (!match) return null;
+  return {
+    project,
+    level: 1,
+    folder: match[1],
+    shortName: match[2],
+    extension: match[3],
+  };
 }
 
 function refuse(

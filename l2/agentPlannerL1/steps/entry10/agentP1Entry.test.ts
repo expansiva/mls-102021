@@ -35,9 +35,9 @@ function keyOf(info: { project: number | string; level: number | string; folder:
   return `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
 }
 
-function seed(host: Host, folder: string, shortName: string, content = '', level = 4): Stored {
+function seed(host: Host, folder: string, shortName: string, content = '', level = 4, extension = '.json'): Stored {
   const file: Stored = {
-    project: PROJECT, level, folder, shortName, extension: '.json',
+    project: PROJECT, level, folder, shortName, extension,
     status: 'changed', versionRef: '1', content,
     getValueInfo: async () => ({ content: file.content }),
     getContent: async () => file.content,
@@ -186,6 +186,81 @@ void test('hand invocation and pool step write the same pipeline.json with inven
   assert.equal(writtenPool.status, 'inProgress');
   assert.equal(writtenHand.inventory.present, false);
   assert.equal(writtenPool.inventory.present, false);
+});
+
+const EXISTING_USECASE = `l1/${MODULE}/layer_2_application/usecases/listItem.defs.ts`;
+
+function backendFile(inventoryPresent: boolean, existingPath = EXISTING_USECASE): string {
+  return `${JSON.stringify({
+    inventoryPresent,
+    usecases: [{
+      usecaseId: 'listItem',
+      entity: 'Item',
+      operation: 'list',
+      status: inventoryPresent ? 'done' : 'toCreate',
+      existing: inventoryPresent ? existingPath : '',
+    }],
+    ports: [],
+    tables: [],
+  }, null, 2)}\n`;
+}
+
+function seedBackend(host: Host, inventoryPresent: boolean, existingPath = EXISTING_USECASE): void {
+  seed(host, `${MODULE}/pool/l2/web`, 'backend', backendFile(inventoryPresent, existingPath));
+}
+
+async function runEntry10(host: Host): Promise<mls.msg.AgentIntent[]> {
+  const agent = createAgent();
+  const ctx = contextWith(`@@agentPlannerL1 ${MODULE}`);
+  const hand = await agent.beforePromptImplicit!(agentMeta(), ctx, MODULE);
+  const added = hand.filter((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  const entryStep = added[0].step as mls.msg.AIAgentStep;
+  entryStep.stepId = 10;
+  const root = ctx.task!.iaCompressed!.nextSteps[0] as mls.msg.AIAgentStep;
+  return beforeP1EntryPromptStep(agentMeta(), ctx, root, entryStep, 1);
+}
+
+function traceOf(intents: mls.msg.AgentIntent[]): string {
+  const update = intents.find(intent => intent.type === 'update-status') as mls.msg.AgentIntentUpdateStatus | undefined;
+  return String(update?.traceMsg || '');
+}
+
+void test('entry10 refuses when inventoryPresent is true and a done existing file is absent', async () => {
+  const host = installHost();
+  seedReady(host);
+  seedBackend(host, true);
+  const intents = await runEntry10(host);
+  const message = traceOf(intents);
+  assert.match(message, new RegExp(`the l1/${MODULE} changed after the plan; redo the pool`));
+  assert.match(message, new RegExp(EXISTING_USECASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.equal(intents.some(intent => intent.type === 'add-step' && (intent as mls.msg.AgentIntentAddStep).step.planning?.planId === 'entry10-done'), false);
+});
+
+void test('entry10 keeps the HEAD path when inventoryPresent is true and the done file is on disk', async () => {
+  const host = installHost();
+  seedReady(host);
+  seedBackend(host, true);
+  seed(host, `${MODULE}/layer_2_application/usecases`, 'listItem', 'export const x = {};\n', 1, '.defs.ts');
+  const intents = await runEntry10(host);
+  assert.ok(intents.some(intent => intent.type === 'update-status'));
+  assert.match(traceOf(intents), /entry10 recorded thread/);
+  const pipeline = JSON.parse(host.files[keyOf(p1PipelineFile(MODULE))].content) as {
+    status: string; steps: { entry10: { status: string } };
+  };
+  assert.equal(pipeline.steps.entry10.status, 'approved');
+  assert.equal(pipeline.status, 'inProgress');
+});
+
+void test('entry10 keeps the HEAD path when inventoryPresent is false', async () => {
+  const host = installHost();
+  seedReady(host);
+  seedBackend(host, false);
+  const intents = await runEntry10(host);
+  assert.match(traceOf(intents), /entry10 recorded thread/);
+  const pipeline = JSON.parse(host.files[keyOf(p1PipelineFile(MODULE))].content) as {
+    inventory: { present: boolean };
+  };
+  assert.equal(pipeline.inventory.present, false);
 });
 
 void test('entry10 leaves the pipeline inProgress for plan20', async () => {

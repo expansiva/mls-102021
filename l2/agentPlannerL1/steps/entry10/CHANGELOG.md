@@ -1,5 +1,11 @@
 # entry10
 
+## 2026-12-05 (d1_408)
+
+- When `pool/l2/web/backend.json` has `inventoryPresent: true` and a `done`
+  usecase `existing` path is missing from `l1/<mod>`, entry10 refuses with
+  "the l1/<module name> changed after the plan; redo the pool" (the name comes from the argument) and up to 5 paths.
+
 ## 2026-09-27 (p1_11)
 
 - No l1 wipe: rewrites `pool/l1/pipeline.json`, drops the `pool/l1` draft.
