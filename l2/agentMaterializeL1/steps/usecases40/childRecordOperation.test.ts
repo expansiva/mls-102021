@@ -4,13 +4,11 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { childRecordProblems } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
 
 const records = [{ entityId: 'ContratoItem', port: 'ContratoItemRepository', owned: true }];
 const added = [{ entityId: 'ConductChange', port: 'ConductChangeRepository', owned: false }];
-const DISK = '/Volumes/WagnerSSD1/collab/mls-base/mls-102047/l1/locacaoEquipamentos/layer_2_application/usecases';
 
 const withoutCreate = `const itemRepository = resolveRepository<ContratoItemRepository>(bound, 'ContratoItemRepository');
 await itemRepository.list({});
@@ -42,9 +40,9 @@ await changeRepository.create(change);
 });
 
 void test('d1_413 s6: the old devolver creates an item; createContratoLocacao on create still records one per item', () => {
-  // The file on disk no longer creates the item. The proof is the committed usecase, which does.
-  const devolver = execFileSync('git', ['-C', '/Volumes/WagnerSSD1/collab/mls-base/mls-102047', 'show', 'HEAD:l1/locacaoEquipamentos/layer_2_application/usecases/devolver.ts'], { encoding: 'utf8' });
-  const created = readFileSync(`${DISK}/createContratoLocacao.ts`, 'utf8');
+  // Pinned to the commit of the first locacao L1 (d497f496), whose devolver creates a false item on the return. The live module moves (the regenerated one does not create it).
+  const devolver = execFileSync('git', ['-C', '/Volumes/WagnerSSD1/collab/mls-base/mls-102047', 'show', 'd497f496:l1/locacaoEquipamentos/layer_2_application/usecases/devolver.ts'], { encoding: 'utf8' });
+  const created = execFileSync('git', ['-C', '/Volumes/WagnerSSD1/collab/mls-base/mls-102047', 'show', '46bce7a4:l1/locacaoEquipamentos/layer_2_application/usecases/createContratoLocacao.ts'], { encoding: 'utf8' });
   assert.match(childRecordProblems(devolver, records, [], 'transition').join('\n'), /^CHILD_CREATED_ON_UPDATE: ContratoItem /u);
   assert.deepEqual(childRecordProblems(created, records, [], 'create'), []);
 });
