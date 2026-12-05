@@ -600,3 +600,47 @@ void test('d1_233: the integration versions input20 accepts are the list of the 
   assert.equal(unknown.length, 1);
   assert.match(unknown[0].message, /v5\. Regenerate/);
 });
+
+void test('d1_415: the publisher L4 of a maps line is in the digest, and a missing publisher is pending', async () => {
+  const buyer = 'buyer';
+  const seller = 'seller';
+  const item = {
+    schemaVersion: '2026-09-17-ns5-ontology-v3.1',
+    entityId: 'Item',
+    kind: 'entity',
+    record: { fields: { qty: { type: 'number', required: true, description: 'n' } } },
+  };
+  const lot = { ...item, entityId: 'Lot' };
+  const defs = (name: string, value: unknown) => `export const ${name} = ${JSON.stringify(value)};\n`;
+  const seedBuyer = (host: TestHost, lotBody: Record<string, unknown> | null): void => {
+    seed(host, fileInfoFromDisplay(PROJECT, `l4/${buyer}/integration.defs.ts`)!, defs('integration', {
+      inbound: [{ id: 'arrived', kind: 'event', from: seller, event: 'arrived', entityEffects: [{ entityId: 'Item', effects: ['create'] }], maps: [{ field: 'Item.qty', from: 'Lot.qty' }] }],
+    }));
+    seed(host, fileInfoFromDisplay(PROJECT, `l4/${buyer}/ontology/index.defs.ts`)!, defs('index', { entities: [{ entityId: 'Item' }] }));
+    seed(host, fileInfoFromDisplay(PROJECT, `l4/${buyer}/ontology/Item.defs.ts`)!, defs('item', item));
+    if (!lotBody) return;
+    seed(host, fileInfoFromDisplay(PROJECT, `l4/${seller}/integration.defs.ts`)!, defs('integration', {
+      outbound: [{ id: 'arrived', kind: 'event', event: 'arrived', on: 'Lot.qty' }],
+    }));
+    seed(host, fileInfoFromDisplay(PROJECT, `l4/${seller}/ontology/index.defs.ts`)!, defs('index', { entities: [{ entityId: 'Lot' }] }));
+    seed(host, fileInfoFromDisplay(PROJECT, `l4/${seller}/ontology/Lot.defs.ts`)!, defs('lot', lotBody));
+  };
+  const host = installStudio(PROJECT);
+  seedBuyer(host, lot);
+  const first = await assembleD1Input(PROJECT, buyer);
+  const lotPath = `l4/${seller}/ontology/Lot.defs.ts`;
+  assert.equal(first.sources.some(source => source.path === lotPath && source.state === 'present'), true);
+  assert.equal(first.selection.pendingArrivals, undefined);
+  assert.ok(first.selection.requests.some(request => request.consumes === 'seller.arrived' && request.inboundMaps?.length === 1));
+  seed(host, fileInfoFromDisplay(PROJECT, lotPath)!, defs('lot', { ...lot, record: { fields: { other: { type: 'number', required: true, description: 'n' } } } }), 'changed');
+  const second = await assembleD1Input(PROJECT, buyer);
+  assert.notEqual(second.snapshotHash, first.snapshotHash);
+  assert.equal(second.selection.requests.some(request => request.consumes === 'seller.arrived'), false);
+  const missing = installStudio(PROJECT);
+  seedBuyer(missing, null);
+  const third = await assembleD1Input(PROJECT, buyer);
+  const integrationPath = `l4/${seller}/integration.defs.ts`;
+  assert.equal(third.sources.some(source => source.path === integrationPath && source.state === 'missing'), true);
+  assert.deepEqual(third.selection.pendingArrivals?.[0]?.needs, [{ field: 'Item.qty', from: 'Lot.qty', status: 'noSource' }]);
+  assert.equal(third.selection.usecases.some(usecase => usecase.usecaseId === 'createItem'), true);
+});

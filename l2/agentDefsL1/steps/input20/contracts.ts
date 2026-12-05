@@ -90,6 +90,12 @@ export interface D1InputArtifacts {
    * system (a module with only platform connections reads as before).
    */
   connectionScope?: ConnectionScope;
+  /**
+   * d1_415: L4 of each publisher named by an inbound line that has `maps`. `null` means that publisher has no readable L4.
+   * Absent when no inbound line has `maps`, so a module without `maps` seals the same sources as before.
+   * The files themselves are in `sources` (read by `loadOne`).
+   */
+  arrivalSiblings?: Record<string, { integration: unknown; entities: readonly unknown[] } | null>;
   presentDefs: D1PresentDef[];
   /**
    * Done write rows from the progress file of the step that wrote the def.
@@ -200,6 +206,27 @@ export interface D1SecretSource {
   mark?: 'onRequest' | 'never';
 }
 
+/** One `ok` row of an inbound `maps` (d1_415). `field` is this module; `from` is the publisher record. */
+export interface D1InboundMap {
+  field: string;
+  from: string;
+}
+
+/** A required field of an arrival that is not `ok` (d1_415). */
+export interface D1PendingArrivalNeed {
+  field: string;
+  from: string;
+  status: 'noSource' | 'notMapped' | 'noSystem';
+}
+
+/** An inbound event whose route was not born: a need is not `ok`. The usecases of the effect still are. */
+export interface D1PendingArrival {
+  route: string;
+  consumes: string;
+  needs: D1PendingArrivalNeed[];
+  usecases: string[];
+}
+
 export interface D1SelectedRequest {
   route: string;
   pageId: string;
@@ -212,6 +239,11 @@ export interface D1SelectedRequest {
   serves?: string;
   /** `<publisherModule>.<eventId>` when the request comes from an `inbound` event line (d1_217). The platform delivers the event to it. */
   consumes?: string;
+  /**
+   * d1_415: where each required field of an arrival comes from, when the inbound line has `maps` and every need is `ok`.
+   * Order is the order of `maps` in the L4. Absent when the line has no `maps`.
+   */
+  inboundMaps?: D1InboundMap[];
   /** The entities this arrival creates or updates by key (d1_232). Present only when there is one. */
   upserts?: Array<{ entityId: string; key: string[]; keyKind: 'unique' | 'id' }>;
   /** d1_351: where the secret input of an external usecase the route calls comes from. Present only when there is one. */
@@ -427,6 +459,8 @@ export interface D1InputSnapshot {
     mdmArgumentGaps?: D1MdmArgumentGap[];
     /** `<route>.<field>` → the accepted choice. A field still unanswered is absent. Present with `mdmArgumentGaps`. */
     mdmArguments?: Record<string, string>;
+    /** d1_415: arrivals whose route was not born. Absent when there is none, so a snapshot without one stays the same. */
+    pendingArrivals?: D1PendingArrival[];
   };
   files: D1PlannedFile[];
   removed: D1RemovedItem[];

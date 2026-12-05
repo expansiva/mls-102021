@@ -77,8 +77,8 @@ export async function assembleD1Input(
   answers: ReadonlyMap<string, readonly D1RequestGapAnswer[]> = new Map(),
 ): Promise<D1InputSnapshot> {
   const previous = await readD1Input(project, moduleName);
-  const { known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope } = await loadInputSources(project, moduleName);
-  const artifacts = artifactsFrom(moduleName, known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, [], []);
+  const { known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, arrivalSiblings } = await loadInputSources(project, moduleName);
+  const artifacts = artifactsFrom(moduleName, known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, [], [], arrivalSiblings);
   const draft = seal(buildD1InputSnapshot({ project, moduleName }, artifacts, previous, answers));
   const writerReceipts = await readWriterReceipts(project, moduleName);
   const unplannedUsecases = writerReceipts.map(item => item.defPath).filter(path => /\/layer_2_application\/usecases\/[^/]+\.defs\.ts$/u.test(path));
@@ -86,7 +86,7 @@ export async function assembleD1Input(
   const marker = await readRederive(project, moduleName);
   const sealed = seal(buildD1InputSnapshot(
     { project, moduleName },
-    { ...artifactsFrom(moduleName, known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, present, [...writerReceipts, ...rederiveVouched(marker, previous, present, writerReceipts)]), ...(marker ? { rederiveTypes: rederiveTypesFrom(marker.from) } : {}) },
+    { ...artifactsFrom(moduleName, known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, present, [...writerReceipts, ...rederiveVouched(marker, previous, present, writerReceipts)], arrivalSiblings), ...(marker ? { rederiveTypes: rederiveTypesFrom(marker.from) } : {}) },
     previous,
     answers,
   ));
@@ -108,8 +108,8 @@ export function defPathsToRead(draft: Pick<D1InputSnapshot, 'files' | 'removed'>
  * the snapshot `sources` to know it reads what input20 sealed (d1_62).
  */
 export async function readD1InputArtifacts(project: number, moduleName: string): Promise<D1InputArtifacts> {
-  const { known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope } = await loadInputSources(project, moduleName);
-  return artifactsFrom(moduleName, known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, [], []);
+  const { known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, arrivalSiblings } = await loadInputSources(project, moduleName);
+  return artifactsFrom(moduleName, known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, [], [], arrivalSiblings);
 }
 
 /**
@@ -154,6 +154,7 @@ async function loadInputSources(project: number, moduleName: string): Promise<{
   catalogTexts: Record<string, string>;
   catalogs: Loaded[];
   connectionScope: ConnectionScope;
+  arrivalSiblings?: Record<string, { integration: unknown; entities: readonly unknown[] } | null>;
 }> {
   const fixed = await Promise.all(fixedPaths(moduleName).map(path => loadOne(project, path)));
   const byPath = new Map(fixed.map(item => [item.path, item]));
@@ -185,7 +186,11 @@ async function loadInputSources(project: number, moduleName: string): Promise<{
     if (contract.loaded.text != null) contractTexts[contract.pageId] = contract.loaded.text;
   }
   const { catalogTexts, catalogs, connectionScope } = await loadServeCatalogs(project, moduleName, parsed.get(paths.integration), externalConnectionIds(dynamic.map(item => item.parsed)));
-  return { known, loaded: contracts.map(item => item.loaded), parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope };
+  const arrival = await loadArrivalSiblings(project, parsed.get(paths.integration));
+  for (const item of arrival.loaded) {
+    if (!catalogs.some(have => have.path === item.path)) catalogs.push(item);
+  }
+  return { known, loaded: contracts.map(item => item.loaded), parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, arrivalSiblings: arrival.siblings };
 }
 
 export async function persistD1Input(project: number, moduleName: string, snapshot: D1InputSnapshot): Promise<{ reused: boolean }> {
@@ -273,6 +278,7 @@ function artifactsFrom(
   connectionScope: ConnectionScope,
   presentDefs: D1PresentDef[],
   writerReceipts: ReadonlyArray<{ defPath: string; desiredHash: string }>,
+  arrivalSiblings?: Record<string, { integration: unknown; entities: readonly unknown[] } | null>,
 ): D1InputArtifacts {
   const sources = [...known, ...contracts, ...catalogs].map(item => item.digest).sort((left, right) => left.path.localeCompare(right.path));
   const paths = inputPaths(moduleName);
@@ -312,6 +318,7 @@ function artifactsFrom(
       return match && item.text ? [[match[1], item.text]] : [];
     })),
     ...(connectionScope.own.length || connectionScope.siblings.length ? { connectionScope } : {}),
+    ...(arrivalSiblings ? { arrivalSiblings } : {}),
     presentDefs,
     writerReceipts,
   };
@@ -432,6 +439,49 @@ async function loadServeCatalogs(project: number, moduleName: string, integratio
     });
   }
   return { catalogTexts, catalogs, connectionScope: { moduleName, own, siblings } };
+}
+
+/**
+ * d1_415: the L4 of each publisher an inbound line with `maps` names, read by `loadOne` so the digest is in `sources`.
+ * No `maps` on any line: nothing is read (the snapshot stays the one from before this rule).
+ * A publisher file that is not there is sealed `missing` and the sibling is `null`.
+ */
+async function loadArrivalSiblings(project: number, integration: unknown): Promise<{
+  siblings?: Record<string, { integration: unknown; entities: readonly unknown[] } | null>;
+  loaded: Loaded[];
+}> {
+  const publishers: string[] = [];
+  for (const row of rows(rec(integration).inbound)) {
+    if (row.kind !== 'event' || !Object.prototype.hasOwnProperty.call(row, 'maps')) continue;
+    const from = text(row.from);
+    if (!from || from === 'organization' || !isSafeToken(from) || publishers.includes(from)) continue;
+    publishers.push(from);
+  }
+  if (!publishers.length) return { loaded: [] };
+  const siblings: Record<string, { integration: unknown; entities: readonly unknown[] } | null> = {};
+  const loaded: Loaded[] = [];
+  for (const from of publishers.sort((left, right) => left.localeCompare(right))) {
+    const integrationFile = await loadOne(project, integrationLogicalPath(from));
+    loaded.push(integrationFile);
+    if (integrationFile.digest.state !== 'present' || !isRecord(integrationFile.parsed)) {
+      siblings[from] = null;
+      continue;
+    }
+    const index = await loadOne(project, inputPaths(from).ontologyIndex);
+    loaded.push(index);
+    const entities: unknown[] = [];
+    for (const entityId of idList(rec(index.parsed).entities, 'entityId').filter(isSafeToken)) {
+      const entity = await loadOne(project, entityPath(from, entityId));
+      loaded.push(entity);
+      if (entity.digest.state === 'present' && entity.parsed != null) entities.push(entity.parsed);
+    }
+    siblings[from] = { integration: integrationFile.parsed, entities };
+  }
+  return { siblings, loaded };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function rows(value: unknown): Array<Record<string, unknown>> {

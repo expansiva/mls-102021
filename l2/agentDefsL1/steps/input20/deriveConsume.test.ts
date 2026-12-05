@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { D1InputProblem, D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import type { D1InputProblem, D1PendingArrival, D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { consumeLinesOf, deriveConsumeRequests, type D1ConsumeLine } from '/_102021_/l2/agentDefsL1/steps/input20/deriveConsume.js';
 import { serveGrants, technicalCaller } from '/_102021_/l2/agentDefsL1/steps/controllers60/serveGrants.js';
 import { serveRowsFor } from '/_102021_/l2/agentDefsL1/steps/controllers60/requestService.js';
@@ -120,4 +120,100 @@ void test('d1_232: an inbound line says its effects per entity: [create, update]
   assert.deepEqual([confirm.requests[0]?.uses, confirm.problems.filter(item => item.severity === 'error')], [[], []]);
   const odd = go({ entityEffects: [{ entityId: 'Invoice', effects: ['list'] }] });
   assert.deepEqual(odd.problems.map(item => item.code), ['CONSUMES_EFFECT_UNKNOWN']);
+});
+
+const ONTOLOGY = '2026-09-17-ns5-ontology-v3.1';
+
+function entity(entityId: string, field: string): Record<string, unknown> {
+  return {
+    schemaVersion: ONTOLOGY,
+    entityId,
+    kind: 'entity',
+    record: { fields: { [field]: { type: 'number', required: true, description: 'n' } } },
+  };
+}
+
+function fitRun(item: Record<string, unknown>, sibling: { integration: unknown; entities: readonly unknown[] } | null): { requests: ReturnType<typeof deriveConsumeRequests>; problems: D1InputProblem[]; usecases: D1SelectedUsecase[]; pending: D1PendingArrival[] } {
+  const problems: D1InputProblem[] = [];
+  const usecases: D1SelectedUsecase[] = [];
+  const pending: D1PendingArrival[] = [];
+  const lines = consumeLinesOf({ inbound: [{ id: 'arrived', kind: 'event', from: 'seller', event: 'arrived', ...item }] });
+  const requests = deriveConsumeRequests({
+    moduleName: MODULE,
+    lines,
+    usecases,
+    problems,
+    entities: { Item: entity('Item', 'qty') },
+    plannedIds: new Map(),
+    removedIds: new Set(),
+    takenPages: new Set(),
+    arrivalSiblings: { seller: sibling },
+    pendingArrivals: pending,
+  });
+  return { requests, problems, usecases, pending };
+}
+
+const SELLER_OK = {
+  integration: { outbound: [{ id: 'arrived', kind: 'event', event: 'arrived', on: 'Lot.qty' }] },
+  entities: [entity('Lot', 'qty')],
+};
+
+void test('d1_415: maps with a noSource need omits the request and keeps the usecase', () => {
+  const { requests, problems, usecases, pending } = fitRun(
+    { entityEffects: [{ entityId: 'Item', effects: ['create'] }], maps: [{ field: 'Item.qty', from: '' }] },
+    SELLER_OK,
+  );
+  assert.deepEqual(requests, []);
+  assert.deepEqual(problems.filter(item => item.code === 'ARRIVAL_PENDING_INTEGRATION').map(item => item.severity), ['review']);
+  assert.equal(usecases.some(item => item.usecaseId === 'createItem'), true);
+  assert.deepEqual(pending, [{
+    route: `${MODULE}.seller.arrived`,
+    consumes: 'seller.arrived',
+    needs: [{ field: 'Item.qty', from: '', status: 'noSource' }],
+    usecases: ['createItem'],
+  }]);
+});
+
+void test('d1_415: maps all ok puts inboundMaps on the request, only the ok rows, in maps order', () => {
+  const { requests, problems, pending } = fitRun(
+    {
+      entityEffects: [{ entityId: 'Item', effects: ['create'] }],
+      maps: [{ field: 'Item.other', from: 'Lot.other' }, { field: 'Item.qty', from: 'Lot.qty' }],
+    },
+    SELLER_OK,
+  );
+  assert.deepEqual(problems.filter(item => item.code === 'ARRIVAL_PENDING_INTEGRATION'), []);
+  assert.deepEqual(pending, []);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0]?.inboundMaps, [{ field: 'Item.qty', from: 'Lot.qty' }]);
+  assert.deepEqual(requests[0]?.uses, ['createItem']);
+});
+
+void test('d1_217: a line without maps is the request of today, with no inboundMaps and no pending arrival', () => {
+  const { requests, problems, usecases } = run(consumeLinesOf(INBOUND));
+  const create = requests.find(item => item.consumes === 'purchasing.goodsReceived');
+  assert.ok(create);
+  assert.equal(create.inboundMaps, undefined);
+  assert.deepEqual([create.route, create.pageId, create.kind, create.writes, create.uses], [`${MODULE}.purchasing.goodsReceived`, 'purchasing', 'cmd', 'StockMove.create', ['createStockMove']]);
+  assert.equal(usecases.some(item => item.usecaseId === 'createStockMove'), true);
+  assert.equal(problems.some(item => item.code === 'ARRIVAL_PENDING_INTEGRATION'), false);
+});
+
+void test('d1_415: maps present without the required field is notMapped and pending', () => {
+  const { requests, pending } = fitRun(
+    { entityEffects: [{ entityId: 'Item', effects: ['create'] }], maps: [{ field: 'Item.other', from: 'Lot.qty' }] },
+    SELLER_OK,
+  );
+  assert.deepEqual(requests, []);
+  assert.deepEqual(pending[0]?.needs, [{ field: 'Item.qty', from: '', status: 'notMapped' }]);
+});
+
+void test('d1_415: a publisher with no L4 is pending noSource and does not throw', () => {
+  const { requests, pending, usecases } = fitRun(
+    { entityEffects: [{ entityId: 'Item', effects: ['create'] }], maps: [{ field: 'Item.qty', from: 'Lot.qty' }] },
+    null,
+  );
+  assert.deepEqual(requests, []);
+  assert.deepEqual(pending[0]?.needs, [{ field: 'Item.qty', from: 'Lot.qty', status: 'noSource' }]);
+  assert.equal(usecases.some(item => item.usecaseId === 'createItem'), true);
 });

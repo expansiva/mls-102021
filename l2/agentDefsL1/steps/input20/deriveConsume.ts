@@ -8,7 +8,10 @@
 import { takeUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js';
 import {
   isSafeToken,
+  type D1InboundMap,
   type D1InputProblem,
+  type D1PendingArrival,
+  type D1PendingArrivalNeed,
   type D1SelectedRequest,
   type D1SelectedUsecase,
 } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
@@ -16,6 +19,8 @@ import { L1_OPERATIONS } from '/_102021_/l2/helpers/l1Defs/operations.js';
 import { INBOUND_OPERATION_OF_EFFECT } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalPairs.js';
 import { isUpsert, upsertKeyOf, type ArrivalUpsert } from '/_102021_/l2/helpers/l1Defs/arrivalUpsert.js';
 import { ns5ArrivalEffects, type Ns5ArrivalEntityEffects } from '/_102035_/l2/solution/arrivalEffects.js';
+import { checkIntegrationFit, type IntegrationFitModule, type IntegrationFitNeed } from '/_102035_/l2/solution/integrationFit.js';
+import type { Ns5IntegrationArtifact, Ns5OntologyAnyEntity } from '/_102035_/l2/solution/types.js';
 
 /** One `inbound` line with `kind: 'event'`. The platform's own events (`from: organization`) have no module publisher: no route. */
 export interface D1ConsumeLine {
@@ -24,6 +29,8 @@ export interface D1ConsumeLine {
   /** What the line does to each entity, from the one reader of the NS5 (d1_232). */
   entries: readonly Ns5ArrivalEntityEffects[];
   transitionRef: string;
+  /** Present only when the L4 line has `maps`. Absent (`undefined`) keeps today's route, with no fit check. */
+  maps?: readonly D1InboundMap[];
 }
 const CREATED = new Set<string>(L1_OPERATIONS.filter(operation => operation !== 'custom' && operation !== 'transition'));
 
@@ -43,12 +50,14 @@ export function consumeLinesOf(integration: Readonly<Record<string, unknown>>): 
     const from = text(row.from);
     const eventId = text(row.event) || text(row.id);
     if (!from || from === 'organization' || !isSafeToken(from) || !isSafeToken(eventId)) continue;
-    lines.push({
+    const line: D1ConsumeLine = {
       from,
       eventId,
       entries: ns5ArrivalEffects(row, 'inbound').filter(entry => entry.entityId),
       transitionRef: text(row.transitionRef),
-    });
+    };
+    if (Object.prototype.hasOwnProperty.call(row, 'maps')) line.maps = mapRows(row.maps);
+    lines.push(line);
   }
   return lines;
 }
@@ -63,6 +72,73 @@ export interface DeriveConsumeInput {
   removedIds: ReadonlySet<string>;
   /** Page ids already taken (contract pages and connection pages): a publisher module with the same name would share their file. */
   takenPages: ReadonlySet<string>;
+  /** The module integration, when the caller has it. Without it, the fit is read from the lines. */
+  integration?: Readonly<Record<string, unknown>>;
+  /** Publisher L4 keyed by module name. `null`: the publisher has no readable L4. Missing key is the same as `null`. */
+  arrivalSiblings?: Readonly<Record<string, { integration: unknown; entities: readonly unknown[] } | null>>;
+  /** Arrivals whose route was not born (d1_415). */
+  pendingArrivals?: D1PendingArrival[];
+  /**
+   * The request as it would be born, kept out of the returned list when the arrival is pending.
+   * The caller still runs process and route assignment on it, so the usecases stay as they are today.
+   */
+  held?: D1SelectedRequest[];
+}
+
+function mapRows(value: unknown): D1InboundMap[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map(row => ({ field: text(row.field), from: text(row.from) }));
+}
+
+function asOntology(entities: Readonly<Record<string, unknown>>): Ns5OntologyAnyEntity[] {
+  return Object.values(entities).filter(isRecord) as unknown as Ns5OntologyAnyEntity[];
+}
+
+function siblingModule(value: { integration: unknown; entities: readonly unknown[] } | null): IntegrationFitModule | null {
+  if (!value || !isRecord(value.integration)) return null;
+  return {
+    integration: value.integration as unknown as Ns5IntegrationArtifact,
+    entities: value.entities.filter(isRecord) as unknown as Ns5OntologyAnyEntity[],
+  };
+}
+
+/** Needs of each `<publisher>.<event>` line that has `maps`. Empty when no line has `maps`. */
+function arrivalNeeds(input: DeriveConsumeInput): Map<string, IntegrationFitNeed[]> {
+  const mapped = input.lines.filter(line => line.maps !== undefined);
+  if (!mapped.length) return new Map();
+  const siblings: Record<string, IntegrationFitModule | null> = {};
+  for (const line of mapped) {
+    const given = input.arrivalSiblings?.[line.from];
+    siblings[line.from] = siblingModule(given === undefined ? null : given);
+  }
+  const integration = (input.integration ?? {
+    inbound: input.lines.map(line => ({
+      id: line.eventId,
+      kind: 'event' as const,
+      from: line.from,
+      event: line.eventId,
+      entityEffects: line.entries,
+      ...(line.transitionRef ? { transitionRef: line.transitionRef } : {}),
+      ...(line.maps !== undefined ? { maps: line.maps } : {}),
+    })),
+  }) as unknown as Ns5IntegrationArtifact;
+  const report = checkIntegrationFit({
+    moduleName: input.moduleName,
+    module: { integration, entities: asOntology(input.entities) },
+    siblings,
+    previous: [],
+  });
+  return new Map(report.asConsumer.map(row => [row.key, row.needs]));
+}
+
+function pendingNeeds(needs: readonly IntegrationFitNeed[] | undefined, maps: readonly D1InboundMap[]): D1PendingArrivalNeed[] {
+  const rows = (needs ?? maps.map(row => ({ field: row.field, from: row.from, status: 'noSource' as const })))
+    .filter(need => need.status !== 'ok');
+  return rows.map(need => ({
+    field: need.field,
+    from: need.from,
+    status: need.status === 'notMapped' || need.status === 'noSystem' ? need.status : 'noSource',
+  }));
 }
 
 function usecaseRefusal(
@@ -86,6 +162,7 @@ function usecaseRefusal(
 export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequest[] {
   const requests: D1SelectedRequest[] = [];
   const seen = new Set<string>();
+  const needsOf = arrivalNeeds(input);
   const lines = [...input.lines].sort((left, right) => `${left.from}.${left.eventId}`.localeCompare(`${right.from}.${right.eventId}`));
   for (const line of lines) {
     const consumes = `${line.from}.${line.eventId}`;
@@ -136,7 +213,7 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
       }
     }
     const single = entries.length === 1 && entries[0].effects.length === 1 ? `${entries[0].entityId}.${entries[0].effects[0]}` : '';
-    requests.push({
+    const request: D1SelectedRequest = {
       route,
       pageId: line.from,
       kind: 'cmd',
@@ -146,7 +223,25 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
       uses,
       consumes,
       ...(upserts.length ? { upserts } : {}),
-    });
+    };
+    if (line.maps !== undefined) {
+      const open = pendingNeeds(needsOf.get(consumes), line.maps);
+      if (open.length > 0) {
+        input.problems.push({
+          severity: 'review',
+          code: 'ARRIVAL_PENDING_INTEGRATION',
+          path,
+          message: `Event ${consumes} is not generated: integration pending (${open.map(need => `${need.field}: ${need.status}`).join(', ')}). Usecases ${uses.join(', ') || '(none)'} stay, with no caller until the pending fields are resolved.`,
+          ownerRef: route,
+        } as D1InputProblem);
+        input.pendingArrivals?.push({ route, consumes, needs: open, usecases: [...uses] });
+        input.held?.push(request);
+        continue;
+      }
+      const okFields = new Set((needsOf.get(consumes) ?? []).filter(need => need.status === 'ok').map(need => need.field));
+      request.inboundMaps = line.maps.filter(row => okFields.has(row.field));
+    }
+    requests.push(request);
   }
   return requests;
 }

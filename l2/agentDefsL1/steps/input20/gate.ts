@@ -27,6 +27,7 @@ import {
   type D1PlannedFile,
   type D1RemovedItem,
   type D1RequestGapAnswer,
+  type D1PendingArrival,
   type D1SelectedPort,
   type D1SelectedRequest,
   type D1SelectedTable,
@@ -335,6 +336,10 @@ export function buildD1InputSnapshot(
     declaredSystems: Object.fromEntries((artifacts.connectionScope?.own ?? []).map(system => [system.id, system.operations])),
   }));
   // d1_217: an inbound event line is a route the platform delivers the event to, on a pseudo-page named by the publisher module.
+  // d1_415: a line with `maps` and a need that is not `ok` omits only that request. The request is held so the process and the
+  // usecase routes stay as they are when the route is born.
+  const pendingArrivals: D1PendingArrival[] = [];
+  const heldArrivals: D1SelectedRequest[] = [];
   requests.push(...deriveConsumeRequests({
     moduleName,
     lines: consumeLinesOf(integration),
@@ -344,12 +349,17 @@ export function buildD1InputSnapshot(
     plannedIds: planned.ids,
     removedIds: planned.removed,
     takenPages: new Set([...pageIds, ...serveLines.map(line => line.connectionId)]),
+    integration,
+    arrivalSiblings: artifacts.arrivalSiblings,
+    pendingArrivals,
+    held: heldArrivals,
   }));
+  const withArrivals = [...requests, ...heldArrivals];
   // d1_235: the usecases of the process an arrival starts; the route of the arrival is their route, though it calls the process.
   const processKept = deriveProcessUsecases({
     moduleName,
     workflows,
-    requests,
+    requests: withArrivals,
     usecases: selectedUsecases,
     problems,
     entities: artifacts.entities,
@@ -359,7 +369,7 @@ export function buildD1InputSnapshot(
   // d1_351: the secret input of an external usecase comes from the entity that owns it, read by the id of the route (never sent by the screen).
   const secrets = applySecretSources({
     usecases: selectedUsecases,
-    requests,
+    requests: withArrivals,
     catalogTexts: { ...(artifacts.catalogTexts ?? {}), ...(artifacts.declarationTexts ?? {}) },
     entities: artifacts.entities,
     entityKind,
@@ -376,16 +386,16 @@ export function buildD1InputSnapshot(
   const requestGaps = requestSourcesGaps({
     usecases: selectedUsecases,
     entities: artifacts.entities,
-    requests,
+    requests: withArrivals,
     processing,
   });
-  applyRequestSourceUses(requests, selectedUsecases, requestGaps, answers);
+  applyRequestSourceUses(withArrivals, selectedUsecases, requestGaps, answers);
   // d1_405 B: candidates are the other entities with a port or a table in the plan. `plannedPorts` / `plannedTables`
   // (below) drop an entity outside the closure, which is exactly an entity whose `list` no request calls, so the
   // candidates are read from `selectedPorts` / `selectedTables`. The chosen `list` is attached before routes are
   // assigned, once: the next lines then give it a route and the closure keeps its port and table. No second pass.
   const usedBeforeDerived = new Set<string>();
-  for (const request of requests) {
+  for (const request of withArrivals) {
     for (const usecaseId of request.uses) usedBeforeDerived.add(usecaseId);
     for (const usecaseId of processKept.get(request.route) ?? []) usedBeforeDerived.add(usecaseId);
   }
@@ -394,24 +404,24 @@ export function buildD1InputSnapshot(
     entities: artifacts.entities,
     anchored: [...new Set([...selectedPorts.map(port => port.entity), ...selectedTables.map(table => table.entity)])],
   });
-  applyDerivedSourceUses(requests, selectedUsecases, derivedGaps, answers);
+  applyDerivedSourceUses(withArrivals, selectedUsecases, derivedGaps, answers);
   for (const usecase of selectedUsecases) {
-    usecase.routes = requests
+    usecase.routes = withArrivals
       .filter(request => request.uses.includes(usecase.usecaseId) || processKept.get(request.route)?.has(usecase.usecaseId))
       .map(request => request.route);
   }
   selectedUsecases.sort((left, right) => left.usecaseId.localeCompare(right.usecaseId));
   const present = new Map(artifacts.presentDefs.map(item => [item.path, item.sha256]));
   noteExternalEffects(problems, paths.integration, integration, entityKind, selectedUsecases, artifacts.journeys);
-  noteUnrequested(problems, paths.backend, selectedUsecases, requests, contractV2.size > 0, previous, present);
+  noteUnrequested(problems, paths.backend, selectedUsecases, withArrivals, contractV2.size > 0, previous, present);
   noteContracts(problems, moduleName, artifacts.contracts, artifacts.contractTexts, contractV2);
   // The usecases the plan removed that a route (a page, a serve, an arrival, a process) now needs: created from the contract above, no longer removed.
   const revived = new Set([...removedByPlan].filter(id => !planned.ids.has(id) && selectedUsecases.some(usecase => usecase.usecaseId === id)));
   for (const id of [...revived].sort()) {
-    const readers = requests.filter(request => request.uses.includes(id)).map(request => request.route);
+    const readers = withArrivals.filter(request => request.uses.includes(id)).map(request => request.route);
     review(problems, 'REMOVED_USECASE_READ_BY_ROUTE', paths.backend, `Usecase ${id} was removed by the plan (no page needs it) and ${readers.length ? readers.join(', ') : 'a route'} reads it: it stays.`, id);
   }
-  const removed = collectRemoved(problems, paths, backend, effort, requests, selectedUsecases, revived);
+  const removed = collectRemoved(problems, paths, backend, effort, withArrivals, selectedUsecases, revived);
   // With a v2 contract, a planned usecase no request calls is not generated. The plan stays an estimate.
   const generatedUsecases = contractV2.size > 0
     ? selectedUsecases.filter(usecase => usecase.routes.length > 0)
@@ -538,6 +548,7 @@ export function buildD1InputSnapshot(
         mdmArgumentGaps: argumentGaps,
         mdmArguments: argumentChoices.arguments,
       } : {}),
+      ...(pendingArrivals.length ? { pendingArrivals } : {}),
     },
     files,
     removed,
