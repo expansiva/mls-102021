@@ -994,7 +994,7 @@ export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?
   // the def's and the module rules that name this entity; an entity no such rule names is not sent.
   const entityId = String(unit.definition.data.entityId ?? '');
   const titles = ruleNames(entityId, await entityNames(ctx));
-  const ruleScope = [...rules, ...others.filter(rule => citedEntities(rule.text, titles).includes(entityId))];
+  const ruleScope = [...rules, ...unbound, ...others.filter(rule => citedEntities(rule.text, titles).includes(entityId))];
   const citedBy = new Map<string, string[]>();
   for (const rule of ruleScope) {
     for (const cited of citedEntities(rule.text, titles)) {
