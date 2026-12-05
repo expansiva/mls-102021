@@ -12,7 +12,7 @@ import test from 'node:test';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { childRecordProblems } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
-import { childRecordFieldsOf, childRecordSection, childRecordsOf, loadUsecaseContext, systemFieldsSection, usecaseAnswerProblems } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
+import { childRecordFieldsOf, childRecordSection, childRecordsOf, loadUsecaseContext, systemFieldsOf, systemFieldsSection, usecaseAnswerProblems } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
 
 const PROJECT = 102099;
 const MODULE = 'conteudo';
@@ -172,8 +172,8 @@ void test('d1_224 s2: the section lists the fields of the child from the def and
     assert.equal(byPath.get('publishedAt')?.origin, 'the moment of the write: `ctx.clock.nowIso()`');
     assert.deepEqual([byPath.get('contentPath')?.required, byPath.get('contentPath')?.type], [true, 'reference to ContentFile']);
     assert.match(byPath.get('contentPath')?.origin ?? '', /^the identity of the ContentFile this usecase writes$/u);
-    // "Who did it" has one origin: the person of the session, never the actor id.
-    assert.match(byPath.get('editorId')?.origin ?? '', /^Editor, the person of the session: `ctx\.sessionContext\.person\.mdmId` \(not `actorId`\); when the session has no person, throw an error that names the field$/u);
+    // d1_413 s4: without `origins`, a reference is not the person of the session. It comes from the input.
+    assert.match(byPath.get('editorId')?.origin ?? '', /^Editor: the id of that record, from the input; if the input does not carry it, throw an error that names the field$/u);
     assert.equal(byPath.get('folder')?.required, true);
     assert.equal(byPath.get('details.operation')?.required, true);
     assert.equal(byPath.get('details.title')?.required, false);
@@ -181,7 +181,7 @@ void test('d1_224 s2: the section lists the fields of the child from the def and
     assert.match(byPath.get('folder')?.origin ?? '', /^a value of the step: the input of this usecase or the answer of the outside call, never a default$/u);
     const text = childRecordSection(records, ['gravarArquivo']);
     assert.match(text, /Fields of Publication \(a missing one is an error that names it, not a value made up\):/u);
-    assert.match(text, /- editorId \(reference to Editor, required\): Editor, the person of the session: `ctx\.sessionContext\.person\.mdmId`/u);
+    assert.match(text, /- editorId \(reference to Editor, required\): Editor: the id of that record, from the input/u);
     assert.match(text, /- details\.title \(string, optional\): a value of the step/u);
     assert.match(text, /- id \(uuid, required\): the identity of a new record: `ctx\.idGenerator\.newId\(\)`/u);
     assert.match(text, /- version \(integer, required\): the version of a new record: `1`/u);
@@ -216,13 +216,13 @@ async function publicationWith(mutate: (fields: Array<Record<string, unknown>>) 
 }
 
 void test('d1_396 s3: a reference to a person of the MDM that the system fills is the person of the session, and the value of the screen is ignored', async () => {
+  // d1_413 s4: the fixed rule is gone. Without `origins`, even a derived reference comes from the input and names the field when it is missing.
   const byPath = await publicationWith(fields => fields.map(field => (field.name === 'editorId' ? { ...field, derived: true } : field)));
   const origin = byPath.get('editorId')?.origin ?? '';
-  assert.match(origin, PERSON_ORIGIN);
-  assert.match(origin, IGNORED, 'the value the screen or the input carries is not used');
-  assert.equal(/not `actorId`/u.test(origin), true, 'never the actor id');
-  assert.equal(/from the input/u.test(origin), false);
-  assert.match(origin, /throw an error that names the field/u, 'no person in the session is an error, not a fallback');
+  assert.match(origin, /from the input/u);
+  assert.match(origin, /throw an error that names the field/u);
+  assert.equal(PERSON_ORIGIN.test(origin), false, 'the session is not invented');
+  assert.equal(IGNORED.test(origin), false);
 });
 
 void test('d1_396 s3: the moment the system fills is `ctx.clock.nowIso()`, and a derived reference to an entity of the module is a reference of the input, as any other', async () => {
@@ -230,7 +230,7 @@ void test('d1_396 s3: the moment the system fills is `ctx.clock.nowIso()`, and a
   assert.equal(byPath.get('publishedAt')?.origin, 'the moment of the write: `ctx.clock.nowIso()`');
   assert.match(byPath.get('relatedId')?.origin ?? '', /^Related: the id of that record, from the input;/u);
   const plain = await publicationWith(fields => fields);
-  assert.match(plain.get('editorId')?.origin ?? '', /^Editor, the person of the session: `ctx\.sessionContext\.person\.mdmId` \(not `actorId`\); when the session has no person, throw an error that names the field$/u, 'a reference that is not derived keeps its origin');
+  assert.match(plain.get('editorId')?.origin ?? '', /^Editor: the id of that record, from the input;/u, 'd1_413 s4: a reference with no origin comes from the input');
 });
 
 void test('d1_396 s3: the section of the child says what a system value without a fixed origin follows', () => {
@@ -267,9 +267,10 @@ void test('d1_396 s3: the entity a create or an update writes gets the fields th
       }
       assert.notEqual(start, -1, `${operation}: the prompt carries the section`);
       const section = loaded.human.slice(start).split('\n## ')[0];
-      assert.match(section, /- openedById \(reference to Editor\): Editor, the person of the session: `ctx\.sessionContext\.person\.mdmId` \(not `actorId`\)/u);
+      // d1_413 s4: a def with no `origins` does not call the reference the person of the session. The timestamp stays.
+      assert.equal(/openedById/u.test(section), false);
       assert.match(section, /- closedAt \(timestamp\): the moment of the write: `ctx\.clock\.nowIso\(\)`/u);
-      assert.match(section, IGNORED, 'the value of the input is ignored');
+      assert.match(section, /never takes one from the screen or the input|ignores any value the screen/u, 'the screen is not the source');
       assert.equal(/reviewerId|total|- path|- id |- version/u.test(section), false, 'a field the person fills, a calculation, the identity and the version are not listed');
     }
   });
@@ -300,9 +301,9 @@ async function systemSectionOf(operation: 'create' | 'update'): Promise<string> 
 void test('d1_396 s3b: on a create the usecase writes the origin of each field the system fills', async () => {
   const section = await systemSectionOf('create');
   assert.match(section, /on a create the usecase ignores any value the screen or the input carries for them and writes the origin below/u);
-  assert.match(section, /- openedById \(reference to Editor\): Editor, the person of the session: `ctx\.sessionContext\.person\.mdmId`/u);
+  // d1_413 s4: openedById is not the session unless `origins` says so.
+  assert.equal(/openedById/u.test(section), false);
   assert.match(section, /- closedAt \(timestamp\): the moment of the write: `ctx\.clock\.nowIso\(\)`/u);
-  assert.match(section, IGNORED, 'the value of the screen or the input is ignored');
   assert.equal(/keeps the value (already )?stored/u.test(section), false, 'a create has no stored value to keep');
 });
 
@@ -324,5 +325,45 @@ void test('d1_396 s3b: on an update the usecase keeps the stored value, never th
   assert.match(section, /whose l4 description says it marks the last change/u, 'the exception is the l4 description, which the model decides');
   assert.equal(/on a create and on an update/u.test(section), false, 'no longer one rule for both operations');
   assert.equal(/writes the origin below\./u.test(section), false, 'the update is not told to write the origin');
-  assert.match(section, /- openedById \(reference to Editor\): .*person\.mdmId/u, 'the origin stays named, for the exception');
+  assert.equal(/openedById/u.test(section), false, 'd1_413 s4: an update has no origins, so the reference is not named as the session');
+});
+
+void test('d1_413 s4: origins name the field, and a many child is a list only on create', () => {
+  const entity = unit('domainEntity', 'Despesa', {
+    entityId: 'Despesa', storageTarget: 'moduleDatabase',
+    fields: [{ name: 'colaboradorId', type: 'record', ref: 'Colaborador' }, { name: 'openedAt', type: 'timestamp', derived: true }],
+  }, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/despesa.ts`);
+  const data = {
+    usecaseId: 'createDespesa', entityId: 'Despesa', operation: 'create', rulesApplied: [], effects: [],
+    functions: [{ functionName: 'createDespesa', input: [], output: [] }],
+    origins: [
+      { field: 'colaboradorId', kind: 'session' },
+      { field: 'amount', kind: 'input' },
+      { field: 'number', kind: 'computed' },
+      { field: 'price', kind: 'fromRelated', relationship: 'tabItemMenuItem', source: 'details.price' },
+      { field: 'registrantId', kind: 'resolve', capability: 'register.createOrAttach' },
+    ],
+    mdm: { calls: [{ id: 'createPerson', method: 'create', target: 'entity', capabilities: ['register.createOrAttach'] }, { id: 'attachRole', method: 'attachRole', target: 'entity', capabilities: ['register.createOrAttach'] }] },
+    children: [{ childId: 'ContratoItem', relationshipId: 'contratoItens', cardinality: 'many' }],
+  };
+  const create = unit('usecase', 'createDespesa', data, `_${PROJECT}_/l1/${MODULE}/layer_2_application/usecases/createDespesa.ts`, [
+    portRef('despesa'), `_${PROJECT}_/l1/${MODULE}/layer_2_application/usecases/listMenuItem.defs.ts`,
+  ]);
+  const childPort = unit('repositoryPort', 'ContratoItemRepository', { entityId: 'ContratoItem', interfaceName: 'ContratoItemRepository' }, portRef('contratoItem'));
+  const ctx = { run: { project: PROJECT, module: MODULE }, units: [create, entity, childPort], read: async () => null } as never;
+  create.definition.dependencies = [childPort.defRef, `_${PROJECT}_/l1/${MODULE}/layer_2_application/usecases/listMenuItem.defs.ts`];
+  const lines = systemFieldsOf(ctx, create).map(field => `${field.path}: ${field.origin}`).join('\n');
+  assert.match(lines, /colaboradorId \(reference to Colaborador\)|colaboradorId: Colaborador, the person of the session: `ctx\.sessionContext\.person\.mdmId`/u);
+  assert.match(lines, /amount: from the input; if the input does not carry it, throw an error that names the field/u);
+  assert.match(lines, /number: calculated by the usecase from its own data/u);
+  assert.match(lines, /price: read from MenuItem\.details\.price through the usecase `listMenuItem`/u);
+  assert.match(lines, /registrantId: through the MDM call `createPerson` and `attachRole` \(`register\.createOrAttach`\)/u);
+  assert.match(lines, /openedAt: the moment of the write/u);
+  const child = { entityId: 'ContratoItem', port: 'ContratoItemRepository', cardinality: 'many', relationshipId: 'contratoItens' };
+  const created = childRecordSection([child], [], 'create');
+  assert.match(created, /contratoItens: ContratoItem\[\]/u);
+  assert.match(created, /One create per item/u);
+  const returned = childRecordSection([child], [], 'transition');
+  assert.match(returned, /Do not create an item/u);
+  assert.equal(/repository\.create/u.test(returned), false);
 });

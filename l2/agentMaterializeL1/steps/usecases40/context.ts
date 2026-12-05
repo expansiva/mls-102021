@@ -544,19 +544,78 @@ export function childRecordsOf(ctx: M12Context, unit: M12Unit): M12ChildRecord[]
 }
 
 const MOMENT_OF_WRITE = 'the moment of the write: `ctx.clock.nowIso()`';
+const INPUT_ORIGIN = 'from the input; if the input does not carry it, throw an error that names the field';
+const STEP_VALUE = 'a value of the step: the input of this usecase or the answer of the outside call, never a default';
 
-/** True when `entityId` is an entity of the module kept in the platform MDM (a person or a role): it has no table here. */
-function entityStoredInPlatform(ctx: M12Context, entityId: string): boolean {
-  return ctx.units.some(item => item.definition.artifactType === 'domainEntity'
-    && String(item.definition.data.entityId ?? '') === entityId && item.definition.data.storageTarget === 'mdm');
+interface FieldOrigin {
+  field: string;
+  kind: string;
+  relationship?: string;
+  source?: string;
+  capability?: string;
+}
+
+/** d1_413 s4: the closed answer on the usecase def. Absent on a def written before, and on an update or a transition. */
+function fieldOriginsOf(data: Record<string, unknown>): FieldOrigin[] {
+  if (!Array.isArray(data.origins)) return [];
+  const out: FieldOrigin[] = [];
+  for (const item of data.origins) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    const field = typeof row.field === 'string' ? row.field : '';
+    const kind = typeof row.kind === 'string' ? row.kind : '';
+    if (!field || !kind) continue;
+    out.push({
+      field,
+      kind,
+      ...(typeof row.relationship === 'string' ? { relationship: row.relationship } : {}),
+      ...(typeof row.source === 'string' ? { source: row.source } : {}),
+      ...(typeof row.capability === 'string' ? { capability: row.capability } : {}),
+    });
+  }
+  return out;
 }
 
 /**
- * d1_396 s3: the login of the session is `ctx.sessionContext.person.mdmId`, for any role. `actorId` is the id of the sign-in service when the login is
- * not in the MDM, so it is never the fallback. A field the system fills (`derived`) also ignores the value the screen or the input carries.
+ * d1_396 s3, kept for `kind: 'session'` only (d1_413 s4): the login is `ctx.sessionContext.person.mdmId`, for any role.
+ * `actorId` is the id of the sign-in service when the login is not in the MDM, so it is never the fallback.
  */
-function personOrigin(ref: string, systemFills: boolean): string {
-  return `${ref}, the person of the session: \`ctx.sessionContext.person.mdmId\` (not \`actorId\`);${systemFills ? ' the system fills it, so ignore any value the screen or the input carries;' : ''} when the session has no person, throw an error that names the field`;
+function personOrigin(ref: string): string {
+  return `${ref}, the person of the session: \`ctx.sessionContext.person.mdmId\` (not \`actorId\`); the system fills it, so ignore any value the screen or the input carries; when the session has no person, throw an error that names the field`;
+}
+
+function listUsecaseName(unit: M12Unit): string {
+  const own = `list${String(unit.definition.data.entityId ?? '')}`;
+  const names = unit.definition.dependencies.map(ref => (ref.split('/').pop() ?? '').replace(/\.defs\.ts$/u, '').replace(/\.ts$/u, ''));
+  return names.find(name => name.startsWith('list') && name !== own) ?? names.find(name => name.startsWith('list')) ?? '';
+}
+
+function originText(unit: M12Unit, origin: FieldOrigin, ref: string): string {
+  if (origin.kind === 'input') return INPUT_ORIGIN;
+  if (origin.kind === 'session') return personOrigin(ref || origin.field);
+  if (origin.kind === 'computed') return 'calculated by the usecase from its own data (a sequence, a planned date), with no read of another entity';
+  if (origin.kind === 'fromRelated') {
+    const list = listUsecaseName(unit);
+    const entity = list.startsWith('list') ? list.slice('list'.length) : (origin.relationship ?? 'the related record');
+    const through = list ? `the usecase \`${list}\`` : `the relationship \`${origin.relationship ?? ''}\``;
+    return `read from ${entity}.${origin.source ?? ''} through ${through}`;
+  }
+  if (origin.kind === 'resolve') {
+    const mdm = unit.definition.data.mdm;
+    const calls = mdm && typeof mdm === 'object' && Array.isArray((mdm as { calls?: unknown }).calls) ? (mdm as { calls: Array<Record<string, unknown>> }).calls : [];
+    const matched = calls.filter(call => Array.isArray(call.capabilities) && call.capabilities.includes(origin.capability));
+    const names = (matched.length ? matched : calls).map(call => String(call.id ?? call.method ?? '')).filter(Boolean);
+    const via = names.length ? names.map(name => `\`${name}\``).join(' and ') : 'the call the def binds';
+    return `through the MDM call ${via} (\`${origin.capability ?? ''}\`)`;
+  }
+  return STEP_VALUE;
+}
+
+function fieldMeta(fields: readonly Record<string, unknown>[], path: string): { type: string; ref: string } {
+  const head = path.split('.')[0];
+  const found = fields.find(field => String(field.name ?? '') === head);
+  const ref = typeof found?.ref === 'string' ? found.ref : '';
+  return { type: String(found?.type ?? ''), ref };
 }
 
 /** A field of the child the usecase fills, with where its value comes from. */
@@ -572,16 +631,36 @@ export interface M12ChildRecordFields extends M12ChildRecord {
   fields: M12ChildField[];
 }
 
+function writtenChildOf(unit: M12Unit, entityId: string): { relationshipId: string; cardinality: string } | undefined {
+  if (!Array.isArray(unit.definition.data.children)) return undefined;
+  for (const item of unit.definition.data.children) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    if (String(row.childId ?? '') !== entityId) continue;
+    return { relationshipId: String(row.relationshipId ?? ''), cardinality: String(row.cardinality ?? '') };
+  }
+  return undefined;
+}
+
+/** Origins of the child's own create, when that usecase is in the run. The parent def does not carry them. */
+function childCreateOrigins(ctx: M12Context, entityId: string): { unit: M12Unit; origins: FieldOrigin[] } | undefined {
+  const create = ctx.units.find(item => item.definition.artifactType === 'usecase'
+    && String(item.definition.data.entityId ?? '') === entityId
+    && String(item.definition.data.operation ?? '') === 'create');
+  if (!create) return undefined;
+  const origins = fieldOriginsOf(create.definition.data);
+  return origins.length ? { unit: create, origins } : undefined;
+}
+
 /**
  * d1_224/d1_227: the fields of each entity the usecase records, from the def of the entity (name, type, `ref`, derived) and the type the compiler
- * sees (which are optional). Every field the record needs has one origin, said by code and the same in every usecase:
- * - the identity and the version are the ones the module gives any new record (`serverAssigned`: `ctx.idGenerator.newId()` and `1`);
+ * sees (which are optional). Every field the record needs has one origin:
+ * - the identity and the version are the ones the module gives any new record (`ctx.idGenerator.newId()` and `1`);
  * - a derived timestamp is the moment of the write, `ctx.clock.nowIso()`;
- * - a reference to the entity this usecase writes is its identity; a reference to an entity kept in the platform is the person of the session,
- *   `ctx.sessionContext.person.mdmId` (and nothing else: not `actorId`), derived or not (d1_396 s3: when the system fills it, the input is ignored);
- *   any other reference comes from the input;
- * - the rest is a value of the step: the input or the answer of the outside call.
- * A derived field with no such origin (a calculation), and an object that only holds the members listed below it, are not listed.
+ * - a reference to the entity this usecase writes is its identity;
+ * - a field named in `origins` (d1_413 s4, on the child's create) says that origin; a reference with no origin comes from the input;
+ * - the rest is a value of the step. A derived field with no origin (a calculation), and an object that only holds the members listed below it, are not listed.
+ * A reference is the person of the session only when `origins` says `session`.
  */
 export async function childRecordFieldsOf(ctx: M12Context, unit: M12Unit): Promise<M12ChildRecordFields[]> {
   const parentId = String(unit.definition.data.entityId ?? '');
@@ -594,26 +673,36 @@ export async function childRecordFieldsOf(ctx: M12Context, unit: M12Unit): Promi
     const generated = entity ? await readOptional(entity.output) : null;
     const resolved = generated ? await resolveInputType({ entry: generated, typeName: record.entityId, readImport: async () => null }) : null;
     const known = new Map(flatFieldsOf(resolved?.text ?? '').map(field => [field.path, field.optional]));
+    const childOrigins = childCreateOrigins(ctx, record.entityId);
     const fields: M12ChildField[] = [];
+    const seen = new Set<string>();
     for (const field of defined) {
       const path = String(field.name ?? '');
       const type = String(field.type ?? '');
       if (!path || type === 'object') continue;
       const ref = typeof field.ref === 'string' ? field.ref : '';
       const derived = field.derived === true;
+      const named = childOrigins?.origins.find(item => item.field === path);
       let origin = '';
       if (path === identity) origin = 'the identity of a new record: `ctx.idGenerator.newId()`';
       else if (path === version) origin = 'the version of a new record: `1`';
       else if (derived && type === 'timestamp') origin = MOMENT_OF_WRITE;
       else if (ref === parentId) origin = `the identity of the ${parentId} this usecase writes`;
-      else if (ref && entityStoredInPlatform(ctx, ref)) origin = personOrigin(ref, derived);
+      else if (named && childOrigins) origin = originText(childOrigins.unit, named, ref);
       else if (ref) origin = `${ref}: the id of that record, from the input; if the input does not carry it, throw an error that names the field`;
       else if (derived) continue;
       else if (type === 'timestamp') origin = MOMENT_OF_WRITE;
-      else origin = 'a value of the step: the input of this usecase or the answer of the outside call, never a default';
+      else origin = STEP_VALUE;
+      seen.add(path);
       fields.push({ path, type: ref ? `reference to ${ref}` : type, required: known.has(path) ? known.get(path) === false : true, origin });
     }
-    out.push({ ...record, parentId, fields });
+    for (const named of childOrigins?.origins ?? []) {
+      if (seen.has(named.field)) continue;
+      const meta = fieldMeta(defined, named.field);
+      fields.push({ path: named.field, type: meta.ref ? `reference to ${meta.ref}` : (meta.type || 'value'), required: true, origin: originText(childOrigins!.unit, named, meta.ref) });
+    }
+    const written = writtenChildOf(unit, record.entityId);
+    out.push({ ...record, parentId, fields, ...(written ? { relationshipId: written.relationshipId, cardinality: written.cardinality } : {}) });
   }
   return out;
 }
@@ -626,9 +715,10 @@ export interface M12SystemField {
 }
 
 /**
- * d1_396 s3: the fields of the entity a `create` or an `update` writes that the system fills (`derived` in the def of the entity), each with the origin
- * the module gives it (a create writes it; an update keeps the stored value, see `systemFieldsSection`): a reference to a person of the MDM is `ctx.sessionContext.person.mdmId`, a moment is `ctx.clock.nowIso()`. A calculation (no such
- * origin), a reference to an entity of the module, the identity and the version are not listed; the usecase never reads these from the screen either.
+ * d1_396 s3 / d1_413 s4: the fields of the entity a `create` or an `update` writes that the system fills.
+ * A derived timestamp is the moment of the write. Any other field is listed only when the def carries `origins` for it
+ * (a create). A def with no `origins` does not invent a value: a reference the old rule called "the person of the session"
+ * is not listed. The identity, the version and a calculation stay out.
  */
 export function systemFieldsOf(ctx: M12Context, unit: M12Unit): M12SystemField[] {
   const operation = String(unit.definition.data.operation ?? '');
@@ -638,16 +728,20 @@ export function systemFieldsOf(ctx: M12Context, unit: M12Unit): M12SystemField[]
   if (!entity || entity.definition.data.storageTarget === 'mdm' || entity.definition.data.storageTarget === 'external') return [];
   const defined = Array.isArray(entity.definition.data.fields) ? entity.definition.data.fields as Array<Record<string, unknown>> : [];
   const out: M12SystemField[] = [];
+  const seen = new Set<string>();
   for (const field of defined) {
     const path = String(field.name ?? '');
     const type = String(field.type ?? '');
-    const ref = typeof field.ref === 'string' ? field.ref : '';
-    if (!path || field.derived !== true) continue;
-    const platform = Boolean(ref) && entityStoredInPlatform(ctx, ref);
-    // d1_413 s1: the domain def no longer marks a reference `derived`; a def written before still can. The s4 removes this branch with the fixed rule.
-    if (type !== 'timestamp' && !platform) continue;
-    if (type === 'timestamp') out.push({ path, type, origin: MOMENT_OF_WRITE });
-    else out.push({ path, type: `reference to ${ref}`, origin: personOrigin(ref, true) });
+    if (!path || field.derived !== true || type !== 'timestamp') continue;
+    seen.add(path);
+    out.push({ path, type, origin: MOMENT_OF_WRITE });
+  }
+  if (operation === 'create') {
+    for (const origin of fieldOriginsOf(unit.definition.data)) {
+      if (seen.has(origin.field)) continue;
+      const meta = fieldMeta(defined, origin.field);
+      out.push({ path: origin.field, type: meta.ref ? `reference to ${meta.ref}` : (meta.type || 'value'), origin: originText(unit, origin, meta.ref) });
+    }
   }
   return out;
 }
@@ -658,8 +752,9 @@ export function systemFieldsOf(ctx: M12Context, unit: M12Unit): M12SystemField[]
  */
 export function systemFieldsSection(fields: readonly M12SystemField[], operation: string): string {
   if (fields.length === 0) return '';
-  const another = 'Another value the system fills is the one the l4 description of the field gives, never the screen\'s and never a value made up.';
+  const another = 'Another value the system fills is the one the l4 description of the field gives, never the screen\'s and never a value made up. A value with no origin above is not made up: if one is missing, throw an error that names the field.';
   const listed = fields.map(field => `- ${field.path} (${field.type}): ${field.origin}`).join('\n');
+  const takesInput = fields.some(field => field.origin.startsWith('from the input'));
   if (operation === 'update') {
     return section('Fields the system fills in this entity', [
       'The l4 does not leave these fields to the person: on an update the usecase keeps the value already stored in the record and never takes one from the screen or the input, and it does not write the origin below. They are not input members.',
@@ -668,8 +763,11 @@ export function systemFieldsSection(fields: readonly M12SystemField[], operation
       another,
     ].join('\n\n'));
   }
+  const createIntro = takesInput
+    ? 'Each field below names where its value comes from. A field that comes from the input is an input member: if it is missing, throw an error that names it. A field with another origin is not an input member: on a create the usecase writes that origin and ignores a value the screen carries for it.'
+    : 'The l4 does not leave these fields to the person: on a create the usecase ignores any value the screen or the input carries for them and writes the origin below. They are not input members.';
   return section('Fields the system fills in this entity', [
-    'The l4 does not leave these fields to the person: on a create the usecase ignores any value the screen or the input carries for them and writes the origin below. They are not input members.',
+    createIntro,
     listed,
     'A moment is written on a create only when the l4 description of the field does not name a later moment (an operation or a transition). When the description names one, the create leaves that field empty and the named operation writes it. The l4 description decides, never a fixed value.',
     another,
@@ -687,20 +785,33 @@ export function repositoryUniqueKeySection(units: readonly { definition: { artif
   return `Unique keys: ${keys.map(key => `(${key.join(', ')})`).join(', ')}. On a violation, the repository \`create\` throws \`AppError('CONFLICT', 'Unique key already stored.', 409)\`.`;
 }
 
-/** What the model must do for each entity the usecase records with its parent: resolve the port and create, after the outside call when there is one; and the fields. */
-export function childRecordSection(records: readonly M12ChildRecordFields[] | readonly M12ChildRecord[], afterOperations: readonly string[]): string {
+/** What the model must do for each entity the usecase records with its parent. `cardinality: 'many'` is a list on a create and a read-and-update on an update or a transition. */
+export function childRecordSection(records: readonly M12ChildRecordFields[] | readonly M12ChildRecord[], afterOperations: readonly string[], operation = 'create'): string {
   if (records.length === 0) return '';
+  const many = records.some(record => (record as { cardinality?: string }).cardinality === 'many');
   const order = afterOperations.length
-    ? `The entity this usecase writes lives outside the module: record the child only once the call to ${afterOperations.map(operation => `\`${operation}\``).join(', ')} has answered with success, never before it and never when it refused.`
-    : 'Record the child after the write of the entity, in the same transaction, so both are saved or neither is.';
+    ? `The entity this usecase writes lives outside the module: record the child only once the call to ${afterOperations.map(name => `\`${name}\``).join(', ')} has answered with success, never before it and never when it refused.`
+    : operation !== 'create' && many
+      ? 'Read the children already stored and update them in the same transaction as the entity. Do not create an item.'
+      : 'Record the child after the write of the entity, in the same transaction, so both are saved or neither is.';
   const listed = (records as readonly Partial<M12ChildRecordFields>[]).flatMap(record => record.fields?.length
     ? [`Fields of ${record.entityId} (a missing one is an error that names it, not a value made up):`, ...record.fields.map(field => `- ${field.path} (${field.type}, ${field.required ? 'required' : 'optional'}): ${field.origin}`)]
     : []);
+  const lineOf = (record: { entityId: string; port: string; cardinality?: string; relationshipId?: string }): string => {
+    if (record.cardinality === 'many' && operation !== 'create') {
+      return `- ${record.entityId}: read the records already stored through \`const repository = resolveRepository<${record.port}>(ctx, '${record.port}')\`, then update each one as the l4 describes. Do not create an item.`;
+    }
+    if (record.cardinality === 'many') {
+      const member = record.relationshipId || `${record.entityId.charAt(0).toLowerCase()}${record.entityId.slice(1)}s`;
+      return `- ${record.entityId}: the input carries \`${member}: ${record.entityId}[]\`. For each item, \`const repository = resolveRepository<${record.port}>(ctx, '${record.port}')\`, then \`await repository.create(item)\`. One create per item. Do not create an item the input does not carry.`;
+    }
+    return `- ${record.entityId}: \`const repository = resolveRepository<${record.port}>(ctx, '${record.port}')\`, then \`await repository.create(record)\`.`;
+  };
   return section('Records this usecase writes with its entity', [
     'The L4 says the entity below has no step of its own: the usecase that writes its parent records it. Each one is a port dependency of this usecase.',
-    ...records.map(record => `- ${record.entityId}: \`const repository = resolveRepository<${record.port}>(ctx, '${record.port}')\`, then \`await repository.create(record)\`.`),
+    ...records.map(record => lineOf(record)),
     order,
-    'The fields the system fills (who did it, when, the id of the entity written) come from `ctx` and from the answer of the write; the value the screen or the input carries for one of them is ignored. Another value the system fills is the one the l4 description of the field gives, never the screen\'s and never a value made up. A value the L4 does not give is not made up: if one is missing, say so in the error, do not use a default.',
+    'A field whose origin is named below comes from that origin. Another value the system fills is the one the l4 description of the field gives, never the screen\'s and never a value made up. A value the L4 does not give is not made up: if one is missing, say so in the error, do not use a default.',
     ...(listed.length ? [listed.join('\n')] : []),
   ].join('\n\n'));
 }
@@ -941,7 +1052,7 @@ export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?
   if (publishing) parts.push(publishing);
   const systemFields = systemFieldsSection(systemFieldsOf(ctx, unit), String(unit.definition.data.operation ?? ''));
   if (systemFields) parts.push(systemFields);
-  const recording = childRecordSection(await childRecordFieldsOf(ctx, unit), consumerCallsOf(ctx, functionName, unit.definition.artifactId).map(call => call.operationId));
+  const recording = childRecordSection(await childRecordFieldsOf(ctx, unit), consumerCallsOf(ctx, functionName, unit.definition.artifactId).map(call => call.operationId), String(unit.definition.data.operation ?? ''));
   if (recording) parts.push(recording);
   for (const ref of [PLATFORM_FILES.requestContext, PLATFORM_FILES.repositoryRegistry]) {
     const text = await ctx.read(ref);
