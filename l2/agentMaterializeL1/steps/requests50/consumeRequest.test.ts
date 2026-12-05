@@ -9,7 +9,7 @@ import test from 'node:test';
 import { emitController } from '/_102021_/l2/agentMaterializeL1/emitters/emit.js';
 import { consumeMessageTypeName } from '/_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.js';
 import { M1_DEFINITION_SCHEMA, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
-import { loadRequestContext, normalizeRequestsTyping, requestGate } from '/_102021_/l2/agentMaterializeL1/steps/requests50/context.js';
+import { loadRequestContext, normalizeRequestsTyping, readsPayloadPath, requestGate } from '/_102021_/l2/agentMaterializeL1/steps/requests50/context.js';
 import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { requestServiceServes } from '/_102021_/l2/agentMaterializeL1/steps/tests60/context.js';
 
@@ -183,4 +183,50 @@ void test('d1_219 s2: a file that declares RequestContext keeps one declaration,
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+void test('d1_415 s2: the gate refuses an unread from and a literal on a mapped field, and the repair returns that message', async () => {
+  const loaded = await loadRequestContext(ctxOf(files()), unit());
+  const maps = [
+    { route: ROUTE, field: 'StockMove.productId', from: 'Receipt.lines' },
+    { route: ROUTE, field: 'StockMove.quantity', from: 'Receipt.qty' },
+  ];
+  const gate = { header: RECORDED.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'purchasing', serveUses: loaded.serveUses, inboundMaps: maps };
+  const reading = RECORDED.replace(
+    'for (const line of input.payload.lines) await createStockMove({ productId: line.productId, quantity: line.quantity }, ctx);',
+    'const { lines } = input.payload;\n      const qty = input.payload?.qty ?? input.payload["qty"];\n      for (const line of lines) await createStockMove({ productId: line.productId, quantity: qty }, ctx);',
+  );
+  assert.equal(readsPayloadPath(reading, ['lines']), true);
+  assert.equal(readsPayloadPath(reading, ['qty']), true);
+  assert.deepEqual(requestGate(reading, gate).filter(item => item.startsWith('INBOUND_MAP_')), []);
+  const unread = reading.replace('const { lines } = input.payload;', 'const lines = input.payload.other;');
+  const unreadProblems = requestGate(unread, gate);
+  assert.ok(unreadProblems.some(item => item.startsWith('INBOUND_MAP_UNREAD') && item.includes('input.payload.lines') && item.includes('StockMove.productId')));
+  const literal = reading.replace('quantity: qty', 'quantity: 3');
+  const literalProblems = requestGate(literal, gate);
+  assert.ok(literalProblems.some(item => item.startsWith('INBOUND_MAP_LITERAL') && item.includes('StockMove.quantity')));
+  assert.deepEqual(requestGate(RECORDED, { header: RECORDED.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'purchasing', serveUses: loaded.serveUses }), [], 'a route without inboundMaps is gated as today');
+  const repaired = await loadRequestContext(ctxOf(files()), unit(), { problems: unreadProblems, previous: unread });
+  assert.match(repaired.human, /INBOUND_MAP_UNREAD: route stock\.purchasing\.goodsReceived must read `input\.payload\.lines`/u);
+});
+
+void test('d1_415 s2: inboundMaps adds one line per field and a route without it keeps the prompt of today', async () => {
+  const plain = await loadRequestContext(ctxOf(files()), unit());
+  assert.equal(plain.human.includes('a field of this module'), false);
+  assert.equal(plain.human.includes('inboundMaps'), false);
+  const mapped = unit();
+  const row = (mapped.definition.data.requests as Record<string, unknown>[])[0];
+  row.inboundMaps = [
+    { field: 'StockMove.productId', from: 'Receipt.lines' },
+    { field: 'StockMove.quantity', from: 'Receipt.qty' },
+  ];
+  const loaded = await loadRequestContext(ctxOf(files()), mapped);
+  const eventAt = loaded.human.indexOf('## Event purchasing.goodsReceived (l4, source)');
+  const mappedAt = loaded.human.indexOf('## Mapped fields of stock.purchasing.goodsReceived (inboundMaps)');
+  assert.ok(eventAt >= 0 && mappedAt > eventAt, 'the mapped section follows the event section of that route');
+  assert.match(loaded.human, /`StockMove\.productId` \(a field of this module\) comes from `input\.payload\.lines`/u);
+  assert.match(loaded.human, /`StockMove\.quantity` \(a field of this module\) comes from `input\.payload\.qty`/u);
+  assert.match(loaded.human, /only from the named path of `input\.payload`/u);
+  const stripped = loaded.human.replace(/\n## Mapped fields of stock\.purchasing\.goodsReceived \(inboundMaps\)[\s\S]*?(?=\n## |\n$)/u, '');
+  assert.equal(stripped, plain.human, 'without the new section the prompt is the one of a route that has no inboundMaps');
 });

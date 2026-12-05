@@ -912,6 +912,13 @@ async function loadConsumeRequestContext(ctx: M12Context, unit: M12Unit, repair?
       `What the publisher declares (outbound line of module ${item.item.from}):\n${fence('json', JSON.stringify(published.line, null, 2))}`,
       `The entity ${published.entityId} the publisher writes, whose record is the message:\n${fence('json', published.ontology)}`,
     ].join('\n\n')));
+    const maps = inboundMapsOf(item.item.row);
+    if (maps.length) {
+      parts.push(section(`Mapped fields of ${item.route} (inboundMaps)`, [
+        'The usecase receives each of these fields only from the named path of `input.payload`, checked for presence and type like every other field of the payload, with no default value, no literal and no other path. A field of the usecase that is not listed here stays as it is today.',
+        ...maps.map(map => `- \`${map.field}\` (a field of this module) comes from \`input.payload.${payloadPathOf(map.from)}\` (the record the publisher wrote).`),
+      ].join('\n')));
+    }
   }
   const serveUses = routes.map(item => ({ route: item.route, uses: Array.isArray(item.item.row.uses) ? item.item.row.uses.map(String).filter(Boolean) : [] })).filter(item => item.uses.length > 0);
   if (serveUses.length) {
@@ -1256,6 +1263,217 @@ export function consumeMessageProblems(code: string, names: readonly string[], c
   return problems;
 }
 
+/** `inboundMaps` on a consume request row: `{ field, from }`, both non-empty strings. Absent or empty means the route is unchanged. */
+export function inboundMapsOf(row: Record<string, unknown>): { field: string; from: string }[] {
+  if (!Array.isArray(row.inboundMaps)) return [];
+  const out: { field: string; from: string }[] = [];
+  for (const item of row.inboundMaps) {
+    if (!isRecord(item)) continue;
+    const field = String(item.field ?? '');
+    const from = String(item.from ?? '');
+    if (field && from) out.push({ field, from });
+  }
+  return out;
+}
+
+/** `from` is `<PublishedEntity>.<path>`; the message is that entity, so the payload path drops the entity. */
+function payloadPathOf(from: string): string {
+  const dot = from.indexOf('.');
+  return dot < 0 ? from : from.slice(dot + 1);
+}
+
+/** The property path of `field` after the consumer entity (`Titulo.details.valor` → `details.valor`). */
+function consumerPathOf(field: string): string[] {
+  const dot = field.indexOf('.');
+  return (dot < 0 ? field : field.slice(dot + 1)).split('.').filter(Boolean);
+}
+
+function identRe(name: string): string {
+  return name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+/** One step of a property chain: `.name`, `?.name`, `['name']` or `?.['name']`. */
+function chainStep(name: string): string {
+  const ident = identRe(name);
+  return `(?:\\??\\.\\s*${ident}|\\??\\.\\s*\\[\\s*['"]${ident}['"]\\s*\\]|\\[\\s*['"]${ident}['"]\\s*\\])`;
+}
+
+function chainRe(root: string, segments: readonly string[]): RegExp {
+  return new RegExp(`${root}${segments.map(chainStep).join('')}`, 'u');
+}
+
+function matchingBrace(code: string, open: number): number {
+  let depth = 0;
+  for (let at = open; at < code.length; at += 1) {
+    const char = code[at];
+    if (char === "'" || char === '"' || char === '`') {
+      at += 1;
+      while (at < code.length && code[at] !== char) {
+        if (code[at] === '\\') at += 1;
+        at += 1;
+      }
+      continue;
+    }
+    if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) return at;
+    }
+  }
+  return -1;
+}
+
+/** Top-level bindings of an object pattern: shorthand, `key: alias` or `key: { nested }`. */
+function patternBindings(pattern: string): { key: string; alias: string; nested: string }[] {
+  const out: { key: string; alias: string; nested: string }[] = [];
+  let at = 0;
+  while (at < pattern.length) {
+    while (at < pattern.length && /[\s,]/.test(pattern[at])) at += 1;
+    const keyMatch = /^([A-Za-z_$][\w$]*|(['"])([^'"]+)\2)/u.exec(pattern.slice(at));
+    if (!keyMatch) break;
+    const key = keyMatch[3] ?? keyMatch[1];
+    at += keyMatch[0].length;
+    while (at < pattern.length && /\s/u.test(pattern[at])) at += 1;
+    if (pattern[at] !== ':') {
+      out.push({ key, alias: key, nested: '' });
+      continue;
+    }
+    at += 1;
+    while (at < pattern.length && /\s/u.test(pattern[at])) at += 1;
+    if (pattern[at] === '{') {
+      const close = matchingBrace(pattern, at);
+      if (close < 0) break;
+      out.push({ key, alias: '', nested: pattern.slice(at + 1, close) });
+      at = close + 1;
+      continue;
+    }
+    const alias = /^[A-Za-z_$][\w$]*/u.exec(pattern.slice(at));
+    if (!alias) break;
+    out.push({ key, alias: alias[0], nested: '' });
+    at += alias[0].length;
+  }
+  return out;
+}
+
+/**
+ * The route reads `input.payload.<segments>`: a property chain (`?.` and a literal bracket count), or a destructure
+ * of `input` / `input.payload` that binds the same chain.
+ */
+export function readsPayloadPath(code: string, segments: readonly string[]): boolean {
+  if (!segments.length) return false;
+  const clean = withoutComments(code);
+  if (chainRe(String.raw`\binput\s*\.\s*payload`, segments).test(clean)) return true;
+  const decl = /(?:const|let|var)\s*\{/gu;
+  for (const match of clean.matchAll(decl)) {
+    const open = match.index + match[0].length - 1;
+    const close = matchingBrace(clean, open);
+    if (close < 0) continue;
+    const after = /^\s*=\s*input\b(?:\s*\.\s*payload\b)?/u.exec(clean.slice(close + 1));
+    if (!after) continue;
+    const fromPayload = /\.\s*payload\b/u.test(after[0]);
+    const bindings = patternBindings(clean.slice(open + 1, close));
+    if (!fromPayload) {
+      const payload = bindings.find(item => item.key === 'payload');
+      if (!payload) continue;
+      if (payload.nested) {
+        if (destructureBinds(payload.nested, segments, clean)) return true;
+      } else if (payload.alias && chainRe(String.raw`\b` + identRe(payload.alias), segments).test(clean)) return true;
+      continue;
+    }
+    if (destructureBinds(clean.slice(open + 1, close), segments, clean)) return true;
+  }
+  return false;
+}
+
+/** The object pattern binds `segments`, or a prefix of it whose alias is then read for the rest. */
+function destructureBinds(pattern: string, segments: readonly string[], code: string): boolean {
+  const hit = patternBindings(pattern).find(item => item.key === segments[0]);
+  if (!hit) return false;
+  if (segments.length === 1) return true;
+  if (hit.nested) return destructureBinds(hit.nested, segments.slice(1), code);
+  return Boolean(hit.alias) && chainRe(String.raw`\b` + identRe(hit.alias), segments.slice(1)).test(code);
+}
+
+function skipLiteral(code: string, at: number): number {
+  const quote = code[at];
+  if (quote !== "'" && quote !== '"' && quote !== '`') return at;
+  let next = at + 1;
+  while (next < code.length && code[next] !== quote) {
+    if (code[next] === '\\') next += 1;
+    next += 1;
+  }
+  return next + 1;
+}
+
+/** The value of property path `segments` inside an object literal, when that value is itself a literal. */
+function literalOnPath(objectInner: string, segments: readonly string[]): boolean {
+  let at = 0;
+  while (at < objectInner.length) {
+    const char = objectInner[at];
+    if (char === "'" || char === '"' || char === '`') { at = skipLiteral(objectInner, at); continue; }
+    if (char === '{') {
+      const close = matchingBrace(objectInner, at);
+      at = close < 0 ? objectInner.length : close + 1;
+      continue;
+    }
+    const keyMatch = /^(?:([A-Za-z_$][\w$]*)|(['"])([^'"]+)\2)\s*:/u.exec(objectInner.slice(at));
+    if (!keyMatch || keyMatch[1] !== segments[0] && keyMatch[3] !== segments[0]) { at += 1; continue; }
+    let valueAt = at + keyMatch[0].length;
+    while (valueAt < objectInner.length && /\s/u.test(objectInner[valueAt])) valueAt += 1;
+    if (segments.length === 1) {
+      if (/^(?:'[^']*'|"[^"]*"|`[^`]*`|-?\d+(?:\.\d+)?|true|false)\b/u.test(objectInner.slice(valueAt))) return true;
+    } else if (objectInner[valueAt] === '{') {
+      const close = matchingBrace(objectInner, valueAt);
+      if (close >= 0 && literalOnPath(objectInner.slice(valueAt + 1, close), segments.slice(1))) return true;
+    }
+    at = valueAt;
+  }
+  return false;
+}
+
+function usecaseObjectInners(body: string, names: readonly string[]): string[] {
+  const clean = withoutComments(body);
+  const inners: string[] = [];
+  for (const name of names) {
+    const re = new RegExp(String.raw`(?<![\w$.])${identRe(name)}\s*\(`, 'gu');
+    for (const match of clean.matchAll(re)) {
+      let at = match.index + match[0].length;
+      while (at < clean.length && /\s/u.test(clean[at])) at += 1;
+      if (clean[at] !== '{') continue;
+      const close = matchingBrace(clean, at);
+      if (close < 0) continue;
+      inners.push(clean.slice(at + 1, close));
+    }
+  }
+  return inners;
+}
+
+/**
+ * d1_415 s2: a consume route with `inboundMaps` reads each `from` from `input.payload` and does not fill that
+ * field of the usecase input with a literal. What this does not catch is stated in the task's EXECUTADO.
+ */
+export function inboundMapProblems(
+  code: string,
+  maps: readonly { route: string; field: string; from: string }[],
+  usesByRoute: ReadonlyMap<string, readonly string[]>,
+): string[] {
+  const bodies = requestsObjectBodies(code);
+  const problems: string[] = [];
+  for (const map of maps) {
+    const body = bodies.get(map.route) ?? '';
+    const payload = payloadPathOf(map.from).split('.').filter(Boolean);
+    if (!readsPayloadPath(body, payload)) {
+      problems.push(`INBOUND_MAP_UNREAD: route ${map.route} must read \`input.payload.${payload.join('.')}\` for \`${map.field}\` (the record the publisher wrote). A missing read, another path or a value that is not that chain does not count.`);
+    }
+    const fieldPath = consumerPathOf(map.field);
+    const names = usesByRoute.get(map.route) ?? [];
+    if (fieldPath.length && names.some(name => usecaseObjectInners(body, [name]).some(inner => literalOnPath(inner, fieldPath)))) {
+      problems.push(`INBOUND_MAP_LITERAL: route ${map.route} assigns a literal to \`${map.field}\`. The usecase receives that field only from \`input.payload.${payload.join('.')}\`, with no literal and no default.`);
+    }
+  }
+  return problems;
+}
+
 /** d1_248: a rule about what a screen shows is the screen's; it never takes a field out of the payload the contract requires. */
 export const SCREEN_RULE_NOTE = 'A rule about what a screen shows (for example "never show technical ids") never removes a field from the payload: every field the L2 contract requires is returned, and the screen decides what to show. Never answer with `throw new Error(...)` that the request cannot be served.';
 
@@ -1286,6 +1504,8 @@ export function requestGate(code: string, input: {
   usecaseInputs?: ReadonlyMap<string, readonly M12InputField[]>;
   /** Message types of the routes that receive an event (d1_225): each is the envelope the runtime passes, with `payload`. */
   consumeMessages?: readonly string[];
+  /** d1_415: consume routes whose def names `inboundMaps`. Absent: the gate is unchanged. */
+  inboundMaps?: readonly { route: string; field: string; from: string }[];
   /** The repository ports and the usecases of the module (d1_227): a request service uses no repository and calls a usecase. */
   ports?: readonly string[];
   usecases?: readonly string[];
@@ -1316,6 +1536,10 @@ export function requestGate(code: string, input: {
   problems.push(...unknownUsecaseImportProblems(code, input.usecases ?? [], `/_${input.project}_/l1/${input.moduleName}/`));
   problems.push(...emptyRequiredProblems(code, input.usecaseInputs ?? new Map()));
   problems.push(...consumeMessageProblems(code, input.consumeMessages ?? [], (input.serveUses ?? []).length > 0));
+  if (input.inboundMaps?.length) {
+    const usesByRoute = new Map((input.serveUses ?? []).map(item => [item.route, item.uses] as const));
+    problems.push(...inboundMapProblems(code, input.inboundMaps, usesByRoute));
+  }
   problems.push(...untypedInputProblems(code));
   problems.push(...serveWithoutOnceProblems(code, input.cmServeRoutes ?? []));
   problems.push(...secretSourceProblems(code, input.secretSources ?? []));
@@ -1428,7 +1652,7 @@ export async function requestAnswerProblems(ctx: M12Context, unit: M12Unit, code
   };
   return [
     ...waived.problems,
-    ...requestGate(code, { platformTransaction: stage2.on, cmServeRoutes: stage2.on ? data.cmServeRoutes ?? [] : [], siblingImports: await siblingDeclarationImports(ctx.read, ctx.run.project, ctx.run.module), header: data.header, contractsInterface: data.contractsInterface, routes: data.routes, project: ctx.run.project, moduleName: ctx.run.module, pageId: data.pageId, externalEnums: data.externalEnums, serveUses: data.serveUses, secretSources: data.secretSources, arrivalUpserts: data.arrivalUpserts, usecaseInputs: await usecaseInputsOf(ctx), consumeMessages: consumeMarks(unit.definition.data).map(item => consumeMessageTypeName(item.mark)), ports: repositoryPortNames(ctx.units, item => String((item.definition.data as { interfaceName?: unknown }).interfaceName ?? item.definition.artifactId)), usecases: ctx.units.filter(item => item.definition.artifactType === 'usecase').map(item => item.unitId).sort() }),
+    ...requestGate(code, { platformTransaction: stage2.on, cmServeRoutes: stage2.on ? data.cmServeRoutes ?? [] : [], siblingImports: await siblingDeclarationImports(ctx.read, ctx.run.project, ctx.run.module), header: data.header, contractsInterface: data.contractsInterface, routes: data.routes, project: ctx.run.project, moduleName: ctx.run.module, pageId: data.pageId, externalEnums: data.externalEnums, serveUses: data.serveUses, secretSources: data.secretSources, arrivalUpserts: data.arrivalUpserts, usecaseInputs: await usecaseInputsOf(ctx), consumeMessages: consumeMarks(unit.definition.data).map(item => consumeMessageTypeName(item.mark)), inboundMaps: consumeMarks(unit.definition.data).flatMap(item => inboundMapsOf(item.row).map(map => ({ route: String(item.row.route ?? `${ctx.run.module}.${item.mark}`), ...map }))), ports: repositoryPortNames(ctx.units, item => String((item.definition.data as { interfaceName?: unknown }).interfaceName ?? item.definition.artifactId)), usecases: ctx.units.filter(item => item.definition.artifactType === 'usecase').map(item => item.unitId).sort() }),
     ...mdmInputProblems(code, data.mdmInputs),
     ...workflowRouteProblems(code, data.workflowRoutes),
     // d1_276: a route that passes the version to a usecase whose call takes it as a string never converts it.
