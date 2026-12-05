@@ -172,11 +172,9 @@ function sealRoute(
   } else if (entities.length === 0) {
     matched.push(...routeGrants);
   }
-  if (!serves) {
-    for (const entity of entities) {
-      for (const grant of matchingGrants(page.actors, entity, request.grants, returned.has(entity))) {
-        if (!matched.includes(grant.grantId)) matched.push(grant.grantId);
-      }
+  if (!serves && entities.length) {
+    for (const grant of grantsForRoute({ actors: page.actors, entities, returned, grants: request.grants })) {
+      if (!matched.includes(grant.grantId)) matched.push(grant.grantId);
     }
   }
   const kept = finishGrants(
@@ -198,7 +196,7 @@ function sealRoute(
   } else if (ownerlessOnly) {
     // No entity to cover: the authority is the route grants checked above.
   } else if (!kept.preserved) {
-    const uncovered = entities.filter(entity => matchingGrants(page.actors, entity, request.grants, returned.has(entity)).length === 0);
+    const uncovered = entities.filter(entity => grantsForRoute({ actors: page.actors, entities: [entity], returned, grants: request.grants }).length === 0);
     const missing = entities.length === 0 ? (kept.grantIds.length ? [] : [path]) : uncovered;
     for (const entity of missing) {
       review(problems, 'AUTHORITY_REQUIRED', path, `Operation ${entity} on ${path} has no authority. No permissive fallback was applied.`);
@@ -427,12 +425,24 @@ function liveRoutes(pageId: string, services: readonly D1RequestServiceItem[]): 
   return new Set(rows.map(row => row.route));
 }
 
-function matchingGrants(actors: readonly string[], entity: string, grants: readonly D1ControllerGrant[], returned: boolean): D1ControllerGrant[] {
-  const allowed = new Set(actors);
-  return grants.filter(grant =>
-    allowed.has(grant.actorRef)
-    && grant.entityRefs.includes(entity)
-    && !(grant.disclosure === 'aggregateOnly' && returned));
+/** The grants `sealRoute` attaches for the entities a route uses. One rule, shared with the materialize report. */
+export function grantsForRoute(input: {
+  actors: readonly string[];
+  entities: readonly string[];
+  returned: ReadonlySet<string> | readonly string[];
+  grants: readonly D1ControllerGrant[];
+}): D1ControllerGrant[] {
+  const allowed = new Set(input.actors);
+  const returned = input.returned instanceof Set ? input.returned : new Set(input.returned);
+  const matched: D1ControllerGrant[] = [];
+  for (const entity of input.entities) {
+    for (const grant of input.grants) {
+      if (!allowed.has(grant.actorRef) || !grant.entityRefs.includes(entity)) continue;
+      if (grant.disclosure === 'aggregateOnly' && returned.has(entity)) continue;
+      if (!matched.includes(grant)) matched.push(grant);
+    }
+  }
+  return matched;
 }
 
 /**

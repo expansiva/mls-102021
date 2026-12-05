@@ -646,7 +646,7 @@ void test('the phase agents run in order: recipes write domain and persistence, 
   seedTree(files, 102034, 1, 'mdm');
   const request = { scope: MODULE, target: '', force: false };
   const steps = planSteps(PROJECT, request, [{ module: MODULE, layers: ['domain', 'persistence', 'usecases', 'requests', 'controllers', 'tests'], register: true }]);
-  assert.deepEqual(steps.map(step => step.agentName).slice(0, 6), ['agentM12Domain', 'agentM12Persistence', 'agentM12SeedRows', 'agentM12Usecases', 'agentM12Requests', 'agentM12Controllers']);
+  assert.deepEqual(steps.map(step => step.agentName).slice(0, 7), ['agentM12Domain', 'agentM12Persistence', 'agentM12SeedRows', 'agentM12Usecases', 'agentM12Requests', 'agentM12UsesFromCode', 'agentM12Controllers']);
   assert.equal(steps[2].planning?.planId, `seedRows25-${MODULE}`);
   assert.deepEqual(steps[2].planning?.dependsOn, [`persistence20-${MODULE}`]);
   const context = { message: { orderAt: 'm', threadId: 't', content: '' }, task: { PK: 'task' } } as unknown as mls.msg.ExecutionContext;

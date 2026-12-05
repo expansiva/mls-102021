@@ -22,6 +22,7 @@ export const M12_WORKFLOWS_AGENT_NAME = 'agentM12Workflows' as const;
 export const M12_WORKFLOW_UNIT_AGENT_NAME = 'agentM12WorkflowUnit' as const;
 export const M12_REQUESTS_AGENT_NAME = 'agentM12Requests' as const;
 export const M12_REQUEST_SERVICE_AGENT_NAME = 'agentM12RequestService' as const;
+export const M12_USES_FROM_CODE_AGENT_NAME = 'agentM12UsesFromCode' as const;
 export const M12_CONTROLLERS_AGENT_NAME = 'agentM12Controllers' as const;
 export const M12_TESTS_AGENT_NAME = 'agentM12Tests' as const;
 export const M12_TESTS_PAGE_AGENT_NAME = 'agentM12TestsPage' as const;
@@ -40,7 +41,7 @@ export const M12_FINALIZE_AGENT_NAME = 'agentM12Finalize' as const;
 export const M12_LAYERS = ['domain', 'external', 'adapter', 'persistence', 'seedRows', 'usecases', 'workflows', 'requests', 'controllers', 'tests'] as const;
 export type M12Layer = typeof M12_LAYERS[number];
 
-export const M12_STEP_IDS = ['domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
+export const M12_STEP_IDS = ['domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'usesFromCode', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
 export type M12StepId = typeof M12_STEP_IDS[number];
 
 const LAYER_STEP: Record<M12Layer, M12StepId> = {
@@ -65,6 +66,7 @@ const STEP_AGENT: Record<M12StepId, string> = {
   usecases40: M12_USECASES_AGENT_NAME,
   workflows45: M12_WORKFLOWS_AGENT_NAME,
   requests50: M12_REQUESTS_AGENT_NAME,
+  usesFromCode: M12_USES_FROM_CODE_AGENT_NAME,
   controllers30: M12_CONTROLLERS_AGENT_NAME,
   tests60: M12_TESTS_AGENT_NAME,
   register70: M12_REGISTER_AGENT_NAME,
@@ -80,6 +82,7 @@ const STEP_TITLE: Record<M12StepId, string> = {
   usecases40: 'Materialize usecases',
   workflows45: 'Materialize the workflow service',
   requests50: 'Materialize request services',
+  usesFromCode: 'Report usecases the request code calls',
   controllers30: 'Materialize controllers',
   tests60: 'Materialize monitor tests',
   register70: 'Register the module in l5',
@@ -156,7 +159,7 @@ export const M12_HELP = [
   'target on a model unit that has an output and a stamped receipt: unchanged = reused; only a dependency (or a file the unit imports, d1_353) moved = kept (it compiles against it) or repaired (the file on disk goes to the repair), on a scope run too; def or L4 moved, or no stamp = generated on a target (a scope run reuses it); a connection whose def only gained operations = repaired from the file on disk (d1_353 s2). One line per unit says which. A recipe whose fix is in the text of the generator needs "force": true, written in the recipe.',
   '{"target":"…","asserted":true}: for a model unit whose receipt has no `inputParts`, the operator asserts that its def and L4 did not move (the recipe proves it with git diff): it goes through keep/repair and answers `kept (asserted)` or `repaired (asserted)`. Not with "force".',
   'Optional "force": true regenerates reusable units from scratch and overwrites outputs this agent did not write.',
-  'Order per module: domain10 -> persistence20 (recipes) -> seedRows25 (model, only tables the l4 says the module seed loads) -> usecases40 -> requests50 (model) -> controllers30 (recipe, imports the request service) -> tests60 (model) -> register70 -> finalize80. A unit whose dependency is not ready is blocked.',
+  'Order per module: domain10 -> persistence20 (recipes) -> seedRows25 (model, only tables the l4 says the module seed loads) -> usecases40 -> requests50 (model) -> usesFromCode (report only) -> controllers30 (recipe, imports the request service) -> tests60 (model) -> register70 -> finalize80. A unit whose dependency is not ready is blocked.',
 ].join('\n');
 
 /** A module name: lowerCamel, no path, no separator. */
@@ -264,6 +267,8 @@ export function buildM12PlannedSteps(
     // Not a def layer: one step per module that materializes persistence, before any later phase.
     const persistenceAt = stepIds.indexOf('persistence20');
     if (persistenceAt >= 0 && !stepIds.includes('seedRows25')) stepIds.splice(persistenceAt + 1, 0, 'seedRows25');
+    const requestsAt = stepIds.indexOf('requests50');
+    if (requestsAt >= 0) stepIds.splice(requestsAt + 1, 0, 'usesFromCode');
     for (const stepId of stepIds) {
       const planId = phasePlanId(stepId, item.module);
       const dependsOn = previous ? [previous] : [];

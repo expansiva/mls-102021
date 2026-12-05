@@ -149,7 +149,7 @@ async function controllerRequest(
     const parsed = text == null ? null : existingController(pageId, text);
     if (parsed) existing.push(parsed);
   }
-  const ontology = await ontologyOf(project, moduleName, index);
+  const ontology = await ontologyOf(moduleName, index, logical => readLogical(project, logical));
   const accessGrants = accessGrantsOf(access, ontology, selectedRequests);
   const affected = await affectedPortsOf(project, moduleName, needs, ontology, selectedRequests);
   return {
@@ -223,12 +223,17 @@ async function affectedPortsOf(
   };
 }
 
-async function ontologyOf(project: number, moduleName: string, index: unknown): Promise<Record<string, unknown>> {
+/** Entity defs named by the ontology index. `read` receives the logical path of each entity file. */
+export async function ontologyOf(
+  moduleName: string,
+  index: unknown,
+  read: (logicalPath: string) => Promise<string | null>,
+): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   if (!isRecord(index) || !Array.isArray(index.entities)) return out;
   for (const row of index.entities) {
     if (!isRecord(row) || typeof row.entityId !== 'string' || !isSafeToken(row.entityId)) continue;
-    const text = await readLogical(project, entityPath(moduleName, row.entityId));
+    const text = await read(entityPath(moduleName, row.entityId));
     const parsed = text ? parseD1Source(text, 'defs') : null;
     if (isRecord(parsed)) out[row.entityId] = parsed;
   }
