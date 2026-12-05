@@ -405,11 +405,11 @@ async function memoryPort(definition: M1Definition, output: string, read: Struct
   );
   const create = withImport.replace(
     /async create\(([^)]*)\): Promise<([^>]+)> \{ throw new AppError\('REPOSITORY_NOT_IMPLEMENTED', 'create is not implemented\.', 501\); \}/,
-    'async create($1): Promise<$2> { await table().insert({ record }); return record; }',
+    'async create($1): Promise<$2> { await f_table().insert({ record }); return record; }',
   );
   const listed = create.replace(
     /async list\(([^)]*)\): Promise<([^>]+)> \{ throw new AppError\('REPOSITORY_NOT_IMPLEMENTED', 'list is not implemented\.', 501\); \}/,
-    `async list($1): Promise<$2> { return table().findMany({ where: filter as Partial<${entity}> }); }`,
+    `async list($1): Promise<$2> { return f_table().findMany({ where: filter as Partial<${entity}> }); }`,
   );
   const saved = replaceRecordWrites(listed, definition, entity, key);
   const unwritten = memoryUnwritten(definition, saved);
@@ -436,10 +436,10 @@ function behaviorAccess(definition: M1Definition, output: string): EmitResult | 
  * declares (t1_09 r3): a port without create or list is valid. '' is an operation the memory port leaves as its stub.
  */
 const MEMORY_BODY: Record<L1Operation, string> = {
-  create: 'await table().insert',
-  list: 'table().findMany',
-  update: 'await table().update',
-  transition: 'await table().update',
+  create: 'await f_table().insert',
+  list: 'f_table().findMany',
+  update: 'await f_table().update',
+  transition: 'await f_table().update',
   get: '',
   delete: '',
   custom: '',
@@ -477,7 +477,7 @@ function replaceRecordWrites(source: string, definition: M1Definition, entity: s
     const names = args.split(',').map(item => item.trim().split(':')[0]?.trim() ?? '').filter(Boolean);
     const record = names[0] || 'record';
     const voids = names.slice(1).map(item => `void ${item};`).join(' ');
-    const body = `{ ${voids} const where = { ${key}: ${record}.${key} } as Partial<${entity}>; await table().update({ where, patch: ${record} }); const saved = await table().findOne({ where }); if (!saved) throw new AppError('NOT_FOUND', 'Record not found.', 404); return saved; }`;
+    const body = `{ ${voids} const where = { ${key}: ${record}.${key} } as Partial<${entity}>; await f_table().update({ where, patch: ${record} }); const saved = await f_table().findOne({ where }); if (!saved) throw new AppError('NOT_FOUND', 'Record not found.', 404); return saved; }`;
     next = next.replace(`{ ${mark} }`, body);
   }
   return next;
@@ -492,15 +492,15 @@ function renamePortArgs(source: string): string {
 function storeSource(entity: string, key: string): string {
   return [
     `let rows = createMemoryTableRepository<${entity}>([]);`,
-    'function table() { return rows; }',
+    'function f_table() { return rows; }',
     `export function resetMemory(seed: ${entity}[] = []): void {`,
     '  rows = createMemoryTableRepository(seed.map(row => ({ ...row })));',
     '}',
     // Fixture cleanup (m1_28): one record by its exact key; false when it is already gone.
     `export async function removeMemory(${key}: string): Promise<boolean> {`,
     `  const where = { ${key} } as unknown as Partial<${entity}>;`,
-    '  if (!await table().findOne({ where })) return false;',
-    '  await table().delete({ where });',
+    '  if (!await f_table().findOne({ where })) return false;',
+    '  await f_table().delete({ where });',
     '  return true;',
     '}',
     '',
