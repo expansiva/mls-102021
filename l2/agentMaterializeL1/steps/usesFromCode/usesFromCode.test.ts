@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { applyUsesFromCode, mergeReceipts, resolveDefReceipt } from '/_102021_/l2/agentMaterializeL1/steps/usesFromCode/applyUsesFromCode.js';
 import { runUsesFromCode } from '/_102021_/l2/agentMaterializeL1/steps/usesFromCode/agentM12UsesFromCode.js';
-import { calledUsecaseImports, usesFromCodeReport } from '/_102021_/l2/agentMaterializeL1/steps/usesFromCode/usesFromCode.js';
+import { calledUsecaseImports, usesFromCodeReport, type UsesFromCodeReport } from '/_102021_/l2/agentMaterializeL1/steps/usesFromCode/usesFromCode.js';
 
 const PROJECT = 900001;
 const MOD = 'mod';
@@ -268,13 +269,196 @@ void test('newGrants names only the usecase whose entity is not already granted'
   assert.deepEqual(report.handlerGrants, [{ pageId: PAGE, route: ROUTE_A, grantIds: ['readEntB'] }]);
 });
 
-void test('a thrown report still completes and records the error', async () => {
+void test('a thrown report fails the step and records the error', async () => {
   const written: string[] = [];
   const done = await runUsesFromCode({
     report: async () => { throw new Error('stor read exploded'); },
     write: async text => { written.push(text); },
   });
-  assert.equal(done.status, 'completed');
-  assert.match(done.trace, /usesFromCode: report failed \(report only, nothing else is blocked\): stor read exploded/);
+  assert.equal(done.status, 'failed');
+  assert.match(done.trace, /usesFromCode: page stopped: stor read exploded/);
   assert.deepEqual(JSON.parse(written[0]), { error: 'stor read exploded' });
+});
+
+const SCHEMA = '2026-09-24-d1-definition-v2';
+const requestPath = `_${PROJECT}_/l1/${MOD}/layer_2_application/requests/${PAGE}.defs.ts`;
+const controllerPath = `_${PROJECT}_/l1/${MOD}/layer_1_external/adapters/http/controllers/${PAGE}.defs.ts`;
+
+const writableRequest = (uses: string[]) => ({
+  path: requestPath,
+  text: `export const definition = ${JSON.stringify({
+    schemaVersion: SCHEMA,
+    artifactType: 'requestService',
+    artifactId: PAGE,
+    moduleName: MOD,
+    status: 'pending',
+    dependencies: uses.map(id => `_${PROJECT}_/l1/${MOD}/layer_2_application/usecases/${id}.defs.ts`),
+    data: {
+      pageId: PAGE,
+      requests: [
+        {
+          route: ROUTE_A, kind: 'qry', uses, transaction: 'single', params: [], rules: [],
+          output: [{ kind: 'entity', path: 'row', entity: 'EntA', fields: [] }],
+        },
+        {
+          route: ROUTE_B, kind: 'cmd', uses: [], transaction: 'single', params: [], rules: [],
+          output: [{ kind: 'entity', path: 'row', entity: 'EntA', fields: [] }],
+        },
+      ],
+    },
+  })} as const;\n`,
+});
+
+const writableController = (grantIds: string[]) => ({
+  path: controllerPath,
+  text: `export const definition = ${JSON.stringify({
+    schemaVersion: SCHEMA,
+    artifactType: 'httpController',
+    artifactId: PAGE,
+    moduleName: MOD,
+    status: 'pending',
+    dependencies: [],
+    data: {
+      pageId: PAGE,
+      handlers: [
+        { route: ROUTE_A, kind: 'query', grantIds, serviceFunction: 'load' },
+        { route: ROUTE_B, kind: 'command', grantIds: ['readEntA'], serviceFunction: 'save' },
+      ],
+    },
+  })} as const;\n`,
+});
+
+const additionReport = (refusals: UsesFromCodeReport['refusals'] = []): UsesFromCodeReport => ({
+  additions: [{
+    pageId: PAGE,
+    route: ROUTE_A,
+    uses: ['readEntB'],
+    dependencies: [`_${PROJECT}_/l1/${MOD}/layer_2_application/usecases/readEntB.defs.ts`],
+    newGrants: { readEntB: ['readEntB'] },
+  }],
+  handlerGrants: refusals.length ? [] : [{ pageId: PAGE, route: ROUTE_A, grantIds: ['readEntB'] }],
+  refusals,
+  skipped: [],
+});
+
+void test('an addition with no refusal is written through the commit', async () => {
+  const commits: Array<{ pageId: string; parts: readonly { defPath: string; source: string }[] }> = [];
+  const applied = await applyUsesFromCode({
+    project: PROJECT,
+    report: additionReport(),
+    requestDefs: [writableRequest(['readEntA'])],
+    controllerDefs: [writableController(['readEntA'])],
+    commit: async (pageId, parts) => { commits.push({ pageId, parts }); return { issues: [] }; },
+  });
+  assert.deepEqual(applied, { kind: 'written', pages: [PAGE] });
+  assert.equal(commits.length, 1);
+  const request = commits[0].parts.find(part => part.defPath === requestPath)!;
+  const controller = commits[0].parts.find(part => part.defPath === controllerPath)!;
+  assert.match(request.source, /readEntB/);
+  assert.match(request.source, /usecases\/readEntB\.defs\.ts/);
+  assert.match(controller.source, /readEntB/);
+});
+
+void test('a refusal writes nothing', async () => {
+  let called = false;
+  const applied = await applyUsesFromCode({
+    project: PROJECT,
+    report: additionReport([{ code: 'AUTHORITY_REQUIRED_BY_CODE', route: ROUTE_A, usecase: 'readEntB', entity: 'EntB' }]),
+    requestDefs: [writableRequest([])],
+    controllerDefs: [writableController(['readEntA'])],
+    commit: async () => { called = true; return { issues: [] }; },
+  });
+  assert.equal(called, false);
+  assert.deepEqual(applied, { kind: 'refused', messages: [`route ${ROUTE_A} cannot use readEntB: the actor has no grant on EntB`] });
+});
+
+void test('a failed commit stops the page and writes nothing further', async () => {
+  const applied = await applyUsesFromCode({
+    project: PROJECT,
+    report: additionReport(),
+    requestDefs: [writableRequest(['readEntA'])],
+    controllerDefs: [writableController(['readEntA'])],
+    commit: async () => { throw new Error('receipt refused'); },
+  });
+  assert.deepEqual(applied, { kind: 'failed', pageId: PAGE, message: 'receipt refused', writtenPages: [] });
+});
+
+void test('a connection page is not written', async () => {
+  let called = false;
+  const applied = await applyUsesFromCode({
+    project: PROJECT,
+    report: {
+      additions: [{
+        pageId: PAGE,
+        route: ROUTE_A,
+        uses: ['readEntB'],
+        dependencies: [`_${PROJECT}_/l1/${MOD}/layer_2_application/usecases/readEntB.defs.ts`],
+        newGrants: { readEntB: [] },
+      }],
+      handlerGrants: [],
+      refusals: [],
+      skipped: [{ pageId: PAGE, reason: 'connection page, no l2 contract' }],
+    },
+    requestDefs: [writableRequest([])],
+    controllerDefs: [writableController(['readEntA'])],
+    commit: async () => { called = true; return { issues: [] }; },
+  });
+  assert.equal(called, false);
+  assert.equal(applied.kind, 'idle');
+});
+
+void test('a failed commit fails the step and does not emit the controller', async () => {
+  const emitted: string[][] = [];
+  const done = await runUsesFromCode({
+    report: async () => additionReport(),
+    write: async () => {},
+    apply: async () => ({ kind: 'failed', pageId: PAGE, message: 'receipt refused', writtenPages: [] }),
+    emit: async pages => { emitted.push([...pages]); },
+  });
+  assert.equal(done.status, 'failed');
+  assert.match(done.trace, /page page stopped: receipt refused/);
+  assert.deepEqual(emitted, []);
+});
+
+void test('a def with no progress receipt uses the adopted receipt', () => {
+  const resolved = resolveDefReceipt({ adopted: 'sha256:adopted', progress: '' }, () => true);
+  assert.deepEqual(resolved, { hash: 'sha256:adopted' });
+});
+
+void test('a def with no receipt in any source is absent', () => {
+  const resolved = resolveDefReceipt({ adopted: '', progress: '', snapshot: '', writer: '' }, () => true);
+  assert.deepEqual(resolved, { absent: true });
+});
+
+void test('a progress hash that does not match the disk is not a receipt', () => {
+  const resolved = resolveDefReceipt({ progress: 'sha256:stale' }, () => false);
+  assert.deepEqual(resolved, { absent: true });
+});
+
+void test('an adopted hash that does not match the disk stops the page', () => {
+  const resolved = resolveDefReceipt({ adopted: 'sha256:adopted', progress: 'sha256:stale' }, () => false);
+  assert.deepEqual(resolved, { mismatch: true });
+});
+
+void test('a page with no receipt is not written and the step completes', async () => {
+  const written: string[] = [];
+  const done = await runUsesFromCode({
+    report: async () => additionReport(),
+    write: async text => { written.push(text); },
+    apply: async () => ({ kind: 'idle', notes: [`page ${PAGE} was not written: no D1 receipt for l1/${MOD}/layer_2_application/requests/${PAGE}.defs.ts`] }),
+  });
+  assert.equal(done.status, 'completed');
+  assert.match(done.trace, /no D1 receipt/);
+  assert.match(written.at(-1) || '', /notWritten/);
+});
+
+void test('a commit keeps the receipts of the defs it does not rewrite', () => {
+  const prior = new Map([
+    [`l1/${MOD}/layer_1_external/adapters/http/controllers/other.defs.ts`, 'sha256:other'],
+    [`l1/${MOD}/layer_1_external/adapters/http/controllers/${PAGE}.defs.ts`, 'sha256:old'],
+  ]);
+  const next = mergeReceipts(prior, [{ defPath: `_${PROJECT}_/l1/${MOD}/layer_1_external/adapters/http/controllers/${PAGE}.defs.ts`, hash: 'sha256:new' }]);
+  assert.equal(next.get(`l1/${MOD}/layer_1_external/adapters/http/controllers/other.defs.ts`), 'sha256:other');
+  assert.equal(next.get(`l1/${MOD}/layer_1_external/adapters/http/controllers/${PAGE}.defs.ts`), 'sha256:new');
+  assert.equal(prior.get(`l1/${MOD}/layer_1_external/adapters/http/controllers/${PAGE}.defs.ts`), 'sha256:old');
 });

@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/usesFromCode/usesFromCode.ts" enhancement="_blank"/>
 
 // After the request service is on disk, the code may call a usecase the def did not name.
-// This step only reports what the def would gain. It does not rewrite a def.
+// The report says what the def would gain. applyUsesFromCode rewrites it through the D1.
 
 import { grantsForRoute } from '/_102021_/l2/agentDefsL1/steps/controllers60/gate.js';
 import { accessGrantsOf } from '/_102021_/l2/agentDefsL1/steps/controllers60/io.js';
