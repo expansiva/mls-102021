@@ -1067,7 +1067,7 @@ function requestRowIssues(row: unknown, path: string, issues: string[]): void {
     issues.push(`Missing field ${path}.`);
     return;
   }
-  unknownKeys(row, ['route', 'kind', 'uses', 'transaction', 'output', 'params', 'rules', 'doc', 'secretFrom', 'serves', 'consumes'], path, issues);
+  unknownKeys(row, ['route', 'kind', 'uses', 'transaction', 'output', 'params', 'rules', 'doc', 'secretFrom', 'serves', 'consumes', 'inboundMaps'], path, issues);
   needString(row, 'route', path, issues);
   const kind = needString(row, 'kind', path, issues);
   oneOf(kind, ['qry', 'cmd'], `${path}.kind`, issues);
@@ -1082,9 +1082,29 @@ function requestRowIssues(row: unknown, path: string, issues: string[]): void {
   else if (row.output.length > 0 && readOutputTree(row.output) === null) issues.push(`Invalid field ${path}.output: each node is a classified contract path (entity, list, related, computed or unresolved).`);
   stringList(row.rules, `${path}.rules`, issues);
   if (row.secretFrom !== undefined) secretFromIssues(row.secretFrom, `${path}.secretFrom`, issues);
+  if (row.inboundMaps !== undefined) inboundMapsIssues(row.inboundMaps, row.consumes, `${path}.inboundMaps`, issues);
   if (readRequestDoc(row.doc) === null) issues.push(`Invalid field ${path}.doc: raw text and the recognized sections.`);
   if (!Array.isArray(row.params)) issues.push(`Missing field ${path}.params.`);
   else row.params.forEach((param, index) => paramIssues(param, `${path}.params.${index}`, issues, serves));
+}
+
+/** d1_415: only a route that consumes an event. Each item is `{ field, from }`, both non-empty. */
+function inboundMapsIssues(value: unknown, consumes: unknown, path: string, issues: string[]): void {
+  if (consumes === undefined) issues.push(`Invalid field ${path}: only a route that consumes an event.`);
+  if (!Array.isArray(value) || value.length === 0) {
+    issues.push(`Invalid field ${path}: a non-empty list of { field, from }.`);
+    return;
+  }
+  value.forEach((item, index) => {
+    const at = `${path}.${index}`;
+    if (!isRecord(item)) {
+      issues.push(`Missing field ${at}.`);
+      return;
+    }
+    unknownKeys(item, ['field', 'from'], at, issues);
+    needString(item, 'field', at, issues);
+    needString(item, 'from', at, issues);
+  });
 }
 
 /** d1_351: each source names the external usecase and its field, the entity and path of the secret, the route input that holds the id and the usecase that reads the record. */

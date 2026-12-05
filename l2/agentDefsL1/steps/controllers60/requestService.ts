@@ -55,6 +55,7 @@ export function serviceSourceOf(request: D1SelectedRequest): D1ServiceRequestSou
     ...(request.secretFrom?.length ? { secretFrom: request.secretFrom.map(item => ({ ...item })) } : {}),
     ...(request.serves ? { serves: request.serves } : {}),
     ...(request.consumes ? { consumes: request.consumes } : {}),
+    ...(request.inboundMaps?.length ? { inboundMaps: request.inboundMaps.map(item => ({ field: item.field, from: item.from })) } : {}),
   };
 }
 
@@ -184,6 +185,7 @@ export function serviceRowsFor(
       params,
       rules: [...(route.rules || [])],
       ...(source.secretFrom?.length ? { secretFrom: source.secretFrom.map(item => ({ ...item })) } : {}),
+      ...(source.inboundMaps?.length ? { inboundMaps: source.inboundMaps.map(item => ({ field: item.field, from: item.from })) } : {}),
       ...(doc ? { doc } : {}),
     });
   }
@@ -208,6 +210,7 @@ export function serveRowsFor(
       rules: [],
       ...(source.serves ? { serves: source.serves } : {}),
       ...(source.consumes ? { consumes: source.consumes } : {}),
+      ...(source.inboundMaps?.length ? { inboundMaps: source.inboundMaps.map(item => ({ field: item.field, from: item.from })) } : {}),
     });
   }
   rows.sort((left, right) => (left.route < right.route ? -1 : left.route > right.route ? 1 : 0));

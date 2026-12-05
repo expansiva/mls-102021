@@ -6,8 +6,27 @@ import test from 'node:test';
 import { seedControllerRequest, seedSnapshot } from '/_102021_/l2/agentDefsL1/steps/controllers60/fixtures/cases.js';
 import type { D1ServiceRow } from '/_102021_/l2/agentDefsL1/steps/controllers60/contracts.js';
 import { buildD1Controllers } from '/_102021_/l2/agentDefsL1/steps/controllers60/gate.js';
-import { fieldsByEntity, readContractV2, requestServiceProblems, serviceRowsFor } from '/_102021_/l2/agentDefsL1/steps/controllers60/requestService.js';
+import { fieldsByEntity, readContractV2, requestServiceProblems, serveRowsFor, serviceRowsFor, serviceSourceOf } from '/_102021_/l2/agentDefsL1/steps/controllers60/requestService.js';
 import { outputViews } from '/_102021_/l2/helpers/l1Defs/requestTree.js';
+
+void test('d1_415: the request service row carries inboundMaps when the request does, and omits it when the request does not', () => {
+  const base = {
+    route: 'mod.purchasing.goodsReceived',
+    pageId: 'purchasing',
+    kind: 'cmd' as const,
+    writes: 'Item.create',
+    outputs: [],
+    params: [],
+    uses: ['createItem'],
+    consumes: 'purchasing.goodsReceived',
+  };
+  const withMaps = serviceSourceOf({ ...base, inboundMaps: [{ field: 'Item.qty', from: 'Lot.qty' }] });
+  const rows = serveRowsFor('purchasing', [withMaps]);
+  assert.deepEqual(rows.map(row => row.inboundMaps), [[{ field: 'Item.qty', from: 'Lot.qty' }]]);
+  const plain = serveRowsFor('purchasing', [serviceSourceOf(base)]);
+  assert.equal(plain[0]?.inboundMaps, undefined);
+  assert.equal('inboundMaps' in (plain[0] ?? {}), false);
+});
 
 void test('a contract v2 page controller is an adapter over one request service function', () => {
   for (const [id, moduleName] of [['controleEstoque-39a5166', 'controleEstoque'], ['ledgerBin-39a5166', 'ledgerBin']] as const) {

@@ -608,6 +608,11 @@ export function connectionPageIds(snapshot: D1InputSnapshot | null | undefined):
     if (!row.pageId || !mark || !mark.startsWith(`${row.pageId}.`)) continue;
     ids.add(row.pageId);
   }
+  // d1_415: a pending arrival omits the request. Its pseudo-page is still the publisher, not an L2 page.
+  for (const pending of snapshot.selection.pendingArrivals || []) {
+    const pageId = pending.consumes.split('.')[0];
+    if (pageId) ids.add(pageId);
+  }
   return ids;
 }
 

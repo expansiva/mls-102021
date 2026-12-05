@@ -1017,6 +1017,9 @@ void test('a connection pseudo-page is the pageId of a request that serves its o
   assert.deepEqual([...connectionPageIds(pseudo({ serves: 'cm.record' }))], ['cm']);
   assert.equal(connectionPageIds(pseudo({ serves: 'other.op' })).has('cm'), false);
   assert.equal(connectionPageIds(pseudo({})).has('cm'), false);
+  const pending = snapshot([]);
+  pending.selection.pendingArrivals = [{ route: 'mod.seller.arrived', consumes: 'seller.arrived', needs: [{ field: 'Item.qty', from: '', status: 'noSource' }], usecases: ['createItem'] }];
+  assert.equal(connectionPageIds(pending).has('seller'), true);
 });
 
 void test('d1_271: a def of an earlier format (data.ports) is an error when the plan uses it, and a review when it is a removed def no route reads', () => {

@@ -145,6 +145,8 @@ export interface D1ServiceRequestSource {
   serves?: string;
   /** `<publisherModule>.<eventId>` when the request comes from an inbound event line (d1_217). */
   consumes?: string;
+  /** d1_415: `{ field, from }` of an arrival whose inbound `maps` are all `ok`. Absent when the line has no `maps`. */
+  inboundMaps?: Array<{ field: string; from: string }>;
 }
 
 export interface D1ServiceParam {
@@ -174,6 +176,8 @@ export interface D1ServiceRow {
   serves?: string;
   /** `<publisherModule>.<eventId>` on a route that receives a module event. The runtime reads this mark. */
   consumes?: string;
+  /** d1_415: where each required field of this arrival comes from. Only with `consumes`. */
+  inboundMaps?: Array<{ field: string; from: string }>;
 }
 
 export interface D1RequestServiceItem {

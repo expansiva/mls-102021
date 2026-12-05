@@ -327,6 +327,23 @@ void test('a request row may serve a catalog operation with an empty output', ()
   assert.equal(bare.some(issue => issue.includes('serves')), false);
 });
 
+void test('d1_415: inboundMaps is accepted only with consumes, as a non-empty list of field and from', () => {
+  const maps = [{ field: 'Item.qty', from: 'Lot.qty' }];
+  const row = (extra: Record<string, unknown>) => servedRow({ consumes: 'purchasing.goodsReceived', output: [], ...extra });
+  assert.deepEqual(requestServiceIssues({ pageId: 'purchasing', requests: [row({ inboundMaps: maps })] }), []);
+  const without = requestServiceIssues({ pageId: 'page', requests: [servedRow({ inboundMaps: maps })] });
+  assert.equal(without.some(issue => issue.includes('only a route that consumes an event')), true, without.join('\n'));
+  const emptyField = requestServiceIssues({ pageId: 'purchasing', requests: [row({ inboundMaps: [{ field: '', from: 'Lot.qty' }] })] });
+  assert.equal(emptyField.some(issue => issue === 'Missing field data.requests.0.inboundMaps.0.field.'), true, emptyField.join('\n'));
+  const emptyFrom = requestServiceIssues({ pageId: 'purchasing', requests: [row({ inboundMaps: [{ field: 'Item.qty', from: ' ' }] })] });
+  assert.equal(emptyFrom.some(issue => issue === 'Missing field data.requests.0.inboundMaps.0.from.'), true, emptyFrom.join('\n'));
+  const emptyList = requestServiceIssues({ pageId: 'purchasing', requests: [row({ inboundMaps: [] })] });
+  assert.equal(emptyList.some(issue => issue.includes('non-empty list')), true, emptyList.join('\n'));
+  const plain = requestServiceIssues({ pageId: 'purchasing', requests: [row({})] });
+  assert.deepEqual(plain, []);
+  assert.equal(plain.some(issue => issue.includes('inboundMaps')), false);
+});
+
 void test('a param of a serving row may have an empty required target and any other row keeps it', () => {
   const param = { name: 'agentId', target: '', optional: false };
   const served = requestServiceIssues({ pageId: 'page', requests: [servedRow({ serves: 'cm.record', output: [], params: [param] })] });

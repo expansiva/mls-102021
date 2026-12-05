@@ -357,6 +357,7 @@
       "required": ["route", "kind", "uses", "transaction", "output", "params", "rules"],
       "if": { "anyOf": [{ "required": ["serves"] }, { "required": ["consumes"] }] },
       "then": { "properties": { "params": { "items": { "$ref": "#/$defs/serveParam" } } } },
+      "allOf": [{ "if": { "required": ["inboundMaps"] }, "then": { "required": ["consumes"] } }],
       "properties": {
         "route": { "type": "string", "minLength": 1 },
         "kind": { "type": "string", "enum": ["qry", "cmd"] },
@@ -367,7 +368,17 @@
         "rules": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "serves": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" },
         "consumes": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" },
+        "inboundMaps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/inboundMap" } },
         "doc": { "$ref": "#/$defs/serviceDoc" }
+      }
+    },
+    "inboundMap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "from"],
+      "properties": {
+        "field": { "type": "string", "minLength": 1 },
+        "from": { "type": "string", "minLength": 1 }
       }
     },
     "serveParam": {
