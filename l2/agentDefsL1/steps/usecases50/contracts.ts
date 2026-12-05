@@ -378,6 +378,11 @@ export interface D1MdmOrigin {
   kind: 'contract' | 'context' | 'literal' | 'prior';
   path?: string;
   calls?: string[];
+  /**
+   * One path per earlier call, when the producers do not share a path.
+   * `findByContact` contributes `owner` (the person). `create` contributes `mdmId`.
+   */
+  sources?: ReadonlyArray<{ call: string; path: string }>;
   /** `writePrecondition` when the ontology mark and the contract field agree. Not a name. */
   evidence?: string;
 }
@@ -404,6 +409,16 @@ export interface D1MdmClause {
   path: string;
   call?: string;
   present: boolean;
+  /** `many`: the prior list has more than one item. Absent: only `present` applies. */
+  count?: 'many';
+}
+
+/** The contact channel has more than one owner. The plan refuses instead of picking one. */
+export interface D1MdmRefusal {
+  code: 'CONTACT_OWNED_BY_MANY_PERSONS';
+  status: 409;
+  message: string;
+  when: D1MdmClause[];
 }
 
 /** One facade invocation. Several capabilities may share it when one patch and one version cover them. */
@@ -420,6 +435,8 @@ export interface D1MdmPlannedCall {
   when: D1MdmClause[];
   arguments: D1MdmArgument[];
   result: string[];
+  /** Set on a `findByContact` that returns the channel. Empty or absent on every other call. */
+  refusals?: D1MdmRefusal[];
 }
 
 /** A declared capability the facade does not implement, or an argument with no source. */
@@ -446,6 +463,8 @@ export interface D1UsecaseMdm {
    */
   atomic: boolean;
   calls: D1MdmPlannedCall[];
+  /** Copied from `findByContact` refusals so a reader sees them beside the calls. */
+  refusals?: D1MdmRefusal[];
   gaps: D1MdmGap[];
 }
 

@@ -800,12 +800,32 @@ function clauseList(value: unknown, path: string, issues: string[]): void {
       issues.push(`Missing field ${clausePath}.`);
       return;
     }
-    unknownKeys(clause, ['kind', 'path', 'call', 'present'], clausePath, issues);
+    unknownKeys(clause, ['kind', 'path', 'call', 'present', 'count'], clausePath, issues);
     const kind = needString(clause, 'kind', clausePath, issues);
     oneOf(kind, ['contract', 'prior'], `${clausePath}.kind`, issues);
     needString(clause, 'path', clausePath, issues);
     if (clause.call !== undefined) needString(clause, 'call', clausePath, issues);
     needBoolean(clause, 'present', clausePath, issues);
+    if (clause.count !== undefined) oneOf(needString(clause, 'count', clausePath, issues), ['many'], `${clausePath}.count`, issues);
+  });
+}
+
+function refusalList(value: unknown, path: string, issues: string[]): void {
+  if (!Array.isArray(value)) {
+    issues.push(`Missing field ${path}.`);
+    return;
+  }
+  value.forEach((item, index) => {
+    const itemPath = `${path}.${index}`;
+    if (!isRecord(item)) {
+      issues.push(`Missing field ${itemPath}.`);
+      return;
+    }
+    unknownKeys(item, ['code', 'status', 'message', 'when'], itemPath, issues);
+    oneOf(needString(item, 'code', itemPath, issues), ['CONTACT_OWNED_BY_MANY_PERSONS'], `${itemPath}.code`, issues);
+    if (item.status !== 409) issues.push(`${itemPath}.status must be 409.`);
+    needString(item, 'message', itemPath, issues);
+    clauseList(item.when, `${itemPath}.when`, issues);
   });
 }
 
@@ -814,11 +834,24 @@ function originIssues(value: unknown, path: string, issues: string[]): void {
     issues.push(`Missing field ${path}.`);
     return;
   }
-  unknownKeys(value, ['kind', 'path', 'calls', 'evidence'], path, issues);
+  unknownKeys(value, ['kind', 'path', 'calls', 'sources', 'evidence'], path, issues);
   const kind = needString(value, 'kind', path, issues);
   oneOf(kind, ['contract', 'context', 'literal', 'prior'], `${path}.kind`, issues);
   if (value.path !== undefined) needString(value, 'path', path, issues);
   if (value.calls !== undefined) stringList(value.calls, `${path}.calls`, issues);
+  if (value.sources !== undefined) {
+    if (!Array.isArray(value.sources)) issues.push(`Missing field ${path}.sources.`);
+    else value.sources.forEach((source, index) => {
+      const sourcePath = `${path}.sources.${index}`;
+      if (!isRecord(source)) {
+        issues.push(`Missing field ${sourcePath}.`);
+        return;
+      }
+      unknownKeys(source, ['call', 'path'], sourcePath, issues);
+      needString(source, 'call', sourcePath, issues);
+      needString(source, 'path', sourcePath, issues);
+    });
+  }
   if (value.evidence !== undefined) needString(value, 'evidence', path, issues);
 }
 
@@ -841,7 +874,7 @@ function mdmBindingIssues(value: unknown, issues: string[]): void {
       issues.push(`Missing field ${path}.`);
       return;
     }
-    unknownKeys(call, ['id', 'method', 'target', 'shape', 'capabilities', 'alternative', 'when', 'arguments', 'result'], path, issues);
+    unknownKeys(call, ['id', 'method', 'target', 'shape', 'capabilities', 'alternative', 'when', 'arguments', 'result', 'refusals'], path, issues);
     needString(call, 'id', path, issues);
     needString(call, 'method', path, issues);
     needString(call, 'target', path, issues);
@@ -850,6 +883,7 @@ function mdmBindingIssues(value: unknown, issues: string[]): void {
     needBoolean(call, 'alternative', path, issues);
     stringList(call.result, `${path}.result`, issues);
     clauseList(call.when, `${path}.when`, issues);
+    if (call.refusals !== undefined) refusalList(call.refusals, `${path}.refusals`, issues);
     if (!Array.isArray(call.arguments)) {
       issues.push(`Missing field ${path}.arguments.`);
       return;

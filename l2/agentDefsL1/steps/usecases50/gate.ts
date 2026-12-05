@@ -19,7 +19,7 @@ import { readContractAst } from '/_102021_/l2/agentDefsL1/steps/usecases50/contr
 import { declaredFieldsFor, domainSignature, mdmInputFields, preconditionsFor } from '/_102021_/l2/agentDefsL1/steps/usecases50/context.js';
 import { enforcedRuleIds, rulePlanForUsecase } from '/_102021_/l2/agentDefsL1/steps/usecases50/rulePlan.js';
 import { readUsecaseFidelity } from '/_102021_/l2/agentDefsL1/steps/usecases50/fidelity.js';
-import { capabilityApplies, bindMdm, mdmForOperation, isForeignMdmPatchKey } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
+import { capabilityApplies, bindMdm, mdmContactOwnerProblems, mdmForOperation, isForeignMdmPatchKey } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
 import { entitySubtype } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
 import { entityPath } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { childrenFor, originsFor, type D1FieldOrigin } from '/_102021_/l2/agentDefsL1/steps/usecases50/origins.js';
@@ -126,6 +126,11 @@ function planUsecase(
     ? originsFor(entity.entityId, request.fieldOrigins, entity.relationships ?? [])
     : [];
   const withResolve = mergeResolveCalls(request, usecase, entity, mdm, origins);
+  if (withResolve) {
+    for (const message of mdmContactOwnerProblems(withResolve.calls)) {
+      error(problems, 'MDM_CONTACT_CHANNEL_AS_PERSON', path, message);
+    }
+  }
   const children = childrenFor(entity.entityId, usecase.operation, request.childWriters, entity.relationships ?? []);
 
   const integrationPath = `l4/${request.moduleName}/integration.defs.ts`;
@@ -317,6 +322,9 @@ function resolveMdm(
   for (const gap of bound.gaps) {
     error(problems, gap.code, path, gap.evidence);
   }
+  for (const message of mdmContactOwnerProblems(bound.calls)) {
+    error(problems, 'MDM_CONTACT_CHANNEL_AS_PERSON', path, message);
+  }
   for (const call of bound.calls) {
     for (const arg of call.arguments) {
       if (arg.role !== 'patch' || arg.value) continue;
@@ -369,9 +377,22 @@ function storedMdm(mdm: D1UsecaseMdm): {
           path: clause.path,
           ...(clause.call ? { call: clause.call } : {}),
           present: clause.present,
+          ...(clause.count ? { count: clause.count } : {}),
         })),
         arguments: call.arguments.map(arg => storedArgument(arg)),
         result: [...call.result],
+        ...(call.refusals?.length ? { refusals: call.refusals.map(item => ({
+          code: item.code,
+          status: item.status,
+          message: item.message,
+          when: item.when.map(clause => ({
+            kind: clause.kind,
+            path: clause.path,
+            ...(clause.call ? { call: clause.call } : {}),
+            present: clause.present,
+            ...(clause.count ? { count: clause.count } : {}),
+          })),
+        })) } : {}),
       };
       return stored;
     }),
@@ -382,6 +403,7 @@ function storedArgument(arg: D1MdmArgument): D1MdmArgument {
   const origin: D1MdmArgument['origin'] = { kind: arg.origin.kind };
   if (arg.origin.path) origin.path = arg.origin.path;
   if (arg.origin.calls?.length) origin.calls = [...arg.origin.calls];
+  if (arg.origin.sources?.length) origin.sources = arg.origin.sources.map(source => ({ call: source.call, path: source.path }));
   if (arg.origin.evidence) origin.evidence = arg.origin.evidence;
   const stored: D1MdmArgument = { name: arg.name, role: arg.role, origin };
   if (arg.capability) stored.capability = arg.capability;
@@ -504,11 +526,13 @@ function mergeResolveCalls(
     }
   }
   if (!calls.length) return mdm;
+  const refusals = calls.flatMap(call => call.refusals ?? []);
   return {
     namespace,
     role,
     atomic: calls.length === 1 && (mdm?.gaps.length ?? 0) === 0,
     calls,
+    ...(refusals.length ? { refusals } : {}),
     gaps: mdm?.gaps ?? [],
   };
 }

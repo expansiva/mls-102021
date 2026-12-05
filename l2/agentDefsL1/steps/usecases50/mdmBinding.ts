@@ -443,14 +443,39 @@ export function bindMdm(input: MdmBindInput): MdmBindResult {
 
   gaps.push(...mdmFlowGaps(planned, input, gaps));
   const executable = planned.filter(call => !call.alternative);
+  const refusals = planned.flatMap(call => call.refusals ?? []);
   return {
     namespace: input.namespace,
     role,
     atomic: executable.length === 1 && gaps.length === 0,
     calls: planned,
+    ...(refusals.length ? { refusals } : {}),
     gaps,
     skipped: skippedReads,
   };
+}
+
+/**
+ * `findByContact` returns the contact channel. `attachRole` must cite `owner`, the single person,
+ * never the channel `mdmId`. `findByDocument` still returns the person, so its `mdmId` is allowed.
+ */
+export function mdmContactOwnerProblems(calls: readonly D1MdmPlannedCall[]): string[] {
+  const byId = new Map(calls.map(call => [call.id, call]));
+  const problems: string[] = [];
+  for (const call of calls) {
+    if (call.method !== 'attachRole') continue;
+    const arg = call.arguments.find(item => item.name === 'mdmId');
+    if (!arg || arg.origin.kind !== 'prior') continue;
+    const cited = arg.origin.sources?.length
+      ? arg.origin.sources
+      : (arg.origin.calls || []).map(id => ({ call: id, path: arg.origin.path || '' }));
+    for (const source of cited) {
+      if (byId.get(source.call)?.method === 'findByContact' && source.path === 'mdmId') {
+        problems.push(`attachRole reads ${source.call}.mdmId. findByContact returns the contact channel, not the person.`);
+      }
+    }
+  }
+  return problems;
 }
 
 /**
@@ -507,8 +532,11 @@ function citedByLater(call: D1MdmPlannedCall, calls: readonly D1MdmPlannedCall[]
   for (const later of calls.slice(index + 1)) {
     for (const arg of later.arguments) {
       if (arg.origin.kind !== 'prior') continue;
-      if (!(arg.origin.calls || []).includes(call.id)) continue;
-      if (call.result.includes(arg.origin.path || '')) return true;
+      const sources = arg.origin.sources?.length
+        ? arg.origin.sources
+        : (arg.origin.calls || []).map(id => ({ call: id, path: arg.origin.path || '' }));
+      if (!sources.some(source => source.call === call.id && call.result.includes(source.path))) continue;
+      return true;
     }
     for (const clause of later.when) {
       if (clause.kind === 'prior' && clause.call === call.id && call.result.includes(clause.path)) return true;
@@ -620,6 +648,18 @@ export function mdmFlowGaps(
   if (create) {
     for (const locate of calls) {
       if (locate.method !== 'findByDocument' && locate.method !== 'findByContact') continue;
+      if (locate.method === 'findByContact') {
+        const skipsOwner = create.when.some(clause => (
+          clause.kind === 'prior' && clause.call === locate.id && clause.path === 'owner' && clause.present === false
+        ));
+        const skipsMany = create.when.some(clause => (
+          clause.kind === 'prior' && clause.call === locate.id && clause.path === 'owners' && clause.count === 'many' && clause.present === false
+        ));
+        if (!skipsOwner || !skipsMany) {
+          push('register.createOrAttach', `create does not skip when ${locate.id || locate.method} already found one owner.`);
+        }
+        continue;
+      }
       const waits = create.when.some(clause => (
         clause.kind === 'prior' && clause.call === locate.id && clause.path === 'mdmId' && clause.present === false
       ));
@@ -768,10 +808,12 @@ function updateCall(input: MdmBindInput, platform: readonly D1MdmArgument[], gap
 }
 
 /**
- * New person: find (when its input is present), then create, then attachRole.
- * Existing person: a find hit skips create. attachRole reads the mdmId that hit produced.
- * locate.byContact on the role does not add findByContact unless this input declares the pair.
- * Nothing here wraps the sequence in one transaction.
+ * New person: find, then create, then attachRole.
+ * findByDocument returns the person. findByContact returns the channel:
+ * `owner` is the single person, `owners` is the list. More than one owner is a refusal on that find.
+ * create runs when the document missed and the channel has no single owner (and is not owned by many).
+ * The channel is created only when the find missed. The link targets the found channel or the created one.
+ * attachRole cites the person (`owner` or `createPerson.mdmId`), never the channel id.
  */
 function createOrAttachCalls(
   input: MdmBindInput,
@@ -831,6 +873,16 @@ function createOrAttachCalls(
       ], [], chosenContacts.length === 1 ? 'findContact' : 'findContact' + String(chosenContacts.length)));
     }
   }
+  const contactFinds = calls.filter(call => call.method === 'findByContact');
+  for (const find of contactFinds) {
+    find.result = ['mdmId', 'version', 'details', 'owners', 'owner'];
+    find.refusals = [{
+      code: 'CONTACT_OWNED_BY_MANY_PERSONS',
+      status: 409,
+      message: 'The contact belongs to more than one person.',
+      when: [{ kind: 'prior', call: find.id, path: 'owners', count: 'many', present: true }],
+    }];
+  }
   const patches = patchesFromChoices(input, capability, platform);
   const personSubtype = input.roleSubtype && /^[A-Za-z][A-Za-z0-9]*$/u.test(input.roleSubtype)
     ? literalArg('subtype', 'patch', input.roleSubtype, input.roleSubtype)
@@ -850,13 +902,23 @@ function createOrAttachCalls(
     shape: 'write',
     capabilities: [capability],
     alternative: false,
-    when: locateIds.map(call => ({ kind: 'prior', call, path: 'mdmId', present: false })),
+    when: locateIds.flatMap(id => {
+      const locate = calls.find(call => call.id === id);
+      if (locate?.method !== 'findByContact') {
+        return [{ kind: 'prior' as const, call: id, path: 'mdmId', present: false }];
+      }
+      return [
+        { kind: 'prior' as const, call: id, path: 'owner', present: false },
+        { kind: 'prior' as const, call: id, path: 'owners', count: 'many' as const, present: false },
+      ];
+    }),
     arguments: personSubtype ? [personSubtype, ...patches] : [...patches],
     result: ['mdmId', 'version', 'alreadyExists'],
   });
   if (chosenContacts.length && input.capabilities.includes('link.contact')) {
     const born: D1MdmClause = { kind: 'prior', call: 'createPerson', path: 'mdmId', present: true };
     chosenContacts.forEach((item, index) => {
+      const findId = chosenContacts.length === 1 ? 'findContact' : 'findContact' + String(index + 1);
       const createId = chosenContacts.length === 1 ? 'createContact' : 'createContact' + String(index + 1);
       const linkId = chosenContacts.length === 1 ? 'linkContact' : 'linkContact' + String(index + 1);
       calls.push({
@@ -866,7 +928,7 @@ function createOrAttachCalls(
         shape: 'write',
         capabilities: ['link.contact'],
         alternative: false,
-        when: [born],
+        when: [{ kind: 'prior', call: findId, path: 'mdmId', present: false }],
         arguments: [
           literalArg('subtype', 'patch', 'ContactChannel', 'ContactChannel'),
           literalArg('contactType', 'patch', item.tipo, 'contact'),
@@ -884,13 +946,20 @@ function createOrAttachCalls(
         when: [born],
         arguments: [
           priorArg('fromId', 'selector', ['createPerson'], 'mdmId'),
-          priorArg('toId', 'selector', [createId], 'mdmId'),
+          priorArg('toId', 'selector', [findId, createId], 'mdmId'),
           literalArg('type', 'parameter', 'HasContact', 'HasContact'),
         ],
         result: ['id', 'fromId', 'toId', 'type'],
       });
     });
   }
+  const personSources = [
+    ...locateIds.map(id => ({
+      call: id,
+      path: calls.find(call => call.id === id)?.method === 'findByContact' ? 'owner' : 'mdmId',
+    })),
+    { call: 'createPerson', path: 'mdmId' },
+  ];
   calls.push({
     id: 'attachRole',
     method: 'attachRole',
@@ -900,7 +969,9 @@ function createOrAttachCalls(
     alternative: false,
     when: [],
     arguments: [
-      priorArg('mdmId', 'selector', [...locateIds, 'createPerson'], 'mdmId'),
+      personSources.every(item => item.path === 'mdmId')
+        ? priorArg('mdmId', 'selector', personSources.map(item => item.call), 'mdmId')
+        : priorSources('mdmId', 'selector', personSources),
       literalArg('role', 'parameter', role, 'role'),
     ],
     result: ['mdmId', 'version'],
@@ -1115,6 +1186,14 @@ function priorArg(name: string, role: D1MdmArgument['role'], calls: string[], pa
   return { name, role, origin: { kind: 'prior', path, calls } };
 }
 
+function priorSources(
+  name: string,
+  role: D1MdmArgument['role'],
+  sources: ReadonlyArray<{ call: string; path: string }>,
+): D1MdmArgument {
+  return { name, role, origin: { kind: 'prior', sources: sources.map(source => ({ call: source.call, path: source.path })) } };
+}
+
 function presentWhen(fields: readonly MdmInputField[], paths: readonly string[]): D1MdmClause[] {
   return paths
     .filter(path => mayBeAbsent(fields, path))
@@ -1219,6 +1298,22 @@ function proveArgument(
     if (arg.role !== 'patch' && mayBeAbsent(input.inputFields, origin.path)) {
       const guarded = call.when.some(clause => clause.kind === 'contract' && clause.path === origin.path && clause.present);
       if (!guarded) push(capability, `${call.id} argument ${arg.name} reads optional ${origin.path} with no presence condition.`);
+    }
+    return;
+  }
+  if (origin.sources?.length) {
+    for (const source of origin.sources) {
+      const producer = calls.slice(0, index).find(item => item.id === source.call);
+      if (!producer) {
+        push(capability, `${call.id} argument ${arg.name} cites ${source.call}, which is not an earlier call.`);
+        continue;
+      }
+      if (!producer.result.includes(source.path)) {
+        push(capability, `${call.id} argument ${arg.name} cites ${source.call}.${source.path}, which that call does not produce.`);
+      }
+    }
+    if (call.method === 'attachRole' && arg.name === 'mdmId') {
+      proveAttach(calls, index, origin.sources.map(source => source.call), push);
     }
     return;
   }

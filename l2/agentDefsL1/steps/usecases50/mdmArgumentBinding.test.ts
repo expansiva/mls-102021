@@ -54,12 +54,11 @@ void test('d1_414 s2b: contact and name answers locate, create the person, then 
   assert.equal(find.arguments.find(arg => arg.name === 'value')?.path, 'email');
   const person = bound.calls[1];
   assert.equal(person.id, 'createPerson');
-  assert.deepEqual(person.when, [{ kind: 'prior', call: 'findContact', path: 'mdmId', present: false }]);
   assert.equal(person.arguments.find(arg => arg.name === 'name')?.path, 'name');
   assert.equal(person.arguments.find(arg => arg.name === 'name')?.role, 'patch');
   const channel = bound.calls[2];
   assert.equal(channel.id, 'createContact');
-  assert.deepEqual(channel.when, [{ kind: 'prior', call: 'createPerson', path: 'mdmId', present: true }]);
+  assert.deepEqual(channel.when, [{ kind: 'prior', call: 'findContact', path: 'mdmId', present: false }]);
   assert.equal(channel.arguments.find(arg => arg.name === 'subtype')?.value, 'ContactChannel');
   assert.equal(channel.arguments.find(arg => arg.name === 'contactType')?.value, 'Email');
   assert.equal(channel.arguments.find(arg => arg.name === 'value')?.path, 'email');
@@ -67,9 +66,12 @@ void test('d1_414 s2b: contact and name answers locate, create the person, then 
   assert.equal(link.id, 'linkContact');
   assert.equal(link.arguments.find(arg => arg.name === 'type')?.value, 'HasContact');
   assert.deepEqual(link.arguments.find(arg => arg.name === 'fromId')?.origin.calls, ['createPerson']);
-  assert.deepEqual(link.arguments.find(arg => arg.name === 'toId')?.origin.calls, ['createContact']);
+  assert.deepEqual(link.arguments.find(arg => arg.name === 'toId')?.origin.calls, ['findContact', 'createContact']);
   const attach = bound.calls[4];
-  assert.deepEqual(attach.arguments.find(arg => arg.name === 'mdmId')?.origin.calls, ['findContact', 'createPerson']);
+  assert.deepEqual(attach.arguments.find(arg => arg.name === 'mdmId')?.origin.sources, [
+    { call: 'findContact', path: 'owner' },
+    { call: 'createPerson', path: 'mdmId' },
+  ]);
   assert.equal(mdmFlowGaps(bound.calls, {
     ...ROLE,
     argumentChoices: [

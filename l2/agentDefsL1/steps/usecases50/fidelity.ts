@@ -387,13 +387,22 @@ function readMdm(data: Record<string, unknown>): D1UsecaseMdm | null {
     const call = asCall(raw);
     if (call) calls.push(call);
   }
+  const fromCalls = calls.flatMap(call => call.refusals ?? []);
+  const declared = asRefusals(data.mdm.refusals);
+  const refusals = fromCalls.length ? fromCalls : (declared ?? []);
   return {
     namespace: typeof data.mdm.namespace === 'string' ? data.mdm.namespace : '',
     role: typeof data.mdm.role === 'string' ? data.mdm.role : '',
     atomic: data.mdm.atomic === true,
     calls,
+    ...(refusals.length ? { refusals } : {}),
     gaps: [],
   };
+}
+
+/** Reads the MDM block of a serialized usecase def, including contact-owner refusals and prior sources. */
+export function readStoredMdm(data: Record<string, unknown>): D1UsecaseMdm | null {
+  return readMdm(data);
 }
 
 function asCall(value: unknown): D1MdmPlannedCall | null {
@@ -417,7 +426,7 @@ function asCall(value: unknown): D1MdmPlannedCall | null {
   if (typeof value.id !== 'string' || !value.id) return null;
   const when = asWhen(value.when);
   if (!when) return null;
-  return {
+  const call: D1MdmPlannedCall = {
     id: value.id,
     method: value.method as D1MdmPlannedCall['method'],
     target,
@@ -428,6 +437,24 @@ function asCall(value: unknown): D1MdmPlannedCall | null {
     arguments: args,
     result: stringList(value.result),
   };
+  const refusals = asRefusals(value.refusals);
+  if (refusals === null) return null;
+  if (refusals && refusals.length) call.refusals = refusals;
+  return call;
+}
+
+function asRefusals(value: unknown): D1MdmPlannedCall['refusals'] | null {
+  if (value == null) return [];
+  if (!Array.isArray(value)) return null;
+  const refusals: NonNullable<D1MdmPlannedCall['refusals']> = [];
+  for (const raw of value) {
+    if (!isRecord(raw) || raw.code !== 'CONTACT_OWNED_BY_MANY_PERSONS' || raw.status !== 409) return null;
+    if (typeof raw.message !== 'string') return null;
+    const when = asWhen(raw.when);
+    if (!when) return null;
+    refusals.push({ code: 'CONTACT_OWNED_BY_MANY_PERSONS', status: 409, message: raw.message, when });
+  }
+  return refusals;
 }
 
 function asOrigin(value: unknown): D1MdmOrigin | null {
@@ -436,6 +463,14 @@ function asOrigin(value: unknown): D1MdmOrigin | null {
   const origin: D1MdmOrigin = { kind: value.kind };
   if (typeof value.path === 'string') origin.path = value.path;
   if (Array.isArray(value.calls) && value.calls.every(item => typeof item === 'string')) origin.calls = stringList(value.calls);
+  if (Array.isArray(value.sources)) {
+    const sources: Array<{ call: string; path: string }> = [];
+    for (const item of value.sources) {
+      if (!isRecord(item) || typeof item.call !== 'string' || typeof item.path !== 'string') return null;
+      sources.push({ call: item.call, path: item.path });
+    }
+    if (sources.length) origin.sources = sources;
+  }
   if (typeof value.evidence === 'string') origin.evidence = value.evidence;
   return origin;
 }
@@ -448,6 +483,7 @@ function asWhen(value: unknown): D1MdmClause[] | null {
     if (typeof raw.path !== 'string' || typeof raw.present !== 'boolean') return null;
     const clause: D1MdmClause = { kind: raw.kind, path: raw.path, present: raw.present };
     if (typeof raw.call === 'string') clause.call = raw.call;
+    if (raw.count === 'many') clause.count = 'many';
     clauses.push(clause);
   }
   return clauses;
@@ -469,6 +505,7 @@ function normalizeCall(call: D1MdmPlannedCall): unknown {
       path: clause.path,
       call: clause.call || '',
       present: clause.present,
+      count: clause.count || '',
     })),
     arguments: call.arguments.map(arg => ({
       name: arg.name,
@@ -480,11 +517,13 @@ function normalizeCall(call: D1MdmPlannedCall): unknown {
         kind: arg.origin.kind,
         path: arg.origin.path || '',
         calls: arg.origin.calls || [],
+        sources: arg.origin.sources || [],
         evidence: arg.origin.evidence || '',
       },
     })).sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
     capabilities: [...call.capabilities].sort(),
     result: [...call.result],
+    refusals: call.refusals || [],
   };
 }
 
