@@ -1,5 +1,9 @@
 # entry10
 
+## 2026-12-05 (d1_408 s2)
+
+- The stale-plan refusal now answers only when `executeP1Entry` itself refuses (no estimate message in the pool box) and the recorded plan is stale. A new estimate message replans, replaces the old plan, and entry10 records it with no refusal. Before, the check ran first and refused the very redo the new message asked for.
+
 ## 2026-12-05 (d1_408)
 
 - When `pool/l2/web/backend.json` has `inventoryPresent: true` and a `done`

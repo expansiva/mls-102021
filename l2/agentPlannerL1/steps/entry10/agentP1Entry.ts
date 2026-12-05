@@ -36,11 +36,11 @@ export async function beforeP1EntryPromptStep(
   const source = parsed.kind === 'step'
     ? { kind: 'step' as const, moduleName: parsed.moduleName, thread: parsed.thread, file: parsed.file, candidate: parsed.candidate }
     : { kind: 'hand' as const, moduleName: parsed.moduleName, candidate: parsed.candidate };
-  const stale = await refuseStaleL1Plan(source.moduleName);
-  if (stale) return refuse(context, parentStep, step, hookSequential, stale);
   const result = await executeP1Entry(source, new Date());
   if ('refusal' in result) {
-    return refuse(context, parentStep, step, hookSequential, result.refusal);
+    // A new estimate message replans and replaces the old plan, so the stale check only answers when entry10 refuses.
+    const stale = await refuseStaleL1Plan(source.moduleName);
+    return refuse(context, parentStep, step, hookSequential, stale ?? result.refusal);
   }
 
   const mutationParent = findOpenParent(context, parentStep);

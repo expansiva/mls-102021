@@ -209,6 +209,23 @@ function seedBackend(host: Host, inventoryPresent: boolean, existingPath = EXIST
   seed(host, `${MODULE}/pool/l2/web`, 'backend', backendFile(inventoryPresent, existingPath));
 }
 
+async function runEntry10Step(): Promise<mls.msg.AgentIntent[]> {
+  const poolStep: mls.msg.AIAgentStep = {
+    type: 'agent',
+    stepId: 20,
+    interaction: null,
+    stepTitle: 'Entry',
+    status: 'waiting_human_input',
+    nextSteps: [],
+    agentName: 'agentPlannerL1',
+    prompt: JSON.stringify({ moduleName: MODULE, thread: 'mensalidadesAcademia-20260920103000', file: DISPLAY }),
+    rags: [],
+    planning: { planId: '', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  };
+  const ctx = contextWith('from pool', [poolStep]);
+  return beforeP1EntryPromptStep(agentMeta(), ctx, ctx.task!.iaCompressed!.nextSteps[0] as mls.msg.AIAgentStep, poolStep, 1);
+}
+
 async function runEntry10(host: Host): Promise<mls.msg.AgentIntent[]> {
   const agent = createAgent();
   const ctx = contextWith(`@@agentPlannerL1 ${MODULE}`);
@@ -225,15 +242,30 @@ function traceOf(intents: mls.msg.AgentIntent[]): string {
   return String(update?.traceMsg || '');
 }
 
-void test('entry10 refuses when inventoryPresent is true and a done existing file is absent', async () => {
+void test('entry10 refuses when inventoryPresent is true, a done existing file is absent and no new message is in the box', async () => {
   const host = installHost();
-  seedReady(host);
+  seed(host, `${MODULE}/pipeline`, 'pipeline', L4_COMPLETE);
+  seed(host, `${MODULE}/pool/l1`, 'pipeline', '{}\n');
   seedBackend(host, true);
-  const intents = await runEntry10(host);
+  const intents = await runEntry10Step();
   const message = traceOf(intents);
   assert.match(message, new RegExp(`the l1/${MODULE} changed after the plan; redo the pool`));
   assert.match(message, new RegExp(EXISTING_USECASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.equal(intents.some(intent => intent.type === 'add-step' && (intent as mls.msg.AgentIntentAddStep).step.planning?.planId === 'entry10-done'), false);
+});
+
+void test('entry10 replans, with no refusal, when a new message is in the box although the old plan is stale', async () => {
+  const host = installHost();
+  seedReady(host);
+  seedBackend(host, true);
+  const intents = await runEntry10(host);
+  assert.match(traceOf(intents), /entry10 recorded thread/);
+  assert.doesNotMatch(traceOf(intents), /changed after the plan/);
+  const pipeline = JSON.parse(host.files[keyOf(p1PipelineFile(MODULE))].content) as {
+    inventory: { present: boolean }; steps: { entry10: { status: string } };
+  };
+  assert.equal(pipeline.inventory.present, false);
+  assert.equal(pipeline.steps.entry10.status, 'approved');
 });
 
 void test('entry10 keeps the HEAD path when inventoryPresent is true and the done file is on disk', async () => {
