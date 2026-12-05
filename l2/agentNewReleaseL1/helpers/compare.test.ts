@@ -906,6 +906,40 @@ test('d1_398 s1: trading derived for filledBy system on a field the server does 
   assert.match(await run(), /usecase createTarefa: mudou \(changed field Tarefa\.rank\)/);
 });
 
+test('d1_413 s1: the same l4 before and after does not diff a platform reference the system fills, and a shape change on it is a change', async (t) => {
+  const ref = { name: 'ownerId', type: 'record', ref: 'Person', filledBy: 'system' as const };
+  const body = (fields: Array<Record<string, unknown>>) => `${JSON.stringify({
+    entities: [
+      { entityId: 'Person', definition: { data: { entityId: 'Person', storageTarget: 'mdm', fields: [] } } },
+      { entityId: 'Tarefa', definition: { data: { entityId: 'Tarefa', fields, transitions: [] } } },
+    ],
+  })}\n`;
+  const stor = installStor();
+  t.after(() => stor.restore());
+  seedPlan(stor.add);
+  completeReport(stor.add);
+  const create = usecaseDef('createTarefa', 'create');
+  const same = body([{ name: 'title', type: 'string' }, ref]);
+  stor.add(1, 'tarefas_old/pipeline/agentDefsL1/drafts', 'domain30', '.json', same);
+  stor.add(1, 'tarefas/pipeline/agentDefsL1/drafts', 'domain30', '.json', same);
+  stor.add(1, 'tarefas_old/layer_2_application/usecases', 'createTarefa', '.defs.ts', create);
+  stor.add(1, 'tarefas/layer_2_application/usecases', 'createTarefa', '.defs.ts', create);
+  assert.match(await run(), /usecase createTarefa: igual /);
+
+  const changed = installStor();
+  t.after(() => changed.restore());
+  seedPlan(changed.add);
+  completeReport(changed.add);
+  changed.add(1, 'tarefas_old/pipeline/agentDefsL1/drafts', 'domain30', '.json', same);
+  changed.add(1, 'tarefas/pipeline/agentDefsL1/drafts', 'domain30', '.json', body([
+    { name: 'title', type: 'string' },
+    { ...ref, type: 'text' },
+  ]));
+  changed.add(1, 'tarefas_old/layer_2_application/usecases', 'createTarefa', '.defs.ts', create);
+  changed.add(1, 'tarefas/layer_2_application/usecases', 'createTarefa', '.defs.ts', create);
+  assert.match(await run(), /usecase createTarefa: mudou \(changed field Tarefa\.ownerId\)/);
+});
+
 test('d1_398 s1: a new timestamp the system fills stays igual; a new datetime the system fills is a new field', async (t) => {
   await createStaysIgual(
     t,

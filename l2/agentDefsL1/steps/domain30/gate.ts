@@ -181,7 +181,6 @@ export function buildD1Domain(request: D1DomainRequest): D1DomainBuild {
   }
 
   const valuePlans = planValues(request, nested, extracted, refs, resolutions, problems, blocked);
-  applyServerFilledRefs(plans, request);
   applyOutputCollisions(plans, valuePlans, problems, blocked);
   for (const table of request.selection.tables) {
     const plan = plans.find(item => item.entityId === table.entity);
@@ -727,13 +726,14 @@ function readEnum(
 }
 
 /**
- * d1_398 s1: the one predicate for "the server fills this stored value" (never an input).
- * A timestamp, or a reference whose target is kept in the platform (`storageTarget === 'mdm'`).
+ * A timestamp the server fills (`filledBy: system`) is never an input.
+ * A reference is not: its origin comes from a later question.
+ * `targetStoredInPlatform` stays so callers that still pass it compile; it no longer changes the answer.
  * `readDerived`, the New Release compare and `systemFieldsOf` all call this.
  */
 export function serverFillsField(field: { type?: string; ref?: string }, targetStoredInPlatform: boolean): boolean {
-  if (field.type === 'timestamp') return true;
-  return Boolean(field.ref) && targetStoredInPlatform;
+  void targetStoredInPlatform;
+  return field.type === 'timestamp';
 }
 
 function readDerived(
@@ -744,7 +744,7 @@ function readDerived(
   blocked: Set<string>,
   entityId: string,
 ): boolean | undefined {
-  // A timestamp is known here. A reference waits for `applyServerFilledRefs`, once the target storage exists.
+  // A timestamp is known here. A reference is not marked derived.
   if (raw.derived === undefined) {
     if (raw.filledBy !== 'system') return undefined;
     return serverFillsField({ type: text(raw.type) }, false) ? true : undefined;
@@ -759,35 +759,6 @@ function readDerived(
     return undefined;
   }
   return true;
-}
-
-/** `filledBy: 'system'` on a reference becomes `derived` only when the target plan is a platform role. */
-function applyServerFilledRefs(plans: D1DomainEntityPlan[], request: D1DomainRequest): void {
-  const platform = new Set(plans.filter(plan => plan.storageTarget === 'mdm').map(plan => plan.entityId));
-  for (const plan of plans) {
-    const data = plan.definition && isRecord(plan.definition.data) ? plan.definition.data : null;
-    const emitted = data && Array.isArray(data.fields) ? data.fields as D1Field[] : null;
-    const body = request.entities[plan.entityId];
-    const record = isRecord(body) && isRecord(body.record) ? body.record : null;
-    const rawFields = record && isRecord(record.fields) ? record.fields : null;
-    if (!emitted || !rawFields) continue;
-    markServerRefs(rawFields, emitted, '', platform);
-  }
-}
-
-function markServerRefs(rawFields: Record<string, unknown>, emitted: D1Field[], prefix: string, platform: Set<string>): void {
-  for (const [key, raw] of Object.entries(rawFields)) {
-    if (!isRecord(raw)) continue;
-    const path = prefix ? `${prefix}.${key}` : key;
-    if (text(raw.type) === 'object' && isRecord(raw.fields)) {
-      markServerRefs(raw.fields, emitted, path, platform);
-      continue;
-    }
-    if (raw.filledBy !== 'system' || raw.derived !== undefined) continue;
-    const field = emitted.find(item => item.name === path);
-    if (!field || field.derived) continue;
-    if (serverFillsField(field, platform.has(field.ref || ''))) field.derived = true;
-  }
 }
 
 function noteOmitted(origin: string, raw: Record<string, unknown>, normalizations: D1Normalization[]): void {

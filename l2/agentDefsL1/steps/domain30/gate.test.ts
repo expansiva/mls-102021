@@ -695,7 +695,7 @@ function agendaBuild(artifacts: D1InputArtifacts, snapshot: D1InputSnapshot): D1
   });
 }
 
-void test('d1_398 s1: filledBy system is derived only for a timestamp or a reference to a platform role; derived true alone stays', () => {
+void test('d1_413 s1: filledBy system is derived only for a timestamp; a reference to a platform role is not; derived true alone stays', () => {
   const built = buildD1Domain(requestFrom({
     Person: {
       entityId: 'Person',
@@ -731,7 +731,7 @@ void test('d1_398 s1: filledBy system is derived only for a timestamp or a refer
     { name: 'score', type: 'number', derived: true },
     { name: 'rank', type: 'number' },
     { name: 'note', type: 'string' },
-    { name: 'ownerId', type: 'record', ref: 'Person', derived: true },
+    { name: 'ownerId', type: 'record', ref: 'Person' },
     { name: 'peerId', type: 'record', ref: 'Item' },
   ]);
   assert.equal(fields.some(field => Object.hasOwn(field, 'filledBy')), false);

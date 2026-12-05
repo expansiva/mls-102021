@@ -17,7 +17,6 @@ import { rulesFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { flatFieldsOf, usecaseInputsOf } from '/_102021_/l2/agentMaterializeL1/helpers/m12Required.js';
 import { resolveInputType } from '/_102021_/l2/agentMaterializeL1/emitters/typeResolve.js';
 import { identityField, versionField } from '/_102021_/l2/agentMaterializeL1/emitters/domainOptional.js';
-import { serverFillsField } from '/_102021_/l2/agentDefsL1/steps/domain30/gate.js';
 import { dependencyUnits, recipeDraft, rulesToEnforce, rulesUnbound, type M12Context, type M12RuleNotApplicable } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { callInputSourceText, connectionRowsOf, externalEntityIds, externalRepositoryPort, gatewayNameOf, moduleGatewayNames, repositoryPortNames, typeMemberNames, usecaseGate, type M12CallInputs, type M12ChildRecord, type M12ConsumerCall, type M12GatewayOutput, type M12EventPublisher, type M12ParentRule } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
 import { MDM_LIST_USERS_PAGE_SIZE_MAX } from '/_102021_/l2/agentMaterializeL1/helpers/mdmPlatformLimits.js';
@@ -645,7 +644,8 @@ export function systemFieldsOf(ctx: M12Context, unit: M12Unit): M12SystemField[]
     const ref = typeof field.ref === 'string' ? field.ref : '';
     if (!path || field.derived !== true) continue;
     const platform = Boolean(ref) && entityStoredInPlatform(ctx, ref);
-    if (!serverFillsField({ type, ref }, platform)) continue;
+    // d1_413 s1: the domain def no longer marks a reference `derived`; a def written before still can. The s4 removes this branch with the fixed rule.
+    if (type !== 'timestamp' && !platform) continue;
     if (type === 'timestamp') out.push({ path, type, origin: MOMENT_OF_WRITE });
     else out.push({ path, type: `reference to ${ref}`, origin: personOrigin(ref, true) });
   }
