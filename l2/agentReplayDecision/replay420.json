@@ -1,0 +1,2497 @@
+{
+ "schemaVersion": "l1_d1_420-replay-v1",
+ "source": {
+  "project": 102047,
+  "commit": "78e7471c",
+  "note": "recibos do resolve25 dos 16 modulos com recibo (sem agendaClinica); unidade, contexto e opcoes remontados pelo codigo do resolve25 (assembleD1Input, resolveUnits, resolveCallHumanPrompt) sobre o L4 e o L2 do disco"
+ },
+ "recordedAnswers": {
+  "requestSources": 62,
+  "requestValue": 58,
+  "fieldOrigin": 11,
+  "mdmArgument": 3,
+  "derivedRead": 4,
+  "processOpener": 1
+ },
+ "recordedTotal": 139,
+ "notReproducible": 8,
+ "packs": [
+  {
+   "pack": 1,
+   "modules": [
+    "compras"
+   ],
+   "state": {
+    "modules": [
+     "compras"
+    ]
+   },
+   "questions": [
+    {
+     "id": "q001",
+     "instructions": "Calculated fields of OpcaoFornecedor.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Fornecedor [derivedSource] A request that returns a calculated field of OpcaoFornecedor may need the list of another entity. Calculated fields: Verdadeiro quando o gerente escolheu esta opção na autorização e o sistema gerou o pedido de compra a partir dela; lê se existe um pedido apontando para esta opção. Fornecedor (Fornecedor, related as Fornecedor). Answer Fornecedor when that list is a source. Answer none when the value comes from the record itself. Candidates: Fornecedor, none.",
+     "options": [
+      "Fornecedor",
+      "none"
+     ]
+    },
+    {
+     "id": "q002",
+     "instructions": "Calculated fields of OpcaoFornecedor.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PainelCompras [derivedSource] A request that returns a calculated field of OpcaoFornecedor may need the list of another entity. Calculated fields: Verdadeiro quando o gerente escolheu esta opção na autorização e o sistema gerou o pedido de compra a partir dela; lê se existe um pedido apontando para esta opção. PainelCompras (Painel de compras). Answer PainelCompras when that list is a source. Answer none when the value comes from the record itself. Candidates: PainelCompras, none.",
+     "options": [
+      "PainelCompras",
+      "none"
+     ]
+    },
+    {
+     "id": "q003",
+     "instructions": "Calculated fields of OpcaoFornecedor.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PedidoCompra [derivedSource] A request that returns a calculated field of OpcaoFornecedor may need the list of another entity. Calculated fields: Verdadeiro quando o gerente escolheu esta opção na autorização e o sistema gerou o pedido de compra a partir dela; lê se existe um pedido apontando para esta opção. PedidoCompra (Pedido de compra, related as Pedido de compra). Answer PedidoCompra when that list is a source. Answer none when the value comes from the record itself. Candidates: PedidoCompra, none.",
+     "options": [
+      "PedidoCompra",
+      "none"
+     ]
+    },
+    {
+     "id": "q004",
+     "instructions": "Calculated fields of OpcaoFornecedor.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Produto [derivedSource] A request that returns a calculated field of OpcaoFornecedor may need the list of another entity. Calculated fields: Verdadeiro quando o gerente escolheu esta opção na autorização e o sistema gerou o pedido de compra a partir dela; lê se existe um pedido apontando para esta opção. Produto (Produto). Answer Produto when that list is a source. Answer none when the value comes from the record itself. Candidates: Produto, none.",
+     "options": [
+      "Produto",
+      "none"
+     ]
+    },
+    {
+     "id": "q005",
+     "instructions": "Calculated fields of OpcaoFornecedor.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ProdutoFornecedor [derivedSource] A request that returns a calculated field of OpcaoFornecedor may need the list of another entity. Calculated fields: Verdadeiro quando o gerente escolheu esta opção na autorização e o sistema gerou o pedido de compra a partir dela; lê se existe um pedido apontando para esta opção. ProdutoFornecedor (Produto do fornecedor). Answer ProdutoFornecedor when that list is a source. Answer none when the value comes from the record itself. Candidates: ProdutoFornecedor, none.",
+     "options": [
+      "ProdutoFornecedor",
+      "none"
+     ]
+    },
+    {
+     "id": "q006",
+     "instructions": "Calculated fields of OpcaoFornecedor.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Recebimento [derivedSource] A request that returns a calculated field of OpcaoFornecedor may need the list of another entity. Calculated fields: Verdadeiro quando o gerente escolheu esta opção na autorização e o sistema gerou o pedido de compra a partir dela; lê se existe um pedido apontando para esta opção. Recebimento (Recebimento). Answer Recebimento when that list is a source. Answer none when the value comes from the record itself. Candidates: Recebimento, none.",
+     "options": [
+      "Recebimento",
+      "none"
+     ]
+    },
+    {
+     "id": "q007",
+     "instructions": "Calculated fields of OpcaoFornecedor.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.SolicitacaoCompra [derivedSource] A request that returns a calculated field of OpcaoFornecedor may need the list of another entity. Calculated fields: Verdadeiro quando o gerente escolheu esta opção na autorização e o sistema gerou o pedido de compra a partir dela; lê se existe um pedido apontando para esta opção. SolicitacaoCompra (Solicitação de compra, related as Solicitação de compra). Answer SolicitacaoCompra when that list is a source. Answer none when the value comes from the record itself. Candidates: SolicitacaoCompra, none.",
+     "options": [
+      "SolicitacaoCompra",
+      "none"
+     ]
+    },
+    {
+     "id": "q008",
+     "instructions": "Calculated fields of PedidoCompra.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Fornecedor [derivedSource] A request that returns a calculated field of PedidoCompra may need the list of another entity. Calculated fields: Situação do pedido de compra: em aberto quando nenhum recebimento foi registrado; parcialmente recebido quando os recebimentos registrados somam menos que a quantidade; recebido quando a soma dos recebimentos alcança a quantidade.\nVerdadeiro quando o pedido ainda não foi recebido por completo e a data prevista de entrega é anterior a hoje.\nValor total do pedido: a quantidade multiplicada pelo preço unitário. Fornecedor (Fornecedor, related as Fornecedor). Answer Fornecedor when that list is a source. Answer none when the value comes from the record itself. Candidates: Fornecedor, none.",
+     "options": [
+      "Fornecedor",
+      "none"
+     ]
+    },
+    {
+     "id": "q009",
+     "instructions": "Calculated fields of PedidoCompra.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.OpcaoFornecedor [derivedSource] A request that returns a calculated field of PedidoCompra may need the list of another entity. Calculated fields: Situação do pedido de compra: em aberto quando nenhum recebimento foi registrado; parcialmente recebido quando os recebimentos registrados somam menos que a quantidade; recebido quando a soma dos recebimentos alcança a quantidade.\nVerdadeiro quando o pedido ainda não foi recebido por completo e a data prevista de entrega é anterior a hoje.\nValor total do pedido: a quantidade multiplicada pelo preço unitário. OpcaoFornecedor (Opção de fornecedor, related as Opção de fornecedor). Answer OpcaoFornecedor when that list is a source. Answer none when the value comes from the record itself. Candidates: OpcaoFornecedor, none.",
+     "options": [
+      "OpcaoFornecedor",
+      "none"
+     ]
+    },
+    {
+     "id": "q010",
+     "instructions": "Calculated fields of PedidoCompra.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PainelCompras [derivedSource] A request that returns a calculated field of PedidoCompra may need the list of another entity. Calculated fields: Situação do pedido de compra: em aberto quando nenhum recebimento foi registrado; parcialmente recebido quando os recebimentos registrados somam menos que a quantidade; recebido quando a soma dos recebimentos alcança a quantidade.\nVerdadeiro quando o pedido ainda não foi recebido por completo e a data prevista de entrega é anterior a hoje.\nValor total do pedido: a quantidade multiplicada pelo preço unitário. PainelCompras (Painel de compras). Answer PainelCompras when that list is a source. Answer none when the value comes from the record itself. Candidates: PainelCompras, none.",
+     "options": [
+      "PainelCompras",
+      "none"
+     ]
+    },
+    {
+     "id": "q011",
+     "instructions": "Calculated fields of PedidoCompra.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Produto [derivedSource] A request that returns a calculated field of PedidoCompra may need the list of another entity. Calculated fields: Situação do pedido de compra: em aberto quando nenhum recebimento foi registrado; parcialmente recebido quando os recebimentos registrados somam menos que a quantidade; recebido quando a soma dos recebimentos alcança a quantidade.\nVerdadeiro quando o pedido ainda não foi recebido por completo e a data prevista de entrega é anterior a hoje.\nValor total do pedido: a quantidade multiplicada pelo preço unitário. Produto (Produto, related as Produto). Answer Produto when that list is a source. Answer none when the value comes from the record itself. Candidates: Produto, none.",
+     "options": [
+      "Produto",
+      "none"
+     ]
+    },
+    {
+     "id": "q012",
+     "instructions": "Calculated fields of PedidoCompra.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ProdutoFornecedor [derivedSource] A request that returns a calculated field of PedidoCompra may need the list of another entity. Calculated fields: Situação do pedido de compra: em aberto quando nenhum recebimento foi registrado; parcialmente recebido quando os recebimentos registrados somam menos que a quantidade; recebido quando a soma dos recebimentos alcança a quantidade.\nVerdadeiro quando o pedido ainda não foi recebido por completo e a data prevista de entrega é anterior a hoje.\nValor total do pedido: a quantidade multiplicada pelo preço unitário. ProdutoFornecedor (Produto do fornecedor). Answer ProdutoFornecedor when that list is a source. Answer none when the value comes from the record itself. Candidates: ProdutoFornecedor, none.",
+     "options": [
+      "ProdutoFornecedor",
+      "none"
+     ]
+    },
+    {
+     "id": "q013",
+     "instructions": "Calculated fields of PedidoCompra.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Recebimento [derivedSource] A request that returns a calculated field of PedidoCompra may need the list of another entity. Calculated fields: Situação do pedido de compra: em aberto quando nenhum recebimento foi registrado; parcialmente recebido quando os recebimentos registrados somam menos que a quantidade; recebido quando a soma dos recebimentos alcança a quantidade.\nVerdadeiro quando o pedido ainda não foi recebido por completo e a data prevista de entrega é anterior a hoje.\nValor total do pedido: a quantidade multiplicada pelo preço unitário. Recebimento (Recebimento, related as Recebimentos). Answer Recebimento when that list is a source. Answer none when the value comes from the record itself. Candidates: Recebimento, none.",
+     "options": [
+      "Recebimento",
+      "none"
+     ]
+    },
+    {
+     "id": "q014",
+     "instructions": "Calculated fields of PedidoCompra.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.SolicitacaoCompra [derivedSource] A request that returns a calculated field of PedidoCompra may need the list of another entity. Calculated fields: Situação do pedido de compra: em aberto quando nenhum recebimento foi registrado; parcialmente recebido quando os recebimentos registrados somam menos que a quantidade; recebido quando a soma dos recebimentos alcança a quantidade.\nVerdadeiro quando o pedido ainda não foi recebido por completo e a data prevista de entrega é anterior a hoje.\nValor total do pedido: a quantidade multiplicada pelo preço unitário. SolicitacaoCompra (Solicitação de compra, related as Solicitação de compra). Answer SolicitacaoCompra when that list is a source. Answer none when the value comes from the record itself. Candidates: SolicitacaoCompra, none.",
+     "options": [
+      "SolicitacaoCompra",
+      "none"
+     ]
+    },
+    {
+     "id": "q015",
+     "instructions": "Value returned by compras.inicio_comprador.inicioComprador.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Fornecedor [derivedSource] The read compras.inicio_comprador.inicioComprador returns a value that may be computed from the list of another entity. Processing: Conta os pedidos de compra em cada situação (em aberto, parcialmente recebido e recebido) a partir de PedidoCompra.details.situacao; conta os pedidos atrasados a partir de PedidoCompra.details.atrasado; soma PedidoCompra.details.total para obter o total dos pedidos; e conta as opções de fornecedor com OpcaoFornecedor.details.escolhida verdadeiro. Os campos derivados situação, atrasado, total e escolhida são computados pelo servidor; o endpoint apenas consolida valores já persistidos, sem gravar. Nenhuma regra de negócio restringe esta leitura. Fornecedor (Fornecedor). Answer Fornecedor when that list is a source. Answer none when the value comes from the record itself. Candidates: Fornecedor, none.",
+     "options": [
+      "Fornecedor",
+      "none"
+     ]
+    },
+    {
+     "id": "q016",
+     "instructions": "Value returned by compras.inicio_comprador.inicioComprador.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.OpcaoFornecedor [derivedSource] The read compras.inicio_comprador.inicioComprador returns a value that may be computed from the list of another entity. Processing: Conta os pedidos de compra em cada situação (em aberto, parcialmente recebido e recebido) a partir de PedidoCompra.details.situacao; conta os pedidos atrasados a partir de PedidoCompra.details.atrasado; soma PedidoCompra.details.total para obter o total dos pedidos; e conta as opções de fornecedor com OpcaoFornecedor.details.escolhida verdadeiro. Os campos derivados situação, atrasado, total e escolhida são computados pelo servidor; o endpoint apenas consolida valores já persistidos, sem gravar. Nenhuma regra de negócio restringe esta leitura. OpcaoFornecedor (Opção de fornecedor). Answer OpcaoFornecedor when that list is a source. Answer none when the value comes from the record itself. Candidates: OpcaoFornecedor, none.",
+     "options": [
+      "OpcaoFornecedor",
+      "none"
+     ]
+    },
+    {
+     "id": "q017",
+     "instructions": "Value returned by compras.inicio_comprador.inicioComprador.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PainelCompras [derivedSource] The read compras.inicio_comprador.inicioComprador returns a value that may be computed from the list of another entity. Processing: Conta os pedidos de compra em cada situação (em aberto, parcialmente recebido e recebido) a partir de PedidoCompra.details.situacao; conta os pedidos atrasados a partir de PedidoCompra.details.atrasado; soma PedidoCompra.details.total para obter o total dos pedidos; e conta as opções de fornecedor com OpcaoFornecedor.details.escolhida verdadeiro. Os campos derivados situação, atrasado, total e escolhida são computados pelo servidor; o endpoint apenas consolida valores já persistidos, sem gravar. Nenhuma regra de negócio restringe esta leitura. PainelCompras (Painel de compras). Answer PainelCompras when that list is a source. Answer none when the value comes from the record itself. Candidates: PainelCompras, none.",
+     "options": [
+      "PainelCompras",
+      "none"
+     ]
+    },
+    {
+     "id": "q018",
+     "instructions": "Value returned by compras.inicio_comprador.inicioComprador.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PedidoCompra [derivedSource] The read compras.inicio_comprador.inicioComprador returns a value that may be computed from the list of another entity. Processing: Conta os pedidos de compra em cada situação (em aberto, parcialmente recebido e recebido) a partir de PedidoCompra.details.situacao; conta os pedidos atrasados a partir de PedidoCompra.details.atrasado; soma PedidoCompra.details.total para obter o total dos pedidos; e conta as opções de fornecedor com OpcaoFornecedor.details.escolhida verdadeiro. Os campos derivados situação, atrasado, total e escolhida são computados pelo servidor; o endpoint apenas consolida valores já persistidos, sem gravar. Nenhuma regra de negócio restringe esta leitura. PedidoCompra (Pedido de compra). Answer PedidoCompra when that list is a source. Answer none when the value comes from the record itself. Candidates: PedidoCompra, none.",
+     "options": [
+      "PedidoCompra",
+      "none"
+     ]
+    },
+    {
+     "id": "q019",
+     "instructions": "Value returned by compras.inicio_comprador.inicioComprador.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Produto [derivedSource] The read compras.inicio_comprador.inicioComprador returns a value that may be computed from the list of another entity. Processing: Conta os pedidos de compra em cada situação (em aberto, parcialmente recebido e recebido) a partir de PedidoCompra.details.situacao; conta os pedidos atrasados a partir de PedidoCompra.details.atrasado; soma PedidoCompra.details.total para obter o total dos pedidos; e conta as opções de fornecedor com OpcaoFornecedor.details.escolhida verdadeiro. Os campos derivados situação, atrasado, total e escolhida são computados pelo servidor; o endpoint apenas consolida valores já persistidos, sem gravar. Nenhuma regra de negócio restringe esta leitura. Produto (Produto). Answer Produto when that list is a source. Answer none when the value comes from the record itself. Candidates: Produto, none.",
+     "options": [
+      "Produto",
+      "none"
+     ]
+    },
+    {
+     "id": "q020",
+     "instructions": "Value returned by compras.inicio_comprador.inicioComprador.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ProdutoFornecedor [derivedSource] The read compras.inicio_comprador.inicioComprador returns a value that may be computed from the list of another entity. Processing: Conta os pedidos de compra em cada situação (em aberto, parcialmente recebido e recebido) a partir de PedidoCompra.details.situacao; conta os pedidos atrasados a partir de PedidoCompra.details.atrasado; soma PedidoCompra.details.total para obter o total dos pedidos; e conta as opções de fornecedor com OpcaoFornecedor.details.escolhida verdadeiro. Os campos derivados situação, atrasado, total e escolhida são computados pelo servidor; o endpoint apenas consolida valores já persistidos, sem gravar. Nenhuma regra de negócio restringe esta leitura. ProdutoFornecedor (Produto do fornecedor). Answer ProdutoFornecedor when that list is a source. Answer none when the value comes from the record itself. Candidates: ProdutoFornecedor, none.",
+     "options": [
+      "ProdutoFornecedor",
+      "none"
+     ]
+    },
+    {
+     "id": "q021",
+     "instructions": "Value returned by compras.inicio_comprador.inicioComprador.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Recebimento [derivedSource] The read compras.inicio_comprador.inicioComprador returns a value that may be computed from the list of another entity. Processing: Conta os pedidos de compra em cada situação (em aberto, parcialmente recebido e recebido) a partir de PedidoCompra.details.situacao; conta os pedidos atrasados a partir de PedidoCompra.details.atrasado; soma PedidoCompra.details.total para obter o total dos pedidos; e conta as opções de fornecedor com OpcaoFornecedor.details.escolhida verdadeiro. Os campos derivados situação, atrasado, total e escolhida são computados pelo servidor; o endpoint apenas consolida valores já persistidos, sem gravar. Nenhuma regra de negócio restringe esta leitura. Recebimento (Recebimento). Answer Recebimento when that list is a source. Answer none when the value comes from the record itself. Candidates: Recebimento, none.",
+     "options": [
+      "Recebimento",
+      "none"
+     ]
+    },
+    {
+     "id": "q022",
+     "instructions": "Value returned by compras.inicio_comprador.inicioComprador.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.SolicitacaoCompra [derivedSource] The read compras.inicio_comprador.inicioComprador returns a value that may be computed from the list of another entity. Processing: Conta os pedidos de compra em cada situação (em aberto, parcialmente recebido e recebido) a partir de PedidoCompra.details.situacao; conta os pedidos atrasados a partir de PedidoCompra.details.atrasado; soma PedidoCompra.details.total para obter o total dos pedidos; e conta as opções de fornecedor com OpcaoFornecedor.details.escolhida verdadeiro. Os campos derivados situação, atrasado, total e escolhida são computados pelo servidor; o endpoint apenas consolida valores já persistidos, sem gravar. Nenhuma regra de negócio restringe esta leitura. SolicitacaoCompra (Solicitação de compra). Answer SolicitacaoCompra when that list is a source. Answer none when the value comes from the record itself. Candidates: SolicitacaoCompra, none.",
+     "options": [
+      "SolicitacaoCompra",
+      "none"
+     ]
+    },
+    {
+     "id": "q023",
+     "instructions": "Value returned by compras.pedidos_compra.obterPedido.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Fornecedor [derivedSource] The read compras.pedidos_compra.obterPedido returns a value that may be computed from the list of another entity. Processing: Lê o pedido pelo id; resolve fornecedor e produto pelas chaves; carrega a solicitação por solicitacaoId e a opção por opcaoId; computa situação, atraso e total; escolhida é derivada de existir um pedido apontando para a opção. Fornecedor (Fornecedor). Answer Fornecedor when that list is a source. Answer none when the value comes from the record itself. Candidates: Fornecedor, none.",
+     "options": [
+      "Fornecedor",
+      "none"
+     ]
+    },
+    {
+     "id": "q024",
+     "instructions": "Value returned by compras.pedidos_compra.obterPedido.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.OpcaoFornecedor [derivedSource] The read compras.pedidos_compra.obterPedido returns a value that may be computed from the list of another entity. Processing: Lê o pedido pelo id; resolve fornecedor e produto pelas chaves; carrega a solicitação por solicitacaoId e a opção por opcaoId; computa situação, atraso e total; escolhida é derivada de existir um pedido apontando para a opção. OpcaoFornecedor (Opção de fornecedor). Answer OpcaoFornecedor when that list is a source. Answer none when the value comes from the record itself. Candidates: OpcaoFornecedor, none.",
+     "options": [
+      "OpcaoFornecedor",
+      "none"
+     ]
+    },
+    {
+     "id": "q025",
+     "instructions": "Value returned by compras.pedidos_compra.obterPedido.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PainelCompras [derivedSource] The read compras.pedidos_compra.obterPedido returns a value that may be computed from the list of another entity. Processing: Lê o pedido pelo id; resolve fornecedor e produto pelas chaves; carrega a solicitação por solicitacaoId e a opção por opcaoId; computa situação, atraso e total; escolhida é derivada de existir um pedido apontando para a opção. PainelCompras (Painel de compras). Answer PainelCompras when that list is a source. Answer none when the value comes from the record itself. Candidates: PainelCompras, none.",
+     "options": [
+      "PainelCompras",
+      "none"
+     ]
+    },
+    {
+     "id": "q026",
+     "instructions": "Value returned by compras.pedidos_compra.obterPedido.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PedidoCompra [derivedSource] The read compras.pedidos_compra.obterPedido returns a value that may be computed from the list of another entity. Processing: Lê o pedido pelo id; resolve fornecedor e produto pelas chaves; carrega a solicitação por solicitacaoId e a opção por opcaoId; computa situação, atraso e total; escolhida é derivada de existir um pedido apontando para a opção. PedidoCompra (Pedido de compra). Answer PedidoCompra when that list is a source. Answer none when the value comes from the record itself. Candidates: PedidoCompra, none.",
+     "options": [
+      "PedidoCompra",
+      "none"
+     ]
+    },
+    {
+     "id": "q027",
+     "instructions": "Value returned by compras.pedidos_compra.obterPedido.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Produto [derivedSource] The read compras.pedidos_compra.obterPedido returns a value that may be computed from the list of another entity. Processing: Lê o pedido pelo id; resolve fornecedor e produto pelas chaves; carrega a solicitação por solicitacaoId e a opção por opcaoId; computa situação, atraso e total; escolhida é derivada de existir um pedido apontando para a opção. Produto (Produto). Answer Produto when that list is a source. Answer none when the value comes from the record itself. Candidates: Produto, none.",
+     "options": [
+      "Produto",
+      "none"
+     ]
+    },
+    {
+     "id": "q028",
+     "instructions": "Value returned by compras.pedidos_compra.obterPedido.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ProdutoFornecedor [derivedSource] The read compras.pedidos_compra.obterPedido returns a value that may be computed from the list of another entity. Processing: Lê o pedido pelo id; resolve fornecedor e produto pelas chaves; carrega a solicitação por solicitacaoId e a opção por opcaoId; computa situação, atraso e total; escolhida é derivada de existir um pedido apontando para a opção. ProdutoFornecedor (Produto do fornecedor). Answer ProdutoFornecedor when that list is a source. Answer none when the value comes from the record itself. Candidates: ProdutoFornecedor, none.",
+     "options": [
+      "ProdutoFornecedor",
+      "none"
+     ]
+    },
+    {
+     "id": "q029",
+     "instructions": "Value returned by compras.pedidos_compra.obterPedido.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Recebimento [derivedSource] The read compras.pedidos_compra.obterPedido returns a value that may be computed from the list of another entity. Processing: Lê o pedido pelo id; resolve fornecedor e produto pelas chaves; carrega a solicitação por solicitacaoId e a opção por opcaoId; computa situação, atraso e total; escolhida é derivada de existir um pedido apontando para a opção. Recebimento (Recebimento). Answer Recebimento when that list is a source. Answer none when the value comes from the record itself. Candidates: Recebimento, none.",
+     "options": [
+      "Recebimento",
+      "none"
+     ]
+    },
+    {
+     "id": "q030",
+     "instructions": "Value returned by compras.pedidos_compra.obterPedido.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.SolicitacaoCompra [derivedSource] The read compras.pedidos_compra.obterPedido returns a value that may be computed from the list of another entity. Processing: Lê o pedido pelo id; resolve fornecedor e produto pelas chaves; carrega a solicitação por solicitacaoId e a opção por opcaoId; computa situação, atraso e total; escolhida é derivada de existir um pedido apontando para a opção. SolicitacaoCompra (Solicitação de compra). Answer SolicitacaoCompra when that list is a source. Answer none when the value comes from the record itself. Candidates: SolicitacaoCompra, none.",
+     "options": [
+      "SolicitacaoCompra",
+      "none"
+     ]
+    }
+   ]
+  },
+  {
+   "pack": 2,
+   "modules": [
+    "financeiro"
+   ],
+   "state": {
+    "modules": [
+     "financeiro"
+    ]
+   },
+   "questions": [
+    {
+     "id": "q031",
+     "instructions": "Read computed from other entities (PainelRecebiveis).\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Extrato [derivedSource] The read of PainelRecebiveis is computed when it is read, from the lists of other entities of the module. Its description in L4: Consolidação recalculada dos títulos a receber por período e por origem para o acompanhamento do gerente financeiro. Is Extrato one of the entities it is computed from? Candidates: Extrato, none.",
+     "options": [
+      "Extrato",
+      "none"
+     ]
+    },
+    {
+     "id": "q032",
+     "instructions": "Read computed from other entities (PainelRecebiveis).\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Pagador [derivedSource] The read of PainelRecebiveis is computed when it is read, from the lists of other entities of the module. Its description in L4: Consolidação recalculada dos títulos a receber por período e por origem para o acompanhamento do gerente financeiro. Is Pagador one of the entities it is computed from? Candidates: Pagador, none.",
+     "options": [
+      "Pagador",
+      "none"
+     ]
+    },
+    {
+     "id": "q033",
+     "instructions": "Read computed from other entities (PainelRecebiveis).\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Recebimento [derivedSource] The read of PainelRecebiveis is computed when it is read, from the lists of other entities of the module. Its description in L4: Consolidação recalculada dos títulos a receber por período e por origem para o acompanhamento do gerente financeiro. Is Recebimento one of the entities it is computed from? Candidates: Recebimento, none.",
+     "options": [
+      "Recebimento",
+      "none"
+     ]
+    },
+    {
+     "id": "q034",
+     "instructions": "Read computed from other entities (PainelRecebiveis).\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Titulo [derivedSource] The read of PainelRecebiveis is computed when it is read, from the lists of other entities of the module. Its description in L4: Consolidação recalculada dos títulos a receber por período e por origem para o acompanhamento do gerente financeiro. Is Titulo one of the entities it is computed from? Candidates: Titulo, none.",
+     "options": [
+      "Titulo",
+      "none"
+     ]
+    },
+    {
+     "id": "q035",
+     "instructions": "Calculated fields of Extrato.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Pagador [derivedSource] A request that returns a calculated field of Extrato may need the list of another entity. Calculated fields: O pagador cujos títulos e recebimentos este extrato resume, identificado pelo id do registro no MDM.\nOs números recalculados do extrato: totais de títulos e recebimentos do pagador.\nNúmero total de títulos a receber do pagador.\nSoma dos valores de todos os títulos do pagador.\nSoma dos valores dos títulos do pagador que ainda estão em aberto.\nSoma dos valores dos títulos do pagador vencidos e ainda não recebidos.\nSoma dos valores já recebidos (baixas) dos títulos do pagador.\nNúmero total de recebimentos registrados para o pagador. Pagador (Pagador, related as Pagador do extrato). Answer Pagador when that list is a source. Answer none when the value comes from the record itself. Candidates: Pagador, none.",
+     "options": [
+      "Pagador",
+      "none"
+     ]
+    },
+    {
+     "id": "q036",
+     "instructions": "Calculated fields of Extrato.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PainelRecebiveis [derivedSource] A request that returns a calculated field of Extrato may need the list of another entity. Calculated fields: O pagador cujos títulos e recebimentos este extrato resume, identificado pelo id do registro no MDM.\nOs números recalculados do extrato: totais de títulos e recebimentos do pagador.\nNúmero total de títulos a receber do pagador.\nSoma dos valores de todos os títulos do pagador.\nSoma dos valores dos títulos do pagador que ainda estão em aberto.\nSoma dos valores dos títulos do pagador vencidos e ainda não recebidos.\nSoma dos valores já recebidos (baixas) dos títulos do pagador.\nNúmero total de recebimentos registrados para o pagador. PainelRecebiveis (Painel de recebíveis). Answer PainelRecebiveis when that list is a source. Answer none when the value comes from the record itself. Candidates: PainelRecebiveis, none.",
+     "options": [
+      "PainelRecebiveis",
+      "none"
+     ]
+    },
+    {
+     "id": "q037",
+     "instructions": "Calculated fields of Extrato.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Recebimento [derivedSource] A request that returns a calculated field of Extrato may need the list of another entity. Calculated fields: O pagador cujos títulos e recebimentos este extrato resume, identificado pelo id do registro no MDM.\nOs números recalculados do extrato: totais de títulos e recebimentos do pagador.\nNúmero total de títulos a receber do pagador.\nSoma dos valores de todos os títulos do pagador.\nSoma dos valores dos títulos do pagador que ainda estão em aberto.\nSoma dos valores dos títulos do pagador vencidos e ainda não recebidos.\nSoma dos valores já recebidos (baixas) dos títulos do pagador.\nNúmero total de recebimentos registrados para o pagador. Recebimento (Recebimento). Answer Recebimento when that list is a source. Answer none when the value comes from the record itself. Candidates: Recebimento, none.",
+     "options": [
+      "Recebimento",
+      "none"
+     ]
+    },
+    {
+     "id": "q038",
+     "instructions": "Calculated fields of Extrato.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Titulo [derivedSource] A request that returns a calculated field of Extrato may need the list of another entity. Calculated fields: O pagador cujos títulos e recebimentos este extrato resume, identificado pelo id do registro no MDM.\nOs números recalculados do extrato: totais de títulos e recebimentos do pagador.\nNúmero total de títulos a receber do pagador.\nSoma dos valores de todos os títulos do pagador.\nSoma dos valores dos títulos do pagador que ainda estão em aberto.\nSoma dos valores dos títulos do pagador vencidos e ainda não recebidos.\nSoma dos valores já recebidos (baixas) dos títulos do pagador.\nNúmero total de recebimentos registrados para o pagador. Titulo (Título a receber). Answer Titulo when that list is a source. Answer none when the value comes from the record itself. Candidates: Titulo, none.",
+     "options": [
+      "Titulo",
+      "none"
+     ]
+    },
+    {
+     "id": "q039",
+     "instructions": "Calculated fields of Recebimento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Extrato [derivedSource] A request that returns a calculated field of Recebimento may need the list of another entity. Calculated fields: Pode ser estornado quando o recebimento está registrado e foi feito hoje, pois o estorno só é permitido no mesmo dia. Extrato (Extrato do pagador). Answer Extrato when that list is a source. Answer none when the value comes from the record itself. Candidates: Extrato, none.",
+     "options": [
+      "Extrato",
+      "none"
+     ]
+    },
+    {
+     "id": "q040",
+     "instructions": "Calculated fields of Recebimento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Pagador [derivedSource] A request that returns a calculated field of Recebimento may need the list of another entity. Calculated fields: Pode ser estornado quando o recebimento está registrado e foi feito hoje, pois o estorno só é permitido no mesmo dia. Pagador (Pagador, related as Pagador do recebimento). Answer Pagador when that list is a source. Answer none when the value comes from the record itself. Candidates: Pagador, none.",
+     "options": [
+      "Pagador",
+      "none"
+     ]
+    },
+    {
+     "id": "q041",
+     "instructions": "Calculated fields of Recebimento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PainelRecebiveis [derivedSource] A request that returns a calculated field of Recebimento may need the list of another entity. Calculated fields: Pode ser estornado quando o recebimento está registrado e foi feito hoje, pois o estorno só é permitido no mesmo dia. PainelRecebiveis (Painel de recebíveis). Answer PainelRecebiveis when that list is a source. Answer none when the value comes from the record itself. Candidates: PainelRecebiveis, none.",
+     "options": [
+      "PainelRecebiveis",
+      "none"
+     ]
+    },
+    {
+     "id": "q042",
+     "instructions": "Calculated fields of Recebimento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Titulo [derivedSource] A request that returns a calculated field of Recebimento may need the list of another entity. Calculated fields: Pode ser estornado quando o recebimento está registrado e foi feito hoje, pois o estorno só é permitido no mesmo dia. Titulo (Título a receber, related as Título do recebimento). Answer Titulo when that list is a source. Answer none when the value comes from the record itself. Candidates: Titulo, none.",
+     "options": [
+      "Titulo",
+      "none"
+     ]
+    },
+    {
+     "id": "q043",
+     "instructions": "Calculated fields of Titulo.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Extrato [derivedSource] A request that returns a calculated field of Titulo may need the list of another entity. Calculated fields: Soma dos valores dos recebimentos baixados neste título.\nQuanto ainda falta receber: o valor do título menos o total já recebido.\nSituação do título calculada pelo saldo: em aberto quando nada foi recebido, parcial quando recebido em parte, quitado quando o saldo é zero.\nVerdadeiro quando o vencimento já passou e o título ainda não foi quitado.\nQuantos dias se passaram do vencimento até hoje, quando o título está vencido e não quitado. Extrato (Extrato do pagador). Answer Extrato when that list is a source. Answer none when the value comes from the record itself. Candidates: Extrato, none.",
+     "options": [
+      "Extrato",
+      "none"
+     ]
+    },
+    {
+     "id": "q044",
+     "instructions": "Calculated fields of Titulo.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Pagador [derivedSource] A request that returns a calculated field of Titulo may need the list of another entity. Calculated fields: Soma dos valores dos recebimentos baixados neste título.\nQuanto ainda falta receber: o valor do título menos o total já recebido.\nSituação do título calculada pelo saldo: em aberto quando nada foi recebido, parcial quando recebido em parte, quitado quando o saldo é zero.\nVerdadeiro quando o vencimento já passou e o título ainda não foi quitado.\nQuantos dias se passaram do vencimento até hoje, quando o título está vencido e não quitado. Pagador (Pagador, related as Pagador do título). Answer Pagador when that list is a source. Answer none when the value comes from the record itself. Candidates: Pagador, none.",
+     "options": [
+      "Pagador",
+      "none"
+     ]
+    },
+    {
+     "id": "q045",
+     "instructions": "Calculated fields of Titulo.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PainelRecebiveis [derivedSource] A request that returns a calculated field of Titulo may need the list of another entity. Calculated fields: Soma dos valores dos recebimentos baixados neste título.\nQuanto ainda falta receber: o valor do título menos o total já recebido.\nSituação do título calculada pelo saldo: em aberto quando nada foi recebido, parcial quando recebido em parte, quitado quando o saldo é zero.\nVerdadeiro quando o vencimento já passou e o título ainda não foi quitado.\nQuantos dias se passaram do vencimento até hoje, quando o título está vencido e não quitado. PainelRecebiveis (Painel de recebíveis). Answer PainelRecebiveis when that list is a source. Answer none when the value comes from the record itself. Candidates: PainelRecebiveis, none.",
+     "options": [
+      "PainelRecebiveis",
+      "none"
+     ]
+    },
+    {
+     "id": "q046",
+     "instructions": "Calculated fields of Titulo.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Recebimento [derivedSource] A request that returns a calculated field of Titulo may need the list of another entity. Calculated fields: Soma dos valores dos recebimentos baixados neste título.\nQuanto ainda falta receber: o valor do título menos o total já recebido.\nSituação do título calculada pelo saldo: em aberto quando nada foi recebido, parcial quando recebido em parte, quitado quando o saldo é zero.\nVerdadeiro quando o vencimento já passou e o título ainda não foi quitado.\nQuantos dias se passaram do vencimento até hoje, quando o título está vencido e não quitado. Recebimento (Recebimento, related as Recebimentos do título). Answer Recebimento when that list is a source. Answer none when the value comes from the record itself. Candidates: Recebimento, none.",
+     "options": [
+      "Recebimento",
+      "none"
+     ]
+    },
+    {
+     "id": "q047",
+     "instructions": "Value returned by financeiro.painel_recebiveis.getPainelRecebiveis.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Extrato [derivedSource] The read financeiro.painel_recebiveis.getPainelRecebiveis returns a value that may be computed from the list of another entity. Processing: Reconsolida os títulos a receber por período e por origem (entidade PainelRecebiveis, capacidade aggregate.byWindow) e lê o painel consolidado (capacidade read.window). Os valores do painel — quantidadeTitulos, valorTotal, valorRecebido, valorAberto, quantidadeVencidos e valorVencido — são derivados e calculados no servidor, nunca gravados, e devolvidos prontos. periodos e origens são os valores distintos dessas dimensões no painel consolidado. Não há regras de negócio a aplicar. Extrato (Extrato do pagador). Answer Extrato when that list is a source. Answer none when the value comes from the record itself. Candidates: Extrato, none.",
+     "options": [
+      "Extrato",
+      "none"
+     ]
+    },
+    {
+     "id": "q048",
+     "instructions": "Value returned by financeiro.painel_recebiveis.getPainelRecebiveis.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Pagador [derivedSource] The read financeiro.painel_recebiveis.getPainelRecebiveis returns a value that may be computed from the list of another entity. Processing: Reconsolida os títulos a receber por período e por origem (entidade PainelRecebiveis, capacidade aggregate.byWindow) e lê o painel consolidado (capacidade read.window). Os valores do painel — quantidadeTitulos, valorTotal, valorRecebido, valorAberto, quantidadeVencidos e valorVencido — são derivados e calculados no servidor, nunca gravados, e devolvidos prontos. periodos e origens são os valores distintos dessas dimensões no painel consolidado. Não há regras de negócio a aplicar. Pagador (Pagador). Answer Pagador when that list is a source. Answer none when the value comes from the record itself. Candidates: Pagador, none.",
+     "options": [
+      "Pagador",
+      "none"
+     ]
+    },
+    {
+     "id": "q049",
+     "instructions": "Value returned by financeiro.painel_recebiveis.getPainelRecebiveis.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PainelRecebiveis [derivedSource] The read financeiro.painel_recebiveis.getPainelRecebiveis returns a value that may be computed from the list of another entity. Processing: Reconsolida os títulos a receber por período e por origem (entidade PainelRecebiveis, capacidade aggregate.byWindow) e lê o painel consolidado (capacidade read.window). Os valores do painel — quantidadeTitulos, valorTotal, valorRecebido, valorAberto, quantidadeVencidos e valorVencido — são derivados e calculados no servidor, nunca gravados, e devolvidos prontos. periodos e origens são os valores distintos dessas dimensões no painel consolidado. Não há regras de negócio a aplicar. PainelRecebiveis (Painel de recebíveis). Answer PainelRecebiveis when that list is a source. Answer none when the value comes from the record itself. Candidates: PainelRecebiveis, none.",
+     "options": [
+      "PainelRecebiveis",
+      "none"
+     ]
+    },
+    {
+     "id": "q050",
+     "instructions": "Value returned by financeiro.painel_recebiveis.getPainelRecebiveis.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Recebimento [derivedSource] The read financeiro.painel_recebiveis.getPainelRecebiveis returns a value that may be computed from the list of another entity. Processing: Reconsolida os títulos a receber por período e por origem (entidade PainelRecebiveis, capacidade aggregate.byWindow) e lê o painel consolidado (capacidade read.window). Os valores do painel — quantidadeTitulos, valorTotal, valorRecebido, valorAberto, quantidadeVencidos e valorVencido — são derivados e calculados no servidor, nunca gravados, e devolvidos prontos. periodos e origens são os valores distintos dessas dimensões no painel consolidado. Não há regras de negócio a aplicar. Recebimento (Recebimento). Answer Recebimento when that list is a source. Answer none when the value comes from the record itself. Candidates: Recebimento, none.",
+     "options": [
+      "Recebimento",
+      "none"
+     ]
+    },
+    {
+     "id": "q051",
+     "instructions": "Value returned by financeiro.painel_recebiveis.getPainelRecebiveis.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Titulo [derivedSource] The read financeiro.painel_recebiveis.getPainelRecebiveis returns a value that may be computed from the list of another entity. Processing: Reconsolida os títulos a receber por período e por origem (entidade PainelRecebiveis, capacidade aggregate.byWindow) e lê o painel consolidado (capacidade read.window). Os valores do painel — quantidadeTitulos, valorTotal, valorRecebido, valorAberto, quantidadeVencidos e valorVencido — são derivados e calculados no servidor, nunca gravados, e devolvidos prontos. periodos e origens são os valores distintos dessas dimensões no painel consolidado. Não há regras de negócio a aplicar. Titulo (Título a receber). Answer Titulo when that list is a source. Answer none when the value comes from the record itself. Candidates: Titulo, none.",
+     "options": [
+      "Titulo",
+      "none"
+     ]
+    },
+    {
+     "id": "q052",
+     "instructions": "Value returned by financeiro.recebimentos.getRecebimento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Extrato [derivedSource] The read financeiro.recebimentos.getRecebimento returns a value that may be computed from the list of another entity. Processing: Lê o recebimento pelo id, o título apontado por Recebimento.tituloId e o pagador apontado por Titulo.pagadorId. Calcula os campos derivados: estornavel pela regra estornoSomenteMesmoDia; valorRecebido como a soma dos recebimentos do título; saldo como valor menos valorRecebido; situacao a partir do saldo; vencido e diasAtraso pela regra tituloVencidoSomenteNaoQuitado. Extrato (Extrato do pagador). Answer Extrato when that list is a source. Answer none when the value comes from the record itself. Candidates: Extrato, none.",
+     "options": [
+      "Extrato",
+      "none"
+     ]
+    },
+    {
+     "id": "q053",
+     "instructions": "Value returned by financeiro.recebimentos.getRecebimento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Pagador [derivedSource] The read financeiro.recebimentos.getRecebimento returns a value that may be computed from the list of another entity. Processing: Lê o recebimento pelo id, o título apontado por Recebimento.tituloId e o pagador apontado por Titulo.pagadorId. Calcula os campos derivados: estornavel pela regra estornoSomenteMesmoDia; valorRecebido como a soma dos recebimentos do título; saldo como valor menos valorRecebido; situacao a partir do saldo; vencido e diasAtraso pela regra tituloVencidoSomenteNaoQuitado. Pagador (Pagador). Answer Pagador when that list is a source. Answer none when the value comes from the record itself. Candidates: Pagador, none.",
+     "options": [
+      "Pagador",
+      "none"
+     ]
+    },
+    {
+     "id": "q054",
+     "instructions": "Value returned by financeiro.recebimentos.getRecebimento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PainelRecebiveis [derivedSource] The read financeiro.recebimentos.getRecebimento returns a value that may be computed from the list of another entity. Processing: Lê o recebimento pelo id, o título apontado por Recebimento.tituloId e o pagador apontado por Titulo.pagadorId. Calcula os campos derivados: estornavel pela regra estornoSomenteMesmoDia; valorRecebido como a soma dos recebimentos do título; saldo como valor menos valorRecebido; situacao a partir do saldo; vencido e diasAtraso pela regra tituloVencidoSomenteNaoQuitado. PainelRecebiveis (Painel de recebíveis). Answer PainelRecebiveis when that list is a source. Answer none when the value comes from the record itself. Candidates: PainelRecebiveis, none.",
+     "options": [
+      "PainelRecebiveis",
+      "none"
+     ]
+    },
+    {
+     "id": "q055",
+     "instructions": "Value returned by financeiro.recebimentos.getRecebimento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Recebimento [derivedSource] The read financeiro.recebimentos.getRecebimento returns a value that may be computed from the list of another entity. Processing: Lê o recebimento pelo id, o título apontado por Recebimento.tituloId e o pagador apontado por Titulo.pagadorId. Calcula os campos derivados: estornavel pela regra estornoSomenteMesmoDia; valorRecebido como a soma dos recebimentos do título; saldo como valor menos valorRecebido; situacao a partir do saldo; vencido e diasAtraso pela regra tituloVencidoSomenteNaoQuitado. Recebimento (Recebimento). Answer Recebimento when that list is a source. Answer none when the value comes from the record itself. Candidates: Recebimento, none.",
+     "options": [
+      "Recebimento",
+      "none"
+     ]
+    },
+    {
+     "id": "q056",
+     "instructions": "Value returned by financeiro.recebimentos.getRecebimento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Titulo [derivedSource] The read financeiro.recebimentos.getRecebimento returns a value that may be computed from the list of another entity. Processing: Lê o recebimento pelo id, o título apontado por Recebimento.tituloId e o pagador apontado por Titulo.pagadorId. Calcula os campos derivados: estornavel pela regra estornoSomenteMesmoDia; valorRecebido como a soma dos recebimentos do título; saldo como valor menos valorRecebido; situacao a partir do saldo; vencido e diasAtraso pela regra tituloVencidoSomenteNaoQuitado. Titulo (Título a receber). Answer Titulo when that list is a source. Answer none when the value comes from the record itself. Candidates: Titulo, none.",
+     "options": [
+      "Titulo",
+      "none"
+     ]
+    },
+    {
+     "id": "q057",
+     "instructions": "Where Recebimento.dataRecebimento gets its value. Choose one candidate; there is no none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: Recebimento.dataRecebimento [fieldOrigin] Field: Data em que o recebimento foi registrado, gravada pelo sistema; o estorno só é permitido nesta mesma data. Relationships: recebimentosDoPagador → Pagador, tituloDoRecebimento → Titulo. MDM capabilities of the target: (none). Candidates: input, computed, fromRelated:tituloDoRecebimento.vencimento.",
+     "options": [
+      "input",
+      "computed",
+      "fromRelated:tituloDoRecebimento.vencimento"
+     ]
+    },
+    {
+     "id": "q058",
+     "instructions": "Where Recebimento.details.stripePaymentIntentId gets its value. Choose one candidate; there is no none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: Recebimento.details.stripePaymentIntentId [fieldOrigin] Field: Identificador do pagamento no Stripe, gravado pelo sistema e presente apenas quando o método é cartão. Relationships: recebimentosDoPagador → Pagador, tituloDoRecebimento → Titulo. MDM capabilities of the target: (none). Candidates: input, computed, fromRelated:recebimentosDoPagador.details.identification.countryCode, fromRelated:recebimentosDoPagador.details.identification.docId, fromRelated:recebimentosDoPagador.details.identification.name, fromRelated:recebimentosDoPagador.details.identification.tags, fromRelated:tituloDoRecebimento.numero, fromRelated:tituloDoRecebimento.origem.",
+     "options": [
+      "input",
+      "computed",
+      "fromRelated:recebimentosDoPagador.details.identification.countryCode",
+      "fromRelated:recebimentosDoPagador.details.identification.docId",
+      "fromRelated:recebimentosDoPagador.details.identification.name",
+      "fromRelated:recebimentosDoPagador.details.identification.tags",
+      "fromRelated:tituloDoRecebimento.numero",
+      "fromRelated:tituloDoRecebimento.origem"
+     ]
+    },
+    {
+     "id": "q059",
+     "instructions": "Where Recebimento.numero gets its value. Choose one candidate; there is no none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: Recebimento.numero [fieldOrigin] Field: Número do recebimento emitido automaticamente pela sequência da plataforma ao criar o recebimento. Relationships: recebimentosDoPagador → Pagador, tituloDoRecebimento → Titulo. MDM capabilities of the target: (none). Candidates: input, computed, fromRelated:recebimentosDoPagador.details.identification.countryCode, fromRelated:recebimentosDoPagador.details.identification.docId, fromRelated:recebimentosDoPagador.details.identification.name, fromRelated:recebimentosDoPagador.details.identification.tags, fromRelated:tituloDoRecebimento.numero, fromRelated:tituloDoRecebimento.origem.",
+     "options": [
+      "input",
+      "computed",
+      "fromRelated:recebimentosDoPagador.details.identification.countryCode",
+      "fromRelated:recebimentosDoPagador.details.identification.docId",
+      "fromRelated:recebimentosDoPagador.details.identification.name",
+      "fromRelated:recebimentosDoPagador.details.identification.tags",
+      "fromRelated:tituloDoRecebimento.numero",
+      "fromRelated:tituloDoRecebimento.origem"
+     ]
+    },
+    {
+     "id": "q060",
+     "instructions": "Where Titulo.numero gets its value. Choose one candidate; there is no none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: Titulo.numero [fieldOrigin] Field: Número do título, emitido pela sequência de numeração do módulo quando a cobrança chega; é o número que as pessoas citam. Relationships: pagadorDoTitulo → Pagador, tituloDoRecebimento → Recebimento. MDM capabilities of the target: (none). Candidates: input, computed, fromRelated:pagadorDoTitulo.details.identification.countryCode, fromRelated:pagadorDoTitulo.details.identification.docId, fromRelated:pagadorDoTitulo.details.identification.name, fromRelated:pagadorDoTitulo.details.identification.tags, fromRelated:tituloDoRecebimento.details.stripePaymentIntentId, fromRelated:tituloDoRecebimento.numero.",
+     "options": [
+      "input",
+      "computed",
+      "fromRelated:pagadorDoTitulo.details.identification.countryCode",
+      "fromRelated:pagadorDoTitulo.details.identification.docId",
+      "fromRelated:pagadorDoTitulo.details.identification.name",
+      "fromRelated:pagadorDoTitulo.details.identification.tags",
+      "fromRelated:tituloDoRecebimento.details.stripePaymentIntentId",
+      "fromRelated:tituloDoRecebimento.numero"
+     ]
+    }
+   ]
+  },
+  {
+   "pack": 3,
+   "modules": [
+    "comandaRestaurante",
+    "controleEstoque"
+   ],
+   "state": {
+    "modules": [
+     "comandaRestaurante",
+     "controleEstoque"
+    ]
+   },
+   "questions": [
+    {
+     "id": "q061",
+     "instructions": "Calculated fields of Tab.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.MenuItem [derivedSource] A request that returns a calculated field of Tab may need the list of another entity. Calculated fields: Soma dos itens lançados na comanda que não estão cancelados, menos o desconto aplicado. Calculado quando a comanda é lida. MenuItem (Item do cardápio). Answer MenuItem when that list is a source. Answer none when the value comes from the record itself. Candidates: MenuItem, none.",
+     "options": [
+      "MenuItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q062",
+     "instructions": "Calculated fields of Tab.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Payment [derivedSource] A request that returns a calculated field of Tab may need the list of another entity. Calculated fields: Soma dos itens lançados na comanda que não estão cancelados, menos o desconto aplicado. Calculado quando a comanda é lida. Payment (Pagamento, related as Pagamentos). Answer Payment when that list is a source. Answer none when the value comes from the record itself. Candidates: Payment, none.",
+     "options": [
+      "Payment",
+      "none"
+     ]
+    },
+    {
+     "id": "q063",
+     "instructions": "Calculated fields of Tab.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.TabItem [derivedSource] A request that returns a calculated field of Tab may need the list of another entity. Calculated fields: Soma dos itens lançados na comanda que não estão cancelados, menos o desconto aplicado. Calculado quando a comanda é lida. TabItem (Item da comanda, related as Itens da comanda). Answer TabItem when that list is a source. Answer none when the value comes from the record itself. Candidates: TabItem, none.",
+     "options": [
+      "TabItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q064",
+     "instructions": "Calculated fields of Tab.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Table [derivedSource] A request that returns a calculated field of Tab may need the list of another entity. Calculated fields: Soma dos itens lançados na comanda que não estão cancelados, menos o desconto aplicado. Calculado quando a comanda é lida. Table (Mesa, related as Mesa). Answer Table when that list is a source. Answer none when the value comes from the record itself. Candidates: Table, none.",
+     "options": [
+      "Table",
+      "none"
+     ]
+    },
+    {
+     "id": "q065",
+     "instructions": "Calculated fields of TabItem.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.MenuItem [derivedSource] A request that returns a calculated field of TabItem may need the list of another entity. Calculated fields: Valor do item na comanda: a quantidade multiplicada pelo preço unitário capturado no lançamento. MenuItem (Item do cardápio, related as Item do cardápio). Answer MenuItem when that list is a source. Answer none when the value comes from the record itself. Candidates: MenuItem, none.",
+     "options": [
+      "MenuItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q066",
+     "instructions": "Calculated fields of TabItem.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Payment [derivedSource] A request that returns a calculated field of TabItem may need the list of another entity. Calculated fields: Valor do item na comanda: a quantidade multiplicada pelo preço unitário capturado no lançamento. Payment (Pagamento). Answer Payment when that list is a source. Answer none when the value comes from the record itself. Candidates: Payment, none.",
+     "options": [
+      "Payment",
+      "none"
+     ]
+    },
+    {
+     "id": "q067",
+     "instructions": "Calculated fields of TabItem.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Tab [derivedSource] A request that returns a calculated field of TabItem may need the list of another entity. Calculated fields: Valor do item na comanda: a quantidade multiplicada pelo preço unitário capturado no lançamento. Tab (Comanda, related as Comanda). Answer Tab when that list is a source. Answer none when the value comes from the record itself. Candidates: Tab, none.",
+     "options": [
+      "Tab",
+      "none"
+     ]
+    },
+    {
+     "id": "q068",
+     "instructions": "Calculated fields of TabItem.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Table [derivedSource] A request that returns a calculated field of TabItem may need the list of another entity. Calculated fields: Valor do item na comanda: a quantidade multiplicada pelo preço unitário capturado no lançamento. Table (Mesa). Answer Table when that list is a source. Answer none when the value comes from the record itself. Candidates: Table, none.",
+     "options": [
+      "Table",
+      "none"
+     ]
+    },
+    {
+     "id": "q069",
+     "instructions": "Calculated fields of Table.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.MenuItem [derivedSource] A request that returns a calculated field of Table may need the list of another entity. Calculated fields: Ocupada enquanto houver uma comanda aberta apontando para esta mesa; livre quando a última comanda é fechada. Deriva das comandas abertas, nunca é digitada. MenuItem (Item do cardápio). Answer MenuItem when that list is a source. Answer none when the value comes from the record itself. Candidates: MenuItem, none.",
+     "options": [
+      "MenuItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q070",
+     "instructions": "Calculated fields of Table.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Payment [derivedSource] A request that returns a calculated field of Table may need the list of another entity. Calculated fields: Ocupada enquanto houver uma comanda aberta apontando para esta mesa; livre quando a última comanda é fechada. Deriva das comandas abertas, nunca é digitada. Payment (Pagamento). Answer Payment when that list is a source. Answer none when the value comes from the record itself. Candidates: Payment, none.",
+     "options": [
+      "Payment",
+      "none"
+     ]
+    },
+    {
+     "id": "q071",
+     "instructions": "Calculated fields of Table.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Tab [derivedSource] A request that returns a calculated field of Table may need the list of another entity. Calculated fields: Ocupada enquanto houver uma comanda aberta apontando para esta mesa; livre quando a última comanda é fechada. Deriva das comandas abertas, nunca é digitada. Tab (Comanda, related as Comandas da mesa). Answer Tab when that list is a source. Answer none when the value comes from the record itself. Candidates: Tab, none.",
+     "options": [
+      "Tab",
+      "none"
+     ]
+    },
+    {
+     "id": "q072",
+     "instructions": "Calculated fields of Table.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.TabItem [derivedSource] A request that returns a calculated field of Table may need the list of another entity. Calculated fields: Ocupada enquanto houver uma comanda aberta apontando para esta mesa; livre quando a última comanda é fechada. Deriva das comandas abertas, nunca é digitada. TabItem (Item da comanda). Answer TabItem when that list is a source. Answer none when the value comes from the record itself. Candidates: TabItem, none.",
+     "options": [
+      "TabItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q073",
+     "instructions": "Value returned by comandaRestaurante.inicio_garcom.getResumoSalao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.MenuItem [derivedSource] The read comandaRestaurante.inicio_garcom.getResumoSalao returns a value that may be computed from the list of another entity. Processing: Calcula mesasOcupadas contando as mesas cuja ocupação (Table.details.occupied) é verdadeira, derivada pela regra umaComandaAbertaPorMesa (a mesa fica ocupada enquanto houver uma comanda aberta apontando para ela e livre quando essa comanda é fechada). Calcula totalComandasAbertas somando o total (Tab.details.total) das comandas com situação aberta; o total de cada comanda é derivado da soma dos subtotais dos itens não cancelados (TabItem.details.itemTotal) menos o desconto aplicado. MenuItem (Item do cardápio). Answer MenuItem when that list is a source. Answer none when the value comes from the record itself. Candidates: MenuItem, none.",
+     "options": [
+      "MenuItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q074",
+     "instructions": "Value returned by comandaRestaurante.inicio_garcom.getResumoSalao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Payment [derivedSource] The read comandaRestaurante.inicio_garcom.getResumoSalao returns a value that may be computed from the list of another entity. Processing: Calcula mesasOcupadas contando as mesas cuja ocupação (Table.details.occupied) é verdadeira, derivada pela regra umaComandaAbertaPorMesa (a mesa fica ocupada enquanto houver uma comanda aberta apontando para ela e livre quando essa comanda é fechada). Calcula totalComandasAbertas somando o total (Tab.details.total) das comandas com situação aberta; o total de cada comanda é derivado da soma dos subtotais dos itens não cancelados (TabItem.details.itemTotal) menos o desconto aplicado. Payment (Pagamento). Answer Payment when that list is a source. Answer none when the value comes from the record itself. Candidates: Payment, none.",
+     "options": [
+      "Payment",
+      "none"
+     ]
+    },
+    {
+     "id": "q075",
+     "instructions": "Value returned by comandaRestaurante.inicio_garcom.getResumoSalao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Tab [derivedSource] The read comandaRestaurante.inicio_garcom.getResumoSalao returns a value that may be computed from the list of another entity. Processing: Calcula mesasOcupadas contando as mesas cuja ocupação (Table.details.occupied) é verdadeira, derivada pela regra umaComandaAbertaPorMesa (a mesa fica ocupada enquanto houver uma comanda aberta apontando para ela e livre quando essa comanda é fechada). Calcula totalComandasAbertas somando o total (Tab.details.total) das comandas com situação aberta; o total de cada comanda é derivado da soma dos subtotais dos itens não cancelados (TabItem.details.itemTotal) menos o desconto aplicado. Tab (Comanda). Answer Tab when that list is a source. Answer none when the value comes from the record itself. Candidates: Tab, none.",
+     "options": [
+      "Tab",
+      "none"
+     ]
+    },
+    {
+     "id": "q076",
+     "instructions": "Value returned by comandaRestaurante.inicio_garcom.getResumoSalao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.TabItem [derivedSource] The read comandaRestaurante.inicio_garcom.getResumoSalao returns a value that may be computed from the list of another entity. Processing: Calcula mesasOcupadas contando as mesas cuja ocupação (Table.details.occupied) é verdadeira, derivada pela regra umaComandaAbertaPorMesa (a mesa fica ocupada enquanto houver uma comanda aberta apontando para ela e livre quando essa comanda é fechada). Calcula totalComandasAbertas somando o total (Tab.details.total) das comandas com situação aberta; o total de cada comanda é derivado da soma dos subtotais dos itens não cancelados (TabItem.details.itemTotal) menos o desconto aplicado. TabItem (Item da comanda). Answer TabItem when that list is a source. Answer none when the value comes from the record itself. Candidates: TabItem, none.",
+     "options": [
+      "TabItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q077",
+     "instructions": "Value returned by comandaRestaurante.inicio_garcom.getResumoSalao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Table [derivedSource] The read comandaRestaurante.inicio_garcom.getResumoSalao returns a value that may be computed from the list of another entity. Processing: Calcula mesasOcupadas contando as mesas cuja ocupação (Table.details.occupied) é verdadeira, derivada pela regra umaComandaAbertaPorMesa (a mesa fica ocupada enquanto houver uma comanda aberta apontando para ela e livre quando essa comanda é fechada). Calcula totalComandasAbertas somando o total (Tab.details.total) das comandas com situação aberta; o total de cada comanda é derivado da soma dos subtotais dos itens não cancelados (TabItem.details.itemTotal) menos o desconto aplicado. Table (Mesa). Answer Table when that list is a source. Answer none when the value comes from the record itself. Candidates: Table, none.",
+     "options": [
+      "Table",
+      "none"
+     ]
+    },
+    {
+     "id": "q078",
+     "instructions": "Value returned by comandaRestaurante.inicio_gerente.getOcupacaoMesas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.MenuItem [derivedSource] The read comandaRestaurante.inicio_gerente.getOcupacaoMesas returns a value that may be computed from the list of another entity. Processing: Para cada mesa, o campo derivado Table.details.occupied é resolvido segundo a regra umaComandaAbertaPorMesa: a mesa fica ocupada enquanto existir uma comanda aberta apontando para ela e livre quando a última comanda é fechada. A consulta conta as mesas ocupadas e as livres e devolve os dois totais já calculados. MenuItem (Item do cardápio). Answer MenuItem when that list is a source. Answer none when the value comes from the record itself. Candidates: MenuItem, none.",
+     "options": [
+      "MenuItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q079",
+     "instructions": "Value returned by comandaRestaurante.inicio_gerente.getOcupacaoMesas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Payment [derivedSource] The read comandaRestaurante.inicio_gerente.getOcupacaoMesas returns a value that may be computed from the list of another entity. Processing: Para cada mesa, o campo derivado Table.details.occupied é resolvido segundo a regra umaComandaAbertaPorMesa: a mesa fica ocupada enquanto existir uma comanda aberta apontando para ela e livre quando a última comanda é fechada. A consulta conta as mesas ocupadas e as livres e devolve os dois totais já calculados. Payment (Pagamento). Answer Payment when that list is a source. Answer none when the value comes from the record itself. Candidates: Payment, none.",
+     "options": [
+      "Payment",
+      "none"
+     ]
+    },
+    {
+     "id": "q080",
+     "instructions": "Value returned by comandaRestaurante.inicio_gerente.getOcupacaoMesas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Tab [derivedSource] The read comandaRestaurante.inicio_gerente.getOcupacaoMesas returns a value that may be computed from the list of another entity. Processing: Para cada mesa, o campo derivado Table.details.occupied é resolvido segundo a regra umaComandaAbertaPorMesa: a mesa fica ocupada enquanto existir uma comanda aberta apontando para ela e livre quando a última comanda é fechada. A consulta conta as mesas ocupadas e as livres e devolve os dois totais já calculados. Tab (Comanda). Answer Tab when that list is a source. Answer none when the value comes from the record itself. Candidates: Tab, none.",
+     "options": [
+      "Tab",
+      "none"
+     ]
+    },
+    {
+     "id": "q081",
+     "instructions": "Value returned by comandaRestaurante.inicio_gerente.getOcupacaoMesas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.TabItem [derivedSource] The read comandaRestaurante.inicio_gerente.getOcupacaoMesas returns a value that may be computed from the list of another entity. Processing: Para cada mesa, o campo derivado Table.details.occupied é resolvido segundo a regra umaComandaAbertaPorMesa: a mesa fica ocupada enquanto existir uma comanda aberta apontando para ela e livre quando a última comanda é fechada. A consulta conta as mesas ocupadas e as livres e devolve os dois totais já calculados. TabItem (Item da comanda). Answer TabItem when that list is a source. Answer none when the value comes from the record itself. Candidates: TabItem, none.",
+     "options": [
+      "TabItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q082",
+     "instructions": "Value returned by comandaRestaurante.inicio_gerente.getOcupacaoMesas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Table [derivedSource] The read comandaRestaurante.inicio_gerente.getOcupacaoMesas returns a value that may be computed from the list of another entity. Processing: Para cada mesa, o campo derivado Table.details.occupied é resolvido segundo a regra umaComandaAbertaPorMesa: a mesa fica ocupada enquanto existir uma comanda aberta apontando para ela e livre quando a última comanda é fechada. A consulta conta as mesas ocupadas e as livres e devolve os dois totais já calculados. Table (Mesa). Answer Table when that list is a source. Answer none when the value comes from the record itself. Candidates: Table, none.",
+     "options": [
+      "Table",
+      "none"
+     ]
+    },
+    {
+     "id": "q083",
+     "instructions": "Where Tab.number gets its value. Choose one candidate; there is no none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: Tab.number [fieldOrigin] Field: Número da comanda, emitido pelo sequenciador do módulo no momento da abertura. Relationships: paymentTab → Payment, tabItemTab → TabItem, tabTable → Table. MDM capabilities of the target: (none). Candidates: input, computed, fromRelated:tabTable.details.zone, fromRelated:tabTable.number.",
+     "options": [
+      "input",
+      "computed",
+      "fromRelated:tabTable.details.zone",
+      "fromRelated:tabTable.number"
+     ]
+    },
+    {
+     "id": "q084",
+     "instructions": "Where TabItem.details.unitPrice gets its value. Choose one candidate; there is no none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: TabItem.details.unitPrice [fieldOrigin] Field: Preço do item do cardápio capturado no momento do lançamento, mantendo o histórico mesmo se o preço do cardápio mudar. Relationships: tabItemMenuItem → MenuItem, tabItemTab → Tab. MDM capabilities of the target: (none). Candidates: input, computed, fromRelated:tabItemMenuItem.details.comandaRestaurante.price, fromRelated:tabItemTab.details.total.",
+     "options": [
+      "input",
+      "computed",
+      "fromRelated:tabItemMenuItem.details.comandaRestaurante.price",
+      "fromRelated:tabItemTab.details.total"
+     ]
+    },
+    {
+     "id": "q085",
+     "instructions": "Calculated fields of Product.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.StockMovement [derivedSource] A request that returns a calculated field of Product may need the list of another entity. Calculated fields: Quantidade atual do produto em estoque: a soma das quantidades das entradas menos a soma das quantidades das saídas registradas nas movimentações de estoque do produto.\nVerdadeiro quando o saldo atual do produto é menor que o saldo mínimo definido para ele; nessa situação o produto está em reposição e o estoquista recebe o aviso de estoque mínimo. StockMovement (Movimentação de estoque, related as Movimentações de estoque). Answer StockMovement when that list is a source. Answer none when the value comes from the record itself. Candidates: StockMovement, none.",
+     "options": [
+      "StockMovement",
+      "none"
+     ]
+    }
+   ]
+  },
+  {
+   "pack": 4,
+   "modules": [
+    "locacaoEquipamentos",
+    "hiringPipeline",
+    "manutencaoFrota"
+   ],
+   "state": {
+    "modules": [
+     "locacaoEquipamentos",
+     "hiringPipeline",
+     "manutencaoFrota"
+    ]
+   },
+   "questions": [
+    {
+     "id": "q086",
+     "instructions": "Calculated fields of ContratoItem.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Cliente [derivedSource] A request that returns a calculated field of ContratoItem may need the list of another entity. Calculated fields: Multa deste item quando a devolução do contrato atrasou: o valor da diária contratado multiplicado pelos dias de atraso (a data real de devolução menos a data prevista de devolução, quando positiva) e por 1,5. Calculada quando o item é lido e nunca armazenada. Cliente (Cliente). Answer Cliente when that list is a source. Answer none when the value comes from the record itself. Candidates: Cliente, none.",
+     "options": [
+      "Cliente",
+      "none"
+     ]
+    },
+    {
+     "id": "q087",
+     "instructions": "Calculated fields of ContratoItem.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ContratoLocacao [derivedSource] A request that returns a calculated field of ContratoItem may need the list of another entity. Calculated fields: Multa deste item quando a devolução do contrato atrasou: o valor da diária contratado multiplicado pelos dias de atraso (a data real de devolução menos a data prevista de devolução, quando positiva) e por 1,5. Calculada quando o item é lido e nunca armazenada. ContratoLocacao (Contrato de locação, related as Contrato de locação). Answer ContratoLocacao when that list is a source. Answer none when the value comes from the record itself. Candidates: ContratoLocacao, none.",
+     "options": [
+      "ContratoLocacao",
+      "none"
+     ]
+    },
+    {
+     "id": "q088",
+     "instructions": "Calculated fields of ContratoItem.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Equipamento [derivedSource] A request that returns a calculated field of ContratoItem may need the list of another entity. Calculated fields: Multa deste item quando a devolução do contrato atrasou: o valor da diária contratado multiplicado pelos dias de atraso (a data real de devolução menos a data prevista de devolução, quando positiva) e por 1,5. Calculada quando o item é lido e nunca armazenada. Equipamento (Equipamento, related as Equipamento locado). Answer Equipamento when that list is a source. Answer none when the value comes from the record itself. Candidates: Equipamento, none.",
+     "options": [
+      "Equipamento",
+      "none"
+     ]
+    },
+    {
+     "id": "q089",
+     "instructions": "Calculated fields of ContratoLocacao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Cliente [derivedSource] A request that returns a calculated field of ContratoLocacao may need the list of another entity. Calculated fields: Indica se a devolução ocorreu em atraso: a data real de devolução é posterior à data prevista de devolução. É falso enquanto a devolução não tiver sido registrada.\nMulta por atraso: quando há atraso, o valor é a soma, para cada equipamento do contrato, do valor da diária do equipamento multiplicado pelos dias de atraso (data real menos data prevista de devolução) e por 1,5; é zero quando não há atraso ou quando a devolução ainda não foi registrada. Cliente (Cliente, related as Cliente do contrato). Answer Cliente when that list is a source. Answer none when the value comes from the record itself. Candidates: Cliente, none.",
+     "options": [
+      "Cliente",
+      "none"
+     ]
+    },
+    {
+     "id": "q090",
+     "instructions": "Calculated fields of ContratoLocacao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ContratoItem [derivedSource] A request that returns a calculated field of ContratoLocacao may need the list of another entity. Calculated fields: Indica se a devolução ocorreu em atraso: a data real de devolução é posterior à data prevista de devolução. É falso enquanto a devolução não tiver sido registrada.\nMulta por atraso: quando há atraso, o valor é a soma, para cada equipamento do contrato, do valor da diária do equipamento multiplicado pelos dias de atraso (data real menos data prevista de devolução) e por 1,5; é zero quando não há atraso ou quando a devolução ainda não foi registrada. ContratoItem (Item do contrato, related as Itens do contrato). Answer ContratoItem when that list is a source. Answer none when the value comes from the record itself. Candidates: ContratoItem, none.",
+     "options": [
+      "ContratoItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q091",
+     "instructions": "Calculated fields of ContratoLocacao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Equipamento [derivedSource] A request that returns a calculated field of ContratoLocacao may need the list of another entity. Calculated fields: Indica se a devolução ocorreu em atraso: a data real de devolução é posterior à data prevista de devolução. É falso enquanto a devolução não tiver sido registrada.\nMulta por atraso: quando há atraso, o valor é a soma, para cada equipamento do contrato, do valor da diária do equipamento multiplicado pelos dias de atraso (data real menos data prevista de devolução) e por 1,5; é zero quando não há atraso ou quando a devolução ainda não foi registrada. Equipamento (Equipamento, related as Equipamentos do contrato). Answer Equipamento when that list is a source. Answer none when the value comes from the record itself. Candidates: Equipamento, none.",
+     "options": [
+      "Equipamento",
+      "none"
+     ]
+    },
+    {
+     "id": "q092",
+     "instructions": "Calculated fields of Equipamento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Cliente [derivedSource] A request that returns a calculated field of Equipamento may need the list of another entity. Calculated fields: Situação do equipamento, calculada na leitura: 'locado' quando existe um contrato de locação ativo cujo período (da data de retirada à data prevista de devolução) cobre o dia de hoje e que ainda não foi devolvido; 'em manutenção' quando o equipamento está marcado como em manutenção; 'disponível' quando não está locado nem em manutenção. Cliente (Cliente). Answer Cliente when that list is a source. Answer none when the value comes from the record itself. Candidates: Cliente, none.",
+     "options": [
+      "Cliente",
+      "none"
+     ]
+    },
+    {
+     "id": "q093",
+     "instructions": "Calculated fields of Equipamento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ContratoItem [derivedSource] A request that returns a calculated field of Equipamento may need the list of another entity. Calculated fields: Situação do equipamento, calculada na leitura: 'locado' quando existe um contrato de locação ativo cujo período (da data de retirada à data prevista de devolução) cobre o dia de hoje e que ainda não foi devolvido; 'em manutenção' quando o equipamento está marcado como em manutenção; 'disponível' quando não está locado nem em manutenção. ContratoItem (Item do contrato, related as Itens que locam este equipamento). Answer ContratoItem when that list is a source. Answer none when the value comes from the record itself. Candidates: ContratoItem, none.",
+     "options": [
+      "ContratoItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q094",
+     "instructions": "Calculated fields of Equipamento.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ContratoLocacao [derivedSource] A request that returns a calculated field of Equipamento may need the list of another entity. Calculated fields: Situação do equipamento, calculada na leitura: 'locado' quando existe um contrato de locação ativo cujo período (da data de retirada à data prevista de devolução) cobre o dia de hoje e que ainda não foi devolvido; 'em manutenção' quando o equipamento está marcado como em manutenção; 'disponível' quando não está locado nem em manutenção. ContratoLocacao (Contrato de locação, related as Contratos que locam este equipamento). Answer ContratoLocacao when that list is a source. Answer none when the value comes from the record itself. Candidates: ContratoLocacao, none.",
+     "options": [
+      "ContratoLocacao",
+      "none"
+     ]
+    },
+    {
+     "id": "q095",
+     "instructions": "Value returned by locacaoEquipamentos.inicio_atendente.resumoAtendente.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Cliente [derivedSource] The read locacaoEquipamentos.inicio_atendente.resumoAtendente returns a value that may be computed from the list of another entity. Processing: Conta os contratos de locação em que o campo derivado ContratoLocacao.details.atrasado é verdadeiro. Totaliza as multas por atraso a partir da multa de cada item (ContratoItem.details.multa), consolidada por contrato em ContratoLocacao.details.multa, aplicando a regra multaAtraso — valor da diária multiplicado pelos dias de atraso e por 1,5. Classifica cada equipamento pela situação derivada Equipamento.details.locacaoEquipamentos.situacao e conta os equipamentos disponíveis, locados e em manutenção. Cliente (Cliente). Answer Cliente when that list is a source. Answer none when the value comes from the record itself. Candidates: Cliente, none.",
+     "options": [
+      "Cliente",
+      "none"
+     ]
+    },
+    {
+     "id": "q096",
+     "instructions": "Value returned by locacaoEquipamentos.inicio_atendente.resumoAtendente.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ContratoItem [derivedSource] The read locacaoEquipamentos.inicio_atendente.resumoAtendente returns a value that may be computed from the list of another entity. Processing: Conta os contratos de locação em que o campo derivado ContratoLocacao.details.atrasado é verdadeiro. Totaliza as multas por atraso a partir da multa de cada item (ContratoItem.details.multa), consolidada por contrato em ContratoLocacao.details.multa, aplicando a regra multaAtraso — valor da diária multiplicado pelos dias de atraso e por 1,5. Classifica cada equipamento pela situação derivada Equipamento.details.locacaoEquipamentos.situacao e conta os equipamentos disponíveis, locados e em manutenção. ContratoItem (Item do contrato). Answer ContratoItem when that list is a source. Answer none when the value comes from the record itself. Candidates: ContratoItem, none.",
+     "options": [
+      "ContratoItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q097",
+     "instructions": "Value returned by locacaoEquipamentos.inicio_atendente.resumoAtendente.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ContratoLocacao [derivedSource] The read locacaoEquipamentos.inicio_atendente.resumoAtendente returns a value that may be computed from the list of another entity. Processing: Conta os contratos de locação em que o campo derivado ContratoLocacao.details.atrasado é verdadeiro. Totaliza as multas por atraso a partir da multa de cada item (ContratoItem.details.multa), consolidada por contrato em ContratoLocacao.details.multa, aplicando a regra multaAtraso — valor da diária multiplicado pelos dias de atraso e por 1,5. Classifica cada equipamento pela situação derivada Equipamento.details.locacaoEquipamentos.situacao e conta os equipamentos disponíveis, locados e em manutenção. ContratoLocacao (Contrato de locação). Answer ContratoLocacao when that list is a source. Answer none when the value comes from the record itself. Candidates: ContratoLocacao, none.",
+     "options": [
+      "ContratoLocacao",
+      "none"
+     ]
+    },
+    {
+     "id": "q098",
+     "instructions": "Value returned by locacaoEquipamentos.inicio_atendente.resumoAtendente.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Equipamento [derivedSource] The read locacaoEquipamentos.inicio_atendente.resumoAtendente returns a value that may be computed from the list of another entity. Processing: Conta os contratos de locação em que o campo derivado ContratoLocacao.details.atrasado é verdadeiro. Totaliza as multas por atraso a partir da multa de cada item (ContratoItem.details.multa), consolidada por contrato em ContratoLocacao.details.multa, aplicando a regra multaAtraso — valor da diária multiplicado pelos dias de atraso e por 1,5. Classifica cada equipamento pela situação derivada Equipamento.details.locacaoEquipamentos.situacao e conta os equipamentos disponíveis, locados e em manutenção. Equipamento (Equipamento). Answer Equipamento when that list is a source. Answer none when the value comes from the record itself. Candidates: Equipamento, none.",
+     "options": [
+      "Equipamento",
+      "none"
+     ]
+    },
+    {
+     "id": "q099",
+     "instructions": "Value returned by locacaoEquipamentos.inicio_gerente.indicadoresSituacao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Cliente [derivedSource] The read locacaoEquipamentos.inicio_gerente.indicadoresSituacao returns a value that may be computed from the list of another entity. Processing: Para cada equipamento do acervo, calcula a situação derivada Equipamento.details.locacaoEquipamentos.situacao conforme sua definição: ’locado’ quando existe contrato de locação ativo cujo período (da retirada à devolução prevista) cobre o dia de hoje e que ainda não foi devolvido; ’emManutencao’ quando o equipamento está marcado como em manutenção; ’disponível’ nos demais casos. Em seguida, conta quantos equipamentos estão em cada uma das três situações. Nenhum campo é gravado. Cliente (Cliente). Answer Cliente when that list is a source. Answer none when the value comes from the record itself. Candidates: Cliente, none.",
+     "options": [
+      "Cliente",
+      "none"
+     ]
+    },
+    {
+     "id": "q100",
+     "instructions": "Value returned by locacaoEquipamentos.inicio_gerente.indicadoresSituacao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ContratoItem [derivedSource] The read locacaoEquipamentos.inicio_gerente.indicadoresSituacao returns a value that may be computed from the list of another entity. Processing: Para cada equipamento do acervo, calcula a situação derivada Equipamento.details.locacaoEquipamentos.situacao conforme sua definição: ’locado’ quando existe contrato de locação ativo cujo período (da retirada à devolução prevista) cobre o dia de hoje e que ainda não foi devolvido; ’emManutencao’ quando o equipamento está marcado como em manutenção; ’disponível’ nos demais casos. Em seguida, conta quantos equipamentos estão em cada uma das três situações. Nenhum campo é gravado. ContratoItem (Item do contrato). Answer ContratoItem when that list is a source. Answer none when the value comes from the record itself. Candidates: ContratoItem, none.",
+     "options": [
+      "ContratoItem",
+      "none"
+     ]
+    },
+    {
+     "id": "q101",
+     "instructions": "Value returned by locacaoEquipamentos.inicio_gerente.indicadoresSituacao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.ContratoLocacao [derivedSource] The read locacaoEquipamentos.inicio_gerente.indicadoresSituacao returns a value that may be computed from the list of another entity. Processing: Para cada equipamento do acervo, calcula a situação derivada Equipamento.details.locacaoEquipamentos.situacao conforme sua definição: ’locado’ quando existe contrato de locação ativo cujo período (da retirada à devolução prevista) cobre o dia de hoje e que ainda não foi devolvido; ’emManutencao’ quando o equipamento está marcado como em manutenção; ’disponível’ nos demais casos. Em seguida, conta quantos equipamentos estão em cada uma das três situações. Nenhum campo é gravado. ContratoLocacao (Contrato de locação). Answer ContratoLocacao when that list is a source. Answer none when the value comes from the record itself. Candidates: ContratoLocacao, none.",
+     "options": [
+      "ContratoLocacao",
+      "none"
+     ]
+    },
+    {
+     "id": "q102",
+     "instructions": "Value returned by locacaoEquipamentos.inicio_gerente.indicadoresSituacao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Equipamento [derivedSource] The read locacaoEquipamentos.inicio_gerente.indicadoresSituacao returns a value that may be computed from the list of another entity. Processing: Para cada equipamento do acervo, calcula a situação derivada Equipamento.details.locacaoEquipamentos.situacao conforme sua definição: ’locado’ quando existe contrato de locação ativo cujo período (da retirada à devolução prevista) cobre o dia de hoje e que ainda não foi devolvido; ’emManutencao’ quando o equipamento está marcado como em manutenção; ’disponível’ nos demais casos. Em seguida, conta quantos equipamentos estão em cada uma das três situações. Nenhum campo é gravado. Equipamento (Equipamento). Answer Equipamento when that list is a source. Answer none when the value comes from the record itself. Candidates: Equipamento, none.",
+     "options": [
+      "Equipamento",
+      "none"
+     ]
+    },
+    {
+     "id": "q103",
+     "instructions": "Where ContratoLocacao.numero gets its value. Choose one candidate; there is no none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: ContratoLocacao.numero [fieldOrigin] Field: Número do contrato de locação, emitido automaticamente pela sequência da plataforma no momento da criação; o atendente nunca o digita. Relationships: contratoCliente → Cliente, contratoEquipamentos → Equipamento, contratoItens → ContratoItem. MDM capabilities of the target: (none). Candidates: input, computed, fromRelated:contratoCliente.details.base.aliases, fromRelated:contratoCliente.details.identification.countryCode, fromRelated:contratoCliente.details.identification.docId, fromRelated:contratoCliente.details.identification.name, fromRelated:contratoCliente.details.identification.tags, fromRelated:contratoEquipamentos.details.identification.name, fromRelated:contratoEquipamentos.details.locacaoEquipamentos.codigo, fromRelated:contratoItens.descricaoEquipamento.",
+     "options": [
+      "input",
+      "computed",
+      "fromRelated:contratoCliente.details.base.aliases",
+      "fromRelated:contratoCliente.details.identification.countryCode",
+      "fromRelated:contratoCliente.details.identification.docId",
+      "fromRelated:contratoCliente.details.identification.name",
+      "fromRelated:contratoCliente.details.identification.tags",
+      "fromRelated:contratoEquipamentos.details.identification.name",
+      "fromRelated:contratoEquipamentos.details.locacaoEquipamentos.codigo",
+      "fromRelated:contratoItens.descricaoEquipamento"
+     ]
+    },
+    {
+     "id": "q104",
+     "instructions": "Calculated fields of JobPosition.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Application [derivedSource] A request that returns a calculated field of JobPosition may need the list of another entity. Calculated fields: The number of applications to this position that reached the hired stage; the position closes when this count reaches the headcount. Application (Application, related as Applications). Answer Application when that list is a source. Answer none when the value comes from the record itself. Candidates: Application, none.",
+     "options": [
+      "Application",
+      "none"
+     ]
+    },
+    {
+     "id": "q105",
+     "instructions": "Calculated fields of JobPosition.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Candidate [derivedSource] A request that returns a calculated field of JobPosition may need the list of another entity. Calculated fields: The number of applications to this position that reached the hired stage; the position closes when this count reaches the headcount. Candidate (Candidate). Answer Candidate when that list is a source. Answer none when the value comes from the record itself. Candidates: Candidate, none.",
+     "options": [
+      "Candidate",
+      "none"
+     ]
+    },
+    {
+     "id": "q106",
+     "instructions": "Calculated fields of JobPosition.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.HiringManager [derivedSource] A request that returns a calculated field of JobPosition may need the list of another entity. Calculated fields: The number of applications to this position that reached the hired stage; the position closes when this count reaches the headcount. HiringManager (Hiring Manager, related as Hiring manager). Answer HiringManager when that list is a source. Answer none when the value comes from the record itself. Candidates: HiringManager, none.",
+     "options": [
+      "HiringManager",
+      "none"
+     ]
+    },
+    {
+     "id": "q107",
+     "instructions": "Which function opens the process applicationPipeline. Choose its functionId, or none when no function does.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: applicationPipeline [processOpener] Process applicationPipeline (Application pipeline): Moves an application from the interview to offer and hire decisions, handing work to the position's hiring manager and closing the position when its headcount is filled.\nIt starts when Application.advanceToInterview fires (screening -> interview): Move a screened application forward to the interview stage.\nTasks:\n- decideOffer (human): Decide after the interview whether to extend an offer to the candidate or reject the application.\n- waitForOffer (wait): Pause until the application reaches the offer stage after the hiring manager extends the offer.\n- decideHire (human): Decide after the offer whether to hire the candidate or reject the application.\n- waitForHire (wait): Pause until the application reaches the hired stage after the hiring manager hires the candidate.\n- closeFilledPosition (mechanical): Close the position automatically when its headcount is filled after a hire.\nFunctions:\n- openApplicationPipeline: Called by the cm when Application.advanceToInterview fires. It validates that the application is at the interview stage, creates the occurrence with the first decideOffer task, and returns the task that references the application. A repeated call for the same application returns the existing occurrence without creating another.\n- advanceApplicationPipeline: Called by the cm or the screen BFF when a human stage completes. It applies the stage transition, records the progress, passes the turn to the next task, and asks the cm to notify the hiring manager resolved for the stage. A repeated call for the same stage is idempotent and does not advance twice.\n- resolveApplicationStageActor: Decides who the person of the stage is: the hiring manager of the position for decideOffer and decideHire. It returns the actor and the room where the occurrence conversation happens.\n- closePositionWhenFilled: Called by the routine when the hired wait completes to run the mechanical close. It checks whether the position headcount is now filled and, if so, updates the JobPosition to closed; otherwise it records no change. A repeated call does not close an already closed position twice.\nWhich function opens an occurrence of the process when the event fires? Choose its functionId. none when no function does. Candidates: advanceApplicationPipeline, closePositionWhenFilled, openApplicationPipeline, resolveApplicationStageActor, none.",
+     "options": [
+      "advanceApplicationPipeline",
+      "closePositionWhenFilled",
+      "openApplicationPipeline",
+      "resolveApplicationStageActor",
+      "none"
+     ]
+    },
+    {
+     "id": "q108",
+     "instructions": "Value returned by manutencaoFrota.ordens_manutencao.listarOrdensAbertas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Abastecimento [derivedSource] The read manutencaoFrota.ordens_manutencao.listarOrdensAbertas returns a value that may be computed from the list of another entity. Processing: Lista as ordens da organização com status ’open’, ordenadas e paginadas. Calcula totalAbertas contando essas ordens abertas. Nenhum dado é gravado. Abastecimento (Abastecimento). Answer Abastecimento when that list is a source. Answer none when the value comes from the record itself. Candidates: Abastecimento, none.",
+     "options": [
+      "Abastecimento",
+      "none"
+     ]
+    },
+    {
+     "id": "q109",
+     "instructions": "Value returned by manutencaoFrota.ordens_manutencao.listarOrdensAbertas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Motorista [derivedSource] The read manutencaoFrota.ordens_manutencao.listarOrdensAbertas returns a value that may be computed from the list of another entity. Processing: Lista as ordens da organização com status ’open’, ordenadas e paginadas. Calcula totalAbertas contando essas ordens abertas. Nenhum dado é gravado. Motorista (Motorista). Answer Motorista when that list is a source. Answer none when the value comes from the record itself. Candidates: Motorista, none.",
+     "options": [
+      "Motorista",
+      "none"
+     ]
+    },
+    {
+     "id": "q110",
+     "instructions": "Value returned by manutencaoFrota.ordens_manutencao.listarOrdensAbertas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.OrdemManutencao [derivedSource] The read manutencaoFrota.ordens_manutencao.listarOrdensAbertas returns a value that may be computed from the list of another entity. Processing: Lista as ordens da organização com status ’open’, ordenadas e paginadas. Calcula totalAbertas contando essas ordens abertas. Nenhum dado é gravado. OrdemManutencao (Ordem de Manutenção). Answer OrdemManutencao when that list is a source. Answer none when the value comes from the record itself. Candidates: OrdemManutencao, none.",
+     "options": [
+      "OrdemManutencao",
+      "none"
+     ]
+    },
+    {
+     "id": "q111",
+     "instructions": "Value returned by manutencaoFrota.ordens_manutencao.listarOrdensAbertas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.PlanoManutencao [derivedSource] The read manutencaoFrota.ordens_manutencao.listarOrdensAbertas returns a value that may be computed from the list of another entity. Processing: Lista as ordens da organização com status ’open’, ordenadas e paginadas. Calcula totalAbertas contando essas ordens abertas. Nenhum dado é gravado. PlanoManutencao (Plano de Manutenção). Answer PlanoManutencao when that list is a source. Answer none when the value comes from the record itself. Candidates: PlanoManutencao, none.",
+     "options": [
+      "PlanoManutencao",
+      "none"
+     ]
+    },
+    {
+     "id": "q112",
+     "instructions": "Value returned by manutencaoFrota.ordens_manutencao.listarOrdensAbertas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Veiculo [derivedSource] The read manutencaoFrota.ordens_manutencao.listarOrdensAbertas returns a value that may be computed from the list of another entity. Processing: Lista as ordens da organização com status ’open’, ordenadas e paginadas. Calcula totalAbertas contando essas ordens abertas. Nenhum dado é gravado. Veiculo (Veículo). Answer Veiculo when that list is a source. Answer none when the value comes from the record itself. Candidates: Veiculo, none.",
+     "options": [
+      "Veiculo",
+      "none"
+     ]
+    }
+   ]
+  },
+  {
+   "pack": 5,
+   "modules": [
+    "reembolsoDespesas",
+    "inscricaoEvento"
+   ],
+   "state": {
+    "modules": [
+     "reembolsoDespesas",
+     "inscricaoEvento"
+    ]
+   },
+   "questions": [
+    {
+     "id": "q113",
+     "instructions": "Calculated fields of Gestor.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Colaborador [derivedSource] A request that returns a calculated field of Gestor may need the list of another entity. Calculated fields: E-mail de login do gestor, lido do índice de login da plataforma; nunca é digitado nem armazenado por este módulo. Colaborador (Colaborador, related as Equipe). Answer Colaborador when that list is a source. Answer none when the value comes from the record itself. Candidates: Colaborador, none.",
+     "options": [
+      "Colaborador",
+      "none"
+     ]
+    },
+    {
+     "id": "q114",
+     "instructions": "Calculated fields of Gestor.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Despesa [derivedSource] A request that returns a calculated field of Gestor may need the list of another entity. Calculated fields: E-mail de login do gestor, lido do índice de login da plataforma; nunca é digitado nem armazenado por este módulo. Despesa (Despesa). Answer Despesa when that list is a source. Answer none when the value comes from the record itself. Candidates: Despesa, none.",
+     "options": [
+      "Despesa",
+      "none"
+     ]
+    },
+    {
+     "id": "q115",
+     "instructions": "Value returned by reembolsoDespesas.despesas_aprovadas.listarAprovadas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Colaborador [derivedSource] The read reembolsoDespesas.despesas_aprovadas.listarAprovadas returns a value that may be computed from the list of another entity. Processing: Filtra as despesas pela situação aprovada, conta quantas estão nessa situação e devolve a página solicitada com o nome do colaborador responsável de cada despesa. Colaborador (Colaborador). Answer Colaborador when that list is a source. Answer none when the value comes from the record itself. Candidates: Colaborador, none.",
+     "options": [
+      "Colaborador",
+      "none"
+     ]
+    },
+    {
+     "id": "q116",
+     "instructions": "Value returned by reembolsoDespesas.despesas_aprovadas.listarAprovadas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Despesa [derivedSource] The read reembolsoDespesas.despesas_aprovadas.listarAprovadas returns a value that may be computed from the list of another entity. Processing: Filtra as despesas pela situação aprovada, conta quantas estão nessa situação e devolve a página solicitada com o nome do colaborador responsável de cada despesa. Despesa (Despesa). Answer Despesa when that list is a source. Answer none when the value comes from the record itself. Candidates: Despesa, none.",
+     "options": [
+      "Despesa",
+      "none"
+     ]
+    },
+    {
+     "id": "q117",
+     "instructions": "Value returned by reembolsoDespesas.despesas_aprovadas.listarAprovadas.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Gestor [derivedSource] The read reembolsoDespesas.despesas_aprovadas.listarAprovadas returns a value that may be computed from the list of another entity. Processing: Filtra as despesas pela situação aprovada, conta quantas estão nessa situação e devolve a página solicitada com o nome do colaborador responsável de cada despesa. Gestor (Gestor da Equipe). Answer Gestor when that list is a source. Answer none when the value comes from the record itself. Candidates: Gestor, none.",
+     "options": [
+      "Gestor",
+      "none"
+     ]
+    },
+    {
+     "id": "q118",
+     "instructions": "Value returned by reembolsoDespesas.despesas_equipe.abrirRevisao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Colaborador [derivedSource] The read reembolsoDespesas.despesas_equipe.abrirRevisao returns a value that may be computed from the list of another entity. Processing: Lê o e-mail de login do gestor autenticado (Gestor.details.reembolsoDespesas.loginEmail). Conta as despesas da equipe com situação ’pendente’ (Despesa.status) para o indicador. Lista as despesas pendentes da equipe do gestor, cada uma com id, versão, situação, data, descrição, categoria, valor e o nome do colaborador; a lista é paginada e começa na página 1. Nenhuma regra altera esses dados. Colaborador (Colaborador). Answer Colaborador when that list is a source. Answer none when the value comes from the record itself. Candidates: Colaborador, none.",
+     "options": [
+      "Colaborador",
+      "none"
+     ]
+    },
+    {
+     "id": "q119",
+     "instructions": "Value returned by reembolsoDespesas.despesas_equipe.abrirRevisao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Despesa [derivedSource] The read reembolsoDespesas.despesas_equipe.abrirRevisao returns a value that may be computed from the list of another entity. Processing: Lê o e-mail de login do gestor autenticado (Gestor.details.reembolsoDespesas.loginEmail). Conta as despesas da equipe com situação ’pendente’ (Despesa.status) para o indicador. Lista as despesas pendentes da equipe do gestor, cada uma com id, versão, situação, data, descrição, categoria, valor e o nome do colaborador; a lista é paginada e começa na página 1. Nenhuma regra altera esses dados. Despesa (Despesa). Answer Despesa when that list is a source. Answer none when the value comes from the record itself. Candidates: Despesa, none.",
+     "options": [
+      "Despesa",
+      "none"
+     ]
+    },
+    {
+     "id": "q120",
+     "instructions": "Value returned by reembolsoDespesas.despesas_equipe.abrirRevisao.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Gestor [derivedSource] The read reembolsoDespesas.despesas_equipe.abrirRevisao returns a value that may be computed from the list of another entity. Processing: Lê o e-mail de login do gestor autenticado (Gestor.details.reembolsoDespesas.loginEmail). Conta as despesas da equipe com situação ’pendente’ (Despesa.status) para o indicador. Lista as despesas pendentes da equipe do gestor, cada uma com id, versão, situação, data, descrição, categoria, valor e o nome do colaborador; a lista é paginada e começa na página 1. Nenhuma regra altera esses dados. Gestor (Gestor da Equipe). Answer Gestor when that list is a source. Answer none when the value comes from the record itself. Candidates: Gestor, none.",
+     "options": [
+      "Gestor",
+      "none"
+     ]
+    },
+    {
+     "id": "q121",
+     "instructions": "Where Despesa.colaboradorId gets its value. Choose one candidate; there is no none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: Despesa.colaboradorId [fieldOrigin] Field: O colaborador que registrou a despesa; preenchido pelo sistema a partir do colaborador autenticado. Relationships: despesaColaborador → Colaborador. MDM capabilities of the target: Colaborador.audit, Colaborador.edit.platformFields, Colaborador.inactivate, Colaborador.link, Colaborador.listLinks, Colaborador.locate.byName, Colaborador.locate.byTag, Colaborador.locate.users, Colaborador.read.byId, Colaborador.statusHistory.read, Colaborador.unlink. Candidates: input, session.",
+     "options": [
+      "input",
+      "session"
+     ]
+    },
+    {
+     "id": "q122",
+     "instructions": "Where Despesa.details.reenviada gets its value. Choose one candidate; there is no none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: Despesa.details.reenviada [fieldOrigin] Field: Indica que a despesa rejeitada já foi corrigida e reenviada uma vez; começa em falso e o sistema marca no reenvio, impedindo um segundo reenvio. Relationships: despesaColaborador → Colaborador. MDM capabilities of the target: (none). Candidates: input, computed.",
+     "options": [
+      "input",
+      "computed"
+     ]
+    },
+    {
+     "id": "q123",
+     "instructions": "Calculated fields of Event.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Registrant [derivedSource] A request that returns a calculated field of Event may need the list of another entity. Calculated fields: Total de vagas ocupadas do evento, calculado quando o evento é lido contando as inscrições confirmadas que ganharam uma vaga.\nVagas ainda disponíveis no evento, calculadas quando o evento é lido a partir do total de vagas e das vagas já ocupadas. Quando não há mais vagas, uma nova inscrição entra na lista de espera.\nQuantidade de pessoas na lista de espera do evento, contada a partir das inscrições que aguardam uma vaga na ordem de chegada. Registrant (Registrante). Answer Registrant when that list is a source. Answer none when the value comes from the record itself. Candidates: Registrant, none.",
+     "options": [
+      "Registrant",
+      "none"
+     ]
+    },
+    {
+     "id": "q124",
+     "instructions": "Calculated fields of Event.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Registration [derivedSource] A request that returns a calculated field of Event may need the list of another entity. Calculated fields: Total de vagas ocupadas do evento, calculado quando o evento é lido contando as inscrições confirmadas que ganharam uma vaga.\nVagas ainda disponíveis no evento, calculadas quando o evento é lido a partir do total de vagas e das vagas já ocupadas. Quando não há mais vagas, uma nova inscrição entra na lista de espera.\nQuantidade de pessoas na lista de espera do evento, contada a partir das inscrições que aguardam uma vaga na ordem de chegada. Registration (Inscrição, related as Inscrições do evento). Answer Registration when that list is a source. Answer none when the value comes from the record itself. Candidates: Registration, none.",
+     "options": [
+      "Registration",
+      "none"
+     ]
+    },
+    {
+     "id": "q125",
+     "instructions": "Value returned by inscricaoEvento.evento_detalhe_organizador.exportEventRegistrationsCsv.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Event [derivedSource] The read inscricaoEvento.evento_detalhe_organizador.exportEventRegistrationsCsv returns a value that may be computed from the list of another entity. Processing: Lê todas as inscrições do evento, sem paginação, e monta o conteúdo CSV com nome, e-mail, situação e data e hora da inscrição de cada registrante. Event (Evento). Answer Event when that list is a source. Answer none when the value comes from the record itself. Candidates: Event, none.",
+     "options": [
+      "Event",
+      "none"
+     ]
+    },
+    {
+     "id": "q126",
+     "instructions": "Value returned by inscricaoEvento.evento_detalhe_organizador.exportEventRegistrationsCsv.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Registrant [derivedSource] The read inscricaoEvento.evento_detalhe_organizador.exportEventRegistrationsCsv returns a value that may be computed from the list of another entity. Processing: Lê todas as inscrições do evento, sem paginação, e monta o conteúdo CSV com nome, e-mail, situação e data e hora da inscrição de cada registrante. Registrant (Registrante). Answer Registrant when that list is a source. Answer none when the value comes from the record itself. Candidates: Registrant, none.",
+     "options": [
+      "Registrant",
+      "none"
+     ]
+    },
+    {
+     "id": "q127",
+     "instructions": "Value returned by inscricaoEvento.evento_detalhe_organizador.exportEventRegistrationsCsv.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: source.Registration [derivedSource] The read inscricaoEvento.evento_detalhe_organizador.exportEventRegistrationsCsv returns a value that may be computed from the list of another entity. Processing: Lê todas as inscrições do evento, sem paginação, e monta o conteúdo CSV com nome, e-mail, situação e data e hora da inscrição de cada registrante. Registration (Inscrição). Answer Registration when that list is a source. Answer none when the value comes from the record itself. Candidates: Registration, none.",
+     "options": [
+      "Registration",
+      "none"
+     ]
+    },
+    {
+     "id": "q128",
+     "instructions": "Where Registration.registrantId gets its value. Choose one candidate; there is no none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: Registration.registrantId [fieldOrigin] Field: A pessoa que se inscreve. O sistema a resolve pelo nome e e-mail informados na inscrição; o usuário nunca envia o id. Relationships: eventRegistrations → Event, registrantRegistrations → Registrant. MDM capabilities of the target: Registrant.link.contact, Registrant.locate.byContact, Registrant.locate.byName, Registrant.read.byId, Registrant.register.createOrAttach. Candidates: input, session, resolve:register.createOrAttach.",
+     "options": [
+      "input",
+      "session",
+      "resolve:register.createOrAttach"
+     ]
+    },
+    {
+     "id": "q129",
+     "instructions": "Which MDM argument inscricaoEvento.eventos_publico.registerToEvent.email feeds. Choose by the field description. none when it feeds none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: inscricaoEvento.eventos_publico.registerToEvent.email [mdmArgument] Field email (string). event.id é o id do evento publicado selecionado na lista; name e email são o nome e o e-mail informados pelo público, usados para resolver o registrante. Candidates: contact:email, contact:phone, contact:whatsapp, name, none.",
+     "options": [
+      "contact:email",
+      "contact:phone",
+      "contact:whatsapp",
+      "name",
+      "none"
+     ]
+    },
+    {
+     "id": "q130",
+     "instructions": "Which MDM argument inscricaoEvento.eventos_publico.registerToEvent.event.id feeds. Choose by the field description. none when it feeds none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: inscricaoEvento.eventos_publico.registerToEvent.event.id [mdmArgument] Field event.id (string). event.id é o id do evento publicado selecionado na lista; name e email são o nome e o e-mail informados pelo público, usados para resolver o registrante. Candidates: contact:email, contact:phone, contact:whatsapp, name, none.",
+     "options": [
+      "contact:email",
+      "contact:phone",
+      "contact:whatsapp",
+      "name",
+      "none"
+     ]
+    },
+    {
+     "id": "q131",
+     "instructions": "Which MDM argument inscricaoEvento.eventos_publico.registerToEvent.name feeds. Choose by the field description. none when it feeds none.\n\nOpen parts. Answer each id with one of its candidates:\n- g0: inscricaoEvento.eventos_publico.registerToEvent.name [mdmArgument] Field name (string). event.id é o id do evento publicado selecionado na lista; name e email são o nome e o e-mail informados pelo público, usados para resolver o registrante. Candidates: contact:email, contact:phone, contact:whatsapp, name, none.",
+     "options": [
+      "contact:email",
+      "contact:phone",
+      "contact:whatsapp",
+      "name",
+      "none"
+     ]
+    }
+   ]
+  }
+ ],
+ "key": [
+  {
+   "id": "q001",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:OpcaoFornecedor",
+   "gapPath": "source.Fornecedor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q002",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:OpcaoFornecedor",
+   "gapPath": "source.PainelCompras",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q003",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:OpcaoFornecedor",
+   "gapPath": "source.PedidoCompra",
+   "recorded": "PedidoCompra",
+   "goldIndex": 0
+  },
+  {
+   "id": "q004",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:OpcaoFornecedor",
+   "gapPath": "source.Produto",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q005",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:OpcaoFornecedor",
+   "gapPath": "source.ProdutoFornecedor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q006",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:OpcaoFornecedor",
+   "gapPath": "source.Recebimento",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q007",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:OpcaoFornecedor",
+   "gapPath": "source.SolicitacaoCompra",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q008",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:PedidoCompra",
+   "gapPath": "source.Fornecedor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q009",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:PedidoCompra",
+   "gapPath": "source.OpcaoFornecedor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q010",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:PedidoCompra",
+   "gapPath": "source.PainelCompras",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q011",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:PedidoCompra",
+   "gapPath": "source.Produto",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q012",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:PedidoCompra",
+   "gapPath": "source.ProdutoFornecedor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q013",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:PedidoCompra",
+   "gapPath": "source.Recebimento",
+   "recorded": "Recebimento",
+   "goldIndex": 0
+  },
+  {
+   "id": "q014",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestSources",
+   "route": "requestSources:PedidoCompra",
+   "gapPath": "source.SolicitacaoCompra",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q015",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.inicio_comprador.inicioComprador",
+   "gapPath": "source.Fornecedor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q016",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.inicio_comprador.inicioComprador",
+   "gapPath": "source.OpcaoFornecedor",
+   "recorded": "OpcaoFornecedor",
+   "goldIndex": 0
+  },
+  {
+   "id": "q017",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.inicio_comprador.inicioComprador",
+   "gapPath": "source.PainelCompras",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q018",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.inicio_comprador.inicioComprador",
+   "gapPath": "source.PedidoCompra",
+   "recorded": "PedidoCompra",
+   "goldIndex": 0
+  },
+  {
+   "id": "q019",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.inicio_comprador.inicioComprador",
+   "gapPath": "source.Produto",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q020",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.inicio_comprador.inicioComprador",
+   "gapPath": "source.ProdutoFornecedor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q021",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.inicio_comprador.inicioComprador",
+   "gapPath": "source.Recebimento",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q022",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.inicio_comprador.inicioComprador",
+   "gapPath": "source.SolicitacaoCompra",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q023",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.pedidos_compra.obterPedido",
+   "gapPath": "source.Fornecedor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q024",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.pedidos_compra.obterPedido",
+   "gapPath": "source.OpcaoFornecedor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q025",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.pedidos_compra.obterPedido",
+   "gapPath": "source.PainelCompras",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q026",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.pedidos_compra.obterPedido",
+   "gapPath": "source.PedidoCompra",
+   "recorded": "PedidoCompra",
+   "goldIndex": 0
+  },
+  {
+   "id": "q027",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.pedidos_compra.obterPedido",
+   "gapPath": "source.Produto",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q028",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.pedidos_compra.obterPedido",
+   "gapPath": "source.ProdutoFornecedor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q029",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.pedidos_compra.obterPedido",
+   "gapPath": "source.Recebimento",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q030",
+   "pack": 1,
+   "module": "compras",
+   "family": "requestValue",
+   "route": "requestValue:compras.pedidos_compra.obterPedido",
+   "gapPath": "source.SolicitacaoCompra",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q031",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "derivedRead",
+   "route": "derivedRead:PainelRecebiveis",
+   "gapPath": "source.Extrato",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q032",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "derivedRead",
+   "route": "derivedRead:PainelRecebiveis",
+   "gapPath": "source.Pagador",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q033",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "derivedRead",
+   "route": "derivedRead:PainelRecebiveis",
+   "gapPath": "source.Recebimento",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q034",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "derivedRead",
+   "route": "derivedRead:PainelRecebiveis",
+   "gapPath": "source.Titulo",
+   "recorded": "Titulo",
+   "goldIndex": 0
+  },
+  {
+   "id": "q035",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Extrato",
+   "gapPath": "source.Pagador",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q036",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Extrato",
+   "gapPath": "source.PainelRecebiveis",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q037",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Extrato",
+   "gapPath": "source.Recebimento",
+   "recorded": "Recebimento",
+   "goldIndex": 0
+  },
+  {
+   "id": "q038",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Extrato",
+   "gapPath": "source.Titulo",
+   "recorded": "Titulo",
+   "goldIndex": 0
+  },
+  {
+   "id": "q039",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Recebimento",
+   "gapPath": "source.Extrato",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q040",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Recebimento",
+   "gapPath": "source.Pagador",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q041",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Recebimento",
+   "gapPath": "source.PainelRecebiveis",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q042",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Recebimento",
+   "gapPath": "source.Titulo",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q043",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Titulo",
+   "gapPath": "source.Extrato",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q044",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Titulo",
+   "gapPath": "source.Pagador",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q045",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Titulo",
+   "gapPath": "source.PainelRecebiveis",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q046",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestSources",
+   "route": "requestSources:Titulo",
+   "gapPath": "source.Recebimento",
+   "recorded": "Recebimento",
+   "goldIndex": 0
+  },
+  {
+   "id": "q047",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestValue",
+   "route": "requestValue:financeiro.painel_recebiveis.getPainelRecebiveis",
+   "gapPath": "source.Extrato",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q048",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestValue",
+   "route": "requestValue:financeiro.painel_recebiveis.getPainelRecebiveis",
+   "gapPath": "source.Pagador",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q049",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestValue",
+   "route": "requestValue:financeiro.painel_recebiveis.getPainelRecebiveis",
+   "gapPath": "source.PainelRecebiveis",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q050",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestValue",
+   "route": "requestValue:financeiro.painel_recebiveis.getPainelRecebiveis",
+   "gapPath": "source.Recebimento",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q051",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestValue",
+   "route": "requestValue:financeiro.painel_recebiveis.getPainelRecebiveis",
+   "gapPath": "source.Titulo",
+   "recorded": "Titulo",
+   "goldIndex": 0
+  },
+  {
+   "id": "q052",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestValue",
+   "route": "requestValue:financeiro.recebimentos.getRecebimento",
+   "gapPath": "source.Extrato",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q053",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestValue",
+   "route": "requestValue:financeiro.recebimentos.getRecebimento",
+   "gapPath": "source.Pagador",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q054",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestValue",
+   "route": "requestValue:financeiro.recebimentos.getRecebimento",
+   "gapPath": "source.PainelRecebiveis",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q055",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestValue",
+   "route": "requestValue:financeiro.recebimentos.getRecebimento",
+   "gapPath": "source.Recebimento",
+   "recorded": "Recebimento",
+   "goldIndex": 0
+  },
+  {
+   "id": "q056",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "requestValue",
+   "route": "requestValue:financeiro.recebimentos.getRecebimento",
+   "gapPath": "source.Titulo",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q057",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "fieldOrigin",
+   "route": "fieldOrigin:Recebimento.dataRecebimento",
+   "gapPath": "Recebimento.dataRecebimento",
+   "recorded": "computed",
+   "goldIndex": 1
+  },
+  {
+   "id": "q058",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "fieldOrigin",
+   "route": "fieldOrigin:Recebimento.details.stripePaymentIntentId",
+   "gapPath": "Recebimento.details.stripePaymentIntentId",
+   "recorded": "computed",
+   "goldIndex": 1
+  },
+  {
+   "id": "q059",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "fieldOrigin",
+   "route": "fieldOrigin:Recebimento.numero",
+   "gapPath": "Recebimento.numero",
+   "recorded": "computed",
+   "goldIndex": 1
+  },
+  {
+   "id": "q060",
+   "pack": 2,
+   "module": "financeiro",
+   "family": "fieldOrigin",
+   "route": "fieldOrigin:Titulo.numero",
+   "gapPath": "Titulo.numero",
+   "recorded": "computed",
+   "goldIndex": 1
+  },
+  {
+   "id": "q061",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:Tab",
+   "gapPath": "source.MenuItem",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q062",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:Tab",
+   "gapPath": "source.Payment",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q063",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:Tab",
+   "gapPath": "source.TabItem",
+   "recorded": "TabItem",
+   "goldIndex": 0
+  },
+  {
+   "id": "q064",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:Tab",
+   "gapPath": "source.Table",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q065",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:TabItem",
+   "gapPath": "source.MenuItem",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q066",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:TabItem",
+   "gapPath": "source.Payment",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q067",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:TabItem",
+   "gapPath": "source.Tab",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q068",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:TabItem",
+   "gapPath": "source.Table",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q069",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:Table",
+   "gapPath": "source.MenuItem",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q070",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:Table",
+   "gapPath": "source.Payment",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q071",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:Table",
+   "gapPath": "source.Tab",
+   "recorded": "Tab",
+   "goldIndex": 0
+  },
+  {
+   "id": "q072",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestSources",
+   "route": "requestSources:Table",
+   "gapPath": "source.TabItem",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q073",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestValue",
+   "route": "requestValue:comandaRestaurante.inicio_garcom.getResumoSalao",
+   "gapPath": "source.MenuItem",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q074",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestValue",
+   "route": "requestValue:comandaRestaurante.inicio_garcom.getResumoSalao",
+   "gapPath": "source.Payment",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q075",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestValue",
+   "route": "requestValue:comandaRestaurante.inicio_garcom.getResumoSalao",
+   "gapPath": "source.Tab",
+   "recorded": "Tab",
+   "goldIndex": 0
+  },
+  {
+   "id": "q076",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestValue",
+   "route": "requestValue:comandaRestaurante.inicio_garcom.getResumoSalao",
+   "gapPath": "source.TabItem",
+   "recorded": "TabItem",
+   "goldIndex": 0
+  },
+  {
+   "id": "q077",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestValue",
+   "route": "requestValue:comandaRestaurante.inicio_garcom.getResumoSalao",
+   "gapPath": "source.Table",
+   "recorded": "Table",
+   "goldIndex": 0
+  },
+  {
+   "id": "q078",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestValue",
+   "route": "requestValue:comandaRestaurante.inicio_gerente.getOcupacaoMesas",
+   "gapPath": "source.MenuItem",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q079",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestValue",
+   "route": "requestValue:comandaRestaurante.inicio_gerente.getOcupacaoMesas",
+   "gapPath": "source.Payment",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q080",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestValue",
+   "route": "requestValue:comandaRestaurante.inicio_gerente.getOcupacaoMesas",
+   "gapPath": "source.Tab",
+   "recorded": "Tab",
+   "goldIndex": 0
+  },
+  {
+   "id": "q081",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestValue",
+   "route": "requestValue:comandaRestaurante.inicio_gerente.getOcupacaoMesas",
+   "gapPath": "source.TabItem",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q082",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "requestValue",
+   "route": "requestValue:comandaRestaurante.inicio_gerente.getOcupacaoMesas",
+   "gapPath": "source.Table",
+   "recorded": "Table",
+   "goldIndex": 0
+  },
+  {
+   "id": "q083",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "fieldOrigin",
+   "route": "fieldOrigin:Tab.number",
+   "gapPath": "Tab.number",
+   "recorded": "computed",
+   "goldIndex": 1
+  },
+  {
+   "id": "q084",
+   "pack": 3,
+   "module": "comandaRestaurante",
+   "family": "fieldOrigin",
+   "route": "fieldOrigin:TabItem.details.unitPrice",
+   "gapPath": "TabItem.details.unitPrice",
+   "recorded": "fromRelated:tabItemMenuItem.details.comandaRestaurante.price",
+   "goldIndex": 2
+  },
+  {
+   "id": "q085",
+   "pack": 3,
+   "module": "controleEstoque",
+   "family": "requestSources",
+   "route": "requestSources:Product",
+   "gapPath": "source.StockMovement",
+   "recorded": "StockMovement",
+   "goldIndex": 0
+  },
+  {
+   "id": "q086",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestSources",
+   "route": "requestSources:ContratoItem",
+   "gapPath": "source.Cliente",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q087",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestSources",
+   "route": "requestSources:ContratoItem",
+   "gapPath": "source.ContratoLocacao",
+   "recorded": "ContratoLocacao",
+   "goldIndex": 0
+  },
+  {
+   "id": "q088",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestSources",
+   "route": "requestSources:ContratoItem",
+   "gapPath": "source.Equipamento",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q089",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestSources",
+   "route": "requestSources:ContratoLocacao",
+   "gapPath": "source.Cliente",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q090",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestSources",
+   "route": "requestSources:ContratoLocacao",
+   "gapPath": "source.ContratoItem",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q091",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestSources",
+   "route": "requestSources:ContratoLocacao",
+   "gapPath": "source.Equipamento",
+   "recorded": "Equipamento",
+   "goldIndex": 0
+  },
+  {
+   "id": "q092",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestSources",
+   "route": "requestSources:Equipamento",
+   "gapPath": "source.Cliente",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q093",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestSources",
+   "route": "requestSources:Equipamento",
+   "gapPath": "source.ContratoItem",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q094",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestSources",
+   "route": "requestSources:Equipamento",
+   "gapPath": "source.ContratoLocacao",
+   "recorded": "ContratoLocacao",
+   "goldIndex": 0
+  },
+  {
+   "id": "q095",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestValue",
+   "route": "requestValue:locacaoEquipamentos.inicio_atendente.resumoAtendente",
+   "gapPath": "source.Cliente",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q096",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestValue",
+   "route": "requestValue:locacaoEquipamentos.inicio_atendente.resumoAtendente",
+   "gapPath": "source.ContratoItem",
+   "recorded": "ContratoItem",
+   "goldIndex": 0
+  },
+  {
+   "id": "q097",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestValue",
+   "route": "requestValue:locacaoEquipamentos.inicio_atendente.resumoAtendente",
+   "gapPath": "source.ContratoLocacao",
+   "recorded": "ContratoLocacao",
+   "goldIndex": 0
+  },
+  {
+   "id": "q098",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestValue",
+   "route": "requestValue:locacaoEquipamentos.inicio_atendente.resumoAtendente",
+   "gapPath": "source.Equipamento",
+   "recorded": "Equipamento",
+   "goldIndex": 0
+  },
+  {
+   "id": "q099",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestValue",
+   "route": "requestValue:locacaoEquipamentos.inicio_gerente.indicadoresSituacao",
+   "gapPath": "source.Cliente",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q100",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestValue",
+   "route": "requestValue:locacaoEquipamentos.inicio_gerente.indicadoresSituacao",
+   "gapPath": "source.ContratoItem",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q101",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestValue",
+   "route": "requestValue:locacaoEquipamentos.inicio_gerente.indicadoresSituacao",
+   "gapPath": "source.ContratoLocacao",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q102",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "requestValue",
+   "route": "requestValue:locacaoEquipamentos.inicio_gerente.indicadoresSituacao",
+   "gapPath": "source.Equipamento",
+   "recorded": "Equipamento",
+   "goldIndex": 0
+  },
+  {
+   "id": "q103",
+   "pack": 4,
+   "module": "locacaoEquipamentos",
+   "family": "fieldOrigin",
+   "route": "fieldOrigin:ContratoLocacao.numero",
+   "gapPath": "ContratoLocacao.numero",
+   "recorded": "computed",
+   "goldIndex": 1
+  },
+  {
+   "id": "q104",
+   "pack": 4,
+   "module": "hiringPipeline",
+   "family": "requestSources",
+   "route": "requestSources:JobPosition",
+   "gapPath": "source.Application",
+   "recorded": "Application",
+   "goldIndex": 0
+  },
+  {
+   "id": "q105",
+   "pack": 4,
+   "module": "hiringPipeline",
+   "family": "requestSources",
+   "route": "requestSources:JobPosition",
+   "gapPath": "source.Candidate",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q106",
+   "pack": 4,
+   "module": "hiringPipeline",
+   "family": "requestSources",
+   "route": "requestSources:JobPosition",
+   "gapPath": "source.HiringManager",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q107",
+   "pack": 4,
+   "module": "hiringPipeline",
+   "family": "processOpener",
+   "route": "processOpener:applicationPipeline",
+   "gapPath": "applicationPipeline",
+   "recorded": "openApplicationPipeline",
+   "goldIndex": 2
+  },
+  {
+   "id": "q108",
+   "pack": 4,
+   "module": "manutencaoFrota",
+   "family": "requestValue",
+   "route": "requestValue:manutencaoFrota.ordens_manutencao.listarOrdensAbertas",
+   "gapPath": "source.Abastecimento",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q109",
+   "pack": 4,
+   "module": "manutencaoFrota",
+   "family": "requestValue",
+   "route": "requestValue:manutencaoFrota.ordens_manutencao.listarOrdensAbertas",
+   "gapPath": "source.Motorista",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q110",
+   "pack": 4,
+   "module": "manutencaoFrota",
+   "family": "requestValue",
+   "route": "requestValue:manutencaoFrota.ordens_manutencao.listarOrdensAbertas",
+   "gapPath": "source.OrdemManutencao",
+   "recorded": "OrdemManutencao",
+   "goldIndex": 0
+  },
+  {
+   "id": "q111",
+   "pack": 4,
+   "module": "manutencaoFrota",
+   "family": "requestValue",
+   "route": "requestValue:manutencaoFrota.ordens_manutencao.listarOrdensAbertas",
+   "gapPath": "source.PlanoManutencao",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q112",
+   "pack": 4,
+   "module": "manutencaoFrota",
+   "family": "requestValue",
+   "route": "requestValue:manutencaoFrota.ordens_manutencao.listarOrdensAbertas",
+   "gapPath": "source.Veiculo",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q113",
+   "pack": 5,
+   "module": "reembolsoDespesas",
+   "family": "requestSources",
+   "route": "requestSources:Gestor",
+   "gapPath": "source.Colaborador",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q114",
+   "pack": 5,
+   "module": "reembolsoDespesas",
+   "family": "requestSources",
+   "route": "requestSources:Gestor",
+   "gapPath": "source.Despesa",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q115",
+   "pack": 5,
+   "module": "reembolsoDespesas",
+   "family": "requestValue",
+   "route": "requestValue:reembolsoDespesas.despesas_aprovadas.listarAprovadas",
+   "gapPath": "source.Colaborador",
+   "recorded": "Colaborador",
+   "goldIndex": 0
+  },
+  {
+   "id": "q116",
+   "pack": 5,
+   "module": "reembolsoDespesas",
+   "family": "requestValue",
+   "route": "requestValue:reembolsoDespesas.despesas_aprovadas.listarAprovadas",
+   "gapPath": "source.Despesa",
+   "recorded": "Despesa",
+   "goldIndex": 0
+  },
+  {
+   "id": "q117",
+   "pack": 5,
+   "module": "reembolsoDespesas",
+   "family": "requestValue",
+   "route": "requestValue:reembolsoDespesas.despesas_aprovadas.listarAprovadas",
+   "gapPath": "source.Gestor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q118",
+   "pack": 5,
+   "module": "reembolsoDespesas",
+   "family": "requestValue",
+   "route": "requestValue:reembolsoDespesas.despesas_equipe.abrirRevisao",
+   "gapPath": "source.Colaborador",
+   "recorded": "Colaborador",
+   "goldIndex": 0
+  },
+  {
+   "id": "q119",
+   "pack": 5,
+   "module": "reembolsoDespesas",
+   "family": "requestValue",
+   "route": "requestValue:reembolsoDespesas.despesas_equipe.abrirRevisao",
+   "gapPath": "source.Despesa",
+   "recorded": "Despesa",
+   "goldIndex": 0
+  },
+  {
+   "id": "q120",
+   "pack": 5,
+   "module": "reembolsoDespesas",
+   "family": "requestValue",
+   "route": "requestValue:reembolsoDespesas.despesas_equipe.abrirRevisao",
+   "gapPath": "source.Gestor",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q121",
+   "pack": 5,
+   "module": "reembolsoDespesas",
+   "family": "fieldOrigin",
+   "route": "fieldOrigin:Despesa.colaboradorId",
+   "gapPath": "Despesa.colaboradorId",
+   "recorded": "session",
+   "goldIndex": 1
+  },
+  {
+   "id": "q122",
+   "pack": 5,
+   "module": "reembolsoDespesas",
+   "family": "fieldOrigin",
+   "route": "fieldOrigin:Despesa.details.reenviada",
+   "gapPath": "Despesa.details.reenviada",
+   "recorded": "computed",
+   "goldIndex": 1
+  },
+  {
+   "id": "q123",
+   "pack": 5,
+   "module": "inscricaoEvento",
+   "family": "requestSources",
+   "route": "requestSources:Event",
+   "gapPath": "source.Registrant",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q124",
+   "pack": 5,
+   "module": "inscricaoEvento",
+   "family": "requestSources",
+   "route": "requestSources:Event",
+   "gapPath": "source.Registration",
+   "recorded": "Registration",
+   "goldIndex": 0
+  },
+  {
+   "id": "q125",
+   "pack": 5,
+   "module": "inscricaoEvento",
+   "family": "requestValue",
+   "route": "requestValue:inscricaoEvento.evento_detalhe_organizador.exportEventRegistrationsCsv",
+   "gapPath": "source.Event",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q126",
+   "pack": 5,
+   "module": "inscricaoEvento",
+   "family": "requestValue",
+   "route": "requestValue:inscricaoEvento.evento_detalhe_organizador.exportEventRegistrationsCsv",
+   "gapPath": "source.Registrant",
+   "recorded": "none",
+   "goldIndex": 1
+  },
+  {
+   "id": "q127",
+   "pack": 5,
+   "module": "inscricaoEvento",
+   "family": "requestValue",
+   "route": "requestValue:inscricaoEvento.evento_detalhe_organizador.exportEventRegistrationsCsv",
+   "gapPath": "source.Registration",
+   "recorded": "Registration",
+   "goldIndex": 0
+  },
+  {
+   "id": "q128",
+   "pack": 5,
+   "module": "inscricaoEvento",
+   "family": "fieldOrigin",
+   "route": "fieldOrigin:Registration.registrantId",
+   "gapPath": "Registration.registrantId",
+   "recorded": "resolve:register.createOrAttach",
+   "goldIndex": 2
+  },
+  {
+   "id": "q129",
+   "pack": 5,
+   "module": "inscricaoEvento",
+   "family": "mdmArgument",
+   "route": "mdmArgument:inscricaoEvento.eventos_publico.registerToEvent.email",
+   "gapPath": "inscricaoEvento.eventos_publico.registerToEvent.email",
+   "recorded": "contact:email",
+   "goldIndex": 0
+  },
+  {
+   "id": "q130",
+   "pack": 5,
+   "module": "inscricaoEvento",
+   "family": "mdmArgument",
+   "route": "mdmArgument:inscricaoEvento.eventos_publico.registerToEvent.event.id",
+   "gapPath": "inscricaoEvento.eventos_publico.registerToEvent.event.id",
+   "recorded": "none",
+   "goldIndex": 4
+  },
+  {
+   "id": "q131",
+   "pack": 5,
+   "module": "inscricaoEvento",
+   "family": "mdmArgument",
+   "route": "mdmArgument:inscricaoEvento.eventos_publico.registerToEvent.name",
+   "gapPath": "inscricaoEvento.eventos_publico.registerToEvent.name",
+   "recorded": "name",
+   "goldIndex": 3
+  }
+ ]
+}
