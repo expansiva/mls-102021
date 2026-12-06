@@ -4,7 +4,7 @@ import { integrationImplied } from '/_102021_/l2/helpers/connections/integration
 import { classifyEntityKind } from '/_102021_/l2/agentPlannerL1/helpers/defsSource.js';
 import type { L1Inventory, L1InventoryUsecase } from '/_102021_/l2/agentPlannerL1/helpers/l1Inventory.js';
 import { P1_DEVICE, P1_NEEDS_SCHEMA, type P1Device } from '/_102021_/l2/agentPlannerL1/helpers/p1Core.js';
-import { L1_OPERATIONS, L1_OPERATION_TRAITS, collidingTransitionIds, isL1Operation, transitionUsecaseId, type L1Operation, type L1TransitionWrite } from '/_102021_/l2/helpers/l1Defs/operations.js';
+import { L1_OPERATIONS, L1_OPERATION_TRAITS, collidingTransitionIds, isL1Operation, transitionUsecaseId, type L1Operation } from '/_102021_/l2/helpers/l1Defs/operations.js';
 import { hasWindowRead } from '/_102021_/l2/helpers/l1Defs/windowRead.js';
 import type { PoolMessage } from '/_102035_/l2/solution/pool.js';
 import type {
@@ -144,7 +144,7 @@ export interface P1PlanBackendInput {
   actors?: readonly P1ActorView[];
   /** `integration.defs.ts` `connections[]` (d1_259): what the L4 says is called or served outside the pages. Absent ⇒ none. */
   integration?: readonly unknown[];
-  /** `workflows.defs.ts` `processes[]`. Absent ⇒ none. A mechanical/llm task with `effect: 'transition'` adds that transition usecase when no page already planned it. */
+  /** `workflows.defs.ts` `processes[]`. Absent ⇒ none. A mechanical/llm task with `effect: 'transition'`/`'create'`/`'update'` (and `entityEffects` create/update) adds that usecase when no page already planned it. */
   workflows?: readonly unknown[];
 }
 
@@ -550,21 +550,50 @@ interface Matched {
   endpoints: EndpointDraft[];
 }
 
-/** Transition writes of process tasks (`mechanical`/`llm`, `effect: 'transition'`) that name an entity and a transition. */
-function processTransitionWrites(workflows: readonly unknown[]): L1TransitionWrite[] {
-  const writes: L1TransitionWrite[] = [];
+type ProcessTaskWrite =
+  | { entity: string; operation: 'transition'; transitionRef: string }
+  | { entity: string; operation: 'create' | 'update' };
+
+function pushProcessWrite(writes: ProcessTaskWrite[], write: ProcessTaskWrite): void {
+  if (write.operation === 'transition') {
+    if (writes.some(item => item.operation === 'transition' && item.entity === write.entity && item.transitionRef === write.transitionRef)) return;
+  } else if (writes.some(item => item.operation === write.operation && item.entity === write.entity)) return;
+  writes.push(write);
+}
+
+/** Writes of process tasks (`mechanical`/`llm`): transition, create, update on `entityRef`, plus create/update in `entityEffects`. */
+function processTaskWrites(workflows: readonly unknown[]): ProcessTaskWrite[] {
+  const writes: ProcessTaskWrite[] = [];
   for (const process of workflows) {
     if (!process || typeof process !== 'object') continue;
     const tasks = (process as { tasks?: unknown }).tasks;
     if (!Array.isArray(tasks)) continue;
     for (const task of tasks) {
       if (!task || typeof task !== 'object') continue;
-      const row = task as { kind?: unknown; effect?: unknown; entityRef?: unknown; transitionRef?: unknown };
+      const row = task as {
+        kind?: unknown;
+        effect?: unknown;
+        entityRef?: unknown;
+        transitionRef?: unknown;
+        entityEffects?: unknown;
+      };
       if (row.kind !== 'mechanical' && row.kind !== 'llm') continue;
-      if (row.effect !== 'transition') continue;
-      if (typeof row.entityRef !== 'string' || !row.entityRef) continue;
-      if (typeof row.transitionRef !== 'string' || !row.transitionRef) continue;
-      writes.push({ entity: row.entityRef, transitionRef: row.transitionRef });
+      if (row.effect === 'transition') {
+        if (typeof row.entityRef === 'string' && row.entityRef && typeof row.transitionRef === 'string' && row.transitionRef) {
+          pushProcessWrite(writes, { entity: row.entityRef, operation: 'transition', transitionRef: row.transitionRef });
+        }
+      } else if ((row.effect === 'create' || row.effect === 'update') && typeof row.entityRef === 'string' && row.entityRef) {
+        pushProcessWrite(writes, { entity: row.entityRef, operation: row.effect });
+      }
+      if (!Array.isArray(row.entityEffects)) continue;
+      for (const extra of row.entityEffects) {
+        if (!extra || typeof extra !== 'object') continue;
+        const item = extra as { entityId?: unknown; effects?: unknown };
+        if (typeof item.entityId !== 'string' || !item.entityId || !Array.isArray(item.effects)) continue;
+        for (const effect of item.effects) {
+          if (effect === 'create' || effect === 'update') pushProcessWrite(writes, { entity: item.entityId, operation: effect });
+        }
+      }
     }
   }
   return writes;
@@ -586,12 +615,12 @@ function collectCandidates(needs: P1NeedsView, ontology: Map<string, P1EntityVie
     endpoints.push({ page, kind, usecaseId });
   };
 
-  const processWrites = processTransitionWrites(workflows);
+  const processWrites = processTaskWrites(workflows);
   const collidingTransitions = collidingTransitionIds([
     ...needs.pages.flatMap(page => page.writes
       .filter(write => write.operation === 'transition')
       .map(write => ({ entity: write.entity, transitionRef: write.transitionRef || 'transition' }))),
-    ...processWrites,
+    ...processWrites.filter((write): write is Extract<ProcessTaskWrite, { operation: 'transition' }> => write.operation === 'transition'),
   ]);
   for (const page of needs.pages) {
     for (const read of page.reads) {
@@ -636,17 +665,20 @@ function collectCandidates(needs: P1NeedsView, ontology: Map<string, P1EntityVie
     }
   }
   for (const write of processWrites) {
+    if (!ontology.has(write.entity)) continue;
     const family = familyFor(write.entity, ontology);
-    const usecaseId = transitionUsecaseId(write.entity, write.transitionRef, collidingTransitions);
+    const usecaseId = write.operation === 'transition'
+      ? transitionUsecaseId(write.entity, write.transitionRef, collidingTransitions)
+      : p1UsecaseId(write.operation, write.entity);
     addUsecase({
       usecaseId,
       entity: write.entity,
-      operation: 'transition',
-      transitionRef: write.transitionRef,
+      operation: write.operation,
+      ...(write.operation === 'transition' ? { transitionRef: write.transitionRef } : {}),
       ports: portEntities(write.entity, family, ontology),
       status: 'toCreate',
       existing: '',
-      reason: `no l1 usecase for ${write.entity}.transition`,
+      reason: `no l1 usecase for ${write.entity}.${write.operation}`,
       nameMatched: false,
       family,
       derived: [],

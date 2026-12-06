@@ -756,15 +756,83 @@ void test('the same transition from a page and a process is one usecase', () => 
   assert.equal(planned.file.endpoints.filter(item => item.usecaseRef === 'blockByCm').length, 1);
 });
 
-void test('a human task or a task without transitionRef adds no usecase', () => {
+void test('a mechanical process create is a planned usecase and not a page endpoint', () => {
+  const planned = planWithWorkflows([
+    { processId: 'apply', tasks: [{ taskId: 'make', kind: 'mechanical', entityRef: 'Thing', effect: 'create' }] },
+  ], [{ pageId: 'home', actors: ['person'], reads: [], writes: [] }]);
+  const usecase = planned.file.usecases.find(item => item.usecaseId === 'createThing');
+  assert.equal(usecase?.entity, 'Thing');
+  assert.equal(usecase?.operation, 'create');
+  assert.equal(usecase?.status, 'toCreate');
+  assert.equal(usecase?.existing, '');
+  assert.deepEqual(usecase?.ports, ['Thing']);
+  assert.equal(planned.file.endpoints.length, 0);
+});
+
+void test('an llm process update is a planned usecase and not a page endpoint', () => {
+  const planned = planWithWorkflows([
+    { processId: 'apply', tasks: [{ taskId: 'patch', kind: 'llm', entityRef: 'Thing', effect: 'update' }] },
+  ], [{ pageId: 'home', actors: ['person'], reads: [], writes: [] }]);
+  const usecase = planned.file.usecases.find(item => item.usecaseId === 'updateThing');
+  assert.equal(usecase?.entity, 'Thing');
+  assert.equal(usecase?.operation, 'update');
+  assert.equal(usecase?.status, 'toCreate');
+  assert.equal(planned.file.endpoints.length, 0);
+});
+
+void test('the same create from a page and a process is one usecase', () => {
+  const planned = planWithWorkflows([
+    { processId: 'apply', tasks: [{ taskId: 'make', kind: 'mechanical', entityRef: 'Thing', effect: 'create' }] },
+  ], [{
+    pageId: 'home',
+    actors: ['person'],
+    reads: [],
+    writes: [{ entity: 'Thing', operation: 'create', from: ['journey:make/act'] }],
+  }]);
+  assert.equal(planned.file.usecases.filter(item => item.usecaseId === 'createThing').length, 1);
+  assert.equal(planned.file.endpoints.filter(item => item.usecaseRef === 'createThing').length, 1);
+});
+
+void test('a human task, a missing entityRef, or a read effect adds no usecase', () => {
   const planned = planWithWorkflows([
     { processId: 'apply', tasks: [
       { taskId: 'ask', kind: 'human', entityRef: 'Thing', effect: 'transition', transitionRef: 'askPerson' },
       { taskId: 'note', kind: 'llm', entityRef: 'Thing', effect: 'transition' },
-      { taskId: 'make', kind: 'mechanical', entityRef: 'Thing', effect: 'create' },
+      { taskId: 'make', kind: 'mechanical', effect: 'create' },
+      { taskId: 'look', kind: 'mechanical', entityRef: 'Thing', effect: 'read' },
     ] },
   ], [{ pageId: 'home', actors: ['person'], reads: [], writes: [] }]);
   assert.deepEqual(planned.file.usecases, []);
+});
+
+void test('empty workflows keep the page-only plan', () => {
+  const pages = [{
+    pageId: 'home',
+    actors: ['person'],
+    reads: [],
+    writes: [{ entity: 'Thing', operation: 'create', from: ['journey:make/act'] }],
+  }];
+  const withEmpty = planWithWorkflows([], pages);
+  const without = planWithWorkflows(undefined, pages);
+  assert.deepEqual(withEmpty.file.usecases.map(item => item.usecaseId), without.file.usecases.map(item => item.usecaseId));
+  assert.deepEqual(withEmpty.file.usecases.map(item => item.usecaseId), ['createThing']);
+});
+
+void test('entityEffects create/update on a module entity is a planned usecase', () => {
+  const planned = planWithWorkflows([
+    { processId: 'apply', tasks: [{
+      taskId: 'make',
+      kind: 'mechanical',
+      entityRef: 'Thing',
+      effect: 'create',
+      entityEffects: [
+        { entityId: 'Thing', effects: ['create'] },
+        { entityId: 'Other', effects: ['update'] },
+      ],
+    }] },
+  ], [{ pageId: 'home', actors: ['person'], reads: [], writes: [] }]);
+  assert.deepEqual(planned.file.usecases.map(item => item.usecaseId).sort(), ['createThing', 'updateOther']);
+  assert.equal(planned.file.endpoints.length, 0);
 });
 
 void test('absent workflows keep the page-only plan', () => {

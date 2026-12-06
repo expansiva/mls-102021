@@ -147,7 +147,7 @@ void test('d1_299 s2: after plan20 runs again on the same L4, the input20 of the
   const have = new Set(effort.usecases.map(row => row.usecaseId));
   const backend = result.backend as unknown as { usecases: Array<{ usecaseId: string; entity: string; operation: string; status: string; existing: string }> };
   const added = backend.usecases.filter(row => !have.has(row.usecaseId));
-  assert.deepEqual(added.map(row => row.usecaseId).sort(), ['blockByCm', 'pauseByCm'], 'the plan now has the two transitions that only the process applies');
+  assert.deepEqual(added.map(row => row.usecaseId).sort(), ['blockByCm', 'createMessageAudit', 'pauseByCm', 'updateTelegramConversation'], 'the plan now has the process transitions and the process create/update that only the process applies');
   for (const row of added) effort.usecases.push({ usecaseId: row.usecaseId, entity: row.entity, operation: row.operation, status: row.status, existing: row.existing });
   effort.totals.usecases.toCreate = effort.usecases.filter(row => row.status === 'toCreate').length;
   seed(host, effortInfo, JSON.stringify(effort), 'effort');
