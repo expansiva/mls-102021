@@ -23,6 +23,7 @@ import { catalogOperations } from '/_102021_/l2/agentMaterializeL1/emitters/conn
 import { resolveInputType } from '/_102021_/l2/agentMaterializeL1/emitters/typeResolve.js';
 import { usecaseInputsOf, type M12InputField } from '/_102021_/l2/agentMaterializeL1/helpers/m12Required.js';
 import { catalogFilePath } from '/_102020_/l2/helpers/connections/catalogPath.js';
+import { operationUsecaseProblems, type CoveredOperation } from '/_102021_/l2/agentMaterializeL1/steps/workflows45/operationUsecaseGate.js';
 import { stepCallProblems, stepCallsOf, withUsecases, type StepCall } from '/_102021_/l2/agentMaterializeL1/steps/workflows45/stepCalls.js';
 import { completeEngineImports, engineExportsOf } from '/_102021_/l2/agentMaterializeL1/steps/workflows45/engineImports.js';
 import { callerModuleProblems } from '/_102021_/l2/agentMaterializeL1/helpers/callerModule.js';
@@ -579,7 +580,8 @@ export async function loadWorkflowContext(ctx: M12Context, unit: M12Unit, repair
   for (const row of facts.operations) {
     const usecase = operationUsecase(ctx.units, row.operation);
     const external = externalEntityIds(ctx.units).has(row.operation.split('.')[0] ?? '');
-    lines.push(`- ${row.operation} (${row.steps.join(', ')}): ${usecase ? `usecase \`${usecase.unitId}\`` : external ? 'no usecase: the function applies it through the gateway of the connection (the entity is external: it has no port)' : 'no usecase: the function applies it through the entity port (POOL_ABSENT)'}`);
+    const steps = row.steps.join(', ');
+    lines.push(`- ${row.operation} (${steps}): ${usecase ? `call \`${usecase.unitId}(input, ctx)\` inside the transition of the step (\`${steps}\`), with the entity data the step has; the rule and the events of this operation are in the usecase: do not write the entity through its port for this operation` : external ? 'no usecase: the function applies it through the gateway of the connection (the entity is external: it has no port)' : 'no usecase: the function applies it through the entity port (POOL_ABSENT)'}`);
   }
   if (lines.length) parts.push(section('Operations of the process', lines.join('\n')));
   const upserts = await processUpserts(ctx, facts);
@@ -642,10 +644,18 @@ export async function loadWorkflowContext(ctx: M12Context, unit: M12Unit, repair
   }
   // d1_283: the usecase a step calls (`listAgent`, `getAgent`: it consumes a call of the cm) is not a dependency of the process def, so its signature was missing: the
   // section above gave the input of the call and never the output the usecase returns, and the model read a field the usecase does not carry.
+  const signatureUnits: M12Unit[] = [];
   for (const call of stepCalls) {
     const called = call.usecase ? ctx.units.find(item => item.definition.artifactType === 'usecase' && usecaseNames(item).includes(call.usecase ?? '')) : undefined;
-    if (!called || sent.has(called.defRef)) continue;
-    const generated = await readOptional(called.output);
+    if (called) signatureUnits.push(called);
+  }
+  for (const row of facts.operations) {
+    const called = operationUsecase(ctx.units, row.operation);
+    if (called) signatureUnits.push(called);
+  }
+  for (const called of signatureUnits) {
+    if (sent.has(called.defRef)) continue;
+    const generated = await readOptional(called.output) ?? (called.outputRef ? await ctx.read(called.outputRef) : null);
     if (!generated) continue;
     sent.add(called.defRef);
     parts.push(section(`Usecase ${called.unitId}`, [`Import from \`/${called.outputRef.replace(/\.ts$/u, '.js')}\`.`, fence('ts', exportSignatures(generated))].join('\n\n')));
@@ -1145,6 +1155,26 @@ async function stepCallsFor(ctx: M12Context, processId: string): Promise<StepCal
   return withUsecases(calls, rows, usecases);
 }
 
+/** Operations of this process that a usecase covers. An arrival upsert of the entity keeps the port create/update. */
+async function coveredOperations(ctx: M12Context, facts: M12WorkflowFacts): Promise<CoveredOperation[]> {
+  const upserts = new Set((await processUpserts(ctx, facts)).map(item => item.entityId));
+  const out: CoveredOperation[] = [];
+  for (const row of facts.operations) {
+    const usecase = operationUsecase(ctx.units, row.operation);
+    if (!usecase) continue;
+    const [entityId, op] = row.operation.split('.');
+    const transitionRef = text(usecase.definition.data.transitionRef);
+    out.push({
+      operation: row.operation,
+      steps: row.steps,
+      names: [...new Set([usecase.unitId, ...usecaseNames(usecase)])].filter(name => /^[A-Za-z_$][\w$]*$/u.test(name)),
+      portWrite: op === 'create' || op === 'update' ? op : (transitionRef || op),
+      upsert: upserts.has(entityId ?? '') && (op === 'create' || op === 'update'),
+    });
+  }
+  return out;
+}
+
 export async function workflowAnswerProblems(ctx: M12Context, unit: M12Unit, code: string, _notApplicable: readonly M12RuleNotApplicable[]): Promise<string[]> {
   const facts = workflowFacts(unit);
   const header = `/// <mls fileReference="${unit.outputRef}" enhancement="_blank"/>`;
@@ -1158,6 +1188,7 @@ export async function workflowAnswerProblems(ctx: M12Context, unit: M12Unit, cod
     ...neverReturnsProblems(code),
     ...await missingImports(ctx, code),
     ...stepCallProblems(code, await stepCallsFor(ctx, facts.processId)),
+    ...operationUsecaseProblems(code, await coveredOperations(ctx, facts)),
     ...arrivalUpsertProblems(code, await processUpserts(ctx, facts), 'process', `the process ${facts.processId}`, moduleUsecaseCalls(ctx.units)),
   ];
 }
