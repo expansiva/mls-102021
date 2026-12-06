@@ -279,6 +279,8 @@ export interface M12WorkflowFacts {
   trigger: { kind: string; actorRef: string; event: string; schedule: string };
   occurrence: string;
   functions: string[];
+  /** d1_418 s3: the function that opens the process and what it receives, as the defs say (`opens`, written by support70). */
+  opens?: { event: string; function: string; input?: { id: string; from: string } };
   operations: Array<{ operation: string; steps: string[] }>;
 }
 
@@ -290,10 +292,17 @@ export function workflowFacts(unit: M12Unit): M12WorkflowFacts {
     trigger: { kind: text(trigger.kind), actorRef: text(trigger.actorRef), event: text(trigger.event), schedule: text(trigger.schedule) },
     occurrence: isRecord(data.occurrence) ? text(data.occurrence.entityId) : '',
     functions: Array.isArray(data.functions) ? data.functions.map(String).filter(Boolean) : [],
+    ...opensFact(data.opens),
     operations: Array.isArray(data.operations)
       ? data.operations.filter(isRecord).map(row => ({ operation: text(row.operation), steps: Array.isArray(row.steps) ? row.steps.map(String) : [] }))
       : [],
   };
+}
+
+function opensFact(value: unknown): Pick<M12WorkflowFacts, 'opens'> {
+  if (!isRecord(value) || !text(value.function)) return {};
+  const input = isRecord(value.input) && text(value.input.id) && text(value.input.from) ? { id: text(value.input.id), from: text(value.input.from) } : undefined;
+  return { opens: { event: text(value.event), function: text(value.function), ...(input ? { input } : {}) } };
 }
 
 /** The process `processId` of an l4 workflows source, as JSON text; '' when it is not there. */
@@ -1230,8 +1239,22 @@ export function functionProse(processJson: string, name: string): string {
   return isRecord(found) && typeof found.description === 'string' ? found.description : '';
 }
 
-function fixedForms(processId: string, steps: readonly WorkflowStepEmit[], scheduled: boolean): Array<{ name: string; form: string }> {
-  const forms: Array<{ name: string; form: string }> = [];
+/** A fixed form of an export. `open`: the header is fixed up to the result type, which the model writes (`Promise<…>`). */
+export interface FixedForm { name: string; form: string; open?: boolean }
+
+/** d1_418 s3: `<Entity>.<field>` of the defs as the type of that field of the entity. */
+function fieldType(path: string): string {
+  const dot = path.indexOf('.');
+  return `${path.slice(0, dot)}['${path.slice(dot + 1)}']`;
+}
+
+/** The header of the function that opens a process, fixed by what the defs say it receives (`opens.input`), up to its result type. */
+export function openerForm(opens: { function: string; input: { id: string; from: string } }): string {
+  return `export async function ${opens.function}(input: { id: ${fieldType(opens.input.id)}; from: ${fieldType(opens.input.from)} }, ctx: RequestContext)`;
+}
+
+export function fixedForms(processId: string, steps: readonly WorkflowStepEmit[], scheduled: boolean, opens?: M12WorkflowFacts['opens']): FixedForm[] {
+  const forms: FixedForm[] = [];
   for (const name of workflowLlmExportNames(processId, steps)) {
     const form = name === workflowRecoverName(processId)
       ? workflowRecoverForm(processId)
@@ -1239,7 +1262,15 @@ function fixedForms(processId: string, steps: readonly WorkflowStepEmit[], sched
     if (form) forms.push({ name, form });
   }
   if (scheduled) forms.push({ name: 'onTick', form: ON_TICK_FORM });
+  if (opens?.input) forms.push({ name: opens.function, form: openerForm({ function: opens.function, input: opens.input }), open: true });
   return forms;
+}
+
+/** What is wrong with the header written for a fixed form; null when it is the form. An open form fixes everything but the result type. */
+export function fixedFormProblem(item: FixedForm, got: string | null): string | null {
+  const expected = `${item.form}${item.open ? '' : ' { … }'}`.replace(/\s+/gu, ' ');
+  const ok = item.open ? !!got && got.startsWith(`${expected}: Promise<`) && got.endsWith('> { … }') : got === expected;
+  return ok ? null : `\`${item.name}\` must be exactly \`${item.form}${item.open ? ': Promise<…>' : ''}\`.`;
 }
 
 function phaseNames(facts: M12WorkflowFacts, processJson: string): string[] {
@@ -1248,7 +1279,7 @@ function phaseNames(facts: M12WorkflowFacts, processJson: string): string[] {
   return workflowPhaseOrder(facts, workflowStepFunctionRefs(processJson), fixed);
 }
 
-function exportHeader(source: string, name: string): string | null {
+export function exportHeader(source: string, name: string): string | null {
   try {
     const signature = functionSignature(source, name);
     const at = signature.lastIndexOf('export async function');
@@ -1313,12 +1344,12 @@ export const workflowSequence: M12SequenceSpec = {
     if (phase === 'skeleton') {
       const loaded = await loadWorkflowContext(ctx, unit, repair);
       const processJson = await readProcess(ctx, unit);
-      const forms = fixedForms(loaded.facts.processId, workflowProcessSteps(processJson), loaded.facts.trigger.kind === 'scheduled');
+      const forms = fixedForms(loaded.facts.processId, workflowProcessSteps(processJson), loaded.facts.trigger.kind === 'scheduled', loaded.facts.opens);
       const lines = [
         'This call writes the skeleton only. Declare every function below with that exact header and a body that is only the not-implemented stub. Do not write a real body yet.',
         ...phaseNames(loaded.facts, processJson).map(name => {
           const form = forms.find(item => item.name === name);
-          return form ? `- \`${name}\`: \`${form.form}\`` : `- \`${name}(input, ctx: RequestContext)\`, stub \`${notImplementedStub(name)}\``;
+          return form ? `- \`${name}\`: \`${form.form}${form.open ? ': Promise<…>' : ''}\`${form.open ? ' (write the result type in place of …)' : ''}` : `- \`${name}(input, ctx: RequestContext)\`, stub \`${notImplementedStub(name)}\``;
         }),
       ];
       return `${loaded.human}\n${section('Functions of this skeleton', lines.join('\n'))}`;
@@ -1358,10 +1389,9 @@ export const workflowSequence: M12SequenceSpec = {
         llmExports: workflowLlmExportNames(facts.processId, steps),
         usecaseInputs: await usecaseInputsOf(ctx),
       });
-      for (const item of fixedForms(facts.processId, steps, facts.trigger.kind === 'scheduled')) {
-        const got = exportHeader(code, item.name);
-        const expected = `${item.form} { … }`.replace(/\s+/gu, ' ');
-        if (got !== expected) problems.push(`\`${item.name}\` must be exactly \`${item.form}\`.`);
+      for (const item of fixedForms(facts.processId, steps, facts.trigger.kind === 'scheduled', facts.opens)) {
+        const problem = fixedFormProblem(item, exportHeader(code, item.name));
+        if (problem) problems.push(problem);
       }
       problems.push(...await missingImports(ctx, code));
       return { source: completeEngineImports(code.endsWith('\n') ? code : `${code}\n`, engine), problems };
