@@ -5,6 +5,7 @@ import { classifyEntityKind } from '/_102021_/l2/agentPlannerL1/helpers/defsSour
 import type { L1Inventory, L1InventoryUsecase } from '/_102021_/l2/agentPlannerL1/helpers/l1Inventory.js';
 import { P1_DEVICE, P1_NEEDS_SCHEMA, type P1Device } from '/_102021_/l2/agentPlannerL1/helpers/p1Core.js';
 import { L1_OPERATIONS, L1_OPERATION_TRAITS, collidingTransitionIds, isL1Operation, transitionUsecaseId, type L1Operation } from '/_102021_/l2/helpers/l1Defs/operations.js';
+import { processTaskWrites, type ProcessTaskWrite } from '/_102021_/l2/helpers/l1Defs/processWrites.js';
 import { hasWindowRead } from '/_102021_/l2/helpers/l1Defs/windowRead.js';
 import type { PoolMessage } from '/_102035_/l2/solution/pool.js';
 import type {
@@ -550,53 +551,11 @@ interface Matched {
   endpoints: EndpointDraft[];
 }
 
-type ProcessTaskWrite =
-  | { entity: string; operation: 'transition'; transitionRef: string }
-  | { entity: string; operation: 'create' | 'update' };
-
 function pushProcessWrite(writes: ProcessTaskWrite[], write: ProcessTaskWrite): void {
   if (write.operation === 'transition') {
     if (writes.some(item => item.operation === 'transition' && item.entity === write.entity && item.transitionRef === write.transitionRef)) return;
   } else if (writes.some(item => item.operation === write.operation && item.entity === write.entity)) return;
   writes.push(write);
-}
-
-/** Writes of process tasks (`mechanical`/`llm`): transition, create, update on `entityRef`, plus create/update in `entityEffects`. */
-function processTaskWrites(workflows: readonly unknown[]): ProcessTaskWrite[] {
-  const writes: ProcessTaskWrite[] = [];
-  for (const process of workflows) {
-    if (!process || typeof process !== 'object') continue;
-    const tasks = (process as { tasks?: unknown }).tasks;
-    if (!Array.isArray(tasks)) continue;
-    for (const task of tasks) {
-      if (!task || typeof task !== 'object') continue;
-      const row = task as {
-        kind?: unknown;
-        effect?: unknown;
-        entityRef?: unknown;
-        transitionRef?: unknown;
-        entityEffects?: unknown;
-      };
-      if (row.kind !== 'mechanical' && row.kind !== 'llm') continue;
-      if (row.effect === 'transition') {
-        if (typeof row.entityRef === 'string' && row.entityRef && typeof row.transitionRef === 'string' && row.transitionRef) {
-          pushProcessWrite(writes, { entity: row.entityRef, operation: 'transition', transitionRef: row.transitionRef });
-        }
-      } else if ((row.effect === 'create' || row.effect === 'update') && typeof row.entityRef === 'string' && row.entityRef) {
-        pushProcessWrite(writes, { entity: row.entityRef, operation: row.effect });
-      }
-      if (!Array.isArray(row.entityEffects)) continue;
-      for (const extra of row.entityEffects) {
-        if (!extra || typeof extra !== 'object') continue;
-        const item = extra as { entityId?: unknown; effects?: unknown };
-        if (typeof item.entityId !== 'string' || !item.entityId || !Array.isArray(item.effects)) continue;
-        for (const effect of item.effects) {
-          if (effect === 'create' || effect === 'update') pushProcessWrite(writes, { entity: item.entityId, operation: effect });
-        }
-      }
-    }
-  }
-  return writes;
 }
 
 function collectCandidates(needs: P1NeedsView, ontology: Map<string, P1EntityView>, workflows: readonly unknown[] = []): Matched {
@@ -615,7 +574,8 @@ function collectCandidates(needs: P1NeedsView, ontology: Map<string, P1EntityVie
     endpoints.push({ page, kind, usecaseId });
   };
 
-  const processWrites = processTaskWrites(workflows);
+  const processWrites: ProcessTaskWrite[] = [];
+  for (const write of processTaskWrites(workflows)) pushProcessWrite(processWrites, write);
   const collidingTransitions = collidingTransitionIds([
     ...needs.pages.flatMap(page => page.writes
       .filter(write => write.operation === 'transition')

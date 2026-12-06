@@ -270,6 +270,8 @@ export interface D1SelectedUsecase {
   existing: string;
   identity: string;
   routes: string[];
+  /** Process ids whose task applies this usecase (d1_416). Absent when no process task does. */
+  processes?: string[];
   /** `<connectionId>.<operationId>`: the one call of an external usecase (d1_195). Absent on every other usecase. */
   call?: string;
   /**

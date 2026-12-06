@@ -63,6 +63,7 @@ import type {
   PoolRaw,
 } from '/_102035_/l2/solution/poolPlan.js';
 import { L1_OPERATIONS, collidingTransitionIds, type L1Operation, type L1TransitionWrite } from '/_102021_/l2/helpers/l1Defs/operations.js';
+import { processTaskWrites } from '/_102021_/l2/helpers/l1Defs/processWrites.js';
 
 const BACKEND_PATH_TAIL = 'pool/l2/web/backend.json';
 
@@ -410,6 +411,7 @@ export function buildD1InputSnapshot(
       .filter(request => request.uses.includes(usecase.usecaseId) || processKept.get(request.route)?.has(usecase.usecaseId))
       .map(request => request.route);
   }
+  attachProcessConsumers(selectedUsecases, workflows);
   selectedUsecases.sort((left, right) => left.usecaseId.localeCompare(right.usecaseId));
   const present = new Map(artifacts.presentDefs.map(item => [item.path, item.sha256]));
   noteExternalEffects(problems, paths.integration, integration, entityKind, selectedUsecases, artifacts.journeys);
@@ -424,7 +426,7 @@ export function buildD1InputSnapshot(
   const removed = collectRemoved(problems, paths, backend, effort, withArrivals, selectedUsecases, revived);
   // With a v2 contract, a planned usecase no request calls is not generated. The plan stays an estimate.
   const generatedUsecases = contractV2.size > 0
-    ? selectedUsecases.filter(usecase => usecase.routes.length > 0)
+    ? selectedUsecases.filter(usecase => usecase.routes.length > 0 || (usecase.processes?.length ?? 0) > 0)
     : selectedUsecases;
   notePrunedRemovals(removed, previous, present, selectedUsecases, generatedUsecases, contractV2.size > 0);
   const entityClosure = closeEntities(generatedUsecases, relationships, new Set(entityIds));
@@ -1466,6 +1468,27 @@ function notePrunedRemovals(
   }
 }
 
+/** A selected usecase whose entity and operation a process task applies is consumed by that process. */
+function attachProcessConsumers(usecases: D1SelectedUsecase[], workflows: Record<string, unknown>): void {
+  const byKey = new Map<string, string[]>();
+  for (const write of processTaskWrites(rows(workflows.processes))) {
+    if (!write.processId) continue;
+    const key = write.operation === 'transition'
+      ? `${write.entity}\0transition\0${write.transitionRef}`
+      : `${write.entity}\0${write.operation}`;
+    const list = byKey.get(key) ?? [];
+    if (!list.includes(write.processId)) list.push(write.processId);
+    byKey.set(key, list);
+  }
+  for (const usecase of usecases) {
+    const key = usecase.operation === 'transition'
+      ? `${usecase.entity}\0transition\0${usecase.transitionRef || ''}`
+      : `${usecase.entity}\0${usecase.operation}`;
+    const processes = (byKey.get(key) ?? []).slice().sort();
+    if (processes.length) usecase.processes = processes;
+  }
+}
+
 function noteUnrequested(
   problems: D1InputProblem[],
   path: string,
@@ -1478,7 +1501,7 @@ function noteUnrequested(
   if (!sawContract) return;
   const used = new Set(requests.flatMap(request => request.uses));
   for (const usecase of usecases) {
-    if (used.has(usecase.usecaseId) || usecase.routes.length > 0) continue;
+    if (used.has(usecase.usecaseId) || usecase.routes.length > 0 || (usecase.processes?.length ?? 0) > 0) continue;
     const fate = previousUsecaseFile(previous, usecase.usecaseId, present) ? 'removed' : 'not generated';
     review(problems, 'USECASE_WITHOUT_REQUEST', path, `Usecase ${usecase.usecaseId} is in the pool and no contract request calls it. It is ${fate}.`, usecase.usecaseId);
   }
