@@ -593,3 +593,42 @@ test('d1_198: a name of the engine the answer uses and does not import is import
   assert.equal((after.match(/TaskOccurrenceSnapshot \}/gu) ?? []).length, 1);
 });
 
+
+// d1_418 s3b: the fixed form of the function that opens the process holds in the final file too, not only in the skeleton.
+const OPENER_FORM = "export async function registrarPedido(input: { id: Pedido['id']; from: Pedido['status'] }, ctx: RequestContext): Promise<RegistrarPedidoOutput>";
+
+function openerFile(opener: string): string {
+  return [
+    HEADER,
+    decl('resolverGerente', 'ResolverGerente', "return { gerenteId: 'g1' };"),
+    opener,
+    decl('aprovarPedido', 'AprovarPedido', "return { ok: true };"),
+  ].join('\n');
+}
+
+test('d1_418 s3b: a final file that changes the header of the function that opens the process is refused and one that keeps it is written', async () => {
+  seed({ kind: 'event', event: 'Pedido.criar' });
+  const def = (mls.stor.files as Record<string, FakeFile>)[keyOf(workflowDef)];
+  def.content = def.content.replace(/"operations":\s*\[\]/u, '"opens":{"event":"Pedido.criar","function":"registrarPedido","input":{"id":"Pedido.id","from":"Pedido.status"}},"operations":[]');
+  assert.match(def.content, /"opens"/u);
+  const kept = `${OPENER_FORM} {\n  return { id: 'p1' };\n}\n`;
+  const changed = decl('registrarPedido', 'RegistrarPedido', "return { id: 'p1' };");
+  await writeDraft(PROJECT, MODULE, 'workflows', PROCESS, 'assembled', openerFile(kept));
+
+  const refused = await answer(openerFile(changed), 'final', 1);
+  assert.equal(nextWorker(refused).phase, 'final');
+  assert.equal(nextWorker(refused).attempt, 2, 'a repair is asked');
+  assert.equal(outputFile(), undefined, 'nothing is written');
+
+  const accepted = await answer(openerFile(kept), 'final', 1);
+  assert.equal(accepted.some(item => item.type === 'add-step'), false, 'no repair');
+  assert.match(outputFile()?.content ?? '', /registrarPedido\(input: \{ id: Pedido\['id'\]; from: Pedido\['status'\] \}, ctx: RequestContext\)/u);
+});
+
+test('d1_418 s3b: a process whose defs carry no opens is not touched by the final check', async () => {
+  seed({ kind: 'event', event: 'pedido' });
+  await writeDraft(PROJECT, MODULE, 'workflows', PROCESS, 'assembled', openerFile(decl('registrarPedido', 'RegistrarPedido', "return { id: 'p1' };")));
+  const done = await answer(openerFile(decl('registrarPedido', 'RegistrarPedido', "return { id: 'p1' };")), 'final', 1);
+  assert.equal(done.some(item => item.type === 'add-step'), false);
+  assert.ok(outputFile());
+});

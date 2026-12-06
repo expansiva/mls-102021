@@ -1373,7 +1373,12 @@ export const workflowSequence: M12SequenceSpec = {
     const engine = engineExportsOf(await ctx.read(WORKFLOW_INDEX_REF) ?? '');
     if (phase === 'final') {
       if (!code.trim()) return { source: assembled, problems: ['The answer has no code.'] };
-      return { source: completeEngineImports(code.endsWith('\n') ? code : `${code}\n`, engine), problems: [] };
+      // d1_418 s3b: the final file is the whole file again, so the fixed forms (the recovery, the wake handlers, `onTick` and the function that opens the process) hold here too, not only in the skeleton.
+      const finalFacts = workflowFacts(unit);
+      const finalSteps = workflowProcessSteps(await readProcess(ctx, unit));
+      const formProblems = fixedForms(finalFacts.processId, finalSteps, finalFacts.trigger.kind === 'scheduled', finalFacts.opens)
+        .flatMap(item => { const problem = fixedFormProblem(item, exportHeader(code, item.name)); return problem ? [problem] : []; });
+      return { source: completeEngineImports(code.endsWith('\n') ? code : `${code}\n`, engine), problems: formProblems };
     }
     const facts = workflowFacts(unit);
     const header = `/// <mls fileReference="${unit.outputRef}" enhancement="_blank"/>`;
