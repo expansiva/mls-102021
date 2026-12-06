@@ -8,6 +8,7 @@ import { fileInfoFromDisplay } from '/_102021_/l2/agentDefsL1/steps/input20/io.j
 import { seedD1Fixture } from '/_102021_/l2/agentDefsL1/fixtures/readFixture.js';
 import type { D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { workflowProcessIssues } from '/_102021_/l2/agentDefsL1/helpers/d1Artifact.js';
+import { D1_RESOLVE_VERSION } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 import { arrivalUpserts, inboundOperation, processesOf } from '/_102021_/l2/agentDefsL1/steps/support70/io.js';
 
 const PROJECT = 102047;
@@ -163,4 +164,66 @@ void test('d1_281 (on 2e3e5a1b): the process that receives cm.agentDraftReady ha
   const other = (await processesOf(PROJECT, 'agents', selected)).find(item => item.processId === 'toolCatalogRefresh')!;
   assert.deepEqual(other.receives, []);
   assert.equal(other.operations.some(item => item.operation === 'AgentDraft.update'), false);
+});
+
+// d1_418 s2: `processesOf` reads the answer of resolve25 from the receipt, by code, for a process started by a transition of the module's own ontology.
+function openerHost() {
+  const host = installStudio(PROJECT);
+  seedD1Fixture(host, 'tarefas-7495be0', PROJECT);
+  const workflows = Object.values(host.files).find(file => file.project === PROJECT && file.level === 4 && file.folder === 'tarefas' && file.shortName === 'workflows');
+  assert.ok(workflows);
+  workflows.content = workflows.content.replace('"kind": "manual",\n        "actorRef": "membroEquipe"', '"kind": "event",\n        "event": "Tarefa.iniciar"');
+  assert.notEqual(workflows.content, undefined);
+  return host;
+}
+
+const TAREFA_ENTITIES = { Tarefa: { entityId: 'Tarefa', transitions: [{ transitionId: 'iniciar', from: ['aberta'], to: 'emAndamento', description: 'Start the task.' }] } };
+
+function receiptWith(choice: string | null, route = 'processOpener:cicloTarefa') {
+  return {
+    schemaVersion: D1_RESOLVE_VERSION,
+    project: PROJECT,
+    moduleName: 'tarefas',
+    sourceKey: 'k',
+    llmCalls: 1,
+    routes: choice === null ? [] : [{ route, pageId: 'processOpener', answers: [{ path: route.slice('processOpener:'.length), kind: 'processOpener' as const, choice, call: 'resolve25-worker-r0', gapKey: 'g' }] }],
+  };
+}
+
+void test('d1_418 s2: the plan of a process started by an own transition carries opens from the receipt', async () => {
+  openerHost();
+  const plans = await processesOf(PROJECT, 'tarefas', selectedExceptChecklist(), new Set(), new Map(), TAREFA_ENTITIES, receiptWith('abrirOcorrenciaTarefa'));
+  const ciclo = plans.find(plan => plan.processId === 'cicloTarefa');
+  assert.deepEqual(ciclo?.opens, { event: 'Tarefa.iniciar', function: 'abrirOcorrenciaTarefa' });
+  assert.equal(ciclo?.opensUnanswered, undefined);
+  const aviso = plans.find(plan => plan.processId === 'avisoDiario');
+  assert.equal(aviso?.opens, undefined);
+  assert.equal(aviso?.opensUnanswered, undefined);
+});
+
+void test('d1_418 s2: no row, none, or a function the process does not have is unanswered, never a guess', async () => {
+  openerHost();
+  for (const receipt of [null, receiptWith(null), receiptWith('none'), receiptWith('notAFunction')]) {
+    const plans = await processesOf(PROJECT, 'tarefas', selectedExceptChecklist(), new Set(), new Map(), TAREFA_ENTITIES, receipt);
+    const ciclo = plans.find(plan => plan.processId === 'cicloTarefa');
+    assert.equal(ciclo?.opens, undefined);
+    assert.equal(ciclo?.opensUnanswered, true);
+  }
+});
+
+void test('d1_418 s2: a trigger that is not a transition of the own ontology has no question, so neither field', async () => {
+  openerHost();
+  const plans = await processesOf(PROJECT, 'tarefas', selectedExceptChecklist(), new Set(), new Map(), {}, receiptWith('abrirOcorrenciaTarefa'));
+  const ciclo = plans.find(plan => plan.processId === 'cicloTarefa');
+  assert.equal(ciclo?.opens, undefined);
+  assert.equal(ciclo?.opensUnanswered, undefined);
+});
+
+void test('d1_418 s2: the def accepts opens with a function of the process and refuses the rest', () => {
+  const base = { processId: 'p', trigger: { kind: 'event', event: 'Order.submit' }, functions: ['open', 'other'], operations: [{ operation: 'Order.create', steps: ['task:a'] }] };
+  assert.deepEqual(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'open' } }), []);
+  assert.ok(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'nope' } }).some(item => item.includes('not in data.functions')));
+  assert.ok(workflowProcessIssues({ ...base, opens: { event: 'submit', function: 'open' } }).some(item => item.includes('<Entity>.<transition>')));
+  assert.ok(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'open', extra: 1 } }).length > 0);
+  assert.ok(workflowProcessIssues({ ...base, opens: 'open' }).length > 0);
 });

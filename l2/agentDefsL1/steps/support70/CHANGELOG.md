@@ -1,5 +1,9 @@
 # support70
 
+## 2026-12-06 (d1_418 s2)
+
+- The `workflowProcess` def gets `opens: { event, function }`, written by code from the resolve25 receipt (`processOpener:<processId>`), in English. `processesOf` reads the answer for each process started by a transition of the module's own ontology; `opens` is set only when the answer is a function of the process. With no row, `none`, or a function the process does not have, there is no `opens` and the report carries `PROCESS_OPENER_UNANSWERED` (review). A process of another trigger has neither. The def validator accepts `opens` (an event `<Entity>.<transition>` and a function of `data.functions`).
+
 ## 2026-12-04 (d1_400 s1)
 
 - `aggregateOnly` is a known disclosure mode. With data scope `own` the grant is `DISCLOSURE_MODE` and the message says that pair is not covered. On an entity whose ontology capability id starts with `aggregate.`, the mode is read as `fullRecord`. A scope plan keeps `aggregateOnly`.

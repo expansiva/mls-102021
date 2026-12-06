@@ -8,7 +8,7 @@ import { D1_EXTERNAL_TRACE, commitD1Unit, logicalDefPath, readWriterReceipts, ty
 import { futureOutputPath, qualifyDefPath } from '/_102021_/l2/agentDefsL1/helpers/d1Refs.js';
 import { readText, writeJson } from '/_102021_/l2/agentDefsL1/helpers/d1Stor.js';
 import { artifactFile, renderDefinition } from '/_102021_/l2/agentDefsL1/helpers/d1Write.js';
-import { entityCatalogSource, entityPath, inputPaths, journeyPath, type D1InputSnapshot, type D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_GAP_NONE, D1_PROCESS_OPENER_ROUTE_PREFIX, entityCatalogSource, entityPath, inputPaths, journeyPath, type D1InputSnapshot, type D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { entityDeclaresAggregate, resolveAllowedFields } from '/_102021_/l2/helpers/l1Defs/disclosure.js';
 import { sourceIdentityHash } from '/_102021_/l2/helpers/l1Defs/identity.js';
 import { ns5ArrivalEffects } from '/_102035_/l2/solution/arrivalEffects.js';
@@ -27,6 +27,9 @@ import {
   siblingModuleNames,
   type DeclaredSystem,
 } from '/_102021_/l2/helpers/connections/catalogResolve.js';
+import { readResolveReceipt } from '/_102021_/l2/agentDefsL1/steps/resolve25/io.js';
+import { processOpenerUnits } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
+import type { D1ResolveReceipt } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 import { D1_CONTROLLER_VERSION, relationshipByColumn } from '/_102021_/l2/agentDefsL1/steps/controllers60/contracts.js';
 import { serveControllerGrants } from '/_102021_/l2/agentDefsL1/steps/controllers60/serveGrants.js';
 import { D1_DOMAIN_VERSION } from '/_102021_/l2/agentDefsL1/steps/domain30/contracts.js';
@@ -97,7 +100,7 @@ export async function assembleD1Support(
   const operationUsecases = operationUsecasesOf(selected);
   const linked = await effectsOf(project, moduleName, selected, entityKindsOf(index));
   const serves = new Set((snapshot.selection.requests || []).flatMap(request => request.serves ? [request.serves] : []));
-  const processes = await processesOf(project, moduleName, selected, serves, arrivalUpserts((snapshot.selection.requests || [])));
+  const processes = await processesOf(project, moduleName, selected, serves, arrivalUpserts((snapshot.selection.requests || [])), entities, await readResolveReceipt(project, moduleName));
   const request: D1SupportRequest = {
     project,
     moduleName,
@@ -1046,10 +1049,14 @@ export async function processesOf(
   selected: readonly D1SelectedUsecase[],
   serves: ReadonlySet<string> = new Set(),
   arrivals: ReadonlyMap<string, readonly string[]> = new Map(),
+  entities: Record<string, unknown> = {},
+  receipt: D1ResolveReceipt | null = null,
 ): Promise<D1ProcessPlan[]> {
   const text = await readLogical(project, inputPaths(moduleName).workflows);
   const workflows = text ? parseD1Source(text, 'defs') : null;
   if (!isRecord(workflows)) return [];
+  // d1_418 s2: a process started by a transition of the module's own ontology has a question in resolve25 (which function opens it); its answer is read from the receipt, by code.
+  const openerRoutes = new Set(processOpenerUnits({ workflows, entities }).map(unit => unit.route));
   const transitions = transitionUsecasesOf(selected);
   const operationUsecases = operationUsecasesOf(selected);
   const decisions = arrayOf(workflows.journeyDecisions).flatMap(row => {
@@ -1133,12 +1140,18 @@ export async function processesOf(
         }
       }
     }
+    const trigger = triggerOf(isRecord(row.trigger) ? row.trigger : {});
+    const openerRoute = `${D1_PROCESS_OPENER_ROUTE_PREFIX}${row.processId}`;
+    const chosen = openerRoutes.has(openerRoute) ? receipt?.routes.find(item => item.route === openerRoute)?.answers.find(answer => answer.path === row.processId)?.choice : undefined;
+    const opens = chosen && chosen !== D1_GAP_NONE && functions.includes(chosen) && trigger.event ? { event: trigger.event, function: chosen } : undefined;
     plans.push({
       processId: row.processId,
-      trigger: triggerOf(isRecord(row.trigger) ? row.trigger : {}),
+      trigger,
       occurrence: occurrenceOf(isRecord(row.trigger) ? row.trigger : {}, tasks, acts, serves),
       functions: [...new Set(functions)],
       receives,
+      ...(opens ? { opens } : {}),
+      ...(openerRoutes.has(openerRoute) && !opens ? { opensUnanswered: true } : {}),
       operations: [...lines.values()].sort((left, right) => left.operation.localeCompare(right.operation)),
       humanJourneys: [...new Set(humanJourneys)],
     });

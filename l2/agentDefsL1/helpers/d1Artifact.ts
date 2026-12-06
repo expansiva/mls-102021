@@ -1015,6 +1015,17 @@ export function workflowProcessIssues(data: unknown): string[] {
       });
     }
   }
+  // d1_418 s2: the function that opens the process when its trigger event fires: `<Entity>.<transition>` and a function of this process.
+  if (data.opens !== undefined) {
+    if (!isRecord(data.opens)) issues.push('Missing field data.opens.');
+    else {
+      unknownKeys(data.opens, ['event', 'function'], 'data.opens', issues);
+      const event = needString(data.opens, 'event', 'data.opens', issues);
+      if (event && !/^[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*$/u.test(event)) issues.push('data.opens.event must be <Entity>.<transition>.');
+      const fn = needString(data.opens, 'function', 'data.opens', issues);
+      if (fn && !functions.includes(fn)) issues.push(`data.opens.function ${fn} is not in data.functions.`);
+    }
+  }
   if (!Array.isArray(data.operations)) issues.push('Missing field data.operations.');
   else {
     const seenOperations = new Set<string>();

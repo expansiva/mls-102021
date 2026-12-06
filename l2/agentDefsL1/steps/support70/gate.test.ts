@@ -1186,6 +1186,47 @@ void test('a scheduled process with only an alert omits occurrence and stays pen
   assert.equal(build.problems.some(item => item.severity === 'error'), false);
 });
 
+// d1_418 s2: the function that opens the process is written by code from the resolve25 answer; no answer is a finding.
+function openerRequest(plan: { opens?: { event: string; function: string }; opensUnanswered?: boolean }) {
+  const request = effectsRequest();
+  request.processes = [{
+    processId: 'orderReview',
+    trigger: { kind: 'event', event: 'Order.submit' },
+    occurrence: '',
+    functions: ['openOrderReview', 'advanceOrderReview'],
+    operations: [],
+    humanJourneys: [],
+    ...plan,
+  }];
+  return buildD1Support(request);
+}
+
+void test('d1_418 s2: the def of a process carries opens when the receipt answered, and nothing else changes', () => {
+  const build = openerRequest({ opens: { event: 'Order.submit', function: 'openOrderReview' } });
+  assert.equal(build.problems.some(item => item.severity === 'error'), false, build.problems.map(item => item.message).join('; '));
+  assert.equal(build.problems.some(item => item.code === 'PROCESS_OPENER_UNANSWERED'), false);
+  const data = build.emit.find(item => item.definition.artifactType === 'workflowProcess')?.definition.data as { opens?: unknown; functions: string[] };
+  assert.deepEqual(data.opens, { event: 'Order.submit', function: 'openOrderReview' });
+  assert.deepEqual(data.functions, ['openOrderReview', 'advanceOrderReview']);
+});
+
+void test('d1_418 s2: a process with an internal trigger and no answer has no opens and the report carries PROCESS_OPENER_UNANSWERED', () => {
+  const build = openerRequest({ opensUnanswered: true });
+  const finding = build.problems.find(item => item.code === 'PROCESS_OPENER_UNANSWERED');
+  assert.equal(finding?.severity, 'review');
+  assert.equal(finding?.path, 'orderReview');
+  assert.equal(build.problems.some(item => item.severity === 'error'), false);
+  const data = build.emit.find(item => item.definition.artifactType === 'workflowProcess')?.definition.data as Record<string, unknown>;
+  assert.equal('opens' in data, false);
+});
+
+void test('d1_418 s2: a process of the other triggers has neither opens nor the finding', () => {
+  const build = openerRequest({});
+  assert.equal(build.problems.some(item => item.code === 'PROCESS_OPENER_UNANSWERED'), false);
+  const data = build.emit.find(item => item.definition.artifactType === 'workflowProcess')?.definition.data as Record<string, unknown>;
+  assert.equal('opens' in data, false);
+});
+
 void test('a module with a process and an event keeps only events on the outbound def', () => {
   const request = effectsRequest();
   request.usecaseIds = ['approveQx'];

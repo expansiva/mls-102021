@@ -1153,6 +1153,15 @@ export function emitProcesses(
         `${operation.operation} is not in the selected pool. It was kept on the process.`,
       );
     }
+    // d1_418 s2: the function that opens the process is answered in resolve25 and written by code. No answer is a finding, never a guess.
+    if (plan.opensUnanswered) {
+      review(
+        problems,
+        'PROCESS_OPENER_UNANSWERED',
+        plan.processId,
+        `Process ${plan.processId} starts on ${plan.trigger.event ?? 'an event'} and the resolve25 receipt names no function that opens it.`,
+      );
+    }
     const logical = PROCESS_PATH(request.moduleName, plan.processId);
     // An inventoried run emits only a file input20 planned. Otherwise finalize80 reports EXTRA_FILE (s5).
     const listed = request.files.some(item => item.artifactType === 'workflowProcess' && (item.defPath === logical || item.defPath.endsWith(`/${plan.processId}.defs.ts`)));
@@ -1163,6 +1172,7 @@ export function emitProcesses(
       trigger: triggerOf(plan.trigger),
       functions: [...plan.functions],
       ...(plan.receives?.length ? { receives: plan.receives.map(item => ({ ...item })) } : {}),
+      ...(plan.opens ? { opens: { ...plan.opens } } : {}),
       operations: plan.operations.map(operation => ({ operation: operation.operation, steps: [...operation.steps] })),
     };
     if (plan.occurrence) data.occurrence = { entityId: plan.occurrence };
