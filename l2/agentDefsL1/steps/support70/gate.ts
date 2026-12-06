@@ -1162,6 +1162,14 @@ export function emitProcesses(
         `Process ${plan.processId} starts on ${plan.trigger.event ?? 'an event'} and the resolve25 receipt names no function that opens it.`,
       );
     }
+    if (plan.opens && !plan.opens.input) {
+      review(
+        problems,
+        'PROCESS_OPENER_INPUT_UNDERIVED',
+        plan.processId,
+        `Process ${plan.processId} is opened by ${plan.opens.function}, but the entity of ${plan.opens.event} has no one state field the defs can name. opens has no input.`,
+      );
+    }
     const logical = PROCESS_PATH(request.moduleName, plan.processId);
     // An inventoried run emits only a file input20 planned. Otherwise finalize80 reports EXTRA_FILE (s5).
     const listed = request.files.some(item => item.artifactType === 'workflowProcess' && (item.defPath === logical || item.defPath.endsWith(`/${plan.processId}.defs.ts`)));
@@ -1172,7 +1180,7 @@ export function emitProcesses(
       trigger: triggerOf(plan.trigger),
       functions: [...plan.functions],
       ...(plan.receives?.length ? { receives: plan.receives.map(item => ({ ...item })) } : {}),
-      ...(plan.opens ? { opens: { ...plan.opens } } : {}),
+      ...(plan.opens ? { opens: { ...plan.opens, ...(plan.opens.input ? { input: { ...plan.opens.input } } : {}) } } : {}),
       operations: plan.operations.map(operation => ({ operation: operation.operation, steps: [...operation.steps] })),
     };
     if (plan.occurrence) data.occurrence = { entityId: plan.occurrence };

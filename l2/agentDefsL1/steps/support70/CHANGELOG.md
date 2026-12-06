@@ -1,5 +1,9 @@
 # support70
 
+## 2026-12-06 (d1_418 s2b, decision 122)
+
+- `opens` also carries `input: { id: '<Entity>.id', from: '<Entity>.<state field>' }`, by code: the entity is the occurrence (else the entity of the event) and the state field is the one enum field of its defs that covers every lifecycle state (`stateFieldOf`; none or two candidates is none, never a guess). Without it `opens` has no `input` and the report carries `PROCESS_OPENER_INPUT_UNDERIVED` (review). The def validator checks `input` (`<Entity>.<field>`, `id` and `from`).
+
 ## 2026-12-06 (d1_418 s2)
 
 - The `workflowProcess` def gets `opens: { event, function }`, written by code from the resolve25 receipt (`processOpener:<processId>`), in English. `processesOf` reads the answer for each process started by a transition of the module's own ontology; `opens` is set only when the answer is a function of the process. With no row, `none`, or a function the process does not have, there is no `opens` and the report carries `PROCESS_OPENER_UNANSWERED` (review). A process of another trigger has neither. The def validator accepts `opens` (an event `<Entity>.<transition>` and a function of `data.functions`).

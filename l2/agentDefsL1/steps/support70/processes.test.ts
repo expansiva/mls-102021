@@ -9,7 +9,7 @@ import { seedD1Fixture } from '/_102021_/l2/agentDefsL1/fixtures/readFixture.js'
 import type { D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { workflowProcessIssues } from '/_102021_/l2/agentDefsL1/helpers/d1Artifact.js';
 import { D1_RESOLVE_VERSION } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
-import { arrivalUpserts, inboundOperation, processesOf } from '/_102021_/l2/agentDefsL1/steps/support70/io.js';
+import { arrivalUpserts, inboundOperation, processesOf, stateFieldOf } from '/_102021_/l2/agentDefsL1/steps/support70/io.js';
 
 const PROJECT = 102047;
 
@@ -177,7 +177,7 @@ function openerHost() {
   return host;
 }
 
-const TAREFA_ENTITIES = { Tarefa: { entityId: 'Tarefa', transitions: [{ transitionId: 'iniciar', from: ['aberta'], to: 'emAndamento', description: 'Start the task.' }] } };
+const TAREFA_ENTITIES = { Tarefa: { entityId: 'Tarefa', record: { fields: { situacao: { type: 'enum', values: [{ value: 'aberta' }, { value: 'emAndamento' }] }, prioridade: { type: 'enum', values: [{ value: 'alta' }, { value: 'baixa' }] } } }, lifecycleStates: [{ state: 'aberta' }, { state: 'emAndamento' }], transitions: [{ transitionId: 'iniciar', from: ['aberta'], to: 'emAndamento', description: 'Start the task.' }] } };
 
 function receiptWith(choice: string | null, route = 'processOpener:cicloTarefa') {
   return {
@@ -194,7 +194,7 @@ void test('d1_418 s2: the plan of a process started by an own transition carries
   openerHost();
   const plans = await processesOf(PROJECT, 'tarefas', selectedExceptChecklist(), new Set(), new Map(), TAREFA_ENTITIES, receiptWith('abrirOcorrenciaTarefa'));
   const ciclo = plans.find(plan => plan.processId === 'cicloTarefa');
-  assert.deepEqual(ciclo?.opens, { event: 'Tarefa.iniciar', function: 'abrirOcorrenciaTarefa' });
+  assert.deepEqual(ciclo?.opens, { event: 'Tarefa.iniciar', function: 'abrirOcorrenciaTarefa', input: { id: 'Tarefa.id', from: 'Tarefa.situacao' } });
   assert.equal(ciclo?.opensUnanswered, undefined);
   const aviso = plans.find(plan => plan.processId === 'avisoDiario');
   assert.equal(aviso?.opens, undefined);
@@ -226,4 +226,22 @@ void test('d1_418 s2: the def accepts opens with a function of the process and r
   assert.ok(workflowProcessIssues({ ...base, opens: { event: 'submit', function: 'open' } }).some(item => item.includes('<Entity>.<transition>')));
   assert.ok(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'open', extra: 1 } }).length > 0);
   assert.ok(workflowProcessIssues({ ...base, opens: 'open' }).length > 0);
+});
+
+void test('d1_418 s2b: the state field is the one enum field that covers every lifecycle state, else none', () => {
+  const lifecycleStates = [{ state: 'a' }, { state: 'b' }];
+  assert.equal(stateFieldOf({ record: { fields: { stage: { type: 'enum', values: [{ value: 'a' }, { value: 'b' }, { value: 'c' }] }, kind: { type: 'enum', values: [{ value: 'x' }] }, note: { type: 'text' } } }, lifecycleStates }), 'stage');
+  assert.equal(stateFieldOf({ record: { fields: { stage: { type: 'enum', values: ['a', 'b'] } } }, lifecycleStates }), 'stage', 'plain string values too');
+  assert.equal(stateFieldOf({ record: { fields: { one: { type: 'enum', values: ['a', 'b'] }, two: { type: 'enum', values: ['a', 'b', 'c'] } } }, lifecycleStates }), '', 'two candidates: no guess');
+  assert.equal(stateFieldOf({ record: { fields: { stage: { type: 'enum', values: ['a'] } } }, lifecycleStates }), '', 'does not cover every state');
+  assert.equal(stateFieldOf({ record: { fields: { stage: { type: 'enum', values: ['a', 'b'] } } } }), '', 'no lifecycle');
+  assert.equal(stateFieldOf(undefined), '');
+});
+
+void test('d1_418 s2b: the def accepts opens.input as <Entity>.<field> twice and refuses the rest', () => {
+  const base = { processId: 'p', trigger: { kind: 'event', event: 'Order.submit' }, functions: ['open'], operations: [{ operation: 'Order.create', steps: ['task:a'] }] };
+  assert.deepEqual(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'open', input: { id: 'Order.id', from: 'Order.stage' } } }), []);
+  assert.ok(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'open', input: { id: 'id', from: 'Order.stage' } } }).some(item => item.includes('<Entity>.<field>')));
+  assert.ok(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'open', input: { id: 'Order.id' } } }).length > 0);
+  assert.ok(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'open', input: { id: 'Order.id', from: 'Order.stage', x: 'Order.y' } } }).length > 0);
 });

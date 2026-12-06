@@ -1019,11 +1019,21 @@ export function workflowProcessIssues(data: unknown): string[] {
   if (data.opens !== undefined) {
     if (!isRecord(data.opens)) issues.push('Missing field data.opens.');
     else {
-      unknownKeys(data.opens, ['event', 'function'], 'data.opens', issues);
+      unknownKeys(data.opens, ['event', 'function', 'input'], 'data.opens', issues);
       const event = needString(data.opens, 'event', 'data.opens', issues);
       if (event && !/^[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*$/u.test(event)) issues.push('data.opens.event must be <Entity>.<transition>.');
       const fn = needString(data.opens, 'function', 'data.opens', issues);
       if (fn && !functions.includes(fn)) issues.push(`data.opens.function ${fn} is not in data.functions.`);
+      if (data.opens.input !== undefined) {
+        if (!isRecord(data.opens.input)) issues.push('Missing field data.opens.input.');
+        else {
+          unknownKeys(data.opens.input, ['id', 'from'], 'data.opens.input', issues);
+          for (const key of ['id', 'from']) {
+            const value = needString(data.opens.input, key, 'data.opens.input', issues);
+            if (value && !/^[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*$/u.test(value)) issues.push(`data.opens.input.${key} must be <Entity>.<field>.`);
+          }
+        }
+      }
     }
   }
   if (!Array.isArray(data.operations)) issues.push('Missing field data.operations.');

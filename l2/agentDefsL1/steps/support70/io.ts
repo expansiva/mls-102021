@@ -1042,6 +1042,22 @@ export function arrivalUpserts(requests: readonly { serves?: string; consumes?: 
   return out;
 }
 
+/**
+ * d1_418 s2b: the state field of an entity is its one enum field whose values cover every lifecycle state of the defs. Empty when there is none or more than one.
+ */
+export function stateFieldOf(entity: unknown): string {
+  const fields = isRecord(entity) && isRecord(entity.record) ? entity.record.fields : undefined;
+  if (!isRecord(entity) || !isRecord(fields)) return '';
+  const states = arrayOf(entity.lifecycleStates).flatMap(item => (isRecord(item) && typeof item.state === 'string' ? [item.state] : []));
+  if (!states.length) return '';
+  const matched = Object.entries(fields).filter(([, field]) => {
+    if (!isRecord(field) || field.type !== 'enum') return false;
+    const values = arrayOf(field.values).flatMap(item => (typeof item === 'string' ? [item] : isRecord(item) && typeof item.value === 'string' ? [item.value] : []));
+    return states.every(state => values.includes(state));
+  });
+  return matched.length === 1 ? matched[0][0] : '';
+}
+
 /** L4 processes as plans. Occurrence and operations follow the workflowProcess rule. No def is written. */
 export async function processesOf(
   project: number,
@@ -1143,11 +1159,16 @@ export async function processesOf(
     const trigger = triggerOf(isRecord(row.trigger) ? row.trigger : {});
     const openerRoute = `${D1_PROCESS_OPENER_ROUTE_PREFIX}${row.processId}`;
     const chosen = openerRoutes.has(openerRoute) ? receipt?.routes.find(item => item.route === openerRoute)?.answers.find(answer => answer.path === row.processId)?.choice : undefined;
-    const opens = chosen && chosen !== D1_GAP_NONE && functions.includes(chosen) && trigger.event ? { event: trigger.event, function: chosen } : undefined;
+    const occurrence = occurrenceOf(isRecord(row.trigger) ? row.trigger : {}, tasks, acts, serves);
+    const answered = chosen && chosen !== D1_GAP_NONE && functions.includes(chosen) && trigger.event ? { event: trigger.event, function: chosen } : undefined;
+    // d1_418 s2b (decision 122): what the function receives, by code: the id of the record and its state before the transition, named from the entity of the occurrence and the state field of its defs.
+    const entityId = occurrence || (trigger.event ?? '').split('.')[0];
+    const stateField = answered ? stateFieldOf(entities[entityId]) : '';
+    const opens = answered ? { ...answered, ...(stateField ? { input: { id: `${entityId}.id`, from: `${entityId}.${stateField}` } } : {}) } : undefined;
     plans.push({
       processId: row.processId,
       trigger,
-      occurrence: occurrenceOf(isRecord(row.trigger) ? row.trigger : {}, tasks, acts, serves),
+      occurrence,
       functions: [...new Set(functions)],
       receives,
       ...(opens ? { opens } : {}),

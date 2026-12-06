@@ -1210,6 +1210,17 @@ void test('d1_418 s2: the def of a process carries opens when the receipt answer
   assert.deepEqual(data.functions, ['openOrderReview', 'advanceOrderReview']);
 });
 
+void test('d1_418 s2b: the def carries opens.input, and an opens without input is a finding', () => {
+  const withInput = openerRequest({ opens: { event: 'Order.submit', function: 'openOrderReview', input: { id: 'Order.id', from: 'Order.stage' } } });
+  const data = withInput.emit.find(item => item.definition.artifactType === 'workflowProcess')?.definition.data as { opens?: unknown };
+  assert.deepEqual(data.opens, { event: 'Order.submit', function: 'openOrderReview', input: { id: 'Order.id', from: 'Order.stage' } });
+  assert.equal(withInput.problems.some(item => item.code === 'PROCESS_OPENER_INPUT_UNDERIVED'), false);
+  const without = openerRequest({ opens: { event: 'Order.submit', function: 'openOrderReview' } });
+  const finding = without.problems.find(item => item.code === 'PROCESS_OPENER_INPUT_UNDERIVED');
+  assert.equal(finding?.severity, 'review');
+  assert.equal(finding?.path, 'orderReview');
+});
+
 void test('d1_418 s2: a process with an internal trigger and no answer has no opens and the report carries PROCESS_OPENER_UNANSWERED', () => {
   const build = openerRequest({ opensUnanswered: true });
   const finding = build.problems.find(item => item.code === 'PROCESS_OPENER_UNANSWERED');
