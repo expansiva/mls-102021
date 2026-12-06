@@ -39,7 +39,7 @@ import { assembleD1Input, d1SourceKey, persistD1Input, readD1Derivation, readD1I
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
 import { D1_RESOLVE_VERSION, type D1ResolveAttempt, type D1ResolveReceipt, type D1ResolveUnit, type D1ResolveWork } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 import { recordHeldReport } from '/_102021_/l2/agentDefsL1/steps/finalize80/heldReport.js';
-import { answersByRoute, buildResolveReceipt, callUnitsAnswered, checkResolveReply, isCallUnit, isDerivedUnit, isFieldOriginUnit, isMdmArgumentUnit, isRequestSourcesUnit, KEPT_TRACE, keptRoutes, RECEIPT_PREDATES_TRACE, receiptAnswersDerived, receiptStillValid, resolveUnits, selectionAskedUnits, settledGapAnswers, sourcesDrift, unaskedGaps, withKeptAnswers } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
+import { answersByRoute, buildResolveReceipt, callUnitsAnswered, checkResolveReply, isCallUnit, isDerivedUnit, isFieldOriginUnit, isMdmArgumentUnit, isProcessOpenerUnit, isRequestSourcesUnit, KEPT_TRACE, keptRoutes, RECEIPT_PREDATES_TRACE, receiptAnswersDerived, receiptStillValid, resolveUnits, selectionAskedUnits, settledGapAnswers, sourcesDrift, unaskedGaps, withKeptAnswers } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
 import {
   readResolveAttempt,
   readResolveReceipt,
@@ -212,7 +212,7 @@ async function prepareWorker(
   if (!instructions) return stopStep(context, parentStep, step, hookSequential, 'resolve25 prompt is missing.');
   const artifacts = await readD1InputArtifacts(arg.project, arg.moduleName);
   // d1_269: the unit of a usecase's call has no contract route; its gaps carry what the model reads. d1_396 s2: nor has the unit of a ddm read.
-  const callUnit = isCallUnit(unit) || isDerivedUnit(unit) || isRequestSourcesUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit);
+  const callUnit = isCallUnit(unit) || isDerivedUnit(unit) || isRequestSourcesUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit) || isProcessOpenerUnit(unit);
   const definition = callUnit ? undefined : readContractV2(artifacts.contractTexts).get(unit.pageId);
   const route = definition?.routes.find(item => item.route === unit.route);
   const prior = await readResolveAttempt(arg.project, arg.moduleName, arg.unitId);
@@ -356,7 +356,7 @@ async function barrier(
   // d1_269: the answers of the routes may bring a usecase into the plan (the route `lerArquivo` takes `getRepositoryEntry`, which the derivation without
   // answers drops): a required field of its call that no field names is asked in this round, once. d1_396 s2: the same for the sources of a ddm read.
   const answered = await assembleD1Input(prompt.project, prompt.moduleName, settledGapAnswers(work, attempts));
-  const askedCalls = new Set(work.units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isRequestSourcesUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit)).map(unit => unit.route));
+  const askedCalls = new Set(work.units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isRequestSourcesUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit) || isProcessOpenerUnit(unit)).map(unit => unit.route));
   for (const unit of selectionAskedUnits(answered.selection)) {
     if (askedCalls.has(unit.route) || ask.some(item => item.route === unit.route)) continue;
     ask.push({ unitId: `c${work.units.length + ask.length}`, ...unit });

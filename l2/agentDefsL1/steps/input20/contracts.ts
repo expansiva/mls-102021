@@ -158,7 +158,7 @@ export interface D1RequestRelatedField {
 }
 
 /** What a gap asks (d1_62). Each kind has its own closed candidates, computed by code. */
-export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'fieldOrigin' | 'mdmArgument';
+export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'fieldOrigin' | 'mdmArgument' | 'processOpener';
 
 /** The answer that leaves a gap open. Always the last candidate. */
 export const D1_GAP_NONE = 'none';
@@ -332,6 +332,9 @@ export const D1_FIELD_ORIGIN_ROUTE_PREFIX = 'fieldOrigin:';
 
 /** The route an MDM-argument unit of resolve25 is named by, per route field: `mdmArgument:<route>.<field>`. */
 export const D1_MDM_ARGUMENT_ROUTE_PREFIX = 'mdmArgument:';
+
+/** d1_418 s1: the route a process-opener unit of resolve25 is named by, per process: `processOpener:<processId>`. */
+export const D1_PROCESS_OPENER_ROUTE_PREFIX = 'processOpener:';
 
 /**
  * d1_413 s2: where a `filledBy: system` field of an entity a write usecase stores gets its value.

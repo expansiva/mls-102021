@@ -1,5 +1,10 @@
 # resolve25
 
+## 2026-12-06 (d1_418 s1)
+
+- New family `processOpener:<processId>`: one unit per process of the L4 whose trigger is an event that is a transition of the module's own ontology (`<Entity>.<transition>`; an arrival from another module is not). Built from the L4 itself (`processOpenerUnits`), not from the input20 selection. One gap, closed: a `functionId` of the process or `none`; the reason carries the process (title, description, tasks, functions with their description) and the transition. A process with no function has no unit.
+- It is a new question on any receipt without its row, the old one included; it is not under the old-receipt rule of d1_417 (`callUnitsAnswered` asks for its row, so `receiptStillValid` does not keep a receipt without it) and the rest of the receipt is kept.
+
 ## 2026-12-06 (d1_417 s1)
 
 - A calculated-field unit that no worker takes is no failure: its attempt is `parsed` with `RECEIPT_PREDATES_TRACE`, not `operational`, so the barrier does not pause for it (the `/run` of the financeiro paused on `r11` with the receipt from before the 282).

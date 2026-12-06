@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/gate.ts" enhancement="_blank"/>
 
-import { D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_GAP_NONE, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1CallInputGap, type D1DerivedSourcesGap, type D1FieldOriginGap, type D1InputArtifacts, type D1MdmArgumentGap, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_GAP_NONE, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_PROCESS_OPENER_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1CallInputGap, type D1DerivedSourcesGap, type D1FieldOriginGap, type D1InputArtifacts, type D1MdmArgumentGap, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { derivedSourcePath, derivedSourcesRoute } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { fieldOriginKey, fieldOriginRoute } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
 import { mdmArgumentKey, mdmArgumentRoute } from '/_102021_/l2/agentDefsL1/steps/input20/mdmArguments.js';
@@ -83,6 +83,67 @@ export function mdmArgumentUnits(gaps: readonly D1MdmArgumentGap[]): Array<Omit<
       candidates: [...gap.candidates],
     }],
   }));
+}
+
+/** d1_418 s1: which function of a process opens it, `processOpener:<processId>`. It has no contract route. Asked on any receipt that has no row for it. */
+export const PROCESS_OPENER_PAGE = 'processOpener';
+
+export function isProcessOpenerUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
+  return unit.route.startsWith(D1_PROCESS_OPENER_ROUTE_PREFIX);
+}
+
+function textOf(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function listOf(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+/**
+ * One unit per process of the L4 whose trigger is an event that is a transition of an entity of this same module (`<Entity>.<transition>` on the ontology; an arrival from another module is not).
+ * One gap: the `functionId` of the process that opens it, or `none`. The reason carries the whole process (title, description, tasks, functions with their description) and the transition.
+ * A process with no function has nothing to choose and no unit.
+ */
+export function processOpenerUnits(artifacts: { workflows?: unknown; entities: Record<string, unknown> }): Array<Omit<D1ResolveUnit, 'unitId'>> {
+  const units: Array<Omit<D1ResolveUnit, 'unitId'>> = [];
+  const workflows = isRecord(artifacts.workflows) ? artifacts.workflows : {};
+  for (const process of listOf(workflows.processes)) {
+    const processId = textOf(process.processId);
+    const trigger = isRecord(process.trigger) ? process.trigger : {};
+    const event = trigger.kind === 'event' ? textOf(trigger.event) : '';
+    const dot = event.indexOf('.');
+    if (!processId || dot <= 0) continue;
+    const entityId = event.slice(0, dot);
+    const transitionId = event.slice(dot + 1);
+    const entity = artifacts.entities[entityId];
+    const transition = isRecord(entity) ? listOf(entity.transitions).find(item => textOf(item.transitionId) === transitionId) : undefined;
+    if (!transition) continue;
+    const functions = listOf(process.functions).filter(item => textOf(item.functionId));
+    if (!functions.length) continue;
+    const from = Array.isArray(transition.from) ? transition.from.filter(item => typeof item === 'string').join(', ') : textOf(transition.from);
+    const lines = [
+      `Process ${processId}${textOf(process.title) ? ` (${textOf(process.title)})` : ''}: ${textOf(process.description)}`,
+      `It starts when ${event} fires (${from} -> ${textOf(transition.to)}): ${textOf(transition.description)}`,
+      'Tasks:',
+      ...listOf(process.tasks).map(task => `- ${textOf(task.taskId)} (${textOf(task.kind)}): ${textOf(task.description)}`),
+      'Functions:',
+      ...functions.map(item => `- ${textOf(item.functionId)}: ${textOf(item.description)}`),
+      'Which function opens an occurrence of the process when the event fires? Choose its functionId. none when no function does.',
+    ];
+    units.push({
+      route: `${D1_PROCESS_OPENER_ROUTE_PREFIX}${processId}`,
+      pageId: PROCESS_OPENER_PAGE,
+      gaps: [{
+        gapId: 'g0',
+        path: processId,
+        kind: 'processOpener' as const,
+        reason: lines.join('\n'),
+        candidates: [...new Set(functions.map(item => textOf(item.functionId)))].sort().concat(D1_GAP_NONE),
+      }],
+    });
+  }
+  return units.sort((left, right) => left.route.localeCompare(right.route));
 }
 
 /** One unit per field. One gap, the candidates the code closed, and no `none`. */
@@ -176,7 +237,7 @@ export function callInputUnits(gaps: readonly D1CallInputGap[]): Array<Omit<D1Re
 
 /** One unit per contract route the derivation leaves with a gap, in route order; then one per usecase call with a field no name gives (d1_269); then one per `ddm` read (d1_396 s2); then one per calculated-field source (d1_399 s2). */
 export function resolveUnits(
-  artifacts: Pick<D1InputArtifacts, 'contractTexts' | 'entities'>,
+  artifacts: Pick<D1InputArtifacts, 'contractTexts' | 'entities'> & Partial<Pick<D1InputArtifacts, 'workflows'>>,
   callGaps: readonly D1CallInputGap[] = [],
   derivedGaps: readonly D1DerivedSourcesGap[] = [],
   requestGaps: readonly D1RequestSourcesGap[] = [],
@@ -209,6 +270,8 @@ export function resolveUnits(
     fieldOriginGaps: originGaps,
     mdmArgumentGaps: argumentGaps,
   }));
+  // d1_418 s1: the process-opener units come from the L4 itself, not from the input20 selection.
+  routes.push(...processOpenerUnits(artifacts));
   return routes.map((item, index) => ({ unitId: `r${index}`, ...item }));
 }
 
@@ -350,7 +413,7 @@ export function withKeptAnswers(built: D1ResolveReceipt, previous: D1ResolveRece
  * d1_399 s2b: a calculated-field source (`requestSources:` / `requestValue:`) does not decide this. A receipt saved before those units existed stays kept.
  */
 export function callUnitsAnswered(receipt: D1ResolveReceipt, units: ReadonlyArray<Pick<D1ResolveUnit, 'route' | 'gaps'>>): boolean {
-  return units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit)).every(unit => {
+  return units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit) || isProcessOpenerUnit(unit)).every(unit => {
     const row = receipt.routes.find(item => item.route === unit.route);
     return !!row && unit.gaps.every(gap => row.answers.some(answer => answer.gapKey === resolveGapKey(unit.route, gap)));
   });
