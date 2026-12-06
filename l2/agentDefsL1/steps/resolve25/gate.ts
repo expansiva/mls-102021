@@ -326,6 +326,8 @@ export function keptRoutes(receipt: D1ResolveReceipt, units: readonly D1ResolveU
 
 /** The trace of an attempt a route got from the previous receipt (no worker ran). */
 export const KEPT_TRACE = 'Kept from the previous resolve25 receipt. No model was called.';
+/** d1_417 s1: the trace of a calculated-field unit no worker takes because the receipt predates those units. */
+export const RECEIPT_PREDATES_TRACE = 'The receipt predates the calculated-field units. No worker was opened for this unit.';
 
 /**
  * d1_263: a route kept from the previous receipt keeps every answer it had. The kept attempt carries the first-round gaps only; the paths the choices
@@ -369,7 +371,17 @@ export function receiptStillValid(input: {
   return !!kept
     && kept.sourceKey === sourceKey
     && receiptAnswersDerived(kept, artifacts)
-    && callUnitsAnswered(kept, [...units, ...openedByAnswers]);
+    && callUnitsAnswered(kept, [...units, ...openedByAnswers])
+    && calculatedFieldRowsPresent(kept, units);
+}
+
+/**
+ * d1_417 s1: a receipt with no calculated-field row (`requestSources:`/`requestValue:`) predates those units, and a missing row does not open a worker.
+ * A receipt with any such row is of the new era: the unit it lacks is a new question, so the receipt does not stay.
+ */
+export function calculatedFieldRowsPresent(receipt: D1ResolveReceipt, units: ReadonlyArray<Pick<D1ResolveUnit, 'route'>>): boolean {
+  if (!receipt.routes.some(isRequestSourcesUnit)) return true;
+  return units.filter(isRequestSourcesUnit).every(unit => receipt.routes.some(row => row.route === unit.route));
 }
 
 /** Identity of one gap. Synchronous, not a hash. */

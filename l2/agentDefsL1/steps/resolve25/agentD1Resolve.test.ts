@@ -20,7 +20,7 @@ import { readD1InputArtifacts } from '/_102021_/l2/agentDefsL1/steps/input20/io.
 import { RESOLVE_FANOUT } from '/_102021_/l2/agentDefsL1/steps/resolve25/agentD1Resolve.js';
 import type { D1ResolveGap } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 import { checkResolveReply, resolveAnswers, resolveUnits } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
-import { readResolveReceipt, readResolveWork, writeResolveAttempt, writeResolveReceipt } from '/_102021_/l2/agentDefsL1/steps/resolve25/io.js';
+import { readResolveAttempt, readResolveReceipt, readResolveWork, writeResolveAttempt, writeResolveReceipt } from '/_102021_/l2/agentDefsL1/steps/resolve25/io.js';
 import { parseFanoutWorkerArg } from '/_102021_/l2/agentDefsL1/helpers/d1Fanout.js';
 import { metaResolver } from '/_102021_/l2/agentDefsL1/helpers/d1TestResolver.js';
 import { readD1Derivation, readD1Input } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
@@ -535,4 +535,101 @@ void test('resolve25: an attempt left by an earlier run is neither an answer nor
   for (const [index, unit] of work!.units.entries()) await answerUnit(run, 251 + index * 10, args[index], unit);
   await run.agent.beforePromptStep!(meta(), run.ctx, run.parent, agentStep(253, barrierPrompt, 'resolve25-barrier'), run.seq++);
   assert.equal((await readResolveReceipt(PROJECT, MODULE))?.llmCalls, work!.units.length);
+});
+
+// d1_417 s1: "a receipt from before the calculated-field units" is measured on the receipt, and a unit no worker takes is no failure.
+const BARRIER = JSON.stringify({ planId: 'resolve25-barrier', moduleName: MODULE, project: PROJECT, command: 'run' });
+
+async function answeredReceipt(run: Run): Promise<NonNullable<Awaited<ReturnType<typeof readResolveReceipt>>>> {
+  const intents = await resolveMain(run);
+  const args = workerArgsOf(intents);
+  const work = await readResolveWork(PROJECT, MODULE);
+  assert.ok(work);
+  for (const [index, unit] of work.units.entries()) await answerUnit(run, 251 + index * 10, args[index], unit);
+  await run.agent.beforePromptStep!(meta(), run.ctx, run.parent, agentStep(290, BARRIER, 'resolve25-barrier'), run.seq++);
+  const receipt = await readResolveReceipt(PROJECT, MODULE);
+  assert.ok(receipt);
+  assert.equal(receipt.routes.some(row => row.route === 'requestSources:Produto'), true);
+  return receipt;
+}
+
+void test('resolve25: a receipt with no calculated-field row opens no worker for them and the barrier does not pause for them', async () => {
+  const host = await readyHost();
+  const run = await throughInput();
+  const full = await answeredReceipt(run);
+  // The receipt of before the calculated-field units: none of their rows.
+  await writeResolveReceipt({ ...full, routes: full.routes.filter(row => !row.route.startsWith('requestSources:')) });
+  // A route that is new on the contract: the only question to ask.
+  const file = contractFile(host, 'produtos');
+  file.content = file.content.replace(
+    '  };\n}',
+    `  };
+  'controleEstoque.produtos.extra': {
+    kind: 'qry';
+    input: { search?: string };
+    output: { produtos: ProdutoLoad[] };
+    meta: { output: { produtos: { entity: 'Produto'; many: true } }; lists: {}; params: {} };
+    rules: ['quantidadeMinimaValida'];
+    access: { actors: ['estoquista']; grants: ['gerenciarEstoque']; scope: 'organization' };
+  };
+}`,
+  );
+  await reinput(run);
+  const again = await resolveMain(run);
+  const asked = workerArgsOf(again);
+  assert.equal(asked.length, 1, 'only the new route is asked');
+  const work = await readResolveWork(PROJECT, MODULE);
+  const dropped = work?.units.find(unit => unit.route === 'requestSources:Produto');
+  assert.ok(dropped, 'the unit stays in the work');
+  const left = await readResolveAttempt(PROJECT, MODULE, dropped.unitId);
+  assert.equal(left?.status, 'parsed');
+  assert.notEqual(left?.status, 'operational');
+  const arg = parseFanoutWorkerArg(RESOLVE_FANOUT, asked[0]);
+  const unit = work?.units.find(item => item.unitId === arg?.unitId);
+  assert.equal(unit?.route, 'controleEstoque.produtos.extra');
+  const route = await routeOf(unit!.route);
+  await answer(run, agentStep(351, asked[0]), gap => metaResolver(route, gap));
+  const closed = await run.agent.beforePromptStep!(meta(), run.ctx, run.parent, agentStep(390, BARRIER, 'resolve25-barrier'), run.seq++);
+  assert.equal(closed.some(intent => intent.type === 'pause-or-continue'), false, 'no pause for the unit nobody dispatched');
+  const receipt = await readResolveReceipt(PROJECT, MODULE);
+  assert.ok(receipt);
+  assert.equal(receipt.llmCalls, 1);
+});
+
+void test('resolve25: a receipt with no calculated-field row and nothing else open calls no model and writes the receipt', async () => {
+  await readyHost();
+  const run = await throughInput();
+  const full = await answeredReceipt(run);
+  await writeResolveReceipt({ ...full, routes: full.routes.filter(row => !row.route.startsWith('requestSources:')) });
+  const again = await resolveMain(run);
+  assert.equal(workerArgsOf(again).length, 0);
+  assert.equal(again.some(intent => intent.type === 'pause-or-continue'), false);
+  const work = await readResolveWork(PROJECT, MODULE);
+  const dropped = work?.units.find(unit => unit.route === 'requestSources:Produto');
+  assert.ok(dropped);
+  assert.equal((await readResolveAttempt(PROJECT, MODULE, dropped.unitId))?.status, 'parsed');
+  assert.ok(await readResolveReceipt(PROJECT, MODULE));
+});
+
+void test('resolve25: a receipt that already has a calculated-field row asks the row that is missing as a new question', async () => {
+  await readyHost();
+  const run = await throughInput();
+  const full = await answeredReceipt(run);
+  // Of the new era: it has a calculated-field row, and the one for `Produto` is the missing one.
+  const produto = full.routes.find(row => row.route === 'requestSources:Produto');
+  assert.ok(produto);
+  const marker = { ...produto, route: 'requestSources:Marcador' };
+  await writeResolveReceipt({ ...full, routes: [...full.routes.filter(row => row.route !== 'requestSources:Produto'), marker] });
+  const again = await resolveMain(run);
+  const asked = workerArgsOf(again);
+  assert.equal(asked.length, 1);
+  const work = await readResolveWork(PROJECT, MODULE);
+  const arg = parseFanoutWorkerArg(RESOLVE_FANOUT, asked[0]);
+  assert.equal(work?.units.find(unit => unit.unitId === arg?.unitId)?.route, 'requestSources:Produto');
+  await answer(run, agentStep(251, asked[0]), () => D1_GAP_NONE);
+  const closed = await run.agent.beforePromptStep!(meta(), run.ctx, run.parent, agentStep(290, BARRIER, 'resolve25-barrier'), run.seq++);
+  assert.equal(closed.some(intent => intent.type === 'pause-or-continue'), false);
+  const receipt = await readResolveReceipt(PROJECT, MODULE);
+  assert.equal(receipt?.routes.some(row => row.route === 'requestSources:Produto'), true);
+  assert.equal(receipt?.llmCalls, 1);
 });

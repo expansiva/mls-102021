@@ -1,5 +1,10 @@
 # resolve25
 
+## 2026-12-06 (d1_417 s1)
+
+- A calculated-field unit that no worker takes is no failure: its attempt is `parsed` with `RECEIPT_PREDATES_TRACE`, not `operational`, so the barrier does not pause for it (the `/run` of the financeiro paused on `r11` with the receipt from before the 282).
+- "A receipt from before the calculated-field units" is measured on the receipt: with no `requestSources:`/`requestValue:` row at all, a missing row opens no worker (as in d1_399 s2b). With any such row the receipt is of the new era, the missing row is a new question and it opens a worker; `receiptStillValid` also asks for the rows (`calculatedFieldRowsPresent`).
+
 ## 2026-12-04 (d1_399 s2b)
 
 - A saved receipt stays kept without the calculated-field source units. `callUnitsAnswered` requires only the usecase-call and `ddm` units, and a missing `requestSources:` or `requestValue:` row does not open a worker. Those units are still asked when there is no receipt. A row already on the receipt is kept or asked as before.

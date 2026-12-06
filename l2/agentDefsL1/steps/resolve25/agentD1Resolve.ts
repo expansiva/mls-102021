@@ -39,7 +39,7 @@ import { assembleD1Input, d1SourceKey, persistD1Input, readD1Derivation, readD1I
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
 import { D1_RESOLVE_VERSION, type D1ResolveAttempt, type D1ResolveReceipt, type D1ResolveUnit, type D1ResolveWork } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 import { recordHeldReport } from '/_102021_/l2/agentDefsL1/steps/finalize80/heldReport.js';
-import { answersByRoute, buildResolveReceipt, callUnitsAnswered, checkResolveReply, isCallUnit, isDerivedUnit, isFieldOriginUnit, isMdmArgumentUnit, isRequestSourcesUnit, KEPT_TRACE, keptRoutes, receiptAnswersDerived, receiptStillValid, resolveUnits, selectionAskedUnits, settledGapAnswers, sourcesDrift, unaskedGaps, withKeptAnswers } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
+import { answersByRoute, buildResolveReceipt, callUnitsAnswered, checkResolveReply, isCallUnit, isDerivedUnit, isFieldOriginUnit, isMdmArgumentUnit, isRequestSourcesUnit, KEPT_TRACE, keptRoutes, RECEIPT_PREDATES_TRACE, receiptAnswersDerived, receiptStillValid, resolveUnits, selectionAskedUnits, settledGapAnswers, sourcesDrift, unaskedGaps, withKeptAnswers } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
 import {
   readResolveAttempt,
   readResolveReceipt,
@@ -123,6 +123,11 @@ export async function beforeD1ResolvePromptStep(
   // A different source key keeps a route only when every gap still matches the receipt (gapKey). The rest is asked.
   // Each route whose every gap still matches the receipt by its gap key keeps its answers, with the same sources or not; the rest is asked.
   const reused = kept ? keptRoutes(kept, units) : new Map<string, Record<string, string>>();
+  // d1_399 s2b: a receipt saved before the calculated-field units has no row for them. A missing row does not open a worker. A row that is there is kept or asked like any other unit. No receipt still asks them.
+  // d1_417 s1: "before" is measured on the receipt. A receipt with no calculated-field row at all predates those units; a receipt with any such row is of the new era, and a missing row is a new question.
+  const predatesCalculatedFields = !!kept && !kept.routes.some(isRequestSourcesUnit);
+  const notOpened = (unit: D1ResolveUnit): boolean => predatesCalculatedFields && isRequestSourcesUnit(unit) && !kept!.routes.some(row => row.route === unit.route);
+  const pending = units.filter(unit => !reused.has(unit.unitId) && !notOpened(unit));
   await writeResolveWork(work);
   const keptAttempts: D1ResolveAttempt[] = [];
   for (const unit of units) {
@@ -143,6 +148,11 @@ export async function beforeD1ResolvePromptStep(
       await writeResolveAttempt(project, moduleName, attempt);
       continue;
     }
+    // A unit no worker will take is no failure: the barrier must not pause for it. Its gaps stay `none` on the receipt, as the receipt of that era has them.
+    if (notOpened(unit)) {
+      await writeResolveAttempt(project, moduleName, { unitId: unit.unitId, status: 'parsed', trace: RECEIPT_PREDATES_TRACE, unitAttempts: 0, planId: '', calls: 0, answers: {} });
+      continue;
+    }
     // Each dispatch starts its units from zero: an attempt of an earlier run is neither an answer nor a call of this one.
     await writeResolveAttempt(project, moduleName, {
       unitId: unit.unitId,
@@ -154,12 +164,6 @@ export async function beforeD1ResolvePromptStep(
       answers: {},
     });
   }
-  // d1_399 s2b: a receipt saved before the calculated-field units has no row for them. A missing row does not open a worker. A row that is there is kept or asked like any other unit. No receipt still asks them.
-  const pending = units.filter(unit => {
-    if (reused.has(unit.unitId)) return false;
-    if (kept && isRequestSourcesUnit(unit) && !kept.routes.some(row => row.route === unit.route)) return false;
-    return true;
-  });
   if (!pending.length) {
     const receipt = withKeptAnswers(buildResolveReceipt(work, keptAttempts), kept, new Set(work.units.map(unit => unit.route)));
     await writeResolveReceipt(receipt);
