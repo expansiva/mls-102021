@@ -67,15 +67,15 @@ void test('the raw reply is read wherever the orchestrator puts it, and the summ
   for (const payload of [undefined, null, 'not json', { type: 'flexible' }, { answers: [] }]) assert.match(decisionSummary(payload), /no answers list/u);
 });
 
-void test('afterPromptStep keeps the raw reply in a result step and says the index in the summary', async () => {
+void test('afterPromptStep adds no step and keeps the raw reply and the index in the trace message', async () => {
   const agent = createAgent();
   const reply = { type: 'flexible', result: JSON.stringify({ answers: [{ id: 'intent', index: 1 }] }) };
   const step = { stepId: 2, interaction: { payload: [reply] } } as unknown as mls.msg.AIAgentStep;
   const parent = { stepId: 1 } as unknown as mls.msg.AIAgentStep;
   const intents = await agent.afterPromptStep!({ agentName: 'agentProvaDecision', agentProject: 102021, agentFolder: 'agentProvaDecision', agentDescription: 'x', visibility: 'public' }, context(), parent, step, 3);
-  const add = intents.find((item): item is mls.msg.AgentIntentAddStep => item.type === 'add-step');
-  assert.equal((add?.step as mls.msg.AIResultStep).result, JSON.stringify(reply));
-  const update = intents.find((item): item is mls.msg.AgentIntentUpdateStatus => item.type === 'update-status');
-  assert.equal(update?.status, 'completed');
-  assert.match(update?.traceMsg ?? '', /answers\[0\]\.index=1/u);
+  assert.deepEqual(intents.map(item => item.type), ['update-status']);
+  const update = intents[0] as mls.msg.AgentIntentUpdateStatus;
+  assert.equal(update.status, 'completed');
+  assert.match(update.traceMsg ?? '', /^agentProvaDecision: answers\[0\]\.index=1 id=intent; as expected \(reschedule\)\.\nraw: /u);
+  assert.equal((update.traceMsg ?? '').endsWith(JSON.stringify(reply)), true);
 });

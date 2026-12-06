@@ -1,7 +1,8 @@
 /// <mls fileReference="_102021_/l2/agentProvaDecision/agentProvaDecision.ts" enhancement="_102027_/l2/enhancementAgent"/>
 
 // l1_d1_419 s1: a one-step agent that proves the alias `decision` through the normal path of the agents (the same `add-message-ai` of the other single agents).
-// It is outside every generator. The raw reply goes to the task: the result step carries it verbatim and the summary says `answers[0].index`.
+// It is outside every generator. The raw reply goes to the task: the trace message of the step carries it verbatim after the summary, which says `answers[0].index`
+// (the raw task record also keeps the reply in `interaction.payload`). No other step is added: the host refused an `add-step` without all its fields (HTTP 409, 06/12).
 
 import { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { decisionInput, decisionSummary } from '/_102021_/l2/agentProvaDecision/decisionProof.js';
@@ -59,24 +60,6 @@ async function afterPromptStep(
   const payload = step.interaction?.payload?.[0];
   const raw = JSON.stringify(payload ?? null);
   const summary = decisionSummary(payload);
-  const result: mls.msg.AIResultStep = {
-    type: 'result',
-    stepId: 0,
-    status: 'completed',
-    interaction: null,
-    nextSteps: [],
-    stepTitle: summary,
-    result: raw,
-    planning: { planId: 'rawAnswer', dependsOn: [], executionMode: 'manual_later', executionHost: 'client' },
-  } as mls.msg.AIResultStep;
-  const addResult: mls.msg.AgentIntentAddStep = {
-    type: 'add-step',
-    messageId: '',
-    threadId: context.message.threadId,
-    taskId: '',
-    parentStepId: parentStep.stepId,
-    step: result,
-  };
   const updateStatus: mls.msg.AgentIntentUpdateStatus = {
     type: 'update-status',
     hookSequential,
@@ -86,7 +69,7 @@ async function afterPromptStep(
     parentStepId: parentStep.stepId,
     stepId: step.stepId,
     status: 'completed',
-    traceMsg: summary,
+    traceMsg: `${summary}\nraw: ${raw}`,
   };
-  return [addResult, updateStatus];
+  return [updateStatus];
 }
