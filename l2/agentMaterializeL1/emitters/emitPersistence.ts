@@ -261,7 +261,8 @@ async function emitAdapter(definition: M1Definition, output: string, read: Struc
   // d1_325: the one source of "is this path there?" is `domainOptionalPaths`, the same the type of the entity reads: an object comes back only when the entity requires it
   // (and the `details` container, always); a collection is never absent, its empty is `[]`. An object that is optional and holds no value stays absent.
   const shape = adapterShape(built.bindings.map(binding => binding.field), optional, collections);
-  const source = renderAdapter(output, port.path, inModule ?? withProcessMethods(port.definition, moduleDefinitions), built, uniqueKeys, shape);
+  const entityRef = port.definition.dependencies.find(path => path.includes('/entities/')) ?? '';
+  const source = renderAdapter(output, port.path, inModule ?? withProcessMethods(port.definition, moduleDefinitions), built, uniqueKeys, shape, adapterOpeners(text(port.definition.data.entityId), entityRef, moduleDefinitions));
   if ('code' in source) return source;
   return { ...source, seeds: false, evidences: [] };
 }
@@ -820,13 +821,14 @@ export function adapterShape(fields: readonly string[], optional: ReadonlySet<st
   return { objects: [...objects].sort(), collections: [...collections].filter(path => fields.includes(path)).sort() };
 }
 
-function renderAdapter(
+export function renderAdapter(
   output: string,
   portPath: string,
   port: M1Definition,
   built: BuiltTable,
   uniqueKeys: readonly (readonly string[])[],
   shape: { objects: readonly string[]; collections: readonly string[] },
+  openers: readonly AdapterOpener[] = [],
 ): PersistenceEmit | EmitFailure {
   const entityName = text(port.data.entityId);
   const portName = text(port.data.interfaceName);
@@ -842,7 +844,7 @@ function renderAdapter(
     const name = text(method.name);
     const params = stringList(method.params);
     if (!ident(name)) return { code: 'METHOD_UNDECLARED', detail: `${portName} has a method that is not an identifier.` };
-    const rendered = renderMethod(name, params, entityName, locals);
+    const rendered = renderMethod(name, params, entityName, locals, openers);
     if (!rendered) return { code: 'METHOD_UNDECLARED', detail: `${portName}.${name} has no repository mapping. It was not invented.` };
     bodies.push(rendered);
   }
@@ -850,12 +852,14 @@ function renderAdapter(
   const entityImport = importSpecifier(entityDep, 'output');
   const portImport = importSpecifier(portPath, 'output');
   const versionField = built.bindings.find(binding => binding.field === 'version')?.field ?? '';
+  const openerImports = [...new Set(openers.map(item => item.specifier))].sort();
   const source = [
     header(output),
     `import { AppError, type RequestContext } from '${APP_CONTRACTS}';`,
     `import type { IModuleDataRuntime } from '${DATA_RUNTIME}';`,
     `import type { ${entityName} } from '${entityImport}';`,
     `import type { ${portName}${aliases.length ? `, ${aliases.join(', ')}` : ''} } from '${portImport}';`,
+    ...openerImports.map(specifier => `import { ${[...new Set(openers.filter(item => item.specifier === specifier).map(item => item.function))].sort().join(', ')} } from '${specifier}';`),
     '',
     `const REPOSITORY = ${JSON.stringify(built.definition.repositoryName)};`,
     `const PRIMARY_KEY = ${JSON.stringify(built.definition.primaryKey)} as const;`,
@@ -872,24 +876,64 @@ function renderAdapter(
     '',
     helperSource(),
     '',
-    `export function bind(runtime: IModuleDataRuntime): ${portName} {`,
+    // d1_418 s4: a port that opens a process keeps the request context the registry gives it; the others are bound by the runtime alone, as before.
+    `export function bind(runtime: IModuleDataRuntime${openers.length ? ', ctx?: RequestContext' : ''}): ${portName} {`,
     '  return {',
     bodies.join('\n'),
     '  };',
     '}',
     '',
     `export function create${portName}(ctx: RequestContext): ${portName} {`,
-    '  return bind(ctx.data.moduleData);',
+    `  return bind(ctx.data.moduleData${openers.length ? ', ctx' : ''});`,
     '}',
     '',
   ].join('\n');
-  const imports = [APP_CONTRACTS, DATA_RUNTIME, entityImport, portImport];
+  const imports = [APP_CONTRACTS, DATA_RUNTIME, entityImport, portImport, ...openerImports];
   const bad = auditImports(source, imports);
   if (bad) return { code: 'IMPORT_UNDECLARED', detail: bad };
   return { source, imports, runsStub: false, seeds: false, evidences: [] };
 }
 
-function renderMethod(name: string, params: readonly string[], entityName: string, locals: Set<string>): string | null {
+/** d1_418 s4: a process of the module the transition of this entity opens, as the workflowProcess def says (`opens`), with the names it gives to what the function receives. */
+export interface AdapterOpener {
+  transitionId: string;
+  function: string;
+  /** The import of the process file. */
+  specifier: string;
+  /** The property names of the input and the field of the entity each one is read from. */
+  idKey: string;
+  idPath: string;
+  fromKey: string;
+  fromPath: string;
+}
+
+export function adapterOpeners(entityName: string, entityRef: string, definitions: readonly M1Definition[]): AdapterOpener[] {
+  const prefix = entityRef.includes('/l1/') ? entityRef.slice(0, entityRef.indexOf('/l1/')) : '';
+  if (!prefix) return [];
+  const out: AdapterOpener[] = [];
+  for (const process of definitions.filter(item => item.artifactType === 'workflowProcess')) {
+    const opens = isRecord(process.data.opens) ? process.data.opens : null;
+    const input = opens && isRecord(opens.input) ? opens.input : null;
+    if (!opens || !input) continue;
+    const [eventEntity, transitionId] = text(opens.event).split('.');
+    const idRef = text(input.id).split('.');
+    const fromRef = text(input.from).split('.');
+    if (eventEntity !== entityName || !transitionId || idRef[0] !== entityName || fromRef[0] !== entityName || !idRef[1] || !fromRef[1]) continue;
+    if (!ident(text(opens.function)) || !ident(process.artifactId)) continue;
+    out.push({
+      transitionId,
+      function: text(opens.function),
+      specifier: importSpecifier(`${prefix}/l1/${process.moduleName}/layer_2_application/workflows/${process.artifactId}.defs.ts`, 'output'),
+      idKey: 'id',
+      idPath: idRef.slice(1).join('.'),
+      fromKey: 'from',
+      fromPath: fromRef.slice(1).join('.'),
+    });
+  }
+  return out.sort((left, right) => `${left.transitionId}.${left.function}`.localeCompare(`${right.transitionId}.${right.function}`));
+}
+
+function renderMethod(name: string, params: readonly string[], entityName: string, locals: Set<string>, openers: readonly AdapterOpener[] = []): string | null {
   const entityParam = params.find(param => param === entityName);
   const filter = params.find(param => param.endsWith('Filter'));
   if (name === 'create' && entityParam) {
@@ -937,6 +981,31 @@ function renderMethod(name: string, params: readonly string[], entityName: strin
       '      const table = await runtime.getTable<Row>(REPOSITORY);',
       '      const column = columnOf(PRIMARY_KEY[0]);',
       '      await table.delete({ where: { [column]: id } });',
+      '    },',
+    ].join('\n');
+  }
+  if (entityParam && name === 'transition' && params.includes('transitionId') && openers.length) {
+    const calls = openers.map(item => [
+      `      if (transitionId === ${JSON.stringify(item.transitionId)}) {`,
+      "        if (!ctx) throw new AppError('PORT_CONTEXT_MISSING', 'The port was bound without a request context, so it cannot open the process.', 500);",
+      `        await ${item.function}({ ${item.idKey}: readPath(record as unknown as Row, ${JSON.stringify(item.idPath)}) as ${entityName}[${JSON.stringify(item.idPath)}], ${item.fromKey}: before as ${entityName}[${JSON.stringify(item.fromPath)}] }, ctx);`,
+      '      }',
+    ].join('\n'));
+    return [
+      `    async transition(record: ${entityName}, transitionId: string): Promise<${entityName}> {`,
+      '      const table = await runtime.getTable<Row>(REPOSITORY);',
+      '      const where: Row = {};',
+      '      for (const field of PRIMARY_KEY) where[columnOf(field)] = readPath(record as unknown as Row, field);',
+      '      const stored = await table.findOne({ where });',
+      "      if (!stored) throw new AppError('NOT_FOUND', 'Record not found.', 404);",
+      '      const current = VERSION_FIELD ? readPath(fromRow(stored), VERSION_FIELD) : undefined;',
+      `      const before = readPath(fromRow(stored), ${JSON.stringify(openers[0].fromPath)});`,
+      '      const body = withVersion(record as unknown as Row, current);',
+      '      rejectDuplicate(await table.findMany(), body);',
+      '      const row = toRow(body);',
+      '      await table.update({ where, patch: row });',
+      ...calls,
+      '      return fromRow(row) as unknown as ' + entityName + ';',
       '    },',
     ].join('\n');
   }
