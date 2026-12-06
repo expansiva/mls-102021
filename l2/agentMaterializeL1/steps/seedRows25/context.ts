@@ -14,7 +14,7 @@ export interface SeedColumn {
   name: string;
   /** L4 field title. Empty when the def has none; the seed text then humanizes `name`. */
   title: string;
-  type: 'string' | 'integer' | 'number' | 'decimal' | 'boolean' | 'timestamp' | 'uuid' | 'enum' | 'object' | 'json' | 'unknown';
+  type: 'string' | 'integer' | 'number' | 'decimal' | 'boolean' | 'date' | 'timestamp' | 'uuid' | 'enum' | 'object' | 'json' | 'unknown';
   required: boolean;
   /** True when the l4 marks the field indexed, so persistence promotes it to a column. */
   indexed: boolean;
@@ -183,7 +183,7 @@ function serverAssignedOf(fields: unknown): Array<{ path: string; type: SeedColu
       if (!isRecord(meta)) continue;
       const path = prefix ? `${prefix}.${name}` : name;
       const type = columnType(meta);
-      if (meta.derived === true && meta.required === true && path !== 'id' && path !== 'version' && (type === 'string' || type === 'integer' || type === 'number' || type === 'decimal' || type === 'boolean' || type === 'timestamp')) out.push({ path, type });
+      if (meta.derived === true && meta.required === true && path !== 'id' && path !== 'version' && (type === 'string' || type === 'integer' || type === 'number' || type === 'decimal' || type === 'boolean' || type === 'date' || type === 'timestamp')) out.push({ path, type });
       if (isRecord(meta.fields)) walk(meta.fields, path);
     }
   };
@@ -334,7 +334,7 @@ function valueProblems(column: SeedColumn, value: unknown, path: string): string
   if (value === undefined || value === null || value === '') {
     return column.required ? [`${path} is required.`] : [];
   }
-  if (column.type === 'string' || column.type === 'timestamp' || column.type === 'uuid') {
+  if (column.type === 'string' || column.type === 'date' || column.type === 'timestamp' || column.type === 'uuid') {
     if (typeof value !== 'string') return [`${path} is not a ${column.type}.`];
     if (column.maxLength !== null && value.length > column.maxLength) return [`${path} is longer than ${column.maxLength}.`];
     if (column.pattern && !new RegExp(column.pattern, 'u').test(value)) return [`${path} does not match ${column.pattern}.`];
@@ -499,6 +499,7 @@ function placeholder(column: SeedColumn, token: string, uuidFor: (name: string) 
   }
   if (column.type === 'json') return Promise.resolve({});
   if (column.type === 'boolean') return Promise.resolve(true);
+  if (column.type === 'date') return Promise.resolve('2026-01-01');
   if (column.type === 'timestamp') return Promise.resolve('2026-01-01T00:00:00.000Z');
   if (column.type === 'uuid') return uuidFor(token);
   if (column.type === 'enum') return Promise.resolve(column.enumValues[0] ?? '');
@@ -547,6 +548,10 @@ export function readSeedValue(unit: SeedTableUnit, row: Record<string, unknown>,
 
 /** The smallest valid value of a server-assigned scalar. A stamp reuses a time the row already has. */
 export function serverAssignedValue(type: SeedColumn['type'], row: Record<string, unknown>): unknown {
+  if (type === 'date') {
+    const known = JSON.stringify(row).match(/\d{4}-\d{2}-\d{2}/u);
+    return known ? known[0] : '2026-01-01';
+  }
   if (type === 'timestamp') {
     const known = JSON.stringify(row).match(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/u);
     return known ? known[0] : '2026-01-01T00:00:00.000Z';

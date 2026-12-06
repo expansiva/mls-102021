@@ -13,7 +13,7 @@ export interface ScalarForm {
   /** The type of the column when the field has a column of its own (indexed or promoted). */
   sql: 'TEXT' | 'INTEGER' | 'NUMERIC' | 'BOOLEAN' | 'TIMESTAMPTZ';
   /** The kind of value the seed writes. */
-  seed: 'string' | 'integer' | 'number' | 'decimal' | 'boolean' | 'timestamp' | 'uuid';
+  seed: 'string' | 'integer' | 'number' | 'decimal' | 'boolean' | 'date' | 'timestamp' | 'uuid';
 }
 
 export const SCALAR_FORMS: Readonly<Record<MdmScalarKind, ScalarForm>> = {
@@ -24,7 +24,8 @@ export const SCALAR_FORMS: Readonly<Record<MdmScalarKind, ScalarForm>> = {
   // d1_373: an amount is an exact decimal text (rt347: `ScalarOf<'money'>` is `string`, the `NUMERIC` column returns text); the seed writes the text, never a float.
   money: { ts: 'string', sql: 'NUMERIC', seed: 'decimal' },
   boolean: { ts: 'boolean', sql: 'BOOLEAN', seed: 'boolean' },
-  date: { ts: 'string', sql: 'TEXT', seed: 'string' },
+  // d1_417 s2: the platform keeps a date as `YYYY-MM-DD`, so the seed writes one; the entity and the column stay text.
+  date: { ts: 'string', sql: 'TEXT', seed: 'date' },
   timestamp: { ts: 'string', sql: 'TIMESTAMPTZ', seed: 'timestamp' },
   uuid: { ts: 'string', sql: 'TEXT', seed: 'uuid' },
 };

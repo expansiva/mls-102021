@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import { tarefasTree } from '/_102021_/l2/agentMaterializeL1/testing/tarefasFixture.js';
 import { applySeedAnchors } from '/_102034_/l1/monitor/layer_3_usecases/testsUsecases.js';
-import { draftScenarioRow, referenceSeedUnit, seedRowProblems, seedScenariosOf } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
+import { draftScenarioRow, referenceSeedUnit, seedRowProblems, seedScenariosOf, serverAssignedValue } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
 import { completeInitialRows } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/agentM12SeedRowUnit.js';
 import { takenSeedTables } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/agentM12SeedRows.js';
 
@@ -167,4 +167,28 @@ void test('d1_373: the human text of a seed unit names a decimal field and says 
   const unit = { scenarioId: 's', tableId: 't', entityId: 'E', description: '', initialData: '', createText: '', fieldsText: '', uniqueKeys: [], states: [], columns: [{ name: 'price', title: '', type: 'decimal', required: true, indexed: false, enumValues: [], pattern: '', maxLength: null, min: null, max: null, fields: [] }] } as never;
   assert.match(seedRowsHuman(unit), /price:decimal required/u);
   assert.match(seedRowsHuman(unit), /A `decimal` field is a decimal text such as "12\.30", never a JSON number\./u);
+});
+
+// d1_417 s2: the seed obeys the `date` type of the defs: the platform keeps a date as YYYY-MM-DD, free text stays text.
+const DATED_ONTOLOGY = ENTRY_ONTOLOGY.replace('"fields": {\n          "name": {', `"fields": {
+          "due": { "type": "date", "required": true, "title": "Due" },
+          "stamp": { "type": "timestamp", "required": true, "title": "Stamp" },
+          "name": {`);
+
+void test('d1_417 s2: a required date column gets a YYYY-MM-DD seed, a timestamp stays ISO and free text stays text', async () => {
+  assert.notEqual(DATED_ONTOLOGY, ENTRY_ONTOLOGY);
+  const drafted = await draftScenarioRow(entryUnit(DATED_ONTOLOGY, []));
+  assert.ok('row' in drafted, 'problems' in drafted ? drafted.problems.join('; ') : '');
+  const details = drafted.row.details as Record<string, unknown>;
+  assert.equal(details.due, '2026-01-01');
+  assert.equal(details.stamp, '2026-01-01T00:00:00.000Z');
+  assert.equal(typeof details.name, 'string');
+  assert.match(String(details.name), /1$/u, 'free text keeps the "<title> <n>" form');
+  assert.equal(seedRowProblems(entryUnit(DATED_ONTOLOGY, []), [drafted.row]).length, 0);
+  assert.match(seedRowProblems(entryUnit(DATED_ONTOLOGY, []), [{ ...drafted.row, details: { ...details, due: 7 } }]).join(' '), /due is not a date/u);
+});
+
+void test('d1_417 s2: a server-assigned date reuses a date the row already has, else the default', () => {
+  assert.equal(serverAssignedValue('date', { at: '2026-03-04T10:00:00.000Z' }), '2026-03-04');
+  assert.equal(serverAssignedValue('date', {}), '2026-01-01');
 });
