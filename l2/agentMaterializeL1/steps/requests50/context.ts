@@ -914,9 +914,14 @@ async function loadConsumeRequestContext(ctx: M12Context, unit: M12Unit, repair?
     ].join('\n\n')));
     const maps = inboundMapsOf(item.item.row);
     if (maps.length) {
+      const fixed = maps.some(map => 'value' in map);
       parts.push(section(`Mapped fields of ${item.route} (inboundMaps)`, [
         'The usecase receives each of these fields only from the named path of `input.payload`, checked for presence and type like every other field of the payload, with no default value, no literal and no other path. A field of the usecase that is not listed here stays as it is today.',
-        ...maps.map(map => `- \`${map.field}\` (a field of this module) comes from \`input.payload.${payloadPathOf(map.from)}\` (the record the publisher wrote).`),
+        // d1_425: a fixed value is the one exception: the def says it, the route writes exactly that literal.
+        ...(fixed ? ['A field listed as a fixed value is the exception: the event says it and the record of the publisher does not. Do not read it from `input.payload`. Write exactly that literal, as the def spells it, in the call of the usecase.'] : []),
+        ...maps.map(map => 'value' in map
+          ? `- \`${map.field}\` (a field of this module) is the fixed value ${JSON.stringify(map.value)}.`
+          : `- \`${map.field}\` (a field of this module) comes from \`input.payload.${payloadPathOf(map.from)}\` (the record the publisher wrote).`),
       ].join('\n')));
     }
   }
@@ -1263,15 +1268,20 @@ export function consumeMessageProblems(code: string, names: readonly string[], c
   return problems;
 }
 
-/** `inboundMaps` on a consume request row: `{ field, from }`, both non-empty strings. Absent or empty means the route is unchanged. */
-export function inboundMapsOf(row: Record<string, unknown>): { field: string; from: string }[] {
+/** A row of `inboundMaps`: a copy from the record of the publisher (`from`), or (d1_425) a fixed value the def states (`value`). */
+export type InboundMapRow = { field: string; from: string } | { field: string; value: string };
+
+/** `inboundMaps` on a consume request row: `{ field, from }` or `{ field, value }`, both non-empty strings. Absent or empty means the route is unchanged. */
+export function inboundMapsOf(row: Record<string, unknown>): InboundMapRow[] {
   if (!Array.isArray(row.inboundMaps)) return [];
-  const out: { field: string; from: string }[] = [];
+  const out: InboundMapRow[] = [];
   for (const item of row.inboundMaps) {
     if (!isRecord(item)) continue;
     const field = String(item.field ?? '');
     const from = String(item.from ?? '');
-    if (field && from) out.push({ field, from });
+    const value = String(item.value ?? '');
+    if (field && value && !from) out.push({ field, value });
+    else if (field && from) out.push({ field, from });
   }
   return out;
 }
@@ -1431,6 +1441,42 @@ function literalOnPath(objectInner: string, segments: readonly string[]): boolea
   return false;
 }
 
+/**
+ * d1_425: the literal that is the value of property path `segments` inside an object literal, as written (`'academia'`, `3`, `true`), or null when that value is not a literal.
+ * Apart from `literalOnPath`, which the copy rows keep as they were, this one ends a quoted literal at its quote.
+ */
+function literalAt(objectInner: string, segments: readonly string[]): string | null {
+  let at = 0;
+  while (at < objectInner.length) {
+    const char = objectInner[at];
+    if (char === "'" || char === '"' || char === '`') { at = skipLiteral(objectInner, at); continue; }
+    if (char === '{') {
+      const close = matchingBrace(objectInner, at);
+      at = close < 0 ? objectInner.length : close + 1;
+      continue;
+    }
+    const keyMatch = /^(?:([A-Za-z_$][\w$]*)|(['"])([^'"]+)\2)\s*:/u.exec(objectInner.slice(at));
+    if (!keyMatch || keyMatch[1] !== segments[0] && keyMatch[3] !== segments[0]) { at += 1; continue; }
+    let valueAt = at + keyMatch[0].length;
+    while (valueAt < objectInner.length && /\s/u.test(objectInner[valueAt])) valueAt += 1;
+    if (segments.length === 1) {
+      const literal = /^(?:'[^']*'|"[^"]*"|`[^`$]*`|-?\d+(?:\.\d+)?\b|true\b|false\b)/u.exec(objectInner.slice(valueAt));
+      if (literal) return literal[0];
+    } else if (objectInner[valueAt] === '{') {
+      const close = matchingBrace(objectInner, valueAt);
+      const inner = close >= 0 ? literalAt(objectInner.slice(valueAt + 1, close), segments.slice(1)) : null;
+      if (inner !== null) return inner;
+    }
+    at = valueAt;
+  }
+  return null;
+}
+
+/** The text of a string literal as written (`'academia'` is `academia`); a number or a boolean is its own text. */
+function literalText(literal: string): string {
+  return /^(['"`])([\s\S]*)\1$/u.test(literal) ? literal.slice(1, -1) : literal;
+}
+
 function usecaseObjectInners(body: string, names: readonly string[]): string[] {
   const clean = withoutComments(body);
   const inners: string[] = [];
@@ -1454,19 +1500,30 @@ function usecaseObjectInners(body: string, names: readonly string[]): string[] {
  */
 export function inboundMapProblems(
   code: string,
-  maps: readonly { route: string; field: string; from: string }[],
+  maps: readonly ({ route: string } & InboundMapRow)[],
   usesByRoute: ReadonlyMap<string, readonly string[]>,
 ): string[] {
   const bodies = requestsObjectBodies(code);
+  const written = requestsObjectBodies(code, { keepStrings: true });
   const problems: string[] = [];
   for (const map of maps) {
     const body = bodies.get(map.route) ?? '';
+    const fieldPath = consumerPathOf(map.field);
+    const names = usesByRoute.get(map.route) ?? [];
+    // d1_425: a fixed value of the def is the literal the call of the usecase carries, exactly. Another literal, or none, is refused.
+    if ('value' in map) {
+      const found = fieldPath.length ? names.flatMap(name => usecaseObjectInners(written.get(map.route) ?? '', [name]).map(inner => literalAt(inner, fieldPath))) : [];
+      if (!found.some(literal => literal !== null && literalText(literal) === map.value)) {
+        problems.push(found.some(literal => literal !== null)
+          ? `INBOUND_VALUE_WRONG: route ${map.route} assigns another literal to \`${map.field}\`. The def says the fixed value ${JSON.stringify(map.value)}: write exactly that literal in the call of the usecase.`
+          : `INBOUND_VALUE_MISSING: route ${map.route} does not assign the fixed value ${JSON.stringify(map.value)} to \`${map.field}\` in the call of the usecase. The def says it: write that literal there.`);
+      }
+      continue;
+    }
     const payload = payloadPathOf(map.from).split('.').filter(Boolean);
     if (!readsPayloadPath(body, payload)) {
       problems.push(`INBOUND_MAP_UNREAD: route ${map.route} must read \`input.payload.${payload.join('.')}\` for \`${map.field}\` (the record the publisher wrote). A missing read, another path or a value that is not that chain does not count.`);
     }
-    const fieldPath = consumerPathOf(map.field);
-    const names = usesByRoute.get(map.route) ?? [];
     if (fieldPath.length && names.some(name => usecaseObjectInners(body, [name]).some(inner => literalOnPath(inner, fieldPath)))) {
       problems.push(`INBOUND_MAP_LITERAL: route ${map.route} assigns a literal to \`${map.field}\`. The usecase receives that field only from \`input.payload.${payload.join('.')}\`, with no literal and no default.`);
     }
@@ -1505,7 +1562,7 @@ export function requestGate(code: string, input: {
   /** Message types of the routes that receive an event (d1_225): each is the envelope the runtime passes, with `payload`. */
   consumeMessages?: readonly string[];
   /** d1_415: consume routes whose def names `inboundMaps`. Absent: the gate is unchanged. */
-  inboundMaps?: readonly { route: string; field: string; from: string }[];
+  inboundMaps?: readonly ({ route: string } & InboundMapRow)[];
   /** The repository ports and the usecases of the module (d1_227): a request service uses no repository and calls a usecase. */
   ports?: readonly string[];
   usecases?: readonly string[];

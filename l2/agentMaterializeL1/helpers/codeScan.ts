@@ -4,7 +4,7 @@
 // the TypeScript compiler, so this is a small scanner: it masks comments and string contents (offsets kept) and walks the
 // braces (d1_258: the spans of strings, comments and regex literals come from `codeTokens.ts`). Used to find the value of `export const requests = { … }` and the property of each route.
 
-import { scanCode } from '/_102021_/l2/agentMaterializeL1/helpers/codeTokens.js';
+import { scanCode, withoutComments } from '/_102021_/l2/agentMaterializeL1/helpers/codeTokens.js';
 
 /**
  * `code` with comments blanked and string/template/regex contents replaced by `_`: same length, quotes and structure kept. The spans come
@@ -29,7 +29,7 @@ export function maskCode(code: string): string {
  * repeat the keys): key → masked text of the property, from the key to the comma that ends it. Empty when the file has no
  * such object literal.
  */
-export function requestsObjectBodies(code: string): Map<string, string> {
+export function requestsObjectBodies(code: string, options: { keepStrings?: boolean } = {}): Map<string, string> {
   const masked = maskCode(code);
   const out = new Map<string, string>();
   const head = /export\s+const\s+requests\b/u.exec(masked);
@@ -69,7 +69,8 @@ export function requestsObjectBodies(code: string): Map<string, string> {
       else if (')]}'.includes(char)) { if (nested === 0) break; nested -= 1; }
       else if (char === ',' && nested === 0) break;
     }
-    if (key) out.set(key, masked.slice(from, index));
+    // d1_425: with `keepStrings` the text is the code with comments blanked and strings as written (the same offsets), for a gate that reads a literal.
+    if (key) out.set(key, options.keepStrings ? withoutComments(code).slice(from, index) : masked.slice(from, index));
   }
   return out;
 }

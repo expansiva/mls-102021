@@ -230,3 +230,37 @@ void test('d1_415 s2: inboundMaps adds one line per field and a route without it
   const stripped = loaded.human.replace(/\n## Mapped fields of stock\.purchasing\.goodsReceived \(inboundMaps\)[\s\S]*?(?=\n## |\n$)/u, '');
   assert.equal(stripped, plain.human, 'without the new section the prompt is the one of a route that has no inboundMaps');
 });
+
+void test('d1_425 s3: a fixed value of the def is the literal the call of the usecase carries, exactly; another literal or none is refused; a copy row still refuses a literal', async () => {
+  const loaded = await loadRequestContext(ctxOf(files()), unit());
+  const maps = [
+    { route: ROUTE, field: 'StockMove.productId', from: 'Receipt.lines' },
+    { route: ROUTE, field: 'StockMove.kind', value: 'entry' },
+  ];
+  const gate = { header: RECORDED.split('\n')[0], contractsInterface: loaded.contractsInterface, routes: loaded.routes, project: PROJECT, moduleName: MODULE, pageId: 'purchasing', serveUses: loaded.serveUses, inboundMaps: maps };
+  const reading = RECORDED.replace(
+    'for (const line of input.payload.lines) await createStockMove({ productId: line.productId, quantity: line.quantity }, ctx);',
+    "const { lines } = input.payload;\n      for (const line of lines) await createStockMove({ productId: line.productId, quantity: line.quantity, kind: 'entry' }, ctx);",
+  );
+  const mine = (code: string) => requestGate(code, gate).filter(item => item.startsWith('INBOUND_'));
+  assert.deepEqual(mine(reading), [], 'the exact literal passes');
+  assert.deepEqual(mine(reading.replace("kind: 'entry'", 'kind: "entry"')), [], 'the quotes do not matter');
+  assert.ok(mine(reading.replace("kind: 'entry'", "kind: 'exit'")).some(item => item.startsWith('INBOUND_VALUE_WRONG') && item.includes('StockMove.kind') && item.includes('"entry"')), 'another literal');
+  assert.ok(mine(reading.replace(", kind: 'entry'", '')).some(item => item.startsWith('INBOUND_VALUE_MISSING') && item.includes('StockMove.kind')), 'no literal');
+  assert.ok(mine(reading.replace("kind: 'entry'", 'kind: line.kind')).some(item => item.startsWith('INBOUND_VALUE_MISSING')), 'a value read from the message is not the literal');
+  assert.ok(mine(reading.replace('productId: line.productId', 'productId: 3')).some(item => item.startsWith('INBOUND_MAP_LITERAL') && item.includes('StockMove.productId')), 'a copy row still refuses a literal');
+  assert.ok(mine(reading.replace('const { lines } = input.payload;', 'const lines = input.payload.other;')).some(item => item.startsWith('INBOUND_MAP_UNREAD')), 'and a copy row still must be read');
+});
+
+void test('d1_425 s3: the prompt shows a fixed value as the literal to write, and a route with only copy rows keeps the prompt it had', async () => {
+  const copy = unit();
+  (copy.definition.data.requests as Record<string, unknown>[])[0].inboundMaps = [{ field: 'StockMove.productId', from: 'Receipt.lines' }];
+  const before = await loadRequestContext(ctxOf(files()), copy);
+  assert.equal(before.human.includes('fixed value'), false);
+  const mixed = unit();
+  (mixed.definition.data.requests as Record<string, unknown>[])[0].inboundMaps = [{ field: 'StockMove.productId', from: 'Receipt.lines' }, { field: 'StockMove.kind', value: 'entry' }];
+  const loaded = await loadRequestContext(ctxOf(files()), mixed);
+  assert.match(loaded.human, /- `StockMove\.kind` \(a field of this module\) is the fixed value "entry"\./u);
+  assert.match(loaded.human, /A field listed as a fixed value is the exception/u);
+  assert.match(loaded.human, /`StockMove\.productId` \(a field of this module\) comes from `input\.payload\.lines`/u);
+});
