@@ -1,7 +1,8 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/gate.ts" enhancement="_blank"/>
 
-import { D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX, D1_ARRIVAL_VALUE_ROUTE_PREFIX, D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_GAP_NONE, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_PROCESS_OPENER_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1ArrivalNotFoundGap, type D1ArrivalValueGap, type D1CallInputGap, type D1DerivedSourcesGap, type D1FieldOriginGap, type D1InputArtifacts, type D1MdmArgumentGap, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_RECORD_TARGET_ROUTE_PREFIX, D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX, D1_ARRIVAL_VALUE_ROUTE_PREFIX, D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_GAP_NONE, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_PROCESS_OPENER_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1ArrivalNotFoundGap, type D1RecordTargetGap, type D1ArrivalValueGap, type D1CallInputGap, type D1DerivedSourcesGap, type D1FieldOriginGap, type D1InputArtifacts, type D1MdmArgumentGap, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { ARRIVAL_NOT_FOUND_PATH, arrivalNotFoundRoute } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalNotFound.js';
+import { RECORD_TARGET_PATH, recordTargetRoute } from '/_102021_/l2/agentDefsL1/steps/input20/recordTarget.js';
 import { ARRIVAL_VALUE_PATH, arrivalValueConforms, arrivalValueRoute } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalValue.js';
 import { derivedSourcePath, derivedSourcesRoute } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { fieldOriginKey, fieldOriginRoute } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
@@ -93,7 +94,24 @@ export const ARRIVAL_VALUE_PAGE = 'arrivalValue';
 
 /** A unit of an arrival with no contract route: a fixed value (d1_425) or what to do when the person of a role is not found (d1_429). They are asked, kept and checked the same way. */
 export function isArrivalValueUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
-  return unit.route.startsWith(D1_ARRIVAL_VALUE_ROUTE_PREFIX) || unit.route.startsWith(D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX);
+  return unit.route.startsWith(D1_ARRIVAL_VALUE_ROUTE_PREFIX) || unit.route.startsWith(D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX) || unit.route.startsWith(D1_RECORD_TARGET_ROUTE_PREFIX);
+}
+
+export const RECORD_TARGET_PAGE = 'recordTarget';
+
+/** d1_436: one unit per `record` field that names no target. One gap: an entity among the candidates, or `none`. Listed by the derivation, so a receipt that answers it keeps it by its `gapKey`. */
+export function recordTargetUnits(gaps: readonly D1RecordTargetGap[]): Array<Omit<D1ResolveUnit, 'unitId'>> {
+  return [...gaps].sort((left, right) => recordTargetRoute(left.entityId, left.path).localeCompare(recordTargetRoute(right.entityId, right.path))).map(gap => ({
+    route: recordTargetRoute(gap.entityId, gap.path),
+    pageId: RECORD_TARGET_PAGE,
+    gaps: [{
+      gapId: 'g0',
+      path: RECORD_TARGET_PATH,
+      kind: 'recordTarget' as const,
+      reason: gap.reason,
+      candidates: [...gap.candidates, D1_GAP_NONE],
+    }],
+  }));
 }
 
 export const ARRIVAL_NOT_FOUND_PAGE = 'arrivalNotFound';
@@ -311,6 +329,7 @@ export function resolveUnits(
   argumentGaps: readonly D1MdmArgumentGap[] = [],
   valueGaps: readonly D1ArrivalValueGap[] = [],
   notFoundGaps: readonly D1ArrivalNotFoundGap[] = [],
+  recordGaps: readonly D1RecordTargetGap[] = [],
 ): D1ResolveUnit[] {
   const routes: Array<Omit<D1ResolveUnit, 'unitId'>> = [];
   for (const [pageId, definition] of readContractV2(artifacts.contractTexts)) {
@@ -339,6 +358,7 @@ export function resolveUnits(
     mdmArgumentGaps: argumentGaps,
     arrivalValueGaps: valueGaps,
     arrivalNotFoundGaps: notFoundGaps,
+    recordTargetGaps: recordGaps,
   }));
   // d1_418 s1: the process-opener units come from the L4 itself, not from the input20 selection.
   routes.push(...processOpenerUnits(artifacts));
@@ -354,6 +374,7 @@ export function selectionAskedUnits(selection: {
   mdmArgumentGaps?: ReadonlyArray<D1MdmArgumentGap>;
   arrivalValueGaps?: ReadonlyArray<D1ArrivalValueGap>;
   arrivalNotFoundGaps?: ReadonlyArray<D1ArrivalNotFoundGap>;
+  recordTargetGaps?: ReadonlyArray<D1RecordTargetGap>;
 }): Array<Omit<D1ResolveUnit, 'unitId'>> {
   return [
     ...callInputUnits(selection.callInputGaps ?? []),
@@ -363,6 +384,7 @@ export function selectionAskedUnits(selection: {
     ...mdmArgumentUnits(selection.mdmArgumentGaps ?? []),
     ...arrivalValueUnits(selection.arrivalValueGaps ?? []),
     ...arrivalNotFoundUnits(selection.arrivalNotFoundGaps ?? []),
+    ...recordTargetUnits(selection.recordTargetGaps ?? []),
   ];
 }
 

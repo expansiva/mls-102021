@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/worker.ts" enhancement="_blank"/>
 
 import type { D2ContractV2Definition, D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
-import { D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX, D1_ARRIVAL_VALUE_ROUTE_PREFIX, D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_PROCESS_OPENER_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_RECORD_TARGET_ROUTE_PREFIX, D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX, D1_ARRIVAL_VALUE_ROUTE_PREFIX, D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_PROCESS_OPENER_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import type { D1ResolveUnit } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 
 export const RESOLVE_TOOL_NAME = 'resolveRouteGaps';
@@ -79,6 +79,7 @@ function callHeading(route: string): string {
   if (route.startsWith(D1_DERIVED_ROUTE_PREFIX)) return `Read computed from other entities (${route.slice(D1_DERIVED_ROUTE_PREFIX.length)}).`;
   if (route.startsWith(D1_REQUEST_SOURCES_ROUTE_PREFIX)) return `Calculated fields of ${route.slice(D1_REQUEST_SOURCES_ROUTE_PREFIX.length)}.`;
   if (route.startsWith(D1_REQUEST_VALUE_ROUTE_PREFIX)) return `Value returned by ${route.slice(D1_REQUEST_VALUE_ROUTE_PREFIX.length)}.`;
+  if (route.startsWith(D1_RECORD_TARGET_ROUTE_PREFIX)) return `The entity the field ${route.slice(D1_RECORD_TARGET_ROUTE_PREFIX.length)} points at. Answer it only if the L4 says it; none otherwise.`;
   if (route.startsWith(D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX)) return `What the module does when the person of ${route.slice(D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX.length)} is not found. Answer it only if the L4 says it; none otherwise.`;
   if (route.startsWith(D1_ARRIVAL_VALUE_ROUTE_PREFIX)) return `The fixed value of ${route.slice(D1_ARRIVAL_VALUE_ROUTE_PREFIX.length)}. Answer it only if the description of the event says it; none otherwise.`;
   if (route.startsWith(D1_FIELD_ORIGIN_ROUTE_PREFIX)) return `Where ${route.slice(D1_FIELD_ORIGIN_ROUTE_PREFIX.length)} gets its value. Choose one candidate; there is no none.`;

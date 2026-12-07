@@ -67,7 +67,7 @@ function renderParts(
 async function domainRequest(
   project: number,
   moduleName: string,
-  snapshot: { selection: { entities: string[]; tables: Array<{ tableId: string; entity: string }> }; files: Array<{ artifactType: string; identity: string; defPath: string; action: string }> },
+  snapshot: { selection: { entities: string[]; recordTargets?: Record<string, string>; tables: Array<{ tableId: string; entity: string }> }; files: Array<{ artifactType: string; identity: string; defPath: string; action: string }> },
 ): Promise<D1DomainRequest> {
   const indexText = await readLogical(project, inputPaths(moduleName).ontologyIndex);
   const rulesText = await readLogical(project, inputPaths(moduleName).rules);
@@ -102,6 +102,7 @@ async function domainRequest(
     moduleName,
     selection: {
       entities: [...snapshot.selection.entities],
+      ...(snapshot.selection.recordTargets ? { recordTargets: { ...snapshot.selection.recordTargets } } : {}),
       tables: snapshot.selection.tables.map(table => ({ tableId: table.tableId, entity: table.entity })),
       files: snapshot.files.map(file => ({
         artifactType: file.artifactType,

@@ -164,7 +164,7 @@ export interface D1RequestRelatedField {
 }
 
 /** What a gap asks (d1_62). Each kind has its own closed candidates, computed by code. */
-export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'derivedMeasure' | 'derivedWhere' | 'derivedWindow' | 'derivedGrain' | 'derivedGroup' | 'arrivalValue' | 'arrivalNotFound' | 'fieldOrigin' | 'mdmArgument' | 'processOpener';
+export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'derivedMeasure' | 'derivedWhere' | 'derivedWindow' | 'derivedGrain' | 'derivedGroup' | 'arrivalValue' | 'arrivalNotFound' | 'recordTarget' | 'fieldOrigin' | 'mdmArgument' | 'processOpener';
 
 /** The answer that leaves a gap open. Always the last candidate. */
 export const D1_GAP_NONE = 'none';
@@ -255,6 +255,16 @@ export interface D1ArrivalNotFoundGap {
   candidates: D1ArrivalNotFoundChoice[];
   /** The required fields of the creation (not derived) that no row of the map fills. */
   missing: string[];
+  /** What the model reads, built by code from the L4. */
+  reason: string;
+}
+
+/** d1_436: the question of a `record` field that names no target (no `to`, no `fields`): which entity does it point at. `candidates` are the targets of the other `record` fields of the same entity, never `none`. */
+export interface D1RecordTargetGap {
+  entityId: string;
+  /** The path of the field in the entity, as the ontology writes it. */
+  path: string;
+  candidates: string[];
   /** What the model reads, built by code from the L4. */
   reason: string;
 }
@@ -405,6 +415,9 @@ export const D1_ARRIVAL_VALUE_ROUTE_PREFIX = 'arrivalValue:';
 
 /** d1_429: what the module does when the person of an arrival is not found, `arrivalNotFound:<publisher>.<event>:<Entity>`. It has no contract route. */
 export const D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX = 'arrivalNotFound:';
+
+/** d1_436: the target of a `record` that names none, `recordTarget:<Entity>.<path>`. It has no contract route. */
+export const D1_RECORD_TARGET_ROUTE_PREFIX = 'recordTarget:';
 
 /** The route an MDM-argument unit of resolve25 is named by, per route field: `mdmArgument:<route>.<field>`. */
 export const D1_MDM_ARGUMENT_ROUTE_PREFIX = 'mdmArgument:';
@@ -566,6 +579,10 @@ export interface D1InputSnapshot {
     arrivalValueGaps?: D1ArrivalValueGap[];
     /** d1_429: the arrivals that find a role of the MDM by the id of the map and ask what to do when it is not there. Absent when there is none. */
     arrivalNotFoundGaps?: D1ArrivalNotFoundGap[];
+    /** d1_436: the `record` fields that name no target and ask for one. Absent when there is none. */
+    recordTargetGaps?: D1RecordTargetGap[];
+    /** d1_436: the accepted answers, `<Entity>.<path>` → an entity of the module or `none`. Present with the gaps. */
+    recordTargets?: Record<string, string>;
     /** d1_425: the values that passed the check, held arrivals included. Present with the gaps; the report lists them as `arrivalValues`. */
     arrivalValues?: D1ArrivalValue[];
   };

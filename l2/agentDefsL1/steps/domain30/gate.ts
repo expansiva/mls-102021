@@ -74,6 +74,8 @@ interface RecordRef {
   path: string;
   to: string[] | null;
   shape: boolean;
+  /** d1_436: the field has no `to` at all (not a malformed one). */
+  unset: boolean;
   /** L4 `required === true`. Absent is not required, same as persistence. */
   required: boolean;
 }
@@ -147,7 +149,7 @@ export function buildD1Domain(request: D1DomainRequest): D1DomainBuild {
   const refs = [...bags.values()].flatMap(bag => bag.refs);
   const resolutions = new Map<string, Resolved>();
   const extracted = new Map<string, string>();
-  resolveRefs(refs, nested, known, resolutions, extracted, problems, blocked);
+  resolveRefs(refs, nested, known, resolutions, extracted, problems, blocked, request.selection.recordTargets);
 
   const order = orderOf(refs, resolutions, extracted, nested);
   const cycles = order.cycles;
@@ -442,9 +444,20 @@ function resolveRefs(
   extracted: Map<string, string>,
   problems: D1DomainProblem[],
   blocked: Set<string>,
+  recordTargets?: Readonly<Record<string, string>>,
 ): void {
   for (const ref of refs) {
     const origin = `${ref.entityId}.record.fields.${ref.path}.to`;
+    // d1_436: a `record` with no `to` and no `fields` points where resolve25 answered; `none` names the gap and the refusal stays as it is.
+    if (ref.unset && recordTargets) {
+      const answered = recordTargets[`${ref.entityId}.${ref.path}`];
+      if (answered && answered !== 'none') {
+        ref.to = [answered];
+        ref.shape = false;
+      } else if (answered === 'none') {
+        review(problems, 'RECORD_TARGET_UNSTATED', origin, `Record ${ref.entityId}.${ref.path} names no target and the L4 does not say which entity it points at. Say it in the description of the field, or give the field a \`to\`.`);
+      }
+    }
     if (ref.shape || !ref.to) {
       error(problems, 'REFERENCE_SHAPE', origin, `Record ${ref.entityId}.${ref.path} has no target list.`);
       blocked.add(ref.entityId);
@@ -1101,7 +1114,7 @@ function collectRefs(fields: Record<string, unknown>, entityId: string, prefix: 
     const path = prefix ? `${prefix}.${key}` : key;
     if (text(raw.type) === 'record') {
       const parsed = readTo(raw.to);
-      into.push({ entityId, path, to: parsed.ok ? parsed.ids : null, shape: !parsed.ok, required: raw.required === true });
+      into.push({ entityId, path, to: parsed.ok ? parsed.ids : null, shape: !parsed.ok, unset: raw.to === undefined && raw.fields === undefined, required: raw.required === true });
     }
     if (text(raw.type) === 'object' && isRecord(raw.fields) && !Array.isArray(raw.fields)) {
       collectRefs(raw.fields, entityId, path, into);

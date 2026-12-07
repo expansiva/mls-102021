@@ -39,6 +39,7 @@ import { applyResolutions, inputNamesOf } from '/_102021_/l2/agentDefsL1/steps/i
 import { applySecretSources } from '/_102021_/l2/agentDefsL1/steps/input20/secretSources.js';
 import { pluginGapsOf, pluginLinksOf, pluginMarksOf } from '/_102021_/l2/agentDefsL1/steps/input20/pluginLinks.js';
 import { arrivalNotFoundAnswers, arrivalNotFoundGaps } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalNotFound.js';
+import { recordTargetGaps, recordTargetsOf } from '/_102021_/l2/agentDefsL1/steps/input20/recordTarget.js';
 import { arrivalValueGaps, arrivalValuesOf } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalValue.js';
 import { consumeLinesOf, deriveConsumeRequests } from '/_102021_/l2/agentDefsL1/steps/input20/deriveConsume.js';
 import { deriveProcessUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/deriveProcess.js';
@@ -352,6 +353,9 @@ export function buildD1InputSnapshot(
   // d1_429: an arrival that finds a role of the MDM by the id of the map asks what to do when the person is not there; the accepted answers close the entry, the others hold the arrival.
   const notFoundGaps = arrivalNotFoundGaps({ lines: consumeLines, entities: artifacts.entities });
   const notFoundAnswers = arrivalNotFoundAnswers(notFoundGaps, answers);
+  // d1_436: a `record` field that names no target asks which entity it points at (resolve25); the domain step reads the answer.
+  const recordGaps = recordTargetGaps(artifacts.entities);
+  const recordTargets = recordTargetsOf(recordGaps, answers);
   requests.push(...deriveConsumeRequests({
     moduleName,
     lines: consumeLines,
@@ -584,6 +588,7 @@ export function buildD1InputSnapshot(
       ...(pendingArrivals.length ? { pendingArrivals } : {}),
       ...(valueGaps.length ? { arrivalValueGaps: valueGaps, arrivalValues } : {}),
       ...(notFoundGaps.length ? { arrivalNotFoundGaps: notFoundGaps } : {}),
+      ...(recordGaps.length ? { recordTargetGaps: recordGaps, recordTargets } : {}),
       ...(pluginGaps.length ? { pluginGaps } : {}),
     },
     files,

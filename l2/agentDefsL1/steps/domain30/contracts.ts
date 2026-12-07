@@ -25,6 +25,8 @@ export interface D1DomainTableRef {
 /** The slice of the input20 inventory this step reads. Matching is by exact id. */
 export interface D1DomainSelection {
   entities: string[];
+  /** d1_436: the entity a `record` field with no `to` points at, as resolve25 answered it (`<Entity>.<path>` → an entity, or `none`). Absent: no field asked. */
+  recordTargets?: Record<string, string>;
   files: D1DomainFile[];
   tables: D1DomainTableRef[];
 }
