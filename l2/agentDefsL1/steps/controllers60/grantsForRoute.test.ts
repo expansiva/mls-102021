@@ -116,7 +116,13 @@ void test('a command that writes A and only reads B for a check asks for A, not 
   const written = writtenEntities(['updateA', 'listB'], usecases);
   assert.deepEqual([...written], [SHOWN]);
   assert.deepEqual(ids(grantsForRoute({ actors: ACTOR, entities: [SHOWN, SOURCE], returned: [], written, grants })), ['readA']);
-  assert.deepEqual(ids(grantsForRoute({ actors: ACTOR, entities: [SHOWN, SOURCE], returned: [], grants })), [], 'without the write, nothing is shown or written');
+});
+
+void test('a summary that returns no entity and writes none shows what it reads: the grants of A and B', () => {
+  const grants = [showGrant, sourceGrant];
+  assert.deepEqual(ids(grantsForRoute({ actors: ACTOR, entities: [SHOWN, SOURCE], returned: [], written: [], grants })), ['readA', 'readB']);
+  assert.deepEqual(uncoveredEntities({ actors: ACTOR, entities: [SHOWN, SOURCE], returned: [], written: [], grants: [showGrant] }), [SOURCE], 'a read it shows with no grant is not covered');
+  assert.deepEqual(ids(grantsForRoute({ actors: ACTOR, entities: [SHOWN, SOURCE], returned: [SHOWN], written: [], grants })), ['readA'], 'one entity returned: the source stays out');
 });
 
 void test('a written entity keeps its grants, and a custom operation counts as a write', () => {
