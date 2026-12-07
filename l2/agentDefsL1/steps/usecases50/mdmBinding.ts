@@ -380,6 +380,10 @@ export function bindMdm(input: MdmBindInput): MdmBindResult {
     }
   }
 
+  // d1_435: the `create` of a role of people who already exist as users of the organization (`locate.users`, and no `register.*`) gives the role to the person the route chose: read that person by the id of the
+  // input, then `attachRole` citing what was read. It creates no person. A role with `register.*` keeps the plan above; a role with neither stays a gap.
+  if (attachesChosenUser(input, selected)) calls.push(...attachChosenUserCalls(input, role, fields, reason, gaps));
+
   const listsUsers = input.capabilities.includes('locate.users') || selected.has('locate.users');
   for (const name of READ_CAPABILITIES) {
     if (!selected.has(name)) continue;
@@ -522,6 +526,8 @@ function isUnusedRead(
 }
 
 function isPrunableRead(call: D1MdmPlannedCall): boolean {
+  // d1_435: attachRole writes; the locate.users capability it carries when it attaches a chosen user does not make it a read.
+  if (call.method === 'attachRole') return false;
   if (PACKED_POINT_METHODS.has(call.method) || call.method === 'listByType' || call.method === 'listUsers' || call.method === 'relatedOfMany') return true;
   return call.capabilities.some(name =>
     name.startsWith('read.') || name.startsWith('locate.') || name === 'listLinks' || name === 'listByType');
@@ -675,6 +681,53 @@ export function mdmFlowGaps(
     }
   }
   return gaps;
+}
+
+/** d1_435: a `create` of a role that people are chosen into (`locate.users`) and that no capability registers (`register.*`). */
+function attachesChosenUser(input: MdmBindInput, selected: ReadonlySet<string>): boolean {
+  return input.operation === 'create'
+    && input.capabilities.includes('locate.users')
+    && !input.capabilities.some(name => name.startsWith('register.'))
+    && !selected.has('create');
+}
+
+/** d1_435: `[get(id of the input), attachRole(what get read, role)]`. Without the id on the input, or without `read.byId` on the role, no call is invented and the gap says why. */
+function attachChosenUserCalls(
+  input: MdmBindInput,
+  role: string,
+  fields: readonly MdmInputField[] | null,
+  reason: string,
+  gaps: D1MdmGap[],
+): D1MdmPlannedCall[] {
+  if (!fields) {
+    refuseUnread(gaps, 'locate.users', reason);
+    return [];
+  }
+  if (!input.capabilities.includes('read.byId') || !fields.some(field => field.path === 'id')) {
+    gaps.push({
+      capability: 'locate.users',
+      code: 'MDM_ARGUMENT_UNBOUND',
+      evidence: `The create of ${role} gives the role to a user the route chose: it reads that person by id, and the input has no \`id\` or the role has no read.byId.`,
+    });
+    return [];
+  }
+  return [
+    point('get', 'read.byId', [contractArg('mdmId', 'selector', 'id')], presentWhen(fields, ['id']), 'get'),
+    {
+      id: 'attachRole',
+      method: 'attachRole',
+      target: 'entity',
+      shape: 'write',
+      capabilities: ['locate.users'],
+      alternative: false,
+      when: [],
+      arguments: [
+        priorArg('mdmId', 'selector', ['get'], 'mdmId'),
+        literalArg('role', 'parameter', role, 'role'),
+      ],
+      result: ['mdmId', 'version'],
+    },
+  ];
 }
 
 function refuseUnread(gaps: D1MdmGap[], capability: string, reason: string): void {

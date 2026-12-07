@@ -320,7 +320,8 @@ function resolveMdm(
     operation: usecase.operation,
     ...choiceArg(usecase, request),
   });
-  if (!selected.length) {
+  // d1_435: a create that gives the role to a chosen user binds calls with no capability `capabilityApplies` names: it is no missing capability.
+  if (!selected.length && !bound.calls.length) {
     error(problems, 'MDM_CAPABILITY_MISSING', path, `MDM role ${entity.entityId} has no capability for operation ${usecase.operation}. No call was invented.`);
   }
   for (const gap of bound.gaps) {

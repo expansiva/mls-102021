@@ -1074,3 +1074,43 @@ async function runCreateOrAttach(
 ): Promise<{ trace: string[]; mdmId: string; created: { alreadyExists: boolean; details: Record<string, unknown> } | null }> {
   return runPlan(mdm, values, store);
 }
+
+// d1_435: the `create` of a role that people are chosen into (locate.users) and that nothing registers (no register.*) gives the role to the user the route chose: read by the id of the input, then attachRole. No person is created.
+void test('d1_435: the create of a role with locate.users and no register.* reads the chosen user by id and attaches the role', () => {
+  const base = {
+    entityId: 'Member',
+    namespace: 'team',
+    capabilities: ['locate.users', 'read.byId', 'edit.moduleNamespace'],
+    platformFields: [] as string[],
+    operation: 'create',
+    outputFields: [{ path: 'id' }],
+  };
+  const fields = [{ path: 'id', type: 'uuid', optional: false }, { path: 'details.team.accepts', type: 'boolean', optional: true }];
+  const mdm = mdmForOperation({ ...base, inputFields: fields } as never);
+  assert.deepEqual(mdm.calls.map(call => call.method), ['get', 'attachRole']);
+  assert.equal(mdm.calls.some(call => call.method === 'create' || call.method === 'findByDocument' || call.method === 'findByContact'), false, 'no person is created or searched');
+  const attach = mdm.calls[1];
+  assert.deepEqual(attach.arguments.map(arg => [arg.name, arg.origin.kind]), [['mdmId', 'prior'], ['role', 'literal']]);
+  assert.equal(attach.arguments.find(arg => arg.name === 'role')?.value, 'team.Member');
+  assert.deepEqual(mdm.gaps, []);
+  // The input has no id: no call is invented, and the gap says why.
+  const noId = mdmForOperation({ ...base, inputFields: [{ path: 'details.team.accepts', type: 'boolean', optional: true }] } as never);
+  assert.deepEqual(noId.calls, []);
+  assert.deepEqual(noId.gaps.map(gap => gap.code), ['MDM_ARGUMENT_UNBOUND']);
+  // The contract was not read: the unread gap, no call.
+  const unread = mdmForOperation({ ...base, inputFields: null, contractUnread: 'no contract' } as never);
+  assert.deepEqual(unread.calls, []);
+  assert.deepEqual(unread.gaps.map(gap => gap.code), ['MDM_CONTRACT_UNREAD']);
+});
+
+void test('d1_435: a role with register.createOrAttach keeps its plan, and a role with neither locate.users nor register.* stays with no call', () => {
+  const fields = [{ path: 'id', type: 'uuid', optional: false }, { path: 'details.identification.name', type: 'string', optional: false }];
+  const registers = mdmForOperation({ entityId: 'Member', namespace: 'team', capabilities: ['locate.users', 'read.byId', 'register.createOrAttach'], platformFields: ['details.identification.name'], operation: 'create', inputFields: fields, outputFields: [{ path: 'id' }] } as never);
+  assert.equal(registers.calls.some(call => call.method === 'get'), false, 'the register branch is not the attach-a-user branch');
+  assert.equal(registers.calls.some(call => call.method === 'create'), true);
+  const without = mdmForOperation({ entityId: 'Member', namespace: 'team', capabilities: ['read.byId', 'edit.moduleNamespace'], platformFields: [], operation: 'create', inputFields: fields, outputFields: [{ path: 'id' }] } as never);
+  assert.deepEqual(without.calls, []);
+  // The other operations of the same role are not touched.
+  const update = mdmForOperation({ entityId: 'Member', namespace: 'team', capabilities: ['locate.users', 'read.byId', 'edit.moduleNamespace'], platformFields: [], operation: 'update', inputFields: fields, outputFields: [{ path: 'id' }] } as never);
+  assert.equal(update.calls.some(call => call.method === 'attachRole'), false);
+});
