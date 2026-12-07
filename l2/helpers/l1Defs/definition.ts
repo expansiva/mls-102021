@@ -79,7 +79,7 @@ const DATA_KEYS: Record<M1ArtifactType, { required: readonly string[]; optional:
   repositoryAdapter: { required: ['entityId', 'portId', 'tableId', 'columns'], optional: [], nonempty: ['columns'] },
   usecase: {
     required: ['usecaseId', 'entityId', 'operation', 'rulesApplied', 'effects'],
-    optional: ['transitionRef', 'mdm', 'derivedRead', 'arrivalTransitions', 'stateFrom', 'calls', 'origins', 'children'],
+    optional: ['transitionRef', 'mdm', 'derivedRead', 'arrivalTransitions', 'stateFrom', 'calls', 'origins', 'children', 'checkedByRequest'],
     nonempty: [],
   },
   httpController: { required: ['pageId', 'handlers'], optional: [], nonempty: ['handlers'] },
@@ -553,6 +553,30 @@ export function arrivalTransitionsIssues(data: Record<string, unknown>, issues: 
 }
 
 /**
+ * d1_423: the reference the route checks before the write usecase runs: `[{ field, entity, usecase }]`, the field of the usecase input, the external entity it
+ * points to and the `list` usecase of that entity the route reads. Only a `create` or an `update` has it.
+ */
+export function checkedByRequestIssues(data: Record<string, unknown>, issues: string[]): void {
+  const value = data.checkedByRequest;
+  if (value === undefined) return;
+  if (data.operation !== 'create' && data.operation !== 'update') issues.push('data.checkedByRequest is only valid on a create or an update.');
+  if (!Array.isArray(value) || value.length === 0) {
+    issues.push('data.checkedByRequest must be a non-empty list.');
+    return;
+  }
+  value.forEach((item, index) => {
+    const path = `data.checkedByRequest.${index}`;
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      issues.push(`${path} must be an object.`);
+      return;
+    }
+    const row = item as Record<string, unknown>;
+    for (const key of Object.keys(row)) if (!['field', 'entity', 'usecase'].includes(key)) issues.push(`Unknown field ${path}.${key}.`);
+    for (const key of ['field', 'entity', 'usecase']) if (typeof row[key] !== 'string' || !row[key]) issues.push(`Missing field ${path}.${key}.`);
+  });
+}
+
+/**
  * d1_269: where each required field of an outside call the usecase makes comes from, when no field of the usecase has its name: `{ call, input: [{ field,
  * from }] }`. `from` is `{ kind: 'input', field }` (a field of the usecase input) or `{ kind: 'entity', entity, field, idFrom }` (the field of the record
  * the id `idFrom` of the input points to; the id absent, the value is empty). The model chose it among candidates the code closed.
@@ -694,6 +718,7 @@ function dataIssues(type: M1ArtifactType, data: Record<string, unknown>): string
   if (type === 'usecase' && data.derivedRead !== undefined) derivedReadIssues(data.derivedRead, issues);
   if (type === 'usecase') arrivalTransitionsIssues(data, issues);
   if (type === 'usecase') callsIssues(data, issues);
+  if (type === 'usecase') checkedByRequestIssues(data, issues);
   if (type === 'usecase') fieldOriginUseIssues(data, issues);
   for (const key of spec.required) {
     if (data[key] === undefined) issues.push(`Missing field data.${key}.`);

@@ -10,6 +10,9 @@ import { parseDefinitionSource, readDefinition } from '/_102021_/l2/helpers/l1De
 import { D1_DOMAIN_VERSION, type D1DomainBuild } from '/_102021_/l2/agentDefsL1/steps/domain30/contracts.js';
 import type { D1InputSnapshot } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { readD1Input } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
+import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
+import { inputNamesOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
+import { checkedByRequestOf } from '/_102021_/l2/agentDefsL1/steps/usecases50/checkedByRequest.js';
 import { buildUsecaseContexts, capabilityNames, loadVerifiedSources, namespaceOf, ontologyTransitions, platformFieldPaths } from '/_102021_/l2/agentDefsL1/steps/usecases50/context.js';
 import { derivedReadOf } from '/_102021_/l2/agentDefsL1/steps/usecases50/derivedRead.js';
 import { l4FieldRefs, l4Relationships } from '/_102021_/l2/agentDefsL1/steps/usecases50/origins.js';
@@ -25,6 +28,7 @@ import {
   type D1UsecasePlanInput,
   type D1UsecaseProblem,
   type D1UsecaseRequest,
+  type D1UsecaseSelection,
 } from '/_102021_/l2/agentDefsL1/steps/usecases50/contracts.js';
 
 export interface D1UsecaseWork {
@@ -333,7 +337,7 @@ async function usecaseRequest(
   ])];
   const bundle = await loadVerifiedSources(project, moduleName, snapshot, entityIds);
   const entities: D1UsecaseEntity[] = domain.entities.map(plan => entityView(plan, bundle.bodies[plan.entityId] ?? null, snapshot.selection.derivedSources?.[plan.entityId] ?? []));
-  const usecases = snapshot.selection.usecases.map(usecase => ({
+  const usecases: D1UsecaseSelection[] = snapshot.selection.usecases.map(usecase => ({
     usecaseId: usecase.usecaseId,
     entity: usecase.entity,
     operation: usecase.operation,
@@ -357,6 +361,25 @@ async function usecaseRequest(
     })),
   }));
   const contexts = buildUsecaseContexts({ moduleName, usecases, entities, ports, bundle });
+  // d1_423 s1: the reference a route checks goes marked on the write usecase. Read from the selection, the entity bodies and the route inputs of the contexts.
+  const checked = snapshot.selection.usecases;
+  const routeInputs = new Map<string, string>();
+  for (const definition of readContractV2(Object.fromEntries(bundle.contracts.map(contract => [contract.pageId, contract.source]))).values()) {
+    for (const row of definition.routes) routeInputs.set(row.route, row.input);
+  }
+  for (const target of usecases) {
+    const marks = checkedByRequestOf({
+      usecase: checked.find(item => item.usecaseId === target.usecaseId)!,
+      usecases: checked,
+      requests: snapshot.selection.requests,
+      bodyOf: entityId => bundle.bodies[entityId] ?? null,
+      routeInput: route => {
+        const input = routeInputs.get(route);
+        return input === undefined ? null : inputNamesOf(input);
+      },
+    });
+    if (marks.length) target.checkedByRequest = marks;
+  }
   return {
     project,
     moduleName,

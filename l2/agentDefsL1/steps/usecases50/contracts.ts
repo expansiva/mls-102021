@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/usecases50/contracts.ts" enhancement="_blank"/>
 
+import type { D1CheckedByRequest } from '/_102021_/l2/agentDefsL1/steps/usecases50/checkedByRequest.js';
 import type { D1CallInput } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import type { D1ChildWriter } from '/_102021_/l2/agentDefsL1/steps/usecases50/childWriters.js';
 import type { D1Definition } from '/_102021_/l2/agentDefsL1/helpers/d1Artifact.js';
@@ -137,6 +138,8 @@ export interface D1UsecaseSelection {
   stateFrom?: string;
   /** The sources chosen for the required fields of its call that no field names (d1_269). */
   callInputs?: D1CallInput[];
+  /** d1_423: the references the route checks (see `checkedByRequest.ts`). Absent when none. */
+  checkedByRequest?: D1CheckedByRequest[];
   routes: string[];
   defPath: string;
 }

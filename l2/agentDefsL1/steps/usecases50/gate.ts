@@ -146,6 +146,8 @@ function planUsecase(
     // d1_272: the field of the message that names the state: the materializer tells the usecase to choose the transition by it.
     ...(arrival.transitions.length && usecase.stateFrom ? { stateFrom: usecase.stateFrom } : {}),
     ...(usecase.callInputs?.length ? { calls: callsOf(usecase.callInputs) } : {}),
+    // d1_423: the reference the route checks (the route reads the list of the target and receives the field).
+    ...(usecase.checkedByRequest?.length ? { checkedByRequest: usecase.checkedByRequest } : {}),
     ...(withResolve ? { mdm: storedMdm(withResolve) } : {}),
     ...(derivedRead ? { derivedRead } : {}),
     ...(origins.length ? { origins } : {}),
