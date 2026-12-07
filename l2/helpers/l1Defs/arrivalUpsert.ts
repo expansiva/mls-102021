@@ -11,7 +11,10 @@ export interface ArrivalUpsert {
   entityId: string;
   /** Fields of the key: one of the `uniqueKeys` of the entity, or `[idField]`. */
   key: string[];
-  keyKind: 'unique' | 'id';
+  /** `mdmId` (d1_429): the entity is a role of the MDM, found by the id the map carries in `keyFrom`; `notFound` is what the prose says to do when the person is not there. */
+  keyKind: 'unique' | 'id' | 'mdmId';
+  keyFrom?: string;
+  notFound?: 'refuse' | 'skip' | 'create';
 }
 
 /** `[create, update]` on one entity. */

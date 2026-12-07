@@ -9,6 +9,7 @@ import { takeUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.
 import {
   arrivalPendingText,
   isSafeToken,
+  type D1ArrivalNotFoundGap,
   type D1ArrivalValue,
   type D1InboundMap,
   type D1InboundValue,
@@ -21,6 +22,7 @@ import {
 import { L1_OPERATIONS } from '/_102021_/l2/helpers/l1Defs/operations.js';
 import { INBOUND_OPERATION_OF_EFFECT } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalPairs.js';
 import { isUpsert, upsertKeyOf, type ArrivalUpsert } from '/_102021_/l2/helpers/l1Defs/arrivalUpsert.js';
+import { arrivalNotFoundKey, arrivalNotFoundOutcome, isRoleEntity, roleIdField, roleKeyFrom } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalNotFound.js';
 import { ns5ArrivalEffects, type Ns5ArrivalEntityEffects } from '/_102035_/l2/solution/arrivalEffects.js';
 import { checkIntegrationFit, type IntegrationFitModule, type IntegrationFitNeed } from '/_102035_/l2/solution/integrationFit.js';
 import type { Ns5IntegrationArtifact, Ns5OntologyAnyEntity } from '/_102035_/l2/solution/types.js';
@@ -84,6 +86,8 @@ export interface DeriveConsumeInput {
   arrivalSiblings?: Readonly<Record<string, { integration: unknown; entities: readonly unknown[] } | null>>;
   /** d1_425: the fixed values that passed the check. A row with a value is no open need, and its `{ field, value }` goes to the map. */
   arrivalValues?: readonly D1ArrivalValue[];
+  /** d1_429: what the prose says to do when the person of an arrival that finds a role of the MDM by the id of the map is not there. `answers` are keyed by `arrivalNotFoundKey`. */
+  arrivalNotFound?: { gaps: readonly D1ArrivalNotFoundGap[]; answers: ReadonlyMap<string, string> };
   /** Arrivals whose route was not born (d1_415). */
   pendingArrivals?: D1PendingArrival[];
   /**
@@ -187,6 +191,7 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
     }
     const uses: string[] = [];
     const upserts: ArrivalUpsert[] = [];
+    let roleHeld = false;
     const { entries } = line;
     // d1_225: a line that writes nothing is a route that only confirms the receipt: no usecase, so no effect to name (and none is asked for).
     // d1_232: an effect that is not create, update or a transition with a transitionRef names no usecase: the line is refused, whole.
@@ -214,7 +219,23 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
           refusalOf: usecaseId => usecaseRefusal(entry.entityId, operation, usecaseId, input.entities, input.plannedIds, input.removedIds),
         });
       }
-      if (isUpsert(entry)) {
+      if (isUpsert(entry) && isRoleEntity(input.entities[entry.entityId])) {
+        // d1_429: a role of the MDM is found by the id the fk row of the map carries, not by a key of its own. A gap (no fk row, or what to do when the person is not there is unsaid) holds the arrival.
+        const keyFrom = roleKeyFrom(line, entry.entityId, input.entities);
+        if (!keyFrom) {
+          input.problems.push({ severity: 'review', code: 'ARRIVAL_ROLE_WITHOUT_KEY', path, message: `Route ${route} creates or updates ${entry.entityId}, a role of the MDM, and no row of the map carries the id of the person: a field of another entity of the event that is a fk to ${entry.entityId}. The map of the L4 must bring it.`, ownerRef: route } as D1InputProblem);
+          roleHeld = true;
+        } else {
+          const gap = input.arrivalNotFound?.gaps.find(item => item.consumes === consumes && item.entityId === entry.entityId);
+          const outcome = arrivalNotFoundOutcome(gap, input.arrivalNotFound?.answers.get(arrivalNotFoundKey(consumes, entry.entityId)) ?? '', { consumes, entityId: entry.entityId });
+          if ('code' in outcome) {
+            input.problems.push({ severity: 'review', code: outcome.code, path, message: outcome.message, ownerRef: route } as D1InputProblem);
+            roleHeld = true;
+          } else {
+            upserts.push({ entityId: entry.entityId, key: [roleIdField(input.entities[entry.entityId])], keyKind: 'mdmId', keyFrom, notFound: outcome.choice });
+          }
+        }
+      } else if (isUpsert(entry)) {
         const key = upsertKeyOf(input.entities[entry.entityId]);
         if (key) upserts.push({ entityId: entry.entityId, ...key });
         else input.problems.push({ severity: 'review', code: 'ARRIVAL_UPSERT_WITHOUT_KEY', path, message: `Route ${route} creates or updates ${entry.entityId}, which has no uniqueKeys and no id field to find the record by. The L4 must give the entity a key.`, ownerRef: route } as D1InputProblem);
@@ -232,6 +253,11 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
       consumes,
       ...(upserts.length ? { upserts } : {}),
     };
+    if (roleHeld) {
+      // d1_429: the arrival waits for the L4 (no fk row for the role, or the person not found is unsaid): the request is held, as the other arrivals that wait.
+      input.held?.push(request);
+      continue;
+    }
     if (line.maps !== undefined) {
       // d1_425: a row with a fixed value that passed the check is no open need.
       const values = new Map((input.arrivalValues ?? []).filter(item => item.consumes === consumes).map(item => [item.field, item.value]));

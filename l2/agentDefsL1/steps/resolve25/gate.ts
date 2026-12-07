@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/gate.ts" enhancement="_blank"/>
 
-import { D1_ARRIVAL_VALUE_ROUTE_PREFIX, D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_GAP_NONE, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_PROCESS_OPENER_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1ArrivalValueGap, type D1CallInputGap, type D1DerivedSourcesGap, type D1FieldOriginGap, type D1InputArtifacts, type D1MdmArgumentGap, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX, D1_ARRIVAL_VALUE_ROUTE_PREFIX, D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_GAP_NONE, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_PROCESS_OPENER_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1ArrivalNotFoundGap, type D1ArrivalValueGap, type D1CallInputGap, type D1DerivedSourcesGap, type D1FieldOriginGap, type D1InputArtifacts, type D1MdmArgumentGap, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { ARRIVAL_NOT_FOUND_PATH, arrivalNotFoundRoute } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalNotFound.js';
 import { ARRIVAL_VALUE_PATH, arrivalValueConforms, arrivalValueRoute } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalValue.js';
 import { derivedSourcePath, derivedSourcesRoute } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { fieldOriginKey, fieldOriginRoute } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
@@ -90,8 +91,26 @@ export function mdmArgumentUnits(gaps: readonly D1MdmArgumentGap[]): Array<Omit<
 /** d1_425: one fixed value of an arrival, `arrivalValue:<publisher>.<event>:<field>`. It has no contract route. */
 export const ARRIVAL_VALUE_PAGE = 'arrivalValue';
 
+/** A unit of an arrival with no contract route: a fixed value (d1_425) or what to do when the person of a role is not found (d1_429). They are asked, kept and checked the same way. */
 export function isArrivalValueUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
-  return unit.route.startsWith(D1_ARRIVAL_VALUE_ROUTE_PREFIX);
+  return unit.route.startsWith(D1_ARRIVAL_VALUE_ROUTE_PREFIX) || unit.route.startsWith(D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX);
+}
+
+export const ARRIVAL_NOT_FOUND_PAGE = 'arrivalNotFound';
+
+/** One unit per entry that finds a role of the MDM by the id of the map. One gap: refuse, skip, create, or `none`. */
+export function arrivalNotFoundUnits(gaps: readonly D1ArrivalNotFoundGap[]): Array<Omit<D1ResolveUnit, 'unitId'>> {
+  return [...gaps].sort((left, right) => arrivalNotFoundRoute(left.consumes, left.entityId).localeCompare(arrivalNotFoundRoute(right.consumes, right.entityId))).map(gap => ({
+    route: arrivalNotFoundRoute(gap.consumes, gap.entityId),
+    pageId: ARRIVAL_NOT_FOUND_PAGE,
+    gaps: [{
+      gapId: 'g0',
+      path: ARRIVAL_NOT_FOUND_PATH,
+      kind: 'arrivalNotFound' as const,
+      reason: gap.reason,
+      candidates: [...gap.candidates, D1_GAP_NONE],
+    }],
+  }));
 }
 
 /** One unit per empty row of an arrival map. One gap: the value (an enum value, or free text for a text field), or `none`. */
@@ -278,6 +297,7 @@ export function resolveUnits(
   originGaps: readonly D1FieldOriginGap[] = [],
   argumentGaps: readonly D1MdmArgumentGap[] = [],
   valueGaps: readonly D1ArrivalValueGap[] = [],
+  notFoundGaps: readonly D1ArrivalNotFoundGap[] = [],
 ): D1ResolveUnit[] {
   const routes: Array<Omit<D1ResolveUnit, 'unitId'>> = [];
   for (const [pageId, definition] of readContractV2(artifacts.contractTexts)) {
@@ -305,6 +325,7 @@ export function resolveUnits(
     fieldOriginGaps: originGaps,
     mdmArgumentGaps: argumentGaps,
     arrivalValueGaps: valueGaps,
+    arrivalNotFoundGaps: notFoundGaps,
   }));
   // d1_418 s1: the process-opener units come from the L4 itself, not from the input20 selection.
   routes.push(...processOpenerUnits(artifacts));
@@ -319,6 +340,7 @@ export function selectionAskedUnits(selection: {
   fieldOriginGaps?: ReadonlyArray<D1FieldOriginGap>;
   mdmArgumentGaps?: ReadonlyArray<D1MdmArgumentGap>;
   arrivalValueGaps?: ReadonlyArray<D1ArrivalValueGap>;
+  arrivalNotFoundGaps?: ReadonlyArray<D1ArrivalNotFoundGap>;
 }): Array<Omit<D1ResolveUnit, 'unitId'>> {
   return [
     ...callInputUnits(selection.callInputGaps ?? []),
@@ -327,6 +349,7 @@ export function selectionAskedUnits(selection: {
     ...fieldOriginUnits(selection.fieldOriginGaps ?? []),
     ...mdmArgumentUnits(selection.mdmArgumentGaps ?? []),
     ...arrivalValueUnits(selection.arrivalValueGaps ?? []),
+    ...arrivalNotFoundUnits(selection.arrivalNotFoundGaps ?? []),
   ];
 }
 

@@ -102,7 +102,7 @@ export async function beforeD1ResolvePromptStep(
     return stopStep(context, parentStep, step, hookSequential, `Sources changed after input20 sealed the snapshot${drift.length ? `: ${drift.join(', ')}` : ''}. resolve25 wrote nothing. Run /run again.`);
   }
   const kept = await readResolveReceipt(project, moduleName);
-  const listed = resolveUnits(artifacts, derivation.selection?.callInputGaps ?? [], derivation.selection?.derivedSourcesGaps ?? [], derivation.selection?.requestSourcesGaps ?? [], derivation.selection?.fieldOriginGaps ?? [], derivation.selection?.mdmArgumentGaps ?? [], derivation.selection?.arrivalValueGaps ?? []);
+  const listed = resolveUnits(artifacts, derivation.selection?.callInputGaps ?? [], derivation.selection?.derivedSourcesGaps ?? [], derivation.selection?.requestSourcesGaps ?? [], derivation.selection?.fieldOriginGaps ?? [], derivation.selection?.mdmArgumentGaps ?? [], derivation.selection?.arrivalValueGaps ?? [], derivation.selection?.arrivalNotFoundGaps ?? []);
   const opened = kept ? selectionAskedUnits((await assembleD1Input(project, moduleName, answersByRoute(kept))).selection) : [];
   const seen = new Set(listed.map(unit => unit.route));
   const openedByAnswers = opened.filter(unit => !seen.has(unit.route)).map((unit, index) => ({ unitId: `r${listed.length + index}`, ...unit }));

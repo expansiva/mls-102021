@@ -164,7 +164,7 @@ export interface D1RequestRelatedField {
 }
 
 /** What a gap asks (d1_62). Each kind has its own closed candidates, computed by code. */
-export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'derivedMeasure' | 'derivedWhere' | 'derivedWindow' | 'derivedGrain' | 'derivedGroup' | 'arrivalValue' | 'fieldOrigin' | 'mdmArgument' | 'processOpener';
+export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'derivedMeasure' | 'derivedWhere' | 'derivedWindow' | 'derivedGrain' | 'derivedGroup' | 'arrivalValue' | 'arrivalNotFound' | 'fieldOrigin' | 'mdmArgument' | 'processOpener';
 
 /** The answer that leaves a gap open. Always the last candidate. */
 export const D1_GAP_NONE = 'none';
@@ -239,6 +239,26 @@ export interface D1ArrivalValueGap {
   verbatim: string;
 }
 
+/** d1_429: what the module does when the person an arrival points at is not there: refuse the arrival with a reason, end it with no write, or create the person from the map. */
+export type D1ArrivalNotFoundChoice = 'refuse' | 'skip' | 'create';
+
+/**
+ * d1_429: the question of one entry of an arrival that creates or updates an entity that is a role of the MDM, found by the id its fk row of the map carries.
+ * `candidates` are the choices, never `none`. `missing` are the required fields of the creation the map does not bring: with any, `create` is a gap, not a choice.
+ */
+export interface D1ArrivalNotFoundGap {
+  /** `<publisher>.<event>`. */
+  consumes: string;
+  entityId: string;
+  /** The field of the map that carries the id of the person (`Titulo.pagadorId`). */
+  keyFrom: string;
+  candidates: D1ArrivalNotFoundChoice[];
+  /** The required fields of the creation (not derived) that no row of the map fills. */
+  missing: string[];
+  /** What the model reads, built by code from the L4. */
+  reason: string;
+}
+
 /** d1_425: a fixed value that passed the check. `consumes` and `field` are the key; the report names them so. */
 export interface D1ArrivalValue {
   consumes: string;
@@ -287,7 +307,7 @@ export interface D1SelectedRequest {
    */
   inboundMaps?: Array<D1InboundMap | D1InboundValue>;
   /** The entities this arrival creates or updates by key (d1_232). Present only when there is one. */
-  upserts?: Array<{ entityId: string; key: string[]; keyKind: 'unique' | 'id' }>;
+  upserts?: Array<{ entityId: string; key: string[]; keyKind: 'unique' | 'id' | 'mdmId'; keyFrom?: string; notFound?: D1ArrivalNotFoundChoice }>;
   /** d1_351: where the secret input of an external usecase the route calls comes from. Present only when there is one. */
   secretFrom?: D1SecretSource[];
   /** Readonly values tied to a route rule by a resolve25 answer (d1_62). Present only when there is one. */
@@ -382,6 +402,9 @@ export const D1_REQUEST_VALUE_ROUTE_PREFIX = 'requestValue:';
 export const D1_FIELD_ORIGIN_ROUTE_PREFIX = 'fieldOrigin:';
 /** d1_425: one fixed value of an arrival, `arrivalValue:<publisher>.<event>:<field>`. It has no contract route. */
 export const D1_ARRIVAL_VALUE_ROUTE_PREFIX = 'arrivalValue:';
+
+/** d1_429: what the module does when the person of an arrival is not found, `arrivalNotFound:<publisher>.<event>:<Entity>`. It has no contract route. */
+export const D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX = 'arrivalNotFound:';
 
 /** The route an MDM-argument unit of resolve25 is named by, per route field: `mdmArgument:<route>.<field>`. */
 export const D1_MDM_ARGUMENT_ROUTE_PREFIX = 'mdmArgument:';
@@ -541,6 +564,8 @@ export interface D1InputSnapshot {
     /** d1_426: the plugins of the L4 the platform does not implement. Present only when there is one; the report lists them as `pluginGaps`. */
     pluginGaps?: D1PluginGap[];
     arrivalValueGaps?: D1ArrivalValueGap[];
+    /** d1_429: the arrivals that find a role of the MDM by the id of the map and ask what to do when it is not there. Absent when there is none. */
+    arrivalNotFoundGaps?: D1ArrivalNotFoundGap[];
     /** d1_425: the values that passed the check, held arrivals included. Present with the gaps; the report lists them as `arrivalValues`. */
     arrivalValues?: D1ArrivalValue[];
   };

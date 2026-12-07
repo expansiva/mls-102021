@@ -38,6 +38,7 @@ import { requestServiceDefPath } from '/_102021_/l2/agentDefsL1/helpers/d1Refs.j
 import { applyResolutions, inputNamesOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
 import { applySecretSources } from '/_102021_/l2/agentDefsL1/steps/input20/secretSources.js';
 import { pluginGapsOf, pluginLinksOf, pluginMarksOf } from '/_102021_/l2/agentDefsL1/steps/input20/pluginLinks.js';
+import { arrivalNotFoundAnswers, arrivalNotFoundGaps } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalNotFound.js';
 import { arrivalValueGaps, arrivalValuesOf } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalValue.js';
 import { consumeLinesOf, deriveConsumeRequests } from '/_102021_/l2/agentDefsL1/steps/input20/deriveConsume.js';
 import { deriveProcessUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/deriveProcess.js';
@@ -348,10 +349,14 @@ export function buildD1InputSnapshot(
   const consumeLines = consumeLinesOf(integration);
   const valueGaps = arrivalValueGaps({ lines: consumeLines, entities: artifacts.entities });
   const arrivalValues = arrivalValuesOf(valueGaps, answers);
+  // d1_429: an arrival that finds a role of the MDM by the id of the map asks what to do when the person is not there; the accepted answers close the entry, the others hold the arrival.
+  const notFoundGaps = arrivalNotFoundGaps({ lines: consumeLines, entities: artifacts.entities });
+  const notFoundAnswers = arrivalNotFoundAnswers(notFoundGaps, answers);
   requests.push(...deriveConsumeRequests({
     moduleName,
     lines: consumeLines,
     arrivalValues,
+    ...(notFoundGaps.length ? { arrivalNotFound: { gaps: notFoundGaps, answers: notFoundAnswers } } : {}),
     usecases: selectedUsecases,
     problems,
     entities: artifacts.entities,
@@ -578,6 +583,7 @@ export function buildD1InputSnapshot(
       } : {}),
       ...(pendingArrivals.length ? { pendingArrivals } : {}),
       ...(valueGaps.length ? { arrivalValueGaps: valueGaps, arrivalValues } : {}),
+      ...(notFoundGaps.length ? { arrivalNotFoundGaps: notFoundGaps } : {}),
       ...(pluginGaps.length ? { pluginGaps } : {}),
     },
     files,
