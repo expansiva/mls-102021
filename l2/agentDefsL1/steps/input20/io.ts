@@ -31,6 +31,7 @@ import {
   isSafeToken,
   journeyPath,
   type D1InputArtifacts,
+  type D1InputProblem,
   type D1InputSnapshot,
   type D1PresentDef,
   type D1RequestGapAnswer,
@@ -95,6 +96,14 @@ export async function assembleD1Input(
   ));
   sealed.snapshotHash = await sha256Text(stableStringify(withoutHash(sealed)));
   return sealed;
+}
+
+/** d1_430: the same snapshot with problems added (a net of resolve25, after the answers), sealed again. The sources and the selection stay as they are. */
+export async function withInputProblems(snapshot: D1InputSnapshot, problems: readonly D1InputProblem[]): Promise<D1InputSnapshot> {
+  if (!problems.length) return snapshot;
+  const next: D1InputSnapshot = { ...snapshot, problems: [...snapshot.problems, ...problems], snapshotHash: '' };
+  next.snapshotHash = await sha256Text(stableStringify(withoutHash(next)));
+  return next;
 }
 
 /**

@@ -33,6 +33,8 @@ export interface D1ResolveWork {
   sourceKey: string;
   units: D1ResolveUnit[];
   repairs: number;
+  /** d1_430: the routes of the receipt this run started from, with how many answers each had. The net RESOLVE_ANSWER_DROPPED compares the final answers with it. Absent when there was no receipt. */
+  previous?: Array<{ route: string; answers: number }>;
 }
 
 /** The last attempt of one unit. `answers` holds only the choices that are among the candidates. */

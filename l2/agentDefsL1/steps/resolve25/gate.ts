@@ -623,3 +623,43 @@ export function answersByRoute(receipt: D1ResolveReceipt | null): Map<string, D1
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+/**
+ * d1_430: the net against a silent loss. A route the receipt the step started from had answered, that the final inventory still asks (it is in `selection`), and whose answers are fewer in the final receipt
+ * than they were: `{ route, before, after }`. An answered route that no longer exists in the selection (the L4 stopped asking) is not here: that is a question that went away, not an answer that did.
+ */
+export function answersDropped(
+  previous: ReadonlyArray<{ route: string; answers: number }> | undefined,
+  receipt: Pick<D1ResolveReceipt, 'routes'>,
+  selection: Parameters<typeof selectionAskedUnits>[0],
+): Array<{ route: string; before: number; after: number }> {
+  if (!previous?.length) return [];
+  const asked = new Set(selectionAskedUnits(selection).map(unit => unit.route));
+  const now = new Map(receipt.routes.map(row => [row.route, row.answers.length]));
+  return previous
+    .filter(item => item.answers > 0 && asked.has(item.route) && (now.get(item.route) ?? 0) < item.answers)
+    .map(item => ({ route: item.route, before: item.answers, after: now.get(item.route) ?? 0 }))
+    .sort((left, right) => left.route.localeCompare(right.route));
+}
+
+/** d1_430: what the receipt of the start of a run had, for the net (`work.previous`). */
+export function previousOf(receipt: Pick<D1ResolveReceipt, 'routes'> | null): Array<{ route: string; answers: number }> | undefined {
+  return receipt ? receipt.routes.filter(row => row.answers.length > 0).map(row => ({ route: row.route, answers: row.answers.length })) : undefined;
+}
+
+/**
+ * d1_430: the units a run asks: the `listed` ones, and the ones the answers of the receipt open (`openedByAnswers`) when the receipt still answers what the derivation lists. A new `sourceKey` (the L4 changed) does not drop them:
+ * `keptRoutes` keeps each by its `gapKey` when the receipt has it equal, and the rest is asked. A receipt that does not cover the listed units reopens the listed ones only.
+ */
+export function unitsToAsk(input: {
+  listed: readonly D1ResolveUnit[];
+  openedByAnswers: readonly D1ResolveUnit[];
+  kept: D1ResolveReceipt | null;
+  artifacts: Pick<D1InputArtifacts, 'contractTexts' | 'entities'>;
+}): D1ResolveUnit[] {
+  const { listed, openedByAnswers, kept, artifacts } = input;
+  const covered = !!kept && receiptAnswersDerived(kept, artifacts) && callUnitsAnswered(kept, listed);
+  return covered
+    ? [...listed, ...openedByAnswers.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit) || isArrivalValueUnit(unit))]
+    : [...listed];
+}

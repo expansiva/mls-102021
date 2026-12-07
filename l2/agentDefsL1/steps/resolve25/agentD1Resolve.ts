@@ -35,11 +35,12 @@ import {
 } from '/_102021_/l2/agentDefsL1/helpers/d1Fanout.js';
 import { parsePipelineDocument, pipelineIssues } from '/_102021_/l2/agentDefsL1/helpers/d1Schema.js';
 import { readText, writeJson } from '/_102021_/l2/agentDefsL1/helpers/d1Stor.js';
-import { assembleD1Input, d1SourceKey, persistD1Input, readD1Derivation, readD1InputArtifacts } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
+import { assembleD1Input, d1SourceKey, persistD1Input, readD1Derivation, readD1InputArtifacts, withInputProblems } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
+import type { D1InputProblem } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
 import { D1_RESOLVE_VERSION, type D1ResolveAttempt, type D1ResolveReceipt, type D1ResolveUnit, type D1ResolveWork } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 import { recordHeldReport } from '/_102021_/l2/agentDefsL1/steps/finalize80/heldReport.js';
-import { answersByRoute, buildResolveReceipt, callUnitsAnswered, checkResolveReply, isCallUnit, isDerivedUnit, isArrivalValueUnit, isFieldOriginUnit, isMdmArgumentUnit, isProcessOpenerUnit, isRequestSourcesUnit, KEPT_TRACE, keptRoutes, RECEIPT_PREDATES_TRACE, receiptAnswersDerived, receiptStillValid, resolveUnits, selectionAskedUnits, settledGapAnswers, sourcesDrift, unaskedGaps, withKeptAnswers } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
+import { answersByRoute, answersDropped, previousOf, unitsToAsk, buildResolveReceipt, callUnitsAnswered, checkResolveReply, isCallUnit, isDerivedUnit, isArrivalValueUnit, isFieldOriginUnit, isMdmArgumentUnit, isProcessOpenerUnit, isRequestSourcesUnit, KEPT_TRACE, keptRoutes, RECEIPT_PREDATES_TRACE, receiptAnswersDerived, receiptStillValid, resolveUnits, selectionAskedUnits, settledGapAnswers, sourcesDrift, unaskedGaps, withKeptAnswers } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
 import {
   readResolveAttempt,
   readResolveReceipt,
@@ -106,19 +107,16 @@ export async function beforeD1ResolvePromptStep(
   const opened = kept ? selectionAskedUnits((await assembleD1Input(project, moduleName, answersByRoute(kept))).selection) : [];
   const seen = new Set(listed.map(unit => unit.route));
   const openedByAnswers = opened.filter(unit => !seen.has(unit.route)).map((unit, index) => ({ unitId: `r${listed.length + index}`, ...unit }));
-  const covered = !!kept && kept.sourceKey === sourceKey && receiptAnswersDerived(kept, artifacts) && callUnitsAnswered(kept, listed);
-  // A receipt the old check would keep is reopened only for the units its answers opened. Any other reopen stays the listed units.
-  const units = covered
-    ? [...listed, ...openedByAnswers.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit) || isArrivalValueUnit(unit))]
-    : listed;
+  // d1_430: the units its answers opened enter with a new `sourceKey` too (the L4 changed): each is kept by its `gapKey` when the receipt has it equal, and asked when it does not. They never go away without a word.
+  const units = unitsToAsk({ listed, openedByAnswers, kept, artifacts });
   if (kept && receiptStillValid({ kept, sourceKey, artifacts, units: listed, openedByAnswers })) {
-    return finish(context, parentStep, step, hookSequential, pipeline, kept, `resolve25 kept the answers for ${moduleName}. No model was called.`, 0);
+    return finish(context, parentStep, step, hookSequential, pipeline, kept, `resolve25 kept the answers for ${moduleName}. No model was called.`, 0, previousOf(kept));
   }
-  const work: D1ResolveWork = { schemaVersion: D1_RESOLVE_VERSION, project, moduleName, sourceKey, units, repairs: 0 };
+  const work: D1ResolveWork = { schemaVersion: D1_RESOLVE_VERSION, project, moduleName, sourceKey, units, repairs: 0, ...(previousOf(kept) ? { previous: previousOf(kept) } : {}) };
   if (!units.length) {
     const receipt = buildResolveReceipt(work, []);
     await writeResolveReceipt(receipt);
-    return finish(context, parentStep, step, hookSequential, pipeline, receipt, `resolve25 found no open part in the contract routes of ${moduleName}. No model was called.`, 0);
+    return finish(context, parentStep, step, hookSequential, pipeline, receipt, `resolve25 found no open part in the contract routes of ${moduleName}. No model was called.`, 0, work.previous);
   }
   // A different source key keeps a route only when every gap still matches the receipt (gapKey). The rest is asked.
   // Each route whose every gap still matches the receipt by its gap key keeps its answers, with the same sources or not; the rest is asked.
@@ -167,7 +165,7 @@ export async function beforeD1ResolvePromptStep(
   if (!pending.length) {
     const receipt = withKeptAnswers(buildResolveReceipt(work, keptAttempts), kept, new Set(work.units.map(unit => unit.route)));
     await writeResolveReceipt(receipt);
-    return finish(context, parentStep, step, hookSequential, pipeline, receipt, `resolve25 kept the answered routes for ${moduleName} from the previous receipt. No model was called.`, 0);
+    return finish(context, parentStep, step, hookSequential, pipeline, receipt, `resolve25 kept the answered routes for ${moduleName} from the previous receipt. No model was called.`, 0, work.previous);
   }
   return dispatchRound(context, parentStep, step, hookSequential, project, moduleName, pending, '', 'in_progress', 'resolve25 dispatched');
 }
@@ -387,7 +385,7 @@ async function barrier(
   const message = `resolve25 recorded ${receipt.routes.length} routes with ${receipt.llmCalls} model calls; ${open} open parts stay none.${exhausted ? ` ${exhausted}` : ''}`;
   const pipeline = await readPipeline(prompt.project, prompt.moduleName);
   if (!pipeline) return [updateStatus(context, parentStep, step, hookSequential, 'completed', `${message} The checkpoint is missing.`)];
-  const intents = await finish(context, parentStep, step, hookSequential, pipeline, receipt, message, receipt.llmCalls);
+  const intents = await finish(context, parentStep, step, hookSequential, pipeline, receipt, message, receipt.llmCalls, work.previous);
   const main = findPlanStep(context, 'resolve25');
   if (main && main.stepId !== step.stepId && main.status !== 'completed' && main.status !== 'failed') {
     const heldIntent = intents.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status' && intent.status === 'failed');
@@ -410,8 +408,18 @@ async function finish(
   receipt: D1ResolveReceipt,
   message: string,
   llmCalls: number,
+  previous?: ReadonlyArray<{ route: string; answers: number }>,
 ): Promise<mls.msg.AgentIntent[]> {
-  const final = await assembleD1Input(pipeline.project, pipeline.moduleName, answersByRoute(receipt));
+  const assembled = await assembleD1Input(pipeline.project, pipeline.moduleName, answersByRoute(receipt));
+  // d1_430: the net. An answer the receipt the run started from had, that the inventory still asks and the final receipt does not have, is named in the report (review). It changes nothing else.
+  const dropped = answersDropped(previous, receipt, assembled.selection);
+  const final = await withInputProblems(assembled, dropped.map(item => ({
+    severity: 'review',
+    code: 'RESOLVE_ANSWER_DROPPED',
+    path: item.route,
+    message: `The receipt that resolve25 started from had ${item.before} answer(s) for ${item.route}; the final receipt has ${item.after}, and the inventory still asks it. The answer was not kept and no gap explains it.`,
+    ownerRef: item.route,
+  } as D1InputProblem)));
   await persistD1Input(pipeline.project, pipeline.moduleName, final);
   const artifact = displayPath(resolveFile(pipeline.project, pipeline.moduleName));
   if (!final.consumersReleased) {
