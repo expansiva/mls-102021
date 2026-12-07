@@ -177,6 +177,8 @@ export interface D1RequestUnresolved {
   kind: D1RequestGapKind;
   /** Closed choices computed by code, sorted, with `none` last (d1_62). */
   candidates: string[];
+  /** d1_438: the review code when it is not the general `OUTPUT_UNRESOLVED`: the name of the object names a relationship, and the entity of the object is not its other end. */
+  code?: 'OUTPUT_RELATION_UNRESOLVED';
 }
 
 /** One answer to one gap (d1_62). A choice outside the gap candidates, or `none`, leaves the gap open. */

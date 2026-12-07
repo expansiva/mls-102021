@@ -440,6 +440,7 @@ void test('resolve25 asks a second round only for a gap the first answers open, 
 }
 export interface CascadeExtra {
   produtoId: string;
+  movimentadoEm: string;
 }
 export interface ProdutosContracts {`,
   );

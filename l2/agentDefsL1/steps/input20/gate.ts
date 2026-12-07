@@ -1344,7 +1344,7 @@ function oneRequest(
   const derived = applyResolutions({ route, definition, entities }, answers);
   const { outputs, params } = derived;
   for (const gap of derived.unresolved) {
-    review(problems, 'OUTPUT_UNRESOLVED', path, `Route ${route.route} ${gap.path} is not derived: ${gap.reason}`, route.route);
+    review(problems, gap.code ?? 'OUTPUT_UNRESOLVED', path, `Route ${route.route} ${gap.path} is not derived: ${gap.reason}`, route.route);
   }
   const uses: string[] = [];
   const take = (entity: string, operation: string, transitionKey = '', calls?: readonly string[]): void => {

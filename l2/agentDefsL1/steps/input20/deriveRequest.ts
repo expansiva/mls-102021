@@ -65,6 +65,8 @@ interface EntityLink {
   to: string;
   relationshipId: string;
   cardinality: string;
+  /** The field that holds the link (`Tarefa.responsavelId`), when the relationship says it. */
+  via: string;
 }
 
 interface Context {
@@ -73,6 +75,8 @@ interface Context {
   /** Ontology paths whose type is text: the candidates of a filter that names no field (d1_62 r2b). */
   texts: Map<string, string[]>;
   links: Map<string, EntityLink[]>;
+  /** d1_438: the `record` fields of each entity that name one target (`to: [X]`), by path. */
+  refs: Map<string, Map<string, string>>;
   /** `kind` of each ontology entry (`role` has no fields to read when the plan does not carry them). */
   kinds: Map<string, string>;
   /** Entity ids whose ontology declares a window-read summary (a `ddm`: `read.window` or `aggregate.byWindow`). */
@@ -108,6 +112,7 @@ export function applyResolutions(source: D1DeriveSource, answers: readonly D1Req
     fields: new Map(Object.entries(entities).map(([entityId, entity]) => [entityId, new Set(ontologyFieldPaths(entity))])),
     texts: new Map(Object.entries(entities).map(([entityId, entity]) => [entityId, textFieldPaths(entity)])),
     links: new Map(Object.entries(entities).map(([entityId, entity]) => [entityId, entityLinks(entity)])),
+    refs: new Map(Object.entries(entities).map(([entityId, entity]) => [entityId, recordTargetsOf(entity)])),
     kinds: new Map(Object.entries(entities).map(([entityId, entity]) => [entityId, isRecord(entity) && typeof entity.kind === 'string' ? entity.kind : ''])),
     ddm: ddmIds(entities),
     rules: route.rules || [],
@@ -288,6 +293,20 @@ function classify(ctx: Context, key: string, body: string, many: boolean, parent
   if (open || !paths.length) {
     readonlyFields(ctx, key, typeName, computed, null);
     shadowNested(ctx, key, nested);
+    return;
+  }
+  // d1_438: the only leaf of a nested object is a `record` field of the parent entity (`responsavelId`, `to: ["Participante"]`) held by one relationship of it (`via`): the object is the entity it points at,
+  // through that relationship. The owner of the field is not the entity of the object, and no other relationship between the two entities is chosen for it.
+  const viaFk = parent && !many && !ctx.shadow ? followForeignKey(ctx, parent, paths) : null;
+  if (viaFk) {
+    const output: D1RequestOutput = { key, entity: viaFk.entity, many, parent: parent!.key, relationship: viaFk.relationship };
+    ctx.outputs.push(output);
+    const readonly = readonlyFields(ctx, key, typeName, computed, viaFk.entity);
+    const mappedFk: D1RequestMappedField[] = [{ field: paths[0], path: 'id' }, ...mapped, ...readonly.mapped];
+    const calculated = [...readonly.calculated, ...server];
+    if (calculated.length) output.computed = calculated;
+    output.mapped = mappedFk;
+    for (const item of nested) visit(ctx, `${key}.${item.path}`, item.type, output);
     return;
   }
   const match = matchEntity(ctx, paths);
@@ -636,11 +655,35 @@ function followInlineRelations(
   return { entity: entityId, members: taken };
 }
 
+/** d1_438: the entity a single leaf of a nested object points at, and the one relationship of the parent that holds that field. Null when the leaf is not such a field or no one relationship holds it. */
+function followForeignKey(ctx: Context, parent: D1RequestOutput, paths: readonly string[]): { entity: string; relationship: string } | null {
+  if (paths.length !== 1) return null;
+  const target = ctx.refs.get(parent.entity)?.get(paths[0]);
+  if (!target) return null;
+  const holders = (ctx.links.get(parent.entity) || []).filter(link => link.to === target && link.via === `${parent.entity}.${paths[0]}`);
+  return holders.length === 1 ? { entity: target, relationship: holders[0].relationshipId } : null;
+}
+
 /** The relationship between a nested output and its parent: the inline name when it is one relationship, otherwise the only link between the two entities. */
 function attachRelationship(ctx: Context, key: string, output: D1RequestOutput, parent: D1RequestOutput | null): void {
   if (!parent || ctx.shadow) return;
   const objectName = key.split('.').pop() || key;
   const named = (ctx.links.get(parent.entity) || []).filter(link => link.name === objectName && link.to === output.entity);
+  // d1_438: the name of the object is a relationship of the parent whose other end is not this entity, and there is a link between the two entities: that link is not this output's, and it is not chosen in its place.
+  // With no link between them the gap is the one it always was.
+  const between = named.length ? 0 : relationshipIds(ctx, parent.entity, output.entity).length;
+  const other = between > 0 ? (ctx.links.get(parent.entity) || []).find(link => link.name === objectName) : undefined;
+  if (other) {
+    output.parent = parent.key;
+    ctx.unresolved.push({
+      path: `output.${key}`,
+      reason: `${objectName} names the relationship ${other.relationshipId} of ${parent.entity}, which leads to ${other.to}, and this output is ${output.entity}; no other relationship between ${parent.entity} and ${output.entity} is chosen for it.`,
+      kind: 'relationship',
+      candidates: [D1_GAP_NONE],
+      code: 'OUTPUT_RELATION_UNRESOLVED',
+    });
+    return;
+  }
   const ids = named.length ? named.map(link => link.relationshipId) : relationshipIds(ctx, parent.entity, output.entity);
   output.parent = parent.key;
   const relationship = ids.length === 1
@@ -810,8 +853,24 @@ function entityLinks(entity: unknown): EntityLink[] {
   const out: EntityLink[] = [];
   for (const [name, value] of Object.entries(relationships)) {
     if (!isRecord(value) || typeof value.to !== 'string' || typeof value.relationshipId !== 'string') continue;
-    out.push({ name, to: value.to, relationshipId: value.relationshipId, cardinality: typeof value.cardinality === 'string' ? value.cardinality : '' });
+    out.push({ name, to: value.to, relationshipId: value.relationshipId, cardinality: typeof value.cardinality === 'string' ? value.cardinality : '', via: typeof value.via === 'string' ? value.via : '' });
   }
+  return out;
+}
+
+/** d1_438: the `record` fields of an entity that name exactly one target (`to: [X]`), by path (nested in `object` fields too). */
+function recordTargetsOf(entity: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  const fields = isRecord(entity) && isRecord(entity.record) && isRecord(entity.record.fields) ? entity.record.fields : {};
+  const walk = (body: Record<string, unknown>, prefix: string): void => {
+    for (const [name, value] of Object.entries(body)) {
+      if (!isRecord(value)) continue;
+      const path = prefix ? `${prefix}.${name}` : name;
+      if (value.type === 'record' && Array.isArray(value.to) && value.to.length === 1 && typeof value.to[0] === 'string') out.set(path, value.to[0]);
+      if (value.type === 'object' && isRecord(value.fields)) walk(value.fields, path);
+    }
+  };
+  walk(fields, '');
   return out;
 }
 
