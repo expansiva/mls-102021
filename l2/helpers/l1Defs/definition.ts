@@ -676,7 +676,7 @@ export function derivedReadIssues(value: unknown, issues: string[]): void {
     issues.push(`Missing field ${path}.`);
     return;
   }
-  const allowed = ['mode', 'sources', 'windowField', 'groupBy', 'measures'];
+  const allowed = ['mode', 'sources', 'windowField', 'groupBy', 'measures', 'measuresOf', 'window', 'groups', 'gaps'];
   for (const key of Object.keys(value)) {
     if (!allowed.includes(key)) issues.push(`Unknown field ${path}.${key}.`);
   }
@@ -687,6 +687,58 @@ export function derivedReadIssues(value: unknown, issues: string[]): void {
   if (typeof value.windowField !== 'string' || !value.windowField.trim()) issues.push(`Missing field ${path}.windowField.`);
   nonemptyStrings(value.groupBy, `${path}.groupBy`, issues);
   nonemptyStrings(value.measures, `${path}.measures`, issues);
+  derivedReadHowIssues(value, path, issues);
+}
+
+/** d1_424 s2: how each measure is computed (`measuresOf`), the window and its unit, the groups and what the prose did not say (`gaps`). Each is optional: a def written before has none. */
+function derivedReadHowIssues(value: Record<string, unknown>, path: string, issues: string[]): void {
+  const text = (item: unknown): boolean => typeof item === 'string' && item.trim().length > 0;
+  const objects = (key: string): Record<string, unknown>[] => {
+    const list = value[key];
+    if (list === undefined) return [];
+    if (!Array.isArray(list)) {
+      issues.push(`${path}.${key} must be a list.`);
+      return [];
+    }
+    return list.flatMap((item, index) => {
+      if (isRecord(item)) return [item];
+      issues.push(`${path}.${key}.${index} must be an object.`);
+      return [];
+    });
+  };
+  const known = (item: Record<string, unknown>, at: string, allowed: readonly string[]): void => {
+    for (const key of Object.keys(item)) if (!allowed.includes(key)) issues.push(`Unknown field ${at}.${key}.`);
+  };
+  objects('measuresOf').forEach((item, index) => {
+    const at = `${path}.measuresOf.${index}`;
+    known(item, at, ['measure', 'op', 'source', 'field', 'where']);
+    for (const key of ['measure', 'source']) if (!text(item[key])) issues.push(`Missing field ${at}.${key}.`);
+    if (item.op !== 'count' && item.op !== 'sum') issues.push(`${at}.op is invalid.`);
+    if (item.op === 'sum' && !text(item.field)) issues.push(`Missing field ${at}.field.`);
+    if (item.where !== undefined) {
+      if (!isRecord(item.where)) issues.push(`${at}.where must be an object.`);
+      else {
+        known(item.where, `${at}.where`, ['source', 'field', 'value']);
+        for (const key of ['source', 'field', 'value']) if (!text(item.where[key])) issues.push(`Missing field ${at}.where.${key}.`);
+      }
+    }
+  });
+  if (value.window !== undefined) {
+    if (!isRecord(value.window)) issues.push(`${path}.window must be an object.`);
+    else {
+      known(value.window, `${path}.window`, ['source', 'field', 'grain']);
+      for (const [key, item] of Object.entries(value.window)) if (!text(item)) issues.push(`Missing field ${path}.window.${key}.`);
+    }
+  }
+  objects('groups').forEach((item, index) => {
+    const at = `${path}.groups.${index}`;
+    known(item, at, ['field', 'source', 'sourceField']);
+    for (const key of ['field', 'source', 'sourceField']) if (!text(item[key])) issues.push(`Missing field ${at}.${key}.`);
+  });
+  if (value.gaps !== undefined) {
+    if (!Array.isArray(value.gaps)) issues.push(`${path}.gaps must be a list.`);
+    else value.gaps.forEach((item, index) => { if (!text(item)) issues.push(`Missing field ${path}.gaps.${index}.`); });
+  }
 }
 
 function nonemptyStrings(value: unknown, path: string, issues: string[]): void {

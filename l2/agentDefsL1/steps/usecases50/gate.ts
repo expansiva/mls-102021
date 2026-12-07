@@ -560,6 +560,8 @@ function readDerived(
     }
   }
   if (problems.some(problem => problem.severity === 'error' && problem.path === path)) return 'refused';
+  // d1_424 s2: what the prose of the L4 did not say is a finding with a name, not a refusal: the def is written with the gap and the materializer cites it.
+  for (const code of entity.derivedRead.gaps ?? []) review(problems, code.split(':')[0], path, `${code}: the L4 of ${entity.entityId} does not say it (resolve25 answered none).`);
   return entity.derivedRead;
 }
 

@@ -52,6 +52,7 @@ export interface Leaf {
   title: string;
   description: string;
   values: string[];
+  derived: boolean;
 }
 
 function textOf(value: unknown): string {
@@ -62,7 +63,7 @@ function leafOf(path: string, value: Rec): Leaf {
   const values = Array.isArray(value.values)
     ? value.values.flatMap(item => (typeof item === 'string' ? [item] : isRecord(item) && typeof item.value === 'string' ? [item.value] : []))
     : [];
-  return { path, type: textOf(value.type), title: textOf(value.title), description: textOf(value.description), values };
+  return { path, type: textOf(value.type), title: textOf(value.title), description: textOf(value.description), values, derived: value.derived === true };
 }
 
 function walk(fields: Rec, prefix: string, only: (value: Rec) => boolean, out: Leaf[]): void {
@@ -271,4 +272,26 @@ export function derivedReadSourcesOf(answers: D1DerivedReadAnswers): string[] {
     ...answers.groups.map(item => item.source),
   ];
   return [...new Set(named)].sort();
+}
+
+/**
+ * The entities that compute the derived fields of the sources a panel uses (d1_424 s2): a measure over `Titulo.details.saldo`, which `Titulo` does not store, needs the entities its calculated field is
+ * computed from (the answers `requestSources:<Source>` resolve25 already has). Sorted, once each. A source with no such answer adds none.
+ */
+export function derivedFieldSourcesOf(
+  answers: D1DerivedReadAnswers,
+  bodyOf: (entityId: string) => unknown,
+  requestSources: Readonly<Record<string, readonly string[]>> | undefined,
+): string[] {
+  const used = [
+    ...answers.measures.flatMap(item => [...(item.field ? [{ source: item.source, field: item.field }] : []), ...(item.where ? [{ source: item.where.source, field: item.where.field }] : [])]),
+    ...(answers.window ? [answers.window] : []),
+    ...answers.groups.map(item => ({ source: item.source, field: item.sourceField })),
+  ];
+  const named = new Set<string>();
+  for (const { source, field } of used) {
+    if (!leavesOf(bodyOf(source)).some(leaf => leaf.path === field && leaf.derived)) continue;
+    for (const extra of requestSources?.[source] ?? []) named.add(extra);
+  }
+  return [...named].sort();
 }

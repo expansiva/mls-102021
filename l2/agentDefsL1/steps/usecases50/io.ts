@@ -12,6 +12,7 @@ import type { D1InputSnapshot } from '/_102021_/l2/agentDefsL1/steps/input20/con
 import { readD1Input } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
 import { inputNamesOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
+import { derivedFieldSourcesOf, type D1DerivedReadAnswers } from '/_102021_/l2/agentDefsL1/steps/input20/derivedAsk.js';
 import { checkedByRequestOf } from '/_102021_/l2/agentDefsL1/steps/usecases50/checkedByRequest.js';
 import { buildUsecaseContexts, capabilityNames, loadVerifiedSources, namespaceOf, ontologyTransitions, platformFieldPaths } from '/_102021_/l2/agentDefsL1/steps/usecases50/context.js';
 import { derivedReadOf } from '/_102021_/l2/agentDefsL1/steps/usecases50/derivedRead.js';
@@ -338,7 +339,12 @@ async function usecaseRequest(
     ...snapshot.selection.entities,
   ])];
   const bundle = await loadVerifiedSources(project, moduleName, snapshot, entityIds);
-  const entities: D1UsecaseEntity[] = domain.entities.map(plan => entityView(plan, bundle.bodies[plan.entityId] ?? null, snapshot.selection.derivedSources?.[plan.entityId] ?? []));
+  const entities: D1UsecaseEntity[] = domain.entities.map(plan => {
+    const answers = snapshot.selection.derivedReads?.[plan.entityId];
+    // d1_424 s2: what resolve25 answered of how the panel is computed, and the entities that compute the derived fields it uses.
+    const answered = answers ? { answers, derivedFieldSources: derivedFieldSourcesOf(answers, entityId => bundle.bodies[entityId] ?? null, snapshot.selection.requestSources) } : undefined;
+    return entityView(plan, bundle.bodies[plan.entityId] ?? null, snapshot.selection.derivedSources?.[plan.entityId] ?? [], answered);
+  });
   const usecases: D1UsecaseSelection[] = snapshot.selection.usecases.map(usecase => ({
     usecaseId: usecase.usecaseId,
     entity: usecase.entity,
@@ -403,7 +409,7 @@ async function usecaseRequest(
   };
 }
 
-function entityView(plan: D1DomainBuild['entities'][number], body: unknown | null, derivedSources: readonly string[]): D1UsecaseEntity {
+function entityView(plan: D1DomainBuild['entities'][number], body: unknown | null, derivedSources: readonly string[], answered?: DerivedAnswered): D1UsecaseEntity {
   const data = plan.definition && isRecord(plan.definition.data) ? plan.definition.data : {};
   const fields = Array.isArray(data.fields) ? data.fields.flatMap(field => {
     if (!isRecord(field) || typeof field.name !== 'string' || typeof field.type !== 'string') return [];
@@ -437,7 +443,7 @@ function entityView(plan: D1DomainBuild['entities'][number], body: unknown | nul
     capabilities: capabilityNames(body),
     platformFields: platformFieldPaths(body),
     ...relationshipFields(body),
-    ...derivedReadFields(body, derivedSources),
+    ...derivedReadFields(body, derivedSources, answered),
   };
 }
 
@@ -451,11 +457,18 @@ function relationshipFields(body: unknown | null): { relationships?: ReturnType<
   };
 }
 
+/** d1_424 s2: the answers of resolve25 on how a panel is computed, and the sources of the derived fields they use. */
+interface DerivedAnswered {
+  answers: D1DerivedReadAnswers;
+  derivedFieldSources: readonly string[];
+}
+
 function derivedReadFields(
   body: unknown | null,
   derivedSources: readonly string[],
+  answered?: DerivedAnswered,
 ): { derivedRead: D1UsecaseEntity['derivedRead']; derivedReadProblems: string[] } | Record<string, never> {
-  const read = derivedReadOf(body, derivedSources);
+  const read = derivedReadOf(body, derivedSources, answered);
   if (!read) return {};
   return { derivedRead: read.derivedRead, derivedReadProblems: read.problems };
 }

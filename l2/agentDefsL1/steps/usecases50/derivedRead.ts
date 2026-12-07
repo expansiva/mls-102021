@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/usecases50/derivedRead.ts" enhancement="_blank"/>
 
+import { derivedReadSourcesOf, isGroupField, isWindowField, measurePaths, topFields, type D1DerivedReadAnswers } from '/_102021_/l2/agentDefsL1/steps/input20/derivedAsk.js';
 import { entityDescription, hasByWindow } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 
 /** What a `ddm` read computes. The materializer owns how. */
@@ -9,6 +10,22 @@ export interface D1DerivedRead {
   windowField: string;
   groupBy: string[];
   measures: string[];
+  /** d1_424 s2: how each measure is computed. Absent when the answers of resolve25 did not ask (a def written before). */
+  measuresOf?: D1DerivedMeasureOf[];
+  /** The field that gives the window and the calendar unit of one window. Absent when neither was answered. */
+  window?: { source?: string; field?: string; grain?: string };
+  /** Where each group comes from. */
+  groups?: Array<{ field: string; source: string; sourceField: string }>;
+  /** What the prose did not say: `DDM_MEASURE_UNSTATED:<path>`, `DDM_WINDOW_UNSTATED`, `DDM_GRAIN_UNSTATED`, `DDM_GROUP_UNSTATED:<field>`. The def is written with them. */
+  gaps?: string[];
+}
+
+export interface D1DerivedMeasureOf {
+  measure: string;
+  op: 'count' | 'sum';
+  source: string;
+  field?: string;
+  where?: { source: string; field: string; value: string };
 }
 
 /**
@@ -18,12 +35,13 @@ export interface D1DerivedRead {
 export function derivedReadOf(
   body: unknown,
   sources: readonly string[],
+  answered?: { answers: D1DerivedReadAnswers; derivedFieldSources: readonly string[] },
 ): { derivedRead: D1DerivedRead; problems: string[] } | null {
   if (!hasByWindow(body)) return null;
   const fields = topFields(body);
-  const windows = fields.filter(field => isWindow(field)).map(field => field.name);
+  const windows = fields.filter(field => isWindowField(field)).map(field => field.name);
   const groupBy = fields
-    .filter(field => isGroup(field) && !windows.includes(field.name))
+    .filter(field => isGroupField(field) && !windows.includes(field.name))
     .map(field => field.name);
   const measures = measurePaths(fields);
   const problems: string[] = [];
@@ -41,58 +59,25 @@ export function derivedReadOf(
       `DDM_SOURCE_NONE: no entity of this module was chosen as the source of this read${description ? `. Its description in L4: ${description}` : ''}`,
     );
   }
+  const read: D1DerivedRead = { mode: 'onRead', sources: [...sources], windowField, groupBy, measures };
+  if (answered) Object.assign(read, answeredRead(read, answered.answers, answered.derivedFieldSources));
+  return { derivedRead: read, problems };
+}
+
+const GAP_PREFIX: Record<string, string> = { measure: 'DDM_MEASURE_UNSTATED', window: 'DDM_WINDOW_UNSTATED', grain: 'DDM_GRAIN_UNSTATED', group: 'DDM_GROUP_UNSTATED' };
+
+/** d1_424 s2: what the answers of resolve25 add to the read. The sources are the ones asked, the ones the answers name, and the ones that compute the derived fields they use. */
+function answeredRead(read: D1DerivedRead, answers: D1DerivedReadAnswers, derivedFieldSources: readonly string[]): Partial<D1DerivedRead> {
+  const window = answers.window || answers.grain ? { ...(answers.window ? { source: answers.window.source, field: answers.window.field } : {}), ...(answers.grain ? { grain: answers.grain } : {}) } : undefined;
   return {
-    derivedRead: { mode: 'onRead', sources: [...sources], windowField, groupBy, measures },
-    problems,
+    sources: [...new Set([...read.sources, ...derivedReadSourcesOf(answers), ...derivedFieldSources])].sort(),
+    measuresOf: answers.measures.map(item => ({ ...item })),
+    ...(window ? { window } : {}),
+    groups: answers.groups.map(item => ({ ...item })),
+    gaps: answers.unstated.map(item => {
+      const at = item.indexOf(':');
+      const kind = at > 0 ? item.slice(0, at) : item;
+      return `${GAP_PREFIX[kind] ?? 'DDM_UNSTATED'}${at > 0 ? item.slice(at) : ''}`;
+    }),
   };
-}
-
-interface TopField {
-  name: string;
-  value: Record<string, unknown>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function topFields(body: unknown): TopField[] {
-  if (!isRecord(body) || !isRecord(body.record) || !isRecord(body.record.fields)) return [];
-  const out: TopField[] = [];
-  for (const [name, value] of Object.entries(body.record.fields)) {
-    if (isRecord(value)) out.push({ name, value });
-  }
-  return out;
-}
-
-function isWindow(field: TopField): boolean {
-  return field.value.type === 'timestamp' && field.value.derived === true && field.value.indexed === true;
-}
-
-function isGroup(field: TopField): boolean {
-  return field.name !== 'id'
-    && field.name !== 'version'
-    && field.value.type === 'string'
-    && field.value.derived === true
-    && field.value.indexed === true;
-}
-
-function measurePaths(fields: readonly TopField[]): string[] {
-  const details = fields.find(field => field.name === 'details');
-  if (!details || !isRecord(details.value.fields)) return [];
-  const out: string[] = [];
-  walkDerivedLeaves(details.value.fields, 'details', out);
-  return out;
-}
-
-function walkDerivedLeaves(fields: Record<string, unknown>, prefix: string, out: string[]): void {
-  for (const [name, value] of Object.entries(fields)) {
-    if (!isRecord(value)) continue;
-    const path = `${prefix}.${name}`;
-    if (isRecord(value.fields)) {
-      walkDerivedLeaves(value.fields, path, out);
-      continue;
-    }
-    if (value.derived === true) out.push(path);
-  }
 }

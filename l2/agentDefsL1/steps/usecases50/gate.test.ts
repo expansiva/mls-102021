@@ -802,7 +802,8 @@ function chosenSources(...replies: string[]): string[] {
   const usecases = PAINEL_IDS.map(entityId => ({ usecaseId: `list${entityId}`, entity: entityId, operation: 'list', status: 'toCreate' as const, existing: '', identity: `list${entityId}`, routes: [] }));
   const gaps = derivedSourcesGaps({ usecases, entities });
   const [unit] = derivedSourcesUnits(gaps).map(item => ({ unitId: 'r0', ...item }));
-  const checked = checkResolveReply(unit, { answers: Object.fromEntries(replies.map((choice, index) => [`g${index}`, choice])) });
+  // d1_424: the unit also asks how the panel is computed (after the sources); the reply gives `none` to those, as a model that reads no prose for them would.
+  const checked = checkResolveReply(unit, { answers: Object.fromEntries(unit.gaps.map((_gap, index) => [`g${index}`, replies[index] ?? 'none'])) });
   assert.deepEqual(checked.problems, []);
   const work: D1ResolveWork = { schemaVersion: D1_RESOLVE_VERSION, project: 102047, moduleName: 'm', sourceKey: 'src', units: [unit], repairs: 0 };
   const receipt = buildResolveReceipt(work, [{ unitId: 'r0', status: 'parsed', trace: '', unitAttempts: 1, planId: 'plan-1', calls: 1, answers: checked.answers }]);
