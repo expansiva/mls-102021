@@ -1079,3 +1079,17 @@ void test('d1_425: the fixed values of an arrival map are listed in the report a
   assert.equal(after.outcome, before.outcome);
   assert.deepEqual(after.arrivalValues, rows);
 });
+
+void test('d1_426: a plugin the platform does not implement is listed in the report as pluginGaps; none leaves the report as it is', () => {
+  const plain = request();
+  const withPlugin = request();
+  assert.ok(withPlugin.snapshot);
+  const rows = [{ pluginId: 'stripe', code: 'PLUGIN_UNAVAILABLE' as const, usedBy: ['receberTitulo.registrarRecebimento', 'pagarTitulo.pagarComCartao'] }];
+  withPlugin.snapshot.selection.pluginGaps = rows;
+  const before = buildD1Finalize(plain);
+  const after = buildD1Finalize(withPlugin);
+  assert.equal(before.pluginGaps, undefined);
+  assert.equal(JSON.stringify(before).includes('pluginGaps'), false);
+  assert.equal(after.outcome, before.outcome);
+  assert.deepEqual(after.pluginGaps, rows);
+});

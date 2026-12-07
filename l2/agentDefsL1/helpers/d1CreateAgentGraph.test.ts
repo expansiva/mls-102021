@@ -67,6 +67,8 @@ function forbiddenImportReason(spec: string): string | null {
   if (spec === '/_102035_/l2/solution/arrivalEffects.js') return null;
   // d1_415: the fit of an inbound `maps` line (pure function, no copy). The L1 calls `checkIntegrationFit`.
   if (spec === '/_102035_/l2/solution/integrationFit.js') return null;
+  // d1_426: the one list of the plugins the platform implements (`isNs5PluginImplemented`, kept by the L4 side). `integrationFit.js`, which the L1 already reads, imports the same file: the L1 reads the list, it does not copy it.
+  if (spec === '/_102035_/l2/solution/gates/integration70/contracts.js') return null;
   // d1_259 s1b: the one reader of the state a new record starts in (pure functions and types, no import), read by the L1 domain, not copied.
   if (spec === '/_102035_/l2/solution/lifecycleInitial.js') return null;
   // d1_233: the versions the NS5 accepts for each artifact (a list of constants and type exports; its imports are types only).

@@ -353,6 +353,7 @@ async function usecaseRequest(
     ...(usecase.operation === 'update' && usecase.arrivalTransitions?.length ? { arrivalTransitions: [...usecase.arrivalTransitions] } : {}),
     ...(usecase.operation === 'update' && usecase.arrivalTransitions?.length && usecase.stateFrom ? { stateFrom: usecase.stateFrom } : {}),
     ...(usecase.callInputs?.length ? { callInputs: usecase.callInputs.map(item => ({ ...item, from: { ...item.from } })) } : {}),
+    ...(usecase.pluginsUnavailable?.length ? { pluginsUnavailable: usecase.pluginsUnavailable.map(item => ({ pluginId: item.pluginId, steps: [...item.steps] })) } : {}),
     routes: [...usecase.routes],
     defPath: snapshot.files.find(file => file.artifactType === 'usecase' && file.identity === usecase.usecaseId)?.defPath
       || `l1/${moduleName}/layer_2_application/usecases/${usecase.usecaseId}.defs.ts`,

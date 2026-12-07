@@ -148,6 +148,8 @@ function planUsecase(
     ...(usecase.callInputs?.length ? { calls: callsOf(usecase.callInputs) } : {}),
     // d1_423: the reference the route checks (the route reads the list of the target and receives the field).
     ...(usecase.checkedByRequest?.length ? { checkedByRequest: usecase.checkedByRequest } : {}),
+    // d1_426: a plugin of the L4 the platform does not implement: the operation refuses the part that needs it.
+    ...(usecase.pluginsUnavailable?.length ? { pluginsUnavailable: usecase.pluginsUnavailable } : {}),
     ...(withResolve ? { mdm: storedMdm(withResolve) } : {}),
     ...(derivedRead ? { derivedRead } : {}),
     ...(origins.length ? { origins } : {}),

@@ -167,6 +167,21 @@ function journeySteps(journeys: Record<string, unknown>): JourneyStep[] {
   return steps;
 }
 
+/**
+ * d1_426: the usecases the steps a plugin names serve. `usedBy` is `<journey>.<step>`; a step of kind `act` with an `entity` and an `effect` serves the usecase of that entity whose operation the effect asks
+ * (the same reading the calls of a connection use, `stepServes`). A ref that is not a step of a journey, or a step that is not an `act`, serves none and is not in the result.
+ */
+export function usecasesOfJourneySteps(usedBy: readonly string[], journeys: Record<string, unknown>, usecases: readonly D1SelectedUsecase[]): Array<{ ref: string; usecaseId: string }> {
+  const steps = journeySteps(journeys).filter(step => step.kind === 'act' && usedBy.includes(step.ref));
+  const out: Array<{ ref: string; usecaseId: string }> = [];
+  for (const step of steps) {
+    for (const usecase of usecases) {
+      if (stepServes(step, usecase, new Map())) out.push({ ref: step.ref, usecaseId: usecase.usecaseId });
+    }
+  }
+  return out;
+}
+
 /** Preferred read for a locate/inspect step, or '' when the entity has neither list nor get. */
 function readTargets(usecases: readonly D1SelectedUsecase[], entityKind: ReadonlyMap<string, string>, allEntities: boolean): Map<string, 'list' | 'get'> {
   const ops = new Map<string, Set<string>>();

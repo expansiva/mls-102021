@@ -95,6 +95,7 @@ export function buildD1Finalize(request: D1FinalizeRequest): D1FinalizeReport {
     usecases: [...row.usecases],
   }));
   const arrivalValues = (request.snapshot?.selection.arrivalValues ?? []).map(row => ({ consumes: row.consumes, field: row.field, value: row.value }));
+  const pluginGaps = (request.snapshot?.selection.pluginGaps ?? []).map(row => ({ pluginId: row.pluginId, code: row.code, usedBy: [...row.usedBy] }));
   const errors = findings.filter(item => item.severity === 'error');
   const defsStatus = !chainApproved ? 'notRun' as const : errors.length ? 'incomplete' as const : 'complete' as const;
   const outcome = heldEarlier || defsStatus !== 'complete' ? 'held' as const : 'complete' as const;
@@ -128,6 +129,7 @@ export function buildD1Finalize(request: D1FinalizeRequest): D1FinalizeReport {
     snapshotHash: request.snapshot?.snapshotHash || '',
     ...(pendingArrivals.length ? { pendingArrivals } : {}),
     ...(arrivalValues.length ? { arrivalValues } : {}),
+    ...(pluginGaps.length ? { pluginGaps } : {}),
   };
 }
 

@@ -37,6 +37,7 @@ import {
 import { requestServiceDefPath } from '/_102021_/l2/agentDefsL1/helpers/d1Refs.js';
 import { applyResolutions, inputNamesOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
 import { applySecretSources } from '/_102021_/l2/agentDefsL1/steps/input20/secretSources.js';
+import { pluginGapsOf, pluginLinksOf, pluginMarksOf } from '/_102021_/l2/agentDefsL1/steps/input20/pluginLinks.js';
 import { arrivalValueGaps, arrivalValuesOf } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalValue.js';
 import { consumeLinesOf, deriveConsumeRequests } from '/_102021_/l2/agentDefsL1/steps/input20/deriveConsume.js';
 import { deriveProcessUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/deriveProcess.js';
@@ -418,6 +419,14 @@ export function buildD1InputSnapshot(
       .map(request => request.route);
   }
   attachProcessConsumers(selectedUsecases, workflows);
+  // d1_426: a plugin of the L4 the platform does not implement marks the usecases its steps lead to (by structure), and is listed in the report.
+  const pluginLinks = pluginLinksOf({ plugins: integration.plugins, journeys: artifacts.journeys, usecases: selectedUsecases });
+  const pluginMarks = pluginMarksOf(pluginLinks);
+  for (const usecase of selectedUsecases) {
+    const marks = pluginMarks.get(usecase.usecaseId);
+    if (marks) usecase.pluginsUnavailable = marks;
+  }
+  const pluginGaps = pluginGapsOf(pluginLinks);
   selectedUsecases.sort((left, right) => left.usecaseId.localeCompare(right.usecaseId));
   const present = new Map(artifacts.presentDefs.map(item => [item.path, item.sha256]));
   noteExternalEffects(problems, paths.integration, integration, entityKind, selectedUsecases, artifacts.journeys);
@@ -564,6 +573,7 @@ export function buildD1InputSnapshot(
       } : {}),
       ...(pendingArrivals.length ? { pendingArrivals } : {}),
       ...(valueGaps.length ? { arrivalValueGaps: valueGaps, arrivalValues } : {}),
+      ...(pluginGaps.length ? { pluginGaps } : {}),
     },
     files,
     removed,

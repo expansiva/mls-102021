@@ -289,6 +289,19 @@ export interface D1SelectedRequest {
   unresolved?: D1RequestUnresolved[];
 }
 
+/** d1_426: a plugin of the L4 that the platform does not implement, as one usecase is led to it: the plugin and the steps (`<journey>.<step>`) that lead there. */
+export interface D1PluginUnavailable {
+  pluginId: string;
+  steps: string[];
+}
+
+/** d1_426: a plugin the platform does not implement, for the report. `usedBy` is the one of the L4. */
+export interface D1PluginGap {
+  pluginId: string;
+  code: 'PLUGIN_UNAVAILABLE';
+  usedBy: string[];
+}
+
 export interface D1SelectedUsecase {
   usecaseId: string;
   entity: string;
@@ -303,6 +316,8 @@ export interface D1SelectedUsecase {
   processes?: string[];
   /** `<connectionId>.<operationId>`: the one call of an external usecase (d1_195). Absent on every other usecase. */
   call?: string;
+  /** d1_426: the plugins the platform lacks that the steps lead this usecase to. Absent when none. */
+  pluginsUnavailable?: D1PluginUnavailable[];
   /**
    * d1_352: the calls of ONE usecase of a step that cites several (`<connectionId>.<operationId>`, in the order of the lines of `integration.connections`): the `activate`
    * transition that checks the bot and registers the delivery, the `update` of the step that changes the key. Set only when there are two or more; with one, `call`.
@@ -516,6 +531,8 @@ export interface D1InputSnapshot {
     /** d1_415: arrivals whose route was not born. Absent when there is none, so a snapshot without one stays the same. */
     pendingArrivals?: D1PendingArrival[];
     /** d1_425: the empty rows of an arrival map that ask for a fixed value. Absent when there is none. */
+    /** d1_426: the plugins of the L4 the platform does not implement. Present only when there is one; the report lists them as `pluginGaps`. */
+    pluginGaps?: D1PluginGap[];
     arrivalValueGaps?: D1ArrivalValueGap[];
     /** d1_425: the values that passed the check, held arrivals included. Present with the gaps; the report lists them as `arrivalValues`. */
     arrivalValues?: D1ArrivalValue[];

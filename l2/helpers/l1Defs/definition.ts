@@ -79,7 +79,7 @@ const DATA_KEYS: Record<M1ArtifactType, { required: readonly string[]; optional:
   repositoryAdapter: { required: ['entityId', 'portId', 'tableId', 'columns'], optional: [], nonempty: ['columns'] },
   usecase: {
     required: ['usecaseId', 'entityId', 'operation', 'rulesApplied', 'effects'],
-    optional: ['transitionRef', 'mdm', 'derivedRead', 'arrivalTransitions', 'stateFrom', 'calls', 'origins', 'children', 'checkedByRequest'],
+    optional: ['transitionRef', 'mdm', 'derivedRead', 'arrivalTransitions', 'stateFrom', 'calls', 'origins', 'children', 'checkedByRequest', 'pluginsUnavailable'],
     nonempty: [],
   },
   httpController: { required: ['pageId', 'handlers'], optional: [], nonempty: ['handlers'] },
@@ -552,6 +552,27 @@ export function arrivalTransitionsIssues(data: Record<string, unknown>, issues: 
   });
 }
 
+/** d1_426: `[{ pluginId, steps }]`, the plugins of the L4 the platform does not implement that the steps lead this usecase to. Each plugin once, with its steps (`<journey>.<step>`). */
+export function pluginsUnavailableIssues(data: Record<string, unknown>, issues: string[]): void {
+  const value = data.pluginsUnavailable;
+  if (value === undefined) return;
+  if (!Array.isArray(value) || value.length === 0) {
+    issues.push('data.pluginsUnavailable must be a non-empty list.');
+    return;
+  }
+  value.forEach((item, index) => {
+    const path = `data.pluginsUnavailable.${index}`;
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      issues.push(`${path} must be an object.`);
+      return;
+    }
+    const row = item as Record<string, unknown>;
+    for (const key of Object.keys(row)) if (!['pluginId', 'steps'].includes(key)) issues.push(`Unknown field ${path}.${key}.`);
+    if (typeof row.pluginId !== 'string' || !row.pluginId) issues.push(`Missing field ${path}.pluginId.`);
+    if (!Array.isArray(row.steps) || row.steps.length === 0 || row.steps.some(step => typeof step !== 'string' || !step)) issues.push(`Missing field ${path}.steps.`);
+  });
+}
+
 /**
  * d1_423: the reference the route checks before the write usecase runs: `[{ field, entity, usecase }]`, the field of the usecase input, the external entity it
  * points to and the `list` usecase of that entity the route reads. Only a `create` or an `update` has it.
@@ -771,6 +792,7 @@ function dataIssues(type: M1ArtifactType, data: Record<string, unknown>): string
   if (type === 'usecase') arrivalTransitionsIssues(data, issues);
   if (type === 'usecase') callsIssues(data, issues);
   if (type === 'usecase') checkedByRequestIssues(data, issues);
+  if (type === 'usecase') pluginsUnavailableIssues(data, issues);
   if (type === 'usecase') fieldOriginUseIssues(data, issues);
   for (const key of spec.required) {
     if (data[key] === undefined) issues.push(`Missing field data.${key}.`);

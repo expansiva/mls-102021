@@ -13,7 +13,7 @@ import { entityDeclaresAggregate, resolveAllowedFields } from '/_102021_/l2/help
 import { sourceIdentityHash } from '/_102021_/l2/helpers/l1Defs/identity.js';
 import { ns5ArrivalEffects } from '/_102035_/l2/solution/arrivalEffects.js';
 import { taskEffects } from '/_102021_/l2/helpers/l1Defs/taskEffects.js';
-import { externalCallsOf, processConsumersOf, type D1ExternalCallMatch } from '/_102021_/l2/agentDefsL1/steps/input20/externalCalls.js';
+import { externalCallsOf, processConsumersOf, usecasesOfJourneySteps, type D1ExternalCallMatch } from '/_102021_/l2/agentDefsL1/steps/input20/externalCalls.js';
 import { parseD1Source, readD1Input, sha256Text } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
 import { catalogInfo, readCatalogRef } from '/_102021_/l2/agentDefsL1/steps/domain30/io.js';
 import { resolveEntityCatalogs } from '/_102021_/l2/agentDefsL1/steps/input20/entityCatalog.js';
@@ -761,7 +761,7 @@ function entityKindsOf(index: unknown): Map<string, string> {
   return kinds;
 }
 
-async function effectsOf(
+export async function effectsOf(
   project: number,
   moduleName: string,
   selected: readonly D1SelectedUsecase[],
@@ -795,11 +795,16 @@ async function effectsOf(
     for (const row of arrayOf(integration.plugins)) {
       if (!isRecord(row) || typeof row.pluginId !== 'string' || !row.pluginId) continue;
       const usedBy = stringList(row.usedBy);
-      const consumer = usedBy.find(item => inSelected(item, known)) || row.pluginId;
+      // d1_426: a `<journey>.<step>` of `usedBy` leads, by structure, to the usecase of the entity and effect of the step (the way the calls of a connection find theirs); such a ref is that usecase, and only a ref that
+      // leads to none is left out of the pool. Without a link the plugin keeps the consumer it had.
+      const linked = usecasesOfJourneySteps(usedBy, await journeysOfRefs(project, moduleName, usedBy), selected);
+      const linkedId = (ref: string): string => linked.find(item => item.ref === ref)?.usecaseId ?? '';
+      const first = selected.find(item => item.usecaseId === linked[0]?.usecaseId);
+      const consumer = first ? first.identity || first.usecaseId : usedBy.find(item => inSelected(item, known)) || row.pluginId;
       operations.push({
         id: row.pluginId,
         kind: 'plugin',
-        operations: usedBy,
+        operations: usedBy.map(ref => linkedId(ref) || ref),
         mechanism: typeof row.mechanism === 'string' ? row.mechanism : '',
         consumer,
         scheduled: false,
@@ -1000,6 +1005,17 @@ export async function connectionCatalogs(
     }
   }
   return { catalogs, problems };
+}
+
+/** d1_426: the journeys `<journey>.<step>` refs name, read as they are in the L4. A ref with no dot, or a journey that is not there, is left out. */
+async function journeysOfRefs(project: number, moduleName: string, refs: readonly string[]): Promise<Record<string, unknown>> {
+  const journeys: Record<string, unknown> = {};
+  for (const journeyId of new Set(refs.map(ref => ref.slice(0, Math.max(ref.indexOf('.'), 0))).filter(Boolean))) {
+    const text = await readLogical(project, journeyPath(moduleName, journeyId));
+    const parsed = text ? parseD1Source(text, 'defs') : null;
+    if (isRecord(parsed)) journeys[journeyId] = parsed;
+  }
+  return journeys;
 }
 
 /** Journeys cited by a call `usedBy`, with every step (`act`, `locate`, `inspect`). */

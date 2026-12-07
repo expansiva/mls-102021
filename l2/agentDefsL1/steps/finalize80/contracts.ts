@@ -182,6 +182,10 @@ export interface D1FinalizeReport {
    */
   arrivalValues?: Array<{ consumes: string; field: string; value: string }>;
   /**
+   * d1_426: a plugin of the L4 the platform does not implement (`isNs5PluginImplemented`), for diagnosis. `usedBy` is the one of the L4. Omitted when there is none.
+   */
+  pluginGaps?: Array<{ pluginId: string; code: 'PLUGIN_UNAVAILABLE'; usedBy: string[] }>;
+  /**
    * Pool trace of the l1 dispatches this agent consumed (optional transport, d1_38). Written
    * before each delete; absent when no dispatch was ever consumed. Not an authorization.
    */

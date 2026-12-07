@@ -138,6 +138,8 @@ export interface D1UsecaseSelection {
   stateFrom?: string;
   /** The sources chosen for the required fields of its call that no field names (d1_269). */
   callInputs?: D1CallInput[];
+  /** d1_426: the plugins of the L4 the platform lacks that the steps lead this usecase to (`{ pluginId, steps }`). Absent when none. */
+  pluginsUnavailable?: Array<{ pluginId: string; steps: string[] }>;
   /** d1_423: the references the route checks (see `checkedByRequest.ts`). Absent when none. */
   checkedByRequest?: D1CheckedByRequest[];
   routes: string[];
