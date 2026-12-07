@@ -512,3 +512,31 @@ void test('d1_422: a usecase the code adds that only reads an entity the route d
   assert.equal(report.refusals.length, 0);
   assert.deepEqual(report.handlerGrants, []);
 });
+
+// d1_428: the usecases the code calls beyond the PLAN stay in `accumulated` after the def has them (round two finds no addition, and the record must not be lost).
+const CODE_B = [
+  `import { readEntB } from '/_${PROJECT}_/l1/${MOD}/layer_2_application/usecases/readEntB.js';`,
+  'export const requests = {',
+  `  '${ROUTE_A}': async function () { return readEntB({}); },`,
+  `  '${ROUTE_B}': async function () { return {}; },`,
+  '};',
+].join('\n');
+
+void test('d1_428: round one adds readEntB; round two (the def already has it) has no addition and still accumulates it against the plan', () => {
+  const plan = new Map([[ROUTE_A, ['readEntA']], [ROUTE_B, []]]);
+  const one = usesFromCodeReport({ ...base, plan, requestDefs: [requestDef(['readEntA'])], requestSources: [source(CODE_B)] });
+  assert.deepEqual(one.accumulated, [{ pageId: PAGE, route: ROUTE_A, uses: ['readEntB'] }]);
+  assert.equal(one.additions.length, 1);
+  const two = usesFromCodeReport({ ...base, plan, requestDefs: [requestDef(['readEntA', 'readEntB'])], requestSources: [source(CODE_B)] });
+  assert.deepEqual(two.additions, [], 'the def has it: nothing to add (as before)');
+  assert.deepEqual(two.accumulated, [{ pageId: PAGE, route: ROUTE_A, uses: ['readEntB'] }], 'the plan still does not name it');
+});
+
+void test('d1_428: a use the plan names is not accumulated; without a plan the def stands for it; no call beyond the plan leaves the field out', () => {
+  const named = usesFromCodeReport({ ...base, plan: new Map([[ROUTE_A, ['readEntA', 'readEntB']]]), requestDefs: [requestDef(['readEntA', 'readEntB'])], requestSources: [source(CODE_B)] });
+  assert.equal(named.accumulated, undefined);
+  const noPlan = usesFromCodeReport({ ...base, requestDefs: [requestDef(['readEntA', 'readEntB'])], requestSources: [source(CODE_B)] });
+  assert.equal(noPlan.accumulated, undefined, 'the def has readEntB and no plan says otherwise: as before');
+  const noPlanRoute = usesFromCodeReport({ ...base, requestDefs: [requestDef(['readEntA'])], requestSources: [source(CODE_B)] });
+  assert.deepEqual(noPlanRoute.accumulated, [{ pageId: PAGE, route: ROUTE_A, uses: ['readEntB'] }]);
+});

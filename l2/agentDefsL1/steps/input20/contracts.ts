@@ -99,6 +99,11 @@ export interface D1InputArtifacts {
   arrivalSiblings?: Record<string, { integration: unknown; entities: readonly unknown[] } | null>;
   presentDefs: D1PresentDef[];
   /**
+   * d1_428: the usecases the code called beyond the plan, by route (the report of `usesFromCode`, of this module or of its `_old`). Not copied into the snapshot.
+   * Absent: no record, the `uses` stand as the plan gives them.
+   */
+  usesAccumulated?: Record<string, string[]>;
+  /**
    * Done write rows from the progress file of the step that wrote the def.
    * Not copied into the snapshot. Absent means this caller did not load them.
    */
@@ -270,6 +275,8 @@ export interface D1SelectedRequest {
   outputs: D1RequestOutput[];
   params: D1RequestParam[];
   uses: string[];
+  /** d1_428: the ids at the end of `uses` that came from the code of an earlier round (the `usesFromCode` record), not from the plan. Absent when none did. */
+  fromCode?: string[];
   /** `<connectionId>.<operationId>` when the request comes from a serve line. Absent on a contract request. */
   serves?: string;
   /** `<publisherModule>.<eventId>` when the request comes from an `inbound` event line (d1_217). The platform delivers the event to it. */

@@ -43,6 +43,7 @@ import { consumeLinesOf, deriveConsumeRequests } from '/_102021_/l2/agentDefsL1/
 import { deriveProcessUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/deriveProcess.js';
 import { deriveServeRequests, processTriggerServes, takeUsecase, type D1ServeLine } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js';
 import { callInputGaps, callInputsOf } from '/_102021_/l2/agentDefsL1/steps/input20/callInputs.js';
+import { applyAccumulatedUses } from '/_102021_/l2/agentDefsL1/steps/input20/usesFromCode.js';
 import { applyDerivedSourceUses, derivedReadOf, derivedSourcesGaps, derivedSourcesOf } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { applyRequestSourceUses, requestSourcesGaps, requestSourcesMap } from '/_102021_/l2/agentDefsL1/steps/input20/requestSources.js';
 import { fieldOriginGaps, fieldOriginKey, readFieldOrigins } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
@@ -413,6 +414,10 @@ export function buildD1InputSnapshot(
     anchored: [...new Set([...selectedPorts.map(port => port.entity), ...selectedTables.map(table => table.entity)])],
   });
   applyDerivedSourceUses(withArrivals, selectedUsecases, derivedGaps, answers);
+  // d1_428: what the code of an earlier round called beyond the plan (the `usesFromCode` step) goes back to the `uses`, last, in the order that step left.
+  for (const gone of applyAccumulatedUses(withArrivals, selectedUsecases, artifacts.usesAccumulated)) {
+    review(problems, 'USES_FROM_CODE_DROPPED', paths.backend, `Route ${gone.route} called usecase ${gone.usecaseId} in the code of an earlier round and the plan no longer has it: it is not added.`, gone.usecaseId);
+  }
   for (const usecase of selectedUsecases) {
     usecase.routes = withArrivals
       .filter(request => request.uses.includes(usecase.usecaseId) || processKept.get(request.route)?.has(usecase.usecaseId))

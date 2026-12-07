@@ -36,6 +36,7 @@ import {
   type D1RequestGapAnswer,
   type D1SourceDigest,
 } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { usesAccumulatedOf } from '/_102021_/l2/agentDefsL1/steps/input20/usesFromCode.js';
 import { buildD1InputSnapshot, contractPageIds, previousFileOfRemoved } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
 import { readContractAst, type D1ContractAst } from '/_102021_/l2/agentDefsL1/steps/usecases50/contractsAst.js';
 
@@ -78,7 +79,9 @@ export async function assembleD1Input(
 ): Promise<D1InputSnapshot> {
   const previous = await readD1Input(project, moduleName);
   const { known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, arrivalSiblings } = await loadInputSources(project, moduleName);
-  const artifacts = artifactsFrom(moduleName, known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, [], [], arrivalSiblings);
+  // d1_428: what the code of an earlier round called beyond the plan. Not part of the sources (the key of the receipts does not move with it): the same as `previous`.
+  const usesAccumulated = await readUsesAccumulated(project, moduleName);
+  const artifacts = { ...artifactsFrom(moduleName, known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, [], [], arrivalSiblings), ...(usesAccumulated ? { usesAccumulated } : {}) };
   const draft = seal(buildD1InputSnapshot({ project, moduleName }, artifacts, previous, answers));
   const writerReceipts = await readWriterReceipts(project, moduleName);
   const unplannedUsecases = writerReceipts.map(item => item.defPath).filter(path => /\/layer_2_application\/usecases\/[^/]+\.defs\.ts$/u.test(path));
@@ -86,7 +89,7 @@ export async function assembleD1Input(
   const marker = await readRederive(project, moduleName);
   const sealed = seal(buildD1InputSnapshot(
     { project, moduleName },
-    { ...artifactsFrom(moduleName, known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, present, [...writerReceipts, ...rederiveVouched(marker, previous, present, writerReceipts)], arrivalSiblings), ...(marker ? { rederiveTypes: rederiveTypesFrom(marker.from) } : {}) },
+    { ...artifactsFrom(moduleName, known, loaded, parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, present, [...writerReceipts, ...rederiveVouched(marker, previous, present, writerReceipts)], arrivalSiblings), ...(marker ? { rederiveTypes: rederiveTypesFrom(marker.from) } : {}), ...(usesAccumulated ? { usesAccumulated } : {}) },
     previous,
     answers,
   ));
@@ -191,6 +194,24 @@ async function loadInputSources(project: number, moduleName: string): Promise<{
     if (!catalogs.some(have => have.path === item.path)) catalogs.push(item);
   }
   return { known, loaded: contracts.map(item => item.loaded), parsed, contractMap, contractTexts, catalogTexts, catalogs, connectionScope, arrivalSiblings: arrival.siblings };
+}
+
+/**
+ * d1_428: the report of the `usesFromCode` step the module left (`pipeline/agentMaterializeL1/usesFromCode.json`), or the one the New Release `prepare` moved to
+ * `<module>_old/`. Absent or unreadable: no record.
+ */
+export async function readUsesAccumulated(project: number, moduleName: string): Promise<Record<string, string[]> | undefined> {
+  for (const folder of [`${moduleName}/pipeline/agentMaterializeL1`, `${moduleName}_old/pipeline/agentMaterializeL1`]) {
+    const raw = await readText({ project, level: 1, folder, shortName: 'usesFromCode', extension: '.json' });
+    if (!raw) continue;
+    try {
+      const found = usesAccumulatedOf(JSON.parse(raw) as unknown);
+      return Object.keys(found).length ? found : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 export async function persistD1Input(project: number, moduleName: string, snapshot: D1InputSnapshot): Promise<{ reused: boolean }> {

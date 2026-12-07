@@ -22,6 +22,12 @@ export interface UsesFromCodeReport {
     /** Grant ids each added usecase contributes beyond the def `uses`. Empty when it contributes none. */
     newGrants: Record<string, string[]>;
   }>;
+  /**
+   * d1_428: by route, the usecases the code calls that the PLAN does not name (the `uses` of the input, in the order of the code), whether or not the def already has them.
+   * `additions` says what the def must gain now and is empty once the def has it; this is what the next `/run` must give the request again.
+   * Absent when no route has one.
+   */
+  accumulated?: Array<{ pageId: string; route: string; uses: string[] }>;
   handlerGrants: Array<{ pageId: string; route: string; grantIds: string[] }>;
   refusals: Array<{ code: 'AUTHORITY_REQUIRED_BY_CODE'; route: string; usecase: string; entity: string }>;
   /** A page with no L2 contract. Its routes are not granted or refused; `uses` additions are still listed. */
@@ -94,6 +100,8 @@ export function usesFromCodeReport(input: {
   contracts: readonly UsesFromCodeFile[];
   accessText: string;
   ontology?: Record<string, unknown>;
+  /** d1_428: route → the `uses` of the plan (input20 `selection.requests`). Without a route here, the `uses` of its def stand for the plan. */
+  plan?: ReadonlyMap<string, readonly string[]>;
 }): UsesFromCodeReport {
   const usecases = usecaseFacts(input.usecaseDefs, input.project, input.moduleName);
   const usecaseRows = [...usecases.values()];
@@ -122,6 +130,9 @@ export function usesFromCodeReport(input: {
       report.skipped.push({ pageId, reason: 'connection page, no l2 contract' });
     }
     for (const route of routes) {
+      const planned = input.plan?.get(route.route) ?? route.uses;
+      const beyondPlan = (called.get(route.route) || []).filter(id => !planned.includes(id));
+      if (beyondPlan.length) (report.accumulated ??= []).push({ pageId, route: route.route, uses: beyondPlan });
       const extra = (called.get(route.route) || []).filter(id => !route.uses.includes(id));
       const union = [...route.uses, ...extra];
       const dependencies = extra

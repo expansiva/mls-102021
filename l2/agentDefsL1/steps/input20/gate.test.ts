@@ -863,3 +863,33 @@ void test('d1_260: a def rewritten after the snapshot (the receipt names the dis
   // No file yet: create.
   assert.deepEqual(run('', '', null), { action: 'create', codes: [] });
 });
+
+void test('d1_428: the usecases the code called beyond the plan come back to the uses of the route; the rest of the inventory is the same', () => {
+  const base = build(loadHead());
+  const first = base.selection.requests.find(item => item.uses.length > 0)!;
+  const extra = base.selection.usecases.find(item => !first.uses.includes(item.usecaseId))!;
+  assert.ok(extra, 'the fixture has a usecase the first route does not use');
+  const artifacts = loadHead();
+  artifacts.usesAccumulated = { [first.route]: [extra.usecaseId] };
+  const withRecord = build(artifacts);
+  const route = withRecord.selection.requests.find(item => item.route === first.route)!;
+  assert.deepEqual(route.uses, [...first.uses, extra.usecaseId]);
+  assert.deepEqual(route.fromCode, [extra.usecaseId]);
+  assert.equal(withRecord.selection.usecases.find(item => item.usecaseId === extra.usecaseId)!.routes.includes(first.route), true, 'the usecase knows the route');
+  // The rest is the same: the other routes, and the whole inventory once the route is put back.
+  const restored = JSON.parse(JSON.stringify(withRecord)) as D1InputSnapshot;
+  const back = restored.selection.requests.find(item => item.route === first.route)!;
+  back.uses = [...first.uses];
+  delete back.fromCode;
+  const baseUsecase = base.selection.usecases.find(item => item.usecaseId === extra.usecaseId)!;
+  restored.selection.usecases.find(item => item.usecaseId === extra.usecaseId)!.routes = baseUsecase.routes;
+  assert.deepEqual(restored.selection, base.selection);
+  // A record of usecases the plan does not have, or of another route: nothing is added and the plan's loss is named.
+  const stale = loadHead();
+  stale.usesAccumulated = { [first.route]: ['noSuchUsecase'], 'no.such.route': [extra.usecaseId] };
+  const dropped = build(stale);
+  assert.deepEqual(dropped.selection, base.selection);
+  assert.equal(dropped.problems.some(problem => problem.code === 'USES_FROM_CODE_DROPPED' && problem.ownerRef === 'noSuchUsecase'), true);
+  // No record: the inventory is the one the plan gives.
+  assert.deepEqual(build(loadHead()).selection, base.selection);
+});

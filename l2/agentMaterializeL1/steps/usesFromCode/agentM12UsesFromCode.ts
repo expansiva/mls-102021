@@ -287,6 +287,9 @@ async function reportOf(project: number, moduleName: string) {
     }
   }
   const access = await readOptional({ project, level: 4, folder: moduleName, shortName: 'access', extension: '.defs.ts' });
+  // d1_428: the plan's `uses` per route (what the defs generator derives, with no addition of this step): the base of what the code adds.
+  const plan = new Map<string, readonly string[]>();
+  for (const request of (await readD1Input(project, moduleName))?.selection?.requests ?? []) plan.set(request.route, request.uses.filter(id => !(request.fromCode ?? []).includes(id)));
   const indexText = await readLogical(project, inputPaths(moduleName).ontologyIndex);
   const index = indexText ? parseD1Source(indexText, 'defs') : null;
   const ontology = await ontologyOf(moduleName, index, logical => readLogical(project, logical));
@@ -299,6 +302,7 @@ async function reportOf(project: number, moduleName: string) {
     contracts,
     accessText: access || '',
     ontology,
+    ...(plan.size ? { plan } : {}),
   });
 }
 
