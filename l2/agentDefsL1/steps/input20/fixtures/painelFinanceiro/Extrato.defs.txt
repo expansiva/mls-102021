@@ -1,0 +1,118 @@
+/// <mls fileReference="_102047_/l4/financeiro/ontology/Extrato.defs.ts" enhancement="_blank"/>
+
+import type { Ns5OntologyEntityV3, Ns5Readonly } from '/_102035_/l2/solution/types.js';
+
+export const financeiroEntityExtrato = {
+  "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+  "moduleName": "financeiro",
+  "entityId": "Extrato",
+  "title": "Extrato do pagador",
+  "description": "Resumo recalculado dos títulos e recebimentos de um pagador, para emissão e exportação do extrato.",
+  "displayField": "pagadorId",
+  "relationships": {
+    "pagador": {
+      "relationshipId": "pagadorDoExtrato",
+      "to": "Pagador",
+      "via": "Extrato.pagadorId",
+      "cardinality": "1:1",
+      "title": "Pagador do extrato",
+      "description": "O extrato é o resumo de um pagador.",
+      "mode": "fk",
+      "required": true
+    }
+  },
+  "capabilities": {
+    "read.mdmRecord": "Lê o registro do pagador (nome e documento) para rotular o extrato na emissão.",
+    "rebuild": "Recomputa o extrato inteiro a partir dos títulos e recebimentos do pagador, na migração ou na publicação."
+  },
+  "rules": [],
+  "kind": "entity",
+  "class": "supporting",
+  "storage": {
+    "target": "moduleDatabase",
+    "table": "financeiro_extrato",
+    "kind": "relational"
+  },
+  "record": {
+    "fields": {
+      "id": {
+        "type": "uuid",
+        "required": true,
+        "derived": true,
+        "indexed": true,
+        "title": "Id"
+      },
+      "version": {
+        "type": "integer",
+        "required": true,
+        "derived": true
+      },
+      "pagadorId": {
+        "type": "record",
+        "required": true,
+        "indexed": true,
+        "derived": true,
+        "to": [
+          "Pagador"
+        ],
+        "title": "Pagador",
+        "description": "O pagador cujos títulos e recebimentos este extrato resume, identificado pelo id do registro no MDM."
+      },
+      "details": {
+        "type": "object",
+        "required": true,
+        "title": "Medidas do extrato",
+        "description": "Os números recalculados do extrato: totais de títulos e recebimentos do pagador.",
+        "fields": {
+          "quantidadeTitulos": {
+            "type": "integer",
+            "required": true,
+            "derived": true,
+            "title": "Quantidade de títulos",
+            "description": "Número total de títulos a receber do pagador."
+          },
+          "valorTotalTitulos": {
+            "type": "money",
+            "required": true,
+            "derived": true,
+            "title": "Valor total dos títulos",
+            "description": "Soma dos valores de todos os títulos do pagador."
+          },
+          "valorEmAberto": {
+            "type": "money",
+            "required": true,
+            "derived": true,
+            "title": "Valor em aberto",
+            "description": "Soma dos valores dos títulos do pagador que ainda estão em aberto."
+          },
+          "valorVencido": {
+            "type": "money",
+            "required": true,
+            "derived": true,
+            "title": "Valor vencido",
+            "description": "Soma dos valores dos títulos do pagador vencidos e ainda não recebidos."
+          },
+          "valorRecebido": {
+            "type": "money",
+            "required": true,
+            "derived": true,
+            "title": "Valor recebido",
+            "description": "Soma dos valores já recebidos (baixas) dos títulos do pagador."
+          },
+          "quantidadeRecebimentos": {
+            "type": "integer",
+            "required": true,
+            "derived": true,
+            "title": "Quantidade de recebimentos",
+            "description": "Número total de recebimentos registrados para o pagador."
+          }
+        },
+        "derived": true
+      }
+    }
+  }
+} as const satisfies Ns5Readonly<Ns5OntologyEntityV3>;
+
+export type FinanceiroEntityExtratoType = typeof financeiroEntityExtrato;
+
+export default financeiroEntityExtrato;

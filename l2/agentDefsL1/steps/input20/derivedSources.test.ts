@@ -35,14 +35,15 @@ void test('a ddm whose description cites other entities becomes an open part who
   assert.equal(entityDescription(body.PainelCompras), DESCRIPTION);
   const usecases = [usecase('PainelCompras', 'list'), usecase('PedidoCompra', 'list'), usecase('SolicitacaoCompra', 'get')];
   const gaps = derivedSourcesGaps({ usecases, entities: body });
-  assert.deepEqual(gaps, [{ entityId: 'PainelCompras', candidates: ['PedidoCompra'], description: DESCRIPTION }]);
+  // d1_424: the gap also carries the questions of how the panel is computed (`asks`); their own test is derivedAsk.test.ts.
+  assert.deepEqual(gaps.map(({ asks: _asks, ...rest }) => rest), [{ entityId: 'PainelCompras', candidates: ['PedidoCompra'], description: DESCRIPTION }]);
 
   const both = derivedSourcesGaps({ usecases: [...usecases, usecase('SolicitacaoCompra', 'list')], entities: body });
   assert.deepEqual(both.map(gap => [gap.entityId, gap.candidates]), [['PainelCompras', ['PedidoCompra', 'SolicitacaoCompra']]]);
 
   const [unit] = derivedSourcesUnits(both);
   assert.equal(unit.route, 'derivedRead:PainelCompras');
-  assert.deepEqual(unit.gaps.map(gap => [gap.path, gap.kind, gap.candidates]), [
+  assert.deepEqual(unit.gaps.filter(gap => gap.kind === 'derivedSource').map(gap => [gap.path, gap.kind, gap.candidates]), [
     ['source.PedidoCompra', 'derivedSource', ['PedidoCompra', 'none']],
     ['source.SolicitacaoCompra', 'derivedSource', ['SolicitacaoCompra', 'none']],
   ]);

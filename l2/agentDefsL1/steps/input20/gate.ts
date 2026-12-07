@@ -41,7 +41,7 @@ import { consumeLinesOf, deriveConsumeRequests } from '/_102021_/l2/agentDefsL1/
 import { deriveProcessUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/deriveProcess.js';
 import { deriveServeRequests, processTriggerServes, takeUsecase, type D1ServeLine } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js';
 import { callInputGaps, callInputsOf } from '/_102021_/l2/agentDefsL1/steps/input20/callInputs.js';
-import { applyDerivedSourceUses, derivedSourcesGaps, derivedSourcesOf } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
+import { applyDerivedSourceUses, derivedReadOf, derivedSourcesGaps, derivedSourcesOf } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { applyRequestSourceUses, requestSourcesGaps, requestSourcesMap } from '/_102021_/l2/agentDefsL1/steps/input20/requestSources.js';
 import { fieldOriginGaps, fieldOriginKey, readFieldOrigins } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
 import { mdmArgumentGaps, mdmArgumentKey, readMdmArguments } from '/_102021_/l2/agentDefsL1/steps/input20/mdmArguments.js';
@@ -537,6 +537,12 @@ export function buildD1InputSnapshot(
       ...(derivedGaps.length ? {
         derivedSourcesGaps: derivedGaps,
         derivedSources: Object.fromEntries(derivedGaps.map(gap => [gap.entityId, derivedSourcesOf(gap.entityId, derivedGaps, answers)])),
+        ...(derivedGaps.some(gap => gap.asks?.length) ? {
+          derivedReads: Object.fromEntries(derivedGaps.flatMap(gap => {
+            const read = derivedReadOf(gap.entityId, derivedGaps, answers);
+            return read ? [[gap.entityId, read]] : [];
+          })),
+        } : {}),
       } : {}),
       ...(requestGaps.length ? {
         requestSourcesGaps: requestGaps,

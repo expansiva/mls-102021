@@ -204,17 +204,27 @@ export function derivedSourcesUnits(gaps: readonly D1DerivedSourcesGap[]): Array
   return [...gaps].sort((left, right) => left.entityId.localeCompare(right.entityId)).map(gap => ({
     route: derivedSourcesRoute(gap.entityId),
     pageId: DERIVED_UNIT_PAGE,
-    gaps: gap.candidates.map((candidate, index) => ({
-      gapId: `g${index}`,
-      path: derivedSourcePath(candidate),
-      kind: 'derivedSource' as const,
-      reason: [
-        `The read of ${gap.entityId} is computed when it is read, from the lists of other entities of the module.`,
-        gap.description ? `Its description in L4: ${gap.description}` : 'It has no description in L4.',
-        `Is ${candidate} one of the entities it is computed from?`,
-      ].join(' '),
-      candidates: [candidate, D1_GAP_NONE],
-    })),
+    gaps: [
+      ...gap.candidates.map((candidate, index) => ({
+        gapId: `g${index}`,
+        path: derivedSourcePath(candidate),
+        kind: 'derivedSource' as const,
+        reason: [
+          `The read of ${gap.entityId} is computed when it is read, from the lists of other entities of the module.`,
+          gap.description ? `Its description in L4: ${gap.description}` : 'It has no description in L4.',
+          `Is ${candidate} one of the entities it is computed from?`,
+        ].join(' '),
+        candidates: [candidate, D1_GAP_NONE],
+      })),
+      // d1_424 s1: how it is computed. One gap per question, after the sources; the ids go on from the last source.
+      ...(gap.asks ?? []).map((ask, index) => ({
+        gapId: `g${gap.candidates.length + index}`,
+        path: ask.path,
+        kind: ask.kind,
+        reason: ask.reason,
+        candidates: [...ask.candidates, D1_GAP_NONE],
+      })),
+    ],
   }));
 }
 

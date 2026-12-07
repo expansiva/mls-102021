@@ -1,0 +1,208 @@
+/// <mls fileReference="_102047_/l4/financeiro/ontology/Recebimento.defs.ts" enhancement="_blank"/>
+
+import type { Ns5OntologyEntityV3, Ns5Readonly } from '/_102035_/l2/solution/types.js';
+
+export const financeiroEntityRecebimento = {
+  "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+  "moduleName": "financeiro",
+  "entityId": "Recebimento",
+  "title": "Recebimento",
+  "description": "Recebimento de um título em dinheiro, pix ou cartão via Stripe, com baixa total ou parcial; estornável no mesmo dia.",
+  "displayField": "numero",
+  "relationships": {
+    "tituloDoRecebimento": {
+      "relationshipId": "tituloDoRecebimento",
+      "to": "Titulo",
+      "via": "Recebimento.tituloId",
+      "cardinality": "N:1",
+      "title": "Título do recebimento",
+      "description": "Cada recebimento baixa um título; um título pode ter vários recebimentos (baixa total ou parcial).",
+      "mode": "fk",
+      "required": true
+    },
+    "recebimentosDoPagador": {
+      "relationshipId": "recebimentosDoPagador",
+      "to": "Pagador",
+      "via": "Titulo",
+      "cardinality": "N:1",
+      "title": "Pagador do recebimento",
+      "description": "Recebimentos de um pagador, percorridos pelos títulos dele.",
+      "mode": "throughTable",
+      "path": "Pagador.id = Titulo.pagadorId; Titulo.id = Recebimento.tituloId",
+      "derived": true,
+      "direction": "to"
+    }
+  },
+  "capabilities": {
+    "read.byId": "Ler um recebimento pelo id, quando a tela já tem o id; usado ao consultar um recebimento para estorno e ao abrir um recebimento no portal do pagador.",
+    "locate.byColumn": "Listar recebimentos filtrados por título, data, método ou situação, ordenados e paginados; usado pelo caixa ao localizar um recebimento para estorno e pelo pagador ao ver os próprios recebimentos.",
+    "locate.byText": "Encontrar recebimentos pelo número digitado; usado na busca por número de recebimento.",
+    "listByForeignKey": "Listar os recebimentos que apontam para um título; usado na tela do título para ver as baixas já realizadas.",
+    "count": "Contar os recebimentos que um filtro encontra; usado nos totais do extrato e nos cabeçalhos de lista.",
+    "create": "Registrar um novo recebimento em dinheiro, pix ou cartão; usado pelo caixa ao receber um título e pelo pagador ao pagar com cartão.",
+    "transition": "Mover o recebimento de registrado para estornado; usado pelo caixa ao estornar um recebimento do mesmo dia.",
+    "uniqueKey": "Recusar um segundo recebimento com o mesmo número; usado pelo motor na escrita.",
+    "read.mdmRecord": "Ler o título a que o recebimento aponta e, por ele, o pagador; usado em toda tela que mostra o nome do pagador por trás do recebimento.",
+    "sequence.next": "Emitir o próximo número de recebimento; usado na criação do recebimento.",
+    "financeiro.pagarComCartao": "Processa o pagamento de um título em aberto com cartão via Stripe e registra o recebimento com baixa no título; usado pelo pagador no portal."
+  },
+  "rules": [
+    "estornoSomenteMesmoDia"
+  ],
+  "kind": "entity",
+  "class": "event",
+  "storage": {
+    "target": "moduleDatabase",
+    "table": "financeiro_recebimento",
+    "kind": "relational"
+  },
+  "record": {
+    "fields": {
+      "id": {
+        "type": "uuid",
+        "required": true,
+        "derived": true,
+        "indexed": true,
+        "title": "Id"
+      },
+      "version": {
+        "type": "integer",
+        "required": true,
+        "derived": true
+      },
+      "tituloId": {
+        "type": "record",
+        "required": true,
+        "indexed": true,
+        "to": [
+          "Titulo"
+        ],
+        "title": "Título",
+        "description": "Título a receber que este recebimento baixa, de forma total ou parcial."
+      },
+      "numero": {
+        "type": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "filledBy": "system",
+        "title": "Número",
+        "description": "Número do recebimento emitido automaticamente pela sequência da plataforma ao criar o recebimento."
+      },
+      "status": {
+        "type": "enum",
+        "required": true,
+        "indexed": true,
+        "filledBy": "system",
+        "values": [
+          {
+            "value": "registrado",
+            "title": "Registrado"
+          },
+          {
+            "value": "estornado",
+            "title": "Estornado"
+          }
+        ],
+        "title": "Situação",
+        "description": "Situação do recebimento: registrado ao ser criado e estornado quando revertido no mesmo dia."
+      },
+      "dataRecebimento": {
+        "type": "date",
+        "required": true,
+        "indexed": true,
+        "filledBy": "system",
+        "title": "Data do recebimento",
+        "description": "Data em que o recebimento foi registrado, gravada pelo sistema; o estorno só é permitido nesta mesma data."
+      },
+      "metodoPagamento": {
+        "type": "enum",
+        "required": true,
+        "indexed": true,
+        "values": [
+          {
+            "value": "cash",
+            "title": "Dinheiro"
+          },
+          {
+            "value": "pix",
+            "title": "Pix"
+          },
+          {
+            "value": "card",
+            "title": "Cartão"
+          }
+        ],
+        "title": "Método de pagamento",
+        "description": "Como o título foi pago: dinheiro, pix ou cartão via Stripe."
+      },
+      "valor": {
+        "type": "money",
+        "required": true,
+        "indexed": true,
+        "title": "Valor",
+        "description": "Valor recebido, que pode ser a totalidade do título ou uma baixa parcial."
+      },
+      "details": {
+        "type": "object",
+        "required": true,
+        "title": "Detalhes",
+        "description": "Documento com os demais dados do recebimento.",
+        "fields": {
+          "stripePaymentIntentId": {
+            "type": "string",
+            "filledBy": "system",
+            "title": "Pagamento no Stripe",
+            "description": "Identificador do pagamento no Stripe, gravado pelo sistema e presente apenas quando o método é cartão."
+          },
+          "observacao": {
+            "type": "text",
+            "title": "Observação",
+            "description": "Observação livre do caixa sobre o recebimento."
+          },
+          "estornavel": {
+            "type": "boolean",
+            "derived": true,
+            "title": "Estornável",
+            "description": "Pode ser estornado quando o recebimento está registrado e foi feito hoje, pois o estorno só é permitido no mesmo dia."
+          }
+        }
+      }
+    }
+  },
+  "uniqueKeys": [
+    [
+      "numero"
+    ]
+  ],
+  "lifecycleStates": [
+    {
+      "state": "registrado",
+      "reachedBy": "actor"
+    },
+    {
+      "state": "estornado",
+      "reachedBy": "actor"
+    }
+  ],
+  "transitions": [
+    {
+      "transitionId": "estornar",
+      "from": [
+        "registrado"
+      ],
+      "to": "estornado",
+      "by": [
+        "caixa"
+      ],
+      "description": "Reverter o recebimento do mesmo dia e restaurar o saldo do título.",
+      "ruleRefs": [
+        "estornoSomenteMesmoDia"
+      ]
+    }
+  ]
+} as const satisfies Ns5Readonly<Ns5OntologyEntityV3>;
+
+export type FinanceiroEntityRecebimentoType = typeof financeiroEntityRecebimento;
+
+export default financeiroEntityRecebimento;

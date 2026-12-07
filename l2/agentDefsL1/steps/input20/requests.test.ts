@@ -749,7 +749,8 @@ void test('a ddm panel carries an open part with the other lists as candidates, 
   planPortTable(artifacts, 'PainelMes', 'PainelMesRepository', 'painelMes');
   const answers = resolverAnswers(artifacts);
   const asked = buildD1InputSnapshot({ project: 102047, moduleName: 'ledgerDesk' }, artifacts, null, answers);
-  assert.deepEqual(asked.selection.derivedSourcesGaps, [{ entityId: 'PainelMes', candidates: ['DeskNote', 'Slip'], description }]);
+  // d1_424: the gap also carries the questions of how the panel is computed (`asks`); their own test is derivedAsk.test.ts.
+  assert.deepEqual((asked.selection.derivedSourcesGaps ?? []).map(({ asks: _asks, ...rest }) => rest), [{ entityId: 'PainelMes', candidates: ['DeskNote', 'Slip'], description }]);
   assert.deepEqual(asked.selection.derivedSources, { PainelMes: [] });
 
   answers.set('derivedRead:PainelMes', [{ path: 'source.DeskNote', choice: 'DeskNote' }]);

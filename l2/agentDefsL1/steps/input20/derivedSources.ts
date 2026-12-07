@@ -5,6 +5,7 @@
 // d1_405 B: when the caller passes the entities that have a port or a table in the plan, those are candidates too (a selected `list` is not required); an entity with a selected `list` stays one.
 
 import { D1_DERIVED_ROUTE_PREFIX, type D1DerivedSourcesGap, type D1RequestGapAnswer, type D1SelectedRequest, type D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { derivedReadAnswersOf, derivedReadAsks, derivedReadSourcesOf, type D1DerivedReadAnswers } from '/_102021_/l2/agentDefsL1/steps/input20/derivedAsk.js';
 import { BY_WINDOW, hasWindowRead } from '/_102021_/l2/helpers/l1Defs/windowRead.js';
 
 export { BY_WINDOW };
@@ -57,12 +58,16 @@ export function derivedSourcesGaps(input: DerivedSourcesInput): D1DerivedSources
     if (!hasByWindow(body)) continue;
     const candidates = pool.filter(id => id !== entityId);
     if (candidates.length === 0) continue;
-    gaps.push({ entityId, candidates, description: entityDescription(body) });
+    const asks = derivedReadAsks({ entityId, body, candidates, entities: input.entities });
+    gaps.push({ entityId, candidates, description: entityDescription(body), ...(asks.length ? { asks } : {}) });
   }
   return gaps;
 }
 
-/** The sources chosen for one entity, from the answers of its unit (`derivedRead:<entityId>`, path `source.<candidate>`). A choice that is not that candidate, and `none`, are left out. */
+/**
+ * The sources of one entity, from the answers of its unit (`derivedRead:<entityId>`): the candidates chosen at `source.<candidate>`, and (d1_424) the entities its measures, its window and
+ * its groups name. A choice that is not that candidate, and `none`, are left out.
+ */
 export function derivedSourcesOf(
   entityId: string,
   gaps: readonly D1DerivedSourcesGap[],
@@ -71,7 +76,20 @@ export function derivedSourcesOf(
   const gap = gaps.find(item => item.entityId === entityId);
   const given = answers.get(derivedSourcesRoute(entityId)) ?? [];
   if (!gap) return [];
-  return gap.candidates.filter(candidate => given.find(item => item.path === derivedSourcePath(candidate))?.choice === candidate);
+  const named = new Set(derivedReadSourcesOf(derivedReadOf(entityId, gaps, answers) ?? { measures: [], groups: [], unstated: [] }));
+  return gap.candidates.filter(candidate => given.find(item => item.path === derivedSourcePath(candidate))?.choice === candidate || named.has(candidate));
+}
+
+/** What the answers say of how the panel is computed (d1_424), or null when the panel asked nothing. */
+export function derivedReadOf(
+  entityId: string,
+  gaps: readonly D1DerivedSourcesGap[],
+  answers: ReadonlyMap<string, ReadonlyArray<{ path: string; choice: string }>>,
+): D1DerivedReadAnswers | null {
+  const asks = gaps.find(item => item.entityId === entityId)?.asks;
+  if (!asks?.length) return null;
+  const given = answers.get(derivedSourcesRoute(entityId)) ?? [];
+  return derivedReadAnswersOf(asks, path => given.find(item => item.path === path)?.choice ?? '');
 }
 
 function listUsecaseId(usecases: readonly D1SelectedUsecase[], entity: string): string | undefined {

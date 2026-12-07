@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/input20/contracts.ts" enhancement="_blank"/>
 
+import type { D1DerivedReadAnswers } from '/_102021_/l2/agentDefsL1/steps/input20/derivedAsk.js';
 import type { D1ContractAst } from '/_102021_/l2/agentDefsL1/steps/usecases50/contractsAst.js';
 import { L1_OPERATIONS } from '/_102021_/l2/helpers/l1Defs/operations.js';
 import { catalogFilePath, externalConnectionId } from '/_102020_/l2/helpers/connections/catalogPath.js';
@@ -158,7 +159,7 @@ export interface D1RequestRelatedField {
 }
 
 /** What a gap asks (d1_62). Each kind has its own closed candidates, computed by code. */
-export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'fieldOrigin' | 'mdmArgument' | 'processOpener';
+export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'derivedMeasure' | 'derivedWhere' | 'derivedWindow' | 'derivedGrain' | 'derivedGroup' | 'fieldOrigin' | 'mdmArgument' | 'processOpener';
 
 /** The answer that leaves a gap open. Always the last candidate. */
 export const D1_GAP_NONE = 'none';
@@ -375,6 +376,16 @@ export interface D1DerivedSourcesGap {
   candidates: string[];
   /** The `description` of the entity in L4. Empty when it has none. */
   description: string;
+  /** d1_424 s1: how the read is computed, one question per measure (and its filter), for the window and per group. Absent when the panel has nothing to ask. */
+  asks?: D1DerivedAsk[];
+}
+
+/** d1_424 s1: one closed question about a `ddm` read. `path` is the answer key (`measure.<path>`, `measure.<path>.where`, `window.field`, `window.grain`, `group.<field>`); `candidates` never has `none`. */
+export interface D1DerivedAsk {
+  path: string;
+  kind: 'derivedMeasure' | 'derivedWhere' | 'derivedWindow' | 'derivedGrain' | 'derivedGroup';
+  reason: string;
+  candidates: string[];
 }
 
 /** One other entity with a selected `list`, offered as a source of a calculated field (d1_399 s1). */
@@ -455,6 +466,8 @@ export interface D1InputSnapshot {
     derivedSourcesGaps?: D1DerivedSourcesGap[];
     /** The sources chosen for each of those, by entity: empty until resolve25 answers, or when it answers `none`. Present with `derivedSourcesGaps`. */
     derivedSources?: Record<string, string[]>;
+    /** d1_424 s1: what resolve25 answered for each panel, by entity: the operation and source of each measure, the window and the groups. Present with the asks. */
+    derivedReads?: Record<string, D1DerivedReadAnswers>;
     /** The entities and value-output routes whose calculated fields may come from another list (d1_399 s1). Present only when there is one. */
     requestSourcesGaps?: D1RequestSourcesGap[];
     /** The sources chosen for each of those, by entityId or route: empty until resolve25 answers, or when it answers `none`. Present with `requestSourcesGaps`. */

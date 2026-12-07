@@ -1,0 +1,275 @@
+/// <mls fileReference="_102047_/l4/financeiro/ontology/Pagador.defs.ts" enhancement="_blank"/>
+
+import type { Ns5OntologyEntityV3, Ns5Readonly } from '/_102035_/l2/solution/types.js';
+
+export const financeiroEntityPagador = {
+  "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+  "moduleName": "financeiro",
+  "entityId": "Pagador",
+  "title": "Pagador",
+  "description": "Pessoa que deve os títulos a receber e acessa o portal para ver e pagar somente os próprios títulos.",
+  "displayField": "details.identification.name",
+  "relationships": {
+    "pagadorDoTitulo": {
+      "relationshipId": "pagadorDoTitulo",
+      "to": "Titulo",
+      "via": "Titulo.pagadorId",
+      "cardinality": "1:N",
+      "title": "Títulos a receber do pagador",
+      "description": "Cada título a receber pertence a um pagador; o pagador enxerga somente os títulos dele.",
+      "mode": "fk",
+      "direction": "to",
+      "required": true
+    },
+    "recebimentosDoPagador": {
+      "relationshipId": "recebimentosDoPagador",
+      "to": "Recebimento",
+      "via": "Titulo",
+      "cardinality": "1:N",
+      "title": "Recebimentos do pagador",
+      "description": "Recebimentos de um pagador, percorridos pelos títulos dele.",
+      "mode": "throughTable",
+      "path": "Pagador.id = Titulo.pagadorId; Titulo.id = Recebimento.tituloId",
+      "derived": true
+    },
+    "pagadorDoExtrato": {
+      "relationshipId": "pagadorDoExtrato",
+      "to": "Extrato",
+      "via": "Extrato.pagadorId",
+      "cardinality": "1:1",
+      "title": "Extrato do pagador",
+      "description": "O extrato é o resumo de um pagador.",
+      "mode": "fk",
+      "direction": "to",
+      "required": true
+    }
+  },
+  "capabilities": {
+    "read.byId": "Lê um pagador pelo id, para preencher listas de títulos, recebimentos e o extrato.",
+    "locate.byName": "Encontra o pagador pelo nome digitado, para o gerente escolher o pagador do extrato.",
+    "locate.byDocument": "Encontra o pagador pelo CPF ou CNPJ, para deduplicar antes de criar e para escolher no extrato.",
+    "register.createOrAttach": "Cria o pagador quando não existe e marca com o papel financeiro, quando um título nasce em outro módulo.",
+    "edit.platformFields": "Edita nome, documento, consentimento e demais campos do cadastro do pagador.",
+    "edit.moduleNamespace": "Edita o que o financeiro sabe sobre o pagador no espaço do próprio módulo.",
+    "inactivate": "Inativa o pagador sem apagar, quando ele deixa de ter vínculo com o financeiro.",
+    "invite.login": "Dá ao pagador um login para acessar o portal e ver somente os próprios títulos.",
+    "locate.byLogin": "Encontra o pagador por trás do e-mail de login, para o portal resolver a sessão.",
+    "link.contact": "Adiciona telefone, WhatsApp ou e-mail do pagador como canal de contato.",
+    "listLinks": "Mostra os títulos, recebimentos e extrato relacionados ao pagador.",
+    "audit": "Mostra quem mudou o quê e quando no cadastro do pagador.",
+    "comment": "Deixa uma nota no cadastro do pagador.",
+    "tag": "Marca o pagador com rótulos do financeiro."
+  },
+  "rules": [
+    "rule-foreign-namespace-refused",
+    "rule-delete-blocked-by-relationships",
+    "rule-identity-never-in-namespace",
+    "rule-person-privacy-consent-required-br-eu",
+    "rule-document-shape-validated"
+  ],
+  "writer": "inbound",
+  "kind": "role",
+  "subtype": "Person",
+  "roleTag": "financeiro.Pagador",
+  "source": "/_102034_/l4/ontology/mdm.defs.ts",
+  "record": {
+    "fields": {
+      "id": {
+        "type": "uuid",
+        "required": true,
+        "indexed": true,
+        "derived": true,
+        "description": "mdmId; stable through promotion and merge."
+      },
+      "version": {
+        "type": "integer",
+        "required": true,
+        "derived": true,
+        "writePrecondition": true,
+        "description": "Bumped by the engine on every write; optimistic concurrency."
+      },
+      "details": {
+        "type": "object",
+        "required": true,
+        "description": "The JSONB document, as a map of groups (see groups).",
+        "fields": {
+          "identification": {
+            "type": "object",
+            "owner": "platform",
+            "fields": {
+              "subtype": {
+                "type": "enum",
+                "required": true,
+                "indexed": true,
+                "derived": true,
+                "values": [
+                  {
+                    "value": "Person",
+                    "title": "Pessoa"
+                  }
+                ],
+                "description": "Sempre Pessoa: o pagador é uma pessoa natural.",
+                "title": "Subtipo"
+              },
+              "name": {
+                "type": "string",
+                "required": true,
+                "indexed": true,
+                "maxLength": 200,
+                "description": "Como o pagador é reconhecido; é o texto usado para encontrá-lo.",
+                "title": "Nome"
+              },
+              "status": {
+                "type": "enum",
+                "required": true,
+                "indexed": true,
+                "derived": true,
+                "values": [
+                  {
+                    "value": "Active",
+                    "title": "Ativo"
+                  },
+                  {
+                    "value": "Inactive",
+                    "title": "Inativo"
+                  },
+                  {
+                    "value": "Merged",
+                    "title": "Mesclado"
+                  },
+                  {
+                    "value": "Blocked",
+                    "title": "Bloqueado"
+                  }
+                ],
+                "title": "Status",
+                "description": "Situação do cadastro na plataforma, escrita pela própria plataforma."
+              },
+              "docType": {
+                "type": "enum",
+                "indexed": true,
+                "values": [
+                  {
+                    "value": "SSN",
+                    "title": "SSN"
+                  },
+                  {
+                    "value": "EIN",
+                    "title": "EIN"
+                  },
+                  {
+                    "value": "Passport",
+                    "title": "Passaporte"
+                  },
+                  {
+                    "value": "DriversLicense",
+                    "title": "Carteira de motorista"
+                  },
+                  {
+                    "value": "NationalId",
+                    "title": "Identidade nacional"
+                  },
+                  {
+                    "value": "CPF",
+                    "title": "CPF"
+                  },
+                  {
+                    "value": "CNPJ",
+                    "title": "CNPJ"
+                  },
+                  {
+                    "value": "VAT",
+                    "title": "VAT"
+                  },
+                  {
+                    "value": "Other",
+                    "title": "Outro"
+                  }
+                ],
+                "title": "Tipo de documento",
+                "description": "Tipo do documento nacional do pagador; CPF para pessoa física no Brasil."
+              },
+              "docId": {
+                "type": "string",
+                "indexed": true,
+                "description": "Número do documento nacional do pagador (CPF), usado para deduplicar.",
+                "title": "Documento"
+              },
+              "countryCode": {
+                "type": "string",
+                "required": true,
+                "indexed": true,
+                "pattern": "^[A-Z]{2}$",
+                "maxLength": 2,
+                "default": "US",
+                "description": "País do documento e das regras legais do pagador (ISO 3166-1 alpha-2).",
+                "title": "País"
+              },
+              "tags": {
+                "type": "string",
+                "required": true,
+                "collection": true,
+                "derived": true,
+                "description": "Papéis do módulo sobre o registro, como financeiro.Pagador; escrito ao anexar o papel.",
+                "title": "Papéis"
+              }
+            },
+            "description": "Also columns of the index table; that is what makes them filterable and sortable. A field earns a column only when something has to filter or sort by it."
+          },
+          "base": {
+            "type": "object",
+            "owner": "platform",
+            "fields": {
+              "contacts": {
+                "type": "object",
+                "required": true,
+                "collection": true,
+                "of": "ContactSummary",
+                "derived": true,
+                "description": "Resumo dos canais de contato do pagador, vindos dos registros ContactChannel ligados por HasContact.",
+                "title": "Contatos"
+              },
+              "relationshipRefs": {
+                "type": "object",
+                "required": true,
+                "derived": true,
+                "description": "Chaves compactas de relacionamento, recalculadas pela plataforma a cada vínculo.",
+                "title": "Vínculos"
+              }
+            },
+            "description": "What every record has, whatever its subtype, and which nothing filters by."
+          },
+          "person": {
+            "type": "object",
+            "owner": "platform",
+            "fields": {
+              "privacyConsent": {
+                "type": "object",
+                "of": "PrivacyConsent",
+                "description": "Consentimento do pagador para tratamento dos dados, exigido pela LGPD no Brasil.",
+                "title": "Consentimento de privacidade"
+              }
+            },
+            "description": "Natural persons: customers, employees, partners, dependents."
+          },
+          "general": {
+            "type": "object",
+            "owner": "organization",
+            "open": true,
+            "description": "Fields promoted by the organization when more than one module needed them; the schema lives in the project registry, so a module reads this branch and does not declare it."
+          },
+          "financeiro": {
+            "type": "object",
+            "owner": "module",
+            "fields": {},
+            "description": "Module namespace; the prompt asked for no data of this module about the record."
+          }
+        }
+      }
+    }
+  }
+} as const satisfies Ns5Readonly<Ns5OntologyEntityV3>;
+
+export type FinanceiroEntityPagadorType = typeof financeiroEntityPagador;
+
+export default financeiroEntityPagador;

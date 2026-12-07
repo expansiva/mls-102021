@@ -1,0 +1,113 @@
+/// <mls fileReference="_102047_/l4/financeiro/ontology/PainelRecebiveis.defs.ts" enhancement="_blank"/>
+
+import type { Ns5OntologyEntityV3, Ns5Readonly } from '/_102035_/l2/solution/types.js';
+
+export const financeiroEntityPainelRecebiveis = {
+  "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+  "moduleName": "financeiro",
+  "entityId": "PainelRecebiveis",
+  "title": "Painel de recebíveis",
+  "description": "Consolidação recalculada dos títulos a receber por período e por origem para o acompanhamento do gerente financeiro.",
+  "displayField": "periodo",
+  "relationships": {},
+  "capabilities": {
+    "aggregate.byWindow": "Reconsolida os títulos a receber por período e por origem, para montar o painel do gerente financeiro.",
+    "read.window": "Lê o painel consolidado por período e por origem, para o gerente financeiro filtrar e visualizar os recebíveis.",
+    "rebuild": "Recomputa o painel inteiro a partir dos títulos a receber, numa migração ou publicação."
+  },
+  "rules": [],
+  "kind": "entity",
+  "class": "supporting",
+  "storage": {
+    "target": "moduleDatabase",
+    "table": "financeiro_painelrecebiveis",
+    "kind": "relational"
+  },
+  "record": {
+    "fields": {
+      "id": {
+        "type": "uuid",
+        "required": true,
+        "derived": true,
+        "indexed": true,
+        "title": "Id"
+      },
+      "version": {
+        "type": "integer",
+        "required": true,
+        "derived": true
+      },
+      "periodo": {
+        "type": "timestamp",
+        "required": true,
+        "indexed": true,
+        "derived": true,
+        "title": "Período",
+        "description": "Início da janela que a linha resume — o período do painel de recebíveis."
+      },
+      "origem": {
+        "type": "string",
+        "required": true,
+        "indexed": true,
+        "derived": true,
+        "title": "Origem",
+        "description": "Origem dos títulos consolidados: o módulo de onde nasceu a cobrança (a comanda fechada no restaurante, a mensalidade gerada na academia, a ordem de serviço entregue na assistência técnica)."
+      },
+      "details": {
+        "type": "object",
+        "required": true,
+        "title": "Medidas",
+        "description": "Medidas consolidadas dos títulos a receber no período e na origem.",
+        "fields": {
+          "quantidadeTitulos": {
+            "type": "integer",
+            "required": true,
+            "derived": true,
+            "title": "Quantidade de títulos",
+            "description": "Número de títulos a receber no período e na origem."
+          },
+          "valorTotal": {
+            "type": "money",
+            "required": true,
+            "derived": true,
+            "title": "Valor total",
+            "description": "Soma do valor de todos os títulos do período e da origem."
+          },
+          "valorRecebido": {
+            "type": "money",
+            "required": true,
+            "derived": true,
+            "title": "Valor recebido",
+            "description": "Soma do que já foi recebido, por baixas totais e parciais, dos títulos do período e da origem."
+          },
+          "valorAberto": {
+            "type": "money",
+            "required": true,
+            "derived": true,
+            "title": "Valor em aberto",
+            "description": "Soma do que ainda falta receber dos títulos do período e da origem."
+          },
+          "quantidadeVencidos": {
+            "type": "integer",
+            "required": true,
+            "derived": true,
+            "title": "Títulos vencidos",
+            "description": "Número de títulos vencidos e ainda em aberto no período e na origem."
+          },
+          "valorVencido": {
+            "type": "money",
+            "required": true,
+            "derived": true,
+            "title": "Valor vencido",
+            "description": "Soma do valor vencido e ainda em aberto no período e na origem."
+          }
+        },
+        "derived": true
+      }
+    }
+  }
+} as const satisfies Ns5Readonly<Ns5OntologyEntityV3>;
+
+export type FinanceiroEntityPainelRecebiveisType = typeof financeiroEntityPainelRecebiveis;
+
+export default financeiroEntityPainelRecebiveis;

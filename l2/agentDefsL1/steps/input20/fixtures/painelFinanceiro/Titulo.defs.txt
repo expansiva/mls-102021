@@ -1,0 +1,182 @@
+/// <mls fileReference="_102047_/l4/financeiro/ontology/Titulo.defs.ts" enhancement="_blank"/>
+
+import type { Ns5OntologyEntityV3, Ns5Readonly } from '/_102035_/l2/solution/types.js';
+
+export const financeiroEntityTitulo = {
+  "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+  "moduleName": "financeiro",
+  "entityId": "Titulo",
+  "title": "Título a receber",
+  "description": "Cobrança que nasce em outro módulo — comanda fechada, mensalidade gerada, ordem de serviço entregue — e chega aqui com pagador, valor, vencimento e origem.",
+  "displayField": "numero",
+  "relationships": {
+    "pagador": {
+      "relationshipId": "pagadorDoTitulo",
+      "to": "Pagador",
+      "via": "Titulo.pagadorId",
+      "cardinality": "N:1",
+      "title": "Pagador do título",
+      "description": "Cada título pertence a um pagador; o pagador enxerga somente os títulos dele.",
+      "mode": "fk",
+      "required": true
+    },
+    "recebimentos": {
+      "relationshipId": "tituloDoRecebimento",
+      "to": "Recebimento",
+      "via": "Recebimento.tituloId",
+      "cardinality": "1:N",
+      "title": "Recebimentos do título",
+      "description": "Cada recebimento baixa este título; um título pode ter vários recebimentos, na baixa total ou parcial.",
+      "mode": "fk",
+      "direction": "to",
+      "required": true
+    }
+  },
+  "capabilities": {
+    "read.byId": "Abrir um título quando a tela já tem o id, para consultar pagador, valor, vencimento e origem.",
+    "locate.byColumn": "Localizar títulos pelo pagador, pelo vencimento ou pela origem nas listas do caixa, do gerente e do portal do pagador.",
+    "locate.byText": "Buscar um título digitando parte do número ou da descrição.",
+    "count": "Contar os títulos de uma listagem, para o cabeçalho do painel de recebíveis e da tela de vencidos.",
+    "listByForeignKey": "Listar os recebimentos que baixam este título, para ver tudo o que já foi pago.",
+    "create": "Registrar um novo título quando a cobrança chega do módulo de origem (comanda, mensalidade, ordem de serviço).",
+    "update": "Corrigir dados de um título, como vencimento ou descrição.",
+    "uniqueKey": "Recusar um segundo título com o mesmo número.",
+    "read.mdmRecord": "Ler o nome e o documento do pagador a partir do id guardado no título, em toda tela que o mostra.",
+    "sequence.next": "Emitir o número do título pela sequência de numeração do módulo quando a cobrança chega.",
+    "attach.document": "Anexar um boleto, comprovante ou arquivo ao título.",
+    "comment": "Deixar uma nota no título, com resposta e janela de edição, para o caixa e o gerente."
+  },
+  "rules": [
+    "tituloValorPositivo",
+    "tituloQuitadoNaoRecebe",
+    "tituloVencidoSomenteNaoQuitado"
+  ],
+  "writer": "inbound",
+  "kind": "entity",
+  "class": "core",
+  "storage": {
+    "target": "moduleDatabase",
+    "table": "financeiro_titulo",
+    "kind": "relational"
+  },
+  "record": {
+    "fields": {
+      "id": {
+        "type": "uuid",
+        "required": true,
+        "derived": true,
+        "indexed": true,
+        "title": "Id"
+      },
+      "version": {
+        "type": "integer",
+        "required": true,
+        "derived": true
+      },
+      "numero": {
+        "type": "string",
+        "required": true,
+        "indexed": true,
+        "filledBy": "system",
+        "title": "Número",
+        "description": "Número do título, emitido pela sequência de numeração do módulo quando a cobrança chega; é o número que as pessoas citam."
+      },
+      "pagadorId": {
+        "type": "record",
+        "required": true,
+        "indexed": true,
+        "to": [
+          "Pagador"
+        ],
+        "title": "Pagador",
+        "description": "Pagador do título: quem deve pagar. Guarda o id do registro no MDM; nome e documento são lidos do registro e nunca copiados para cá."
+      },
+      "vencimento": {
+        "type": "date",
+        "required": true,
+        "indexed": true,
+        "title": "Vencimento",
+        "description": "Data de vencimento do título; é por ela que se listam os vencidos e se agrupa o painel por período."
+      },
+      "origem": {
+        "type": "string",
+        "required": true,
+        "indexed": true,
+        "title": "Origem",
+        "description": "Origem da cobrança: o módulo que gerou o título (restaurante, academia, assistência técnica); agrupa o painel de recebíveis por origem."
+      },
+      "details": {
+        "type": "object",
+        "required": true,
+        "title": "Detalhes",
+        "description": "O que mais o título guarda além das colunas: o valor e a descrição da cobrança.",
+        "fields": {
+          "valor": {
+            "type": "money",
+            "required": true,
+            "title": "Valor",
+            "description": "Valor nominal do título a receber."
+          },
+          "descricao": {
+            "type": "text",
+            "title": "Descrição",
+            "description": "Descrição da cobrança como aparece na origem, por exemplo 'Comanda 42' ou 'Mensalidade de março'."
+          },
+          "valorRecebido": {
+            "type": "money",
+            "derived": true,
+            "title": "Total recebido",
+            "description": "Soma dos valores dos recebimentos baixados neste título."
+          },
+          "saldo": {
+            "type": "money",
+            "derived": true,
+            "title": "Saldo em aberto",
+            "description": "Quanto ainda falta receber: o valor do título menos o total já recebido."
+          },
+          "situacao": {
+            "type": "enum",
+            "derived": true,
+            "title": "Situação",
+            "description": "Situação do título calculada pelo saldo: em aberto quando nada foi recebido, parcial quando recebido em parte, quitado quando o saldo é zero.",
+            "values": [
+              {
+                "value": "aberto",
+                "title": "Em aberto"
+              },
+              {
+                "value": "parcial",
+                "title": "Parcial"
+              },
+              {
+                "value": "quitado",
+                "title": "Quitado"
+              }
+            ]
+          },
+          "vencido": {
+            "type": "boolean",
+            "derived": true,
+            "title": "Vencido",
+            "description": "Verdadeiro quando o vencimento já passou e o título ainda não foi quitado."
+          },
+          "diasAtraso": {
+            "type": "integer",
+            "derived": true,
+            "title": "Dias de atraso",
+            "description": "Quantos dias se passaram do vencimento até hoje, quando o título está vencido e não quitado."
+          }
+        }
+      }
+    }
+  },
+  "uniqueKeys": [
+    [
+      "numero"
+    ]
+  ]
+} as const satisfies Ns5Readonly<Ns5OntologyEntityV3>;
+
+export type FinanceiroEntityTituloType = typeof financeiroEntityTitulo;
+
+export default financeiroEntityTitulo;
