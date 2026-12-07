@@ -214,18 +214,65 @@ function section(title: string, body: string): string {
   return `## ${title}\n\n${body.trim()}\n`;
 }
 
+/** The read of a panel as its def says it (d1_424: how each part is computed, when the def has it). */
+export interface DerivedReadValue {
+  sources: string[];
+  windowField: string;
+  groupBy: string[];
+  measures: string[];
+  measuresOf?: Array<{ measure: string; op: 'count' | 'sum'; source: string; field?: string; where?: { source: string; field: string; value: string } }>;
+  window?: { source?: string; field?: string; grain?: string };
+  groups?: Array<{ field: string; source: string; sourceField: string }>;
+  gaps?: string[];
+}
+
 /** `data.derivedRead` when it is the on-read summary. Absent or another shape: null, and the context stays as it is. */
-export function derivedReadValue(data: unknown): { sources: string[]; windowField: string; groupBy: string[]; measures: string[] } | null {
+export function derivedReadValue(data: unknown): DerivedReadValue | null {
   if (!data || typeof data !== 'object') return null;
   const value = (data as { derivedRead?: unknown }).derivedRead;
   if (!value || typeof value !== 'object') return null;
-  const row = value as { mode?: unknown; sources?: unknown; windowField?: unknown; groupBy?: unknown; measures?: unknown };
+  const row = value as { mode?: unknown; sources?: unknown; windowField?: unknown; groupBy?: unknown; measures?: unknown; measuresOf?: unknown; window?: unknown; groups?: unknown; gaps?: unknown };
   const strings = (item: unknown): string[] | null => Array.isArray(item) && item.every(part => typeof part === 'string') ? item as string[] : null;
   const sources = strings(row.sources);
   const groupBy = strings(row.groupBy);
   const measures = strings(row.measures);
   if (row.mode !== 'onRead' || !sources || typeof row.windowField !== 'string' || !row.windowField || !groupBy || !measures) return null;
-  return { sources, windowField: row.windowField, groupBy, measures };
+  const out: DerivedReadValue = { sources, windowField: row.windowField, groupBy, measures };
+  // A def written before d1_424 has none of these: the section stays as it was.
+  if (Array.isArray(row.measuresOf)) out.measuresOf = row.measuresOf as NonNullable<DerivedReadValue['measuresOf']>;
+  if (row.window && typeof row.window === 'object') out.window = row.window as NonNullable<DerivedReadValue['window']>;
+  if (Array.isArray(row.groups)) out.groups = row.groups as NonNullable<DerivedReadValue['groups']>;
+  const gaps = strings(row.gaps);
+  if (gaps) out.gaps = gaps;
+  return out;
+}
+
+/**
+ * What the def says of how the panel is computed (d1_424), as lines for the section: the account of each measure, the window and its unit, the groups, and what the prose of the L4 did not say.
+ * Nothing here names a module or an entity: every name is the def's. Empty when the def has no `measuresOf` (a def written before).
+ */
+export function derivedHowLines(derived: DerivedReadValue): string[] {
+  if (!derived.measuresOf) return [];
+  const measure = (item: NonNullable<DerivedReadValue['measuresOf']>[number]): string => {
+    const account = item.op === 'count' ? `count of the records of \`${item.source}\`` : `sum of \`${item.field ?? ''}\` of the records of \`${item.source}\``;
+    const filter = item.where ? ` where \`${item.where.field}\` of \`${item.where.source}\` is \`${item.where.value}\`` : '';
+    return `- \`${item.measure}\`: ${account}${filter}.`;
+  };
+  const gaps = derived.gaps ?? [];
+  const window = derived.window;
+  const windowText = window?.source && window.field ? `Window: the row starts at \`${window.field}\` of \`${window.source}\`` : 'Window: the date it starts at is not stated';
+  const grainText = window?.grain ? `; one window is one \`${window.grain}\`.` : '; the length of one window is not stated.';
+  const lines = [
+    'The def says how each part is computed. Write exactly that: do not choose the operation, the source, the field, the condition, the date or the unit of the window.',
+    derived.measuresOf.length ? ['Measures (one value per row):', ...derived.measuresOf.map(measure)].join('\n') : 'Measures: none of them is stated.',
+    `${windowText}${grainText}`,
+    (derived.groups ?? []).length ? ['Groups:', ...(derived.groups ?? []).map(item => `- \`${item.field}\`: \`${item.sourceField}\` of \`${item.source}\`.`)].join('\n') : 'Groups: none of them is stated.',
+    'What stays with you: a field of a source that its list does not return (one the source calculates from other entities) is calculated by you from the L4 prose of that field, as the requests of the module do.',
+  ];
+  if (gaps.length) {
+    lines.push(`The def names what the L4 does not say: ${gaps.map(code => `\`${code}\``).join(', ')}. Do not guess it. Write the sketch that cites each code and says what is missing, and nothing else for it.`);
+  }
+  return lines;
 }
 
 /**
@@ -233,7 +280,7 @@ export function derivedReadValue(data: unknown): { sources: string[]; windowFiel
  * The table and the port of the summary itself are not used.
  */
 export function derivedReadSection(
-  derived: { sources: readonly string[]; windowField: string; groupBy: readonly string[]; measures: readonly string[] },
+  derived: DerivedReadValue,
   sourceLists: ReadonlyArray<{ entityId: string; importPath: string; signatures: string }>,
 ): string {
   const lists = derived.sources.map(source => {
@@ -249,6 +296,7 @@ export function derivedReadSection(
     'The summary is calculated on read. Nobody writes this table in alpha.',
     `Window field: \`${derived.windowField}\`. Group by: ${groups}.`,
     `Measures: ${measures}.`,
+    ...derivedHowLines(derived),
     'Do not read or write the table of this summary. Do not call `resolveRepository` for this entity.',
     'Calculate it from the list usecases of the sources, by that window and those groups:',
     ...lists,

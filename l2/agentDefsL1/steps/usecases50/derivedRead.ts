@@ -13,7 +13,7 @@ export interface D1DerivedRead {
   /** d1_424 s2: how each measure is computed. Absent when the answers of resolve25 did not ask (a def written before). */
   measuresOf?: D1DerivedMeasureOf[];
   /** The field that gives the window and the calendar unit of one window. Absent when neither was answered. */
-  window?: { source?: string; field?: string; grain?: string };
+  'window'?: { source?: string; field?: string; grain?: string };
   /** Where each group comes from. */
   groups?: Array<{ field: string; source: string; sourceField: string }>;
   /** What the prose did not say: `DDM_MEASURE_UNSTATED:<path>`, `DDM_WINDOW_UNSTATED`, `DDM_GRAIN_UNSTATED`, `DDM_GROUP_UNSTATED:<field>`. The def is written with them. */
@@ -64,15 +64,16 @@ export function derivedReadOf(
   return { derivedRead: read, problems };
 }
 
-const GAP_PREFIX: Record<string, string> = { measure: 'DDM_MEASURE_UNSTATED', window: 'DDM_WINDOW_UNSTATED', grain: 'DDM_GRAIN_UNSTATED', group: 'DDM_GROUP_UNSTATED' };
+const GAP_PREFIX: Record<string, string> = { measure: 'DDM_MEASURE_UNSTATED', 'window': 'DDM_WINDOW_UNSTATED', grain: 'DDM_GRAIN_UNSTATED', group: 'DDM_GROUP_UNSTATED' };
 
 /** d1_424 s2: what the answers of resolve25 add to the read. The sources are the ones asked, the ones the answers name, and the ones that compute the derived fields they use. */
 function answeredRead(read: D1DerivedRead, answers: D1DerivedReadAnswers, derivedFieldSources: readonly string[]): Partial<D1DerivedRead> {
-  const window = answers.window || answers.grain ? { ...(answers.window ? { source: answers.window.source, field: answers.window.field } : {}), ...(answers.grain ? { grain: answers.grain } : {}) } : undefined;
+  const when = answers['window'];
+  const span = when || answers.grain ? { ...(when ? { source: when.source, field: when.field } : {}), ...(answers.grain ? { grain: answers.grain } : {}) } : undefined;
   return {
     sources: [...new Set([...read.sources, ...derivedReadSourcesOf(answers), ...derivedFieldSources])].sort(),
     measuresOf: answers.measures.map(item => ({ ...item })),
-    ...(window ? { window } : {}),
+    ...(span ? { 'window': span } : {}),
     groups: answers.groups.map(item => ({ ...item })),
     gaps: answers.unstated.map(item => {
       const at = item.indexOf(':');

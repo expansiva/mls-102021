@@ -207,7 +207,7 @@ export interface D1DerivedMeasure {
 /** What resolve25 answered for the panel, read back from the answers: the sources, the fields and the parts left `none`. */
 export interface D1DerivedReadAnswers {
   measures: D1DerivedMeasure[];
-  window?: { source: string; field: string };
+  'window'?: { source: string; field: string };
   /** The calendar unit of one window (`GRAINS`), when the prose says it. */
   grain?: string;
   groups: Array<{ field: string; source: string; sourceField: string }>;
@@ -247,7 +247,7 @@ export function derivedReadAnswersOf(asks: readonly D1DerivedAsk[], choose: (pat
   }
   if (asks.some(item => item.kind === 'derivedWindow')) {
     const target = splitSourceField(chosen(WINDOW_FIELD_PATH));
-    if (target) out.window = target;
+    if (target) out['window'] = target;
     else out.unstated.push('window');
   }
   if (asks.some(item => item.kind === 'derivedGrain')) {
@@ -268,7 +268,7 @@ export function derivedReadAnswersOf(asks: readonly D1DerivedAsk[], choose: (pat
 export function derivedReadSourcesOf(answers: D1DerivedReadAnswers): string[] {
   const named = [
     ...answers.measures.flatMap(item => [item.source, ...(item.where ? [item.where.source] : [])]),
-    ...(answers.window ? [answers.window.source] : []),
+    ...(answers['window'] ? [answers['window'].source] : []),
     ...answers.groups.map(item => item.source),
   ];
   return [...new Set(named)].sort();
@@ -285,7 +285,7 @@ export function derivedFieldSourcesOf(
 ): string[] {
   const used = [
     ...answers.measures.flatMap(item => [...(item.field ? [{ source: item.source, field: item.field }] : []), ...(item.where ? [{ source: item.where.source, field: item.where.field }] : [])]),
-    ...(answers.window ? [answers.window] : []),
+    ...(answers['window'] ? [answers['window']] : []),
     ...answers.groups.map(item => ({ source: item.source, field: item.sourceField })),
   ];
   const named = new Set<string>();
