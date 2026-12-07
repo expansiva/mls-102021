@@ -1175,7 +1175,7 @@ export async function processesOf(
     const trigger = triggerOf(isRecord(row.trigger) ? row.trigger : {});
     const openerRoute = `${D1_PROCESS_OPENER_ROUTE_PREFIX}${row.processId}`;
     const chosen = openerRoutes.has(openerRoute) ? receipt?.routes.find(item => item.route === openerRoute)?.answers.find(answer => answer.path === row.processId)?.choice : undefined;
-    const occurrence = occurrenceOf(isRecord(row.trigger) ? row.trigger : {}, tasks, acts, serves);
+    const occurrence = occurrenceOf(isRecord(row.trigger) ? row.trigger : {}, tasks, acts, serves, entities);
     const answered = chosen && chosen !== D1_GAP_NONE && functions.includes(chosen) && trigger.event ? { event: trigger.event, function: chosen } : undefined;
     // d1_418 s2b (decision 122): what the function receives, by code: the id of the record and its state before the transition, named from the entity of the occurrence and the state field of its defs.
     const entityId = occurrence || (trigger.event ?? '').split('.')[0];
@@ -1203,15 +1203,18 @@ function triggerOf(row: Record<string, unknown>): D1ProcessPlan['trigger'] {
   return typeof row.actorRef === 'string' && row.actorRef ? { kind, actorRef: row.actorRef } : { kind };
 }
 
-function occurrenceOf(
+export function occurrenceOf(
   trigger: Record<string, unknown>,
   tasks: Record<string, unknown>[],
   acts: ReadonlyMap<string, D1ProcessAct[]>,
   serves: ReadonlySet<string>,
+  entities: Readonly<Record<string, unknown>>,
 ): string {
   // An event that a connection serves (`<connectionId>.<operationId>`) names no entity: the record is the first task's.
+  // d1_410: an event whose prefix is not an entity of the module (a connection with no serve, or the module that publishes the event) names no entity either: the same, the first task's.
   if (trigger.kind === 'event' && typeof trigger.event === 'string' && trigger.event.includes('.') && !serves.has(trigger.event)) {
-    return trigger.event.split('.')[0] || '';
+    const prefix = trigger.event.split('.')[0] || '';
+    if (prefix && entities[prefix] !== undefined) return prefix;
   }
   const task = tasks[0];
   if (!task) return '';

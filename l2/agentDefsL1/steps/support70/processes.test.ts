@@ -9,7 +9,7 @@ import { seedD1Fixture } from '/_102021_/l2/agentDefsL1/fixtures/readFixture.js'
 import type { D1SelectedUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { workflowProcessIssues } from '/_102021_/l2/agentDefsL1/helpers/d1Artifact.js';
 import { D1_RESOLVE_VERSION } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
-import { arrivalUpserts, inboundOperation, processesOf, stateFieldOf } from '/_102021_/l2/agentDefsL1/steps/support70/io.js';
+import { arrivalUpserts, inboundOperation, occurrenceOf, processesOf, stateFieldOf } from '/_102021_/l2/agentDefsL1/steps/support70/io.js';
 
 const PROJECT = 102047;
 
@@ -244,4 +244,21 @@ void test('d1_418 s2b: the def accepts opens.input as <Entity>.<field> twice and
   assert.ok(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'open', input: { id: 'id', from: 'Order.stage' } } }).some(item => item.includes('<Entity>.<field>')));
   assert.ok(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'open', input: { id: 'Order.id' } } }).length > 0);
   assert.ok(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'open', input: { id: 'Order.id', from: 'Order.stage', x: 'Order.y' } } }).length > 0);
+});
+
+void test('d1_410: the occurrence of an event process is the entity of its prefix only when the module has that entity; otherwise it is the record of the first task', () => {
+  const entities = { Order: {}, Line: {} };
+  const task = { taskId: 'sync', kind: 'mechanical', entityEffects: [{ entityId: 'Line', effects: ['update'] }] };
+  const acts = new Map();
+  // `<Entity>.<action>` of the module: the entity, as before (not served, not a connection).
+  assert.equal(occurrenceOf({ kind: 'event', event: 'Order.close' }, [task], acts, new Set(), entities), 'Order');
+  // The prefix is the module that publishes the event, or a connection nobody serves: no entity of the module, so the first task's record.
+  assert.equal(occurrenceOf({ kind: 'event', event: 'publisher.changed' }, [task], acts, new Set(), entities), 'Line');
+  assert.equal(occurrenceOf({ kind: 'event', event: 'channel.send' }, [task], acts, new Set(), entities), 'Line');
+  // An event a connection serves: the first task's record, as before.
+  assert.equal(occurrenceOf({ kind: 'event', event: 'channel.send' }, [task], acts, new Set(['channel.send']), entities), 'Line');
+  // No first task to say it: no occurrence, never the prefix.
+  assert.equal(occurrenceOf({ kind: 'event', event: 'publisher.changed' }, [], acts, new Set(), entities), '');
+  // Not an event: unchanged.
+  assert.equal(occurrenceOf({ kind: 'manual' }, [task], acts, new Set(), entities), 'Line');
 });
