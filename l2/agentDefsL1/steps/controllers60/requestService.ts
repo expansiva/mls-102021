@@ -55,7 +55,7 @@ export function serviceSourceOf(request: D1SelectedRequest): D1ServiceRequestSou
     ...(request.secretFrom?.length ? { secretFrom: request.secretFrom.map(item => ({ ...item })) } : {}),
     ...(request.serves ? { serves: request.serves } : {}),
     ...(request.consumes ? { consumes: request.consumes } : {}),
-    ...(request.inboundMaps?.length ? { inboundMaps: request.inboundMaps.map(item => ({ field: item.field, from: item.from })) } : {}),
+    ...(request.inboundMaps?.length ? { inboundMaps: request.inboundMaps.map(inboundMapRow) } : {}),
   };
 }
 
@@ -185,7 +185,7 @@ export function serviceRowsFor(
       params,
       rules: [...(route.rules || [])],
       ...(source.secretFrom?.length ? { secretFrom: source.secretFrom.map(item => ({ ...item })) } : {}),
-      ...(source.inboundMaps?.length ? { inboundMaps: source.inboundMaps.map(item => ({ field: item.field, from: item.from })) } : {}),
+      ...(source.inboundMaps?.length ? { inboundMaps: source.inboundMaps.map(inboundMapRow) } : {}),
       ...(doc ? { doc } : {}),
     });
   }
@@ -210,7 +210,7 @@ export function serveRowsFor(
       rules: [],
       ...(source.serves ? { serves: source.serves } : {}),
       ...(source.consumes ? { consumes: source.consumes } : {}),
-      ...(source.inboundMaps?.length ? { inboundMaps: source.inboundMaps.map(item => ({ field: item.field, from: item.from })) } : {}),
+      ...(source.inboundMaps?.length ? { inboundMaps: source.inboundMaps.map(inboundMapRow) } : {}),
     });
   }
   rows.sort((left, right) => (left.route < right.route ? -1 : left.route > right.route ? 1 : 0));
@@ -527,4 +527,9 @@ function error(problems: D1ControllerProblem[], code: string, path: string, mess
 
 function review(problems: D1ControllerProblem[], code: string, path: string, message: string): void {
   problems.push({ severity: 'review', code, path, message });
+}
+
+/** d1_425: a row of the map of an arrival is `{ field, from }` (a copy from the record of the publisher) or `{ field, value }` (a fixed value the prose says). */
+function inboundMapRow(item: { field: string; from: string } | { field: string; value: string }): { field: string; from: string } | { field: string; value: string } {
+  return 'value' in item ? { field: item.field, value: item.value } : { field: item.field, from: item.from };
 }

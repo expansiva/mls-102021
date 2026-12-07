@@ -177,6 +177,11 @@ export interface D1FinalizeReport {
    */
   pendingArrivals?: D1ReportArrival[];
   /**
+   * d1_425: every fixed value of an arrival map that passed the check, whether the route of the arrival was born or held. `consumes` is `<publisher>.<event>`; `field` is the path of the field of the consumer as the L4 map writes it;
+   * `value` is text (an enum value, not its title). Omitted when there is none. A row with no accepted answer is not here.
+   */
+  arrivalValues?: Array<{ consumes: string; field: string; value: string }>;
+  /**
    * Pool trace of the l1 dispatches this agent consumed (optional transport, d1_38). Written
    * before each delete; absent when no dispatch was ever consumed. Not an authorization.
    */

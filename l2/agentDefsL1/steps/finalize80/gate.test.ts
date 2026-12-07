@@ -1065,3 +1065,17 @@ void test('d1_415: a pending arrival is listed and does not change the outcome; 
   assert.deepEqual(after.pendingArrivals, [{ event: 'seller.arrived', route: row.route, needs: [{ field: 'Item.qty', status: 'noSource' }], usecases: ['createItem', 'updateItem'] }]);
   assert.equal(after.findings.some(item => item.code === 'ARRIVAL_PENDING_INTEGRATION' && item.message === phrase && item.severity === 'review'), true);
 });
+
+void test('d1_425: the fixed values of an arrival map are listed in the report as arrivalValues, held or not; none leaves the report as it is', () => {
+  const plain = request();
+  const valued = request();
+  assert.ok(valued.snapshot);
+  const rows = [{ consumes: 'compras.entradaEstoqueRegistrada', field: 'StockMovement.movementType', value: 'entry' }, { consumes: 'comandaRestaurante.comandaFechada', field: 'Titulo.origem', value: 'restaurante' }];
+  valued.snapshot.selection.arrivalValues = rows;
+  const before = buildD1Finalize(plain);
+  const after = buildD1Finalize(valued);
+  assert.equal(before.arrivalValues, undefined);
+  assert.equal(JSON.stringify(before).includes('arrivalValues'), false);
+  assert.equal(after.outcome, before.outcome);
+  assert.deepEqual(after.arrivalValues, rows);
+});

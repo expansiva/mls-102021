@@ -12,6 +12,9 @@ export interface D1ResolveGap {
   reason: string;
   /** Closed candidates from the derivation, `none` last. */
   candidates: string[];
+  /** d1_425: the answer is free text, not one of the candidates: the tool takes a string and the code checks it against `verbatim` (the description of the field) before it counts. */
+  free?: boolean;
+  verbatim?: string;
 }
 
 /** One route with gaps: one worker. */

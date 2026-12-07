@@ -37,6 +37,7 @@ import {
 import { requestServiceDefPath } from '/_102021_/l2/agentDefsL1/helpers/d1Refs.js';
 import { applyResolutions, inputNamesOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
 import { applySecretSources } from '/_102021_/l2/agentDefsL1/steps/input20/secretSources.js';
+import { arrivalValueGaps, arrivalValuesOf } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalValue.js';
 import { consumeLinesOf, deriveConsumeRequests } from '/_102021_/l2/agentDefsL1/steps/input20/deriveConsume.js';
 import { deriveProcessUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/deriveProcess.js';
 import { deriveServeRequests, processTriggerServes, takeUsecase, type D1ServeLine } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js';
@@ -341,9 +342,14 @@ export function buildD1InputSnapshot(
   // usecase routes stay as they are when the route is born.
   const pendingArrivals: D1PendingArrival[] = [];
   const heldArrivals: D1SelectedRequest[] = [];
+  // d1_425: the empty rows of an arrival map that ask for a fixed value (the prose of the event says it); the answers that pass the check close the row.
+  const consumeLines = consumeLinesOf(integration);
+  const valueGaps = arrivalValueGaps({ lines: consumeLines, entities: artifacts.entities });
+  const arrivalValues = arrivalValuesOf(valueGaps, answers);
   requests.push(...deriveConsumeRequests({
     moduleName,
-    lines: consumeLinesOf(integration),
+    lines: consumeLines,
+    arrivalValues,
     usecases: selectedUsecases,
     problems,
     entities: artifacts.entities,
@@ -557,6 +563,7 @@ export function buildD1InputSnapshot(
         mdmArguments: argumentChoices.arguments,
       } : {}),
       ...(pendingArrivals.length ? { pendingArrivals } : {}),
+      ...(valueGaps.length ? { arrivalValueGaps: valueGaps, arrivalValues } : {}),
     },
     files,
     removed,

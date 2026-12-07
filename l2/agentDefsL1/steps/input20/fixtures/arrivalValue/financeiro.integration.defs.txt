@@ -1,0 +1,146 @@
+/// <mls fileReference="_102047_/l4/financeiro/integration.defs.ts" enhancement="_blank"/>
+
+import type { Ns5IntegrationArtifact, Ns5Readonly } from '/_102035_/l2/solution/types.js';
+
+export const financeiroIntegration = {
+  "schemaVersion": "2026-11-20-ns5-integration-v5",
+  "moduleName": "financeiro",
+  "inbound": [
+    {
+      "id": "comandaFechada",
+      "kind": "event",
+      "from": "comandaRestaurante",
+      "description": "A comanda fechada no restaurante chega como um título a receber com pagador, valor, vencimento e origem. Cria o título e cria ou atualiza o pagador.",
+      "entityRefs": [],
+      "entityEffects": [
+        {
+          "entityId": "Titulo",
+          "effects": [
+            "create"
+          ]
+        },
+        {
+          "entityId": "Pagador",
+          "effects": [
+            "create",
+            "update"
+          ]
+        }
+      ],
+      "maps": [
+        {
+          "from": "Tab.details.total",
+          "field": "Titulo.details.valor"
+        },
+        {
+          "from": "",
+          "field": "Titulo.origem"
+        },
+        {
+          "from": "",
+          "field": "Titulo.pagadorId"
+        },
+        {
+          "from": "",
+          "field": "Titulo.vencimento"
+        }
+      ]
+    },
+    {
+      "id": "mensalidadeGerada",
+      "kind": "event",
+      "from": "mensalidadesAcademia",
+      "description": "A mensalidade gerada na academia chega como um título a receber com pagador, valor, vencimento e origem. Cria o título e cria ou atualiza o pagador.",
+      "entityRefs": [],
+      "entityEffects": [
+        {
+          "entityId": "Titulo",
+          "effects": [
+            "create"
+          ]
+        },
+        {
+          "entityId": "Pagador",
+          "effects": [
+            "create",
+            "update"
+          ]
+        }
+      ],
+      "maps": [
+        {
+          "from": "MonthlyFee.details.value",
+          "field": "Titulo.details.valor"
+        },
+        {
+          "from": "",
+          "field": "Titulo.origem"
+        },
+        {
+          "from": "",
+          "field": "Titulo.pagadorId"
+        },
+        {
+          "from": "MonthlyFee.dueDate",
+          "field": "Titulo.vencimento"
+        }
+      ]
+    },
+    {
+      "id": "ordenEntregada",
+      "kind": "event",
+      "from": "ordenServicio",
+      "description": "A ordem de serviço entregue na assistência técnica chega como um título a receber com pagador, valor, vencimento e origem. Cria o título e cria ou atualiza o pagador.",
+      "entityRefs": [],
+      "entityEffects": [
+        {
+          "entityId": "Titulo",
+          "effects": [
+            "create"
+          ]
+        },
+        {
+          "entityId": "Pagador",
+          "effects": [
+            "create",
+            "update"
+          ]
+        }
+      ],
+      "maps": [
+        {
+          "from": "OrdenServicio.details.valorPresupuesto",
+          "field": "Titulo.details.valor"
+        },
+        {
+          "from": "",
+          "field": "Titulo.origem"
+        },
+        {
+          "from": "OrdenServicio.clienteId",
+          "field": "Titulo.pagadorId"
+        },
+        {
+          "from": "",
+          "field": "Titulo.vencimento"
+        }
+      ]
+    }
+  ],
+  "outbound": [],
+  "plugins": [
+    {
+      "pluginId": "stripe",
+      "description": "Processa pagamentos com cartão via Stripe quando o caixa registra um recebimento em cartão e quando o pagador paga um título em aberto com cartão no portal.",
+      "usedBy": [
+        "receberTitulo.registrarRecebimento",
+        "pagarTitulo.pagarComCartao"
+      ]
+    }
+  ],
+  "connections": []
+} as const satisfies Ns5Readonly<Ns5IntegrationArtifact>;
+
+export type FinanceiroIntegrationType = typeof financeiroIntegration;
+
+export default financeiroIntegration;

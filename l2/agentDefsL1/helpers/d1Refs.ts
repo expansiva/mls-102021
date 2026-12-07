@@ -694,6 +694,7 @@ export const D1_FIELD_READERS = {
   'requestService.requests.inboundMaps': 'requestServiceIssues',
   'requestService.requests.inboundMaps.field': 'requestServiceIssues',
   'requestService.requests.inboundMaps.from': 'requestServiceIssues',
+  'requestService.requests.inboundMaps.value': 'requestServiceIssues',
   'requestService.requests.doc': 'requestServiceIssues',
   'requestService.requests.doc.raw': 'requestServiceIssues',
   'requestService.requests.doc.purpose': 'requestServiceIssues',

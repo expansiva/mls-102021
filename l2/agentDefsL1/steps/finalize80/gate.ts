@@ -94,6 +94,7 @@ export function buildD1Finalize(request: D1FinalizeRequest): D1FinalizeReport {
     needs: row.needs.map(need => ({ field: need.field, status: need.status })),
     usecases: [...row.usecases],
   }));
+  const arrivalValues = (request.snapshot?.selection.arrivalValues ?? []).map(row => ({ consumes: row.consumes, field: row.field, value: row.value }));
   const errors = findings.filter(item => item.severity === 'error');
   const defsStatus = !chainApproved ? 'notRun' as const : errors.length ? 'incomplete' as const : 'complete' as const;
   const outcome = heldEarlier || defsStatus !== 'complete' ? 'held' as const : 'complete' as const;
@@ -126,6 +127,7 @@ export function buildD1Finalize(request: D1FinalizeRequest): D1FinalizeReport {
     inventory,
     snapshotHash: request.snapshot?.snapshotHash || '',
     ...(pendingArrivals.length ? { pendingArrivals } : {}),
+    ...(arrivalValues.length ? { arrivalValues } : {}),
   };
 }
 

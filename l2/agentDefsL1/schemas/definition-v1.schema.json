@@ -375,10 +375,12 @@
     "inboundMap": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["field", "from"],
+      "required": ["field"],
+      "oneOf": [{ "required": ["from"] }, { "required": ["value"] }],
       "properties": {
         "field": { "type": "string", "minLength": 1 },
-        "from": { "type": "string", "minLength": 1 }
+        "from": { "type": "string", "minLength": 1 },
+        "value": { "type": "string", "minLength": 1 }
       }
     },
     "serveParam": {

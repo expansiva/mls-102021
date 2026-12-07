@@ -9,7 +9,9 @@ import { takeUsecase } from '/_102021_/l2/agentDefsL1/steps/input20/deriveServe.
 import {
   arrivalPendingText,
   isSafeToken,
+  type D1ArrivalValue,
   type D1InboundMap,
+  type D1InboundValue,
   type D1InputProblem,
   type D1PendingArrival,
   type D1PendingArrivalNeed,
@@ -30,6 +32,8 @@ export interface D1ConsumeLine {
   /** What the line does to each entity, from the one reader of the NS5 (d1_232). */
   entries: readonly Ns5ArrivalEntityEffects[];
   transitionRef: string;
+  /** The `description` of the line (d1_425: what the event is, for the question of a fixed value). */
+  description?: string;
   /** Present only when the L4 line has `maps`. Absent (`undefined`) keeps today's route, with no fit check. */
   maps?: readonly D1InboundMap[];
 }
@@ -56,6 +60,7 @@ export function consumeLinesOf(integration: Readonly<Record<string, unknown>>): 
       eventId,
       entries: ns5ArrivalEffects(row, 'inbound').filter(entry => entry.entityId),
       transitionRef: text(row.transitionRef),
+      ...(text(row.description) ? { description: text(row.description) } : {}),
     };
     if (Object.prototype.hasOwnProperty.call(row, 'maps')) line.maps = mapRows(row.maps);
     lines.push(line);
@@ -77,6 +82,8 @@ export interface DeriveConsumeInput {
   integration?: Readonly<Record<string, unknown>>;
   /** Publisher L4 keyed by module name. `null`: the publisher has no readable L4. Missing key is the same as `null`. */
   arrivalSiblings?: Readonly<Record<string, { integration: unknown; entities: readonly unknown[] } | null>>;
+  /** d1_425: the fixed values that passed the check. A row with a value is no open need, and its `{ field, value }` goes to the map. */
+  arrivalValues?: readonly D1ArrivalValue[];
   /** Arrivals whose route was not born (d1_415). */
   pendingArrivals?: D1PendingArrival[];
   /**
@@ -132,9 +139,9 @@ function arrivalNeeds(input: DeriveConsumeInput): Map<string, IntegrationFitNeed
   return new Map(report.asConsumer.map(row => [row.key, row.needs]));
 }
 
-function pendingNeeds(needs: readonly IntegrationFitNeed[] | undefined, maps: readonly D1InboundMap[]): D1PendingArrivalNeed[] {
+function pendingNeeds(needs: readonly IntegrationFitNeed[] | undefined, maps: readonly D1InboundMap[], valued: ReadonlySet<string> = new Set()): D1PendingArrivalNeed[] {
   const rows = (needs ?? maps.map(row => ({ field: row.field, from: row.from, status: 'noSource' as const })))
-    .filter(need => need.status !== 'ok');
+    .filter(need => need.status !== 'ok' && !valued.has(need.field));
   return rows.map(need => ({
     field: need.field,
     from: need.from,
@@ -226,7 +233,9 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
       ...(upserts.length ? { upserts } : {}),
     };
     if (line.maps !== undefined) {
-      const open = pendingNeeds(needsOf.get(consumes), line.maps);
+      // d1_425: a row with a fixed value that passed the check is no open need.
+      const values = new Map((input.arrivalValues ?? []).filter(item => item.consumes === consumes).map(item => [item.field, item.value]));
+      const open = pendingNeeds(needsOf.get(consumes), line.maps, new Set(values.keys()));
       if (open.length > 0) {
         input.problems.push({
           severity: 'review',
@@ -240,7 +249,11 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
         continue;
       }
       const okFields = new Set((needsOf.get(consumes) ?? []).filter(need => need.status === 'ok').map(need => need.field));
-      request.inboundMaps = line.maps.filter(row => okFields.has(row.field));
+      request.inboundMaps = line.maps.flatMap((row): Array<D1InboundMap | D1InboundValue> => {
+        if (okFields.has(row.field)) return [row];
+        const value = values.get(row.field);
+        return value !== undefined ? [{ field: row.field, value }] : [];
+      });
     }
     requests.push(request);
   }

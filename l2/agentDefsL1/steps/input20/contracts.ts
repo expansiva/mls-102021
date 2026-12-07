@@ -159,7 +159,7 @@ export interface D1RequestRelatedField {
 }
 
 /** What a gap asks (d1_62). Each kind has its own closed candidates, computed by code. */
-export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'derivedMeasure' | 'derivedWhere' | 'derivedWindow' | 'derivedGrain' | 'derivedGroup' | 'fieldOrigin' | 'mdmArgument' | 'processOpener';
+export type D1RequestGapKind = 'entity' | 'relationship' | 'flatPaging' | 'pageParam' | 'pagingRole' | 'fieldPath' | 'computedRule' | 'value' | 'filterField' | 'callInput' | 'derivedSource' | 'derivedMeasure' | 'derivedWhere' | 'derivedWindow' | 'derivedGrain' | 'derivedGroup' | 'arrivalValue' | 'fieldOrigin' | 'mdmArgument' | 'processOpener';
 
 /** The answer that leaves a gap open. Always the last candidate. */
 export const D1_GAP_NONE = 'none';
@@ -213,6 +213,34 @@ export interface D1InboundMap {
   from: string;
 }
 
+/** d1_425: a row of an inbound `maps` that has no source in the publisher and gets a fixed value, read from the prose and checked by code. `value` is text; in an enum it is the value, not the title. */
+export interface D1InboundValue {
+  field: string;
+  value: string;
+}
+
+/** d1_425: the question of one empty row of the map of an arrival (an enum or text field of the consumer). `candidates` are the enum values, never `none`; a text field has none and is answered in free text, checked against `verbatim`. */
+export interface D1ArrivalValueGap {
+  /** `<publisher>.<event>`. */
+  consumes: string;
+  /** The path of the field of the consumer, as in the `maps` of the L4. */
+  field: string;
+  entityId: string;
+  kind: 'enum' | 'text';
+  candidates: string[];
+  /** What the model reads, built by code from the L4. */
+  reason: string;
+  /** The text a free answer must appear in, as written: the description of the field. */
+  verbatim: string;
+}
+
+/** d1_425: a fixed value that passed the check. `consumes` and `field` are the key; the report names them so. */
+export interface D1ArrivalValue {
+  consumes: string;
+  field: string;
+  value: string;
+}
+
 /** A required field of an arrival that is not `ok` (d1_415). */
 export interface D1PendingArrivalNeed {
   field: string;
@@ -250,7 +278,7 @@ export interface D1SelectedRequest {
    * d1_415: where each required field of an arrival comes from, when the inbound line has `maps` and every need is `ok`.
    * Order is the order of `maps` in the L4. Absent when the line has no `maps`.
    */
-  inboundMaps?: D1InboundMap[];
+  inboundMaps?: Array<D1InboundMap | D1InboundValue>;
   /** The entities this arrival creates or updates by key (d1_232). Present only when there is one. */
   upserts?: Array<{ entityId: string; key: string[]; keyKind: 'unique' | 'id' }>;
   /** d1_351: where the secret input of an external usecase the route calls comes from. Present only when there is one. */
@@ -330,6 +358,8 @@ export const D1_REQUEST_VALUE_ROUTE_PREFIX = 'requestValue:';
 
 /** The route a field-origin unit of resolve25 is named by, per field: `fieldOrigin:<Entity>.<field>`. */
 export const D1_FIELD_ORIGIN_ROUTE_PREFIX = 'fieldOrigin:';
+/** d1_425: one fixed value of an arrival, `arrivalValue:<publisher>.<event>:<field>`. It has no contract route. */
+export const D1_ARRIVAL_VALUE_ROUTE_PREFIX = 'arrivalValue:';
 
 /** The route an MDM-argument unit of resolve25 is named by, per route field: `mdmArgument:<route>.<field>`. */
 export const D1_MDM_ARGUMENT_ROUTE_PREFIX = 'mdmArgument:';
@@ -485,6 +515,10 @@ export interface D1InputSnapshot {
     mdmArguments?: Record<string, string>;
     /** d1_415: arrivals whose route was not born. Absent when there is none, so a snapshot without one stays the same. */
     pendingArrivals?: D1PendingArrival[];
+    /** d1_425: the empty rows of an arrival map that ask for a fixed value. Absent when there is none. */
+    arrivalValueGaps?: D1ArrivalValueGap[];
+    /** d1_425: the values that passed the check, held arrivals included. Present with the gaps; the report lists them as `arrivalValues`. */
+    arrivalValues?: D1ArrivalValue[];
   };
   files: D1PlannedFile[];
   removed: D1RemovedItem[];

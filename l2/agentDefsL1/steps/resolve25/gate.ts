@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/gate.ts" enhancement="_blank"/>
 
-import { D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_GAP_NONE, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_PROCESS_OPENER_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1CallInputGap, type D1DerivedSourcesGap, type D1FieldOriginGap, type D1InputArtifacts, type D1MdmArgumentGap, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_ARRIVAL_VALUE_ROUTE_PREFIX, D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_GAP_NONE, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_PROCESS_OPENER_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX, type D1ArrivalValueGap, type D1CallInputGap, type D1DerivedSourcesGap, type D1FieldOriginGap, type D1InputArtifacts, type D1MdmArgumentGap, type D1RequestGapAnswer, type D1RequestSourcesGap, type D1SourceDigest } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { ARRIVAL_VALUE_PATH, arrivalValueConforms, arrivalValueRoute } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalValue.js';
 import { derivedSourcePath, derivedSourcesRoute } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { fieldOriginKey, fieldOriginRoute } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
 import { mdmArgumentKey, mdmArgumentRoute } from '/_102021_/l2/agentDefsL1/steps/input20/mdmArguments.js';
@@ -86,6 +87,29 @@ export function mdmArgumentUnits(gaps: readonly D1MdmArgumentGap[]): Array<Omit<
 }
 
 /** d1_418 s1: which function of a process opens it, `processOpener:<processId>`. It has no contract route. Asked on any receipt that has no row for it. */
+/** d1_425: one fixed value of an arrival, `arrivalValue:<publisher>.<event>:<field>`. It has no contract route. */
+export const ARRIVAL_VALUE_PAGE = 'arrivalValue';
+
+export function isArrivalValueUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
+  return unit.route.startsWith(D1_ARRIVAL_VALUE_ROUTE_PREFIX);
+}
+
+/** One unit per empty row of an arrival map. One gap: the value (an enum value, or free text for a text field), or `none`. */
+export function arrivalValueUnits(gaps: readonly D1ArrivalValueGap[]): Array<Omit<D1ResolveUnit, 'unitId'>> {
+  return [...gaps].sort((left, right) => arrivalValueRoute(left.consumes, left.field).localeCompare(arrivalValueRoute(right.consumes, right.field))).map(gap => ({
+    route: arrivalValueRoute(gap.consumes, gap.field),
+    pageId: ARRIVAL_VALUE_PAGE,
+    gaps: [{
+      gapId: 'g0',
+      path: ARRIVAL_VALUE_PATH,
+      kind: 'arrivalValue' as const,
+      reason: gap.reason,
+      candidates: [...gap.candidates, D1_GAP_NONE],
+      ...(gap.kind === 'text' ? { free: true, verbatim: gap.verbatim } : {}),
+    }],
+  }));
+}
+
 export const PROCESS_OPENER_PAGE = 'processOpener';
 
 export function isProcessOpenerUnit(unit: Pick<D1ResolveUnit, 'route'>): boolean {
@@ -253,6 +277,7 @@ export function resolveUnits(
   requestGaps: readonly D1RequestSourcesGap[] = [],
   originGaps: readonly D1FieldOriginGap[] = [],
   argumentGaps: readonly D1MdmArgumentGap[] = [],
+  valueGaps: readonly D1ArrivalValueGap[] = [],
 ): D1ResolveUnit[] {
   const routes: Array<Omit<D1ResolveUnit, 'unitId'>> = [];
   for (const [pageId, definition] of readContractV2(artifacts.contractTexts)) {
@@ -279,6 +304,7 @@ export function resolveUnits(
     requestSourcesGaps: requestGaps,
     fieldOriginGaps: originGaps,
     mdmArgumentGaps: argumentGaps,
+    arrivalValueGaps: valueGaps,
   }));
   // d1_418 s1: the process-opener units come from the L4 itself, not from the input20 selection.
   routes.push(...processOpenerUnits(artifacts));
@@ -292,6 +318,7 @@ export function selectionAskedUnits(selection: {
   requestSourcesGaps?: ReadonlyArray<D1RequestSourcesGap>;
   fieldOriginGaps?: ReadonlyArray<D1FieldOriginGap>;
   mdmArgumentGaps?: ReadonlyArray<D1MdmArgumentGap>;
+  arrivalValueGaps?: ReadonlyArray<D1ArrivalValueGap>;
 }): Array<Omit<D1ResolveUnit, 'unitId'>> {
   return [
     ...callInputUnits(selection.callInputGaps ?? []),
@@ -299,6 +326,7 @@ export function selectionAskedUnits(selection: {
     ...requestSourcesUnits(selection.requestSourcesGaps ?? []),
     ...fieldOriginUnits(selection.fieldOriginGaps ?? []),
     ...mdmArgumentUnits(selection.mdmArgumentGaps ?? []),
+    ...arrivalValueUnits(selection.arrivalValueGaps ?? []),
   ];
 }
 
@@ -322,6 +350,11 @@ export function checkResolveReply(unit: D1ResolveUnit, reply: unknown): D1Resolv
     const choice = given[gap.gapId];
     if (typeof choice !== 'string') {
       problems.push(`${gap.gapId} (${gap.path}) has no answer. Choose one of: ${gap.candidates.join(', ')}.`);
+      continue;
+    }
+    if (gap.free) {
+      // d1_425: a free text answer is checked by code against the description of the field: a value that is not written there is `none`, with no repair.
+      answers[gap.gapId] = arrivalValueConforms({ kind: 'text', candidates: [], verbatim: gap.verbatim ?? '' }, choice) || D1_GAP_NONE;
       continue;
     }
     if (!gap.candidates.includes(choice)) {
@@ -351,7 +384,7 @@ export function buildResolveReceipt(work: D1ResolveWork, attempts: readonly D1Re
       const attempt = attempts.find(item => item.unitId === unit.unitId);
       return unit.gaps.map(gap => {
         const choice = attempt?.answers?.[gap.gapId];
-        const accepted = typeof choice === 'string' && gap.candidates.includes(choice);
+        const accepted = typeof choice === 'string' && gapAccepts(gap, choice);
         return {
           path: gap.path,
           kind: gap.kind,
@@ -423,7 +456,7 @@ export function withKeptAnswers(built: D1ResolveReceipt, previous: D1ResolveRece
  * d1_399 s2b: a calculated-field source (`requestSources:` / `requestValue:`) does not decide this. A receipt saved before those units existed stays kept.
  */
 export function callUnitsAnswered(receipt: D1ResolveReceipt, units: ReadonlyArray<Pick<D1ResolveUnit, 'route' | 'gaps'>>): boolean {
-  return units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit) || isProcessOpenerUnit(unit)).every(unit => {
+  return units.filter(unit => isCallUnit(unit) || isDerivedUnit(unit) || isFieldOriginUnit(unit) || isMdmArgumentUnit(unit) || isProcessOpenerUnit(unit) || isArrivalValueUnit(unit)).every(unit => {
     const row = receipt.routes.find(item => item.route === unit.route);
     return !!row && unit.gaps.every(gap => row.answers.some(answer => answer.gapKey === resolveGapKey(unit.route, gap)));
   });
@@ -457,6 +490,12 @@ export function calculatedFieldRowsPresent(receipt: D1ResolveReceipt, units: Rea
   return units.filter(isRequestSourcesUnit).every(unit => receipt.routes.some(row => row.route === unit.route));
 }
 
+/** An answer the gap takes: one of its candidates, or (d1_425) a free text that passes the check of its description, or `none`. */
+function gapAccepts(gap: Pick<D1ResolveGap, 'candidates' | 'free' | 'verbatim'>, choice: string): boolean {
+  if (!gap.free) return gap.candidates.includes(choice);
+  return choice === D1_GAP_NONE || arrivalValueConforms({ kind: 'text', candidates: [], verbatim: gap.verbatim ?? '' }, choice) !== '';
+}
+
 /** Identity of one gap. Synchronous, not a hash. */
 function resolveGapKey(route: string, gap: Pick<D1ResolveGap, 'path' | 'kind' | 'reason' | 'candidates'>): string {
   return JSON.stringify([route, gap.path, gap.kind, gap.reason, [...gap.candidates].sort()]);
@@ -473,7 +512,7 @@ export function settledGapAnswers(work: D1ResolveWork, attempts: readonly D1Reso
     const list = byRoute.get(unit.route) || [];
     for (const gap of unit.gaps) {
       const choice = attempt?.answers?.[gap.gapId];
-      const accepted = typeof choice === 'string' && gap.candidates.includes(choice);
+      const accepted = typeof choice === 'string' && gapAccepts(gap, choice);
       list.push({ path: gap.path, choice: accepted ? choice : D1_GAP_NONE });
     }
     byRoute.set(unit.route, list);

@@ -1,0 +1,113 @@
+/// <mls fileReference="_102047_/l4/controleEstoque/ontology/StockMovement.defs.ts" enhancement="_blank"/>
+
+import type { Ns5OntologyEntityV3, Ns5Readonly } from '/_102035_/l2/solution/types.js';
+
+export const controleEstoqueEntityStockMovement = {
+  "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+  "moduleName": "controleEstoque",
+  "entityId": "StockMovement",
+  "title": "Movimentação de estoque",
+  "description": "Movimentação de estoque — entrada ou saída de itens de um produto, com quantidade e data. Depois de registrada, não pode ser alterada.",
+  "displayField": "id",
+  "relationships": {
+    "product": {
+      "relationshipId": "stockMovementProduct",
+      "to": "Product",
+      "via": "StockMovement.productId",
+      "cardinality": "N:1",
+      "title": "Produto",
+      "description": "Cada movimentação de estoque refere-se a um produto.",
+      "mode": "fk",
+      "required": true
+    }
+  },
+  "capabilities": {
+    "read.byId": "Lê uma movimentação quando o id já é conhecido, para a tela de detalhe da movimentação.",
+    "locate.byColumn": "Lista movimentações filtradas por produto, tipo e data, ordenadas e paginadas, para a listagem de movimentações.",
+    "locate.byText": "Encontra movimentações pelo texto digitado na caixa de busca da listagem.",
+    "count": "Conta as movimentações que um filtro casa, para o total exibido na listagem.",
+    "listByForeignKey": "Lista as movimentações que apontam para um produto, para a tela do produto mostrar suas entradas e saídas.",
+    "create": "Registra uma movimentação de entrada ou saída com produto, quantidade e data; o estoquista usa para registrar entradas, saídas e reposições. Depois de registrada, não pode ser alterada.",
+    "read.mdmRecord": "Lê o registro do produto apontado pela movimentação, para mostrar o nome do produto em cada linha."
+  },
+  "rules": [
+    "stockMovementImmutable",
+    "positiveQuantity",
+    "sufficientStock"
+  ],
+  "kind": "entity",
+  "class": "event",
+  "storage": {
+    "target": "moduleDatabase",
+    "table": "controleestoque_stockmovement",
+    "kind": "relational"
+  },
+  "record": {
+    "fields": {
+      "id": {
+        "type": "uuid",
+        "required": true,
+        "derived": true,
+        "indexed": true,
+        "title": "Id"
+      },
+      "version": {
+        "type": "integer",
+        "required": true,
+        "derived": true
+      },
+      "productId": {
+        "type": "record",
+        "required": true,
+        "indexed": true,
+        "to": [
+          "Product"
+        ],
+        "title": "Produto",
+        "description": "Produto que recebe a entrada ou a saída de itens."
+      },
+      "movementType": {
+        "type": "enum",
+        "required": true,
+        "indexed": true,
+        "values": [
+          {
+            "value": "entry",
+            "title": "Entrada"
+          },
+          {
+            "value": "exit",
+            "title": "Saída"
+          }
+        ],
+        "title": "Tipo de movimentação",
+        "description": "Entrada (itens entram no estoque) ou saída (itens saem do estoque)."
+      },
+      "occurredAt": {
+        "type": "timestamp",
+        "required": true,
+        "indexed": true,
+        "title": "Data da movimentação",
+        "description": "Data e hora em que a movimentação foi registrada."
+      },
+      "details": {
+        "type": "object",
+        "required": true,
+        "title": "Detalhes",
+        "fields": {
+          "quantity": {
+            "type": "number",
+            "required": true,
+            "title": "Quantidade",
+            "description": "Quantidade de itens movimentados, sempre positiva; o sinal no saldo é dado pelo tipo de movimentação.",
+            "min": 0
+          }
+        }
+      }
+    }
+  }
+} as const satisfies Ns5Readonly<Ns5OntologyEntityV3>;
+
+export type ControleEstoqueEntityStockMovementType = typeof controleEstoqueEntityStockMovement;
+
+export default controleEstoqueEntityStockMovement;

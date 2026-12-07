@@ -52,6 +52,8 @@ export interface Leaf {
   title: string;
   description: string;
   values: string[];
+  /** The title of each enum value, when the ontology gives one (`values` as `{ value, title }`). */
+  valueTitles: Record<string, string>;
   derived: boolean;
 }
 
@@ -63,7 +65,9 @@ function leafOf(path: string, value: Rec): Leaf {
   const values = Array.isArray(value.values)
     ? value.values.flatMap(item => (typeof item === 'string' ? [item] : isRecord(item) && typeof item.value === 'string' ? [item.value] : []))
     : [];
-  return { path, type: textOf(value.type), title: textOf(value.title), description: textOf(value.description), values, derived: value.derived === true };
+  const valueTitles: Record<string, string> = {};
+  if (Array.isArray(value.values)) for (const item of value.values) if (isRecord(item) && typeof item.value === 'string' && textOf(item.title)) valueTitles[item.value] = textOf(item.title);
+  return { path, type: textOf(value.type), title: textOf(value.title), description: textOf(value.description), values, valueTitles, derived: value.derived === true };
 }
 
 function walk(fields: Rec, prefix: string, only: (value: Rec) => boolean, out: Leaf[]): void {

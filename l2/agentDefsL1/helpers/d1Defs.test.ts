@@ -344,6 +344,17 @@ void test('d1_415: inboundMaps is accepted only with consumes, as a non-empty li
   assert.equal(plain.some(issue => issue.includes('inboundMaps')), false);
 });
 
+void test('d1_425: a row of inboundMaps is a copy ({ field, from }) or a fixed value ({ field, value }), never both, and the value is not empty', () => {
+  const row = (extra: Record<string, unknown>) => servedRow({ consumes: 'purchasing.goodsReceived', output: [], ...extra });
+  assert.deepEqual(requestServiceIssues({ pageId: 'purchasing', requests: [row({ inboundMaps: [{ field: 'Item.qty', from: 'Lot.qty' }, { field: 'Item.channel', value: 'online' }] })] }), []);
+  const both = requestServiceIssues({ pageId: 'purchasing', requests: [row({ inboundMaps: [{ field: 'Item.channel', value: 'online', from: 'Lot.channel' }] })] });
+  assert.equal(both.some(issue => issue === 'Unknown field data.requests.0.inboundMaps.0.from.'), true, both.join('\n'));
+  const empty = requestServiceIssues({ pageId: 'purchasing', requests: [row({ inboundMaps: [{ field: 'Item.channel', value: ' ' }] })] });
+  assert.equal(empty.some(issue => issue === 'Missing field data.requests.0.inboundMaps.0.value.'), true, empty.join('\n'));
+  const neither = requestServiceIssues({ pageId: 'purchasing', requests: [row({ inboundMaps: [{ field: 'Item.channel' }] })] });
+  assert.equal(neither.some(issue => issue === 'Missing field data.requests.0.inboundMaps.0.from.'), true, neither.join('\n'));
+});
+
 void test('a param of a serving row may have an empty required target and any other row keeps it', () => {
   const param = { name: 'agentId', target: '', optional: false };
   const served = requestServiceIssues({ pageId: 'page', requests: [servedRow({ serves: 'cm.record', output: [], params: [param] })] });

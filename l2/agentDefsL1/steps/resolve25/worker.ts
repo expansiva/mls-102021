@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/resolve25/worker.ts" enhancement="_blank"/>
 
 import type { D2ContractV2Definition, D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
-import { D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_PROCESS_OPENER_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import { D1_ARRIVAL_VALUE_ROUTE_PREFIX, D1_DERIVED_ROUTE_PREFIX, D1_FIELD_ORIGIN_ROUTE_PREFIX, D1_MDM_ARGUMENT_ROUTE_PREFIX, D1_PROCESS_OPENER_ROUTE_PREFIX, D1_REQUEST_SOURCES_ROUTE_PREFIX, D1_REQUEST_VALUE_ROUTE_PREFIX } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import type { D1ResolveUnit } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 
 export const RESOLVE_TOOL_NAME = 'resolveRouteGaps';
@@ -10,7 +10,8 @@ export const RESOLVE_TOOL_NAME = 'resolveRouteGaps';
 export function resolveTool(unit: D1ResolveUnit): mls.msg.LLMTool {
   const properties: Record<string, unknown> = {};
   for (const gap of unit.gaps) {
-    properties[gap.gapId] = { type: 'string', enum: [...gap.candidates], description: `${gap.path} (${gap.kind})` };
+    // d1_425: a free text answer is any string; the code checks it against the description of the field before it counts.
+    properties[gap.gapId] = gap.free ? { type: 'string', description: `${gap.path} (${gap.kind}); free text, or none` } : { type: 'string', enum: [...gap.candidates], description: `${gap.path} (${gap.kind})` };
   }
   return {
     type: 'function',
@@ -53,7 +54,7 @@ export function resolveHumanPrompt(input: {
   lines.push('', `Rules: ${route.rules.length ? route.rules.join(', ') : '(none)'}`);
   lines.push('', 'Open parts. Answer each id with one of its candidates:');
   for (const gap of unit.gaps) {
-    lines.push(`- ${gap.gapId}: ${gap.path} [${gap.kind}] ${gap.reason} Candidates: ${gap.candidates.join(', ')}.`);
+    lines.push(`- ${gap.gapId}: ${gap.path} [${gap.kind}] ${gap.reason} ${gap.free ? 'Answer: the text itself, or none.' : `Candidates: ${gap.candidates.join(', ')}.`}`);
   }
   if (input.feedback) lines.push('', `The previous reply was refused: ${input.feedback}`);
   return lines.join('\n');
@@ -68,7 +69,7 @@ export function resolveCallHumanPrompt(input: { unit: D1ResolveUnit; feedback?: 
   const heading = callHeading(input.unit.route);
   const lines = [heading, '', 'Open parts. Answer each id with one of its candidates:'];
   for (const gap of input.unit.gaps) {
-    lines.push(`- ${gap.gapId}: ${gap.path} [${gap.kind}] ${gap.reason} Candidates: ${gap.candidates.join(', ')}.`);
+    lines.push(`- ${gap.gapId}: ${gap.path} [${gap.kind}] ${gap.reason} ${gap.free ? 'Answer: the text itself, or none.' : `Candidates: ${gap.candidates.join(', ')}.`}`);
   }
   if (input.feedback) lines.push('', `The previous reply was refused: ${input.feedback}`);
   return lines.join('\n');
@@ -78,6 +79,7 @@ function callHeading(route: string): string {
   if (route.startsWith(D1_DERIVED_ROUTE_PREFIX)) return `Read computed from other entities (${route.slice(D1_DERIVED_ROUTE_PREFIX.length)}).`;
   if (route.startsWith(D1_REQUEST_SOURCES_ROUTE_PREFIX)) return `Calculated fields of ${route.slice(D1_REQUEST_SOURCES_ROUTE_PREFIX.length)}.`;
   if (route.startsWith(D1_REQUEST_VALUE_ROUTE_PREFIX)) return `Value returned by ${route.slice(D1_REQUEST_VALUE_ROUTE_PREFIX.length)}.`;
+  if (route.startsWith(D1_ARRIVAL_VALUE_ROUTE_PREFIX)) return `The fixed value of ${route.slice(D1_ARRIVAL_VALUE_ROUTE_PREFIX.length)}. Answer it only if the description of the event says it; none otherwise.`;
   if (route.startsWith(D1_FIELD_ORIGIN_ROUTE_PREFIX)) return `Where ${route.slice(D1_FIELD_ORIGIN_ROUTE_PREFIX.length)} gets its value. Choose one candidate; there is no none.`;
   if (route.startsWith(D1_PROCESS_OPENER_ROUTE_PREFIX)) return `Which function opens the process ${route.slice(D1_PROCESS_OPENER_ROUTE_PREFIX.length)}. Choose its functionId, or none when no function does.`;
   if (route.startsWith(D1_MDM_ARGUMENT_ROUTE_PREFIX)) return `Which MDM argument ${route.slice(D1_MDM_ARGUMENT_ROUTE_PREFIX.length)} feeds. Choose by the field description. none when it feeds none.`;

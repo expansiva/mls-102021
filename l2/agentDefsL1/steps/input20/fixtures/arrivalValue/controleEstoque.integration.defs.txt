@@ -1,0 +1,51 @@
+/// <mls fileReference="_102047_/l4/controleEstoque/integration.defs.ts" enhancement="_blank"/>
+
+import type { Ns5IntegrationArtifact, Ns5Readonly } from '/_102035_/l2/solution/types.js';
+
+export const controleEstoqueIntegration = {
+  "schemaVersion": "2026-11-20-ns5-integration-v5",
+  "moduleName": "controleEstoque",
+  "inbound": [
+    {
+      "id": "entradaEstoqueRegistrada",
+      "kind": "event",
+      "from": "compras",
+      "event": "entradaEstoqueRegistrada",
+      "description": "Quando o módulo de compras registra o recebimento de mercadorias, o controle de estoque registra a movimentação de entrada correspondente.",
+      "entityRefs": [],
+      "entityEffects": [
+        {
+          "entityId": "StockMovement",
+          "effects": [
+            "create"
+          ]
+        }
+      ],
+      "maps": [
+        {
+          "from": "Recebimento.details.quantidadeRecebida",
+          "field": "StockMovement.details.quantity"
+        },
+        {
+          "from": "Recebimento.dataRecebimento",
+          "field": "StockMovement.occurredAt"
+        },
+        {
+          "from": "",
+          "field": "StockMovement.productId"
+        },
+        {
+          "from": "",
+          "field": "StockMovement.movementType"
+        }
+      ]
+    }
+  ],
+  "outbound": [],
+  "plugins": [],
+  "connections": []
+} as const satisfies Ns5Readonly<Ns5IntegrationArtifact>;
+
+export type ControleEstoqueIntegrationType = typeof controleEstoqueIntegration;
+
+export default controleEstoqueIntegration;

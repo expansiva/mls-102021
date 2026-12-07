@@ -1109,11 +1109,11 @@ function requestRowIssues(row: unknown, path: string, issues: string[]): void {
   else row.params.forEach((param, index) => paramIssues(param, `${path}.params.${index}`, issues, serves));
 }
 
-/** d1_415: only a route that consumes an event. Each item is `{ field, from }`, both non-empty. */
+/** d1_415: only a route that consumes an event. Each item is `{ field, from }`, both non-empty (d1_425: or `{ field, value }`, a fixed value). */
 function inboundMapsIssues(value: unknown, consumes: unknown, path: string, issues: string[]): void {
   if (consumes === undefined) issues.push(`Invalid field ${path}: only a route that consumes an event.`);
   if (!Array.isArray(value) || value.length === 0) {
-    issues.push(`Invalid field ${path}: a non-empty list of { field, from }.`);
+    issues.push(`Invalid field ${path}: a non-empty list of { field, from } or { field, value }.`);
     return;
   }
   value.forEach((item, index) => {
@@ -1122,9 +1122,11 @@ function inboundMapsIssues(value: unknown, consumes: unknown, path: string, issu
       issues.push(`Missing field ${at}.`);
       return;
     }
-    unknownKeys(item, ['field', 'from'], at, issues);
+    // d1_425: a row is a copy (`from`) or a fixed value (`value`), never both.
+    const fixed = item.value !== undefined;
+    unknownKeys(item, fixed ? ['field', 'value'] : ['field', 'from'], at, issues);
     needString(item, 'field', at, issues);
-    needString(item, 'from', at, issues);
+    needString(item, fixed ? 'value' : 'from', at, issues);
   });
 }
 
