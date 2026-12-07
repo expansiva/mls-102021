@@ -303,6 +303,34 @@ export function derivedReadSection(
   ].join('\n\n'));
 }
 
+/** d1_426: `data.pluginsUnavailable` of a usecase def: `[{ pluginId, steps }]`. Absent or another shape: `[]`, and the context stays as it is. */
+export function pluginsUnavailableOf(data: unknown): Array<{ pluginId: string; steps: string[] }> {
+  if (!data || typeof data !== 'object') return [];
+  const value = (data as { pluginsUnavailable?: unknown }).pluginsUnavailable;
+  if (!Array.isArray(value)) return [];
+  const out: Array<{ pluginId: string; steps: string[] }> = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as { pluginId?: unknown; steps?: unknown };
+    if (typeof row.pluginId !== 'string' || !row.pluginId || !Array.isArray(row.steps)) continue;
+    out.push({ pluginId: row.pluginId, steps: row.steps.filter((step): step is string => typeof step === 'string' && step.length > 0) });
+  }
+  return out;
+}
+
+/**
+ * d1_426 (decision 132): what the def says of a plugin the platform does not implement, as the section of the context: the part of the operation that needs it is refused, with a reason and a 4xx, before anything is written.
+ * Generated from the def: no name of a module, an entity or a plugin is fixed in the text.
+ */
+export function pluginsUnavailableSection(plugins: ReadonlyArray<{ pluginId: string; steps: readonly string[] }>): string {
+  return section('Plugin the platform does not have', [
+    'The def says this operation depends on a plugin the platform does not implement:',
+    ...plugins.map(plugin => `- \`${plugin.pluginId}\`, used by the steps ${plugin.steps.map(step => `\`${step}\``).join(', ') || '(none named)'}.`),
+    'The part of the operation that needs it is refused: throw `new AppError(\'PLUGIN_UNAVAILABLE\', <a message that names the plugin and says the platform does not have it>, 422)` before anything is written (before any call that creates, updates or removes a record). The rest of the operation works as it does without the plugin.',
+    'Which value of the input depends on the plugin is not in the def: read it from the prose of the L4 (the description of the steps and of the entity). Do not answer this case with a 5xx, and do not use a code about the origin of a field (`MISSING_FIELD_ORIGIN`) for it.',
+  ].join('\n\n'));
+}
+
 /** `onboarding.companyType` of a project's `l5/config.json` (`<module>.<Entity>`), or empty. */
 export function companyTypeOf(configText: string | null): string {
   if (!configText) return '';
@@ -1037,6 +1065,8 @@ export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?
     }
     parts.push(derivedReadSection(derived, lists));
   }
+  const unavailable = pluginsUnavailableOf(unit.definition.data);
+  if (unavailable.length) parts.push(pluginsUnavailableSection(unavailable));
   // Another entity a rule of this usecase names: its entity and port files, so a field is read by its name and not
   // guessed (createItemComanda read the menu price as `details.preco`; it is `details.precoVigente`). The rules are
   // the def's and the module rules that name this entity; an entity no such rule names is not sent.
@@ -1852,7 +1882,7 @@ export async function usecaseAnswerProblems(ctx: M12Context, unit: M12Unit, code
   const arrival = arrivalOf(ctx, unit);
   return [
     ...waived.problems,
-    ...usecaseGate(code, { gatewayOutputs: await gatewayOutputsOf(ctx, data.functionName, unit.definition.artifactId), siblingImports: await siblingDeclarationImports(ctx.read, ctx.run.project, ctx.run.module), header: data.header, functionName: data.functionName, project: ctx.run.project, moduleName: ctx.run.module, ruleIds: ruleIds.filter(ruleId => !declared.has(ruleId)), externalEntity: externalEntityIds(ctx.units).has(String(unit.definition.data.entityId ?? '')), stringVersion: await usecaseStringVersion(ctx, unit), derivedPaths: derived, operation: String(unit.definition.data.operation ?? ''), parentRules, transition, ...(arrival ? { arrival } : {}), ports: [...repositoryPortNames(ctx.units, item => item.definition.artifactId), ...moduleGatewayNames(ctx.units)], gateways: moduleGatewayNames(ctx.units), externalPort: externalRepositoryPort(ctx.units, String(unit.definition.data.entityId ?? '')), publishers: eventPublishersOf(ctx, unit), callInputs: callInputsOfDef(unit), consumerCalls: consumerCallsOf(ctx, data.functionName, unit.definition.artifactId), childRecords: childRecordsOf(ctx, unit), usecaseInputs: await usecaseInputsOf(ctx), mdmCalls: mdmBoundCalls(unit.definition.data) }),
+    ...usecaseGate(code, { gatewayOutputs: await gatewayOutputsOf(ctx, data.functionName, unit.definition.artifactId), siblingImports: await siblingDeclarationImports(ctx.read, ctx.run.project, ctx.run.module), header: data.header, functionName: data.functionName, project: ctx.run.project, moduleName: ctx.run.module, ruleIds: ruleIds.filter(ruleId => !declared.has(ruleId)), externalEntity: externalEntityIds(ctx.units).has(String(unit.definition.data.entityId ?? '')), stringVersion: await usecaseStringVersion(ctx, unit), derivedPaths: derived, pluginsUnavailable: pluginsUnavailableOf(unit.definition.data).map(item => item.pluginId), operation: String(unit.definition.data.operation ?? ''), parentRules, transition, ...(arrival ? { arrival } : {}), ports: [...repositoryPortNames(ctx.units, item => item.definition.artifactId), ...moduleGatewayNames(ctx.units)], gateways: moduleGatewayNames(ctx.units), externalPort: externalRepositoryPort(ctx.units, String(unit.definition.data.entityId ?? '')), publishers: eventPublishersOf(ctx, unit), callInputs: callInputsOfDef(unit), consumerCalls: consumerCallsOf(ctx, data.functionName, unit.definition.artifactId), childRecords: childRecordsOf(ctx, unit), usecaseInputs: await usecaseInputsOf(ctx), mdmCalls: mdmBoundCalls(unit.definition.data) }),
   ];
 }
 

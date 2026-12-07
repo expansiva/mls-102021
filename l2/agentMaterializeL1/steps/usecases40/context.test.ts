@@ -656,3 +656,37 @@ test('d1_384: no other operation, and no entity without an onRequest field, gets
   for (const operation of ['create', 'update']) assert.equal((await contextOf(operation, marked)).includes('Fields shown only on request'), false, operation);
   for (const operation of ['get', 'list', 'create']) assert.equal((await contextOf(operation, plain)).includes('Fields shown only on request'), false, operation);
 });
+
+test('d1_426: a usecase with pluginsUnavailable gains only the section of the plugin; one without keeps the context it had', async () => {
+  const previous = globalThis.mls;
+  (globalThis as { mls: unknown }).mls = { actualProject: PROJECT, stor: { files: {}, getKeyToFile: keyOf } };
+  const base = {
+    usecaseId: 'createPagamento',
+    entityId: 'Pagamento',
+    operation: 'create',
+    rulesApplied: [],
+    effects: [],
+    functions: [{ functionName: 'createPagamento', input: [{ name: 'metodo', type: 'string' }], output: [{ name: 'id', type: 'string' }] }],
+  };
+  const path = `_${PROJECT}_/l1/${MODULE}/layer_2_application/usecases/createPagamento.ts`;
+  const without = unit('usecase', 'createPagamento', base, path);
+  const marked = unit('usecase', 'createPagamento', { ...base, pluginsUnavailable: [{ pluginId: 'gatewayX', steps: ['pagar.cartao', 'receber.registrar'] }] }, path);
+  const ctxOf = (usecase: M12Unit) => ({ run: { project: PROJECT, module: MODULE }, units: [usecase], read: async () => null });
+  try {
+    const plain = await loadUsecaseContext(ctxOf(without) as never, without);
+    const loaded = await loadUsecaseContext(ctxOf(marked) as never, marked);
+    assert.equal(plain.human.includes('## Plugin the platform does not have'), false);
+    const start = loaded.human.indexOf('## Plugin the platform does not have');
+    assert.ok(start > 0);
+    const section = loaded.human.slice(start);
+    assert.match(section, /- `gatewayX`, used by the steps `pagar\.cartao`, `receber\.registrar`\./u);
+    assert.match(section, /new AppError\('PLUGIN_UNAVAILABLE'/u);
+    assert.match(section, /before anything is written/u);
+    assert.match(section, /MISSING_FIELD_ORIGIN/u);
+    const withoutSection = loaded.human.replace(/\n## Plugin the platform does not have\n[\s\S]*$/u, '');
+    const withoutField = withoutSection.replace(/,?\n    "pluginsUnavailable": \[[\s\S]*?\n    \]/u, '');
+    assert.equal(withoutField, plain.human);
+  } finally {
+    (globalThis as { mls: unknown }).mls = previous;
+  }
+});

@@ -21,6 +21,8 @@ export interface M12CodeGateInput {
   ruleIds: readonly string[];
   /** Record paths the l4 marks derived (`details.disponivel`); a usecase calculates them, never reads them. */
   derivedPaths?: readonly string[];
+  /** d1_426: the plugins of the L4 the platform does not implement that the def leads this usecase to. The file refuses the part that needs one with `PLUGIN_UNAVAILABLE` (4xx) before it writes. */
+  pluginsUnavailable?: readonly string[];
   /** The def's operation (`list`, `create`, …): a list applies every filter its input declares. */
   operation?: string;
   /** Module rules about the state of a parent record of this entity, with the port that reads that parent. */
@@ -976,6 +978,25 @@ function fromRepository(all: readonly M12Binding[], name: string, at: number, de
 }
 
 /**
+ * d1_426 (decision 132): a usecase whose def says the platform lacks a plugin refuses the part that needs it with `AppError('PLUGIN_UNAVAILABLE', <reason>, 4xx)`, and does not answer that case with a 5xx or with the code of a
+ * field origin (`MISSING_FIELD_ORIGIN`). Empty when the def names no plugin: the gate is the one of every other usecase.
+ */
+export function pluginUnavailableProblems(code: string, pluginIds: readonly string[]): string[] {
+  if (pluginIds.length === 0) return [];
+  const problems: string[] = [];
+  const refusal = /AppError\(\s*(['"])PLUGIN_UNAVAILABLE\1\s*,[^;]*?,\s*(\d{3})\b/u.exec(code);
+  if (!refusal) {
+    problems.push(`PLUGIN_UNAVAILABLE_MISSING: the def says the platform does not have the plugin ${pluginIds.map(id => `\`${id}\``).join(', ')}. The part of the operation that needs it must throw \`new AppError('PLUGIN_UNAVAILABLE', <a reason that names the plugin>, 422)\` before anything is written.`);
+  } else if (!refusal[2].startsWith('4')) {
+    problems.push(`PLUGIN_UNAVAILABLE_STATUS: \`PLUGIN_UNAVAILABLE\` is a refusal of the request, a 4xx (422), not ${refusal[2]}.`);
+  }
+  if (/AppError\(\s*(['"])MISSING_FIELD_ORIGIN\1\s*,[^;]*?,\s*5\d\d\b/u.test(code)) {
+    problems.push('PLUGIN_UNAVAILABLE_AS_ORIGIN: do not answer the case of the missing plugin with a 5xx `MISSING_FIELD_ORIGIN`: it is a refusal with the code `PLUGIN_UNAVAILABLE` and a 4xx.');
+  }
+  return problems;
+}
+
+/**
  * A derived field read from a record the usecase got from a repository (`mesa.details.disponivel` after
  * `const mesa = await mesaRepository.get(id)`). The l4 says it is calculated every time; a stored copy is absent or
  * stale (createComanda refused every mesa: createMesa does not store `disponivel`). A value the usecase calculated
@@ -1200,6 +1221,7 @@ export function usecaseGate(code: string, input: M12CodeGateInput): string[] {
   problems.push(...typedResultDiscardedProblems(code));
   if (input.stringVersion) problems.push(...externalVersionConversionProblems(code));
   problems.push(...derivedReadProblems(code, input.derivedPaths ?? []));
+  problems.push(...pluginUnavailableProblems(code, input.pluginsUnavailable ?? []));
   if (input.operation === 'list') problems.push(...listFilterProblems(code));
   problems.push(...parentRuleProblems(code, input.parentRules ?? []));
   problems.push(...transitionTargetProblems(code, input.transition));
