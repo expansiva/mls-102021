@@ -480,6 +480,16 @@ function dependencyPaths(request: D1UsecaseRequest, item: D1UsecaseItem): string
       const dest = request.entities.find(item => item.entityId === rel.to);
       const port = request.ports.find(item => item.entityId === rel.to);
       if (port?.defPath && dest?.storageTarget === 'moduleDatabase') paths.add(port.defPath);
+      // d1_432: a source two relationships away (`<rel2>.<path>`) also reads the entity the second relationship leads to.
+      const source = typeof origin.source === 'string' ? origin.source : '';
+      const second = dest?.relationships?.find(item => source.startsWith(`${item.id}.`));
+      if (second) {
+        const far = request.entities.find(item => item.entityId === second.to);
+        const farList = request.usecases.find(item => item.entity === second.to && item.operation === 'list');
+        if (farList?.defPath) paths.add(farList.defPath);
+        const farPort = request.ports.find(item => item.entityId === second.to);
+        if (farPort?.defPath && far?.storageTarget === 'moduleDatabase') paths.add(farPort.defPath);
+      }
     }
   }
   return [...paths].sort();

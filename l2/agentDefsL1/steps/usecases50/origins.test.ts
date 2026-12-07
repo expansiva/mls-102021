@@ -126,3 +126,34 @@ void test('d1_413 s3: no fieldOrigins and no 1:N child leaves the create def as 
   const same = dataOf(request, 'createConsulta');
   assert.deepEqual(same, plain);
 });
+
+void test('d1_432: a source two relationships away is the origin of the first relationship with the second in the source, and the usecase depends on both reads', () => {
+  const request = coreUsecaseRequest();
+  const consulta = request.entities.find(item => item.entityId === 'Consulta');
+  assert.ok(consulta);
+  consulta.relationships = [{ id: 'consultaItem', to: 'Item', cardinality: 'N:1' }];
+  const bare = (entityId: string, file: string, relationships: Array<{ id: string; to: string; cardinality: string }>) => ({
+    entityId,
+    storageTarget: 'moduleDatabase' as const,
+    defPath: `l1/agendaClinica/layer_3_domain/entities/${file}.defs.ts`,
+    namespace: '',
+    fields: [],
+    transitions: [],
+    rules: [],
+    enumerations: [],
+    relationships,
+  });
+  request.entities.push(bare('Item', 'item', [{ id: 'itemPlan', to: 'Plan', cardinality: 'N:1' }]), bare('Plan', 'plan', []));
+  for (const [entityId, lower] of [['Item', 'item'], ['Plan', 'plan']] as const) {
+    request.ports.push({ portId: `${entityId}Repository`, entityId, defPath: `l1/agendaClinica/layer_2_application/ports/${lower}Repository.defs.ts`, methods: ['list'] });
+    request.usecases.push({ usecaseId: `list${entityId}`, entity: entityId, operation: 'list', routes: [], defPath: `l1/agendaClinica/layer_2_application/usecases/list${entityId}.defs.ts` });
+  }
+  request.fieldOrigins = { 'Consulta.price': 'fromRelated:consultaItem.itemPlan.details.price' };
+  const created = dataOf(request, 'createConsulta');
+  const origins = (created.data as { origins: Array<Record<string, string>> }).origins;
+  assert.deepEqual(origins, [{ field: 'price', kind: 'fromRelated', relationship: 'consultaItem', source: 'itemPlan.details.price' }]);
+  const dependencies = created.dependencies as string[];
+  for (const name of ['usecases/listItem.defs.ts', 'usecases/listPlan.defs.ts', 'ports/itemRepository.defs.ts', 'ports/planRepository.defs.ts']) {
+    assert.equal(dependencies.some(path => path.endsWith(name)), true, name);
+  }
+});

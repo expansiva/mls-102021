@@ -505,7 +505,7 @@ export function buildD1InputSnapshot(
     entityKind,
   });
   callGaps.push(...secrets.gaps);
-  const originGaps = fieldOriginGaps({ entities: artifacts.entities, usecases: generatedUsecases });
+  const originGaps = fieldOriginGaps({ entities: artifacts.entities, usecases: generatedUsecases, answers });
   const origins = readFieldOrigins(originGaps, answers);
   for (const item of origins.invalid) {
     error(

@@ -65,13 +65,13 @@ function targetsOf(field: Record<string, unknown>): string[] {
   return to.filter((item): item is string => typeof item === 'string' && item.length > 0);
 }
 
-function relationshipsOf(body: unknown): Array<{ id: string; to: string }> {
+function relationshipsOf(body: unknown): Array<{ id: string; to: string; cardinality: string }> {
   if (!isRecord(body) || !isRecord(body.relationships)) return [];
-  const out: Array<{ id: string; to: string }> = [];
+  const out: Array<{ id: string; to: string; cardinality: string }> = [];
   for (const [key, value] of Object.entries(body.relationships)) {
     if (!isRecord(value) || typeof value.to !== 'string' || !value.to) continue;
     const id = typeof value.relationshipId === 'string' && value.relationshipId ? value.relationshipId : key;
-    out.push({ id, to: value.to });
+    out.push({ id, to: value.to, cardinality: typeof value.cardinality === 'string' ? value.cardinality : '' });
   }
   return out.sort((left, right) => left.id.localeCompare(right.id) || left.to.localeCompare(right.to));
 }
@@ -133,10 +133,53 @@ function describe(field: Record<string, unknown>, entity: unknown, targets: read
   return `Field: ${description} Relationships: ${relations}. MDM capabilities of the target: ${caps}.`;
 }
 
+interface TwoHop {
+  choice: string;
+  line: string;
+}
+
+/**
+ * d1_432: the candidates two N:1 relationships away (`fromRelated:<rel1>.<rel2>.<path>`: the entity, its parent, its grandparent), no cycle: the grandparent is neither the entity nor the parent.
+ * `line` says the path in words and what the L4 says of the field, for the context of the question.
+ */
+function twoHopCandidates(entityId: string, entity: unknown, field: Record<string, unknown>, entities: Readonly<Record<string, unknown>>): TwoHop[] {
+  const out: TwoHop[] = [];
+  for (const first of relationshipsOf(entity)) {
+    if (first.cardinality !== 'N:1' || first.to === entityId) continue;
+    const mid = entities[first.to];
+    if (!isRecord(mid)) continue;
+    for (const second of relationshipsOf(mid)) {
+      if (second.cardinality !== 'N:1' || second.to === entityId || second.to === first.to) continue;
+      const dest = entities[second.to];
+      if (!isRecord(dest)) continue;
+      for (const other of scalarFields(dest)) {
+        if (other.body.type !== field.type) continue;
+        const text = typeof other.body.description === 'string' && other.body.description.trim() ? other.body.description.trim() : 'no description in the L4';
+        out.push({
+          choice: `fromRelated:${first.id}.${second.id}.${other.path}`,
+          line: `${entityId} → ${first.to} (${first.id}) → ${second.to} (${second.id}): ${second.to}.${other.path} — ${text}`,
+        });
+      }
+    }
+  }
+  return out.sort((left, right) => left.choice.localeCompare(right.choice));
+}
+
+/** d1_432: an answer that is a real source stays with the question as it was (its answer key does not change); `computed`, `none`, no answer or one the old list does not hold reopens with the new candidates. */
+function keepsOldQuestion(answers: ReadonlyMap<string, ReadonlyArray<D1RequestGapAnswer>> | undefined, entityId: string, field: string, oldCandidates: readonly string[]): boolean {
+  const given = answers?.get(fieldOriginRoute(entityId, field));
+  if (!given) return false;
+  const key = fieldOriginKey(entityId, field);
+  const choice = given.find(item => item.path === key || item.path === field)?.choice ?? '';
+  return choice !== '' && choice !== 'computed' && choice !== 'none' && oldCandidates.includes(choice);
+}
+
 /** One gap per qualifying field of an entity a create, update or transition of the selection writes. Sorted. */
 export function fieldOriginGaps(input: {
   entities: Readonly<Record<string, unknown>>;
   usecases: readonly { entity: string; operation: string }[];
+  /** The answers of the receipt (d1_432): a field that has a real source keeps its old question. */
+  answers?: ReadonlyMap<string, ReadonlyArray<D1RequestGapAnswer>>;
 }): D1FieldOriginGap[] {
   const written = writtenEntities(input.usecases);
   const gaps: D1FieldOriginGap[] = [];
@@ -163,12 +206,18 @@ export function fieldOriginGaps(input: {
       related.sort();
       const resolve = [...new Set(targets.flatMap(id => capabilitiesOf(input.entities[id]).map(name => `resolve:${name}`)))].sort();
       candidates.push(...related, ...resolve);
-      gaps.push({
-        entityId,
-        field: field.path,
-        candidates,
-        description: describe(field.body, entity, targets, input.entities),
-      });
+      const description = describe(field.body, entity, targets, input.entities);
+      const farther = isReference(field.body) ? [] : twoHopCandidates(entityId, entity, field.body, input.entities);
+      if (farther.length && !keepsOldQuestion(input.answers, entityId, field.path, candidates)) {
+        gaps.push({
+          entityId,
+          field: field.path,
+          candidates: [...candidates, ...farther.map(item => item.choice)],
+          description: `${description} Candidates two relationships away: ${farther.map(item => item.line).join('; ')}.`,
+        });
+        continue;
+      }
+      gaps.push({ entityId, field: field.path, candidates, description });
     }
   }
   return gaps.sort((left, right) => fieldOriginKey(left.entityId, left.field).localeCompare(fieldOriginKey(right.entityId, right.field)));

@@ -141,3 +141,57 @@ void test('a choice outside the candidates is FIELD_ORIGIN_INVALID; a missing ro
   const ok = new Map<string, D1RequestGapAnswer[]>([[route, [{ path: fieldOriginKey('Item', 'gearId'), choice: 'input' }]]]);
   assert.equal(readFieldOrigins(gaps, ok).origins['Item.gearId'], 'input');
 });
+
+// d1_432: the candidates two N:1 relationships away, with the path in words and the L4 description of each source; a real answer keeps its old question.
+const FEE_ENTITIES = {
+  Fee: entity('Fee', {
+    relationships: {
+      enrollment: { relationshipId: 'feeEnrollment', to: 'Enrollment', cardinality: 'N:1' },
+      payments: { relationshipId: 'feePayments', to: 'Payment', cardinality: '1:N' },
+    },
+    fields: {
+      id: { type: 'uuid', derived: true, filledBy: 'system' },
+      value: { type: 'money', filledBy: 'system', description: 'Value of the fee.' },
+    },
+  }),
+  Enrollment: entity('Enrollment', {
+    relationships: {
+      plan: { relationshipId: 'enrollmentPlan', to: 'Plan', cardinality: 'N:1' },
+      fee: { relationshipId: 'enrollmentFee', to: 'Fee', cardinality: 'N:1' },
+    },
+    fields: { id: { type: 'uuid' }, price: { type: 'money', description: 'Price agreed at the enrollment.' } },
+  }),
+  Plan: entity('Plan', { fields: { id: { type: 'uuid' }, details: { type: 'object', fields: { value: { type: 'money', description: 'Monthly value of the plan.' } } } } }),
+  Payment: entity('Payment', { fields: { id: { type: 'uuid' }, amount: { type: 'money', description: 'Paid.' } } }),
+};
+const FEE_USECASES = [{ entity: 'Fee', operation: 'create' }];
+const FEE_ROUTE = fieldOriginRoute('Fee', 'value');
+const answeredWith = (choice: string): ReadonlyMap<string, ReadonlyArray<D1RequestGapAnswer>> => new Map([[FEE_ROUTE, [{ path: 'Fee.value', kind: 'fieldOrigin', choice } as D1RequestGapAnswer]]]);
+
+void test('d1_432: a field with no real source gets the candidates two N:1 relationships away, with the path and the L4 description', () => {
+  const [gap] = fieldOriginGaps({ entities: FEE_ENTITIES, usecases: FEE_USECASES });
+  assert.ok(gap.candidates.includes('fromRelated:feeEnrollment.enrollmentPlan.details.value'));
+  assert.ok(gap.candidates.includes('fromRelated:feeEnrollment.price'), 'the candidate of one relationship stays');
+  assert.deepEqual(gap.candidates.filter(item => item.startsWith('fromRelated:') && item.slice('fromRelated:'.length).split('.').length > 2 && !item.startsWith('fromRelated:feeEnrollment.enrollmentPlan.')), [], 'no two-hop through the cycle back to the entity or through a 1:N');
+  assert.match(gap.description, /Fee → Enrollment \(feeEnrollment\) → Plan \(enrollmentPlan\): Plan\.details\.value — Monthly value of the plan\./u);
+});
+
+void test('d1_432: an answer that is a real source keeps its old question; computed, none and no answer reopen with the new candidates', () => {
+  const old = fieldOriginGaps({ entities: FEE_ENTITIES, usecases: FEE_USECASES, answers: answeredWith('fromRelated:feeEnrollment.price') })[0];
+  assert.equal(old.candidates.some(item => item.includes('enrollmentPlan')), false);
+  assert.doesNotMatch(old.description, /two relationships away/u);
+  for (const choice of ['computed', 'none']) {
+    const reopened = fieldOriginGaps({ entities: FEE_ENTITIES, usecases: FEE_USECASES, answers: answeredWith(choice) })[0];
+    assert.ok(reopened.candidates.includes('fromRelated:feeEnrollment.enrollmentPlan.details.value'), choice);
+  }
+  const two = fieldOriginGaps({ entities: FEE_ENTITIES, usecases: FEE_USECASES, answers: answeredWith('fromRelated:feeEnrollment.enrollmentPlan.details.value') })[0];
+  assert.ok(two.candidates.includes('fromRelated:feeEnrollment.enrollmentPlan.details.value'), 'the answered two-hop choice stays valid and the key stays');
+  assert.deepEqual(readFieldOrigins([two], answeredWith('fromRelated:feeEnrollment.enrollmentPlan.details.value')).origins, { [fieldOriginKey('Fee', 'value')]: 'fromRelated:feeEnrollment.enrollmentPlan.details.value' });
+});
+
+void test('d1_432: a field whose relationships are only 1:N, or that is a reference, gets no new candidate', () => {
+  const only = { A: entity('A', { relationships: { bs: { relationshipId: 'aBs', to: 'B', cardinality: '1:N' } }, fields: { v: { type: 'money', filledBy: 'system' } } }), B: entity('B', { relationships: { cs: { relationshipId: 'bCs', to: 'C', cardinality: '1:N' } }, fields: { v: { type: 'money' } } }), C: entity('C', { fields: { v: { type: 'money' } } }) };
+  const [gap] = fieldOriginGaps({ entities: only, usecases: [{ entity: 'A', operation: 'create' }] });
+  assert.equal(gap.candidates.some(item => item.split('.').length > 2 && item.startsWith('fromRelated:aBs')), false);
+  assert.doesNotMatch(gap.description, /two relationships away/u);
+});
