@@ -262,3 +262,51 @@ void test('d1_410: the occurrence of an event process is the entity of its prefi
   // Not an event: unchanged.
   assert.equal(occurrenceOf({ kind: 'manual' }, [task], acts, new Set(), entities), 'Line');
 });
+
+// d1_431: a process started by a transition of the module's own ontology that declares no function: the function that opens it is named by code, with no question.
+function noFunctionHost() {
+  const host = openerHost();
+  const workflows = Object.values(host.files).find(file => file.project === PROJECT && file.level === 4 && file.folder === 'tarefas' && file.shortName === 'workflows');
+  assert.ok(workflows);
+  const match = /^([\s\S]*?=\s*)(\{[\s\S]*\})(\s*as const[\s\S]*)$/u.exec(workflows.content);
+  assert.ok(match);
+  const body = JSON.parse(match[2]) as { processes: Array<{ processId: string; functions?: unknown[] }> };
+  const ciclo = body.processes.find(item => item.processId === 'cicloTarefa');
+  assert.ok(ciclo);
+  ciclo.functions = [];
+  workflows.content = `${match[1]}${JSON.stringify(body, null, 2)}${match[3]}`;
+  return host;
+}
+
+void test('d1_431: a process of an own transition with no function in the L4 gets opens.generated, with no question and no opensUnanswered', async () => {
+  noFunctionHost();
+  const plans = await processesOf(PROJECT, 'tarefas', selectedExceptChecklist(), new Set(), new Map(), TAREFA_ENTITIES, null);
+  const ciclo = plans.find(plan => plan.processId === 'cicloTarefa');
+  assert.deepEqual(ciclo?.functions, []);
+  assert.deepEqual(ciclo?.opens, { event: 'Tarefa.iniciar', function: 'openCicloTarefa', input: { id: 'Tarefa.id', from: 'Tarefa.situacao' }, generated: true });
+  assert.equal(ciclo?.opensUnanswered, undefined);
+  // The same with a receipt: the process has nothing to choose, so the receipt changes nothing.
+  const withReceipt = (await processesOf(PROJECT, 'tarefas', selectedExceptChecklist(), new Set(), new Map(), TAREFA_ENTITIES, receiptWith('anything'))).find(plan => plan.processId === 'cicloTarefa');
+  assert.deepEqual(withReceipt?.opens, ciclo?.opens);
+  // A scheduled process and a process that is not started by an own transition get nothing.
+  assert.equal(plans.find(plan => plan.processId === 'avisoDiario')?.opens, undefined);
+  const foreign = (await processesOf(PROJECT, 'tarefas', selectedExceptChecklist(), new Set(), new Map(), {}, null)).find(plan => plan.processId === 'cicloTarefa');
+  assert.equal(foreign?.opens, undefined);
+});
+
+void test('d1_431: a process with a function keeps what it had (the answer, or opensUnanswered)', async () => {
+  openerHost();
+  const answered = (await processesOf(PROJECT, 'tarefas', selectedExceptChecklist(), new Set(), new Map(), TAREFA_ENTITIES, receiptWith('abrirOcorrenciaTarefa'))).find(plan => plan.processId === 'cicloTarefa');
+  assert.deepEqual(answered?.opens, { event: 'Tarefa.iniciar', function: 'abrirOcorrenciaTarefa', input: { id: 'Tarefa.id', from: 'Tarefa.situacao' } });
+  const unanswered = (await processesOf(PROJECT, 'tarefas', selectedExceptChecklist(), new Set(), new Map(), TAREFA_ENTITIES, null)).find(plan => plan.processId === 'cicloTarefa');
+  assert.equal(unanswered?.opens, undefined);
+  assert.equal(unanswered?.opensUnanswered, true);
+});
+
+void test('d1_431: the def accepts a generated opener that is not a function of the L4, and only that', () => {
+  const base = { processId: 'p', trigger: { kind: 'event', event: 'Order.submit' }, functions: [], operations: [{ operation: 'Order.create', steps: ['task:a'] }] };
+  assert.deepEqual(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'openP', generated: true } }), []);
+  assert.ok(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'openP' } }).some(item => item.includes('not in data.functions')));
+  assert.ok(workflowProcessIssues({ ...base, opens: { event: 'Order.submit', function: 'openP', generated: false } }).length > 0);
+  assert.ok(workflowProcessIssues({ ...base, functions: ['openP'], opens: { event: 'Order.submit', function: 'openP', generated: true } }).some(item => item.includes('must not be in data.functions')));
+});

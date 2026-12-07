@@ -1019,11 +1019,14 @@ export function workflowProcessIssues(data: unknown): string[] {
   if (data.opens !== undefined) {
     if (!isRecord(data.opens)) issues.push('Missing field data.opens.');
     else {
-      unknownKeys(data.opens, ['event', 'function', 'input'], 'data.opens', issues);
+      unknownKeys(data.opens, ['event', 'function', 'input', 'generated'], 'data.opens', issues);
+      if (data.opens.generated !== undefined && data.opens.generated !== true) issues.push('data.opens.generated must be true when present.');
       const event = needString(data.opens, 'event', 'data.opens', issues);
       if (event && !/^[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*$/u.test(event)) issues.push('data.opens.event must be <Entity>.<transition>.');
       const fn = needString(data.opens, 'function', 'data.opens', issues);
-      if (fn && !functions.includes(fn)) issues.push(`data.opens.function ${fn} is not in data.functions.`);
+      // d1_431: a generated opener is named by code and is not a function of the L4 (`data.functions` stays what the L4 says).
+      if (fn && data.opens.generated !== true && !functions.includes(fn)) issues.push(`data.opens.function ${fn} is not in data.functions.`);
+      if (fn && data.opens.generated === true && functions.includes(fn)) issues.push(`data.opens.function ${fn} is generated and must not be in data.functions.`);
       if (data.opens.input !== undefined) {
         if (!isRecord(data.opens.input)) issues.push('Missing field data.opens.input.');
         else {

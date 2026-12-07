@@ -333,7 +333,7 @@ export interface D1ProcessPlan {
   /** d1_275: the arrival each function receives, as the L4 says it (`functions[].receives`). */
   receives?: Array<{ function: string; arrival: string }>;
   /** d1_418 s2: the function that opens the process when its trigger event (a transition of the module's own ontology) fires, as the resolve25 receipt answered. */
-  opens?: { event: string; function: string; input?: { id: string; from: string } };
+  opens?: { event: string; function: string; input?: { id: string; from: string }; /** d1_431: the process declares no function in the L4; the function is named by code (`open` + the process id) and written by the workflows45 step. */ generated?: true };
   /** d1_418 s2: the process has such a trigger and the receipt has no usable answer (none, absent or not a function of the process). */
   opensUnanswered?: boolean;
   operations: Array<{ operation: string; steps: string[]; selected: boolean }>;

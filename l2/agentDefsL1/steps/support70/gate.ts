@@ -1162,6 +1162,15 @@ export function emitProcesses(
         `Process ${plan.processId} starts on ${plan.trigger.event ?? 'an event'} and the resolve25 receipt names no function that opens it.`,
       );
     }
+    // d1_431: a process that starts on a transition of its own module and declares no function gets the function that opens it by code. The body is the model's, from the process.
+    if (plan.opens?.generated) {
+      review(
+        problems,
+        'PROCESS_OPENER_GENERATED',
+        plan.processId,
+        `Process ${plan.processId} starts on ${plan.opens.event} and the L4 declares no function: ${plan.opens.function} was named by the generator to open it.`,
+      );
+    }
     if (plan.opens && !plan.opens.input) {
       review(
         problems,

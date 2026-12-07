@@ -47,3 +47,19 @@ void test('a form that is not open is still checked exactly', () => {
   assert.equal(fixedFormProblem(recover, exportHeader(`${recover.form} {\n  return;\n}\n`, recover.name)), null);
   assert.notEqual(fixedFormProblem(recover, exportHeader(`${recover.form.replace('Promise<void>', 'Promise<string>')} {\n  return '';\n}\n`, recover.name)), null);
 });
+
+// d1_431: the L4 declares no function for the process: the defs carry `opens.generated`, and the function that opens it is one more function of the file, with the same fixed form.
+void test('a generated opener is a function of the file the L4 does not list, with the fixed form; a process with a function is not touched', () => {
+  const generated = { event: 'Order.submit', function: 'openOrderReview', input: { id: 'Order.id', from: 'Order.stage' }, generated: true };
+  const base = { processId: 'orderReview', trigger: { kind: 'event', event: 'Order.submit' }, operations: [] };
+  const facts = workflowFacts(unitWith({ ...base, functions: [], opens: generated }));
+  assert.deepEqual(facts.functions, ['openOrderReview']);
+  assert.deepEqual(facts.opens, generated);
+  assert.deepEqual(fixedForms('orderReview', [], false, facts.opens), [{ name: 'openOrderReview', form: FORM, open: true }]);
+  // The L4 functions stay, and the opener is listed once.
+  assert.deepEqual(workflowFacts(unitWith({ ...base, functions: ['other'], opens: generated })).functions, ['other', 'openOrderReview']);
+  // A process with a function and an answered opener: byte for byte what it was.
+  const answered = workflowFacts(unitWith({ ...base, functions: ['openOrderReview', 'other'], opens: OPENS }));
+  assert.deepEqual(answered.functions, ['openOrderReview', 'other']);
+  assert.deepEqual(answered.opens, OPENS);
+});

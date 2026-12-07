@@ -280,7 +280,7 @@ export interface M12WorkflowFacts {
   occurrence: string;
   functions: string[];
   /** d1_418 s3: the function that opens the process and what it receives, as the defs say (`opens`, written by support70). */
-  opens?: { event: string; function: string; input?: { id: string; from: string } };
+  opens?: { event: string; function: string; input?: { id: string; from: string }; /** d1_431: the L4 declares no function for the process; this one was named by the generator. */ generated?: boolean };
   operations: Array<{ operation: string; steps: string[] }>;
 }
 
@@ -291,7 +291,8 @@ export function workflowFacts(unit: M12Unit): M12WorkflowFacts {
     processId: text(data.processId) || unit.unitId,
     trigger: { kind: text(trigger.kind), actorRef: text(trigger.actorRef), event: text(trigger.event), schedule: text(trigger.schedule) },
     occurrence: isRecord(data.occurrence) ? text(data.occurrence.entityId) : '',
-    functions: Array.isArray(data.functions) ? data.functions.map(String).filter(Boolean) : [],
+    // d1_431: a function the defs generated to open the process (`opens.generated`) is one more function of the file, though the L4 does not list it.
+    functions: [...new Set([...(Array.isArray(data.functions) ? data.functions.map(String).filter(Boolean) : []), ...(isRecord(data.opens) && data.opens.generated === true && text(data.opens.function) ? [text(data.opens.function)] : [])])],
     ...opensFact(data.opens),
     operations: Array.isArray(data.operations)
       ? data.operations.filter(isRecord).map(row => ({ operation: text(row.operation), steps: Array.isArray(row.steps) ? row.steps.map(String) : [] }))
@@ -302,7 +303,7 @@ export function workflowFacts(unit: M12Unit): M12WorkflowFacts {
 function opensFact(value: unknown): Pick<M12WorkflowFacts, 'opens'> {
   if (!isRecord(value) || !text(value.function)) return {};
   const input = isRecord(value.input) && text(value.input.id) && text(value.input.from) ? { id: text(value.input.id), from: text(value.input.from) } : undefined;
-  return { opens: { event: text(value.event), function: text(value.function), ...(input ? { input } : {}) } };
+  return { opens: { event: text(value.event), function: text(value.function), ...(input ? { input } : {}), ...(value.generated === true ? { generated: true } : {}) } };
 }
 
 /** The process `processId` of an l4 workflows source, as JSON text; '' when it is not there. */
@@ -581,6 +582,14 @@ export async function loadWorkflowContext(ctx: M12Context, unit: M12Unit, repair
       ? `The process is scheduled ("${facts.trigger.schedule}"): also export \`onTick(ctx: RequestContext, now: Date): Promise<void>\`, which asks \`evaluateSchedule\` whether an occurrence is due and, when it is, runs the function that does the scheduled work. The module tick calls it every minute.`
       : `The process is started by ${facts.trigger.kind === 'event' ? `the event ${facts.trigger.event}` : `the actor ${facts.trigger.actorRef || 'of its journeys'}`}: the request service of the page calls these functions.`,
   ].join('\n')));
+  // d1_431: the L4 declares no function for this process; the one that opens it is named by the generator. The engine only records the occurrence on its first step: what the step does is what the l4 process says.
+  if (facts.opens?.generated) {
+    parts.push(section(`The function \`${facts.opens.function}\` (named by the generator: the l4 process declares no function)`, [
+      `\`${facts.opens.function}\` opens an occurrence of the process when the event ${facts.opens.event} fires${facts.opens.input ? ` for the record \`input.id\` (${facts.opens.input.id}), whose state before the transition is \`input.from\`` : ''}. The page or the module that applies the transition calls it.`,
+      'Open the occurrence on the first step of the process through the module engine. The engine only records the occurrence on that step: it does not run a step. When the first step is `mechanical`, this function itself does what the description of that task in the l4 process says (the operation it applies, through its usecase or its port) and then advances the occurrence; a step of another kind is left waiting for who runs it.',
+      'The l4 process above (its description and its tasks) says when to do it and when to do nothing: write only what it says.',
+    ].join('\n')));
+  }
   parts.push(section(`Definition ${unit.defRef} (the intent: trigger, occurrence, functions, the entity operations the process reaches)`, fence('json', JSON.stringify(unit.declared.data, null, 2))));
   parts.push(section(`l4 process ${facts.processId} (${l4Ref}, the source)`, fence('json', process.slice(0, 30000))));
 

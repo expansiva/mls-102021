@@ -143,6 +143,19 @@ function listOf(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter(isRecord) : [];
 }
 
+/** d1_431: the entity and the transition a process starts on, when its trigger is an event that is a transition of an entity of this same module (`<Entity>.<transition>` on the ontology). `null` for any other trigger. */
+export function ownTransitionOf(process: Record<string, unknown>, entities: Record<string, unknown>): { entityId: string; transitionId: string } | null {
+  const trigger = isRecord(process.trigger) ? process.trigger : {};
+  const event = trigger.kind === 'event' ? textOf(trigger.event) : '';
+  const dot = event.indexOf('.');
+  if (dot <= 0) return null;
+  const entityId = event.slice(0, dot);
+  const transitionId = event.slice(dot + 1);
+  const entity = entities[entityId];
+  const transition = isRecord(entity) ? listOf(entity.transitions).find(item => textOf(item.transitionId) === transitionId) : undefined;
+  return transition ? { entityId, transitionId } : null;
+}
+
 /**
  * One unit per process of the L4 whose trigger is an event that is a transition of an entity of this same module (`<Entity>.<transition>` on the ontology; an arrival from another module is not).
  * One gap: the `functionId` of the process that opens it, or `none`. The reason carries the whole process (title, description, tasks, functions with their description) and the transition.

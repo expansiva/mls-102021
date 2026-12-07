@@ -28,7 +28,7 @@ import {
   type DeclaredSystem,
 } from '/_102021_/l2/helpers/connections/catalogResolve.js';
 import { readResolveReceipt } from '/_102021_/l2/agentDefsL1/steps/resolve25/io.js';
-import { processOpenerUnits } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
+import { ownTransitionOf, processOpenerUnits } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
 import type { D1ResolveReceipt } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
 import { D1_CONTROLLER_VERSION, relationshipByColumn } from '/_102021_/l2/agentDefsL1/steps/controllers60/contracts.js';
 import { serveControllerGrants } from '/_102021_/l2/agentDefsL1/steps/controllers60/serveGrants.js';
@@ -1180,7 +1180,14 @@ export async function processesOf(
     // d1_418 s2b (decision 122): what the function receives, by code: the id of the record and its state before the transition, named from the entity of the occurrence and the state field of its defs.
     const entityId = occurrence || (trigger.event ?? '').split('.')[0];
     const stateField = answered ? stateFieldOf(entities[entityId]) : '';
-    const opens = answered ? { ...answered, ...(stateField ? { input: { id: `${entityId}.id`, from: `${entityId}.${stateField}` } } : {}) } : undefined;
+    // d1_431: a process that starts on a transition of its own module and declares no function has nothing to choose, so no question: the function that opens it is named by code (`open` + the process id) and written by the workflows45 step.
+    const own = !answered && !openerRoutes.has(openerRoute) && functions.length === 0 && trigger.event ? ownTransitionOf(row, entities) : null;
+    const generatedStateField = own ? stateFieldOf(entities[own.entityId]) : '';
+    const opens = answered
+      ? { ...answered, ...(stateField ? { input: { id: `${entityId}.id`, from: `${entityId}.${stateField}` } } : {}) }
+      : own && trigger.event
+        ? { event: trigger.event, function: `open${row.processId.charAt(0).toUpperCase()}${row.processId.slice(1)}`, ...(generatedStateField ? { input: { id: `${own.entityId}.id`, from: `${own.entityId}.${generatedStateField}` } } : {}), generated: true as const }
+        : undefined;
     plans.push({
       processId: row.processId,
       trigger,
