@@ -153,9 +153,9 @@ export function preservedDefPaths(snapshot: D1InputSnapshot | null): Set<string>
  * d1_266: a preserved usecase def whose `dependencies` are not the ones the plan gives it now. The def of `activate` was written on 18/11, when AgentDraft was
  * kept outside the module and had no port; AgentDraft is a module table now, and the def still did not name its port, so the port never reached the model
  * (it wrote `findById`, a method the port does not have). The dependencies are derived from the plan, so the def is written again with them; a def whose
- * dependencies and the same sources of its call (`data.calls`) stays untouched; one that does not pass the schema of today is written again (d1_271).
+ * dependencies, the same sources of its call (`data.calls`) and the same `checkedByRequest` stays untouched; one that does not pass the schema of today is written again (d1_271).
  */
-export async function dependenciesStale(project: number, defPath: string, wanted: readonly string[], wantedCalls: unknown): Promise<boolean> {
+export async function dependenciesStale(project: number, defPath: string, wanted: readonly string[], wantedCalls: unknown, wantedChecked?: unknown): Promise<boolean> {
   const info = artifactFile(project, defPath);
   const text = info ? await readText(info) : null;
   if (!text) return false;
@@ -167,6 +167,8 @@ export async function dependenciesStale(project: number, defPath: string, wanted
   const have = new Set(definition.dependencies);
   // d1_269: the sources of the call fields are part of what the plan gives the def now: a def written before them is written again with them.
   if (JSON.stringify(definition.data.calls ?? null) !== JSON.stringify(wantedCalls ?? null)) return true;
+  // d1_423 s1b: the reference the route checks is part of what the plan gives the def now: a def written without it (or with another) is written again.
+  if (JSON.stringify(definition.data.checkedByRequest ?? null) !== JSON.stringify(wantedChecked ?? null)) return true;
   return wanted.length !== have.size || wanted.some(path => !have.has(path));
 }
 
@@ -214,7 +216,7 @@ export async function commitD1Usecases(project: number, build: D1UsecaseBuild): 
   const writable: D1UsecaseBuild['emit'] = [];
   for (const part of build.emit) {
     const defPath = part.pipeline[0]?.defPath || '';
-    if (!preserved.has(logicalDefPath(defPath)) || await dependenciesStale(project, defPath, part.definition.dependencies, (part.definition.data as { calls?: unknown }).calls)) writable.push(part);
+    if (!preserved.has(logicalDefPath(defPath)) || await dependenciesStale(project, defPath, part.definition.dependencies, (part.definition.data as { calls?: unknown }).calls, (part.definition.data as { checkedByRequest?: unknown }).checkedByRequest)) writable.push(part);
   }
   const rendered = writable.length > 0 ? renderParts(project, writable) : { parts: [], issues: [] };
   if (rendered.issues.length > 0) return { written: [], issues: rendered.issues };
