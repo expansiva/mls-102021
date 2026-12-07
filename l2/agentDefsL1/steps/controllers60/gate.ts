@@ -46,6 +46,7 @@ import {
   type D1ControllerRemoval,
   type D1ControllerRequest,
   type D1ControllerRoute,
+  type D1ControllerUsecase,
   type D1ExistingHandler,
   type D1RequestServiceItem,
   type D1HandlerBinding,
@@ -158,6 +159,7 @@ function sealRoute(
     if (usecase && !entities.includes(usecase.entity)) entities.push(usecase.entity);
   }
   const returned = new Set(row.output.flatMap(node => node.kind !== 'unresolved' && node.entity ? [node.entity] : []));
+  const written = writtenEntities(row.uses, request.usecases);
   const ownerless = row.output.flatMap(node => node.kind === 'computed' && !node.entity ? [node.path] : []);
   // A route with no entity of its own takes the grants its L2 contract declares, each checked against the L4 access
   // artifact and the actors of the page (L4 stays the source): never an open route.
@@ -173,7 +175,7 @@ function sealRoute(
     matched.push(...routeGrants);
   }
   if (!serves && entities.length) {
-    for (const grant of grantsForRoute({ actors: page.actors, entities, returned, grants: request.grants })) {
+    for (const grant of grantsForRoute({ actors: page.actors, entities, returned, written, grants: request.grants })) {
       if (!matched.includes(grant.grantId)) matched.push(grant.grantId);
     }
   }
@@ -196,7 +198,7 @@ function sealRoute(
   } else if (ownerlessOnly) {
     // No entity to cover: the authority is the route grants checked above.
   } else if (!kept.preserved) {
-    const uncovered = entities.filter(entity => grantsForRoute({ actors: page.actors, entities: [entity], returned, grants: request.grants }).length === 0);
+    const uncovered = uncoveredEntities({ actors: page.actors, entities, returned, written, grants: request.grants });
     const missing = entities.length === 0 ? (kept.grantIds.length ? [] : [path]) : uncovered;
     for (const entity of missing) {
       review(problems, 'AUTHORITY_REQUIRED', path, `Operation ${entity} on ${path} has no authority. No permissive fallback was applied.`);
@@ -425,24 +427,59 @@ function liveRoutes(pageId: string, services: readonly D1RequestServiceItem[]): 
   return new Set(rows.map(row => row.route));
 }
 
-/** The grants `sealRoute` attaches for the entities a route uses. One rule, shared with the materialize report. */
+/** Operations that only read: a usecase with any other operation writes its entity (a `custom` one counts, so no grant is lost). */
+const READ_OPERATIONS: readonly string[] = ['list', 'get', 'read'];
+
+/** d1_422: the entities a route writes, from the operation of the usecases it uses. */
+export function writtenEntities(uses: readonly string[], usecases: readonly Pick<D1ControllerUsecase, 'usecaseId' | 'entity' | 'operation'>[]): Set<string> {
+  const written = new Set<string>();
+  for (const usecaseId of uses) {
+    const usecase = usecases.find(item => item.usecaseId === usecaseId);
+    if (usecase && !READ_OPERATIONS.includes(usecase.operation)) written.add(usecase.entity);
+  }
+  return written;
+}
+
+/**
+ * The grants `sealRoute` attaches for the entities a route uses. One rule, shared with the materialize report (d1_422, decision 118).
+ * An entity the route shows (`returned`) or writes (`written`) gives its grants, but a shown entity gives no `aggregateOnly` grant.
+ * An entity the route only reads (a source that feeds a calculated field, a check before a write) gives only its `aggregateOnly`
+ * grants: the route shows an aggregate of it, and a full-record grant about something the route does not show is not asked for.
+ */
 export function grantsForRoute(input: {
   actors: readonly string[];
   entities: readonly string[];
   returned: ReadonlySet<string> | readonly string[];
+  written?: ReadonlySet<string> | readonly string[];
   grants: readonly D1ControllerGrant[];
 }): D1ControllerGrant[] {
   const allowed = new Set(input.actors);
   const returned = input.returned instanceof Set ? input.returned : new Set(input.returned);
+  const written = input.written instanceof Set ? input.written : new Set(input.written ?? []);
   const matched: D1ControllerGrant[] = [];
   for (const entity of input.entities) {
+    const readOnly = !returned.has(entity) && !written.has(entity);
     for (const grant of input.grants) {
       if (!allowed.has(grant.actorRef) || !grant.entityRefs.includes(entity)) continue;
       if (grant.disclosure === 'aggregateOnly' && returned.has(entity)) continue;
+      if (readOnly && grant.disclosure !== 'aggregateOnly') continue;
       if (!matched.includes(grant)) matched.push(grant);
     }
   }
   return matched;
+}
+
+/** The entities a route shows or writes that no grant covers. A source the route only reads is not asked to be covered. */
+export function uncoveredEntities(input: {
+  actors: readonly string[];
+  entities: readonly string[];
+  returned: ReadonlySet<string> | readonly string[];
+  written?: ReadonlySet<string> | readonly string[];
+  grants: readonly D1ControllerGrant[];
+}): string[] {
+  const returned = input.returned instanceof Set ? input.returned : new Set(input.returned);
+  const written = input.written instanceof Set ? input.written : new Set(input.written ?? []);
+  return input.entities.filter(entity => (returned.has(entity) || written.has(entity)) && grantsForRoute({ ...input, entities: [entity], returned, written }).length === 0);
 }
 
 /**

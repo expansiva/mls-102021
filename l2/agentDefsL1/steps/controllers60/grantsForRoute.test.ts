@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { applyResolutions } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
-import { buildD1Controllers, grantsForRoute } from '/_102021_/l2/agentDefsL1/steps/controllers60/gate.js';
+import { buildD1Controllers, grantsForRoute, uncoveredEntities, writtenEntities } from '/_102021_/l2/agentDefsL1/steps/controllers60/gate.js';
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/controllers60/requestService.js';
 import type { D1ControllerGrant, D1ControllerRequest, D1ServiceRequestSource } from '/_102021_/l2/agentDefsL1/steps/controllers60/contracts.js';
 
@@ -92,4 +92,43 @@ void test('sealRoute keeps the handler grants the exported rule returns', () => 
     returned: [ENTITY],
     grants: [grant],
   }).map(item => item.grantId));
+});
+
+// d1_422 (decision 118): a route asks only for the grant of what it shows or writes.
+const SHOWN = 'EntA';
+const SOURCE = 'EntB';
+const ACTOR = ['actorA'];
+const showGrant: D1ControllerGrant = { ...grant, grantId: 'readA', entityRefs: [SHOWN] };
+const sourceGrant: D1ControllerGrant = { ...grant, grantId: 'readB', entityRefs: [SOURCE] };
+const ids = (list: readonly D1ControllerGrant[]) => list.map(item => item.grantId);
+
+void test('a source the route only reads gives no full-record grant, only the one it shows', () => {
+  const grants = [showGrant, sourceGrant];
+  assert.deepEqual(ids(grantsForRoute({ actors: ACTOR, entities: [SHOWN, SOURCE], returned: [SHOWN], grants })), ['readA']);
+});
+
+void test('a command that writes A and only reads B for a check asks for A, not for B', () => {
+  const grants = [showGrant, sourceGrant];
+  const usecases = [
+    { usecaseId: 'updateA', entity: SHOWN, operation: 'update' },
+    { usecaseId: 'listB', entity: SOURCE, operation: 'list' },
+  ];
+  const written = writtenEntities(['updateA', 'listB'], usecases);
+  assert.deepEqual([...written], [SHOWN]);
+  assert.deepEqual(ids(grantsForRoute({ actors: ACTOR, entities: [SHOWN, SOURCE], returned: [], written, grants })), ['readA']);
+  assert.deepEqual(ids(grantsForRoute({ actors: ACTOR, entities: [SHOWN, SOURCE], returned: [], grants })), [], 'without the write, nothing is shown or written');
+});
+
+void test('a written entity keeps its grants, and a custom operation counts as a write', () => {
+  const usecases = [{ usecaseId: 'doIt', entity: SOURCE, operation: 'custom' }, { usecaseId: 'getA', entity: SHOWN, operation: 'get' }];
+  assert.deepEqual([...writtenEntities(['doIt', 'getA'], usecases)], [SOURCE]);
+});
+
+void test('coverage looks at what is shown or written, and at an aggregate source', () => {
+  const grants = [showGrant];
+  assert.deepEqual(uncoveredEntities({ actors: ACTOR, entities: [SHOWN, SOURCE], returned: [SHOWN], grants }), [], 'a read-only source with no grant is not asked for');
+  assert.deepEqual(uncoveredEntities({ actors: ACTOR, entities: [SHOWN, SOURCE], returned: [SOURCE], grants }), [SOURCE], 'a shown entity with no grant is');
+  assert.deepEqual(uncoveredEntities({ actors: ACTOR, entities: [SOURCE], returned: [], written: [SOURCE], grants }), [SOURCE], 'a written one too');
+  const aggregate = { ...sourceGrant, disclosure: 'aggregateOnly' as const };
+  assert.deepEqual(ids(grantsForRoute({ actors: ACTOR, entities: [SHOWN, SOURCE], returned: [SHOWN], grants: [showGrant, aggregate] })), ['readA', 'readB'], 'the aggregate grant of a source still holds');
 });

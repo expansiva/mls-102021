@@ -14,7 +14,7 @@ const PAGE = 'page';
 const ROUTE_A = `${MOD}.${PAGE}.load`;
 const ROUTE_B = `${MOD}.${PAGE}.save`;
 
-const usecase = (id: string, entity: string) => ({
+const usecase = (id: string, entity: string, operation = 'read') => ({
   path: `l1/${MOD}/layer_2_application/usecases/${id}.defs.ts`,
   text: `export const definition = ${JSON.stringify({
     schemaVersion: '2026-09-24-d1-definition-v2',
@@ -23,7 +23,7 @@ const usecase = (id: string, entity: string) => ({
     moduleName: MOD,
     status: 'pending',
     dependencies: [],
-    data: { usecaseId: id, entityId: entity, operation: 'read', rulesApplied: [], effects: [] },
+    data: { usecaseId: id, entityId: entity, operation, rulesApplied: [], effects: [] },
   })} as const;\n`,
 });
 
@@ -66,7 +66,8 @@ const source = (body: string) => ({
 const base = {
   moduleName: MOD,
   project: PROJECT,
-  usecaseDefs: [usecase('readEntA', 'EntA'), usecase('readEntB', 'EntB')],
+  // d1_422: the route that calls readEntB writes EntB, so the grants of EntB are asked for (a read only would ask for none).
+  usecaseDefs: [usecase('readEntA', 'EntA'), usecase('readEntB', 'EntB', 'update')],
   contracts: [{ path: `l2/${MOD}/web/contracts/${PAGE}.defs.ts`, text: contract }],
   accessText: access(['EntA', 'EntB']),
 };
@@ -254,7 +255,7 @@ void test('a page with no l2 contract lists the use and skips the grant', () => 
 void test('newGrants names only the usecase whose entity is not already granted', () => {
   const report = usesFromCodeReport({
     ...base,
-    usecaseDefs: [usecase('readEntA', 'EntA'), usecase('readEntA2', 'EntA'), usecase('readEntB', 'EntB')],
+    usecaseDefs: [usecase('readEntA', 'EntA'), usecase('readEntA2', 'EntA'), usecase('readEntB', 'EntB', 'update')],
     requestDefs: [requestDef(['readEntA'])],
     requestSources: [source([
       `import { readEntA2 } from '/_${PROJECT}_/l1/${MOD}/layer_2_application/usecases/readEntA2.js';`,
@@ -493,4 +494,21 @@ void test('notWritten, a refusal, unresolved and an error make the report partia
     'USES_FROM_CODE_UNRESOLVED',
     'USES_FROM_CODE_UNRESOLVED',
   ]);
+});
+
+void test('d1_422: a usecase the code adds that only reads an entity the route does not show asks for no grant and is not refused', () => {
+  const report = usesFromCodeReport({
+    ...base,
+    usecaseDefs: [usecase('readEntA', 'EntA'), usecase('readEntB', 'EntB', 'list')],
+    requestDefs: [requestDef(['readEntA'])],
+    requestSources: [source([
+      `import { readEntB } from '/_${PROJECT}_/l1/${MOD}/layer_2_application/usecases/readEntB.js';`,
+      'export const requests = {',
+      `  '${ROUTE_A}': async function () { return readEntB({}); },`,
+      `  '${ROUTE_B}': async function () { return {}; },`,
+      '};',
+    ].join('\n'))],
+  });
+  assert.equal(report.refusals.length, 0);
+  assert.deepEqual(report.handlerGrants, []);
 });

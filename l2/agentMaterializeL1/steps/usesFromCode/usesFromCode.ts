@@ -3,7 +3,7 @@
 // After the request service is on disk, the code may call a usecase the def did not name.
 // The report says what the def would gain. applyUsesFromCode rewrites it through the D1.
 
-import { grantsForRoute } from '/_102021_/l2/agentDefsL1/steps/controllers60/gate.js';
+import { grantsForRoute, uncoveredEntities, writtenEntities } from '/_102021_/l2/agentDefsL1/steps/controllers60/gate.js';
 import { accessGrantsOf } from '/_102021_/l2/agentDefsL1/steps/controllers60/io.js';
 import { parseD1Source } from '/_102021_/l2/agentDefsL1/steps/input20/source.js';
 import { parseDefinitionSource } from '/_102021_/l2/helpers/l1Defs/definition.js';
@@ -33,6 +33,7 @@ export interface UsesFromCodeReport {
 interface UsecaseFact {
   usecaseId: string;
   entity: string;
+  operation: string;
   defPath: string;
 }
 
@@ -95,6 +96,7 @@ export function usesFromCodeReport(input: {
   ontology?: Record<string, unknown>;
 }): UsesFromCodeReport {
   const usecases = usecaseFacts(input.usecaseDefs, input.project, input.moduleName);
+  const usecaseRows = [...usecases.values()];
   let grants;
   try {
     grants = accessGrantsOf(parseD1Source(input.accessText, 'defs'), input.ontology ?? {}).grants;
@@ -137,20 +139,21 @@ export function usesFromCodeReport(input: {
       if (contract) {
         const actors = actorsOfRoute(contract.text, route.route);
         const returned = new Set(route.returned);
-        const before = new Set(grantsForRoute({ actors, entities: entitiesOf(route.uses), returned, grants }).map(grant => grant.grantId));
-        const after = grantsForRoute({ actors, entities: entitiesOf(union), returned, grants });
+        const rule = (ids: readonly string[]) => ({ actors, entities: entitiesOf(ids), returned, written: writtenEntities(ids, usecaseRows), grants });
+        const before = new Set(grantsForRoute(rule(route.uses)).map(grant => grant.grantId));
+        const after = grantsForRoute(rule(union));
         const grantIds = after.map(grant => grant.grantId).filter(id => !before.has(id));
         if (grantIds.length) report.handlerGrants.push({ pageId, route: route.route, grantIds });
         for (const id of extra) {
-          const added = grantsForRoute({ actors, entities: entitiesOf([...route.uses, id]), returned, grants })
+          const added = grantsForRoute(rule([...route.uses, id]))
             .map(grant => grant.grantId)
             .filter(grantId => !before.has(grantId));
           newGrants[id] = added;
         }
+        const gap = new Set(uncoveredEntities(rule(union)));
         for (const id of union) {
           const entity = usecases.get(id)?.entity;
-          if (!entity) continue;
-          if (grantsForRoute({ actors, entities: [entity], returned, grants }).length > 0) continue;
+          if (!entity || !gap.has(entity)) continue;
           report.refusals.push({ code: 'AUTHORITY_REQUIRED_BY_CODE', route: route.route, usecase: id, entity });
         }
       } else {
@@ -253,7 +256,8 @@ function usecaseFacts(files: readonly UsesFromCodeFile[], project: number, modul
     const entity = typeof data.entityId === 'string' ? data.entityId : '';
     if (!usecaseId || !entity) continue;
     const stem = file.path.split('/').pop()?.replace(/\.defs\.ts$/, '') || usecaseId;
-    out.set(usecaseId, { usecaseId, entity, defPath: `_${project}_/l1/${moduleName}/layer_2_application/usecases/${stem}.defs.ts` });
+    const operation = typeof data.operation === 'string' ? data.operation : '';
+    out.set(usecaseId, { usecaseId, entity, operation, defPath: `_${project}_/l1/${moduleName}/layer_2_application/usecases/${stem}.defs.ts` });
   }
   return out;
 }
