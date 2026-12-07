@@ -16,10 +16,12 @@ import {
 } from '/_102021_/l2/agentDefsL1/helpers/d1Refs.js';
 import { renderDefinition, stampDefinition } from '/_102021_/l2/agentDefsL1/helpers/d1Write.js';
 import { readContractAst } from '/_102021_/l2/agentDefsL1/steps/usecases50/contractsAst.js';
+import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
+import { inputNamesOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
 import { declaredFieldsFor, domainSignature, mdmInputFields, preconditionsFor } from '/_102021_/l2/agentDefsL1/steps/usecases50/context.js';
 import { enforcedRuleIds, rulePlanForUsecase } from '/_102021_/l2/agentDefsL1/steps/usecases50/rulePlan.js';
 import { readUsecaseFidelity } from '/_102021_/l2/agentDefsL1/steps/usecases50/fidelity.js';
-import { capabilityApplies, bindMdm, mdmContactOwnerProblems, mdmForOperation, isForeignMdmPatchKey } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
+import { capabilityApplies, bindMdm, chosesUsersOnly, mdmContactOwnerProblems, mdmForOperation, isForeignMdmPatchKey } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
 import { entitySubtype } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
 import { entityPath } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { childrenFor, originsFor, type D1FieldOrigin } from '/_102021_/l2/agentDefsL1/steps/usecases50/origins.js';
@@ -288,6 +290,31 @@ function resolveEffects(
   return request.outbound.filter(event => keys.includes(event.on)).map(event => event.eventId);
 }
 
+const routeInputsOf = new WeakMap<D1UsecaseRequest, Map<string, string[]>>();
+
+/** The top-level names of the input of each route of the contract bundle of the request. */
+function routeInputNames(request: D1UsecaseRequest, route: string): string[] {
+  let map = routeInputsOf.get(request);
+  if (!map) {
+    map = new Map();
+    const sources = Object.fromEntries(request.contracts.map(contract => [contract.pageId, contract.source]));
+    for (const definition of readContractV2(sources).values()) {
+      for (const row of definition.routes) map.set(row.route, inputNamesOf(row.input));
+    }
+    routeInputsOf.set(request, map);
+  }
+  return map.get(route) ?? [];
+}
+
+/**
+ * d1_437: the `create` of a role that people are chosen into reads the person by the `id` the route chose. The signature of the domain has no `id` on a create (the platform gives it), so the `id` enters the
+ * input here when a route that calls the usecase brings it. A route that brings none leaves the gap of d1_435 as it was.
+ */
+function withChosenId(request: D1UsecaseRequest, entity: D1UsecaseEntity, usecase: D1UsecaseSelection, input: readonly { name: string }[]): readonly { name: string }[] {
+  if (usecase.operation !== 'create' || !chosesUsersOnly(entity.capabilities || []) || input.some(field => field.name === 'id')) return input;
+  return usecase.routes.some(route => routeInputNames(request, route).includes('id')) ? [{ name: 'id' }, ...input] : input;
+}
+
 function resolveMdm(
   request: D1UsecaseRequest,
   entity: D1UsecaseEntity,
@@ -304,7 +331,7 @@ function resolveMdm(
   }
   const selected = (entity.capabilities || []).filter(name => capabilityApplies(name, usecase.operation));
   const read = mdmInputFields(
-    input,
+    withChosenId(request, entity, usecase, input),
     preconditionsFor(request.files, request.moduleName, entity.entityId, entity.fields),
     declaredFieldsFor(request.files, request.moduleName, entity.entityId, entity.fields),
   );

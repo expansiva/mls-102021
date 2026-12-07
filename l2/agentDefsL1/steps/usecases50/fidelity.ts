@@ -14,7 +14,7 @@ import {
   platformFieldPaths,
   preconditionsFor,
 } from '/_102021_/l2/agentDefsL1/steps/usecases50/context.js';
-import { mdmForOperation } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
+import { chosesUsersOnly, mdmForOperation } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
 import type { D1MdmArgument, D1MdmClause, D1MdmOrigin, D1MdmPlannedCall, D1UsecaseEntity, D1UsecaseField, D1UsecaseMdm } from '/_102021_/l2/agentDefsL1/steps/usecases50/contracts.js';
 import { L1_OPERATIONS, type L1Operation } from '/_102021_/l2/helpers/l1Defs/operations.js';
 
@@ -154,7 +154,7 @@ export function readUsecaseFidelity(
     const names = capabilityNames(ontology);
     const signed = domainSignature(entityForMdm(ontology, entityId), operation, transition?.payload || []);
     const read = mdmInputFields(
-      signed.input,
+      chosenIdOf(mdm, operation, names) && !signed.input.some(field => field.name === 'id') ? [{ name: 'id' }, ...signed.input] : signed.input,
       preconditionsFor(files, moduleName, entityId, []),
       declaredFieldsFor(files, moduleName, entityId, []),
     );
@@ -398,6 +398,15 @@ function readMdm(data: Record<string, unknown>): D1UsecaseMdm | null {
     ...(refusals.length ? { refusals } : {}),
     gaps: [],
   };
+}
+
+/**
+ * d1_437: the def of the `create` of a role that people are chosen into reads the person by the `id` of the route (`get` with `mdmId` from the contract path `id`). The signature of the domain has no `id` on a create,
+ * so the stored def is what says a route brought it: the check binds again with that `id` on the input, and a def with no such `get` is bound without it (the gap of d1_435).
+ */
+function chosenIdOf(mdm: D1UsecaseMdm | null, operation: string, capabilities: readonly string[]): boolean {
+  return operation === 'create' && chosesUsersOnly(capabilities)
+    && (mdm?.calls ?? []).some(call => call.method === 'get' && call.arguments.some(arg => arg.name === 'mdmId' && arg.origin.kind === 'contract' && arg.origin.path === 'id'));
 }
 
 /** Reads the MDM block of a serialized usecase def, including contact-owner refusals and prior sources. */

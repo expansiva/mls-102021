@@ -683,12 +683,14 @@ export function mdmFlowGaps(
   return gaps;
 }
 
+/** d1_437: the capabilities of a role that people are chosen into (`locate.users`) and that no capability registers (`register.*`): its `create` is the `attachRole` of d1_435. */
+export function chosesUsersOnly(capabilities: readonly string[]): boolean {
+  return capabilities.includes('locate.users') && !capabilities.some(name => name.startsWith('register.'));
+}
+
 /** d1_435: a `create` of a role that people are chosen into (`locate.users`) and that no capability registers (`register.*`). */
 function attachesChosenUser(input: MdmBindInput, selected: ReadonlySet<string>): boolean {
-  return input.operation === 'create'
-    && input.capabilities.includes('locate.users')
-    && !input.capabilities.some(name => name.startsWith('register.'))
-    && !selected.has('create');
+  return input.operation === 'create' && chosesUsersOnly(input.capabilities) && !selected.has('create');
 }
 
 /** d1_435: `[get(id of the input), attachRole(what get read, role)]`. Without the id on the input, or without `read.byId` on the role, no call is invented and the gap says why. */
