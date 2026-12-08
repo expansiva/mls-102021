@@ -142,6 +142,8 @@ export interface D1UsecaseSelection {
   pluginsUnavailable?: Array<{ pluginId: string; steps: string[] }>;
   /** d1_423: the references the route checks (see `checkedByRequest.ts`). Absent when none. */
   checkedByRequest?: D1CheckedByRequest[];
+  /** d1_433: the entities the L4 step of the operation lists in `affects` (see `affectsOfOperation`). Absent when none. */
+  affects?: string[];
   routes: string[];
   defPath: string;
 }

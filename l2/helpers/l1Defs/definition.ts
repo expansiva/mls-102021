@@ -79,7 +79,7 @@ const DATA_KEYS: Record<M1ArtifactType, { required: readonly string[]; optional:
   repositoryAdapter: { required: ['entityId', 'portId', 'tableId', 'columns'], optional: [], nonempty: ['columns'] },
   usecase: {
     required: ['usecaseId', 'entityId', 'operation', 'rulesApplied', 'effects'],
-    optional: ['transitionRef', 'mdm', 'derivedRead', 'arrivalTransitions', 'stateFrom', 'calls', 'origins', 'children', 'checkedByRequest', 'pluginsUnavailable'],
+    optional: ['transitionRef', 'mdm', 'derivedRead', 'arrivalTransitions', 'stateFrom', 'calls', 'origins', 'children', 'writes', 'checkedByRequest', 'pluginsUnavailable'],
     nonempty: [],
   },
   httpController: { required: ['pageId', 'handlers'], optional: [], nonempty: ['handlers'] },
@@ -653,6 +653,9 @@ export function fieldOriginUseIssues(data: Record<string, unknown>, issues: stri
   if (data.origins !== undefined) {
     if (!Array.isArray(data.origins)) issues.push('Missing field data.origins.');
     else data.origins.forEach((item, index) => originItemIssues(item, `data.origins.${index}`, issues));
+  }
+  if (data.writes !== undefined) {
+    if (!Array.isArray(data.writes) || data.writes.some(item => typeof item !== 'string' || !item.trim())) issues.push('Missing field data.writes.');
   }
   if (data.children !== undefined) {
     if (!Array.isArray(data.children)) issues.push('Missing field data.children.');

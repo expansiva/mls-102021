@@ -251,8 +251,14 @@ export async function usecasePlan(definition: M1Definition, read: Read): Promise
   }
 
   // A table entity has the port of its entity; an MDM entity has none (it is read through ctx.mdm).
-  const portDep = definition.dependencies.find(path => path.includes('/ports/'));
-  const port = entity.data.storageTarget === 'moduleDatabase' && portDep ? await readDef(portDep, read) : null;
+  // d1_433: the port of the entity of the usecase, not the first one among the dependencies (the others are the ports of what it also records or reads).
+  let port: M1Definition | null = null;
+  if (entity.data.storageTarget === 'moduleDatabase') {
+    for (const portDep of definition.dependencies.filter(path => path.includes('/ports/'))) {
+      const candidate = await readDef(portDep, read);
+      if (candidate && text(candidate.data.entityId) === entityId) { port = candidate; break; }
+    }
+  }
   const portName = port ? text(port.data.interfaceName) || `${entityId}Repository` : '';
   const ports = portName ? [portName] : [];
 

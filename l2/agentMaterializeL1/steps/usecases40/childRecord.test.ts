@@ -41,6 +41,7 @@ function setup(withChild: boolean) {
   const dependencies = [parentPort.defRef, ...(withChild ? [childPort.defRef] : [])];
   const create = unit('usecase', 'createContentFile', {
     usecaseId: 'createContentFile', entityId: 'ContentFile', operation: 'create', rulesApplied: [], effects: [],
+    ...(withChild ? { writes: ['ContentFile', 'Publication'] } : {}),
     functions: [{ functionName: 'createContentFile', input: [{ name: 'path', type: 'string' }], output: [{ name: 'id', type: 'string' }] }],
   }, `_${PROJECT}_/l1/${MODULE}/layer_2_application/usecases/createContentFile.ts`, dependencies);
   const files: Record<string, string> = {
@@ -57,6 +58,18 @@ async function withHost<T>(run: () => Promise<T>): Promise<T> {
   (globalThis as { mls: unknown }).mls = { actualProject: PROJECT, stor: { files: {}, getKeyToFile: keyOf } };
   try { return await run(); } finally { (globalThis as { mls: unknown }).mls = previous; }
 }
+
+void test('d1_433: a port among the dependencies that the def does not list in `writes` is a read, and a def without `writes` records its entity and its children', () => {
+  const read = setup(true);
+  const data = read.create.definition.data as Record<string, unknown>;
+  delete data.writes;
+  assert.deepEqual(childRecordsOf(read.ctx, read.create), [], 'no writes, no children: the port of another entity is read');
+  data.children = [{ childId: 'Publication', relationshipId: 'contentFilePublications', cardinality: 'many' }];
+  assert.deepEqual(childRecordsOf(read.ctx, read.create), [{ entityId: 'Publication', port: 'PublicationRepository', owned: true }], 'the child the def names is recorded');
+  data.children = [];
+  data.writes = ['ContentFile'];
+  assert.deepEqual(childRecordsOf(read.ctx, read.create), [], 'writes without it: a read');
+});
 
 void test('d1_221 s2: the entities a usecase records are the ports of its def that are not its own entity, and only those', () => {
   const withChild = setup(true);

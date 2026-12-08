@@ -1286,6 +1286,19 @@ async function readCatalogText(source: string): Promise<string | null> {
   return readText(info);
 }
 
+/**
+ * d1_433: the entities the L4 step of an operation lists in `affects`. The act steps of the entity with that effect (a transition: that `transitionRef`) all say it:
+ * a usecase serves every step of its entity and operation (d1_291), so an entity only one of the steps lists is the step's, not the usecase's. Sorted. Empty when no step says it.
+ */
+export function affectsOfOperation(journeys: readonly JourneyView[], entityId: string, operation: string, transitionRef: string): string[] {
+  const steps = journeys.flatMap(journey => journey.steps).filter(step => step.kind === 'act'
+    && step.entity === entityId
+    && step.effect === operation
+    && (operation !== 'transition' || step.transitionRef === transitionRef));
+  if (!steps.length) return [];
+  return steps[0].affects.filter(id => id !== entityId && steps.every(step => step.affects.includes(id))).sort();
+}
+
 function journeyView(journeyId: string, path: string, body: unknown): JourneyView | null {
   if (!isRecord(body)) return null;
   const business = isRecord(body.business) ? body.business : null;

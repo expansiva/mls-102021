@@ -602,6 +602,23 @@ export function eventPublishersOf(ctx: M12Context, unit: M12Unit): Array<M12Even
   return out.sort((a, b) => a.eventId.localeCompare(b.eventId));
 }
 
+/** d1_433: the entities the usecase records: its `writes`; a def without it records its own entity and its `children`. */
+export function writtenEntitiesOf(unit: M12Unit): Set<string> {
+  const data = unit.definition.data;
+  const out = new Set<string>([String(data.entityId ?? '')]);
+  if (Array.isArray(data.writes)) {
+    for (const item of data.writes) if (typeof item === 'string' && item) out.add(item);
+    return out;
+  }
+  if (Array.isArray(data.children)) {
+    for (const item of data.children) {
+      const childId = item && typeof item === 'object' ? String((item as Record<string, unknown>).childId ?? '') : '';
+      if (childId) out.add(childId);
+    }
+  }
+  return out;
+}
+
 /**
  * d1_221: the entities this usecase records with the one it writes. The D1 gave the def the port of each as a dependency (the entity the
  * L4 says its parent writes), so the port of an entity other than its own, in the module database, is one to create through.
@@ -611,11 +628,13 @@ export function eventPublishersOf(ctx: M12Context, unit: M12Unit): Array<M12Even
 export function childRecordsOf(ctx: M12Context, unit: M12Unit): M12ChildRecord[] {
   const own = String(unit.definition.data.entityId ?? '');
   const external = externalEntityIds(ctx.units);
+  const writes = writtenEntitiesOf(unit);
   const out: M12ChildRecord[] = [];
   for (const dep of dependencyUnits(ctx, unit)) {
     if (dep.definition.artifactType !== 'repositoryPort') continue;
     const entityId = String(dep.definition.data.entityId ?? '');
-    if (!entityId || entityId === own || external.has(entityId) || out.some(item => item.entityId === entityId)) continue;
+    // d1_433: only the entities the def lists in `writes` are recorded; a port of another entity among the dependencies is a read.
+    if (!entityId || entityId === own || external.has(entityId) || !writes.has(entityId) || out.some(item => item.entityId === entityId)) continue;
     out.push({ entityId, port: dep.definition.artifactId, owned: writtenChildOf(unit, entityId) !== undefined });
   }
   return out.sort((a, b) => a.entityId.localeCompare(b.entityId));

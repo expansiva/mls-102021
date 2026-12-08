@@ -14,7 +14,7 @@ import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
 import { inputNamesOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
 import { derivedFieldSourcesOf, type D1DerivedReadAnswers } from '/_102021_/l2/agentDefsL1/steps/input20/derivedAsk.js';
 import { checkedByRequestOf } from '/_102021_/l2/agentDefsL1/steps/usecases50/checkedByRequest.js';
-import { buildUsecaseContexts, capabilityNames, loadVerifiedSources, namespaceOf, ontologyTransitions, platformFieldPaths } from '/_102021_/l2/agentDefsL1/steps/usecases50/context.js';
+import { affectsOfOperation, buildUsecaseContexts, capabilityNames, loadVerifiedSources, namespaceOf, ontologyTransitions, platformFieldPaths } from '/_102021_/l2/agentDefsL1/steps/usecases50/context.js';
 import { derivedReadOf } from '/_102021_/l2/agentDefsL1/steps/usecases50/derivedRead.js';
 import { l4FieldRefs, l4Relationships } from '/_102021_/l2/agentDefsL1/steps/usecases50/origins.js';
 import { D1_PERSISTENCE_VERSION, type D1PersistenceBuild } from '/_102021_/l2/agentDefsL1/steps/persistence40/contracts.js';
@@ -354,6 +354,7 @@ async function usecaseRequest(
     ...(usecase.operation === 'update' && usecase.arrivalTransitions?.length && usecase.stateFrom ? { stateFrom: usecase.stateFrom } : {}),
     ...(usecase.callInputs?.length ? { callInputs: usecase.callInputs.map(item => ({ ...item, from: { ...item.from } })) } : {}),
     ...(usecase.pluginsUnavailable?.length ? { pluginsUnavailable: usecase.pluginsUnavailable.map(item => ({ pluginId: item.pluginId, steps: [...item.steps] })) } : {}),
+    ...affectsField(bundle.journeys, usecase),
     routes: [...usecase.routes],
     defPath: snapshot.files.find(file => file.artifactType === 'usecase' && file.identity === usecase.usecaseId)?.defPath
       || `l1/${moduleName}/layer_2_application/usecases/${usecase.usecaseId}.defs.ts`,
@@ -507,4 +508,12 @@ function isAttempt(value: unknown): value is D1AttemptTrace {
     && typeof value.usecaseId === 'string'
     && (value.status === 'parsed' || value.status === 'repairable' || value.status === 'operational')
     && typeof value.trace === 'string';
+}
+
+/** d1_433: the `affects` of the L4 step of the operation, for a create. Nothing for any other operation or when no step says it. */
+export function affectsField(journeys: Parameters<typeof affectsOfOperation>[0], usecase: { entity: string; operation: string; transitionRef?: string }): { affects?: string[] } {
+  // Only a create: the record a step adds with the new entity. An update or a transition of the entity is a step the route of that step writes for (d1_291).
+  if (usecase.operation !== 'create') return {};
+  const affects = affectsOfOperation(journeys, usecase.entity, usecase.operation, usecase.transitionRef || '');
+  return affects.length ? { affects } : {};
 }

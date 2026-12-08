@@ -156,6 +156,7 @@ function planUsecase(
     ...(derivedRead ? { derivedRead } : {}),
     ...(origins.length ? { origins } : {}),
     ...(children.length ? { children } : {}),
+    ...writesOf(entity.entityId, usecase.affects, children),
   };
   const definition = pendingDefinition('usecase', usecase.usecaseId, request.moduleName, data);
   const issues = definitionIssues(definition);
@@ -164,6 +165,17 @@ function planUsecase(
     return { ...blank, mdm };
   }
   return { ...blank, mdm, definition };
+}
+
+/**
+ * d1_433: what a write usecase records: its own entity, the entities the L4 step of the operation lists in `affects`, and the children of today (`children`). Written only when the step adds a record
+ * the children do not already name: a def without `writes` records its entity and its `children` and nothing else.
+ */
+function writesOf(entityId: string, affects: readonly string[] | undefined, children: ReadonlyArray<{ childId: string }>): { writes?: string[] } {
+  const named = new Set([entityId, ...children.map(child => child.childId)]);
+  const extra = (affects ?? []).filter(id => !named.has(id));
+  if (!extra.length) return {};
+  return { writes: [...new Set([entityId, ...(affects ?? []), ...children.map(child => child.childId)])] };
 }
 
 /**
@@ -700,6 +712,12 @@ export function childPortsOf(request: D1UsecaseRequest, item: D1UsecaseItem): D1
     if (child.parentId !== item.entityId || child.relationshipId === '') continue;
     const entity = request.entities.find(entry => entry.entityId === child.childId);
     const port = request.ports.find(entry => entry.entityId === child.childId);
+    if (port && entity?.storageTarget === 'moduleDatabase' && !out.some(entry => entry.portId === port.portId)) out.push(port);
+  }
+  // d1_433: an entity the L4 step of the operation lists in `affects` is one the usecase records: its port is a dependency too.
+  for (const affected of request.usecases?.find(entry => entry.usecaseId === item.usecaseId)?.affects ?? []) {
+    const entity = request.entities.find(entry => entry.entityId === affected);
+    const port = request.ports.find(entry => entry.entityId === affected);
     if (port && entity?.storageTarget === 'moduleDatabase' && !out.some(entry => entry.portId === port.portId)) out.push(port);
   }
   return out;
