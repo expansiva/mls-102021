@@ -4,14 +4,14 @@
 // layer to a worker, and one worker shape. A layer brings only its prompt context and its gate.
 
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import { M12_BUILD, M12_PROMPT_LIMIT, clip, errorText, parseM12StepInvocation, type M12Layer } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
+import { M12_BUILD, M12_PROMPT_LIMIT, clip, errorText, parseM12StepInvocation, runArgsJson, type M12Layer, type M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, m12PromptReady, m12ToolPayload, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import type { M12UnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { readDraft, readOptional, readUnitStatus, removeStorFile, reuseDecision, sha256Text, writeDraft, writeSource, writeText, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { compileDiagnostics, compileM12Files, isUnavailable, releaseCompileModels } from '/_102021_/l2/agentMaterializeL1/helpers/m12Compile.js';
 import { importSpecifiers } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
 import { fileRef, infoOfRef } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
-import { blockingDependencies, layerUnits, rulesNotEmitted, unitInputHash, unitInputParts, writeAndProve, type M12Context, type M12RuleNotApplicable } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
+import { blockingUnits, layerUnits, rulesNotEmitted, unitInputHash, unitInputParts, writeAndProve, type M12Context, type M12RuleNotApplicable } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { emitterTargetLayer, orderWithinLayer, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { canRepair, parseM12WorkerArgs, recordM12ArgsRefusal, repairOrGiveUp, workerStep, type M12WorkerArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Worker.js';
@@ -161,6 +161,27 @@ export async function restoreFromOld(ctx: M12Context, unit: M12Unit): Promise<M1
   return writeUnitStatus(project, moduleName, rest);
 }
 
+/**
+ * d1_434: the step of the next wave: this same agent, for the units that waited, after the workers of this wave (`dependsOn` their plan ids). The workers have written their outputs and statuses by then, so
+ * `blockingUnits` finds the dependency on disk (done) or not there (failed: the unit is blocked as before).
+ */
+function nextWaveStep(agentName: string, step: mls.msg.AIAgentStep, run: M12RunArgs, deferred: readonly string[], workers: readonly mls.msg.AgentIntent[]): mls.msg.AIAgentStep {
+  const dependsOn = workers.flatMap(item => item.type === 'add-step' ? [String((item.step as { planning?: { planId?: string } }).planning?.planId ?? '')] : []).filter(Boolean);
+  const base = String((step as { planning?: { planId?: string } }).planning?.planId ?? agentName);
+  return {
+    type: 'agent',
+    stepId: 0,
+    interaction: null,
+    stepTitle: `${step.stepTitle ?? agentName} (next wave)`,
+    status: 'waiting_dependency',
+    nextSteps: [],
+    agentName,
+    prompt: runArgsJson({ ...run, only: [...deferred] }),
+    rags: [],
+    planning: { planId: `${base}-wave-${deferred[0]}`, dependsOn, executionMode: 'sequential', executionHost: 'client' },
+  } as unknown as mls.msg.AIAgentStep;
+}
+
 /** The phase step of a model layer: every selected unit of the layer goes to one worker. */
 export function modelDispatcherAgent(agentName: string, description: string, spec: M12ModelLayerSpec): IAgentAsync {
   async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, hookSequential: number, args?: string): Promise<mls.msg.AgentIntent[]> {
@@ -170,7 +191,10 @@ export function modelDispatcherAgent(agentName: string, description: string, spe
       const { ctx, selected } = await loadRun(run);
       const lines: string[] = [];
       const workers: mls.msg.AgentIntent[] = [];
-      const layerOf = orderWithinLayer(layerUnits(selected, spec.layer));
+      const layerOf = orderWithinLayer(layerUnits(selected, spec.layer)).filter(unit => !run.only || run.only.includes(unit.unitId));
+      // d1_434: a unit whose only missing dependencies are units of this batch that go to the model now waits for the next wave (a step added after their workers); the others are blocked as before.
+      const dispatchedNow = new Set<string>();
+      const deferred: string[] = [];
       if (spec.prepare && (layerOf.length || emitterTargetLayer(run.project, run.module, run.target) === spec.layer)) lines.push(...await spec.prepare(ctx, layerOf));
       for (const unit of layerOf) {
         const base = { layer: spec.layer, unitId: unit.unitId, defRef: unit.defRef, attempt: 0 };
@@ -180,7 +204,14 @@ export function modelDispatcherAgent(agentName: string, description: string, spe
           lines.push(`${unit.unitId}: blocked, ${clip(stop.detail, 300)}`);
           continue;
         }
-        const waiting = await blockingDependencies(ctx, unit);
+        const missing = await blockingUnits(ctx, unit);
+        if (missing.length && missing.every(item => item.unit && item.unit.layer === spec.layer && dispatchedNow.has(item.unit.unitId))) {
+          deferred.push(unit.unitId);
+          dispatchedNow.add(unit.unitId);
+          lines.push(`${unit.unitId}: waits for ${missing.map(item => item.unit!.unitId).join(', ')} (the same batch): the next wave`);
+          continue;
+        }
+        const waiting = missing.map(item => item.text);
         if (waiting.length) {
           const diagnostic = `BLOCKED_BY: ${waiting.join(', ')}`;
           await writeUnitStatus(run.project, run.module, { ...base, status: 'blocked', code: 'BLOCKED_BY', diagnostic, inputHash: '', outputs: {} });
@@ -280,16 +311,19 @@ export function modelDispatcherAgent(agentName: string, description: string, spe
           }
           await writeUnitStatus(run.project, run.module, { ...base, status: 'failed', code: 'MODEL_REPAIR', attempt: 1, diagnostic, inputHash, outputs: {} });
           workers.push(addM12Step(context, step.stepId, workerStep(spec.workerAgentName, spec.layer, workerArgs)));
+          dispatchedNow.add(unit.unitId);
           lines.push(`${unit.unitId}: repaired${asserted ? ' (asserted)' : ''} — only a dependency moved; the file on disk goes to the repair with ${repairWith.problems.length} problem(s)`);
           continue;
         }
         workers.push(addM12Step(context, step.stepId, workerStep(spec.workerAgentName, spec.layer, workerArgs)));
+        dispatchedNow.add(unit.unitId);
         lines.push(`${unit.unitId}: generated — dispatched to the model`);
       }
       const trace = clip([`build ${M12_BUILD}`, `${workers.length} unit(s) dispatched to the model`, ...lines].join('\n') || `No ${spec.layer} unit selected.`, 3000);
       if (!workers.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', trace)];
-      // Workers first, then this step stays in_progress: it auto-completes when its last worker does.
-      return [...workers, updateM12Status(context, parentStep, step, hookSequential, 'in_progress', trace)];
+      // Workers first, then this step stays in_progress: it auto-completes when its last worker does. d1_434: the next wave is one more child of this step, after the workers of this one.
+      const next = deferred.length ? [nextWaveStep(agentName, step, run, deferred, workers)] : [];
+      return [...workers, ...next.map(item => addM12Step(context, step.stepId, item)), updateM12Status(context, parentStep, step, hookSequential, 'in_progress', trace)];
     } catch (error) {
       return [updateM12Status(context, parentStep, step, hookSequential, 'failed', clip(errorText(error)))];
     }

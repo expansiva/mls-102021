@@ -178,17 +178,22 @@ export function processUnitsOf(units: readonly M12Unit[], unit: M12Unit): M12Uni
 }
 
 export async function blockingDependencies(ctx: M12Context, unit: M12Unit): Promise<string[]> {
-  const out: string[] = [];
+  return (await blockingUnits(ctx, unit)).map(item => item.text);
+}
+
+/** d1_434: what `blockingDependencies` says, with the unit that is missing (none for the declaration of an adapter). */
+export async function blockingUnits(ctx: M12Context, unit: M12Unit): Promise<Array<{ text: string; unit?: M12Unit }>> {
+  const out: Array<{ text: string; unit?: M12Unit }> = [];
   const own = M12_LAYERS.indexOf(unit.layer);
   if (unit.layer === 'adapter') {
     const declaration = ctx.units.find(item => item.layer === 'external' && item.defRef === unit.defRef);
-    if (declaration && !storExists(declaration.output)) out.push(`${declaration.defRef} (the declaration is not generated: run the external15 phase first)`);
+    if (declaration && !storExists(declaration.output)) out.push({ text: `${declaration.defRef} (the declaration is not generated: run the external15 phase first)` });
   }
   for (const dep of [...dependencyUnits(ctx, unit), ...processUnitsOf(ctx.units, unit)]) {
     if (M12_LAYERS.indexOf(dep.layer) > own) continue;
     if (storExists(dep.output)) continue;
     const status = await readUnitStatus(ctx.run.project, ctx.run.module, dep.layer, dep.unitId);
-    out.push(`${dep.defRef} (${status?.status ?? 'not materialized'}${status?.code ? ` ${status.code}` : ''})`);
+    out.push({ text: `${dep.defRef} (${status?.status ?? 'not materialized'}${status?.code ? ` ${status.code}` : ''})`, unit: dep });
   }
   return out;
 }

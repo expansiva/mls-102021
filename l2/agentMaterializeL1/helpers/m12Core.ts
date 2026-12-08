@@ -125,6 +125,8 @@ export interface M12Request {
   scratch?: boolean;
   /** `"asserted": true` on a target: the operator says the def and the L4 of a unit without `inputParts` did not move (the recipe proves it with `git diff`); it goes through keep/repair, not from scratch. */
   asserted?: boolean;
+  /** d1_434: the units of the layer this step handles when it is a later wave of the dispatch (the ones that waited for a unit of the same batch). Absent: every selected unit of the layer. */
+  only?: string[];
 }
 
 /** The args of every phase step: one module, the request that selects its units. */
@@ -219,7 +221,7 @@ export function parseM12StepInvocation(value: string, currentProject: number): M
   try { parsed = JSON.parse(String(value || '{}')); } catch { return { kind: 'refusal', diagnostic: 'M12_ARGS_JSON' }; }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { kind: 'refusal', diagnostic: 'M12_ARGS_OBJECT' };
   const raw = parsed as Record<string, unknown>;
-  const allowed = new Set(['project', 'module', 'scope', 'target', 'force', 'scratch', 'asserted']);
+  const allowed = new Set(['project', 'module', 'scope', 'target', 'force', 'scratch', 'asserted', 'only']);
   const unknown = Object.keys(raw).find(key => !allowed.has(key));
   if (unknown) return { kind: 'refusal', diagnostic: `M12_ARGS_UNKNOWN: ${unknown}` };
   const project = typeof raw.project === 'number' ? raw.project : Number.NaN;
@@ -230,11 +232,11 @@ export function parseM12StepInvocation(value: string, currentProject: number): M
   const scope = typeof raw.scope === 'string' ? raw.scope : '';
   const target = typeof raw.target === 'string' ? raw.target : '';
   if (!scopeOk(scope) || (scope && target)) return { kind: 'refusal', diagnostic: 'M12_ARGS_SELECTOR' };
-  return { kind: 'run', project, module: moduleName, scope, target, force: raw.force === true, ...(typeof raw.scratch === 'boolean' ? { scratch: raw.scratch } : {}), ...(raw.asserted === true ? { asserted: true } : {}) };
+  return { kind: 'run', project, module: moduleName, scope, target, force: raw.force === true, ...(typeof raw.scratch === 'boolean' ? { scratch: raw.scratch } : {}), ...(raw.asserted === true ? { asserted: true } : {}), ...(Array.isArray(raw.only) && raw.only.every(item => typeof item === 'string') && raw.only.length ? { only: raw.only as string[] } : {}) };
 }
 
 export function runArgsJson(args: M12RunArgs): string {
-  return JSON.stringify({ project: args.project, module: args.module, scope: args.scope, target: args.target, force: args.force, ...(args.scratch === undefined ? {} : { scratch: args.scratch }), ...(args.asserted ? { asserted: true } : {}) });
+  return JSON.stringify({ project: args.project, module: args.module, scope: args.scope, target: args.target, force: args.force, ...(args.scratch === undefined ? {} : { scratch: args.scratch }), ...(args.asserted ? { asserted: true } : {}), ...(args.only?.length ? { only: args.only } : {}) });
 }
 
 export function phasePlanId(stepId: M12StepId, moduleName: string): string {
