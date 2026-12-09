@@ -923,7 +923,7 @@ async function loadConsumeRequestContext(ctx: M12Context, unit: M12Unit, repair?
       parts.push(section(`Event ${item.item.mark} (l4, source)`, [
         inboundText,
         `What the platform catalog declares:\n${fence('json', JSON.stringify(catalog, null, 2))}`,
-        `The payload is \`${ORGANIZATION_EVENT_PAYLOAD}\`. The data of the entity comes from the usecase (the facade \`get\`), never from the payload.`,
+        `The payload is \`${ORGANIZATION_EVENT_PAYLOAD}\`.`,
       ].join('\n\n')));
     } else {
       const published = await publisherEventSource(ctx, item.item.from, item.item.eventId);
