@@ -71,26 +71,30 @@ whether it opens the occurrence or advances its step, who acts now, what it tell
   `workflowWakeCommandId(event.eventId)`. That rule does not change when the process also has an `llm` step.
 - An `llm` step (only when this process has one; otherwise ignore this bullet) follows the shape proved by
   the manual module `wfteste` — the shape, never its business names:
-  - **Request.** `workflowEngine.requestLlmStep` with `commandId` `<recordId>:<stepId>:<pass>` (the same value
-    on every retry of that pass), `maxPasses: 2`, `system` and `user` built from the step prose and from
+  - **Request.** `workflowEngine.requestLlmStep` with `commandId` `<recordId>:<stepId>:<n>` (`n` is the attempt,
+    from 1 to `maxPasses`), `maxPasses: 2`, `system` and `user` built from the step prose and from
     `functions[]`, `webSearch: true` only when that prose asks for a web search, and a strict `outputSchema`.
     Do not call the LLM twice for the same `commandId`: a repeat returns the step the runtime already has.
   - **Order of the writes** (the one `wfteste` proved, three writes that the app may be cut between): save the
-    business row in the destination state, then advance the Task to the `llm` step, then request the LLM and
-    store the `commandId` on the row. Each write has a recovery in the tick (below); never reorder them.
+    business row in the destination state, then advance the Task to the `llm` step, then request the LLM.
+    Each write has a recovery in the tick (below); never reorder them.
   - **Output.** Dates are calendar `AAAA-MM-DD` and money is an ISO 4217 code of 3 letters, said in `system`
     and in the field `description`. No `pattern` and no `format` on the schema.
   - **Validation.** A parse function refuses anything outside the schema. An invalid output or a `failed`
-    result returns the occurrence to the previous human step, with the reason on the record.
+    result leaves the occurrence on the `llm` step.
   - **Notice handler.** Export the name the task gives for that step. It accepts only
     `kind: 'llm-step-finished'` for the current pass, rereads with the same `commandId`, and advances with
-    `workflowWakeCommandId` of `` `<taskId>:<stepId>:llm:<commandId>` ``.
-  - **Tick recovery.** Export the name the task gives for this process. It covers three gaps: the record is
-    already saved and the Task is still on the previous step; the Task is on the `llm` step and no request
-    was stored; the request is done and the result is ready. Redoing the advance from the previous step uses
-    a `commandId` derived from the revision (`<recordId>:<function>:r<revision>`), `expectedRevision`, and
-    waits the minimum age (one tick, 60s on `ctx.clock`). The same advance identity as the notice
-    (`<taskId>:<stepId>:llm:<commandId>`, wrapped by `workflowWakeCommandId`). No second LLM call.
+    `workflowWakeCommandId` of `` `<taskId>:<stepId>:llm:<commandId>` ``. On an invalid output or a `failed`
+    result it only writes the log and returns without throwing.
+  - **Tick recovery.** Export the name the task gives for this process. It covers these gaps: the record is
+    already saved and the Task is still on the previous step; the Task is on the `llm` step: find the current
+    attempt by requesting `n = 1, 2, …` (a repeat returns the step the runtime already has, with no new LLM
+    call); the request is done and the result is ready. When attempt `n` is `failed` for at least one tick and
+    `n < maxPasses`, request `n + 1`. When the attempt `maxPasses` is `failed`, do not request again: log once,
+    with the failure code, and the occurrence stays on the step. No person is notified. Redoing the advance
+    from the previous step uses a `commandId` derived from the revision (`<recordId>:<function>:r<revision>`),
+    `expectedRevision`, and waits the minimum age (one tick, 60s on `ctx.clock`). The same advance identity
+    as the notice (`<taskId>:<stepId>:llm:<commandId>`, wrapped by `workflowWakeCommandId`). No second LLM call.
   - Import `TaskOccurrenceLlmResult`, `ModuleWakeEvent`, `workflowWakeCommandId` and
     `registerWorkflowWakeHandler` from `/_102034_/l1/workflow/index.js`. `ModuleWakeEvent` comes from that
     index, never from `/_102036_/`. `requestLlmStep` is the method of the module engine.

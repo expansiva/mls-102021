@@ -38,7 +38,12 @@ test('the prompt teaches the llm step only as a conditional, and keeps the wake 
   assert.match(prompt, /workflowWakeCommandId\(event\.eventId\)/);
   assert.match(prompt, /only when this process has one/i);
   assert.match(prompt, /requestLlmStep/);
-  assert.match(prompt, /<recordId>:<stepId>:<pass>/);
+  // d1_458 s1: the attempt is `n` on the commandId; a failed attempt asks `n + 1` until `maxPasses`.
+  assert.match(prompt, /<recordId>:<stepId>:<n>/);
+  assert.match(prompt, /request `n \+ 1`/);
+  assert.match(prompt, /attempt `maxPasses` is `failed`, do not request again/);
+  assert.equal(prompt.includes('previous human step'), false);
+  assert.equal(prompt.includes('store the `commandId` on the row'), false);
   assert.match(prompt, /maxPasses: 2/);
   assert.match(prompt, /webSearch/);
   assert.match(prompt, /AAAA-MM-DD/);
