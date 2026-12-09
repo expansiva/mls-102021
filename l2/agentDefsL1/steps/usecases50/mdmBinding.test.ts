@@ -777,6 +777,63 @@ void test('a role with locate.users lists platform logins and does not list by t
   assert.equal(unbound.calls.some(call => call.method === 'listUsers'), true);
 });
 
+void test('d1_447: a role with locate.users and locate.byTag lists members by the tag, and the name is a filter', () => {
+  const capabilities = ['locate.users', 'read.byId', 'locate.byName', 'locate.byTag', 'listLinks'];
+  const entity = {
+    entityId: 'Member',
+    storageTarget: 'mdm' as const,
+    defPath: 'l1/team/layer_3_domain/entities/member.defs.ts',
+    namespace: 'team',
+    fields: [
+      { name: 'id', type: 'uuid', derived: true },
+      { name: 'version', type: 'integer', derived: true },
+      { name: 'details.identification.name', type: 'string', derived: false },
+    ],
+    transitions: [],
+    rules: [],
+    enumerations: [],
+    capabilities,
+    platformFields: ['details.identification.name'],
+  };
+  const signature = domainSignature(entity, 'list');
+  const read = mdmInputFields(signature.input, []);
+  const outputFields = signature.output.map(field => ({ path: field.name }));
+  const mdm = mdmForOperation({
+    entityId: entity.entityId,
+    namespace: entity.namespace,
+    capabilities,
+    platformFields: entity.platformFields,
+    inputFields: read.fields,
+    outputFields,
+    operation: 'list',
+  });
+  assert.deepEqual(mdm.calls.map(call => call.method), ['listByType', 'listByType']);
+  const byName = mdm.calls.find(call => call.capabilities.includes('locate.byName'));
+  const byTag = mdm.calls.find(call => call.capabilities.includes('locate.byTag'));
+  assert.equal(byName?.method, 'listByType');
+  assert.equal(byName?.arguments.find(arg => arg.name === 'name')?.path, 'details.identification.name');
+  assert.equal(byTag?.method, 'listByType');
+  assert.equal(byTag?.arguments.some(arg => arg.name === 'name'), false);
+  assert.equal(mdm.calls.some(call => call.method === 'listUsers'), false);
+  assert.equal(mdm.gaps.some(gap => gap.capability === 'locate.users' || gap.capability === 'locate.byTag'), false);
+
+  const choose = mdmForOperation({
+    entityId: entity.entityId,
+    namespace: entity.namespace,
+    capabilities,
+    platformFields: entity.platformFields,
+    inputFields: [
+      { path: 'id', optional: false, writePrecondition: false },
+      { path: 'details.identification.name', optional: false, writePrecondition: false },
+    ],
+    outputFields: [{ path: 'id' }],
+    operation: 'create',
+  });
+  assert.deepEqual(choose.calls.map(call => call.method), ['get', 'attachRole']);
+  assert.equal(choose.calls.find(call => call.method === 'attachRole')?.capabilities.includes('locate.users'), true);
+  assert.equal(choose.calls.some(call => call.method === 'listUsers'), false);
+});
+
 void test('a role with locate.users is read by id and the get def does not check the role tag', () => {
   const mdm = mdmForOperation({
     entityId: 'OrganizationUser',

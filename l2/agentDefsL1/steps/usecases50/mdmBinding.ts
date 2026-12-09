@@ -269,7 +269,9 @@ export function mdmCapabilityCalls(selected: readonly string[]): Array<{ method:
   ];
   for (const [capability, method] of reads) {
     if (!chosen.has(capability)) continue;
-    if (capability === 'locate.byName' && chosen.has('locate.users')) continue;
+    // d1_447: a tag is the list. Logins stay for choosing who enters, and they are the list only when the role has no tag.
+    if (capability === 'locate.users' && chosen.has('locate.byTag')) continue;
+    if (capability === 'locate.byName' && chosen.has('locate.users') && !chosen.has('locate.byTag')) continue;
     calls.push({ method, capabilities: [capability] });
   }
   if (chosen.has('inactivate')) {
@@ -394,9 +396,16 @@ export function bindMdm(input: MdmBindInput): MdmBindResult {
   if (!arrivalKey && attachesChosenUser(input, selected)) calls.push(...attachChosenUserCalls(input, role, fields, reason, gaps));
 
   const listsUsers = input.capabilities.includes('locate.users') || selected.has('locate.users');
+  // d1_447: on list, `locate.byTag` is the only member source. `locate.users` does not join it.
+  // `locate.byName` is the name filter of that list. It stays skipped only when the list is the logins.
+  const listByTag = input.operation === 'list' && (selected.has('locate.byTag') || input.capabilities.includes('locate.byTag'));
   for (const name of READ_CAPABILITIES) {
     if (!selected.has(name)) continue;
-    if (name === 'locate.byName' && listsUsers) {
+    if (name === 'locate.users' && listByTag) {
+      skipped.add(name);
+      continue;
+    }
+    if (name === 'locate.byName' && listsUsers && !listByTag) {
       skipped.add(name);
       continue;
     }
