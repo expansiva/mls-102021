@@ -1,5 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.ts" enhancement="_blank"/>
 
+import { aliasChainEndsInObject } from '/_102021_/l2/agentMaterializeL1/helpers/typeParse.js';
+
 /**
  * The operations of a connection catalog file (`export const <id>: ConnectionCatalog = { ... }`, JSON keys), read without
  * evaluating it. One reader for the gateway emitter, the serve controller and the usecase context.
@@ -108,9 +110,9 @@ export function typeObjectOpen(source: string, name: string): number {
   return open;
 }
 
-/** True when `<name>` is declared as a type alias whose right side is not an object literal (a union, an intersection, another name). */
+/** True when `<name>` is an exported type alias whose chain of simple names does not end in an object (a union, an intersection, a primitive, a cycle). An alias of an object in the same file is an object (d1_443 s1d). */
 export function isNonObjectAlias(source: string, name: string): boolean {
-  return ident(name) && typeObjectOpen(source, name) < 0 && new RegExp(`export\\s+type\\s+${name}\\s*=`, 'u').test(source);
+  return ident(name) && new RegExp(`export\\s+type\\s+${name}\\s*=`, 'u').test(source) && !aliasChainEndsInObject(source, name);
 }
 
 /**

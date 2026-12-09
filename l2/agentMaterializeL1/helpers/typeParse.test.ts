@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { membersOfType } from '/_102021_/l2/agentMaterializeL1/emitters/emit.js';
 import { typeShape } from '/_102021_/l2/agentMaterializeL1/helpers/typeParse.js';
 
 void test('d1_332 s1: allowed = every alternative; required = what every alternative requires; nullable and closed literal sets are read', () => {
@@ -47,9 +48,23 @@ export interface Input { child: Child }`;
   assert.deepEqual(typeShape(source, 'Input')?.allowedPaths, ['child', 'child.id', 'child.name', 'child.next']);
 });
 
-void test('d1_332 s1: only an object is an input: a union, an intersection or another name at the top, or an unknown name, is null (d1_215)', () => {
+void test('d1_332 s1: only an object is an input: a union, an intersection or an unknown name is null (d1_215)', () => {
   const source = 'export type A = { x: string };\nexport type Mixed = A | { y: string };\nexport type Same = A;\nexport type Str = string;\n';
-  for (const name of ['Mixed', 'Same', 'Str', 'Nothing']) assert.equal(typeShape(source, name), null, name);
+  for (const name of ['Mixed', 'Str', 'Nothing']) assert.equal(typeShape(source, name), null, name);
   assert.deepEqual(typeShape(source, 'A')?.allowedPaths, ['x']);
+  assert.deepEqual(typeShape(source, 'Same')?.allowedPaths, ['x']);
   assert.deepEqual(typeShape(source, '{ q: string; r?: number }')?.requiredFields, ['q']);
+});
+
+void test('d1_443 s1d: membersOfType follows a chain of simple aliases to the object, and refuses a union, an intersection and a cycle', () => {
+  const one = 'type A = { eventId: string; ref: { module: string }; publishedAt: string; payload: { mdmId: string } };\nexport type M = A;\n';
+  assert.deepEqual(membersOfType(one, 'M')?.allowedPaths, ['eventId', 'ref', 'ref.module', 'publishedAt', 'payload', 'payload.mdmId']);
+  const two = 'type A = { eventId: string; ref: string; publishedAt: string; payload: string };\ntype B = A;\nexport type M = B;\n';
+  assert.deepEqual(membersOfType(two, 'M')?.allowedPaths, ['eventId', 'ref', 'publishedAt', 'payload']);
+  const union = 'type A = { eventId: string };\ntype C = { other: string };\nexport type M = A | C;\n';
+  assert.equal(membersOfType(union, 'M'), null);
+  const inter = 'type A = { eventId: string };\ntype C = { other: string };\nexport type M = A & C;\n';
+  assert.equal(membersOfType(inter, 'M'), null);
+  const cycle = 'type A = B;\ntype B = A;\nexport type M = A;\n';
+  assert.equal(membersOfType(cycle, 'M'), null);
 });

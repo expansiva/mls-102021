@@ -442,12 +442,39 @@ function collectNode(node: Node, env: FileEnv, prefix: string, seen: ReadonlySet
   }
 }
 
-/** The input is an object type: an interface or an alias of an object literal (d1_215: a union, an intersection or another name at the top is a problem of its own, not an input). */
+/**
+ * The object at the end of a chain of simple names in this file (d1_443 s1d): a `ref` with no arguments whose declaration
+ * is another `ref` with no arguments, until an object literal or an interface. A union, an intersection, a generic, a
+ * name from another file or a cycle (`type A = B; type B = A`) is not an object.
+ */
+function objectAtEndOfChain(node: Node, env: FileEnv): boolean {
+  const seen = new Set<string>();
+  let current = node;
+  let file = env;
+  for (;;) {
+    if (current.k === 'obj') return true;
+    if (current.k !== 'ref' || current.args.length > 0) return false;
+    const decl = file.decls.get(current.name);
+    if (!decl || decl.params.length > 0 || seen.has(current.name)) return false;
+    seen.add(current.name);
+    if (decl.isInterface) return true;
+    current = decl.node;
+    file = decl.file;
+  }
+}
+
+/** The input is an object type: an interface, an object literal, or a chain of simple aliases that ends in one (d1_443 s1d). A union or an intersection at the end is not an input. */
 function isObjectRoot(node: Node, env: FileEnv): boolean {
-  if (node.k === 'obj') return true;
-  if (node.k !== 'ref' || node.args.length > 0) return false;
-  const decl = env.decls.get(node.name);
-  return !!decl && (decl.isInterface || decl.node.k === 'obj');
+  return objectAtEndOfChain(node, env);
+}
+
+/** True when `name` is a type in `source` and the chain of simple aliases ends in an object or an interface. */
+export function aliasChainEndsInObject(source: string, name: string): boolean {
+  const env = parseFile(source);
+  const decl = env.decls.get(name);
+  if (!decl || decl.params.length > 0) return false;
+  if (decl.isInterface) return true;
+  return objectAtEndOfChain(decl.node, decl.file);
 }
 
 const unique = (items: string[]): string[] => [...new Set(items)];

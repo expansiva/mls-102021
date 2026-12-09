@@ -44,10 +44,12 @@ void test('d1_215: the other readers of a declaration read the alias too, and a 
   assert.deepEqual(catalogTypeFields(GITHUB, 'ReadFileInput')?.map(field => field.name), ['path']);
   assert.deepEqual(catalogFieldUnion(GITHUB, 'ReadFileOutput', 'encoding'), catalogFieldUnion(AS_INTERFACES, 'ReadFileOutput', 'encoding'));
   const union = "export type A = { x: string };\nexport type Mixed = A | { y: string };\nexport type Other = A & { z: number };\nexport type Same = A;\n";
-  for (const name of ['Mixed', 'Other', 'Same']) {
+  for (const name of ['Mixed', 'Other']) {
     assert.equal(isNonObjectAlias(union, name), true, name);
     assert.equal(membersOfType(union, name), null, name);
   }
+  assert.equal(isNonObjectAlias(union, 'Same'), false);
+  assert.deepEqual(membersOfType(union, 'Same')?.allowedPaths, ['x']);
   assert.equal(isNonObjectAlias(union, 'A'), false);
   assert.equal(isNonObjectAlias(union, 'Nope'), false);
 });
