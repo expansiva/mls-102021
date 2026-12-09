@@ -86,7 +86,7 @@ leaves. You do not decide business: you do not invent a route, a field, a rule o
 - Searching is not filtering. A filter is an exact match (the platform repository compares by equality). Two
   kinds of input are searches, not filters:
   - a text search: `locate.byText` / `locate.byName` in the l4 capabilities, or a contract input that searches "um
-    trecho do nome" / a name term: a case-insensitive "contains" that also ignores accents;
+    trecho do nome" / a name term: a case-insensitive "contains" that also ignores accents and surrounding spaces (the term is trimmed);
   - a day on a date-and-time field (the day of an agenda over `scheduledAt`): the interval from the start to the end
     of that day.
   Never pass such a term as an exact-match filter: the search "caf" then finds nothing and "Cafe" only by its full

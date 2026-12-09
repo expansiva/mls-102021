@@ -14,6 +14,12 @@ const bullet = (): string => {
   return prompt.slice(start, end);
 };
 
+void test('d1_455 s1: a text search trims the term', () => {
+  assert.match(prompt, /a case-insensitive "contains" that also ignores accents and surrounding spaces \(the term is trimmed\)/u);
+  const requests = readFileSync(new URL('../requests50/prompt.md', import.meta.url), 'utf8');
+  assert.match(requests, /a case-insensitive "contains" that also ignores accents and surrounding spaces \(the term is trimmed\)/u);
+});
+
 void test('d1_398 s3: a read usecase returns a derived field as stored and calculates only to check a rule', () => {
   const text = bullet();
   assert.match(text, /returned by a read usecase as the record stores it/u);
