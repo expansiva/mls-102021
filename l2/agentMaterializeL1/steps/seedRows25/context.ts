@@ -191,6 +191,11 @@ function serverAssignedOf(fields: unknown): Array<{ path: string; type: SeedColu
   return out;
 }
 
+/** d1_440: whether the l4 ontology source is a role of the MDM (`kind: "role"`): a person kind, not a table of the module. */
+export function isRoleOntology(ontologySource: string | null): boolean {
+  return !!ontologySource && ontologyOf(ontologySource)?.kind === 'role';
+}
+
 /**
  * One table whose l4 entity declares `initialData`. Null for a role, or when the sentence is absent:
  * the caller does not call the model. The description text is not read.

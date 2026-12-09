@@ -11,9 +11,12 @@ import { materializeUnit, type M12Context } from '/_102021_/l2/agentMaterializeL
 import { storEntries, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import {
   draftScenarioRow,
+  isRoleOntology,
+  l4ActorsOf,
   referenceSeedUnit,
   seedOntologyRef,
   seedScenariosOf,
+  stableActorMdmId,
   stateFieldFor,
   type SeedTableUnit,
 } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
@@ -211,13 +214,18 @@ export async function scenarioSeedOutcome(ctx: M12Context): Promise<{ datasets: 
 
   // Entities of this module that a `ref:` can point at: the ones a ref names and whose ontology is a seedable table.
   const moduleEntity = new Map<string, boolean>();
+  const roleEntity = new Set<string>();
   for (const item of planned) {
     for (const pair of item.pairs) {
       if (moduleEntity.has(pair.entity)) continue;
       const source = await ctx.read(seedOntologyRef(ctx.run.project, ctx.run.module, pair.entity));
       moduleEntity.set(pair.entity, !!source && !!referenceSeedUnit({ scenarioId: '', tableId: '', ontologySource: source, states: [], stateField: '', requireInitial: false }));
+      if (isRoleOntology(source)) roleEntity.add(pair.entity);
     }
   }
+  // d1_440: a ref to a role of the MDM points at the example person of the actor that declares it as `personEntity` (the same id `actorMdmSeedRows` gives it).
+  const actors = roleEntity.size > 0 ? l4ActorsOf(await ctx.read(`_${ctx.run.project}_/l4/${ctx.run.module}/access.defs.ts`)) : [];
+  const actorOfRole = (entity: string) => actors.filter(actor => actor.personEntity === entity).sort((left, right) => left.actorId.localeCompare(right.actorId))[0];
   const tableOfEntity = new Map<string, string>(planned.map(item => [item.unit.entityId, item.scenario.tableId]));
   for (const table of await referenceSeedTables(ctx)) tableOfEntity.set(table.entityId, table.tableId);
 
@@ -249,6 +257,13 @@ export async function scenarioSeedOutcome(ctx: M12Context): Promise<{ datasets: 
     const unit = { ...item.unit, parentIds };
     const seedPairs = pairs.filter(pair => moduleEntity.get(pair.entity));
     const refValues = pickRefValues(seedPairs, unit.scenarioIndex, rowsOf);
+    const rolePairs = pairs.filter(pair => roleEntity.has(pair.entity));
+    const roleless = rolePairs.find(pair => !actorOfRole(pair.entity));
+    if (roleless) {
+      dropped.push({ tableId: scenario.tableId, scenarioId: scenario.scenarioId, reason: `${roleless.entity} is a role of the MDM and no actor of access.defs.ts declares it as personEntity: the row has no person to point at` });
+      continue;
+    }
+    for (const pair of rolePairs) refValues[pair.field] = await stableActorMdmId(ctx.run.module, actorOfRole(pair.entity).actorId);
     const drafted = await draftScenarioRow(unit, refValues);
     if ('problems' in drafted) { dropped.push({ tableId: scenario.tableId, scenarioId: scenario.scenarioId, reason: drafted.problems.join(' | ') }); continue; }
     const completed = await completeInitialRows(unit, [drafted.row], scenario.scenarioId);
