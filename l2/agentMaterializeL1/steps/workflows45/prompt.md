@@ -27,8 +27,8 @@ whether it opens the occurrence or advances its step, who acts now, what it tell
   per function of the definition, with the interfaces exported. Input and output are what the prose says the function
   receives and returns.
 - A scheduled process also exports `onTick(ctx: RequestContext, now: Date): Promise<void>`: it asks
-  `evaluateSchedule(<the schedule prose>, now, lastRun)` whether an occurrence is due — `lastRun` is what the module
-  recorded (for a daily notice, the notice of that day already stored) — and when it is, runs the scheduled work.
+  `evaluateSchedule(<the schedule prose>, now, lastRun)` whether an occurrence is due — `lastRun` is `lastRunOf`
+  of the occurrence stored under `periodSeed(period, recipient?)` — and when it is, runs the scheduled work.
   Never a hard-coded hour.
 - Imports start with `/` and end with `.js`: the platform files and the files of this module given in the prompt.
   No `node:`, no npm package, no `fetch`, no browser storage. Repositories only through the ports of this module
@@ -108,7 +108,7 @@ whether it opens the occurrence or advances its step, who acts now, what it tell
 - Whether the actor may act is the usecase and `authorize`. This service does not decide it from a
   transition table or from the actor's name (`isGestor` and the like come from the grant on the context).
 - The record id of a new occurrence is `occurrenceRecordId(ctx, processId)` from
-  `/_102034_/l1/workflow/index.js`. The create usecase is called with `createOccurrenceContext(ctx, recordId)`:
+  `/_102034_/l1/workflow/index.js` (`periodSeed(period, recipient?)` when the process is scheduled). The create usecase is called with `createOccurrenceContext(ctx, recordId)`:
   that context serves this id on the first `newId`. Check that the usecase writes the record with that first
   id. The same id returns the same record and the same occurrence.
 - A call that died between the write and the advance is finished by the next call. When the record is already

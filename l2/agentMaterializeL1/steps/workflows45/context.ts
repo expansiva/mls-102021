@@ -579,7 +579,7 @@ export async function loadWorkflowContext(ctx: M12Context, unit: M12Unit, repair
     `Write the workflow service of process \`${facts.processId}\` of module ${moduleName}, file \`${unit.outputRef}\`.`,
     `It exports one async function per function of the process: ${facts.functions.map(name => `\`${name}\``).join(', ')}, each \`(input, ctx: RequestContext)\`, with its input and output interfaces exported as \`<Function>Input\` / \`<Function>Output\` (PascalCase). What each one receives, checks, writes, tells and returns, and what happens when it runs twice, is the prose of that function in the l4 process below: the source.`,
     facts.trigger.kind === 'scheduled'
-      ? `The process is scheduled ("${facts.trigger.schedule}"): also export \`onTick(ctx: RequestContext, now: Date): Promise<void>\`, which asks \`evaluateSchedule\` whether an occurrence is due and, when it is, runs the function that does the scheduled work. The module tick calls it every minute.`
+      ? `The process is scheduled ("${facts.trigger.schedule}"): also export \`onTick(ctx: RequestContext, now: Date): Promise<void>\`, which asks \`evaluateSchedule\` whether an occurrence is due and, when it is, runs the function that does the scheduled work. The module tick calls it every minute. \`lastRun\` is \`lastRunOf\`, and the opening of the occurrence uses the same \`periodSeed\`.`
       : `The process is started by ${facts.trigger.kind === 'event' ? `the event ${facts.trigger.event}` : `the actor ${facts.trigger.actorRef || 'of its journeys'}`}: the request service of the page calls these functions.`,
   ].join('\n')));
   // d1_431: the L4 declares no function for this process; the one that opens it is named by the generator. The engine only records the occurrence on its first step: what the step does is what the l4 process says.
@@ -763,7 +763,9 @@ export async function loadWorkflowContext(ctx: M12Context, unit: M12Unit, repair
         'Import `occurrenceRecordId` and `createOccurrenceContext` from `/_102034_/l1/workflow/index.js`. The version of an occurrence is the one the engine stored (the release, or `null`).',
       ].join('\n')
       : [
-      `On creation, \`recordId = occurrenceRecordId(ctx, '${facts.processId}')\` and the create usecase is called with \`createOccurrenceContext(ctx, recordId)\`.`,
+      facts.trigger.kind === 'scheduled'
+        ? `On creation, \`recordId = occurrenceRecordId(ctx, '${facts.processId}', periodSeed(period, recipient?))\`, the same \`periodSeed\` as \`lastRunOf\`, and the create usecase is called with \`createOccurrenceContext(ctx, recordId)\`.`
+        : `On creation, \`recordId = occurrenceRecordId(ctx, '${facts.processId}')\` and the create usecase is called with \`createOccurrenceContext(ctx, recordId)\`.`,
       'That context returns the occurrence record id on the first `newId` and delegates every later id to the parent generator. Check, on that usecase, that the record is the first `newId`.',
       FIRST_NEW_ID,
       'Import `occurrenceRecordId` and `createOccurrenceContext` from `/_102034_/l1/workflow/index.js`. The version of an occurrence is the one the engine stored (the release, or `null`).',
@@ -782,6 +784,13 @@ export async function loadWorkflowContext(ctx: M12Context, unit: M12Unit, repair
     ? llmStepSection(facts.processId, processSteps, wakeSignature)
     : '';
   if (llm) parts.push(section('An llm step', llm));
+  if (facts.trigger.kind === 'scheduled') {
+    parts.push(section('The schedule helpers (declare them in the file)', [
+      '`onTick` starts with `const period = evaluateSchedule(SCHEDULE, now, null)`. `null` means the schedule was not recognised, and then it does not run. `lastRun` is `await lastRunOf(ctx, period, recipient?)`, and the next line is `evaluateSchedule(SCHEDULE, now, lastRun)`. `recipient` is passed only when the business opens one occurrence per person.',
+      'The opening of the occurrence passes that same `periodSeed(period, recipient?)` to `occurrenceRecordId`.',
+      fence('ts', scheduledHelpers(facts.processId, facts.occurrence)),
+    ].join('\n\n')));
+  }
   for (const ref of platform) {
     const source = await ctx.read(ref);
     if (source) parts.push(section(`Platform ${ref}`, [`Import from \`/${ref.replace(/\.ts$/u, '.js')}\`.`, fence('ts', exportSignatures(source))].join('\n\n')));
@@ -1234,6 +1243,46 @@ const WORKFLOW_FUNCTION_SCHEMA: Record<string, unknown> = {
 
 const ON_TICK_FORM = 'export async function onTick(ctx: RequestContext, now: Date): Promise<void>';
 
+/** `periodSeed` is the only export. `lastRunOf` and the scheduled opening both pass it to `occurrenceRecordId`. */
+export function scheduledHelpers(processId: string, entity: string): string {
+  return [
+    'export function periodSeed(period: Date, recipient?: string): string {',
+    '  const text = period.toISOString();',
+    '  return recipient === undefined ? text : `${recipient}:${text}`;',
+    '}',
+    '',
+    'async function lastRunOf(ctx: RequestContext, period: Date, recipient?: string): Promise<Date | null> {',
+    `  const recordId = occurrenceRecordId(ctx, '${processId}', periodSeed(period, recipient));`,
+    '  const found = await workflowEngine.find(ctx, {',
+    '    project: ctx.sessionContext.project.projectId,',
+    '    module: ctx.moduleId,',
+    `    processId: '${processId}',`,
+    `    entity: '${entity}',`,
+    '    recordId,',
+    '  });',
+    '  const at = found?.history[0]?.at;',
+    '  return at ? new Date(at) : null;',
+    '}',
+  ].join('\n');
+}
+
+/** The `lastRunOf` the file declared. Empty when the helper is missing. */
+function lastRunOfText(code: string): string {
+  const start = code.search(/async function lastRunOf\s*\(/u);
+  if (start < 0) return '';
+  let depth = 0;
+  let opened = false;
+  for (let index = start; index < code.length; index += 1) {
+    const char = code[index];
+    if (char === '{') { depth += 1; opened = true; }
+    if (char === '}') {
+      depth -= 1;
+      if (opened && depth === 0) return code.slice(start, index + 1);
+    }
+  }
+  return '';
+}
+
 async function readProcess(ctx: M12Context, unit: M12Unit): Promise<string> {
   const { project, module: moduleName } = ctx.run;
   const l4Ref = unit.definition.dependencies.find(ref => ref.endsWith(`/l4/${moduleName}/workflows.defs.ts`)) ?? `_${project}_/l4/${moduleName}/workflows.defs.ts`;
@@ -1407,6 +1456,12 @@ export const workflowSequence: M12SequenceSpec = {
         const problem = fixedFormProblem(item, exportHeader(code, item.name));
         if (problem) problems.push(problem);
       }
+      if (facts.trigger.kind === 'scheduled') {
+        const helper = lastRunOfText(code);
+        if (!/export\s+function\s+periodSeed\s*\(/u.test(code) || !helper.includes('periodSeed(period, recipient)') || helper.includes('toISOString')) {
+          problems.push('The file declares `periodSeed`, and `lastRunOf` finds the occurrence with `periodSeed(period, recipient)`.');
+        }
+      }
       problems.push(...await missingImports(ctx, code));
       return { source: completeEngineImports(code.endsWith('\n') ? code : `${code}\n`, engine), problems };
     }
@@ -1424,6 +1479,9 @@ export const workflowSequence: M12SequenceSpec = {
     if (name === 'onTick') {
       if (!/export\s+async\s+function\s+onTick\s*\(/u.test(code)) problems.push('A scheduled process exports `onTick(ctx: RequestContext, now: Date): Promise<void>`.');
       if (!/\bevaluateSchedule\s*\(/u.test(code)) problems.push('`onTick` asks `evaluateSchedule(schedule, now, lastRun)` whether an occurrence is due: never a hard-coded hour.');
+      if (!/const period = evaluateSchedule\(SCHEDULE, now, null\)/u.test(code) || !/lastRunOf\(ctx, period/.test(code) || !/evaluateSchedule\(SCHEDULE, now, lastRun\)/u.test(code)) {
+        problems.push('`onTick` reads `const period = evaluateSchedule(SCHEDULE, now, null)`, then `lastRunOf(ctx, period, recipient?)`, then `evaluateSchedule(SCHEDULE, now, lastRun)`.');
+      }
     }
     problems.push(...functionTextProblems(snippet, project, moduleName, transitionTargets(ctx.units), await siblingDeclarationImports(ctx.read, project, moduleName), await usecaseInputsOf(ctx)));
     if (problems.length) return { source: assembled, problems };
