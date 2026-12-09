@@ -94,7 +94,7 @@ whether it opens the occurrence or advances its step, who acts now, what it tell
     with the failure code, and the occurrence stays on the step. No person is notified. Redoing the advance
     from the previous step uses a `commandId` derived from the revision (`<recordId>:<function>:r<revision>`),
     `expectedRevision`, and waits the minimum age (one tick, 60s on `ctx.clock`). The same advance identity
-    as the notice (`<taskId>:<stepId>:llm:<commandId>`, wrapped by `workflowWakeCommandId`). No second LLM call.
+    as the notice (`<taskId>:<stepId>:llm:<commandId>`, wrapped by `workflowWakeCommandId`). No second LLM call for the same `commandId`.
   - Import `TaskOccurrenceLlmResult`, `ModuleWakeEvent`, `workflowWakeCommandId` and
     `registerWorkflowWakeHandler` from `/_102034_/l1/workflow/index.js`. `ModuleWakeEvent` comes from that
     index, never from `/_102036_/`. `requestLlmStep` is the method of the module engine.
