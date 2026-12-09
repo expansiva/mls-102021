@@ -146,6 +146,28 @@ void test('d1_217 s2: the controller of the route reads the message type the req
   assert.equal('code' in unread ? unread.code : '', 'CONSUMES_REQUESTS_UNREAD');
 });
 
+void test('d1_443 s1c: a request that consumes an organization catalogue event shows the catalog line and the thin payload', async () => {
+  const receiver = readFileSync(path.join(HERE, 'fixtures/organizationInbound.defs.ts'), 'utf8');
+  const route = `${MODULE}.organization.mdmCreated`;
+  const definition = envelope('requestService', 'organization', {
+    pageId: 'organization',
+    requests: [{ route, kind: 'cmd', uses: ['createProduto'], transaction: 'single', output: [], params: [], rules: [], consumes: 'organization.mdmCreated' }],
+  });
+  const orgUnit = { definition, declared: definition, outputRef: `_${PROJECT}_/l1/${MODULE}/layer_2_application/requests/organization.ts`, defRef: `_${PROJECT}_/l1/${MODULE}/layer_2_application/requests/organization.defs.ts`, unitId: 'organization', layer: 'requests', text: '' } as unknown as M12Unit;
+  const read = async (ref: string) => (norm(ref) === `_${PROJECT}_/l4/${MODULE}/integration.defs.ts` ? receiver : null);
+  const loaded = await loadRequestContext({ run: { project: PROJECT, module: MODULE }, units: [orgUnit], read } as never, orgUnit);
+  assert.match(loaded.human, /"eventId": "mdmCreated"/u);
+  assert.match(loaded.human, /"on": "MdmEntity.create"/u);
+  assert.match(loaded.human, /\{ mdmId: string; version: number; status: string; tags: string\[\] \}/u);
+  assert.equal(/PUBLISHER_NOT_DECLARED/u.test(loaded.human), false);
+  const outside = envelope('requestService', 'organization', {
+    pageId: 'organization',
+    requests: [{ route: `${MODULE}.organization.notAPlatformEvent`, kind: 'cmd', uses: [], transaction: 'single', output: [], params: [], rules: [], consumes: 'organization.notAPlatformEvent' }],
+  });
+  const outsideUnit = { ...orgUnit, definition: outside, declared: outside } as M12Unit;
+  await assert.rejects(() => loadRequestContext({ run: { project: PROJECT, module: MODULE }, units: [outsideUnit], read } as never, outsideUnit), /PLATFORM_EVENT_NOT_IN_CATALOG: event notAPlatformEvent/u);
+});
+
 void test('d1_217: a page that receives events has no page test, as a connection page has none', () => {
   assert.equal(requestServiceServes(unit().definition.data), true);
   assert.equal(requestServiceServes({ requests: [{ route: 'x', kind: 'qry' }] }), false);

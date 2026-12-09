@@ -38,6 +38,7 @@ import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.j
 import { MDM_FACADE_REF, MDM_MODULE_REF, MDM_ONTOLOGY_REF, exportSignatures, mdmContextSection, mdmPlatformApiSection, ruleTexts, sessionCompanyAnchor } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
 import { contractRoutes, type M12ContractRoute } from '/_102021_/l2/agentMaterializeL1/steps/tests60/context.js';
 import { routeUpsertsOf, upsertSection, type RouteUpsert } from '/_102021_/l2/agentMaterializeL1/steps/requests50/arrivalUpsert.js';
+import { mdmPlatformCatalog } from '/_102034_/l4/ontology/platform.defs.js';
 import { serveRowOf, serveSourceOf } from '/_102021_/l2/agentMaterializeL1/steps/requests50/serveSource.js';
 import { REGISTRATION_REF, onboardingModuleId, registrationAccessSection } from '/_102021_/l2/agentMaterializeL1/steps/workflows45/context.js';
 import { consumeMessageTypeName } from '/_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.js';
@@ -867,6 +868,15 @@ export function requestsTypeOfConsume(routes: readonly { route: string; messageT
   return `{ ${routes.map(item => `'${item.route}': (input: ${item.messageType}, ctx: RequestContext) => Promise<${CONSUME_OUTPUT}>`).join('; ')} }`;
 }
 
+/** Thin payload of an organization catalogue event. Source: mls-102034/docs/moduleEvents.md:11. */
+const ORGANIZATION_EVENT_PAYLOAD = '{ mdmId: string; version: number; status: string; tags: string[] }';
+
+/** The catalog line (`eventId`, `on`) when `eventId` is one the platform publishes. Null otherwise. */
+function platformCatalogEvent(eventId: string): { eventId: string; on: string } | null {
+  const event = mdmPlatformCatalog.events.find(item => item.eventId === eventId);
+  return event ? { eventId: event.eventId, on: event.on } : null;
+}
+
 /** The outbound event line of the publisher module's L4 and the entity it publishes. Throws a distinct error naming the module. */
 async function publisherEventSource(ctx: M12Context, from: string, eventId: string): Promise<{ entityId: string; line: Record<string, unknown>; ontology: string }> {
   const { project } = ctx.run;
@@ -905,13 +915,24 @@ async function loadConsumeRequestContext(ctx: M12Context, unit: M12Unit, repair?
     'Each function first checks every field of `input.payload` it uses (present and of the right type) and throws a distinct error naming the field when one is missing or wrong, never filling a default value; then, inside `ctx.data.moduleData.runInTransaction`, it calls the usecase of its line with what `input.payload` carries and returns `{ received: true }`. Do not call fetch or any HTTP client.',
   ].join('\n')));
   for (const item of routes) {
-    const published = await publisherEventSource(ctx, item.item.from, item.item.eventId);
     const line = inbound.find(row => row.kind === 'event' && row.from === item.item.from && (row.event === item.item.eventId || row.id === item.item.eventId));
-    parts.push(section(`Event ${item.item.mark} (l4, source)`, [
-      line ? `What this module does with it (inbound line of ${l4Ref}):\n${fence('json', JSON.stringify(line, null, 2))}` : `(no inbound line of ${l4Ref} names this event)`,
-      `What the publisher declares (outbound line of module ${item.item.from}):\n${fence('json', JSON.stringify(published.line, null, 2))}`,
-      `The entity ${published.entityId} the publisher writes, whose record is the message:\n${fence('json', published.ontology)}`,
-    ].join('\n\n')));
+    const inboundText = line ? `What this module does with it (inbound line of ${l4Ref}):\n${fence('json', JSON.stringify(line, null, 2))}` : `(no inbound line of ${l4Ref} names this event)`;
+    if (item.item.from === 'organization') {
+      const catalog = platformCatalogEvent(item.item.eventId);
+      if (!catalog) throw new Error(`PLATFORM_EVENT_NOT_IN_CATALOG: event ${item.item.eventId} is not declared in mdmPlatformCatalog.events (mls-102034/l4/ontology/platform.defs.ts).`);
+      parts.push(section(`Event ${item.item.mark} (l4, source)`, [
+        inboundText,
+        `What the platform catalog declares:\n${fence('json', JSON.stringify(catalog, null, 2))}`,
+        `The payload is \`${ORGANIZATION_EVENT_PAYLOAD}\`. The data of the entity comes from the usecase (the facade \`get\`), never from the payload.`,
+      ].join('\n\n')));
+    } else {
+      const published = await publisherEventSource(ctx, item.item.from, item.item.eventId);
+      parts.push(section(`Event ${item.item.mark} (l4, source)`, [
+        inboundText,
+        `What the publisher declares (outbound line of module ${item.item.from}):\n${fence('json', JSON.stringify(published.line, null, 2))}`,
+        `The entity ${published.entityId} the publisher writes, whose record is the message:\n${fence('json', published.ontology)}`,
+      ].join('\n\n')));
+    }
     const maps = inboundMapsOf(item.item.row);
     if (maps.length) {
       const fixed = maps.some(map => 'value' in map);
