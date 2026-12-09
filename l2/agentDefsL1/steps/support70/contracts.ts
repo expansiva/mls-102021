@@ -250,6 +250,16 @@ export interface D1SeedReport {
   rowCount: 0;
   datasets: D1SeedDataset[];
   dependencies: D1SeedDependency[];
+  /** d1_440 s1b: the tables with no scenario because their entity is the occurrence of a process (the record is born by the screen that opens the process). Absent when none. */
+  leftOut?: D1SeedLeftOut[];
+}
+
+/** d1_440 s1b: one table left out of the seed plan, with the process whose occurrence it is and the scenarios that were not planned for it. */
+export interface D1SeedLeftOut {
+  tableId: string;
+  entityId: string;
+  processId: string;
+  scenarioIds: string[];
 }
 
 /** One outbound event from the integration artifact. `mechanism` is empty when the artifact names none. */
@@ -381,6 +391,8 @@ export interface D1SupportRequest {
   /** Journey ids the index names and this step could not read. */
   missingJourneys: string[];
   roleTags: D1SeedRoleTag[];
+  /** d1_440 s1b: `actorId` of every actor of the module's `access.defs.ts`. The materializer seeds one example person per actor, inside the seeds def, so a module with an actor keeps that def when every scenario was left out. Absent: none known. */
+  actorIds?: string[];
   /** Extra refs a caller proposed. A ref without a column relationship is refused. */
   seedRefs: D1SeedRef[];
   /**

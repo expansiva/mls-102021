@@ -39,6 +39,7 @@ import {
   type D1SeedJourney,
   type D1SeedModel,
   type D1SeedRef,
+  type D1SeedLeftOut,
   type D1SeedReport,
   type D1SupportAdapter,
   type D1SupportBuild,
@@ -250,6 +251,8 @@ export function emitSeeds(
   const datasets: D1SeedDataset[] = [];
   const citations: D1SeedCitation[] = [];
   const localEntities = new Set<string>();
+  const leftOut: D1SeedLeftOut[] = [];
+  const withLeftOut = (plan: D1SeedReport): D1SeedReport => (leftOut.length ? { ...plan, leftOut } : plan);
   for (const table of [...request.tables].sort((left, right) => left.tableId.localeCompare(right.tableId))) {
     if (!LIVE_ACTIONS.has(table.action)) continue;
     const model = request.models.find(item => item.entityId === table.entityId);
@@ -263,6 +266,14 @@ export function emitSeeds(
     }
     if (model.namespace && model.namespace !== request.moduleName) {
       error(problems, 'SEED_NAMESPACE', model.namespace, `Namespace ${model.namespace} is not the module. No seed namespace was created.`);
+      continue;
+    }
+    // d1_440 s1b: the record that is the occurrence of a process is born by the screen that opens it: no example row, and the plan names what it left out.
+    const process = request.processes.find(item => item.occurrence === model.entityId);
+    if (process) {
+      const scenarioIds = request.journeys.filter(item => item.entities.includes(model.entityId)).map(item => item.journeyId).sort();
+      leftOut.push({ tableId: table.tableId, entityId: model.entityId, processId: process.processId, scenarioIds: scenarioIds.length ? scenarioIds : [`model_${table.tableId}`] });
+      review(problems, 'SEED_PROCESS_OCCURRENCE', table.tableId, `Table ${table.tableId} (${model.entityId}) is the occurrence of process ${process.processId}: no scenario was planned for it; the record is born by the screen that opens the process.`);
       continue;
     }
     const refs = columnRefs(request, model, problems);
@@ -293,7 +304,8 @@ export function emitSeeds(
     localEntities.add(model.entityId);
   }
   if (problems.some(problem => problem.severity === 'error' && problem.code.startsWith('SEED_'))) return empty;
-  if (!scenarios.length) return empty;
+  // d1_440 s1b: the people of the actors are seeded by the materializer from this def (emitPersistence `actorDatasets`): a module whose every scenario was left out keeps the def, with no scenario and no dataset, when it has an actor.
+  if (!scenarios.length && !(leftOut.length > 0 && (request.actorIds?.length ?? 0) > 0)) return { ...empty, plan: withLeftOut(empty.plan) };
 
   const removed = request.files.find(file => file.artifactType === 'persistenceSeeds' && file.action === 'remove');
   if (removed) {
@@ -303,7 +315,7 @@ export function emitSeeds(
       detail: 'The seed dataset still has an owner. It was not removed.',
     });
   }
-  if (!writable(request, 'persistenceSeeds', problems, true)) return { emit: [], plan: planOf(scenarios, datasets, request, localEntities), citations };
+  if (!writable(request, 'persistenceSeeds', problems, true)) return { emit: [], plan: withLeftOut(planOf(scenarios, datasets, request, localEntities)), citations };
 
   const dependencies = dependenciesOf(request, localEntities);
   const liveTables = request.tables.filter(table => LIVE_ACTIONS.has(table.action) && localEntities.has(table.entityId));
@@ -323,7 +335,7 @@ export function emitSeeds(
   const emit: D1SupportEmit[] = [];
   pushDefinition(emit, definition, seedsPipeline(request, defPath, datasets), defPath, problems);
   if (problems.some(problem => problem.severity === 'error')) return empty;
-  return { emit, plan: { phase: 'plan', materialized: false, rowCount: 0, datasets, dependencies }, citations };
+  return { emit, plan: withLeftOut({ phase: 'plan', materialized: false, rowCount: 0, datasets, dependencies }), citations };
 }
 
 function columnRefs(request: D1SupportRequest, model: D1SeedModel, problems: D1SupportProblem[]): D1SeedRef[] {

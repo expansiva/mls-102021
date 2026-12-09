@@ -119,6 +119,7 @@ export async function assembleD1Support(
     journeys: journeys.journeys,
     missingJourneys: journeys.missing,
     roleTags: [...roleTags, ...actorTags(grants, models)],
+    actorIds: isRecord(access) && Array.isArray(access.actors) ? access.actors.flatMap(actor => (isRecord(actor) && typeof actor.actorId === 'string' && actor.actorId ? [actor.actorId] : [])) : [],
     seedRefs: [],
     existingDatasets: datasetsOf(previous),
     maintenance: null,

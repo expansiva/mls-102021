@@ -81,7 +81,8 @@ void test('d1_235: the plan the planner wrote, through the prepare, goes from in
     assert.deepEqual(byId.get(id)?.routes, [route], `${id}: the route of the arrival that starts its process`);
   }
   const support = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/drafts`, shortName: 'support70', extension: '.json' })]?.content ?? '{}') as { problems?: Array<{ severity: string; code: string; path: string }> };
-  assert.deepEqual(support.problems ?? [], [], 'no POOL_ABSENT and no invalid def');
+  // d1_440 s1b: Tool and ExecutionSummary are the occurrence of a process: the plan names the scenarios it left out (a review), and nothing else is a problem.
+  assert.deepEqual((support.problems ?? []).map(item => `${item.severity} ${item.code} ${item.path}`), ['review SEED_PROCESS_OCCURRENCE executionSummary', 'review SEED_PROCESS_OCCURRENCE tool'], 'no POOL_ABSENT and no invalid def');
   const process = stored(host, `l1/${MODULE}/layer_2_application/workflows/toolCatalogRefresh.defs.ts`).content;
   assert.match(process, /"operation": "Tool\.create"[\s\S]*?"task:[A-Za-z]+"/);
   assert.match(process, /"operation": "Tool\.update"/);

@@ -1433,6 +1433,62 @@ void test('a column that points at an external entity is not a seed ref and not 
   assert.equal(local.text.includes('qxZy'), true);
 });
 
+void test('d1_440 s1b: the table of the occurrence of a process has no scenario; the plan names it with the process; the other tables keep theirs', () => {
+  const seedsFor = (occurrence: string) => {
+    const request = effectsRequest();
+    request.tables = [
+      { tableId: 'qxRow', entityId: 'Qx', action: 'create', defPath: 'l1/zzMod/layer_3_infra/tables/qxRow.defs.ts', uniqueKeys: [] },
+      { tableId: 'wvRow', entityId: 'Wv', action: 'create', defPath: 'l1/zzMod/layer_3_infra/tables/wvRow.defs.ts', uniqueKeys: [] },
+    ];
+    request.models = ['Qx', 'Wv'].map(entityId => ({
+      entityId, storageTarget: 'local' as const, kind: 'entity' as const, namespace: '', fields: [{ name: 'id', type: 'string' }],
+      states: [], initialState: '', uniqueKeys: [], transitions: [], noteField: '',
+    }));
+    request.processes = [{ processId: 'flowQx', trigger: { kind: 'manual' }, occurrence, functions: [], operations: [], humanJourneys: [] }];
+    const problems: D1SupportProblem[] = [];
+    const seeds = emitSeeds(request, problems, []);
+    const data = seeds.emit[0]?.definition.data as { scenarios: Array<{ tableId: string }> };
+    return { problems, plan: seeds.plan, tables: (data?.scenarios || []).map(item => item.tableId) };
+  };
+  const withOccurrence = seedsFor('Qx');
+  assert.deepEqual(withOccurrence.tables, ['wvRow']);
+  assert.deepEqual(withOccurrence.plan.leftOut, [{ tableId: 'qxRow', entityId: 'Qx', processId: 'flowQx', scenarioIds: ['model_qxRow'] }]);
+  const named = withOccurrence.problems.find(item => item.code === 'SEED_PROCESS_OCCURRENCE');
+  assert.equal(named?.severity, 'review');
+  assert.match(named?.message || '', /flowQx/u);
+  assert.equal(withOccurrence.problems.some(item => item.severity === 'error'), false, JSON.stringify(withOccurrence.problems));
+  // a process that names no occurrence leaves every table as before
+  const without = seedsFor('');
+  assert.deepEqual(without.tables, ['qxRow', 'wvRow']);
+  assert.equal('leftOut' in without.plan, false);
+  assert.equal(without.problems.some(item => item.code === 'SEED_PROCESS_OCCURRENCE'), false);
+});
+
+void test('d1_440 s1b: a module whose only table is the occurrence of a process keeps the seeds def when it has an actor (the people of the actors are born there), and has none otherwise', () => {
+  const seedsFor = (actorIds: string[] | undefined) => {
+    const request = effectsRequest();
+    request.tables = [{ tableId: 'qxRow', entityId: 'Qx', action: 'create', defPath: 'l1/zzMod/layer_3_infra/tables/qxRow.defs.ts', uniqueKeys: [] }];
+    request.models = [{
+      entityId: 'Qx', storageTarget: 'local', kind: 'entity', namespace: '', fields: [{ name: 'id', type: 'string' }],
+      states: [], initialState: '', uniqueKeys: [], transitions: [], noteField: '',
+    }];
+    request.processes = [{ processId: 'flowQx', trigger: { kind: 'manual' }, occurrence: 'Qx', functions: [], operations: [], humanJourneys: [] }];
+    if (actorIds) request.actorIds = actorIds;
+    const problems: D1SupportProblem[] = [];
+    const seeds = emitSeeds(request, problems, []);
+    return { problems, seeds };
+  };
+  const withActor = seedsFor(['someActor']);
+  assert.equal(withActor.problems.some(item => item.severity === 'error'), false, JSON.stringify(withActor.problems));
+  assert.equal(withActor.seeds.emit.length, 1);
+  const data = withActor.seeds.emit[0]?.definition.data as { scenarios: unknown[]; datasets: unknown[] };
+  assert.deepEqual([data.scenarios, data.datasets], [[], []]);
+  assert.equal(withActor.seeds.plan.leftOut?.length, 1);
+  const without = seedsFor(undefined);
+  assert.equal(without.seeds.emit.length, 0);
+  assert.equal(without.seeds.plan.leftOut?.length, 1);
+});
+
 void test('an inbound transition binds the usecase of its entity transitionRef (t1_09 r3)', () => {
   const pool = [
     usecase('approveQx', 'Qx', 'transition', 'approve'),

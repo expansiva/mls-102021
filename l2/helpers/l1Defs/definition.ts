@@ -87,7 +87,8 @@ const DATA_KEYS: Record<M1ArtifactType, { required: readonly string[]; optional:
   accessScope: { required: ['scopeId', 'grants'], optional: [], nonempty: ['grants'] },
   authorityMap: { required: ['mapId', 'entries'], optional: [], nonempty: ['entries'] },
   repositoryRegistration: { required: ['registrationId', 'adapters'], optional: [], nonempty: ['adapters'] },
-  persistenceSeeds: { required: ['seedId', 'scenarios'], optional: ['phase', 'dependencies', 'datasets', 'fixture'], nonempty: ['scenarios'] },
+  // d1_440 s1b: `scenarios` may be empty: a module whose every table is the occurrence of a process keeps this def for the people of its actors.
+  persistenceSeeds: { required: ['seedId', 'scenarios'], optional: ['phase', 'dependencies', 'datasets', 'fixture'], nonempty: [] },
   integrationOutbound: { required: ['integrationId', 'events'], optional: ['processes', 'inbound', 'plugins', 'connections', 'gaps'], nonempty: [] },
   workflowProcess: {
     required: ['processId', 'trigger', 'functions', 'operations'],
