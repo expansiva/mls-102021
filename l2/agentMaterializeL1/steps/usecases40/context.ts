@@ -1311,6 +1311,8 @@ interface MdmCallWhen {
   call?: string;
   present?: boolean;
   count?: 'many';
+  /** d1_443: `details.subtype` or `index.subtype` equals this text. */
+  equals?: string;
 }
 
 interface MdmCallRefusal {
@@ -1387,13 +1389,14 @@ function readCallWhen(value: unknown): MdmCallWhen[] {
   const out: MdmCallWhen[] = [];
   for (const item of value) {
     if (!item || typeof item !== 'object') continue;
-    const record = item as { kind?: unknown; path?: unknown; call?: unknown; present?: unknown; count?: unknown };
+    const record = item as { kind?: unknown; path?: unknown; call?: unknown; present?: unknown; count?: unknown; equals?: unknown };
     out.push({
       ...(typeof record.kind === 'string' ? { kind: record.kind } : {}),
       ...(typeof record.path === 'string' ? { path: record.path } : {}),
       ...(typeof record.call === 'string' ? { call: record.call } : {}),
       ...(typeof record.present === 'boolean' ? { present: record.present } : {}),
       ...(record.count === 'many' ? { count: 'many' as const } : {}),
+      ...(typeof record.equals === 'string' && record.equals ? { equals: record.equals } : {}),
     });
   }
   return out;
@@ -1787,6 +1790,7 @@ function boundArgumentText(arg: MdmCallArgument): string {
 
 /** `owner` is the single owner; `owners` is the list. `count: many` says whether that list has more than one id. */
 function priorWhenText(clause: MdmCallWhen): string {
+  if (clause.equals) return `\`${clause.call}\` \`details.subtype\` or \`index.subtype\` equals \`${clause.equals}\``;
   const path = clause.path === 'owner' ? 'the single owner' : (clause.path ?? '');
   if (clause.count === 'many') {
     const produced = clause.present === false ? 'did not produce more than one' : 'produced more than one';

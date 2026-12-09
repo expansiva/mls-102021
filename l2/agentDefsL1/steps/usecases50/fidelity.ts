@@ -493,6 +493,7 @@ function asWhen(value: unknown): D1MdmClause[] | null {
     const clause: D1MdmClause = { kind: raw.kind, path: raw.path, present: raw.present };
     if (typeof raw.call === 'string') clause.call = raw.call;
     if (raw.count === 'many') clause.count = 'many';
+    if (typeof raw.equals === 'string' && raw.equals) clause.equals = raw.equals;
     clauses.push(clause);
   }
   return clauses;
@@ -515,6 +516,7 @@ function normalizeCall(call: D1MdmPlannedCall): unknown {
       call: clause.call || '',
       present: clause.present,
       count: clause.count || '',
+      equals: clause.equals || '',
     })),
     arguments: call.arguments.map(arg => ({
       name: arg.name,

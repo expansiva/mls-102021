@@ -1175,7 +1175,10 @@ void test('d1_446: an arrival role key is get plus attachRole, and register.crea
   assert.deepEqual(mdm.calls.map(call => call.method), ['get', 'attachRole']);
   assert.equal(mdm.calls.some(call => call.method === 'create' || call.capabilities.includes('register.createOrAttach')), false);
   assert.equal(mdm.calls[0].arguments.find(arg => arg.name === 'mdmId')?.path, 'Invoice.payerId');
+  assert.deepEqual(mdm.calls[1]?.when, []);
   assert.deepEqual(mdm.gaps, []);
+  const organization = mdmForOperation({ ...base, arrivalRoleKey: 'mdmId', roleSubtype: 'Product', inputFields: [{ path: 'mdmId', type: 'uuid', optional: false }] } as never);
+  assert.deepEqual(organization.calls[1]?.when, [{ kind: 'prior', call: 'get', path: 'subtype', present: true, equals: 'Product' }]);
   const noRead = mdmForOperation({ ...base, capabilities: ['register.createOrAttach'], inputFields: fields } as never);
   assert.deepEqual(noRead.calls, []);
   assert.deepEqual(noRead.gaps.map(gap => gap.code), ['MDM_ARGUMENT_UNBOUND']);

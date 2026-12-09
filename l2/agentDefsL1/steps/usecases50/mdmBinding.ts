@@ -757,7 +757,9 @@ function attachArrivalRoleCalls(
     });
     return [];
   }
-  return roleGetAndAttach(role, idPath, fields, 'read.byId');
+  // d1_443: the organization payload names the record by `mdmId`. attachRole runs only when the get is this role's subtype.
+  const subtype = idPath === 'mdmId' ? (input.roleSubtype?.trim() ?? '') : '';
+  return roleGetAndAttach(role, idPath, fields, 'read.byId', subtype);
 }
 
 function roleGetAndAttach(
@@ -765,7 +767,11 @@ function roleGetAndAttach(
   idPath: string,
   fields: readonly MdmInputField[],
   attachCapability: string,
+  subtype: string = '',
 ): D1MdmPlannedCall[] {
+  const when: D1MdmClause[] = subtype
+    ? [{ kind: 'prior', call: 'get', path: 'subtype', present: true, equals: subtype }]
+    : [];
   return [
     point('get', 'read.byId', [contractArg('mdmId', 'selector', idPath)], presentWhen(fields, [idPath]), 'get'),
     {
@@ -775,7 +781,7 @@ function roleGetAndAttach(
       shape: 'write',
       capabilities: [attachCapability],
       alternative: false,
-      when: [],
+      when,
       arguments: [
         priorArg('mdmId', 'selector', ['get'], 'mdmId'),
         literalArg('role', 'parameter', role, 'role'),

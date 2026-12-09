@@ -361,6 +361,7 @@ function resolveMdm(
     contractUnread: read.unread.join('; '),
     operation: usecase.operation,
     ...(usecase.arrivalRoleKey ? { arrivalRoleKey: usecase.arrivalRoleKey } : {}),
+    ...(usecase.arrivalRoleKey === 'mdmId' ? roleSubtypeArg(request, entity.entityId) : {}),
     ...choiceArg(usecase, request),
   });
   // d1_435: a create that gives the role to a chosen user binds calls with no capability `capabilityApplies` names: it is no missing capability.
@@ -426,6 +427,7 @@ function storedMdm(mdm: D1UsecaseMdm): {
           ...(clause.call ? { call: clause.call } : {}),
           present: clause.present,
           ...(clause.count ? { count: clause.count } : {}),
+          ...(clause.equals ? { equals: clause.equals } : {}),
         })),
         arguments: call.arguments.map(arg => storedArgument(arg)),
         result: [...call.result],
@@ -439,6 +441,7 @@ function storedMdm(mdm: D1UsecaseMdm): {
             ...(clause.call ? { call: clause.call } : {}),
             present: clause.present,
             ...(clause.count ? { count: clause.count } : {}),
+            ...(clause.equals ? { equals: clause.equals } : {}),
           })),
         })) } : {}),
       };

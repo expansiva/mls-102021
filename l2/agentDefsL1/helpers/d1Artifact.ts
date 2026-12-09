@@ -800,13 +800,14 @@ function clauseList(value: unknown, path: string, issues: string[]): void {
       issues.push(`Missing field ${clausePath}.`);
       return;
     }
-    unknownKeys(clause, ['kind', 'path', 'call', 'present', 'count'], clausePath, issues);
+    unknownKeys(clause, ['kind', 'path', 'call', 'present', 'count', 'equals'], clausePath, issues);
     const kind = needString(clause, 'kind', clausePath, issues);
     oneOf(kind, ['contract', 'prior'], `${clausePath}.kind`, issues);
     needString(clause, 'path', clausePath, issues);
     if (clause.call !== undefined) needString(clause, 'call', clausePath, issues);
     needBoolean(clause, 'present', clausePath, issues);
     if (clause.count !== undefined) oneOf(needString(clause, 'count', clausePath, issues), ['many'], `${clausePath}.count`, issues);
+    if (clause.equals !== undefined) needString(clause, 'equals', clausePath, issues);
   });
 }
 

@@ -26,8 +26,14 @@ import { isRoleEntity, roleIdField, roleKeyFrom } from '/_102021_/l2/agentDefsL1
 import { ns5ArrivalEffects, type Ns5ArrivalEntityEffects } from '/_102035_/l2/solution/arrivalEffects.js';
 import { checkIntegrationFit, type IntegrationFitModule, type IntegrationFitNeed } from '/_102035_/l2/solution/integrationFit.js';
 import type { Ns5IntegrationArtifact, Ns5OntologyAnyEntity } from '/_102035_/l2/solution/types.js';
+import { mdmPlatformCatalog } from '/_102034_/l4/ontology/platform.defs.js';
 
-/** One `inbound` line with `kind: 'event'`. The platform's own events (`from: organization`) have no module publisher: no route. */
+/** Event ids the platform catalog declares. Read from `platform.defs.ts`, not from a list written here. */
+function platformEventIds(): ReadonlySet<string> {
+  return new Set(mdmPlatformCatalog.events.map(event => event.eventId));
+}
+
+/** One `inbound` line with `kind: 'event'`. `from: organization` is a route only for an event id the platform catalog declares (d1_443). */
 export interface D1ConsumeLine {
   from: string;
   eventId: string;
@@ -56,7 +62,9 @@ export function consumeLinesOf(integration: Readonly<Record<string, unknown>>): 
     if (!isRecord(row) || row.kind !== 'event') continue;
     const from = text(row.from);
     const eventId = text(row.event) || text(row.id);
-    if (!from || from === 'organization' || !isSafeToken(from) || !isSafeToken(eventId)) continue;
+    // d1_443: an organization event is the platform's. Any other id stays out (the reason is recorded in deriveConsumeRequests).
+    if (!from || !isSafeToken(from) || !isSafeToken(eventId)) continue;
+    if (from === 'organization' && !platformEventIds().has(eventId)) continue;
     const line: D1ConsumeLine = {
       from,
       eventId,
@@ -95,6 +103,22 @@ export interface DeriveConsumeInput {
    * The caller still runs process and route assignment on it, so the usecases stay as they are today.
    */
   held?: D1SelectedRequest[];
+}
+
+/** An `from: organization` event that the catalog does not declare. The line never became a request. */
+function noteUndeclaredOrganizationEvents(input: DeriveConsumeInput): void {
+  const integration = input.integration;
+  if (!integration || !Array.isArray(integration.inbound)) return;
+  const catalog = platformEventIds();
+  const path = `l4/${input.moduleName}/integration.defs.ts`;
+  for (const row of integration.inbound) {
+    if (!isRecord(row) || row.kind !== 'event' || text(row.from) !== 'organization') continue;
+    const eventId = text(row.event) || text(row.id);
+    if (!eventId || catalog.has(eventId)) continue;
+    const consumes = `organization.${eventId}`;
+    const route = `${input.moduleName}.organization.${eventId}`;
+    input.problems.push({ severity: 'review', code: 'ORG_EVENT_NOT_IN_CATALOG', path, message: `Event ${consumes} is not declared in the platform catalog (mls-102034/l4/ontology/platform.defs.ts). No route.`, ownerRef: route } as D1InputProblem);
+  }
 }
 
 function mapRows(value: unknown): D1InboundMap[] {
@@ -170,10 +194,26 @@ function usecaseRefusal(
   return '';
 }
 
+/** Fields the module owns on a role (`owner: 'module'`). `0` when that namespace is absent or empty. */
+function moduleOwnedFieldCount(entity: unknown): number {
+  let count = 0;
+  const walk = (node: unknown): void => {
+    if (!isRecord(node)) return;
+    if (node.owner === 'module' && isRecord(node.fields)) {
+      count += Object.keys(node.fields).length;
+      return;
+    }
+    for (const value of Object.values(node)) walk(value);
+  };
+  walk(isRecord(entity) ? entity.record : undefined);
+  return count;
+}
+
 /** One request per event line. The page is the publisher module; the route is `<module>.<publisher>.<eventId>`. */
 export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequest[] {
   const requests: D1SelectedRequest[] = [];
   const seen = new Set<string>();
+  noteUndeclaredOrganizationEvents(input);
   const needsOf = arrivalNeeds(input);
   const lines = [...input.lines].sort((left, right) => `${left.from}.${left.eventId}`.localeCompare(`${right.from}.${right.eventId}`));
   for (const line of lines) {
@@ -193,6 +233,23 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
     const upserts: ArrivalUpsert[] = [];
     let roleHeld = false;
     const { entries } = line;
+    if (line.from === 'organization' && !platformEventIds().has(line.eventId)) {
+      input.problems.push({ severity: 'review', code: 'ORG_EVENT_NOT_IN_CATALOG', path, message: `Event ${consumes} is not declared in the platform catalog (mls-102034/l4/ontology/platform.defs.ts). No route.`, ownerRef: route } as D1InputProblem);
+      continue;
+    }
+    // d1_443 s1b: update/inactivate of a role whose module namespace has no field only confirms the receipt.
+    // A role that does have a module field is a named gap: the generator does not invent the write.
+    if (line.from === 'organization' && entries.length > 0 && entries.every(entry => isRoleEntity(input.entities[entry.entityId]) && entry.effects.length > 0 && entry.effects.every(effect => effect === 'update'))) {
+      const withFields = entries.filter(entry => moduleOwnedFieldCount(input.entities[entry.entityId]) > 0);
+      if (withFields.length > 0) {
+        input.problems.push({ severity: 'review', code: 'ARRIVAL_ORG_MODULE_FIELDS', path, message: `Event ${consumes} updates ${withFields.map(entry => entry.entityId).join(', ')}, and that role has a field in the module namespace. No write was invented.`, ownerRef: route } as D1InputProblem);
+        continue;
+      }
+      const names = entries.map(entry => entry.entityId).join(', ');
+      input.problems.push({ severity: 'review', code: 'ARRIVAL_ORG_NOTHING_TO_WRITE', path, message: `Event ${consumes} updates ${names}, and the module namespace has no field. The state is read from the MDM, so the route only confirms the receipt: no usecase and no attachRole.`, ownerRef: route } as D1InputProblem);
+      requests.push({ route, pageId: line.from, kind: 'cmd', writes: '', outputs: [], params: [], uses: [], consumes });
+      continue;
+    }
     // d1_225: a line that writes nothing is a route that only confirms the receipt: no usecase, so no effect to name (and none is asked for).
     // d1_232: an effect that is not create, update or a transition with a transitionRef names no usecase: the line is refused, whole.
     const unusable = entries.flatMap(entry => entry.effects.length === 0
@@ -219,7 +276,10 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
           refusalOf: usecaseId => usecaseRefusal(entry.entityId, operation, usecaseId, input.entities, input.plannedIds, input.removedIds),
         });
       }
-      if (isUpsert(entry) && isRoleEntity(input.entities[entry.entityId])) {
+      if (line.from === 'organization' && entry.effects.includes('create') && isRoleEntity(input.entities[entry.entityId])) {
+        // d1_443: the id is `mdmId` on the thin payload. The same get → attachRole path as d1_446. The subtype filter is on that plan.
+        upserts.push({ entityId: entry.entityId, key: [roleIdField(input.entities[entry.entityId])], keyKind: 'mdmId', keyFrom: 'mdmId' });
+      } else if (isUpsert(entry) && isRoleEntity(input.entities[entry.entityId])) {
         // d1_429: a role of the MDM is found by the id the fk row of the map carries, not by a key of its own. A gap (no fk row, or what to do when the person is not there is unsaid) holds the arrival.
         const keyFrom = roleKeyFrom(line, entry.entityId, input.entities);
         if (!keyFrom) {

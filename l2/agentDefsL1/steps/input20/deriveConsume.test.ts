@@ -217,3 +217,71 @@ void test('d1_415: a publisher with no L4 is pending noSource and does not throw
   assert.deepEqual(pending[0]?.needs, [{ field: 'Item.qty', from: 'Lot.qty', status: 'noSource' }]);
   assert.equal(usecases.some(item => item.usecaseId === 'createItem'), true);
 });
+
+function productRole(fields: Record<string, unknown>): Record<string, unknown> {
+  return {
+    kind: 'role',
+    subtype: 'Product',
+    record: { fields: { details: { properties: { compras: { owner: 'module', fields } } } } },
+  };
+}
+
+function organizationRun(item: Record<string, unknown>, entity: Record<string, unknown> = productRole({})) {
+  const problems: D1InputProblem[] = [];
+  const usecases: D1SelectedUsecase[] = [];
+  const integration = { inbound: [{ id: 'e', kind: 'event', from: 'organization', ...item }] };
+  const requests = deriveConsumeRequests({
+    moduleName: MODULE,
+    lines: consumeLinesOf(integration),
+    usecases,
+    problems,
+    entities: { Produto: entity },
+    plannedIds: new Map(),
+    removedIds: new Set(),
+    takenPages: new Set(),
+    integration,
+  });
+  return { requests, problems, usecases };
+}
+
+void test('d1_443: mdmCreated on a role is a route that gets by mdmId, filters by the role subtype and attachRole', () => {
+  const { requests, problems, usecases } = organizationRun({ event: 'mdmCreated', entityEffects: [{ entityId: 'Produto', effects: ['create'] }] });
+  assert.deepEqual(problems.filter(item => item.severity === 'error'), []);
+  const request = requests[0];
+  assert.ok(request);
+  assert.equal(request.consumes, 'organization.mdmCreated');
+  assert.deepEqual(request.uses, ['createProduto']);
+  assert.deepEqual(request.upserts, [{ entityId: 'Produto', key: ['id'], keyKind: 'mdmId', keyFrom: 'mdmId' }]);
+  assert.equal(usecases.some(item => item.usecaseId === 'createProduto'), true);
+});
+
+void test('d1_443: an organization event outside the platform catalog is left out, with the reason', () => {
+  const { requests, problems } = organizationRun({ event: 'personAdded', entityEffects: [{ entityId: 'Produto', effects: ['create'] }] });
+  assert.deepEqual(requests, []);
+  assert.deepEqual(problems.map(item => [item.code, item.severity]), [['ORG_EVENT_NOT_IN_CATALOG', 'review']]);
+});
+
+void test('d1_443: a module arrival is the route of today', () => {
+  const { requests, problems } = run(consumeLinesOf(INBOUND));
+  assert.deepEqual(requests.map(item => item.consumes), ['purchasing.goodsReceived', 'sales.orderClosed']);
+  assert.equal(problems.some(item => item.code === 'ORG_EVENT_NOT_IN_CATALOG'), false);
+});
+
+void test('d1_443: mdmUpdated on a role with an empty module namespace confirms the receipt and writes nothing', () => {
+  const { requests, problems, usecases } = organizationRun({ event: 'mdmUpdated', entityEffects: [{ entityId: 'Produto', effects: ['update'] }] });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.consumes, 'organization.mdmUpdated');
+  assert.deepEqual(requests[0]?.uses, []);
+  assert.equal(requests[0]?.upserts, undefined);
+  assert.deepEqual(usecases, []);
+  assert.deepEqual(problems.map(item => [item.code, item.severity]), [['ARRIVAL_ORG_NOTHING_TO_WRITE', 'review']]);
+  const inactivated = organizationRun({ event: 'mdmInactivated', entityEffects: [{ entityId: 'Produto', effects: ['update'] }] });
+  assert.equal(inactivated.requests[0]?.consumes, 'organization.mdmInactivated');
+  assert.deepEqual(inactivated.requests[0]?.uses, []);
+  const withField = organizationRun(
+    { event: 'mdmUpdated', entityEffects: [{ entityId: 'Produto', effects: ['update'] }] },
+    productRole({ skuNote: { type: 'string' } }),
+  );
+  assert.deepEqual(withField.requests, []);
+  assert.deepEqual(withField.problems.map(item => item.code), ['ARRIVAL_ORG_MODULE_FIELDS']);
+});

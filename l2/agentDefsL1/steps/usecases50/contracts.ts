@@ -420,6 +420,11 @@ export interface D1MdmClause {
   present: boolean;
   /** `many`: the prior list has more than one item. Absent: only `present` applies. */
   count?: 'many';
+  /**
+   * d1_443: the prior value equals this text.
+   * For `path: 'subtype'`, the value is `details.subtype`, else `index.subtype`.
+   */
+  equals?: string;
 }
 
 /** The contact channel has more than one owner. The plan refuses instead of picking one. */

@@ -544,6 +544,13 @@ function mdmBody(definition: M1Definition, entity: M1Definition, subtype: string
   const lines = [
     '  const body = input as unknown as Record<string, unknown>;',
     '  const present = (value: unknown): boolean => value !== undefined && value !== null && value !== \'\';',
+    '  const subtypeOf = (row: unknown): unknown => {',
+    '    if (!row || typeof row !== \'object\') return undefined;',
+    '    const record = row as Record<string, unknown>;',
+    '    const details = record.details && typeof record.details === \'object\' ? record.details as Record<string, unknown> : undefined;',
+    '    const index = record.index && typeof record.index === \'object\' ? record.index as Record<string, unknown> : undefined;',
+    '    return details?.subtype ?? index?.subtype ?? record.subtype;',
+    '  };',
     '  const readPath = (source: unknown, path: string): unknown => {',
     '    let node: unknown = source;',
     '    for (const part of path.split(\'.\')) {',
@@ -658,14 +665,14 @@ function callBody(call: MdmCall, subtype: string, precondition: string): string 
     const args = call.args.map(arg => `String(readPath(body, ${JSON.stringify(arg.path)}))`).join(', ');
     return [
       `const found = await ctx.mdm.entity.${call.method}(${args});`,
-      `remember(${JSON.stringify(call.id)}, found ? { mdmId: found.mdmId, version: found.version, details: found.details } as Record<string, unknown> : null);`,
+      `remember(${JSON.stringify(call.id)}, found ? { mdmId: found.mdmId, version: found.version, details: found.details, index: found.index } as Record<string, unknown> : null);`,
     ].join('\n');
   }
   if (key === 'entity.get' || key === 'read.byId') {
     const path = call.args.find(arg => arg.originKind === 'contract')?.path ?? 'id';
     return [
       `const found = await ctx.mdm.entity.get({ mdmId: String(readPath(body, ${JSON.stringify(path)})) });`,
-      `remember(${JSON.stringify(call.id)}, { mdmId: found.mdmId, version: found.version, details: found.details } as Record<string, unknown>);`,
+      `remember(${JSON.stringify(call.id)}, { mdmId: found.mdmId, version: found.version, details: found.details, index: found.index } as Record<string, unknown>);`,
     ].join('\n');
   }
   if (key === 'entity.create') {
@@ -745,6 +752,10 @@ function whenExpr(call: MdmCall): string {
       return clause.present ? check : `!(${check})`;
     }
     if (clause.kind === 'prior') {
+      if (clause.equals) {
+        const row = `priors[${JSON.stringify(clause.call)}]`;
+        return `(subtypeOf(${row}) === ${JSON.stringify(clause.equals)})`;
+      }
       const check = `present(priors[${JSON.stringify(clause.call)}][${JSON.stringify(clause.path)}])`;
       return clause.present ? check : `!(${check})`;
     }
@@ -825,6 +836,8 @@ interface MdmWhen {
   path: string;
   call: string;
   present: boolean;
+  /** d1_443: prior `details.subtype`, else `index.subtype`, equals this text. */
+  equals?: string;
 }
 
 interface MdmCall {
@@ -850,6 +863,7 @@ function mdmCalls(definition: M1Definition): MdmCall[] {
       path: text(clause.path),
       call: text(clause.call),
       present: clause.present !== false,
+      ...(typeof clause.equals === 'string' && clause.equals ? { equals: clause.equals } : {}),
     })) : [];
     const args = Array.isArray(item.arguments) ? item.arguments.filter(isRecord).map(arg => {
       const origin = isRecord(arg.origin) ? arg.origin : {};
