@@ -1103,6 +1103,27 @@ void test('d1_435: the create of a role with locate.users and no register.* read
   assert.deepEqual(unread.gaps.map(gap => gap.code), ['MDM_CONTRACT_UNREAD']);
 });
 
+void test('d1_446: an arrival role key is get plus attachRole, and register.createOrAttach is not planned', () => {
+  const fields = [{ path: 'Invoice.payerId', type: 'uuid', optional: false }, { path: 'details.identification.name', type: 'string', optional: false }];
+  const base = {
+    entityId: 'Payer',
+    namespace: 'finance',
+    capabilities: ['read.byId', 'register.createOrAttach'],
+    platformFields: ['details.identification.name'],
+    operation: 'create',
+    outputFields: [{ path: 'id' }],
+    arrivalRoleKey: 'Invoice.payerId',
+  };
+  const mdm = mdmForOperation({ ...base, inputFields: fields } as never);
+  assert.deepEqual(mdm.calls.map(call => call.method), ['get', 'attachRole']);
+  assert.equal(mdm.calls.some(call => call.method === 'create' || call.capabilities.includes('register.createOrAttach')), false);
+  assert.equal(mdm.calls[0].arguments.find(arg => arg.name === 'mdmId')?.path, 'Invoice.payerId');
+  assert.deepEqual(mdm.gaps, []);
+  const noRead = mdmForOperation({ ...base, capabilities: ['register.createOrAttach'], inputFields: fields } as never);
+  assert.deepEqual(noRead.calls, []);
+  assert.deepEqual(noRead.gaps.map(gap => gap.code), ['MDM_ARGUMENT_UNBOUND']);
+});
+
 void test('d1_435: a role with register.createOrAttach keeps its plan, and a role with neither locate.users nor register.* stays with no call', () => {
   const fields = [{ path: 'id', type: 'uuid', optional: false }, { path: 'details.identification.name', type: 'string', optional: false }];
   const registers = mdmForOperation({ entityId: 'Member', namespace: 'team', capabilities: ['locate.users', 'read.byId', 'register.createOrAttach'], platformFields: ['details.identification.name'], operation: 'create', inputFields: fields, outputFields: [{ path: 'id' }] } as never);

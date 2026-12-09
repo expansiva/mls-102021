@@ -325,6 +325,11 @@ export interface MdmBindInput {
    * Absent: the person `create` does not send `subtype`.
    */
   roleSubtype?: string;
+  /**
+   * d1_446: the arrival found this role by the mapped person id (`roleKeyFrom`).
+   * The plan is get by that path, then attachRole. The arrival does not create a person.
+   */
+  arrivalRoleKey?: string;
 }
 
 /** One field of the usecase signature output. */
@@ -352,6 +357,7 @@ export function bindMdm(input: MdmBindInput): MdmBindResult {
   const skipped = new Set<string>();
   const fields = input.inputFields ?? null;
   const reason = fields ? '' : (input.contractUnread?.trim() || 'contract absent');
+  const arrivalKey = input.arrivalRoleKey?.trim() ?? '';
   const platformCapability = input.selected.includes('edit.platformFields')
     ? 'edit.platformFields'
     : input.selected.includes('register.createOrAttach')
@@ -360,7 +366,7 @@ export function bindMdm(input: MdmBindInput): MdmBindResult {
   const platform = fields && platformCapability
     ? platformPatches(input, platformCapability, gaps)
     : [];
-  if (selected.has('edit.platformFields') || selected.has('edit.moduleNamespace')) {
+  if (!arrivalKey && (selected.has('edit.platformFields') || selected.has('edit.moduleNamespace'))) {
     if (!fields) {
       if (selected.has('edit.platformFields')) refuseUnread(gaps, 'edit.platformFields', reason);
       if (selected.has('edit.moduleNamespace')) refuseUnread(gaps, 'edit.moduleNamespace', reason);
@@ -370,7 +376,10 @@ export function bindMdm(input: MdmBindInput): MdmBindResult {
     }
   }
 
-  if (selected.has('register.createOrAttach') || selected.has('create')) {
+  // d1_446: an arrival that already carries the person id marks the role. It does not register a person, even when the role has `register.createOrAttach`.
+  if (arrivalKey) {
+    calls.push(...attachArrivalRoleCalls(input, role, fields, reason, gaps, arrivalKey));
+  } else if (selected.has('register.createOrAttach') || selected.has('create')) {
     if (selected.has('create') && !selected.has('register.createOrAttach')) {
       gaps.push(knownGap('create'));
     } else if (!fields) {
@@ -381,8 +390,8 @@ export function bindMdm(input: MdmBindInput): MdmBindResult {
   }
 
   // d1_435: the `create` of a role of people who already exist as users of the organization (`locate.users`, and no `register.*`) gives the role to the person the route chose: read that person by the id of the
-  // input, then `attachRole` citing what was read. It creates no person. A role with `register.*` keeps the plan above; a role with neither stays a gap.
-  if (attachesChosenUser(input, selected)) calls.push(...attachChosenUserCalls(input, role, fields, reason, gaps));
+  // input, then `attachRole` citing what was read. It creates no person. A role with `register.*` keeps the plan above; a role with neither stays a gap. An arrival key does not use this trigger.
+  if (!arrivalKey && attachesChosenUser(input, selected)) calls.push(...attachChosenUserCalls(input, role, fields, reason, gaps));
 
   const listsUsers = input.capabilities.includes('locate.users') || selected.has('locate.users');
   for (const name of READ_CAPABILITIES) {
@@ -442,6 +451,8 @@ export function bindMdm(input: MdmBindInput): MdmBindResult {
     if (skipped.has(name)) continue;
     if (planned.some(call => call.capabilities.includes(name))) continue;
     if (gaps.some(gap => gap.capability === name)) continue;
+    // The arrival marks a person it already names. Register and edit are not missing calls.
+    if (arrivalKey && (name === 'create' || name.startsWith('register.') || name.startsWith('edit.'))) continue;
     gaps.push(knownGap(name));
   }
 
@@ -713,14 +724,47 @@ function attachChosenUserCalls(
     });
     return [];
   }
+  return roleGetAndAttach(role, 'id', fields, 'locate.users');
+}
+
+/** d1_446: the same pair as d1_435, with the id read from the arrival's mapped field. */
+function attachArrivalRoleCalls(
+  input: MdmBindInput,
+  role: string,
+  fields: readonly MdmInputField[] | null,
+  reason: string,
+  gaps: D1MdmGap[],
+  idPath: string,
+): D1MdmPlannedCall[] {
+  if (!fields) {
+    refuseUnread(gaps, 'read.byId', reason);
+    return [];
+  }
+  if (!input.capabilities.includes('read.byId') || !fields.some(field => field.path === idPath)) {
+    gaps.push({
+      capability: 'read.byId',
+      code: 'MDM_ARGUMENT_UNBOUND',
+      evidence: `The arrival gives ${role} to the person named by \`${idPath}\`: it reads that person by id, and the input has no \`${idPath}\` or the role has no read.byId.`,
+    });
+    return [];
+  }
+  return roleGetAndAttach(role, idPath, fields, 'read.byId');
+}
+
+function roleGetAndAttach(
+  role: string,
+  idPath: string,
+  fields: readonly MdmInputField[],
+  attachCapability: string,
+): D1MdmPlannedCall[] {
   return [
-    point('get', 'read.byId', [contractArg('mdmId', 'selector', 'id')], presentWhen(fields, ['id']), 'get'),
+    point('get', 'read.byId', [contractArg('mdmId', 'selector', idPath)], presentWhen(fields, [idPath]), 'get'),
     {
       id: 'attachRole',
       method: 'attachRole',
       target: 'entity',
       shape: 'write',
-      capabilities: ['locate.users'],
+      capabilities: [attachCapability],
       alternative: false,
       when: [],
       arguments: [

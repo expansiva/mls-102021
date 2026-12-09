@@ -146,6 +146,8 @@ export interface D1UsecaseSelection {
   affects?: string[];
   routes: string[];
   defPath: string;
+  /** d1_446: the mapped person id of an arrival that only marks this role. Absent on any other usecase. */
+  arrivalRoleKey?: string;
 }
 
 /** The L4 transition this usecase runs. Never the usecaseId. */

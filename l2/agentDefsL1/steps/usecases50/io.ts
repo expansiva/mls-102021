@@ -327,6 +327,36 @@ function problemKey(problem: D1UsecaseProblem): string {
   return `${problem.path}\u0000${problem.code}\u0000${problem.message}`;
 }
 
+/**
+ * d1_446 s1c. The mapped person id when every route of the usecase that became a request
+ * marks this role by the same field. A held arrival stays on `usecase.routes` and is absent
+ * from `requests`, so it does not count. A screen route that did become a request still counts
+ * and turns the key off. A usecase whose routes are all held has no key.
+ */
+export function arrivalRoleKeyOf(
+  usecase: { entity: string; routes: readonly string[] },
+  requests: D1InputSnapshot['selection']['requests'],
+): { arrivalRoleKey: string } | Record<string, never> {
+  const left = new Set(requests.map(request => request.route));
+  const released = usecase.routes.filter(route => left.has(route));
+  if (!released.length) return {};
+  const counting = new Set(released);
+  const fromRoute = new Map<string, string>();
+  for (const request of requests) {
+    if (!counting.has(request.route) || !request.consumes) continue;
+    for (const upsert of request.upserts ?? []) {
+      if (upsert.entityId !== usecase.entity || upsert.keyKind !== 'mdmId' || !upsert.keyFrom) continue;
+      const prior = fromRoute.get(request.route);
+      if (prior && prior !== upsert.keyFrom) return {};
+      fromRoute.set(request.route, upsert.keyFrom);
+    }
+  }
+  if (!released.every(route => fromRoute.has(route))) return {};
+  const keys = new Set(released.map(route => fromRoute.get(route)));
+  if (keys.size !== 1) return {};
+  return { arrivalRoleKey: [...keys][0] ?? '' };
+}
+
 async function usecaseRequest(
   project: number,
   moduleName: string,
@@ -358,6 +388,7 @@ async function usecaseRequest(
     routes: [...usecase.routes],
     defPath: snapshot.files.find(file => file.artifactType === 'usecase' && file.identity === usecase.usecaseId)?.defPath
       || `l1/${moduleName}/layer_2_application/usecases/${usecase.usecaseId}.defs.ts`,
+    ...arrivalRoleKeyOf(usecase, snapshot.selection.requests),
   }));
   const ports = persistence.ports.map(port => ({
     portId: port.portId,

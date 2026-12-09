@@ -22,7 +22,7 @@ import {
 import { L1_OPERATIONS } from '/_102021_/l2/helpers/l1Defs/operations.js';
 import { INBOUND_OPERATION_OF_EFFECT } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalPairs.js';
 import { isUpsert, upsertKeyOf, type ArrivalUpsert } from '/_102021_/l2/helpers/l1Defs/arrivalUpsert.js';
-import { arrivalNotFoundKey, arrivalNotFoundOutcome, isRoleEntity, roleIdField, roleKeyFrom } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalNotFound.js';
+import { isRoleEntity, roleIdField, roleKeyFrom } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalNotFound.js';
 import { ns5ArrivalEffects, type Ns5ArrivalEntityEffects } from '/_102035_/l2/solution/arrivalEffects.js';
 import { checkIntegrationFit, type IntegrationFitModule, type IntegrationFitNeed } from '/_102035_/l2/solution/integrationFit.js';
 import type { Ns5IntegrationArtifact, Ns5OntologyAnyEntity } from '/_102035_/l2/solution/types.js';
@@ -226,13 +226,11 @@ export function deriveConsumeRequests(input: DeriveConsumeInput): D1SelectedRequ
           input.problems.push({ severity: 'review', code: 'ARRIVAL_ROLE_WITHOUT_KEY', path, message: `Route ${route} creates or updates ${entry.entityId}, a role of the MDM, and no row of the map carries the id of the person: a field of another entity of the event that is a fk to ${entry.entityId}. The map of the L4 must bring it.`, ownerRef: route } as D1InputProblem);
           roleHeld = true;
         } else {
-          const gap = input.arrivalNotFound?.gaps.find(item => item.consumes === consumes && item.entityId === entry.entityId);
-          const outcome = arrivalNotFoundOutcome(gap, input.arrivalNotFound?.answers.get(arrivalNotFoundKey(consumes, entry.entityId)) ?? '', { consumes, entityId: entry.entityId });
-          if ('code' in outcome) {
-            input.problems.push({ severity: 'review', code: outcome.code, path, message: outcome.message, ownerRef: route } as D1InputProblem);
-            roleHeld = true;
-          } else {
-            upserts.push({ entityId: entry.entityId, key: [roleIdField(input.entities[entry.entityId])], keyKind: 'mdmId', keyFrom, notFound: outcome.choice });
+          // d1_446: the id is a reference. A stored `create` answer is not read. No role field on the map means the write is only attachRole.
+          upserts.push({ entityId: entry.entityId, key: [roleIdField(input.entities[entry.entityId])], keyKind: 'mdmId', keyFrom });
+          const roleField = (line.maps ?? []).some(row => row.from.trim() !== '' && row.field.startsWith(`${entry.entityId}.`));
+          if (!roleField) {
+            input.problems.push({ severity: 'review', code: 'ARRIVAL_ROLE_ATTACH_ONLY', path, message: `Route ${route} marks ${entry.entityId} on the person named by ${keyFrom}. The map brings no field of the role, so nothing is written beyond attachRole.`, ownerRef: route } as D1InputProblem);
           }
         }
       } else if (isUpsert(entry)) {

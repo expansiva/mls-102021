@@ -342,8 +342,11 @@ function resolveMdm(
     return null;
   }
   const selected = (entity.capabilities || []).filter(name => capabilityApplies(name, usecase.operation));
+  const withArrivalKey = usecase.arrivalRoleKey && !input.some(field => field.name === usecase.arrivalRoleKey)
+    ? [...input, { name: usecase.arrivalRoleKey }]
+    : input;
   const read = mdmInputFields(
-    withChosenId(request, entity, usecase, input),
+    withChosenId(request, entity, usecase, withArrivalKey),
     preconditionsFor(request.files, request.moduleName, entity.entityId, entity.fields),
     declaredFieldsFor(request.files, request.moduleName, entity.entityId, entity.fields),
   );
@@ -357,6 +360,7 @@ function resolveMdm(
     outputFields: output.map(field => ({ path: field.name })),
     contractUnread: read.unread.join('; '),
     operation: usecase.operation,
+    ...(usecase.arrivalRoleKey ? { arrivalRoleKey: usecase.arrivalRoleKey } : {}),
     ...choiceArg(usecase, request),
   });
   // d1_435: a create that gives the role to a chosen user binds calls with no capability `capabilityApplies` names: it is no missing capability.

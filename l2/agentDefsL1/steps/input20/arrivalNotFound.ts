@@ -1,9 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/input20/arrivalNotFound.ts" enhancement="_blank"/>
 
-// d1_429: an arrival that creates or updates an entity that is a ROLE of the MDM (`kind: role`) finds the person by the id its fk row of the map carries (`Titulo.pagadorId` <- `MonthlyFee.studentId`):
-// the role is a mark on a person, and the id of the role is the id of the person. What the module does when that person is not there is not a rule of the generator: it is what the prose of the L4 says,
-// asked once per entry (resolve25, one unit, closed choices). The code checks what the model answers before it is written: `create` is a choice only when the map brings the required fields of the
-// creation (the generator does not invent data the event does not carry); `none` is a gap with the prose that is missing. A gap holds the arrival, as the other arrivals that wait for the L4.
+// d1_446: an arrival that creates or updates a role of the MDM and whose map carries the person id (`roleKeyFrom`) does not ask what to do. The id is a reference: the usecase reads the person and marks the role.
+// An entry with no such row is not a question either: deriveConsume holds it as ARRIVAL_ROLE_WITHOUT_KEY. A stored answer is not read back into the route.
 
 import { D1_ARRIVAL_NOT_FOUND_ROUTE_PREFIX, D1_GAP_NONE, type D1ArrivalNotFoundChoice, type D1ArrivalNotFoundGap } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 
@@ -65,65 +63,10 @@ export function roleKeyFrom(line: ArrivalNotFoundLine, roleId: string, entities:
   return '';
 }
 
-/** The leaves the creation of the entity must fill: required, not derived by the platform, not a group. A group is walked into. */
-export function requiredCreationFields(entity: unknown): string[] {
-  const fields = isRecord(entity) && isRecord(entity.record) && isRecord(entity.record.fields) ? entity.record.fields : {};
-  const out: string[] = [];
-  const walk = (body: Rec, prefix: string): void => {
-    for (const [name, value] of Object.entries(body)) {
-      if (!isRecord(value)) continue;
-      const path = prefix ? `${prefix}.${name}` : name;
-      if (path === 'id' || path === 'version') continue;
-      const nested = isRecord(value.fields) ? value.fields : null;
-      if (nested) { walk(nested, path); continue; }
-      if (value.required === true && value.derived !== true && value.type !== 'object') out.push(path);
-    }
-  };
-  walk(fields, '');
-  return out;
-}
-
-/** The capabilities of the role, as the L4 writes them: `id: text`. */
-function capabilitiesOf(entity: unknown): string[] {
-  const capabilities = isRecord(entity) && isRecord(entity.capabilities) ? entity.capabilities : {};
-  return Object.entries(capabilities).filter(([, text]) => typeof text === 'string' && text.trim() !== '').map(([id, text]) => `- ${id}: ${String(text).trim()}`);
-}
-
-/** One gap per entry of an arrival that creates and/or updates a role of the MDM, found by the id of the map. Sorted by `consumes` and entity. An entry with no fk row in the map asks nothing: it is held for ARRIVAL_ROLE_WITHOUT_KEY. */
+/** d1_446: no arrival asks this question. The person id on the map is a reference; a missing row is ARRIVAL_ROLE_WITHOUT_KEY. */
 export function arrivalNotFoundGaps(input: { lines: readonly ArrivalNotFoundLine[]; entities: Readonly<Record<string, unknown>> }): D1ArrivalNotFoundGap[] {
-  const gaps: D1ArrivalNotFoundGap[] = [];
-  for (const line of input.lines) {
-    for (const entry of line.entries) {
-      const entity = input.entities[entry.entityId];
-      if (!isRoleEntity(entity) || !(entry.effects.includes('create') || entry.effects.includes('update'))) continue;
-      const keyFrom = roleKeyFrom(line, entry.entityId, input.entities);
-      if (!keyFrom) continue;
-      const mapped = new Set((line.maps ?? []).filter(row => row.from.trim() !== '').map(row => row.field));
-      const required = requiredCreationFields(entity);
-      const missing = required.filter(path => !mapped.has(`${entry.entityId}.${path}`));
-      const consumes = `${line.from}.${line.eventId}`;
-      const description = isRecord(entity) ? textOf(entity.description) : '';
-      const capabilities = capabilitiesOf(entity);
-      const rows = (line.maps ?? []).map(row => `- ${row.field} <- ${row.from.trim() || '(fixed by the event)'}`);
-      gaps.push({
-        consumes,
-        entityId: entry.entityId,
-        keyFrom,
-        candidates: [...ARRIVAL_NOT_FOUND_CHOICES],
-        missing,
-        reason: [
-          `The event ${consumes} reaches this module and ${entry.effects.join(' and ')} ${entry.entityId}. ${entry.entityId} is a role of the person registry (MDM): the id the event carries in ${keyFrom} is the id of a person, and the role is a mark on that person.`,
-          line.description ? `What the event is, in the L4: ${line.description}` : 'The event has no description in the L4.',
-          description ? `What ${entry.entityId} is, in the L4: ${description}` : `${entry.entityId} has no description in the L4.`,
-          ...(capabilities.length ? [`What the L4 says ${entry.entityId} can do:`, ...capabilities] : []),
-          'The map of the event:',
-          ...rows,
-          `When the person with that id is not found, what does the module do, by what the L4 above says? refuse (the arrival is refused with a reason and nothing is written), skip (the arrival ends with nothing written and no refusal), create (the person is created with what the map brings), or none when the text does not say.`,
-        ].join('\n'),
-      });
-    }
-  }
-  return gaps.sort((left, right) => `${left.consumes}\u0000${left.entityId}`.localeCompare(`${right.consumes}\u0000${right.entityId}`));
+  void input;
+  return [];
 }
 
 /** The choice that is a candidate, or '' (the entry stays a gap). `create` is not a choice when the map misses a required field of the creation. */
