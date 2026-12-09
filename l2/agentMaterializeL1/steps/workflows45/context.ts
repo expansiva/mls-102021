@@ -788,7 +788,7 @@ export async function loadWorkflowContext(ctx: M12Context, unit: M12Unit, repair
     parts.push(section('The schedule helpers (declare them in the file)', [
       '`onTick` starts with `const period = evaluateSchedule(SCHEDULE, now, null)`. `null` means the schedule was not recognised, and then it does not run. `lastRun` is `await lastRunOf(ctx, period, recipient?)`, and the next line is `evaluateSchedule(SCHEDULE, now, lastRun)`. `recipient` is passed only when the business opens one occurrence per person.',
       'The opening of the occurrence passes that same `periodSeed(period, recipient?)` to `occurrenceRecordId`.',
-      fence('ts', scheduledHelpers(facts.processId, facts.occurrence)),
+      fence('ts', scheduledHelpers(facts.processId, facts.occurrence, project, moduleName)),
     ].join('\n\n')));
   }
   for (const ref of platform) {
@@ -1244,7 +1244,7 @@ const WORKFLOW_FUNCTION_SCHEMA: Record<string, unknown> = {
 const ON_TICK_FORM = 'export async function onTick(ctx: RequestContext, now: Date): Promise<void>';
 
 /** `periodSeed` is the only export. `lastRunOf` and the scheduled opening both pass it to `occurrenceRecordId`. */
-export function scheduledHelpers(processId: string, entity: string): string {
+export function scheduledHelpers(processId: string, entity: string, project: string | number, moduleName: string): string {
   return [
     'export function periodSeed(period: Date, recipient?: string): string {',
     '  const text = period.toISOString();',
@@ -1254,8 +1254,8 @@ export function scheduledHelpers(processId: string, entity: string): string {
     'async function lastRunOf(ctx: RequestContext, period: Date, recipient?: string): Promise<Date | null> {',
     `  const recordId = occurrenceRecordId(ctx, '${processId}', periodSeed(period, recipient));`,
     '  const found = await workflowEngine.find(ctx, {',
-    '    project: ctx.sessionContext.project.projectId,',
-    '    module: ctx.moduleId,',
+    `    project: '${project}',`,
+    `    module: '${moduleName}',`,
     `    processId: '${processId}',`,
     `    entity: '${entity}',`,
     '    recordId,',

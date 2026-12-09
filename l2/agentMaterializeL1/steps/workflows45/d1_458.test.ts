@@ -27,7 +27,7 @@ function unit(): M12Unit {
 }
 
 test('d1_458 s2: the scheduled context finds and opens with the same periodSeed', async () => {
-  const helpers = scheduledHelpers('cycle', 'Cycle');
+  const helpers = scheduledHelpers('cycle', 'Cycle', 102099, 'sample');
   const lastRunOf = helpers.slice(helpers.indexOf('async function lastRunOf'));
   assert.match(lastRunOf, /periodSeed\(period, recipient\)/);
   assert.equal(lastRunOf.includes('toISOString'), false);
