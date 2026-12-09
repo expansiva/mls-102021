@@ -690,7 +690,7 @@ function listUsecaseName(unit: M12Unit): string {
 function originText(unit: M12Unit, origin: FieldOrigin, ref: string): string {
   if (origin.kind === 'input') return INPUT_ORIGIN;
   if (origin.kind === 'session') return personOrigin(ref || origin.field);
-  if (origin.kind === 'computed') return 'calculated by the usecase from its own data (a sequence, a planned date), with no read of another entity';
+  if (origin.kind === 'computed') return 'as the l4 description of the field says, with the data the usecase reads';
   if (origin.kind === 'fromRelated') {
     const list = listUsecaseName(unit);
     const entity = list.startsWith('list') ? list.slice('list'.length) : (origin.relationship ?? 'the related record');
@@ -1130,6 +1130,28 @@ export async function loadUsecaseContext(ctx: M12Context, unit: M12Unit, repair?
     parts.push(section(heading, [
       `${importFrom} Read its records through this port and its fields by these names.`,
       shown,
+    ].join('\n\n')));
+  }
+  // d1_439: one section per entity a read dependency names (repositoryPort or list usecase), with the l4
+  // ontology (fields and descriptions). The entity of this usecase is already above. An entity a rule already cites is not repeated.
+  const readEntityIds = new Set<string>();
+  for (const dep of dependencies) {
+    const depEntityId = String(dep.definition.data.entityId ?? '');
+    if (!depEntityId || depEntityId === entityId) continue;
+    if (dep.definition.artifactType === 'repositoryPort') {
+      if (!externalIds.has(depEntityId)) readEntityIds.add(depEntityId);
+      continue;
+    }
+    if (dep.definition.artifactType === 'usecase' && String(dep.definition.data.operation ?? '') === 'list') readEntityIds.add(depEntityId);
+  }
+  for (const readEntityId of [...readEntityIds].sort()) {
+    if (citedBy.has(readEntityId)) continue;
+    const domain = ctx.units.find(item => item.definition.artifactType === 'domainEntity' && String(item.definition.data.entityId ?? '') === readEntityId);
+    if (!domain) continue;
+    const readOntology = await ctx.read(ontologyRef(domain.definition, domain.outputRef));
+    parts.push(section(`Entity read by a dependency: ${readEntityId}`, [
+      'The usecase reads this entity through a repository port or a list usecase. Use its l4 fields and descriptions; do not invent a field.',
+      readOntology ? fence('ts', readOntology.slice(0, 30000)) : '(the l4 ontology of this entity could not be read)',
     ].join('\n\n')));
   }
   // A sibling the recipe derived for the same entity: how this codebase reads ports and builds outputs.

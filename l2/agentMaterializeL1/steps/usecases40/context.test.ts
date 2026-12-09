@@ -690,3 +690,55 @@ test('d1_426: a usecase with pluginsUnavailable gains only the section of the pl
     (globalThis as { mls: unknown }).mls = previous;
   }
 });
+
+test('d1_439: createMonthlyFee shows Plan.dueDay from a read dependency, and computed does not forbid a read', async () => {
+  const previous = globalThis.mls;
+  const rulesInfo: M12FileInfo = { project: PROJECT, level: 4, folder: MODULE, shortName: 'rules', extension: '.defs.ts' };
+  const rulesSource = `export const rules = ${JSON.stringify({ rules: { matriculaAtiva: 'The Enrollment stays active.' } })} as const;\n`;
+  const rulesFile = { ...rulesInfo, status: 'changed', getContent: async () => rulesSource, getValueInfo: async () => ({ content: rulesSource }) };
+  (globalThis as { mls: unknown }).mls = { actualProject: PROJECT, stor: { files: { [keyOf(rulesInfo)]: rulesFile }, getKeyToFile: keyOf } };
+  const planOntologyRef = `_${PROJECT}_/l4/${MODULE}/ontology/Plan.defs.ts`;
+  const enrollmentOntologyRef = `_${PROJECT}_/l4/${MODULE}/ontology/Enrollment.defs.ts`;
+  const feeOntologyRef = `_${PROJECT}_/l4/${MODULE}/ontology/MonthlyFee.defs.ts`;
+  const planOntology = ontology({
+    title: 'Plan',
+    record: { fields: { details: { type: 'object', fields: { dueDay: { type: 'integer', description: 'dia de vencimento do plano' } } } } },
+  });
+  const files = new Map<string, string>([
+    [planOntologyRef, planOntology],
+    [enrollmentOntologyRef, ontology({ title: 'Enrollment', record: { fields: { status: { type: 'string' } } } })],
+    [feeOntologyRef, ontology({ title: 'MonthlyFee', record: { fields: { dueDate: { type: 'date', description: 'Data de vencimento, calculada a partir do dia de vencimento do plano.' } } } })],
+  ]);
+  const fee = unit('domainEntity', 'monthlyFee', { entityId: 'MonthlyFee', storageTarget: 'moduleDatabase', fields: [{ name: 'dueDate', type: 'date' }] }, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/monthlyFee.ts`, [feeOntologyRef]);
+  const plan = unit('domainEntity', 'plan', { entityId: 'Plan', storageTarget: 'moduleDatabase' }, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/plan.ts`, [planOntologyRef]);
+  const enrollment = unit('domainEntity', 'enrollment', { entityId: 'Enrollment', storageTarget: 'moduleDatabase' }, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/enrollment.ts`, [enrollmentOntologyRef]);
+  const planPort = unit('repositoryPort', 'planRepository', { entityId: 'Plan', interfaceName: 'PlanRepository' }, `_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/planRepository.ts`);
+  const enrollmentPort = unit('repositoryPort', 'enrollmentRepository', { entityId: 'Enrollment', interfaceName: 'EnrollmentRepository' }, `_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/enrollmentRepository.ts`);
+  const feePort = unit('repositoryPort', 'monthlyFeeRepository', { entityId: 'MonthlyFee', interfaceName: 'MonthlyFeeRepository' }, `_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/monthlyFeeRepository.ts`);
+  const listPlan = unit('usecase', 'listPlan', {
+    usecaseId: 'listPlan', entityId: 'Plan', operation: 'list',
+    functions: [{ functionName: 'listPlan', input: [], output: [{ name: 'items', type: 'unknown[]' }] }],
+  }, `_${PROJECT}_/l1/${MODULE}/layer_2_application/usecases/listPlan.ts`);
+  const create = unit('usecase', 'createMonthlyFee', {
+    usecaseId: 'createMonthlyFee', entityId: 'MonthlyFee', operation: 'create', rulesApplied: [], effects: [],
+    functions: [{ functionName: 'createMonthlyFee', input: [{ name: 'enrollmentId', type: 'string' }], output: [{ name: 'id', type: 'string' }] }],
+    origins: [{ field: 'dueDate', kind: 'computed' }],
+    rulePlan: [{ ruleId: 'matriculaAtiva', enforcement: 'local', origin: 'l4/fila/rules.defs.ts#matriculaAtiva' }],
+  }, `_${PROJECT}_/l1/${MODULE}/layer_2_application/usecases/createMonthlyFee.ts`, [feeOntologyRef, planPort.defRef, enrollmentPort.defRef, listPlan.defRef, feePort.defRef]);
+  const ctx = { run: { project: PROJECT, module: MODULE }, units: [create, fee, plan, enrollment, planPort, enrollmentPort, feePort, listPlan], read: async (ref: string) => files.get(ref) ?? null };
+  try {
+    const human = (await loadUsecaseContext(ctx as never, create)).human;
+    const planSection = human.split('## Entity read by a dependency: Plan')[1]?.split('\n## ')[0] ?? '';
+    assert.ok(planSection.length > 0, 'Plan is a read dependency and is not cited by a rule');
+    assert.match(planSection, /dueDay/u);
+    assert.match(planSection, /dia de vencimento do plano/u);
+    assert.equal((human.match(/## Entity read by a dependency: Plan/gu) ?? []).length, 1, 'the port and the list usecase share one section');
+    assert.equal(human.includes('## Entity read by a dependency: Enrollment'), false, 'an entity a rule already cites is not repeated');
+    assert.equal(human.includes('## Entity read by a dependency: MonthlyFee'), false, 'the entity of this usecase is already in the context');
+    assert.match(human, /## Entity cited by a rule: domainEntity enrollment/u);
+    assert.match(human, /- dueDate \(date\): as the l4 description of the field says, with the data the usecase reads/u);
+    assert.equal(human.includes('no read of another entity'), false);
+  } finally {
+    (globalThis as { mls: unknown }).mls = previous;
+  }
+});

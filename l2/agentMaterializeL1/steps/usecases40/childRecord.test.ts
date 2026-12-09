@@ -368,7 +368,8 @@ void test('d1_413 s4: origins name the field, and a many child is a list only on
   const lines = systemFieldsOf(ctx, create).map(field => `${field.path}: ${field.origin}`).join('\n');
   assert.match(lines, /colaboradorId \(reference to Colaborador\)|colaboradorId: Colaborador, the person of the session: `ctx\.sessionContext\.person\.mdmId`/u);
   assert.match(lines, /amount: from the input; if the input does not carry it, throw an error that names the field/u);
-  assert.match(lines, /number: calculated by the usecase from its own data/u);
+  assert.match(lines, /number: as the l4 description of the field says, with the data the usecase reads/u);
+  assert.equal(/no read of another entity/u.test(lines), false);
   assert.match(lines, /price: read from MenuItem\.details\.price through the usecase `listMenuItem`/u);
   assert.match(lines, /registrantId: through the MDM call `createPerson` and `attachRole` \(`register\.createOrAttach`\)/u);
   assert.match(lines, /openedAt: the moment of the write/u);
