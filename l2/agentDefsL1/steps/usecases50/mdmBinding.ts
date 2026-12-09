@@ -824,6 +824,24 @@ function platformPatches(input: MdmBindInput, capability: string, gaps: D1MdmGap
   return args;
 }
 
+const ROOT_IDENTIFICATION = ['name', 'docType', 'docId', 'countryCode'] as const;
+
+/** Root fields of the create route bind by the same name the facade already uses. */
+function rootIdentificationPatches(
+  fields: readonly MdmInputField[],
+  capability: string,
+  platform: readonly D1MdmArgument[],
+): D1MdmArgument[] {
+  const args = [...platform];
+  const seen = new Set(args.map(arg => arg.name));
+  for (const key of ROOT_IDENTIFICATION) {
+    if (seen.has(key) || !fields.some(field => field.path === key)) continue;
+    seen.add(key);
+    args.push(contractArg(key, 'patch', key, capability));
+  }
+  return args;
+}
+
 /** `name` answers write `details.identification.name` through the facade key `name`. */
 function patchesFromChoices(
   input: MdmBindInput,
@@ -942,11 +960,19 @@ function createOrAttachCalls(
   const fields = input.inputFields;
   if (!fields) return [];
   const documentOnInput = fields.some(field => field.path === docType) && fields.some(field => field.path === docId);
+  const rootDocType = 'docType';
+  const rootDocId = 'docId';
+  const rootDocument = fields.some(field => field.path === rootDocType) && fields.some(field => field.path === rootDocId);
   if (documentOnInput) {
     calls.push(point('findByDocument', capability, [
       contractArg('docType', 'selector', docType),
       contractArg('docId', 'selector', docId),
     ], presentWhen(fields, [docType, docId]), 'findDocument'));
+  } else if (rootDocument) {
+    calls.push(point('findByDocument', capability, [
+      contractArg('docType', 'selector', rootDocType),
+      contractArg('docId', 'selector', rootDocId),
+    ], presentWhen(fields, [rootDocType, rootDocId]), 'findDocument'));
   }
   const contact = contactPair(fields);
   if (contact && input.capabilities.includes('locate.byContact')) {
@@ -997,7 +1023,7 @@ function createOrAttachCalls(
       when: [{ kind: 'prior', call: find.id, path: 'owners', count: 'many', present: true }],
     }];
   }
-  const patches = patchesFromChoices(input, capability, platform);
+  const patches = rootIdentificationPatches(fields, capability, patchesFromChoices(input, capability, platform));
   const personSubtype = input.roleSubtype && /^[A-Za-z][A-Za-z0-9]*$/u.test(input.roleSubtype)
     ? literalArg('subtype', 'patch', input.roleSubtype, input.roleSubtype)
     : null;

@@ -879,6 +879,11 @@ export function inputNamesOf(input: string): string[] {
   return members(input).map(member => member.name);
 }
 
+/** Top-level members of a route input, with the `?` mark. */
+export function inputRootFields(input: string): Array<{ name: string; optional: boolean }> {
+  return members(input).map(member => ({ name: member.name, optional: member.optional }));
+}
+
 /** Scalar members of a route input, including those under an inline object. An object and an array are not scalars. */
 export function inputScalarsOf(input: string): Array<{ path: string; type: string }> {
   const out: Array<{ path: string; type: string }> = [];

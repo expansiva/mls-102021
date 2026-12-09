@@ -73,6 +73,23 @@ const routes = [{
 
 const origins = { 'Item.memberId': 'resolve:register.createOrAttach', 'Item.note': 'input' };
 
+void test('d1_448: a create route that names the person at the root asks no mdmArgument', () => {
+  const named = [{
+    route: 'desk.save',
+    input: '{ name: string; docType?: string; docId?: string; countryCode: string; contacts?: { contactType: string; value: string }[] }',
+    description: 'The order opens the client.',
+  }];
+  const gaps = mdmArgumentGaps({ entities: item(person), usecases, requests, routes: named, origins });
+  assert.deepEqual(gaps, []);
+  const withFk = [{
+    route: 'desk.save',
+    input: '{ memberId: { id: string }; name: string; countryCode: string }',
+    description: 'The client is already chosen.',
+  }];
+  const kept = mdmArgumentGaps({ entities: item(person), usecases, requests, routes: withFk, origins });
+  assert.ok(kept.some(gap => gap.field === 'name'));
+});
+
 void test('a gap is born only for a create route of an entity a resolve answer names', () => {
   const gaps = mdmArgumentGaps({ entities: item(person), usecases, requests, routes, origins });
   assert.deepEqual(gaps.map(gap => gap.field), ['count', 'email', 'event.id', 'name']);

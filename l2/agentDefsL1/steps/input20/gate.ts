@@ -48,7 +48,7 @@ import { callInputGaps, callInputsOf } from '/_102021_/l2/agentDefsL1/steps/inpu
 import { applyAccumulatedUses } from '/_102021_/l2/agentDefsL1/steps/input20/usesFromCode.js';
 import { applyDerivedSourceUses, derivedReadOf, derivedSourcesGaps, derivedSourcesOf } from '/_102021_/l2/agentDefsL1/steps/input20/derivedSources.js';
 import { applyRequestSourceUses, requestSourcesGaps, requestSourcesMap } from '/_102021_/l2/agentDefsL1/steps/input20/requestSources.js';
-import { fieldOriginGaps, fieldOriginKey, readFieldOrigins } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
+import { codeRegisterOrigins, fieldOriginGaps, fieldOriginKey, readFieldOrigins } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
 import { mdmArgumentGaps, mdmArgumentKey, readMdmArguments } from '/_102021_/l2/agentDefsL1/steps/input20/mdmArguments.js';
 import { callNamesEntity, externalCallsOf, externalUsecaseForCall, routeCallsOf, routeWriteCalls, splitExternalUsecases } from '/_102021_/l2/agentDefsL1/steps/input20/externalCalls.js';
 import { parseD2WriteKey } from '/_102020_/l2/helpers/defsInput/writeKey.js';
@@ -505,8 +505,21 @@ export function buildD1InputSnapshot(
     entityKind,
   });
   callGaps.push(...secrets.gaps);
-  const originGaps = fieldOriginGaps({ entities: artifacts.entities, usecases: generatedUsecases, answers });
+  const codeOrigins = codeRegisterOrigins({
+    entities: artifacts.entities,
+    routes: requests.flatMap(request => {
+      const page = contractV2.get(request.pageId);
+      return generatedUsecases
+        .filter(usecase => usecase.operation === 'create' && request.uses.includes(usecase.usecaseId))
+        .flatMap(usecase => {
+          const route = page?.routes.find(item => item.route === request.route);
+          return route ? [{ entityId: usecase.entity, rootNames: inputNamesOf(route.input) }] : [];
+        });
+    }),
+  });
+  const originGaps = fieldOriginGaps({ entities: artifacts.entities, usecases: generatedUsecases, answers, codeOrigins });
   const origins = readFieldOrigins(originGaps, answers);
+  const fieldOrigins = { ...codeOrigins, ...origins.origins };
   for (const item of origins.invalid) {
     error(
       problems,
@@ -525,7 +538,7 @@ export function buildD1InputSnapshot(
       input: route.input,
       description: route.jsdoc?.input?.trim() || route.jsdoc?.raw?.trim() || '',
     }))),
-    origins: origins.origins,
+    origins: fieldOrigins,
   });
   const argumentChoices = readMdmArguments(argumentGaps, answers);
   for (const item of argumentChoices.invalid) {
@@ -577,9 +590,9 @@ export function buildD1InputSnapshot(
         requestSourcesGaps: requestGaps,
         requestSources: requestSourcesMap(requestGaps, answers),
       } : {}),
-      ...(originGaps.length ? {
+      ...(originGaps.length || Object.keys(fieldOrigins).length ? {
         fieldOriginGaps: originGaps,
-        fieldOrigins: origins.origins,
+        fieldOrigins,
       } : {}),
       ...(argumentGaps.length ? {
         mdmArgumentGaps: argumentGaps,

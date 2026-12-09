@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { D1RequestGapAnswer } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
-import { fieldOriginGaps, fieldOriginKey, fieldOriginRoute, readFieldOrigins } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
+import { codeRegisterOrigins, fieldOriginGaps, fieldOriginKey, fieldOriginRoute, readFieldOrigins } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
 
 function entity(entityId: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -194,4 +194,44 @@ void test('d1_432: a field whose relationships are only 1:N, or that is a refere
   const [gap] = fieldOriginGaps({ entities: only, usecases: [{ entity: 'A', operation: 'create' }] });
   assert.equal(gap.candidates.some(item => item.split('.').length > 2 && item.startsWith('fromRelated:aBs')), false);
   assert.doesNotMatch(gap.description, /two relationships away/u);
+});
+
+const ORDER_ENTITIES = {
+  Order: entity('Order', {
+    relationships: { client: { relationshipId: 'client', to: 'Client' } },
+    fields: {
+      clientId: { type: 'record', required: true, to: ['Client'], description: 'The client of the order.' },
+      openedAt: { type: 'timestamp', filledBy: 'system', description: 'When it opened.' },
+    },
+  }),
+  Client: entity('Client', {
+    kind: 'role',
+    subtype: 'Person',
+    capabilities: { 'register.createOrAttach': 'Attach the person.' },
+    fields: { id: { type: 'uuid', derived: true } },
+  }),
+};
+
+void test('d1_448: a create route with the person fields and without the fk closes register.createOrAttach without a question', () => {
+  const routes = [{ entityId: 'Order', rootNames: ['details', 'name', 'docType', 'docId', 'countryCode', 'contacts'] }];
+  const origins = codeRegisterOrigins({ entities: ORDER_ENTITIES, routes });
+  assert.deepEqual(origins, { 'Order.clientId': 'resolve:register.createOrAttach' });
+  const gaps = fieldOriginGaps({ entities: ORDER_ENTITIES, usecases: [{ entity: 'Order', operation: 'create' }], codeOrigins: origins });
+  assert.equal(gaps.some(gap => gap.field === 'clientId'), false);
+  assert.equal(gaps.some(gap => gap.field === 'openedAt'), false);
+});
+
+void test('d1_448: a route that already brings the fk, or that names the person fields differently, stays on the question', () => {
+  const withFk = codeRegisterOrigins({
+    entities: ORDER_ENTITIES,
+    routes: [{ entityId: 'Order', rootNames: ['client', 'name', 'countryCode'] }],
+  });
+  assert.deepEqual(withFk, {});
+  const otherNames = codeRegisterOrigins({
+    entities: ORDER_ENTITIES,
+    routes: [{ entityId: 'Order', rootNames: ['personName', 'country'] }],
+  });
+  assert.deepEqual(otherNames, {});
+  const asked = fieldOriginGaps({ entities, usecases });
+  assert.ok(asked.some(gap => gap.field === 'memberId'));
 });

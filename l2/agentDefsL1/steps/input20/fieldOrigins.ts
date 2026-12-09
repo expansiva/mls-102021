@@ -86,6 +86,58 @@ function allCapabilities(body: unknown): string[] {
   return Object.keys(body.capabilities).sort();
 }
 
+/** Root names the L2 writes when the code, not a question, registers the person. `docType` and `docId` may be absent. */
+const PERSON_ROUTE_NAMES = ['name', 'countryCode'] as const;
+
+/** The route carries the person identification the L2 agreed to put at the root. */
+export function routeIdentifiesPerson(rootNames: readonly string[]): boolean {
+  return PERSON_ROUTE_NAMES.every(name => rootNames.includes(name));
+}
+
+/**
+ * Fk fields of a person role that declares `register.createOrAttach`, when this create route
+ * brings the identification names and does not bring the fk (the field path or its relationship id).
+ * Any other route shape returns nothing, and the field-origin question stays.
+ */
+export function registerAttachByCode(entity: unknown, entities: Readonly<Record<string, unknown>>, rootNames: readonly string[]): string[] {
+  if (!routeIdentifiesPerson(rootNames) || !isRecord(entity)) return [];
+  const out: string[] = [];
+  for (const field of scalarFields(entity)) {
+    const targets = targetsOf(field.body).filter(id => entities[id] !== undefined);
+    if (!targets.length) continue;
+    const registers = targets.every(id => isPersonRole(entities[id]) && capabilitiesOf(entities[id]).includes('register.createOrAttach'));
+    if (!registers) continue;
+    if (rootNames.includes(field.path)) continue;
+    const brought = relationshipsOf(entity).some(rel => targets.includes(rel.to) && rootNames.includes(rel.id));
+    if (brought) continue;
+    out.push(field.path);
+  }
+  return out;
+}
+
+/** Origins the code closes. A field stays out unless every create route of the entity closes it. */
+export function codeRegisterOrigins(input: {
+  entities: Readonly<Record<string, unknown>>;
+  routes: readonly { entityId: string; rootNames: readonly string[] }[];
+}): Record<string, string> {
+  const byEntity = new Map<string, string[][]>();
+  for (const route of input.routes) {
+    const list = byEntity.get(route.entityId) ?? [];
+    list.push([...route.rootNames]);
+    byEntity.set(route.entityId, list);
+  }
+  const origins: Record<string, string> = {};
+  for (const [entityId, routeNames] of byEntity) {
+    let closed: string[] | null = null;
+    for (const names of routeNames) {
+      const fields = registerAttachByCode(input.entities[entityId], input.entities, names);
+      closed = closed === null ? fields : closed.filter(field => fields.includes(field));
+    }
+    for (const field of closed ?? []) origins[fieldOriginKey(entityId, field)] = 'resolve:register.createOrAttach';
+  }
+  return origins;
+}
+
 function qualifies(path: string, field: Record<string, unknown>): boolean {
   if (field.filledBy !== 'system') return false;
   if (field.type === 'timestamp') return false;
@@ -180,6 +232,8 @@ export function fieldOriginGaps(input: {
   usecases: readonly { entity: string; operation: string }[];
   /** The answers of the receipt (d1_432): a field that has a real source keeps its old question. */
   answers?: ReadonlyMap<string, ReadonlyArray<D1RequestGapAnswer>>;
+  /** Origins `codeRegisterOrigins` already closed. Those fields are not asked. */
+  codeOrigins?: Readonly<Record<string, string>>;
 }): D1FieldOriginGap[] {
   const written = writtenEntities(input.usecases);
   const gaps: D1FieldOriginGap[] = [];
@@ -188,6 +242,7 @@ export function fieldOriginGaps(input: {
     if (!isRecord(entity)) continue;
     const stateField = stateFieldPath(entityId, entity);
     for (const field of scalarFields(entity)) {
+      if (input.codeOrigins?.[fieldOriginKey(entityId, field.path)] === 'resolve:register.createOrAttach') continue;
       if (!qualifies(field.path, field.body)) continue;
       if (field.path === stateField) continue;
       const targets = targetsOf(field.body).filter(id => input.entities[id] !== undefined);

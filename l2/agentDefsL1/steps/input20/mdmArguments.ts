@@ -8,7 +8,8 @@ import {
   type D1MdmArgumentGap,
   type D1RequestGapAnswer,
 } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
-import { inputScalarsOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
+import { inputNamesOf, inputScalarsOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
+import { registerAttachByCode } from '/_102021_/l2/agentDefsL1/steps/input20/fieldOrigins.js';
 
 const CONTACT_TYPES = ['email', 'phone', 'whatsapp'] as const;
 
@@ -122,6 +123,9 @@ export function mdmArgumentGaps(input: {
     if (!written.length) continue;
     const contract = byRoute.get(request.route);
     if (!contract) continue;
+    const rootNames = inputNamesOf(contract.input);
+    // The route already names the person fields. Arguments bind by those names; the question stays out.
+    if (written.some(item => registerAttachByCode(input.entities[item.entity], input.entities, rootNames).length > 0)) continue;
     const roles = written.flatMap(item => rolesFor(item.entity, input.entities, input.origins));
     const description = contract.description.trim() || 'It has no description in L4.';
     for (const field of inputScalarsOf(contract.input)) {

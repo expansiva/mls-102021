@@ -17,11 +17,11 @@ import {
 import { renderDefinition, stampDefinition } from '/_102021_/l2/agentDefsL1/helpers/d1Write.js';
 import { readContractAst } from '/_102021_/l2/agentDefsL1/steps/usecases50/contractsAst.js';
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
-import { inputNamesOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
+import { inputNamesOf, inputRootFields } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
 import { declaredFieldsFor, domainSignature, mdmInputFields, preconditionsFor } from '/_102021_/l2/agentDefsL1/steps/usecases50/context.js';
 import { enforcedRuleIds, rulePlanForUsecase } from '/_102021_/l2/agentDefsL1/steps/usecases50/rulePlan.js';
 import { readUsecaseFidelity } from '/_102021_/l2/agentDefsL1/steps/usecases50/fidelity.js';
-import { capabilityApplies, bindMdm, chosesUsersOnly, mdmContactOwnerProblems, mdmForOperation, isForeignMdmPatchKey } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
+import { capabilityApplies, bindMdm, chosesUsersOnly, mdmContactOwnerProblems, mdmForOperation, isForeignMdmPatchKey, type MdmInputField } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
 import { entitySubtype } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
 import { entityPath } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { childrenFor, originsFor, type D1FieldOrigin } from '/_102021_/l2/agentDefsL1/steps/usecases50/origins.js';
@@ -318,6 +318,47 @@ function routeInputNames(request: D1UsecaseRequest, route: string): string[] {
   return map.get(route) ?? [];
 }
 
+const BOUND_BY_NAME = new Set(['name', 'docType', 'docId', 'countryCode', 'contacts']);
+
+/** Root fields of a create route that registers the person by name. Empty when the route has no such signal, or when it already brings the fk. */
+function identificationInput(
+  request: D1UsecaseRequest,
+  usecase: D1UsecaseSelection,
+  entity: D1UsecaseEntity,
+  field: string,
+): MdmInputField[] {
+  const relIds = (entity.relationships ?? [])
+    .filter(rel => (entity.fieldRefs?.[field] ?? []).includes(rel.to))
+    .map(rel => rel.id);
+  const identifying = usecase.routes
+    .map(route => routeRootFields(request, route))
+    .filter(fields => fields.some(item => item.name === 'name') && fields.some(item => item.name === 'countryCode'));
+  if (!identifying.length) return [];
+  if (identifying.some(fields => fields.some(item => item.name === field || relIds.includes(item.name)))) return [];
+  const byName = new Map<string, MdmInputField>();
+  for (const fields of identifying) {
+    for (const item of fields) {
+      if (!BOUND_BY_NAME.has(item.name)) continue;
+      const prev = byName.get(item.name);
+      byName.set(item.name, {
+        path: item.name,
+        optional: prev ? prev.optional && item.optional : item.optional,
+        writePrecondition: false,
+      });
+    }
+  }
+  return [...byName.values()];
+}
+
+function routeRootFields(request: D1UsecaseRequest, route: string): Array<{ name: string; optional: boolean }> {
+  const sources = Object.fromEntries(request.contracts.map(contract => [contract.pageId, contract.source]));
+  for (const definition of readContractV2(sources).values()) {
+    const row = definition.routes.find(item => item.route === route);
+    if (row) return inputRootFields(row.input);
+  }
+  return [];
+}
+
 /**
  * d1_437: the `create` of a role that people are chosen into reads the person by the `id` the route chose. The signature of the domain has no `id` on a create (the platform gives it), so the `id` enters the
  * input here when a route that calls the usecase brings it. A route that brings none leaves the gap of d1_435 as it was.
@@ -571,7 +612,9 @@ function mergeResolveCalls(
         capabilities: target.capabilities,
         selected: [origin.capability!],
         platformFields: target.platformFields ?? [],
-        inputFields: [],
+        inputFields: origin.capability === 'register.createOrAttach'
+          ? identificationInput(request, usecase, entity, origin.field)
+          : [],
         outputFields: [],
         operation: 'create',
         ...choiceArg(usecase, request),

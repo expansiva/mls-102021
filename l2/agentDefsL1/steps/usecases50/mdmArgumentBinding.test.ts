@@ -29,6 +29,33 @@ function methods(calls: readonly D1MdmPlannedCall[]): string[] {
   return calls.map(call => call.method);
 }
 
+void test('d1_448: root person fields bind findByDocument and create by name, with no mdmArgument choice', () => {
+  const bound = bindMdm({
+    ...ROLE,
+    platformFields: [],
+    inputFields: [
+      { path: 'name', optional: false, writePrecondition: false },
+      { path: 'docType', optional: true, writePrecondition: false },
+      { path: 'docId', optional: true, writePrecondition: false },
+      { path: 'countryCode', optional: false, writePrecondition: false },
+    ],
+  });
+  assert.deepEqual(methods(bound.calls), ['findByDocument', 'create', 'attachRole']);
+  const find = bound.calls[0];
+  assert.deepEqual(find.arguments.map(arg => [arg.name, arg.origin.kind === 'contract' ? arg.origin.path : '']), [
+    ['docType', 'docType'],
+    ['docId', 'docId'],
+  ]);
+  assert.deepEqual(find.when, [
+    { kind: 'contract', path: 'docType', present: true },
+    { kind: 'contract', path: 'docId', present: true },
+  ]);
+  const create = bound.calls.find(call => call.method === 'create');
+  assert.ok(create);
+  assert.deepEqual(create.arguments.map(arg => arg.name), ['name', 'docType', 'docId', 'countryCode']);
+  assert.equal(bound.gaps.some(gap => gap.code === 'MDM_PATCH_UNBOUND'), false);
+});
+
 void test('d1_414 s2b: no mdmArgument answers leave createOrAttach as the contract plan', () => {
   const plain = bindMdm(ROLE);
   const empty = bindMdm({ ...ROLE, argumentChoices: [] });
