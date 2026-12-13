@@ -19,6 +19,11 @@ export interface RequestSourcesInput {
   requests: readonly D1SelectedRequest[];
   /** Route → L2 `doc.processing` (the JSDoc Processing section). */
   processing: ReadonlyMap<string, string>;
+  /**
+   * d1_466: qry routes whose root output has a scalar that used to be a `value` gap.
+   * The source question stays after that scalar is resolved.
+   */
+  valueRoutes?: ReadonlySet<string>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -131,8 +136,7 @@ export function requestSourcesGaps(input: RequestSourcesInput): D1RequestSources
     gaps.push({ entityId, candidates, description });
   }
   for (const request of [...input.requests].sort((left, right) => left.route.localeCompare(right.route))) {
-    if (request.kind !== 'qry') continue;
-    if (!request.unresolved?.some(item => item.kind === 'value')) continue;
+    if (!opensValueSource(request, input.valueRoutes)) continue;
     const candidates = candidatesOf(listed, undefined, input.entities, undefined);
     if (candidates.length === 0) continue;
     gaps.push({
@@ -180,6 +184,13 @@ function closeSources(start: readonly string[], chosen: Readonly<Record<string, 
   return [...seen].sort();
 }
 
+/** A qry whose output is still a value, or that had a root scalar value before d1_466 resolved it. */
+function opensValueSource(request: Pick<D1SelectedRequest, 'kind' | 'route' | 'unresolved'>, valueRoutes: ReadonlySet<string> | undefined): boolean {
+  if (request.kind !== 'qry') return false;
+  if (request.unresolved?.some(item => item.kind === 'value')) return true;
+  return valueRoutes?.has(request.route) ?? false;
+}
+
 function listUsecaseId(usecases: readonly D1SelectedUsecase[], entity: string): string | undefined {
   return [...usecases].filter(item => item.entity === entity && item.operation === 'list').sort((left, right) => left.usecaseId.localeCompare(right.usecaseId))[0]?.usecaseId;
 }
@@ -190,6 +201,7 @@ export function applyRequestSourceUses(
   usecases: readonly D1SelectedUsecase[],
   gaps: readonly D1RequestSourcesGap[],
   answers: ReadonlyMap<string, ReadonlyArray<D1RequestGapAnswer>>,
+  valueRoutes?: ReadonlySet<string>,
 ): void {
   const chosen = requestSourcesMap(gaps, answers);
   for (const request of requests) {
@@ -197,7 +209,7 @@ export function applyRequestSourceUses(
     for (const output of request.outputs) {
       start.push(...(chosen[output.entity] ?? []));
     }
-    if (request.kind === 'qry' && request.unresolved?.some(item => item.kind === 'value')) {
+    if (opensValueSource(request, valueRoutes)) {
       start.push(...(chosen[request.route] ?? []));
     }
     for (const entityId of closeSources(start, chosen)) {

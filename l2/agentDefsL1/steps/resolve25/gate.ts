@@ -571,7 +571,7 @@ export function settledGapAnswers(work: D1ResolveWork, attempts: readonly D1Reso
     for (const gap of unit.gaps) {
       const choice = attempt?.answers?.[gap.gapId];
       const accepted = typeof choice === 'string' && gapAccepts(gap, choice);
-      list.push({ path: gap.path, choice: accepted ? choice : D1_GAP_NONE });
+      list.push({ path: gap.path, choice: accepted ? choice : D1_GAP_NONE, kind: gap.kind });
     }
     byRoute.set(unit.route, list);
   }
@@ -612,6 +612,16 @@ export function unaskedGaps(
  * True when every gap `applyResolutions` still opens, with this receipt's choices, is already on the receipt.
  * A choice that closed its gap may stay on the receipt. A new path the choices opened is not covered.
  */
+/**
+ * d1_466: a stored `value` answer does not cover the field, entity or rule question that replaced it.
+ * Any other answer on the same path still covers the gap it left open, as it did before.
+ */
+function answerCoversGap(gap: { path: string; kind: string }, item: { path: string; kind?: string }): boolean {
+  if (item.path !== gap.path) return false;
+  if (item.kind === undefined || item.kind === gap.kind) return true;
+  return item.kind !== 'value';
+}
+
 export function receiptAnswersDerived(
   receipt: D1ResolveReceipt,
   artifacts: Pick<D1InputArtifacts, 'contractTexts' | 'entities'>,
@@ -622,10 +632,9 @@ export function receiptAnswersDerived(
       const answers = byRoute.get(route.route) || [];
       const derived = applyResolutions(
         { route, definition, entities: artifacts.entities },
-        answers.map(item => ({ path: item.path, choice: item.choice })),
+        answers.map(item => ({ path: item.path, choice: item.choice, kind: item.kind })),
       );
-      const have = new Set(answers.map(item => item.path));
-      if (derived.unresolved.some(gap => !have.has(gap.path))) return false;
+      if (derived.unresolved.some(gap => !answers.some(item => answerCoversGap(gap, item)))) return false;
     }
   }
   return true;
@@ -634,7 +643,7 @@ export function receiptAnswersDerived(
 /** The answers of one route, as `applyResolutions` takes them. No receipt or no route gives none. */
 export function resolveAnswers(receipt: D1ResolveReceipt | null, route: string): D1RequestGapAnswer[] {
   const row = receipt?.routes.find(item => item.route === route);
-  return row ? row.answers.map(item => ({ path: item.path, choice: item.choice })) : [];
+  return row ? row.answers.map(item => ({ path: item.path, choice: item.choice, kind: item.kind })) : [];
 }
 
 /** Every route's answers, as `buildD1InputSnapshot` takes them. No receipt gives no answer. */

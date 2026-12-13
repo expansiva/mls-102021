@@ -583,13 +583,12 @@ void test('d1_384: an output that is a value named as the onRequest field of one
   assert.deepEqual(derived.outputs, [{ key: 'apiKey', entity: 'Account', many: false, mapped: [{ field: 'apiKey', path: 'details.apiKey' }] }]);
 });
 
-void test('d1_384: a value named as a field that is not marked, as a marked field of an external entity, or as the marked field of two entities stays a gap', () => {
+void test('d1_466: a root value that is one ontology path is that field; two entities still leave the path open', () => {
   const unmarked = parseD2ContractV2(revealContract('apiKey: string'));
   const plain = deriveRequest(unmarked.routes[0], unmarked, { Account: markedEntity('Account', 'core', {}) });
-  assert.deepEqual(plain.outputs, []);
-  assert.deepEqual(plain.unresolved.filter(gap => gap.path.startsWith('output.')).map(gap => [gap.path, gap.kind]), [['output.apiKey', 'value']]);
+  assert.deepEqual(plain.outputs, [{ key: 'apiKey', entity: 'Account', many: false, mapped: [{ field: 'apiKey', path: 'details.apiKey' }] }]);
   const outside = deriveRequest(unmarked.routes[0], unmarked, { Account: markedEntity('Account', 'external', { display: 'onRequest' }) });
-  assert.deepEqual(outside.outputs, []);
+  assert.deepEqual(outside.outputs, [{ key: 'apiKey', entity: 'Account', many: false, mapped: [{ field: 'apiKey', path: 'details.apiKey' }] }]);
   const two = deriveRequest(unmarked.routes[0], unmarked, { Account: markedEntity('Account', 'core', { display: 'onRequest' }), Vault: markedEntity('Vault', 'core', { display: 'onRequest' }) });
   assert.deepEqual(two.outputs, []);
   assert.deepEqual(two.unresolved.filter(gap => gap.path.startsWith('output.')).map(gap => gap.path), ['output.apiKey']);

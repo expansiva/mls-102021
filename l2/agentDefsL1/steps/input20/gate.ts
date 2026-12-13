@@ -35,7 +35,7 @@ import {
   type D1SourceDigest,
 } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { requestServiceDefPath } from '/_102021_/l2/agentDefsL1/helpers/d1Refs.js';
-import { applyResolutions, inputNamesOf } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
+import { applyResolutions, inputNamesOf, rootValueScalarKeys } from '/_102021_/l2/agentDefsL1/steps/input20/deriveRequest.js';
 import { applySecretSources } from '/_102021_/l2/agentDefsL1/steps/input20/secretSources.js';
 import { pluginGapsOf, pluginLinksOf, pluginMarksOf } from '/_102021_/l2/agentDefsL1/steps/input20/pluginLinks.js';
 import { arrivalNotFoundAnswers, arrivalNotFoundGaps } from '/_102021_/l2/agentDefsL1/steps/input20/arrivalNotFound.js';
@@ -401,13 +401,21 @@ export function buildD1InputSnapshot(
       if (text) processing.set(route.route, text);
     }
   }
+  const valueRoutes = new Set<string>();
+  for (const definition of contractV2.values()) {
+    for (const route of definition.routes) {
+      if (route.kind !== 'qry') continue;
+      if (rootValueScalarKeys({ route, definition, entities: artifacts.entities }).length > 0) valueRoutes.add(route.route);
+    }
+  }
   const requestGaps = requestSourcesGaps({
     usecases: selectedUsecases,
     entities: artifacts.entities,
     requests: withArrivals,
     processing,
+    valueRoutes,
   });
-  applyRequestSourceUses(withArrivals, selectedUsecases, requestGaps, answers);
+  applyRequestSourceUses(withArrivals, selectedUsecases, requestGaps, answers, valueRoutes);
   // d1_405 B: candidates are the other entities with a port or a table in the plan. `plannedPorts` / `plannedTables`
   // (below) drop an entity outside the closure, which is exactly an entity whose `list` no request calls, so the
   // candidates are read from `selectedPorts` / `selectedTables`. The chosen `list` is attached before routes are

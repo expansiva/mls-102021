@@ -185,6 +185,12 @@ export interface D1RequestUnresolved {
 export interface D1RequestGapAnswer {
   path: string;
   choice: string;
+  /**
+   * d1_466: the gap kind this choice answered. A receipt row always has it.
+   * Absent on a choice passed in by a caller that only has path and choice; that choice still applies.
+   * A choice whose kind is another gap does not apply to this path.
+   */
+  kind?: D1RequestGapKind;
 }
 
 /** `field` filters `target`. `pages` names the list organism instead of a field. `optional` is the contract `?`. */

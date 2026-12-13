@@ -82,7 +82,7 @@ interface Context {
   /** Entity ids whose ontology declares a window-read summary (a `ddm`: `read.window` or `aggregate.byWindow`). */
   ddm: Set<string>;
   rules: readonly string[];
-  answers: ReadonlyMap<string, string>;
+  answers: ReadonlyMap<string, readonly D1RequestGapAnswer[]>;
   outputs: D1RequestOutput[];
   unresolved: D1RequestUnresolved[];
   computedBy: D1RequestComputedBy[];
@@ -116,7 +116,7 @@ export function applyResolutions(source: D1DeriveSource, answers: readonly D1Req
     kinds: new Map(Object.entries(entities).map(([entityId, entity]) => [entityId, isRecord(entity) && typeof entity.kind === 'string' ? entity.kind : ''])),
     ddm: ddmIds(entities),
     rules: route.rules || [],
-    answers: new Map(answers.map(item => [item.path, item.choice])),
+    answers: answersByPath(answers),
     outputs: [],
     unresolved: [],
     computedBy: [],
@@ -128,9 +128,14 @@ export function applyResolutions(source: D1DeriveSource, answers: readonly D1Req
   const root = members(route.output);
   const flat = flatPaging(root);
   const flatNames = new Set([...flat.values()].flatMap(group => Object.values(group)));
+  const scalars = root.filter(member => !flatNames.has(member.name) && rootScalar(ctx, member));
+  const planned = planRootScalars(ctx, scalars);
+  if (planned.entity) ask(ctx, 'output', 'entity', planned.entity.reason, planned.entity.candidates);
   for (const member of root) {
     if (flatNames.has(member.name)) continue;
-    visit(ctx, member.name, member.type, null);
+    const decision = planned.byName.get(member.name);
+    if (decision) applyRootScalar(ctx, decision);
+    else visit(ctx, member.name, member.type, null);
   }
   bindFlatLists(ctx, flat, root.filter(member => !flatNames.has(member.name) && interfaceRef(ctx, member.type)?.many).map(member => member.name));
   const inputs = members(route.input);
@@ -151,6 +156,193 @@ export function applyResolutions(source: D1DeriveSource, answers: readonly D1Req
   return { outputs: ctx.outputs, params, unresolved: ctx.unresolved, computedBy: ctx.computedBy };
 }
 
+/**
+ * d1_466: root members that are values today (not an interface, not an inline object, not a flat paging key,
+ * and not the one `onRequest` field). The route source question keeps these routes after the value gap closes.
+ */
+export function rootValueScalarKeys(source: D1DeriveSource): string[] {
+  const projections = new Map(source.definition.projections.map(item => [item.name, item.body]));
+  const marked = onRequestPaths(source.entities);
+  const root = members(source.route.output);
+  const flatNames = new Set([...flatPaging(root).values()].flatMap(group => Object.values(group)));
+  const keys: string[] = [];
+  for (const member of root) {
+    if (flatNames.has(member.name)) continue;
+    if (namedInterface(projections, member.type)) continue;
+    if (member.type.trim().startsWith('{')) continue;
+    if (onRequestOwner(marked, member.name)) continue;
+    keys.push(member.name);
+  }
+  return keys;
+}
+
+function answersByPath(answers: readonly D1RequestGapAnswer[]): Map<string, D1RequestGapAnswer[]> {
+  const out = new Map<string, D1RequestGapAnswer[]>();
+  for (const item of answers) {
+    const list = out.get(item.path) ?? [];
+    list.push(item);
+    out.set(item.path, list);
+  }
+  return out;
+}
+
+/** The choice that belongs to this gap: same kind, or a choice that carries no kind. Another kind does not apply (d1_466). */
+function choiceFor(ctx: Context, path: string, kind: D1RequestGapKind): string | undefined {
+  const rows = ctx.answers.get(path) ?? [];
+  const same = rows.find(item => item.kind === kind);
+  if (same) return same.choice;
+  return rows.find(item => item.kind === undefined)?.choice;
+}
+
+interface RootScalarDecision {
+  name: string;
+  type: string;
+  action: 'onRequest' | 'mapped' | 'computed' | 'value' | 'fieldPath';
+  entity?: string;
+  path?: string;
+  candidates?: string[];
+}
+
+function rootScalar(ctx: Context, member: Member): boolean {
+  if (namedInterface(ctx.projections, member.type)) return false;
+  if (member.type.trim().startsWith('{')) return false;
+  return true;
+}
+
+/**
+ * d1_466: the root scalars are one object. Leaves find their ontology path (one path is that path; several ask
+ * `fieldPath`). One entity that owns those paths is the owner. A readonly field of that entity is mapped; a
+ * readonly that is not is calculated. A value that is not a field of any entity stays a `value` gap.
+ */
+function planRootScalars(ctx: Context, scalars: readonly Member[]): { byName: Map<string, RootScalarDecision>; entity: { reason: string; candidates: string[] } | null } {
+  const byName = new Map<string, RootScalarDecision>();
+  const pending: Member[] = [];
+  for (const member of scalars) {
+    const owner = onRequestOwner(ctx.onRequest, member.name);
+    if (owner) {
+      byName.set(member.name, { name: member.name, type: member.type, action: 'onRequest', entity: owner.entity, path: owner.path });
+      continue;
+    }
+    pending.push(member);
+  }
+  // A direct name (`total`, `name`) stays a value until a flattened path pins one record. A flattened path
+  // with one candidate is that path; several candidates ask `fieldPath`.
+  const anchors: Array<{ name: string; path: string }> = [];
+  const directs: Member[] = [];
+  for (const member of pending) {
+    if (member.readonly) continue;
+    const name = member.name;
+    if (ownedByAny(ctx, name)) {
+      directs.push(member);
+      continue;
+    }
+    const candidates = pathsEndingIn(ctx, name);
+    if (candidates.length === 0) {
+      byName.set(name, { name, type: member.type, action: 'value' });
+      continue;
+    }
+    if (candidates.length === 1) {
+      anchors.push({ name, path: candidates[0] });
+      continue;
+    }
+    const choice = choiceFor(ctx, `output.${name}`, 'fieldPath');
+    if (choice !== undefined && choice !== D1_GAP_NONE && candidates.includes(choice)) anchors.push({ name, path: choice });
+    else if (choice === D1_GAP_NONE) byName.set(name, { name, type: member.type, action: 'computed' });
+    else byName.set(name, { name, type: member.type, action: 'fieldPath', candidates });
+  }
+  let chosen: string | null = null;
+  let entity: { reason: string; candidates: string[] } | null = null;
+  if (anchors.length) {
+    const match = matchEntity(ctx, anchors.map(item => item.path));
+    if (match.found.length === 1) chosen = match.found[0].entity;
+    else if (match.found.length > 1) {
+      const candidates = match.found.map(item => item.entity);
+      const pick = choiceFor(ctx, 'output', 'entity');
+      if (pick !== undefined && pick !== D1_GAP_NONE && candidates.includes(pick)) chosen = pick;
+      else entity = { reason: `Output: ${match.reason}`, candidates };
+    }
+  }
+  for (const item of anchors) {
+    const member = pending.find(row => row.name === item.name);
+    const owns = chosen !== null && (ctx.fields.get(chosen)?.has(item.path) ?? false);
+    if (owns && chosen) byName.set(item.name, { name: item.name, type: member?.type ?? '', action: 'mapped', entity: chosen, path: item.path });
+    else byName.set(item.name, { name: item.name, type: member?.type ?? '', action: 'value' });
+  }
+  if (chosen) {
+    const fields = ctx.fields.get(chosen) || new Set<string>();
+    for (const member of directs) {
+      if (fields.has(member.name)) byName.set(member.name, { name: member.name, type: member.type, action: 'mapped', entity: chosen, path: member.name });
+      else byName.set(member.name, { name: member.name, type: member.type, action: 'value' });
+    }
+  } else {
+    for (const member of directs) byName.set(member.name, { name: member.name, type: member.type, action: 'value' });
+  }
+  for (const member of pending) {
+    if (!member.readonly || byName.has(member.name)) continue;
+    const name = member.name;
+    const own = chosen === null ? null : ctx.fields.get(chosen) || new Set<string>();
+    if (own?.has(name)) {
+      byName.set(name, { name, type: member.type, action: 'mapped', entity: chosen ?? undefined, path: name });
+      continue;
+    }
+    const candidates = own
+      ? [...own].filter(path => path !== name && path.split('.').pop() === name)
+      : pathsEndingIn(ctx, name);
+    if (candidates.length === 1) {
+      const path = candidates[0];
+      const entityId = chosen ?? soleOwner(ctx, path);
+      if (entityId) {
+        byName.set(name, { name, type: member.type, action: 'mapped', entity: entityId, path });
+        continue;
+      }
+    }
+    if (candidates.length > 1) {
+      const choice = choiceFor(ctx, `output.${name}`, 'fieldPath');
+      if (choice !== undefined && choice !== D1_GAP_NONE && candidates.includes(choice)) {
+        const entityId = chosen ?? soleOwner(ctx, choice);
+        if (entityId) {
+          byName.set(name, { name, type: member.type, action: 'mapped', entity: entityId, path: choice });
+          continue;
+        }
+      }
+      if (choice !== D1_GAP_NONE) {
+        byName.set(name, { name, type: member.type, action: 'fieldPath', candidates });
+        continue;
+      }
+    }
+    byName.set(name, { name, type: member.type, action: 'computed' });
+  }
+  return { byName, entity };
+}
+
+function soleOwner(ctx: Context, path: string): string | null {
+  const owners = [...ctx.fields.entries()].filter(([, fields]) => fields.has(path)).map(([entityId]) => entityId);
+  return owners.length === 1 ? owners[0] : null;
+}
+
+function applyRootScalar(ctx: Context, decision: RootScalarDecision): void {
+  if (decision.action === 'onRequest' || decision.action === 'mapped') {
+    ctx.outputs.push({
+      key: decision.name,
+      entity: decision.entity || '',
+      many: false,
+      mapped: [{ field: decision.name, path: decision.path || decision.name }],
+    });
+    return;
+  }
+  if (decision.action === 'fieldPath') {
+    ask(ctx, `output.${decision.name}`, 'fieldPath', `Output ${decision.name} is not a field of any entity.`, decision.candidates || []);
+    return;
+  }
+  if (decision.action === 'computed') {
+    const rule = ask(ctx, `output.${decision.name}`, 'computedRule', `Output ${decision.name} is a value the route calculates; no entity field owns it.`, ctx.rules);
+    if (rule) ctx.computedBy.push({ path: decision.name, rule });
+    return;
+  }
+  const trimmed = decision.type.trim();
+  ask(ctx, `output.${decision.name}`, 'value', `Output ${decision.name} is a value (${trimmed}), not an interface; no entity owns it.`, []);
+}
+
 function visit(ctx: Context, key: string, type: string, parent: D1RequestOutput | null): void {
   const ref = interfaceRef(ctx, type);
   if (ref) {
@@ -163,7 +355,7 @@ function visit(ctx: Context, key: string, type: string, parent: D1RequestOutput 
     return;
   }
   // d1_384: a value the route shows on request is the field the L4 marks `onRequest` of the entity the module keeps: its read is that entity's.
-  const owner = parent === null ? onRequestOwner(ctx, key) : null;
+  const owner = parent === null ? onRequestOwner(ctx.onRequest, key) : null;
   if (owner) {
     ctx.outputs.push({ key, entity: owner.entity, many: false, mapped: [{ field: key, path: owner.path }] });
     return;
@@ -185,9 +377,9 @@ function onRequestPaths(entities: Readonly<Record<string, unknown>>): Map<string
 }
 
 /** d1_384: the one `onRequest` field whose last segment is the output key; none or several leave the output a gap. */
-function onRequestOwner(ctx: Context, key: string): { entity: string; path: string } | null {
+function onRequestOwner(onRequest: ReadonlyMap<string, string[]>, key: string): { entity: string; path: string } | null {
   const found: Array<{ entity: string; path: string }> = [];
-  for (const [entity, paths] of ctx.onRequest) for (const path of paths) if (path === key || path.endsWith(`.${key}`)) found.push({ entity, path });
+  for (const [entity, paths] of onRequest) for (const path of paths) if (path === key || path.endsWith(`.${key}`)) found.push({ entity, path });
   return found.length === 1 ? found[0] : null;
 }
 
@@ -283,7 +475,7 @@ function classify(ctx: Context, key: string, body: string, many: boolean, parent
       mapped.push({ field: leaf, path: choice });
       return [choice];
     }
-    if (ctx.answers.get(gapPath) === D1_GAP_NONE) {
+    if (choiceFor(ctx, gapPath, 'fieldPath') === D1_GAP_NONE) {
       server.push(leaf);
       return [];
     }
@@ -584,7 +776,7 @@ function pathsEndingIn(ctx: Context, field: string): string[] {
  * with the candidates sorted and `none` last, and the result is null.
  */
 function ask(ctx: Context, path: string, kind: D1RequestGapKind, reason: string, candidates: readonly string[]): string | null {
-  const choice = ctx.answers.get(path);
+  const choice = choiceFor(ctx, path, kind);
   if (choice !== undefined && choice !== D1_GAP_NONE && candidates.includes(choice)) return choice;
   gap(ctx, path, kind, reason, candidates);
   return null;
@@ -826,8 +1018,12 @@ function pagingOrder(left: string, right: string): number {
 }
 
 function interfaceRef(ctx: Context, type: string): { name: string; many: boolean } | null {
+  return namedInterface(ctx.projections, type);
+}
+
+function namedInterface(projections: ReadonlyMap<string, string>, type: string): { name: string; many: boolean } | null {
   const found = /^([A-Z][A-Za-z0-9]*)(\[\])?$/u.exec(type.trim());
-  if (!found || !ctx.projections.has(found[1])) return null;
+  if (!found || !projections.has(found[1])) return null;
   return { name: found[1], many: Boolean(found[2]) };
 }
 
