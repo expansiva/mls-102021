@@ -7,7 +7,10 @@ import type { D1PipelineState, D1StepId } from '/_102021_/l2/agentDefsL1/helpers
 import { pipelineFile } from '/_102021_/l2/agentDefsL1/helpers/d1Core.js';
 import { pipelineIssues } from '/_102021_/l2/agentDefsL1/helpers/d1Schema.js';
 import { writeJson } from '/_102021_/l2/agentDefsL1/helpers/d1Stor.js';
+import { joinImproveTrace } from '/_102021_/l2/agentDefsL1/steps/finalize80/improvePublish.js';
 import { recordHeldReport } from '/_102021_/l2/agentDefsL1/steps/finalize80/heldReport.js';
+
+export { joinImproveTrace };
 
 /** The checkpoint with `step` failed and the run waiting on it. The same state twice is the same object. */
 export function pipelineHeld(pipeline: D1PipelineState, step: D1StepId, artifact: string, reason: string, now: string): D1PipelineState {
@@ -33,9 +36,10 @@ export function pipelineHeld(pipeline: D1PipelineState, step: D1StepId, artifact
  * Writes the held checkpoint when it changes. A state the schema refuses is not written: the refusal still stops the step. The report on disk is
  * written with it (d1_261): finalize80 does not run after a hold, so without this `report.json` stays the one of the last complete run.
  */
-export async function holdPipeline(pipeline: D1PipelineState, step: D1StepId, artifact: string, reason: string): Promise<void> {
+export async function holdPipeline(pipeline: D1PipelineState, step: D1StepId, artifact: string, reason: string, seenAt = ''): Promise<string> {
   const held = pipelineHeld(pipeline, step, artifact, reason, new Date().toISOString());
-  if (pipelineIssues(held).length > 0) return;
+  if (pipelineIssues(held).length > 0) return '';
   if (JSON.stringify(held) !== JSON.stringify(pipeline)) await writeJson(pipelineFile(pipeline.project, pipeline.moduleName), held);
-  await recordHeldReport(pipeline.project, pipeline.moduleName, held);
+  const recorded = await recordHeldReport(pipeline.project, pipeline.moduleName, held, '', undefined, seenAt);
+  return recorded.trace;
 }

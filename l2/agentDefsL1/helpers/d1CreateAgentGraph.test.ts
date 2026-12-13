@@ -75,6 +75,8 @@ function forbiddenImportReason(spec: string): string | null {
   if (spec === '/_102035_/l2/solution/types.js') return null;
   // d1_285: the one reader of the write key of a contract route, `Entity.operation+operationId` (types and pure functions, no import), read by the L1, not copied.
   if (spec === '/_102020_/l2/helpers/defsInput/writeKey.js') return null;
+  // d1_464: the Improve write and the current L4 release id, called as they are. The L1 does not copy them.
+  if (spec === '/_102035_/l2/solution/improve/store.js' || spec === '/_102035_/l2/solution/candidate/moduleRevision.js') return null;
   if (spec.startsWith('/_102035_/') || spec.startsWith('/_102020_/')) return `static import outside this agent (${spec})`;
   return null;
 }
@@ -177,7 +179,9 @@ void test('product sources have no filesystem, console log, todo path or Portugu
     if (file.endsWith(`${path.sep}d1TestHost.ts`)) continue;
     if (file.endsWith(`${path.sep}d1TestResolver.ts`)) continue;
     const rel = relAgent(file);
-    if (rel.startsWith(`fixtures${path.sep}`) || rel.startsWith('fixtures/')) continue;
+    if (rel.startsWith(`fixtures${path.sep}`) || rel.startsWith('fixtures/') || rel.includes('/fixtures/')) continue;
+    // d1_464: the Improve copy is the module's own language (en and pt-BR), not a message of the generator.
+    if (rel === 'steps/finalize80/improveReport.ts') continue;
     const source = readFileSync(file, 'utf8');
     if (FS_LEAK.test(stripComments(source))) hits.push(`${rel}: filesystem`);
     if (/\bconsole\.log\b/.test(stripComments(source))) hits.push(`${rel}: console.log`);

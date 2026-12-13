@@ -26,6 +26,7 @@ import { earlierHold, buildD1Finalize } from '/_102021_/l2/agentDefsL1/steps/fin
 import type { D1CallAccount } from '/_102021_/l2/agentDefsL1/steps/usecases50/callLog.js';
 import { loadFacadePlatformKeys } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
 import { assembleD1Finalize, writeD1Report } from '/_102021_/l2/agentDefsL1/steps/finalize80/io.js';
+import { joinImproveTrace, publishDerivedImprove } from '/_102021_/l2/agentDefsL1/steps/finalize80/improvePublish.js';
 import { parseFinalizeReport, type D1FinalizeReport } from '/_102021_/l2/agentDefsL1/steps/finalize80/contracts.js';
 import type { PoolTraceLine } from '/_102035_/l2/solution/pool.js';
 import { deleteTraced, dispatchConsumption, type DispatchConsumption } from '/_102021_/l2/agentDefsL1/steps/entry10/dispatch.js';
@@ -68,12 +69,17 @@ export async function beforeD1FinalizePromptStep(
     ? await dispatchConsumption(prompt.project, prompt.moduleName, entryDispatch(context), traced, new Date())
     : { lines: [], files: [] };
   const pool = [...traced, ...consumption.lines];
-  const report: D1FinalizeReport = pool.length ? { ...built, pool } : built;
+  let report: D1FinalizeReport = pool.length ? { ...built, pool } : built;
   await writeD1Report(prompt.project, prompt.moduleName, report);
+  const published = await publishDerivedImprove(prompt.project, prompt.moduleName, assembled.request.snapshot, report, context.message.orderAt);
+  if (published.trace) {
+    report = published.report;
+    await writeD1Report(prompt.project, prompt.moduleName, report);
+  }
   const artifact = displayPath(reportFile(prompt.project, prompt.moduleName));
 
   if (earlierHold(pipeline) || report.defsStatus === 'notRun') {
-    return stopStep(context, parentStep, step, hookSequential, stoppedTrace(prompt.moduleName, report.blocking));
+    return stopStep(context, parentStep, step, hookSequential, joinImproveTrace(stoppedTrace(prompt.moduleName, report.blocking), published.trace));
   }
 
   if (report.outcome !== 'complete') {
@@ -83,7 +89,7 @@ export async function beforeD1FinalizePromptStep(
       if (issues.length > 0) throw new Error(`Checkpoint schema refused: ${issues[0]}`);
       await writeJson(checkpointFile, held);
     }
-    return stopStep(context, parentStep, step, hookSequential, `finalize80 recorded the report for ${prompt.moduleName}. ${report.blocking}. The step is not approved.`);
+    return stopStep(context, parentStep, step, hookSequential, joinImproveTrace(`finalize80 recorded the report for ${prompt.moduleName}. ${report.blocking}. The step is not approved.`, published.trace));
   }
 
   const approved = withFinalizeApproved(pipeline, artifact, new Date().toISOString());
@@ -98,7 +104,7 @@ export async function beforeD1FinalizePromptStep(
   const anchor = anchorPresent(context) ? [] : [doneAnchor(context, mutationParent, prompt.project, prompt.moduleName, artifact, report.calls, { runSummary: lines, targets: targets ?? [], rederiveChanged: targets ? targets.length : null })];
   return [
     ...anchor,
-    updateStatus(context, mutationParent, step, hookSequential, 'completed', `finalize80 recorded the report for ${prompt.moduleName} in project ${prompt.project}. Defs are complete. Future outputs stay pending. No model was called.${summary}${rederived}`),
+    updateStatus(context, mutationParent, step, hookSequential, 'completed', joinImproveTrace(`finalize80 recorded the report for ${prompt.moduleName} in project ${prompt.project}. Defs are complete. Future outputs stay pending. No model was called.${summary}${rederived}`, published.trace)),
   ];
 }
 

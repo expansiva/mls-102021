@@ -39,6 +39,7 @@ import { assembleD1Input, d1SourceKey, persistD1Input, readD1Derivation, readD1I
 import type { D1InputProblem } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
 import { readContractV2 } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
 import { D1_RESOLVE_VERSION, type D1ResolveAttempt, type D1ResolveReceipt, type D1ResolveUnit, type D1ResolveWork } from '/_102021_/l2/agentDefsL1/steps/resolve25/contracts.js';
+import { joinImproveTrace } from '/_102021_/l2/agentDefsL1/steps/finalize80/improvePublish.js';
 import { recordHeldReport } from '/_102021_/l2/agentDefsL1/steps/finalize80/heldReport.js';
 import { answersByRoute, answersDropped, previousOf, unitsToAsk, buildResolveReceipt, callUnitsAnswered, checkResolveReply, isCallUnit, isDerivedUnit, isArrivalValueUnit, isFieldOriginUnit, isMdmArgumentUnit, isProcessOpenerUnit, isRequestSourcesUnit, KEPT_TRACE, keptRoutes, RECEIPT_PREDATES_TRACE, receiptAnswersDerived, receiptStillValid, resolveUnits, selectionAskedUnits, settledGapAnswers, sourcesDrift, unaskedGaps, withKeptAnswers } from '/_102021_/l2/agentDefsL1/steps/resolve25/gate.js';
 import {
@@ -431,8 +432,8 @@ async function finish(
       await writeJson(pipelineFile(pipeline.project, pipeline.moduleName), held);
     }
     // d1_260: finalize80 does not run after a hold, so the report on disk is written here: it names each error and is not `complete`.
-    await recordHeldReport(pipeline.project, pipeline.moduleName, held);
-    const trace = `${message} The final ${displayPath(inputFile(pipeline.project, pipeline.moduleName))} does not release the consumer phases.${reason ? ` ${reason}` : ''}`;
+    const recorded = await recordHeldReport(pipeline.project, pipeline.moduleName, held, '', undefined, context.message.orderAt);
+    const trace = joinImproveTrace(`${message} The final ${displayPath(inputFile(pipeline.project, pipeline.moduleName))} does not release the consumer phases.${reason ? ` ${reason}` : ''}`, recorded.trace);
     return stopStep(context, findOpenParent(context, parentStep), step, hookSequential, trace, {
       drainTrace: `stopped: consumer phases are not released.${reason ? ` ${reason}` : ''}`,
     });

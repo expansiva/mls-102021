@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/usecases50/agentD1Usecases.ts" enhancement="_blank"/>
 
+import { joinImproveTrace } from '/_102021_/l2/agentDefsL1/steps/finalize80/improvePublish.js';
 import { recordHeldReport } from '/_102021_/l2/agentDefsL1/steps/finalize80/heldReport.js';
 import { commitTrace, refusedText, stepRunOf, type D1StepRun } from '/_102021_/l2/agentDefsL1/helpers/d1RunSummary.js';
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
@@ -143,7 +144,8 @@ async function settle(
         await writeJson(checkpointFile, held);
       }
       // d1_261: finalize80 does not run after a hold: the report on disk is written here.
-      await recordHeldReport(prompt.project, prompt.moduleName, held);
+      const recorded = await recordHeldReport(prompt.project, prompt.moduleName, held, '', undefined, context.message.orderAt);
+      return stopStep(context, parentStep, step, hookSequential, joinImproveTrace(message, recorded.trace));
     }
     return stopStep(context, parentStep, step, hookSequential, message);
   }

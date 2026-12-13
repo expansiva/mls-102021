@@ -68,6 +68,8 @@ void test('agentDefsL1 non-test ts does not name the frozen module', () => {
   const hits = files.filter(file => {
     if (!file.endsWith('.ts') || file.endsWith('.test.ts')) return false;
     if (file.includes(`${path.sep}fixtures${path.sep}${FROZEN}${path.sep}`)) return false;
+    // d1_464: copied L4 receipts. They name the modules they came from; they are not generator source.
+    if (file.includes(`${path.sep}fixtures${path.sep}improveReport${path.sep}`)) return false;
     return NAMES.test(readFileSync(file, 'utf8'));
   });
   assert.deepEqual(hits, []);

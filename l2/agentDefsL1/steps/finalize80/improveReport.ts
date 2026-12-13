@@ -36,7 +36,7 @@ export interface ImproveReportInput {
   baseRevision: string;
 }
 
-/** Why a derived field did not become a contribution. `2` platform, `3` window read, `4` unresolved leaf. */
+/** Why a derived field did not become a contribution. `2` platform, `3` a declared byWindow read, `4` unresolved leaf. */
 export interface DerivedFieldSkip {
   requirement: string;
   leaf: string;
@@ -49,7 +49,7 @@ interface FieldRef {
   leaf: string;
   description: string;
   moduleOwned: boolean;
-  window: boolean;
+  windowRead: boolean;
 }
 
 interface RouteUse {
@@ -104,7 +104,7 @@ export function derivedFields(moduleName: string, entities: Readonly<Record<stri
   const found: FieldRef[] = [];
   for (const [entityId, body] of Object.entries(entities)) {
     const role = isRecord(body) && body.kind === 'role';
-    const window = hasWindowRead(body);
+    const windowRead = hasWindowRead(body);
     walk(fieldsOf(body), '', role ? 'outside' : 'module', role, (path, field) => {
       if (field.derived !== true) return;
       const leaf = path.slice(path.lastIndexOf('.') + 1);
@@ -115,7 +115,7 @@ export function derivedFields(moduleName: string, entities: Readonly<Record<stri
         leaf,
         description: text(field.description).trim() || text(field.title).trim(),
         moduleOwned: field.place === 'module',
-        window,
+        windowRead,
       });
     });
   }
@@ -255,7 +255,7 @@ export function derivedFieldSkips(input: ImproveReportInput): DerivedFieldSkip[]
       skips.push({ requirement, leaf: field.leaf, rule: 2 });
       continue;
     }
-    if (field.window) {
+    if (field.windowRead) {
       skips.push({ requirement, leaf: field.leaf, rule: 3 });
       continue;
     }
@@ -275,7 +275,7 @@ export function improveContributions(input: ImproveReportInput): ImproveContribu
   const evidenceRefs = [input.inputPath, ...input.requests.map(item => item.path)].filter(Boolean).sort();
   const contributions: ImproveContribution[] = [];
   for (const field of fields) {
-    if (!field.moduleOwned || field.window) continue;
+    if (!field.moduleOwned || field.windowRead) continue;
     const matches = fields.filter(item => item.moduleOwned && item.leaf === field.leaf);
     const routes = asked.get(field.leaf);
     if (matches.length !== 1 || !routes) continue;
