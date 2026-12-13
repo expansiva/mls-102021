@@ -1,0 +1,3731 @@
+{
+  "schemaVersion": "2026-10-01-d1-input-v2",
+  "project": 102047,
+  "moduleName": "telegram",
+  "device": "web",
+  "plannerRun": {
+    "flowId": "agentPlannerL1",
+    "thread": "telegram-20261128142256",
+    "round": 1,
+    "schemaVersion": "2026-09-20-p1-pipeline-v1"
+  },
+  "sources": [
+    {
+      "path": "/_102034_/l2/shared/contracts/connections/cm.ts",
+      "sha256": "sha256:9743f8e0fda9e76eee53535a72104480253e39e647e21a43a451eb9c15c51234",
+      "bytes": 24454,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "/_102047_/l1/telegram/layer_1_external/connections/telegram.ts",
+      "sha256": "sha256:0bae4a296117ad155008f03a948fecb3c2dfe051f607e0ddc7fb751f5f9cbf35",
+      "bytes": 5996,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/telegram/web/contracts/audit.defs.ts",
+      "sha256": "sha256:de2b5bcd0fdfb42e3767e9e48600e82e3f84894daf61ea45b4a23d16cc2a7821",
+      "bytes": 10326,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/telegram/web/contracts/bots.defs.ts",
+      "sha256": "sha256:d4356370a3e34e510c5caedb720a8ce635f99c453ca725b5e0b61dcc9e7c3298",
+      "bytes": 20062,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/telegram/web/contracts/conversations.defs.ts",
+      "sha256": "sha256:ca01b209a04aa45132464b81095db6e67851a758157c00f2b04ab483122f6f37",
+      "bytes": 11788,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/access.defs.ts",
+      "sha256": "sha256:23807873eeb17e79344b152368ae85c669c784c5bb30fa387ef7d46e1686870c",
+      "bytes": 5221,
+      "schemaVersion": "2026-09-12-ns5-access-v3",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/integration.defs.ts",
+      "sha256": "sha256:6be5520e86456d65c5a41a835d4a0a670a35e6d8619c9b53d50c8d18ce7183f5",
+      "bytes": 16158,
+      "schemaVersion": "2026-11-20-ns5-integration-v5",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/blockConversation.defs.ts",
+      "sha256": "sha256:5071e02b7b8a0bb6a2c1532d6efdc1e6ddd8670445150a84a2c61eec1b736489",
+      "bytes": 2440,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/changeBotAccessKey.defs.ts",
+      "sha256": "sha256:1b49f7dd049dc3b7ca39a930684f03227fadb02fd3234aa15afbe28bf3dbadb4",
+      "bytes": 2562,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/changeBotAgent.defs.ts",
+      "sha256": "sha256:024095372243924f858f50e8c44e955c5baea9ad0c924b71e011a37be90881ca",
+      "bytes": 1915,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/checkAndActivateBot.defs.ts",
+      "sha256": "sha256:106699a3101748490a797266bafe6d398db363bf301d3abe36b255fb4dc62b44",
+      "bytes": 2861,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/deactivateBot.defs.ts",
+      "sha256": "sha256:e60837368018e350c67e321c687f53d995d2cba1c0bde7d6d52017c011040469",
+      "bytes": 2307,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/index.defs.ts",
+      "sha256": "sha256:6476dda06c8ae94932d6b7c117a0741e49b9a3f9f1f687f7be47a27c40707e82",
+      "bytes": 2002,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/pauseBot.defs.ts",
+      "sha256": "sha256:3dfc602e45170ca4e88125a164f6d605f8e3fa5a2150febadded68dcca49f564",
+      "bytes": 1947,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/registerBot.defs.ts",
+      "sha256": "sha256:96b0d9116eb6d8ef430ba052fd3ed35970144de22a9cb03b19db296acd16a3de",
+      "bytes": 2164,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/resumeBot.defs.ts",
+      "sha256": "sha256:e5dbcc8d957f030c9809029171548268c23ca39dbafdc5a034b4863f147bb25e",
+      "bytes": 2106,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/reviewAudit.defs.ts",
+      "sha256": "sha256:398c59abd9ad53c247fc7d571cb9e3c74bdf54963a1daff60f473979610b8e25",
+      "bytes": 1981,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/reviewConversations.defs.ts",
+      "sha256": "sha256:988610fb6bf35b5a698dfdc268d4f6004eaaf4a1f423d6706e1ef07ff13c147c",
+      "bytes": 1798,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/unblockConversation.defs.ts",
+      "sha256": "sha256:016fc0bdb33179849b03304c0c452182d17ec5047b8749951f93c73ea25c4b96",
+      "bytes": 1972,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/journeys/viewBotDeliveryStatus.defs.ts",
+      "sha256": "sha256:ee23bc4416915decbe176bc4dc879d76347e0c2b0d76729794854d47ea4cb9d8",
+      "bytes": 2320,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/module.defs.ts",
+      "sha256": "sha256:d11a6ee1a3ce65280309f81ba3af4f97c154aab7a2806d3ee72a0030ffe46bd7",
+      "bytes": 6365,
+      "schemaVersion": "2026-09-10-ns5-module-v2",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/ontology/CmAgent.defs.ts",
+      "sha256": "sha256:1febb164a04443acc696a5487b9824bc6379cea5b840e94d372290e13501d1e4",
+      "bytes": 2055,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/ontology/index.defs.ts",
+      "sha256": "sha256:ea66c6dff6cde6a803e18cfd4274ac93a5a8c1178acc0e0c905d8d6833c105e5",
+      "bytes": 2971,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/ontology/MessageAudit.defs.ts",
+      "sha256": "sha256:4993ad3c1228513c869b9bfcd8d7c47590cb91e1a924da08da41c8516d6b314d",
+      "bytes": 13938,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/ontology/TelegramBot.defs.ts",
+      "sha256": "sha256:698c5b42e1ff7ec58b82ac436eeb9ca2bcfc6512861140fd5e4b68365fe9b43a",
+      "bytes": 14454,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/ontology/TelegramConversation.defs.ts",
+      "sha256": "sha256:ef8cdb86c32e91098d02cc00c6c3e87a350551d0534f3622b9b522cbb22ef4db",
+      "bytes": 13677,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/ontology/TelegramDeliveryStatus.defs.ts",
+      "sha256": "sha256:e70000cc87ef21fb736acbc73201a7627e4b0c3d63dafc4405e64c99e5fd86c4",
+      "bytes": 2094,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/pool/l1/pipeline.json",
+      "sha256": "sha256:abfc6a6beb8d0c6e068890ad969ebcff2001b22d38fd7ff632bf7e943bd5b855",
+      "bytes": 14459,
+      "schemaVersion": "2026-09-20-p1-pipeline-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/pool/l1/web/needs.json",
+      "sha256": "sha256:0e1aa8fc7c58af18c372864148bb3dded891972f2c1c8d89eb36c34f5990f963",
+      "bytes": 25504,
+      "schemaVersion": "2026-09-21-p2-needs-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/pool/l2/web/backend.json",
+      "sha256": "sha256:43c962c9f84c4afe988d08bde2830c53cf82ed34be8d5ca3a2482deec267a5fb",
+      "bytes": 27335,
+      "schemaVersion": "2026-09-21-p1-backend-v1.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/pool/l2/web/effort.json",
+      "sha256": "sha256:72bf1020da96eaee3409e0a7c5dbe952eb5b8f27a451d245668461cf82226a2c",
+      "bytes": 21897,
+      "schemaVersion": "2026-09-21-p2-effort-v1.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/pool/l2/web/menu.json",
+      "sha256": "sha256:b8be60ca428c8e4583d108018ffbcf45d5b499d6e596657665a6edd611f713b7",
+      "bytes": 8878,
+      "schemaVersion": "2026-09-20-p2-menu-v2.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/rules.defs.ts",
+      "sha256": "sha256:0f99e38965b6e5eecc61978051a3d3b12e4b21872f873b56ef92b5b5e7a2ff10",
+      "bytes": 6562,
+      "schemaVersion": "2026-09-16-ns5-rules-v2",
+      "state": "present"
+    },
+    {
+      "path": "l4/telegram/workflows.defs.ts",
+      "sha256": "sha256:95e541faaf91cfd5724fa3cf9bb3816425b79b4b7e30882a9d7902be76543513",
+      "bytes": 25758,
+      "schemaVersion": "2026-09-17-ns5-workflows-v3",
+      "state": "present"
+    }
+  ],
+  "selection": {
+    "pages": [
+      {
+        "pageId": "audit",
+        "routes": [
+          "telegram.audit.getAuditRecord",
+          "telegram.audit.listAuditFilterBots",
+          "telegram.audit.listAuditRecords",
+          "telegram.audit.listAuditTimeline",
+          "telegram.audit.searchAuditConversations"
+        ]
+      },
+      {
+        "pageId": "bots",
+        "routes": [
+          "telegram.bots.activateBot",
+          "telegram.bots.changeAccessKey",
+          "telegram.bots.changeAgent",
+          "telegram.bots.checkBot",
+          "telegram.bots.deactivateBot",
+          "telegram.bots.findBots",
+          "telegram.bots.getBot",
+          "telegram.bots.loadBots",
+          "telegram.bots.pauseBot",
+          "telegram.bots.registerBot",
+          "telegram.bots.resumeBot",
+          "telegram.bots.revealBotAccessKey",
+          "telegram.bots.viewBotDeliveryStatus"
+        ]
+      },
+      {
+        "pageId": "cm",
+        "routes": [
+          "telegram.cm.disableChannel",
+          "telegram.cm.sendChannelMessage",
+          "telegram.cm.setChannelConversationIdentity"
+        ]
+      },
+      {
+        "pageId": "conversations",
+        "routes": [
+          "telegram.conversations.blockConversation",
+          "telegram.conversations.changeBotAgent",
+          "telegram.conversations.deactivateBot",
+          "telegram.conversations.getConversation",
+          "telegram.conversations.getConversationsPage",
+          "telegram.conversations.listConversationTimeline",
+          "telegram.conversations.searchConversations",
+          "telegram.conversations.unblockConversation"
+        ]
+      },
+      {
+        "pageId": "telegram",
+        "routes": [
+          "telegram.telegram.messageArrived"
+        ]
+      }
+    ],
+    "requests": [
+      {
+        "route": "telegram.audit.getAuditRecord",
+        "pageId": "audit",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "record",
+            "entity": "MessageAudit",
+            "many": false
+          },
+          {
+            "key": "record.details.author",
+            "entity": "MessageAudit",
+            "many": false,
+            "parent": "record",
+            "mapped": [
+              {
+                "field": "telegramAccount",
+                "path": "details.author.telegramAccount"
+              },
+              {
+                "field": "name",
+                "path": "details.author.name"
+              }
+            ]
+          },
+          {
+            "key": "record.details.reason",
+            "entity": "MessageAudit",
+            "many": false,
+            "parent": "record",
+            "mapped": [
+              {
+                "field": "code",
+                "path": "details.reason.code"
+              },
+              {
+                "field": "message",
+                "path": "details.reason.message"
+              }
+            ]
+          },
+          {
+            "key": "record.details.parts",
+            "entity": "MessageAudit",
+            "many": true,
+            "parent": "record",
+            "mapped": [
+              {
+                "field": "sequence",
+                "path": "details.parts.sequence"
+              }
+            ]
+          },
+          {
+            "key": "record.telegramBot",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "record",
+            "relationship": "auditBot"
+          },
+          {
+            "key": "record.telegramConversation",
+            "entity": "TelegramConversation",
+            "many": false,
+            "parent": "record",
+            "relationship": "auditConversation"
+          },
+          {
+            "key": "record.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "record",
+            "relationship": "auditAgent"
+          }
+        ],
+        "params": [
+          {
+            "name": "id",
+            "target": "record",
+            "field": "id"
+          }
+        ],
+        "uses": [
+          "listMessageAudit",
+          "listTelegramBot",
+          "listTelegramConversation",
+          "listCmAgent"
+        ],
+        "unresolved": [
+          {
+            "path": "output.record.details.parts",
+            "reason": "MessageAudit inside MessageAudit needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "telegram.audit.listAuditFilterBots",
+        "pageId": "audit",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "bots",
+            "entity": "TelegramBot",
+            "many": true
+          }
+        ],
+        "params": [],
+        "uses": [
+          "listTelegramBot"
+        ]
+      },
+      {
+        "route": "telegram.audit.listAuditRecords",
+        "pageId": "audit",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "records",
+            "entity": "MessageAudit",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "records.details.reason",
+            "entity": "MessageAudit",
+            "many": false,
+            "parent": "records",
+            "mapped": [
+              {
+                "field": "code",
+                "path": "details.reason.code"
+              },
+              {
+                "field": "message",
+                "path": "details.reason.message"
+              }
+            ]
+          },
+          {
+            "key": "records.telegramBot",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "records",
+            "relationship": "auditBot"
+          },
+          {
+            "key": "records.telegramConversation",
+            "entity": "TelegramConversation",
+            "many": false,
+            "parent": "records",
+            "relationship": "auditConversation"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "records",
+            "pages": "records"
+          },
+          {
+            "name": "pageSize",
+            "target": "records",
+            "pages": "records"
+          },
+          {
+            "name": "writtenFrom",
+            "target": "records",
+            "optional": true
+          },
+          {
+            "name": "writtenTo",
+            "target": "records",
+            "optional": true
+          },
+          {
+            "name": "botId",
+            "target": "records",
+            "field": "botId",
+            "optional": true
+          },
+          {
+            "name": "conversationId",
+            "target": "records",
+            "field": "conversationId",
+            "optional": true
+          },
+          {
+            "name": "direction",
+            "target": "records",
+            "field": "direction",
+            "optional": true
+          },
+          {
+            "name": "result",
+            "target": "records",
+            "field": "result",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "listMessageAudit",
+          "listTelegramBot",
+          "listTelegramConversation"
+        ],
+        "unresolved": [
+          {
+            "path": "output.records.details.reason",
+            "reason": "MessageAudit inside MessageAudit needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.matchingCount",
+            "reason": "Output matchingCount is a value (number), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "input.writtenFrom",
+            "reason": "Input writtenFrom is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "records:cmRequestReference",
+              "records:details.author.name",
+              "records:details.author.telegramAccount",
+              "records:details.authorDisplay",
+              "records:details.cmReference.messageRef",
+              "records:details.cmReference.roomRef",
+              "records:details.parts.telegramMessageId",
+              "records:telegramMessageId",
+              "none"
+            ]
+          },
+          {
+            "path": "input.writtenTo",
+            "reason": "Input writtenTo is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "records:cmRequestReference",
+              "records:details.author.name",
+              "records:details.author.telegramAccount",
+              "records:details.authorDisplay",
+              "records:details.cmReference.messageRef",
+              "records:details.cmReference.roomRef",
+              "records:details.parts.telegramMessageId",
+              "records:telegramMessageId",
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "telegram.audit.listAuditTimeline",
+        "pageId": "audit",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "entries",
+            "entity": "MessageAudit",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "entries.details.reason",
+            "entity": "MessageAudit",
+            "many": false,
+            "parent": "entries",
+            "mapped": [
+              {
+                "field": "code",
+                "path": "details.reason.code"
+              },
+              {
+                "field": "message",
+                "path": "details.reason.message"
+              }
+            ]
+          },
+          {
+            "key": "entries.telegramBot",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "entries",
+            "relationship": "auditBot"
+          },
+          {
+            "key": "entries.telegramConversation",
+            "entity": "TelegramConversation",
+            "many": false,
+            "parent": "entries",
+            "relationship": "auditConversation"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "entries",
+            "pages": "entries"
+          },
+          {
+            "name": "pageSize",
+            "target": "entries",
+            "pages": "entries"
+          },
+          {
+            "name": "writtenFrom",
+            "target": "entries",
+            "optional": true
+          },
+          {
+            "name": "writtenTo",
+            "target": "entries",
+            "optional": true
+          },
+          {
+            "name": "botId",
+            "target": "entries",
+            "field": "botId",
+            "optional": true
+          },
+          {
+            "name": "conversationId",
+            "target": "entries",
+            "field": "conversationId",
+            "optional": true
+          },
+          {
+            "name": "direction",
+            "target": "entries",
+            "field": "direction",
+            "optional": true
+          },
+          {
+            "name": "result",
+            "target": "entries",
+            "field": "result",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "listMessageAudit",
+          "listTelegramBot",
+          "listTelegramConversation"
+        ],
+        "unresolved": [
+          {
+            "path": "output.entries.details.reason",
+            "reason": "MessageAudit inside MessageAudit needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "input.writtenFrom",
+            "reason": "Input writtenFrom is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "entries:cmRequestReference",
+              "entries:details.author.name",
+              "entries:details.author.telegramAccount",
+              "entries:details.authorDisplay",
+              "entries:details.cmReference.messageRef",
+              "entries:details.cmReference.roomRef",
+              "entries:details.parts.telegramMessageId",
+              "entries:telegramMessageId",
+              "none"
+            ]
+          },
+          {
+            "path": "input.writtenTo",
+            "reason": "Input writtenTo is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "entries:cmRequestReference",
+              "entries:details.author.name",
+              "entries:details.author.telegramAccount",
+              "entries:details.authorDisplay",
+              "entries:details.cmReference.messageRef",
+              "entries:details.cmReference.roomRef",
+              "entries:details.parts.telegramMessageId",
+              "entries:telegramMessageId",
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "telegram.audit.searchAuditConversations",
+        "pageId": "audit",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "conversations",
+            "entity": "TelegramConversation",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "conversations",
+            "pages": "conversations"
+          },
+          {
+            "name": "pageSize",
+            "target": "conversations",
+            "pages": "conversations"
+          },
+          {
+            "name": "text",
+            "target": "conversations",
+            "optional": true
+          },
+          {
+            "name": "botId",
+            "target": "conversations",
+            "field": "botId",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "listTelegramConversation"
+        ],
+        "unresolved": [
+          {
+            "path": "input.text",
+            "reason": "Input text is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "conversations:cmRoomId",
+              "conversations:details.identification.email",
+              "conversations:details.identificationShown",
+              "conversations:identificationName",
+              "conversations:telegramChatId",
+              "conversations:telegramName",
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "telegram.bots.activateBot",
+        "pageId": "bots",
+        "kind": "cmd",
+        "writes": "TelegramBot.activate",
+        "outputs": [
+          {
+            "key": "bot",
+            "entity": "TelegramBot",
+            "many": false
+          },
+          {
+            "key": "bot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bot",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "bot.details.lastCheck",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "reportedName",
+                "path": "details.lastCheck.reportedName"
+              },
+              {
+                "field": "checkedAt",
+                "path": "details.lastCheck.checkedAt"
+              },
+              {
+                "field": "result",
+                "path": "details.lastCheck.result"
+              },
+              {
+                "field": "failureReason",
+                "path": "details.lastCheck.failureReason"
+              }
+            ]
+          },
+          {
+            "key": "bot.details.pause",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "pausedBy",
+                "path": "details.pause.pausedBy"
+              },
+              {
+                "field": "pausedAt",
+                "path": "details.pause.pausedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.pause.reason"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "activate",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.bots.changeAccessKey",
+        "pageId": "bots",
+        "kind": "cmd",
+        "writes": "TelegramBot.update+checkBotIdentity+setMessageDelivery",
+        "outputs": [
+          {
+            "key": "bot",
+            "entity": "TelegramBot",
+            "many": false
+          },
+          {
+            "key": "bot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bot",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "bot.details.lastCheck",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "reportedName",
+                "path": "details.lastCheck.reportedName"
+              },
+              {
+                "field": "checkedAt",
+                "path": "details.lastCheck.checkedAt"
+              },
+              {
+                "field": "result",
+                "path": "details.lastCheck.result"
+              },
+              {
+                "field": "failureReason",
+                "path": "details.lastCheck.failureReason"
+              }
+            ]
+          },
+          {
+            "key": "bot.details.pause",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "pausedBy",
+                "path": "details.pause.pausedBy"
+              },
+              {
+                "field": "pausedAt",
+                "path": "details.pause.pausedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.pause.reason"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "changeKey",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.bots.changeAgent",
+        "pageId": "bots",
+        "kind": "cmd",
+        "writes": "TelegramBot.update+listAgents",
+        "outputs": [
+          {
+            "key": "bot",
+            "entity": "TelegramBot",
+            "many": false
+          },
+          {
+            "key": "bot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bot",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "bot.details.lastCheck",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "reportedName",
+                "path": "details.lastCheck.reportedName"
+              },
+              {
+                "field": "checkedAt",
+                "path": "details.lastCheck.checkedAt"
+              },
+              {
+                "field": "result",
+                "path": "details.lastCheck.result"
+              },
+              {
+                "field": "failureReason",
+                "path": "details.lastCheck.failureReason"
+              }
+            ]
+          },
+          {
+            "key": "bot.details.pause",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "pausedBy",
+                "path": "details.pause.pausedBy"
+              },
+              {
+                "field": "pausedAt",
+                "path": "details.pause.pausedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.pause.reason"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "updateTelegramBot",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.bots.checkBot",
+        "pageId": "bots",
+        "kind": "cmd",
+        "writes": "TelegramBot.update+checkBotIdentity",
+        "outputs": [
+          {
+            "key": "bot",
+            "entity": "TelegramBot",
+            "many": false
+          },
+          {
+            "key": "bot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bot",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "bot.details.lastCheck",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "reportedName",
+                "path": "details.lastCheck.reportedName"
+              },
+              {
+                "field": "checkedAt",
+                "path": "details.lastCheck.checkedAt"
+              },
+              {
+                "field": "result",
+                "path": "details.lastCheck.result"
+              },
+              {
+                "field": "failureReason",
+                "path": "details.lastCheck.failureReason"
+              }
+            ]
+          },
+          {
+            "key": "bot.details.pause",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "pausedBy",
+                "path": "details.pause.pausedBy"
+              },
+              {
+                "field": "pausedAt",
+                "path": "details.pause.pausedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.pause.reason"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "checkBot",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.bots.deactivateBot",
+        "pageId": "bots",
+        "kind": "cmd",
+        "writes": "TelegramBot.deactivate",
+        "outputs": [
+          {
+            "key": "bot",
+            "entity": "TelegramBot",
+            "many": false
+          },
+          {
+            "key": "bot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bot",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "bot.details.lastCheck",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "reportedName",
+                "path": "details.lastCheck.reportedName"
+              },
+              {
+                "field": "checkedAt",
+                "path": "details.lastCheck.checkedAt"
+              },
+              {
+                "field": "result",
+                "path": "details.lastCheck.result"
+              },
+              {
+                "field": "failureReason",
+                "path": "details.lastCheck.failureReason"
+              }
+            ]
+          },
+          {
+            "key": "bot.details.pause",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "pausedBy",
+                "path": "details.pause.pausedBy"
+              },
+              {
+                "field": "pausedAt",
+                "path": "details.pause.pausedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.pause.reason"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "deactivate",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.bots.findBots",
+        "pageId": "bots",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "bots",
+            "entity": "TelegramBot",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "bots.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bots",
+            "relationship": "botAgent"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "bots",
+            "pages": "bots"
+          },
+          {
+            "name": "pageSize",
+            "target": "bots",
+            "pages": "bots"
+          },
+          {
+            "name": "search",
+            "target": "bots",
+            "field": "name",
+            "optional": true
+          },
+          {
+            "name": "status",
+            "target": "bots",
+            "field": "status",
+            "optional": true
+          },
+          {
+            "name": "audience",
+            "target": "bots",
+            "field": "audience",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "listTelegramBot",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.bots.getBot",
+        "pageId": "bots",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "bot",
+            "entity": "TelegramBot",
+            "many": false
+          },
+          {
+            "key": "bot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bot",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "bot.details.lastCheck",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "reportedName",
+                "path": "details.lastCheck.reportedName"
+              },
+              {
+                "field": "checkedAt",
+                "path": "details.lastCheck.checkedAt"
+              },
+              {
+                "field": "result",
+                "path": "details.lastCheck.result"
+              },
+              {
+                "field": "failureReason",
+                "path": "details.lastCheck.failureReason"
+              }
+            ]
+          },
+          {
+            "key": "bot.details.pause",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "pausedBy",
+                "path": "details.pause.pausedBy"
+              },
+              {
+                "field": "pausedAt",
+                "path": "details.pause.pausedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.pause.reason"
+              }
+            ]
+          }
+        ],
+        "params": [
+          {
+            "name": "id",
+            "target": "bot",
+            "field": "id"
+          }
+        ],
+        "uses": [
+          "listTelegramBot",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.bots.loadBots",
+        "pageId": "bots",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "bots",
+            "entity": "TelegramBot",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "bots.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bots",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "agents",
+            "entity": "CmAgent",
+            "many": true
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "bots",
+            "pages": "bots"
+          },
+          {
+            "name": "pageSize",
+            "target": "bots",
+            "pages": "bots"
+          }
+        ],
+        "uses": [
+          "listTelegramBot",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.bots.pauseBot",
+        "pageId": "bots",
+        "kind": "cmd",
+        "writes": "TelegramBot.pause",
+        "outputs": [
+          {
+            "key": "bot",
+            "entity": "TelegramBot",
+            "many": false
+          },
+          {
+            "key": "bot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bot",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "bot.details.lastCheck",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "reportedName",
+                "path": "details.lastCheck.reportedName"
+              },
+              {
+                "field": "checkedAt",
+                "path": "details.lastCheck.checkedAt"
+              },
+              {
+                "field": "result",
+                "path": "details.lastCheck.result"
+              },
+              {
+                "field": "failureReason",
+                "path": "details.lastCheck.failureReason"
+              }
+            ]
+          },
+          {
+            "key": "bot.details.pause",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "pausedBy",
+                "path": "details.pause.pausedBy"
+              },
+              {
+                "field": "pausedAt",
+                "path": "details.pause.pausedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.pause.reason"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "pause",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.bots.registerBot",
+        "pageId": "bots",
+        "kind": "cmd",
+        "writes": "TelegramBot.create",
+        "outputs": [
+          {
+            "key": "bot",
+            "entity": "TelegramBot",
+            "many": false
+          },
+          {
+            "key": "bot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bot",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "bot.details.lastCheck",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "reportedName",
+                "path": "details.lastCheck.reportedName"
+              },
+              {
+                "field": "checkedAt",
+                "path": "details.lastCheck.checkedAt"
+              },
+              {
+                "field": "result",
+                "path": "details.lastCheck.result"
+              },
+              {
+                "field": "failureReason",
+                "path": "details.lastCheck.failureReason"
+              }
+            ]
+          },
+          {
+            "key": "bot.details.pause",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "pausedBy",
+                "path": "details.pause.pausedBy"
+              },
+              {
+                "field": "pausedAt",
+                "path": "details.pause.pausedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.pause.reason"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "createTelegramBot",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.bots.resumeBot",
+        "pageId": "bots",
+        "kind": "cmd",
+        "writes": "TelegramBot.resume",
+        "outputs": [
+          {
+            "key": "bot",
+            "entity": "TelegramBot",
+            "many": false
+          },
+          {
+            "key": "bot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bot",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "bot.details.lastCheck",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "reportedName",
+                "path": "details.lastCheck.reportedName"
+              },
+              {
+                "field": "checkedAt",
+                "path": "details.lastCheck.checkedAt"
+              },
+              {
+                "field": "result",
+                "path": "details.lastCheck.result"
+              },
+              {
+                "field": "failureReason",
+                "path": "details.lastCheck.failureReason"
+              }
+            ]
+          },
+          {
+            "key": "bot.details.pause",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "bot",
+            "mapped": [
+              {
+                "field": "pausedBy",
+                "path": "details.pause.pausedBy"
+              },
+              {
+                "field": "pausedAt",
+                "path": "details.pause.pausedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.pause.reason"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "resume",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.bots.revealBotAccessKey",
+        "pageId": "bots",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [],
+        "params": [
+          {
+            "name": "id",
+            "target": ""
+          }
+        ],
+        "uses": [],
+        "unresolved": [
+          {
+            "path": "output.accessKey",
+            "reason": "Output accessKey is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "input.id",
+            "reason": "Input id is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "telegram.bots.viewBotDeliveryStatus",
+        "pageId": "bots",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "deliveryStatus",
+            "entity": "TelegramDeliveryStatus",
+            "many": false
+          },
+          {
+            "key": "deliveryStatus.lastDeliveryError",
+            "entity": "TelegramDeliveryStatus",
+            "many": false,
+            "parent": "deliveryStatus",
+            "mapped": [
+              {
+                "field": "message",
+                "path": "lastDeliveryError.message"
+              },
+              {
+                "field": "occurredAt",
+                "path": "lastDeliveryError.occurredAt"
+              }
+            ]
+          }
+        ],
+        "params": [
+          {
+            "name": "id",
+            "target": "deliveryStatus"
+          }
+        ],
+        "uses": [
+          "getDeliveryStatus",
+          "listTelegramBot"
+        ],
+        "unresolved": [
+          {
+            "path": "output.deliveryStatus.lastDeliveryError",
+            "reason": "TelegramDeliveryStatus inside TelegramDeliveryStatus needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "input.id",
+            "reason": "Input id is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "none"
+            ]
+          }
+        ],
+        "secretFrom": [
+          {
+            "usecase": "getDeliveryStatus",
+            "field": "accessKey",
+            "entity": "TelegramBot",
+            "path": "details.accessKey",
+            "idFrom": "id",
+            "read": "listTelegramBot"
+          }
+        ]
+      },
+      {
+        "route": "telegram.conversations.blockConversation",
+        "pageId": "conversations",
+        "kind": "cmd",
+        "writes": "TelegramConversation.block",
+        "outputs": [
+          {
+            "key": "conversation",
+            "entity": "TelegramConversation",
+            "many": false
+          },
+          {
+            "key": "conversation.details.identification",
+            "entity": "TelegramConversation",
+            "many": false,
+            "parent": "conversation",
+            "mapped": [
+              {
+                "field": "kind",
+                "path": "details.identification.kind"
+              },
+              {
+                "field": "email",
+                "path": "details.identification.email"
+              },
+              {
+                "field": "identifiedAt",
+                "path": "details.identification.identifiedAt"
+              }
+            ]
+          },
+          {
+            "key": "conversation.details.block",
+            "entity": "TelegramConversation",
+            "many": false,
+            "parent": "conversation",
+            "mapped": [
+              {
+                "field": "blockedBy",
+                "path": "details.block.blockedBy"
+              },
+              {
+                "field": "blockedAt",
+                "path": "details.block.blockedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.block.reason"
+              },
+              {
+                "field": "unblockedAt",
+                "path": "details.block.unblockedAt"
+              }
+            ]
+          },
+          {
+            "key": "conversation.telegramBot",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "conversation",
+            "relationship": "conversationBot"
+          },
+          {
+            "key": "conversation.telegramBot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "conversation.telegramBot",
+            "relationship": "botAgent"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "block",
+          "listTelegramBot",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.conversations.changeBotAgent",
+        "pageId": "conversations",
+        "kind": "cmd",
+        "writes": "TelegramBot.update",
+        "outputs": [
+          {
+            "key": "bot",
+            "entity": "TelegramBot",
+            "many": false
+          },
+          {
+            "key": "bot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bot",
+            "relationship": "botAgent"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "updateTelegramBot",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.conversations.deactivateBot",
+        "pageId": "conversations",
+        "kind": "cmd",
+        "writes": "TelegramBot.deactivate",
+        "outputs": [
+          {
+            "key": "bot",
+            "entity": "TelegramBot",
+            "many": false
+          },
+          {
+            "key": "bot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bot",
+            "relationship": "botAgent"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "deactivate",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.conversations.getConversation",
+        "pageId": "conversations",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "conversation",
+            "entity": "TelegramConversation",
+            "many": false
+          },
+          {
+            "key": "conversation.details.identification",
+            "entity": "TelegramConversation",
+            "many": false,
+            "parent": "conversation",
+            "mapped": [
+              {
+                "field": "kind",
+                "path": "details.identification.kind"
+              },
+              {
+                "field": "email",
+                "path": "details.identification.email"
+              },
+              {
+                "field": "identifiedAt",
+                "path": "details.identification.identifiedAt"
+              }
+            ]
+          },
+          {
+            "key": "conversation.details.block",
+            "entity": "TelegramConversation",
+            "many": false,
+            "parent": "conversation",
+            "mapped": [
+              {
+                "field": "blockedBy",
+                "path": "details.block.blockedBy"
+              },
+              {
+                "field": "blockedAt",
+                "path": "details.block.blockedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.block.reason"
+              },
+              {
+                "field": "unblockedAt",
+                "path": "details.block.unblockedAt"
+              }
+            ]
+          },
+          {
+            "key": "conversation.telegramBot",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "conversation",
+            "relationship": "conversationBot"
+          },
+          {
+            "key": "conversation.telegramBot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "conversation.telegramBot",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "timeline",
+            "entity": "MessageAudit",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "timeline.details.reason",
+            "entity": "MessageAudit",
+            "many": false,
+            "parent": "timeline",
+            "mapped": [
+              {
+                "field": "code",
+                "path": "details.reason.code"
+              }
+            ]
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "timeline",
+            "pages": "timeline"
+          },
+          {
+            "name": "pageSize",
+            "target": "timeline",
+            "pages": "timeline"
+          },
+          {
+            "name": "id",
+            "target": "conversation",
+            "field": "id"
+          }
+        ],
+        "uses": [
+          "listTelegramConversation",
+          "listTelegramBot",
+          "listCmAgent",
+          "listMessageAudit"
+        ],
+        "unresolved": [
+          {
+            "path": "output.timeline.details.reason",
+            "reason": "MessageAudit inside MessageAudit needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "telegram.conversations.getConversationsPage",
+        "pageId": "conversations",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "conversations",
+            "entity": "TelegramConversation",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "conversations.telegramBot",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "conversations",
+            "relationship": "conversationBot"
+          },
+          {
+            "key": "conversations.telegramBot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "conversations.telegramBot",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "bots",
+            "entity": "TelegramBot",
+            "many": true
+          },
+          {
+            "key": "bots.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "bots",
+            "relationship": "botAgent"
+          },
+          {
+            "key": "agents",
+            "entity": "CmAgent",
+            "many": true
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "conversations",
+            "pages": "conversations"
+          },
+          {
+            "name": "pageSize",
+            "target": "conversations",
+            "pages": "conversations"
+          },
+          {
+            "name": "botId",
+            "target": "conversations",
+            "field": "botId",
+            "optional": true
+          },
+          {
+            "name": "status",
+            "target": "conversations",
+            "field": "status",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "listTelegramConversation",
+          "listTelegramBot",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.conversations.listConversationTimeline",
+        "pageId": "conversations",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "timeline",
+            "entity": "MessageAudit",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "timeline.details.reason",
+            "entity": "MessageAudit",
+            "many": false,
+            "parent": "timeline",
+            "mapped": [
+              {
+                "field": "code",
+                "path": "details.reason.code"
+              }
+            ]
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "timeline",
+            "pages": "timeline"
+          },
+          {
+            "name": "pageSize",
+            "target": "timeline",
+            "pages": "timeline"
+          },
+          {
+            "name": "conversationId",
+            "target": "timeline",
+            "field": "conversationId"
+          }
+        ],
+        "uses": [
+          "listMessageAudit"
+        ],
+        "unresolved": [
+          {
+            "path": "output.timeline.details.reason",
+            "reason": "MessageAudit inside MessageAudit needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "telegram.conversations.searchConversations",
+        "pageId": "conversations",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "conversations",
+            "entity": "TelegramConversation",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "conversations.telegramBot",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "conversations",
+            "relationship": "conversationBot"
+          },
+          {
+            "key": "conversations.telegramBot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "conversations.telegramBot",
+            "relationship": "botAgent"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "conversations",
+            "pages": "conversations"
+          },
+          {
+            "name": "pageSize",
+            "target": "conversations",
+            "pages": "conversations"
+          },
+          {
+            "name": "botId",
+            "target": "conversations",
+            "field": "botId",
+            "optional": true
+          },
+          {
+            "name": "status",
+            "target": "conversations",
+            "field": "status",
+            "optional": true
+          },
+          {
+            "name": "chatKind",
+            "target": "conversations",
+            "field": "chatKind",
+            "optional": true
+          },
+          {
+            "name": "search",
+            "target": "conversations",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "listTelegramConversation",
+          "listTelegramBot",
+          "listCmAgent"
+        ],
+        "unresolved": [
+          {
+            "path": "input.search",
+            "reason": "Input search is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "conversations:cmRoomId",
+              "conversations:details.identification.email",
+              "conversations:details.identificationShown",
+              "conversations:identificationName",
+              "conversations:telegramChatId",
+              "conversations:telegramName",
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "telegram.conversations.unblockConversation",
+        "pageId": "conversations",
+        "kind": "cmd",
+        "writes": "TelegramConversation.unblock",
+        "outputs": [
+          {
+            "key": "conversation",
+            "entity": "TelegramConversation",
+            "many": false
+          },
+          {
+            "key": "conversation.details.identification",
+            "entity": "TelegramConversation",
+            "many": false,
+            "parent": "conversation",
+            "mapped": [
+              {
+                "field": "kind",
+                "path": "details.identification.kind"
+              },
+              {
+                "field": "email",
+                "path": "details.identification.email"
+              },
+              {
+                "field": "identifiedAt",
+                "path": "details.identification.identifiedAt"
+              }
+            ]
+          },
+          {
+            "key": "conversation.details.block",
+            "entity": "TelegramConversation",
+            "many": false,
+            "parent": "conversation",
+            "mapped": [
+              {
+                "field": "blockedBy",
+                "path": "details.block.blockedBy"
+              },
+              {
+                "field": "blockedAt",
+                "path": "details.block.blockedAt"
+              },
+              {
+                "field": "reason",
+                "path": "details.block.reason"
+              },
+              {
+                "field": "unblockedAt",
+                "path": "details.block.unblockedAt"
+              }
+            ]
+          },
+          {
+            "key": "conversation.telegramBot",
+            "entity": "TelegramBot",
+            "many": false,
+            "parent": "conversation",
+            "relationship": "conversationBot"
+          },
+          {
+            "key": "conversation.telegramBot.cmAgent",
+            "entity": "CmAgent",
+            "many": false,
+            "parent": "conversation.telegramBot",
+            "relationship": "botAgent"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "unblock",
+          "listTelegramBot",
+          "listCmAgent"
+        ]
+      },
+      {
+        "route": "telegram.cm.disableChannel",
+        "pageId": "cm",
+        "kind": "cmd",
+        "writes": "TelegramConversation.update",
+        "outputs": [],
+        "params": [],
+        "uses": [],
+        "serves": "cm.disableChannel"
+      },
+      {
+        "route": "telegram.cm.sendChannelMessage",
+        "pageId": "cm",
+        "kind": "cmd",
+        "writes": "TelegramConversation.read",
+        "outputs": [],
+        "params": [],
+        "uses": [],
+        "serves": "cm.sendChannelMessage"
+      },
+      {
+        "route": "telegram.cm.setChannelConversationIdentity",
+        "pageId": "cm",
+        "kind": "cmd",
+        "writes": "TelegramConversation.update",
+        "outputs": [],
+        "params": [],
+        "uses": [],
+        "serves": "cm.setChannelConversationIdentity"
+      },
+      {
+        "route": "telegram.telegram.messageArrived",
+        "pageId": "telegram",
+        "kind": "cmd",
+        "writes": "TelegramConversation.create",
+        "outputs": [],
+        "params": [],
+        "uses": [],
+        "serves": "telegram.messageArrived",
+        "upserts": [
+          {
+            "entityId": "TelegramConversation",
+            "key": [
+              "botId",
+              "telegramChatId"
+            ],
+            "keyKind": "unique"
+          }
+        ]
+      }
+    ],
+    "usecases": [
+      {
+        "usecaseId": "activate",
+        "entity": "TelegramBot",
+        "operation": "transition",
+        "transitionRef": "activate",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "activate",
+        "routes": [
+          "telegram.bots.activateBot"
+        ],
+        "calls": [
+          "telegram.checkBotIdentity",
+          "telegram.setMessageDelivery"
+        ],
+        "callInputs": [
+          {
+            "call": "telegram.setMessageDelivery",
+            "field": "botId",
+            "from": {
+              "kind": "input",
+              "field": "id"
+            }
+          }
+        ]
+      },
+      {
+        "usecaseId": "block",
+        "entity": "TelegramConversation",
+        "operation": "transition",
+        "transitionRef": "block",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "block",
+        "routes": [
+          "telegram.conversations.blockConversation"
+        ]
+      },
+      {
+        "usecaseId": "blockByCm",
+        "entity": "TelegramConversation",
+        "operation": "transition",
+        "transitionRef": "blockByCm",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "blockByCm",
+        "routes": [
+          "telegram.cm.disableChannel"
+        ]
+      },
+      {
+        "usecaseId": "changeKey",
+        "entity": "TelegramBot",
+        "operation": "update",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "changeKey",
+        "routes": [
+          "telegram.bots.changeAccessKey"
+        ],
+        "calls": [
+          "telegram.checkBotIdentity",
+          "telegram.setMessageDelivery"
+        ],
+        "callInputs": [
+          {
+            "call": "telegram.setMessageDelivery",
+            "field": "botId",
+            "from": {
+              "kind": "input",
+              "field": "id"
+            }
+          }
+        ]
+      },
+      {
+        "usecaseId": "checkBot",
+        "entity": "TelegramBot",
+        "operation": "update",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "checkBot",
+        "routes": [
+          "telegram.bots.checkBot"
+        ],
+        "call": "telegram.checkBotIdentity"
+      },
+      {
+        "usecaseId": "createMessageAudit",
+        "entity": "MessageAudit",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createMessageAudit",
+        "routes": [
+          "telegram.cm.sendChannelMessage"
+        ]
+      },
+      {
+        "usecaseId": "createTelegramBot",
+        "entity": "TelegramBot",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createTelegramBot",
+        "routes": [
+          "telegram.bots.registerBot"
+        ]
+      },
+      {
+        "usecaseId": "createTelegramConversation",
+        "entity": "TelegramConversation",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createTelegramConversation",
+        "routes": [
+          "telegram.telegram.messageArrived"
+        ]
+      },
+      {
+        "usecaseId": "deactivate",
+        "entity": "TelegramBot",
+        "operation": "transition",
+        "transitionRef": "deactivate",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "deactivate",
+        "routes": [
+          "telegram.bots.deactivateBot",
+          "telegram.conversations.deactivateBot"
+        ]
+      },
+      {
+        "usecaseId": "getDeliveryStatus",
+        "entity": "TelegramDeliveryStatus",
+        "operation": "get",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "getDeliveryStatus",
+        "routes": [
+          "telegram.bots.viewBotDeliveryStatus"
+        ],
+        "call": "telegram.getDeliveryStatus"
+      },
+      {
+        "usecaseId": "listCmAgent",
+        "entity": "CmAgent",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listCmAgent",
+        "routes": [
+          "telegram.audit.getAuditRecord",
+          "telegram.bots.activateBot",
+          "telegram.bots.changeAccessKey",
+          "telegram.bots.changeAgent",
+          "telegram.bots.checkBot",
+          "telegram.bots.deactivateBot",
+          "telegram.bots.findBots",
+          "telegram.bots.getBot",
+          "telegram.bots.loadBots",
+          "telegram.bots.pauseBot",
+          "telegram.bots.registerBot",
+          "telegram.bots.resumeBot",
+          "telegram.conversations.blockConversation",
+          "telegram.conversations.changeBotAgent",
+          "telegram.conversations.deactivateBot",
+          "telegram.conversations.getConversation",
+          "telegram.conversations.getConversationsPage",
+          "telegram.conversations.searchConversations",
+          "telegram.conversations.unblockConversation"
+        ],
+        "call": "cm.listAgents"
+      },
+      {
+        "usecaseId": "listMessageAudit",
+        "entity": "MessageAudit",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listMessageAudit",
+        "routes": [
+          "telegram.audit.getAuditRecord",
+          "telegram.audit.listAuditRecords",
+          "telegram.audit.listAuditTimeline",
+          "telegram.conversations.getConversation",
+          "telegram.conversations.listConversationTimeline"
+        ]
+      },
+      {
+        "usecaseId": "listTelegramBot",
+        "entity": "TelegramBot",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listTelegramBot",
+        "routes": [
+          "telegram.audit.getAuditRecord",
+          "telegram.audit.listAuditFilterBots",
+          "telegram.audit.listAuditRecords",
+          "telegram.audit.listAuditTimeline",
+          "telegram.bots.findBots",
+          "telegram.bots.getBot",
+          "telegram.bots.loadBots",
+          "telegram.bots.viewBotDeliveryStatus",
+          "telegram.conversations.blockConversation",
+          "telegram.conversations.getConversation",
+          "telegram.conversations.getConversationsPage",
+          "telegram.conversations.searchConversations",
+          "telegram.conversations.unblockConversation"
+        ]
+      },
+      {
+        "usecaseId": "listTelegramConversation",
+        "entity": "TelegramConversation",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listTelegramConversation",
+        "routes": [
+          "telegram.audit.getAuditRecord",
+          "telegram.audit.listAuditRecords",
+          "telegram.audit.listAuditTimeline",
+          "telegram.audit.searchAuditConversations",
+          "telegram.conversations.getConversation",
+          "telegram.conversations.getConversationsPage",
+          "telegram.conversations.searchConversations"
+        ]
+      },
+      {
+        "usecaseId": "pause",
+        "entity": "TelegramBot",
+        "operation": "transition",
+        "transitionRef": "pause",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "pause",
+        "routes": [
+          "telegram.bots.pauseBot"
+        ]
+      },
+      {
+        "usecaseId": "pauseByCm",
+        "entity": "TelegramBot",
+        "operation": "transition",
+        "transitionRef": "pauseByCm",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "pauseByCm",
+        "routes": [
+          "telegram.cm.disableChannel"
+        ]
+      },
+      {
+        "usecaseId": "resume",
+        "entity": "TelegramBot",
+        "operation": "transition",
+        "transitionRef": "resume",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "resume",
+        "routes": [
+          "telegram.bots.resumeBot"
+        ]
+      },
+      {
+        "usecaseId": "unblock",
+        "entity": "TelegramConversation",
+        "operation": "transition",
+        "transitionRef": "unblock",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "unblock",
+        "routes": [
+          "telegram.conversations.unblockConversation"
+        ]
+      },
+      {
+        "usecaseId": "updateTelegramBot",
+        "entity": "TelegramBot",
+        "operation": "update",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "updateTelegramBot",
+        "routes": [
+          "telegram.bots.changeAgent",
+          "telegram.conversations.changeBotAgent"
+        ]
+      },
+      {
+        "usecaseId": "updateTelegramConversation",
+        "entity": "TelegramConversation",
+        "operation": "update",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "updateTelegramConversation",
+        "routes": [
+          "telegram.cm.setChannelConversationIdentity",
+          "telegram.telegram.messageArrived"
+        ]
+      }
+    ],
+    "ports": [
+      {
+        "portId": "MessageAuditRepository",
+        "entity": "MessageAudit",
+        "status": "toCreate"
+      },
+      {
+        "portId": "TelegramBotRepository",
+        "entity": "TelegramBot",
+        "status": "toCreate"
+      },
+      {
+        "portId": "TelegramConversationRepository",
+        "entity": "TelegramConversation",
+        "status": "toCreate"
+      }
+    ],
+    "tables": [
+      {
+        "tableId": "messageAudit",
+        "entity": "MessageAudit",
+        "status": "toCreate"
+      },
+      {
+        "tableId": "telegramBot",
+        "entity": "TelegramBot",
+        "status": "toCreate"
+      },
+      {
+        "tableId": "telegramConversation",
+        "entity": "TelegramConversation",
+        "status": "toCreate"
+      }
+    ],
+    "entities": [
+      "CmAgent",
+      "MessageAudit",
+      "TelegramBot",
+      "TelegramConversation",
+      "TelegramDeliveryStatus"
+    ],
+    "outbound": [],
+    "callInputGaps": [
+      {
+        "usecaseId": "activate",
+        "call": "telegram.checkBotIdentity",
+        "field": "accessKey",
+        "candidates": [
+          "input:agentId",
+          "input:id",
+          "input:name"
+        ],
+        "reason": "The usecase activate (transition of TelegramBot) calls telegram.checkBotIdentity: Asks Telegram who the bot is, using the bot's access key. Telegram answers with the name it has for the bot, or says the check failed.. The operation requires `accessKey` and no field of the usecase has that name. Which value does the usecase send? - input:agentId: the field agentId of the usecase input (Answering agent: The cm agent that answers the conversations of this bot, chosen from the agents of the cm.). - input:id: the field id of the usecase input (Id). - input:name: the field name of the usecase input (Bot name: The name the company gives the bot, shown on the bots screen (for example 'Motorcycle parts sales').)."
+      },
+      {
+        "usecaseId": "activate",
+        "call": "telegram.setMessageDelivery",
+        "field": "botId",
+        "candidates": [
+          "input:agentId",
+          "input:id",
+          "input:name"
+        ],
+        "reason": "The usecase activate (transition of TelegramBot) calls telegram.setMessageDelivery: Using the bot's access key, tells Telegram where to deliver the messages people send to this bot (text messages only). The delivery address carries the bot's identifier as its only parameter.. The operation requires `botId` and no field of the usecase has that name. Which value does the usecase send? - input:agentId: the field agentId of the usecase input (Answering agent: The cm agent that answers the conversations of this bot, chosen from the agents of the cm.). - input:id: the field id of the usecase input (Id). - input:name: the field name of the usecase input (Bot name: The name the company gives the bot, shown on the bots screen (for example 'Motorcycle parts sales').)."
+      },
+      {
+        "usecaseId": "activate",
+        "call": "telegram.setMessageDelivery",
+        "field": "accessKey",
+        "candidates": [
+          "input:agentId",
+          "input:id",
+          "input:name"
+        ],
+        "reason": "The usecase activate (transition of TelegramBot) calls telegram.setMessageDelivery: Using the bot's access key, tells Telegram where to deliver the messages people send to this bot (text messages only). The delivery address carries the bot's identifier as its only parameter.. The operation requires `accessKey` and no field of the usecase has that name. Which value does the usecase send? - input:agentId: the field agentId of the usecase input (Answering agent: The cm agent that answers the conversations of this bot, chosen from the agents of the cm.). - input:id: the field id of the usecase input (Id). - input:name: the field name of the usecase input (Bot name: The name the company gives the bot, shown on the bots screen (for example 'Motorcycle parts sales').)."
+      },
+      {
+        "usecaseId": "changeKey",
+        "call": "telegram.checkBotIdentity",
+        "field": "accessKey",
+        "candidates": [
+          "input:agentId",
+          "input:id",
+          "input:name"
+        ],
+        "reason": "The usecase changeKey (update of TelegramBot) calls telegram.checkBotIdentity: Asks Telegram who the bot is, using the bot's access key. Telegram answers with the name it has for the bot, or says the check failed.. The operation requires `accessKey` and no field of the usecase has that name. Which value does the usecase send? - input:agentId: the field agentId of the usecase input (Answering agent: The cm agent that answers the conversations of this bot, chosen from the agents of the cm.). - input:id: the field id of the usecase input (Id). - input:name: the field name of the usecase input (Bot name: The name the company gives the bot, shown on the bots screen (for example 'Motorcycle parts sales').)."
+      },
+      {
+        "usecaseId": "changeKey",
+        "call": "telegram.setMessageDelivery",
+        "field": "botId",
+        "candidates": [
+          "input:agentId",
+          "input:id",
+          "input:name"
+        ],
+        "reason": "The usecase changeKey (update of TelegramBot) calls telegram.setMessageDelivery: Using the bot's access key, tells Telegram where to deliver the messages people send to this bot (text messages only). The delivery address carries the bot's identifier as its only parameter.. The operation requires `botId` and no field of the usecase has that name. Which value does the usecase send? - input:agentId: the field agentId of the usecase input (Answering agent: The cm agent that answers the conversations of this bot, chosen from the agents of the cm.). - input:id: the field id of the usecase input (Id). - input:name: the field name of the usecase input (Bot name: The name the company gives the bot, shown on the bots screen (for example 'Motorcycle parts sales').)."
+      },
+      {
+        "usecaseId": "changeKey",
+        "call": "telegram.setMessageDelivery",
+        "field": "accessKey",
+        "candidates": [
+          "input:agentId",
+          "input:id",
+          "input:name"
+        ],
+        "reason": "The usecase changeKey (update of TelegramBot) calls telegram.setMessageDelivery: Using the bot's access key, tells Telegram where to deliver the messages people send to this bot (text messages only). The delivery address carries the bot's identifier as its only parameter.. The operation requires `accessKey` and no field of the usecase has that name. Which value does the usecase send? - input:agentId: the field agentId of the usecase input (Answering agent: The cm agent that answers the conversations of this bot, chosen from the agents of the cm.). - input:id: the field id of the usecase input (Id). - input:name: the field name of the usecase input (Bot name: The name the company gives the bot, shown on the bots screen (for example 'Motorcycle parts sales').)."
+      },
+      {
+        "usecaseId": "checkBot",
+        "call": "telegram.checkBotIdentity",
+        "field": "accessKey",
+        "candidates": [
+          "input:agentId",
+          "input:id",
+          "input:name"
+        ],
+        "reason": "The usecase checkBot (update of TelegramBot) calls telegram.checkBotIdentity: Asks Telegram who the bot is, using the bot's access key. Telegram answers with the name it has for the bot, or says the check failed.. The operation requires `accessKey` and no field of the usecase has that name. Which value does the usecase send? - input:agentId: the field agentId of the usecase input (Answering agent: The cm agent that answers the conversations of this bot, chosen from the agents of the cm.). - input:id: the field id of the usecase input (Id). - input:name: the field name of the usecase input (Bot name: The name the company gives the bot, shown on the bots screen (for example 'Motorcycle parts sales').)."
+      }
+    ]
+  },
+  "files": [
+    {
+      "id": "controller:audit",
+      "artifactType": "httpController",
+      "defPath": "l1/telegram/layer_1_external/adapters/http/controllers/audit.defs.ts",
+      "action": "create",
+      "identity": "audit",
+      "ownerRefs": [
+        "endpoint:telegram.audit.getAuditRecord",
+        "endpoint:telegram.audit.listAuditFilterBots",
+        "endpoint:telegram.audit.listAuditRecords",
+        "endpoint:telegram.audit.listAuditTimeline",
+        "endpoint:telegram.audit.searchAuditConversations"
+      ],
+      "dependsOn": [
+        "requestService:audit",
+        "usecase:listMessageAudit",
+        "usecase:listTelegramBot",
+        "usecase:listTelegramConversation",
+        "usecase:listCmAgent",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:bots",
+      "artifactType": "httpController",
+      "defPath": "l1/telegram/layer_1_external/adapters/http/controllers/bots.defs.ts",
+      "action": "create",
+      "identity": "bots",
+      "ownerRefs": [
+        "endpoint:telegram.bots.activateBot",
+        "endpoint:telegram.bots.changeAccessKey",
+        "endpoint:telegram.bots.changeAgent",
+        "endpoint:telegram.bots.checkBot",
+        "endpoint:telegram.bots.deactivateBot",
+        "endpoint:telegram.bots.findBots",
+        "endpoint:telegram.bots.getBot",
+        "endpoint:telegram.bots.loadBots",
+        "endpoint:telegram.bots.pauseBot",
+        "endpoint:telegram.bots.registerBot",
+        "endpoint:telegram.bots.resumeBot",
+        "endpoint:telegram.bots.revealBotAccessKey",
+        "endpoint:telegram.bots.viewBotDeliveryStatus"
+      ],
+      "dependsOn": [
+        "requestService:bots",
+        "usecase:activate",
+        "usecase:listCmAgent",
+        "usecase:changeKey",
+        "usecase:updateTelegramBot",
+        "usecase:checkBot",
+        "usecase:deactivate",
+        "usecase:listTelegramBot",
+        "usecase:pause",
+        "usecase:createTelegramBot",
+        "usecase:resume",
+        "usecase:getDeliveryStatus",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:cm",
+      "artifactType": "httpController",
+      "defPath": "l1/telegram/layer_1_external/adapters/http/controllers/cm.defs.ts",
+      "action": "create",
+      "identity": "cm",
+      "ownerRefs": [
+        "endpoint:telegram.cm.disableChannel",
+        "endpoint:telegram.cm.sendChannelMessage",
+        "endpoint:telegram.cm.setChannelConversationIdentity"
+      ],
+      "dependsOn": [
+        "requestService:cm",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:conversations",
+      "artifactType": "httpController",
+      "defPath": "l1/telegram/layer_1_external/adapters/http/controllers/conversations.defs.ts",
+      "action": "create",
+      "identity": "conversations",
+      "ownerRefs": [
+        "endpoint:telegram.conversations.blockConversation",
+        "endpoint:telegram.conversations.changeBotAgent",
+        "endpoint:telegram.conversations.deactivateBot",
+        "endpoint:telegram.conversations.getConversation",
+        "endpoint:telegram.conversations.getConversationsPage",
+        "endpoint:telegram.conversations.listConversationTimeline",
+        "endpoint:telegram.conversations.searchConversations",
+        "endpoint:telegram.conversations.unblockConversation"
+      ],
+      "dependsOn": [
+        "requestService:conversations",
+        "usecase:block",
+        "usecase:listTelegramBot",
+        "usecase:listCmAgent",
+        "usecase:updateTelegramBot",
+        "usecase:deactivate",
+        "usecase:listTelegramConversation",
+        "usecase:listMessageAudit",
+        "usecase:unblock",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:telegram",
+      "artifactType": "httpController",
+      "defPath": "l1/telegram/layer_1_external/adapters/http/controllers/telegram.defs.ts",
+      "action": "create",
+      "identity": "telegram",
+      "ownerRefs": [
+        "endpoint:telegram.telegram.messageArrived"
+      ],
+      "dependsOn": [
+        "requestService:telegram",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "integration:outbound",
+      "artifactType": "integrationOutbound",
+      "defPath": "l1/telegram/layer_1_external/adapters/integration/outbound.defs.ts",
+      "action": "create",
+      "identity": "outbound",
+      "ownerRefs": [],
+      "dependsOn": []
+    },
+    {
+      "id": "table:messageAudit",
+      "artifactType": "table",
+      "defPath": "l1/telegram/layer_1_external/adapters/persistence/messageAudit.defs.ts",
+      "action": "create",
+      "identity": "messageAudit",
+      "ownerRefs": [
+        "table:messageAudit"
+      ],
+      "dependsOn": [
+        "entity:MessageAudit"
+      ]
+    },
+    {
+      "id": "adapter:MessageAuditRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/telegram/layer_1_external/adapters/persistence/messageAuditRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "MessageAuditRepository",
+      "ownerRefs": [
+        "port:MessageAuditRepository",
+        "table:messageAudit"
+      ],
+      "dependsOn": [
+        "port:MessageAuditRepository",
+        "table:messageAudit"
+      ]
+    },
+    {
+      "id": "registration:repositories",
+      "artifactType": "repositoryRegistration",
+      "defPath": "l1/telegram/layer_1_external/adapters/persistence/registerRepositories.defs.ts",
+      "action": "create",
+      "identity": "registerRepositories",
+      "ownerRefs": [
+        "adapter:MessageAuditRepository",
+        "adapter:TelegramBotRepository",
+        "adapter:TelegramConversationRepository"
+      ],
+      "dependsOn": [
+        "adapter:MessageAuditRepository",
+        "adapter:TelegramBotRepository",
+        "adapter:TelegramConversationRepository"
+      ]
+    },
+    {
+      "id": "seeds:persistence",
+      "artifactType": "persistenceSeeds",
+      "defPath": "l1/telegram/layer_1_external/adapters/persistence/seeds.defs.ts",
+      "action": "create",
+      "identity": "seeds",
+      "ownerRefs": [
+        "table:messageAudit",
+        "table:telegramBot",
+        "table:telegramConversation"
+      ],
+      "dependsOn": [
+        "table:messageAudit",
+        "table:telegramBot",
+        "table:telegramConversation"
+      ]
+    },
+    {
+      "id": "table:telegramBot",
+      "artifactType": "table",
+      "defPath": "l1/telegram/layer_1_external/adapters/persistence/telegramBot.defs.ts",
+      "action": "create",
+      "identity": "telegramBot",
+      "ownerRefs": [
+        "table:telegramBot"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot"
+      ]
+    },
+    {
+      "id": "adapter:TelegramBotRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/telegram/layer_1_external/adapters/persistence/telegramBotRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "TelegramBotRepository",
+      "ownerRefs": [
+        "port:TelegramBotRepository",
+        "table:telegramBot"
+      ],
+      "dependsOn": [
+        "port:TelegramBotRepository",
+        "table:telegramBot"
+      ]
+    },
+    {
+      "id": "table:telegramConversation",
+      "artifactType": "table",
+      "defPath": "l1/telegram/layer_1_external/adapters/persistence/telegramConversation.defs.ts",
+      "action": "create",
+      "identity": "telegramConversation",
+      "ownerRefs": [
+        "table:telegramConversation"
+      ],
+      "dependsOn": [
+        "entity:TelegramConversation"
+      ]
+    },
+    {
+      "id": "adapter:TelegramConversationRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/telegram/layer_1_external/adapters/persistence/telegramConversationRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "TelegramConversationRepository",
+      "ownerRefs": [
+        "port:TelegramConversationRepository",
+        "table:telegramConversation"
+      ],
+      "dependsOn": [
+        "port:TelegramConversationRepository",
+        "table:telegramConversation"
+      ]
+    },
+    {
+      "id": "auth:authorityMap",
+      "artifactType": "authorityMap",
+      "defPath": "l1/telegram/layer_1_external/auth/authorityMap.defs.ts",
+      "action": "create",
+      "identity": "authorityMap",
+      "ownerRefs": [
+        "grant:adminChooseAgent",
+        "grant:adminManageBots",
+        "grant:adminManageConversations",
+        "grant:adminReadAudit",
+        "grant:adminViewBotDeliveryStatus"
+      ],
+      "dependsOn": [
+        "scope:access"
+      ]
+    },
+    {
+      "id": "external:telegram",
+      "artifactType": "externalConnection",
+      "defPath": "l1/telegram/layer_1_external/connections/telegram.defs.ts",
+      "action": "create",
+      "identity": "telegram",
+      "ownerRefs": [
+        "external:telegram"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "port:MessageAuditRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/telegram/layer_2_application/ports/messageAuditRepository.defs.ts",
+      "action": "create",
+      "identity": "MessageAuditRepository",
+      "ownerRefs": [
+        "port:MessageAuditRepository"
+      ],
+      "dependsOn": [
+        "entity:MessageAudit"
+      ]
+    },
+    {
+      "id": "port:TelegramBotRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/telegram/layer_2_application/ports/telegramBotRepository.defs.ts",
+      "action": "create",
+      "identity": "TelegramBotRepository",
+      "ownerRefs": [
+        "port:TelegramBotRepository"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot"
+      ]
+    },
+    {
+      "id": "port:TelegramConversationRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/telegram/layer_2_application/ports/telegramConversationRepository.defs.ts",
+      "action": "create",
+      "identity": "TelegramConversationRepository",
+      "ownerRefs": [
+        "port:TelegramConversationRepository"
+      ],
+      "dependsOn": [
+        "entity:TelegramConversation"
+      ]
+    },
+    {
+      "id": "requestService:audit",
+      "artifactType": "requestService",
+      "defPath": "l1/telegram/layer_2_application/requests/audit.defs.ts",
+      "action": "create",
+      "identity": "audit",
+      "ownerRefs": [
+        "endpoint:telegram.audit.getAuditRecord",
+        "endpoint:telegram.audit.listAuditFilterBots",
+        "endpoint:telegram.audit.listAuditRecords",
+        "endpoint:telegram.audit.listAuditTimeline",
+        "endpoint:telegram.audit.searchAuditConversations"
+      ],
+      "dependsOn": [
+        "usecase:listMessageAudit",
+        "usecase:listTelegramBot",
+        "usecase:listTelegramConversation",
+        "usecase:listCmAgent"
+      ]
+    },
+    {
+      "id": "requestService:bots",
+      "artifactType": "requestService",
+      "defPath": "l1/telegram/layer_2_application/requests/bots.defs.ts",
+      "action": "create",
+      "identity": "bots",
+      "ownerRefs": [
+        "endpoint:telegram.bots.activateBot",
+        "endpoint:telegram.bots.changeAccessKey",
+        "endpoint:telegram.bots.changeAgent",
+        "endpoint:telegram.bots.checkBot",
+        "endpoint:telegram.bots.deactivateBot",
+        "endpoint:telegram.bots.findBots",
+        "endpoint:telegram.bots.getBot",
+        "endpoint:telegram.bots.loadBots",
+        "endpoint:telegram.bots.pauseBot",
+        "endpoint:telegram.bots.registerBot",
+        "endpoint:telegram.bots.resumeBot",
+        "endpoint:telegram.bots.revealBotAccessKey",
+        "endpoint:telegram.bots.viewBotDeliveryStatus"
+      ],
+      "dependsOn": [
+        "usecase:activate",
+        "usecase:listCmAgent",
+        "usecase:changeKey",
+        "usecase:updateTelegramBot",
+        "usecase:checkBot",
+        "usecase:deactivate",
+        "usecase:listTelegramBot",
+        "usecase:pause",
+        "usecase:createTelegramBot",
+        "usecase:resume",
+        "usecase:getDeliveryStatus"
+      ]
+    },
+    {
+      "id": "requestService:cm",
+      "artifactType": "requestService",
+      "defPath": "l1/telegram/layer_2_application/requests/cm.defs.ts",
+      "action": "create",
+      "identity": "cm",
+      "ownerRefs": [
+        "endpoint:telegram.cm.disableChannel",
+        "endpoint:telegram.cm.sendChannelMessage",
+        "endpoint:telegram.cm.setChannelConversationIdentity"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "requestService:conversations",
+      "artifactType": "requestService",
+      "defPath": "l1/telegram/layer_2_application/requests/conversations.defs.ts",
+      "action": "create",
+      "identity": "conversations",
+      "ownerRefs": [
+        "endpoint:telegram.conversations.blockConversation",
+        "endpoint:telegram.conversations.changeBotAgent",
+        "endpoint:telegram.conversations.deactivateBot",
+        "endpoint:telegram.conversations.getConversation",
+        "endpoint:telegram.conversations.getConversationsPage",
+        "endpoint:telegram.conversations.listConversationTimeline",
+        "endpoint:telegram.conversations.searchConversations",
+        "endpoint:telegram.conversations.unblockConversation"
+      ],
+      "dependsOn": [
+        "usecase:block",
+        "usecase:listTelegramBot",
+        "usecase:listCmAgent",
+        "usecase:updateTelegramBot",
+        "usecase:deactivate",
+        "usecase:listTelegramConversation",
+        "usecase:listMessageAudit",
+        "usecase:unblock"
+      ]
+    },
+    {
+      "id": "requestService:telegram",
+      "artifactType": "requestService",
+      "defPath": "l1/telegram/layer_2_application/requests/telegram.defs.ts",
+      "action": "create",
+      "identity": "telegram",
+      "ownerRefs": [
+        "endpoint:telegram.telegram.messageArrived"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "scope:access",
+      "artifactType": "accessScope",
+      "defPath": "l1/telegram/layer_2_application/scope/accessScope.defs.ts",
+      "action": "create",
+      "identity": "accessScope",
+      "ownerRefs": [
+        "grant:adminChooseAgent",
+        "grant:adminManageBots",
+        "grant:adminManageConversations",
+        "grant:adminReadAudit",
+        "grant:adminViewBotDeliveryStatus"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "usecase:activate",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/activate.defs.ts",
+      "action": "create",
+      "identity": "activate",
+      "ownerRefs": [
+        "usecase:activate",
+        "endpoint:telegram.bots.activateBot"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot",
+        "port:TelegramBotRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:block",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/block.defs.ts",
+      "action": "create",
+      "identity": "block",
+      "ownerRefs": [
+        "usecase:block",
+        "endpoint:telegram.conversations.blockConversation"
+      ],
+      "dependsOn": [
+        "entity:TelegramConversation",
+        "port:TelegramConversationRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:blockByCm",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/blockByCm.defs.ts",
+      "action": "create",
+      "identity": "blockByCm",
+      "ownerRefs": [
+        "usecase:blockByCm",
+        "endpoint:telegram.cm.disableChannel"
+      ],
+      "dependsOn": [
+        "entity:TelegramConversation",
+        "port:TelegramConversationRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:changeKey",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/changeKey.defs.ts",
+      "action": "create",
+      "identity": "changeKey",
+      "ownerRefs": [
+        "usecase:changeKey",
+        "endpoint:telegram.bots.changeAccessKey"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot",
+        "port:TelegramBotRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:checkBot",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/checkBot.defs.ts",
+      "action": "create",
+      "identity": "checkBot",
+      "ownerRefs": [
+        "usecase:checkBot",
+        "endpoint:telegram.bots.checkBot"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot",
+        "port:TelegramBotRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createMessageAudit",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/createMessageAudit.defs.ts",
+      "action": "create",
+      "identity": "createMessageAudit",
+      "ownerRefs": [
+        "usecase:createMessageAudit",
+        "endpoint:telegram.cm.sendChannelMessage"
+      ],
+      "dependsOn": [
+        "entity:MessageAudit",
+        "port:MessageAuditRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createTelegramBot",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/createTelegramBot.defs.ts",
+      "action": "create",
+      "identity": "createTelegramBot",
+      "ownerRefs": [
+        "usecase:createTelegramBot",
+        "endpoint:telegram.bots.registerBot"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot",
+        "port:TelegramBotRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createTelegramConversation",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/createTelegramConversation.defs.ts",
+      "action": "create",
+      "identity": "createTelegramConversation",
+      "ownerRefs": [
+        "usecase:createTelegramConversation",
+        "endpoint:telegram.telegram.messageArrived"
+      ],
+      "dependsOn": [
+        "entity:TelegramConversation",
+        "port:TelegramConversationRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:deactivate",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/deactivate.defs.ts",
+      "action": "create",
+      "identity": "deactivate",
+      "ownerRefs": [
+        "usecase:deactivate",
+        "endpoint:telegram.bots.deactivateBot",
+        "endpoint:telegram.conversations.deactivateBot"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot",
+        "port:TelegramBotRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:getDeliveryStatus",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/getDeliveryStatus.defs.ts",
+      "action": "create",
+      "identity": "getDeliveryStatus",
+      "ownerRefs": [
+        "usecase:getDeliveryStatus",
+        "endpoint:telegram.bots.viewBotDeliveryStatus"
+      ],
+      "dependsOn": [
+        "entity:TelegramDeliveryStatus",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listCmAgent",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/listCmAgent.defs.ts",
+      "action": "create",
+      "identity": "listCmAgent",
+      "ownerRefs": [
+        "usecase:listCmAgent",
+        "endpoint:telegram.audit.getAuditRecord",
+        "endpoint:telegram.bots.activateBot",
+        "endpoint:telegram.bots.changeAccessKey",
+        "endpoint:telegram.bots.changeAgent",
+        "endpoint:telegram.bots.checkBot",
+        "endpoint:telegram.bots.deactivateBot",
+        "endpoint:telegram.bots.findBots",
+        "endpoint:telegram.bots.getBot",
+        "endpoint:telegram.bots.loadBots",
+        "endpoint:telegram.bots.pauseBot",
+        "endpoint:telegram.bots.registerBot",
+        "endpoint:telegram.bots.resumeBot",
+        "endpoint:telegram.conversations.blockConversation",
+        "endpoint:telegram.conversations.changeBotAgent",
+        "endpoint:telegram.conversations.deactivateBot",
+        "endpoint:telegram.conversations.getConversation",
+        "endpoint:telegram.conversations.getConversationsPage",
+        "endpoint:telegram.conversations.searchConversations",
+        "endpoint:telegram.conversations.unblockConversation"
+      ],
+      "dependsOn": [
+        "entity:CmAgent",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listMessageAudit",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/listMessageAudit.defs.ts",
+      "action": "create",
+      "identity": "listMessageAudit",
+      "ownerRefs": [
+        "usecase:listMessageAudit",
+        "endpoint:telegram.audit.getAuditRecord",
+        "endpoint:telegram.audit.listAuditRecords",
+        "endpoint:telegram.audit.listAuditTimeline",
+        "endpoint:telegram.conversations.getConversation",
+        "endpoint:telegram.conversations.listConversationTimeline"
+      ],
+      "dependsOn": [
+        "entity:MessageAudit",
+        "port:MessageAuditRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listTelegramBot",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/listTelegramBot.defs.ts",
+      "action": "create",
+      "identity": "listTelegramBot",
+      "ownerRefs": [
+        "usecase:listTelegramBot",
+        "endpoint:telegram.audit.getAuditRecord",
+        "endpoint:telegram.audit.listAuditFilterBots",
+        "endpoint:telegram.audit.listAuditRecords",
+        "endpoint:telegram.audit.listAuditTimeline",
+        "endpoint:telegram.bots.findBots",
+        "endpoint:telegram.bots.getBot",
+        "endpoint:telegram.bots.loadBots",
+        "endpoint:telegram.bots.viewBotDeliveryStatus",
+        "endpoint:telegram.conversations.blockConversation",
+        "endpoint:telegram.conversations.getConversation",
+        "endpoint:telegram.conversations.getConversationsPage",
+        "endpoint:telegram.conversations.searchConversations",
+        "endpoint:telegram.conversations.unblockConversation"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot",
+        "port:TelegramBotRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listTelegramConversation",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/listTelegramConversation.defs.ts",
+      "action": "create",
+      "identity": "listTelegramConversation",
+      "ownerRefs": [
+        "usecase:listTelegramConversation",
+        "endpoint:telegram.audit.getAuditRecord",
+        "endpoint:telegram.audit.listAuditRecords",
+        "endpoint:telegram.audit.listAuditTimeline",
+        "endpoint:telegram.audit.searchAuditConversations",
+        "endpoint:telegram.conversations.getConversation",
+        "endpoint:telegram.conversations.getConversationsPage",
+        "endpoint:telegram.conversations.searchConversations"
+      ],
+      "dependsOn": [
+        "entity:TelegramConversation",
+        "port:TelegramConversationRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:pause",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/pause.defs.ts",
+      "action": "create",
+      "identity": "pause",
+      "ownerRefs": [
+        "usecase:pause",
+        "endpoint:telegram.bots.pauseBot"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot",
+        "port:TelegramBotRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:pauseByCm",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/pauseByCm.defs.ts",
+      "action": "create",
+      "identity": "pauseByCm",
+      "ownerRefs": [
+        "usecase:pauseByCm",
+        "endpoint:telegram.cm.disableChannel"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot",
+        "port:TelegramBotRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:resume",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/resume.defs.ts",
+      "action": "create",
+      "identity": "resume",
+      "ownerRefs": [
+        "usecase:resume",
+        "endpoint:telegram.bots.resumeBot"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot",
+        "port:TelegramBotRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:unblock",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/unblock.defs.ts",
+      "action": "create",
+      "identity": "unblock",
+      "ownerRefs": [
+        "usecase:unblock",
+        "endpoint:telegram.conversations.unblockConversation"
+      ],
+      "dependsOn": [
+        "entity:TelegramConversation",
+        "port:TelegramConversationRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:updateTelegramBot",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/updateTelegramBot.defs.ts",
+      "action": "create",
+      "identity": "updateTelegramBot",
+      "ownerRefs": [
+        "usecase:updateTelegramBot",
+        "endpoint:telegram.bots.changeAgent",
+        "endpoint:telegram.conversations.changeBotAgent"
+      ],
+      "dependsOn": [
+        "entity:TelegramBot",
+        "port:TelegramBotRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:updateTelegramConversation",
+      "artifactType": "usecase",
+      "defPath": "l1/telegram/layer_2_application/usecases/updateTelegramConversation.defs.ts",
+      "action": "create",
+      "identity": "updateTelegramConversation",
+      "ownerRefs": [
+        "usecase:updateTelegramConversation",
+        "endpoint:telegram.cm.setChannelConversationIdentity",
+        "endpoint:telegram.telegram.messageArrived"
+      ],
+      "dependsOn": [
+        "entity:TelegramConversation",
+        "port:TelegramConversationRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "workflow:applyCmDisable",
+      "artifactType": "workflowProcess",
+      "defPath": "l1/telegram/layer_2_application/workflows/applyCmDisable.defs.ts",
+      "action": "create",
+      "identity": "applyCmDisable",
+      "ownerRefs": [
+        "process:applyCmDisable"
+      ],
+      "dependsOn": [
+        "usecase:blockByCm",
+        "usecase:pauseByCm"
+      ]
+    },
+    {
+      "id": "workflow:applyCmIdentity",
+      "artifactType": "workflowProcess",
+      "defPath": "l1/telegram/layer_2_application/workflows/applyCmIdentity.defs.ts",
+      "action": "create",
+      "identity": "applyCmIdentity",
+      "ownerRefs": [
+        "process:applyCmIdentity"
+      ],
+      "dependsOn": [
+        "usecase:updateTelegramConversation"
+      ]
+    },
+    {
+      "id": "workflow:deliverIncomingMessage",
+      "artifactType": "workflowProcess",
+      "defPath": "l1/telegram/layer_2_application/workflows/deliverIncomingMessage.defs.ts",
+      "action": "create",
+      "identity": "deliverIncomingMessage",
+      "ownerRefs": [
+        "process:deliverIncomingMessage"
+      ],
+      "dependsOn": [
+        "usecase:updateTelegramConversation"
+      ]
+    },
+    {
+      "id": "workflow:sendCmMessage",
+      "artifactType": "workflowProcess",
+      "defPath": "l1/telegram/layer_2_application/workflows/sendCmMessage.defs.ts",
+      "action": "create",
+      "identity": "sendCmMessage",
+      "ownerRefs": [
+        "process:sendCmMessage"
+      ],
+      "dependsOn": [
+        "usecase:createMessageAudit"
+      ]
+    },
+    {
+      "id": "entity:CmAgent",
+      "artifactType": "domainEntity",
+      "defPath": "l1/telegram/layer_3_domain/entities/cmAgent.defs.ts",
+      "action": "create",
+      "identity": "CmAgent",
+      "ownerRefs": [
+        "usecase:listCmAgent"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:MessageAudit",
+      "artifactType": "domainEntity",
+      "defPath": "l1/telegram/layer_3_domain/entities/messageAudit.defs.ts",
+      "action": "create",
+      "identity": "MessageAudit",
+      "ownerRefs": [
+        "usecase:createMessageAudit",
+        "usecase:listMessageAudit"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:TelegramBot",
+      "artifactType": "domainEntity",
+      "defPath": "l1/telegram/layer_3_domain/entities/telegramBot.defs.ts",
+      "action": "create",
+      "identity": "TelegramBot",
+      "ownerRefs": [
+        "usecase:activate",
+        "usecase:changeKey",
+        "usecase:checkBot",
+        "usecase:createTelegramBot",
+        "usecase:deactivate",
+        "usecase:listTelegramBot",
+        "usecase:pause",
+        "usecase:pauseByCm",
+        "usecase:resume",
+        "usecase:updateTelegramBot"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:TelegramConversation",
+      "artifactType": "domainEntity",
+      "defPath": "l1/telegram/layer_3_domain/entities/telegramConversation.defs.ts",
+      "action": "create",
+      "identity": "TelegramConversation",
+      "ownerRefs": [
+        "usecase:block",
+        "usecase:blockByCm",
+        "usecase:createTelegramConversation",
+        "usecase:listTelegramConversation",
+        "usecase:unblock",
+        "usecase:updateTelegramConversation"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:TelegramDeliveryStatus",
+      "artifactType": "domainEntity",
+      "defPath": "l1/telegram/layer_3_domain/entities/telegramDeliveryStatus.defs.ts",
+      "action": "create",
+      "identity": "TelegramDeliveryStatus",
+      "ownerRefs": [
+        "usecase:getDeliveryStatus"
+      ],
+      "dependsOn": []
+    }
+  ],
+  "removed": [],
+  "problems": [
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/audit.defs.ts",
+      "message": "Route telegram.audit.getAuditRecord output.record.details.parts is not derived: MessageAudit inside MessageAudit needs one L4 relationship between them; found 0.",
+      "ownerRef": "telegram.audit.getAuditRecord"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/audit.defs.ts",
+      "message": "Route telegram.audit.listAuditRecords output.records.details.reason is not derived: MessageAudit inside MessageAudit needs one L4 relationship between them; found 0.",
+      "ownerRef": "telegram.audit.listAuditRecords"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/audit.defs.ts",
+      "message": "Route telegram.audit.listAuditRecords output.matchingCount is not derived: Output matchingCount is a value (number), not an interface; no entity owns it.",
+      "ownerRef": "telegram.audit.listAuditRecords"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/audit.defs.ts",
+      "message": "Route telegram.audit.listAuditRecords input.writtenFrom is not derived: Input writtenFrom is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "telegram.audit.listAuditRecords"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/audit.defs.ts",
+      "message": "Route telegram.audit.listAuditRecords input.writtenTo is not derived: Input writtenTo is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "telegram.audit.listAuditRecords"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/audit.defs.ts",
+      "message": "Route telegram.audit.listAuditTimeline output.entries.details.reason is not derived: MessageAudit inside MessageAudit needs one L4 relationship between them; found 0.",
+      "ownerRef": "telegram.audit.listAuditTimeline"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/audit.defs.ts",
+      "message": "Route telegram.audit.listAuditTimeline input.writtenFrom is not derived: Input writtenFrom is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "telegram.audit.listAuditTimeline"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/audit.defs.ts",
+      "message": "Route telegram.audit.listAuditTimeline input.writtenTo is not derived: Input writtenTo is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "telegram.audit.listAuditTimeline"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/audit.defs.ts",
+      "message": "Route telegram.audit.searchAuditConversations input.text is not derived: Input text is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "telegram.audit.searchAuditConversations"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/bots.defs.ts",
+      "message": "Route telegram.bots.revealBotAccessKey output.accessKey is not derived: Output accessKey is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "telegram.bots.revealBotAccessKey"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/bots.defs.ts",
+      "message": "Route telegram.bots.revealBotAccessKey input.id is not derived: Input id is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "telegram.bots.revealBotAccessKey"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/bots.defs.ts",
+      "message": "Route telegram.bots.viewBotDeliveryStatus output.deliveryStatus.lastDeliveryError is not derived: TelegramDeliveryStatus inside TelegramDeliveryStatus needs one L4 relationship between them; found 0.",
+      "ownerRef": "telegram.bots.viewBotDeliveryStatus"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/bots.defs.ts",
+      "message": "Route telegram.bots.viewBotDeliveryStatus input.id is not derived: Input id is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "telegram.bots.viewBotDeliveryStatus"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/conversations.defs.ts",
+      "message": "Route telegram.conversations.getConversation output.timeline.details.reason is not derived: MessageAudit inside MessageAudit needs one L4 relationship between them; found 0.",
+      "ownerRef": "telegram.conversations.getConversation"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/conversations.defs.ts",
+      "message": "Route telegram.conversations.listConversationTimeline output.timeline.details.reason is not derived: MessageAudit inside MessageAudit needs one L4 relationship between them; found 0.",
+      "ownerRef": "telegram.conversations.listConversationTimeline"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/telegram/web/contracts/conversations.defs.ts",
+      "message": "Route telegram.conversations.searchConversations input.search is not derived: Input search is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "telegram.conversations.searchConversations"
+    },
+    {
+      "severity": "review",
+      "code": "UNATTRIBUTED_CHANGE",
+      "path": "l4/telegram/pool/l2/web/backend.json",
+      "message": "Unmapped change connection:telegram.checkBotIdentity.",
+      "ownerRef": "connection:telegram.checkBotIdentity"
+    },
+    {
+      "severity": "review",
+      "code": "UNATTRIBUTED_CHANGE",
+      "path": "l4/telegram/pool/l2/web/backend.json",
+      "message": "Unmapped change connection:telegram.setMessageDelivery.",
+      "ownerRef": "connection:telegram.setMessageDelivery"
+    },
+    {
+      "severity": "review",
+      "code": "UNATTRIBUTED_CHANGE",
+      "path": "l4/telegram/pool/l2/web/backend.json",
+      "message": "Unmapped change step:changeBotAccessKey/changeKey.",
+      "ownerRef": "step:changeBotAccessKey/changeKey"
+    },
+    {
+      "severity": "review",
+      "code": "UNATTRIBUTED_CHANGE",
+      "path": "l4/telegram/pool/l2/web/backend.json",
+      "message": "Unmapped change step:changeBotAccessKey/enterNewKey.",
+      "ownerRef": "step:changeBotAccessKey/enterNewKey"
+    },
+    {
+      "severity": "review",
+      "code": "UNATTRIBUTED_CHANGE",
+      "path": "l4/telegram/pool/l2/web/effort.json",
+      "message": "Unattributed change step:changeBotAccessKey/enterNewKey.",
+      "ownerRef": "step:changeBotAccessKey/enterNewKey"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l2/telegram/web/contracts/telegram.defs.ts",
+      "message": "Route telegram.telegram.messageArrived needs TelegramConversation.create, which is not in the planned pool. Usecase createTelegramConversation was created from the contract.",
+      "ownerRef": "createTelegramConversation"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l2/telegram/web/contracts/telegram.defs.ts",
+      "message": "Route telegram.telegram.messageArrived needs TelegramConversation.update, which is not in the planned pool. Usecase updateTelegramConversation was created from the contract.",
+      "ownerRef": "updateTelegramConversation"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l4/telegram/workflows.defs.ts",
+      "message": "Route telegram.cm.sendChannelMessage needs MessageAudit.create, which is not in the planned pool. Usecase createMessageAudit was created from the contract.",
+      "ownerRef": "createMessageAudit"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_SPLIT_BY_CALL",
+      "path": "l4/telegram/integration.defs.ts",
+      "message": "Usecase getTelegramDeliveryStatus is on an external entity served by more than one call: getDeliveryStatus (get) → telegram.getDeliveryStatus.",
+      "ownerRef": "getTelegramDeliveryStatus"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_SPLIT_BY_CALL",
+      "path": "l4/telegram/integration.defs.ts",
+      "message": "Usecase updateTelegramBot is on an external entity served by more than one call: changeKey (update) → , checkBot (update) → telegram.checkBotIdentity.",
+      "ownerRef": "updateTelegramBot"
+    }
+  ],
+  "consumersReleased": true,
+  "snapshotHash": "sha256:3fb2bba6061766849c176e18856d5fd0fcb4d7b49179e9b5b294b6c93497893a"
+}

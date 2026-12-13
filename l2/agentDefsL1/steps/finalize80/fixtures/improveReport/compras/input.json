@@ -1,0 +1,5322 @@
+{
+  "schemaVersion": "2026-10-01-d1-input-v2",
+  "project": 102047,
+  "moduleName": "compras",
+  "device": "web",
+  "plannerRun": {
+    "flowId": "agentPlannerL1",
+    "thread": "compras-20261112181430",
+    "round": 1,
+    "schemaVersion": "2026-09-20-p1-pipeline-v1"
+  },
+  "sources": [
+    {
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "sha256": "sha256:b091c0f1bf8069e9489d3fb1c74d0b5e5a540ebfb95402736cabf0de5c99b15c",
+      "bytes": 8967,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "sha256": "sha256:6bdef4dea2f284e053543792e2a855fc1c6030f72dd5f82424c63b2d2b2b76c1",
+      "bytes": 8415,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/compras/web/contracts/inicio_comprador.defs.ts",
+      "sha256": "sha256:081d95e828925000121d818c64e045d64069393cfa8b2ee4961afe254df951e3",
+      "bytes": 6752,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/compras/web/contracts/meu_cadastro.defs.ts",
+      "sha256": "sha256:759f5ba521366777b2425d9d79f916b4c703a82ac367aa38e2ce8cef5707bd06",
+      "bytes": 1853,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "sha256": "sha256:2fc16a7e1ccd7883c80d36b2061d77b09a326818483675074ff87a8e652ee6c3",
+      "bytes": 9770,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "sha256": "sha256:2a68239f81a6f0f5c7d1aa596f7cdb4104fc0d2117bac4162a3375f6a82fe3da",
+      "bytes": 9042,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/compras/web/contracts/produtos.defs.ts",
+      "sha256": "sha256:42def6d477e7b917c6d9772c932c61369d6c21fd807a502426487c44d48fb5a6",
+      "bytes": 7150,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "sha256": "sha256:fd884be1f2c28556f90424f1eeb831bc477586cdd5c467869f42dda27d08e700",
+      "bytes": 13682,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/access.defs.ts",
+      "sha256": "sha256:a05892b40f9fb84744737882f953e17a138a3da051decfda47bc5068d4110e80",
+      "bytes": 8784,
+      "schemaVersion": "2026-09-12-ns5-access-v3",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/integration.defs.ts",
+      "sha256": "sha256:2fa53b83afa65ed7e4d61c654ca857167e82f7f305337fb7b849283501d525c3",
+      "bytes": 1961,
+      "schemaVersion": "2026-09-12-ns5-integration-v2",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/journeys/abrirSolicitacao.defs.ts",
+      "sha256": "sha256:9f3e9b3ff7ff69289a216bcb16bccd19e3a49bba120fa455b7cbf76ff7778143",
+      "bytes": 2544,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/journeys/acompanharPainel.defs.ts",
+      "sha256": "sha256:ae3888202df999bde5098eb500e5b46609fe8114cde9094b46f7d90631c85c81",
+      "bytes": 1755,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/journeys/autorizarSolicitacao.defs.ts",
+      "sha256": "sha256:e7dced6446850a4c9744bc37812de6d241f533931d02f82cf1fd5ae86bdc15e5",
+      "bytes": 2998,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/journeys/cadastrarFornecedor.defs.ts",
+      "sha256": "sha256:709f03877874576a8d429b4746e0a4d0ba2fe7aca1cfe6a4ffb58e4eb5c78e8e",
+      "bytes": 2130,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/journeys/index.defs.ts",
+      "sha256": "sha256:47055b52b72f9d675bfa18cce2a3c1ee443425f38230859d3f6fc1c6a05fe573",
+      "bytes": 1467,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/journeys/pesquisarCompras.defs.ts",
+      "sha256": "sha256:501c77a55f0ff473b3f01b8b6eb45ac284c61a7164a615382c7fc700077550a2",
+      "bytes": 1933,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/journeys/pesquisarComprasGerente.defs.ts",
+      "sha256": "sha256:f43b59bd39e33ad97e0a25c68d853c83a84427cd31bc20501a9cda6aead0fc3f",
+      "bytes": 1967,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/journeys/registrarRecebimento.defs.ts",
+      "sha256": "sha256:ceb6dc4010cb60a6b4c2f0dd9e93019e9db8018d9db27e64dfc18502c7ab2874",
+      "bytes": 2155,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/module.defs.ts",
+      "sha256": "sha256:4bfbf0ff77a9c2a9e0bd47e15c0230e55ce0a36e7b0788018ed8bb0c0b6079a5",
+      "bytes": 2161,
+      "schemaVersion": "2026-09-10-ns5-module-v2",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/ontology/Comprador.defs.ts",
+      "sha256": "sha256:dcb04a17090c535245bbc38c103b59fa59e3229d3aa151bd9d813b4b7e95936a",
+      "bytes": 7240,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/ontology/ContatoFornecedor.defs.ts",
+      "sha256": "sha256:fd597b15a6d3bbb59a4a2d3ca740e7b7fdab6c378e4f0b5997a1dd80d1085cb4",
+      "bytes": 9395,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/ontology/Fornecedor.defs.ts",
+      "sha256": "sha256:798b8e24d94f925491b45207b84715bd0007450c9321c9c8c8a2537745b77582",
+      "bytes": 11219,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/ontology/index.defs.ts",
+      "sha256": "sha256:c8a842ce876148dfdb18297cb5ff2e57e65fa95c52e807ab4fa8498b23efc535",
+      "bytes": 6433,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/ontology/OpcaoCotacao.defs.ts",
+      "sha256": "sha256:ca6e07909c6d6b2597909b4246210793c329bfadee7c858186bc458727dade57",
+      "bytes": 9977,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/ontology/PainelCompras.defs.ts",
+      "sha256": "sha256:ebcfaacfe200ded3c3933f259fb1b505eeb902b1eaf7b745dff4347d716108a6",
+      "bytes": 5296,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/ontology/PedidoCompra.defs.ts",
+      "sha256": "sha256:36539176888f115cd7b3f6479f1c25d4deb001bf53d78376e3cc6fe7ae37288f",
+      "bytes": 13138,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/ontology/Produto.defs.ts",
+      "sha256": "sha256:d02d553c65d1c768075164a22feb5ad589f710206c97987f51512b1d251c9a60",
+      "bytes": 10321,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/ontology/ProdutoFornecido.defs.ts",
+      "sha256": "sha256:471f3f4445358de43c2fb1dcd1b8f95fcb74ae922d5fe3001d78c1e239057cb7",
+      "bytes": 4829,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/ontology/Recebimento.defs.ts",
+      "sha256": "sha256:d7b8c00e7f53f0539948a105cac98bad85f53d3c67e800b751752edcec96b9ce",
+      "bytes": 5167,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/ontology/SolicitacaoCompra.defs.ts",
+      "sha256": "sha256:d8220f57610b350b1a64f0e7cccccd8c7061573d8ae4e795a49efbfdce472d98",
+      "bytes": 13750,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/pool/l1/pipeline.json",
+      "sha256": "sha256:f85a7dcaacefcf85680e39b6471defd0f46662117186b25b913503552beb78fe",
+      "bytes": 1591,
+      "schemaVersion": "2026-09-20-p1-pipeline-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/pool/l1/web/needs.json",
+      "sha256": "sha256:0ba3df029269779a7a6f9839770aaf67c81f30854d767e976b55fc331184f8b6",
+      "bytes": 59326,
+      "schemaVersion": "2026-09-21-p2-needs-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/pool/l2/web/backend.json",
+      "sha256": "sha256:e05a70bc24ac7287761cd1190cd697dfa33e7fc301497fb700662493316ae258",
+      "bytes": 58469,
+      "schemaVersion": "2026-09-21-p1-backend-v1.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/pool/l2/web/effort.json",
+      "sha256": "sha256:aa3c7c395d241aef36f26fa0f2391fb50a23afad2f57407077ea6633f587804e",
+      "bytes": 51224,
+      "schemaVersion": "2026-09-21-p2-effort-v1.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/pool/l2/web/menu.json",
+      "sha256": "sha256:39645eaffa4ff023b233082a3d17c978345b380a1e9c6e449b38b882fe92cda4",
+      "bytes": 9050,
+      "schemaVersion": "2026-09-20-p2-menu-v2.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/rules.defs.ts",
+      "sha256": "sha256:ac7986010ac72d26c672ad82371e16b006ad8731fb7e61261350579cc1faf880",
+      "bytes": 5312,
+      "schemaVersion": "2026-09-16-ns5-rules-v2",
+      "state": "present"
+    },
+    {
+      "path": "l4/compras/workflows.defs.ts",
+      "sha256": "sha256:94f7a0eed64135b5b974bf8b2946b870453a2f9c2fa8472133f15cc98c66c289",
+      "bytes": 7742,
+      "schemaVersion": "2026-09-17-ns5-workflows-v3",
+      "state": "present"
+    }
+  ],
+  "selection": {
+    "pages": [
+      {
+        "pageId": "entregas_a_receber",
+        "routes": [
+          "compras.entregas_a_receber.buscarFilaEntregas",
+          "compras.entregas_a_receber.getEntregasDoDia",
+          "compras.entregas_a_receber.getPedidoParaRecebimento",
+          "compras.entregas_a_receber.registrarRecebimento"
+        ]
+      },
+      {
+        "pageId": "fornecedores",
+        "routes": [
+          "compras.fornecedores.adicionarProdutoFornecido",
+          "compras.fornecedores.buscarFornecedores",
+          "compras.fornecedores.buscarProdutos",
+          "compras.fornecedores.obterFichaFornecedor",
+          "compras.fornecedores.salvarFornecedor"
+        ]
+      },
+      {
+        "pageId": "inicio_comprador",
+        "routes": [
+          "compras.inicio_comprador.carregarInicioComprador",
+          "compras.inicio_comprador.enviarSolicitacao"
+        ]
+      },
+      {
+        "pageId": "meu_cadastro",
+        "routes": [
+          "compras.meu_cadastro.qryMeuCadastro"
+        ]
+      },
+      {
+        "pageId": "painel_compras",
+        "routes": [
+          "compras.painel_compras.autorizarSolicitacao",
+          "compras.painel_compras.carregarPainel",
+          "compras.painel_compras.listarPedidosAtrasados",
+          "compras.painel_compras.rejeitarSolicitacao"
+        ]
+      },
+      {
+        "pageId": "pedidos",
+        "routes": [
+          "compras.pedidos.abrirPedido",
+          "compras.pedidos.pesquisarPedidos",
+          "compras.pedidos.registrarRecebimento"
+        ]
+      },
+      {
+        "pageId": "produtos",
+        "routes": [
+          "compras.produtos.cadastrarProduto",
+          "compras.produtos.listarProdutos",
+          "compras.produtos.obterProduto",
+          "compras.produtos.pesquisarProdutos",
+          "compras.produtos.salvarAlteracaoProduto"
+        ]
+      },
+      {
+        "pageId": "solicitacoes",
+        "routes": [
+          "compras.solicitacoes.autorizarSolicitacao",
+          "compras.solicitacoes.buscarProdutos",
+          "compras.solicitacoes.criarSolicitacao",
+          "compras.solicitacoes.enviarSolicitacao",
+          "compras.solicitacoes.listarSolicitacoes",
+          "compras.solicitacoes.obterSolicitacao",
+          "compras.solicitacoes.rejeitarSolicitacao"
+        ]
+      }
+    ],
+    "requests": [
+      {
+        "route": "compras.entregas_a_receber.buscarFilaEntregas",
+        "pageId": "entregas_a_receber",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "fila",
+            "entity": "PedidoCompra",
+            "many": true,
+            "computed": [
+              "fornecedor.details.identification.name",
+              "fornecedor.details.company.legalName",
+              "produto.details.identification.name",
+              "produto.details.product.unitOfMeasure"
+            ],
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "fila",
+            "pages": "fila"
+          },
+          {
+            "name": "pageSize",
+            "target": "fila",
+            "pages": "fila"
+          },
+          {
+            "name": "numero",
+            "target": "fila",
+            "field": "numero",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "listPedidoCompra"
+        ],
+        "unresolved": [
+          {
+            "path": "output.fila.fornecedor.details.identification.name",
+            "reason": "Interface PedidoAguardandoEntrega: field fornecedor.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fila.fornecedor.details.company.legalName",
+            "reason": "Interface PedidoAguardandoEntrega: field fornecedor.details.company.legalName is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fila.produto.details.identification.name",
+            "reason": "Interface PedidoAguardandoEntrega: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fila.produto.details.product.unitOfMeasure",
+            "reason": "Interface PedidoAguardandoEntrega: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.entregas_a_receber.getEntregasDoDia",
+        "pageId": "entregas_a_receber",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "resumo",
+            "entity": "PedidoCompra",
+            "many": true
+          },
+          {
+            "key": "fila",
+            "entity": "PedidoCompra",
+            "many": true,
+            "computed": [
+              "fornecedor.details.identification.name",
+              "fornecedor.details.company.legalName",
+              "produto.details.identification.name",
+              "produto.details.product.unitOfMeasure"
+            ],
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "fila",
+            "pages": "fila"
+          },
+          {
+            "name": "pageSize",
+            "target": "fila",
+            "pages": "fila"
+          }
+        ],
+        "uses": [
+          "listPedidoCompra"
+        ],
+        "unresolved": [
+          {
+            "path": "output.resumo.entregasPrevistasHoje",
+            "reason": "Interface ResumoEntregas pages atrasados; entregasPrevistasHoje is not one of the paging keys total, page, pageSize, hasMore next to items, so the types do not say what it is.",
+            "kind": "pagingRole",
+            "candidates": [
+              "hasMore",
+              "page",
+              "pageSize",
+              "total",
+              "none"
+            ]
+          },
+          {
+            "path": "output.resumo.pedidosAtrasados",
+            "reason": "Interface ResumoEntregas pages atrasados; pedidosAtrasados is not one of the paging keys total, page, pageSize, hasMore next to items, so the types do not say what it is.",
+            "kind": "pagingRole",
+            "candidates": [
+              "hasMore",
+              "page",
+              "pageSize",
+              "total",
+              "none"
+            ]
+          },
+          {
+            "path": "output.resumo.maiorAtrasoDias",
+            "reason": "Interface ResumoEntregas pages atrasados; maiorAtrasoDias is not one of the paging keys total, page, pageSize, hasMore next to items, so the types do not say what it is.",
+            "kind": "pagingRole",
+            "candidates": [
+              "hasMore",
+              "page",
+              "pageSize",
+              "total",
+              "none"
+            ]
+          },
+          {
+            "path": "output.resumo.saldoTotalAReceber",
+            "reason": "Interface ResumoEntregas pages atrasados; saldoTotalAReceber is not one of the paging keys total, page, pageSize, hasMore next to items, so the types do not say what it is.",
+            "kind": "pagingRole",
+            "candidates": [
+              "hasMore",
+              "page",
+              "pageSize",
+              "total",
+              "none"
+            ]
+          },
+          {
+            "path": "output.fila.fornecedor.details.identification.name",
+            "reason": "Interface PedidoAguardandoEntrega: field fornecedor.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fila.fornecedor.details.company.legalName",
+            "reason": "Interface PedidoAguardandoEntrega: field fornecedor.details.company.legalName is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fila.produto.details.identification.name",
+            "reason": "Interface PedidoAguardandoEntrega: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fila.produto.details.product.unitOfMeasure",
+            "reason": "Interface PedidoAguardandoEntrega: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.entregas_a_receber.getPedidoParaRecebimento",
+        "pageId": "entregas_a_receber",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "pedido",
+            "entity": "PedidoCompra",
+            "many": false,
+            "computed": [
+              "fornecedor.details.company.legalName",
+              "fornecedor.details.company.tradeName",
+              "fornecedor.details.identification.docId",
+              "produto.details.identification.name",
+              "produto.details.product.sku",
+              "produto.details.product.unitOfMeasure",
+              "produto.details.product.isInventoried"
+            ]
+          },
+          {
+            "key": "recebimentos",
+            "entity": "Recebimento",
+            "many": true
+          }
+        ],
+        "params": [
+          {
+            "name": "id",
+            "target": "pedido",
+            "field": "id"
+          }
+        ],
+        "uses": [
+          "listPedidoCompra",
+          "listRecebimento"
+        ],
+        "unresolved": [
+          {
+            "path": "output.pedido.fornecedor.details.company.legalName",
+            "reason": "Interface PedidoConferencia: field fornecedor.details.company.legalName is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.fornecedor.details.company.tradeName",
+            "reason": "Interface PedidoConferencia: field fornecedor.details.company.tradeName is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.fornecedor.details.identification.docId",
+            "reason": "Interface PedidoConferencia: field fornecedor.details.identification.docId is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.identification.name",
+            "reason": "Interface PedidoConferencia: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.product.sku",
+            "reason": "Interface PedidoConferencia: field produto.details.product.sku is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.product.unitOfMeasure",
+            "reason": "Interface PedidoConferencia: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.product.isInventoried",
+            "reason": "Interface PedidoConferencia: field produto.details.product.isInventoried is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.entregas_a_receber.registrarRecebimento",
+        "pageId": "entregas_a_receber",
+        "kind": "cmd",
+        "writes": "Recebimento.create",
+        "outputs": [
+          {
+            "key": "recebimento",
+            "entity": "Recebimento",
+            "many": false
+          },
+          {
+            "key": "pedido",
+            "entity": "PedidoCompra",
+            "many": false,
+            "computed": [
+              "fornecedor.details.company.legalName",
+              "fornecedor.details.company.tradeName",
+              "fornecedor.details.identification.docId",
+              "produto.details.identification.name",
+              "produto.details.product.sku",
+              "produto.details.product.unitOfMeasure",
+              "produto.details.product.isInventoried"
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "createRecebimento",
+          "listPedidoCompra"
+        ],
+        "unresolved": [
+          {
+            "path": "output.pedido.fornecedor.details.company.legalName",
+            "reason": "Interface PedidoConferencia: field fornecedor.details.company.legalName is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.fornecedor.details.company.tradeName",
+            "reason": "Interface PedidoConferencia: field fornecedor.details.company.tradeName is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.fornecedor.details.identification.docId",
+            "reason": "Interface PedidoConferencia: field fornecedor.details.identification.docId is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.identification.name",
+            "reason": "Interface PedidoConferencia: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.product.sku",
+            "reason": "Interface PedidoConferencia: field produto.details.product.sku is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.product.unitOfMeasure",
+            "reason": "Interface PedidoConferencia: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.product.isInventoried",
+            "reason": "Interface PedidoConferencia: field produto.details.product.isInventoried is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.fornecedores.adicionarProdutoFornecido",
+        "pageId": "fornecedores",
+        "kind": "cmd",
+        "writes": "ProdutoFornecido.create",
+        "outputs": [
+          {
+            "key": "produtoFornecido",
+            "entity": "ProdutoFornecido",
+            "many": false
+          },
+          {
+            "key": "produtoFornecido.produto",
+            "entity": "Produto",
+            "many": false,
+            "parent": "produtoFornecido",
+            "relationship": "produtoFornecidoProduto"
+          },
+          {
+            "key": "produtoFornecido.produto.details.identification",
+            "entity": "Produto",
+            "many": false,
+            "parent": "produtoFornecido.produto",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "produtoFornecido.produto.details.product",
+            "entity": "Produto",
+            "many": false,
+            "parent": "produtoFornecido.produto",
+            "mapped": [
+              {
+                "field": "unitOfMeasure",
+                "path": "details.product.unitOfMeasure"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "createProdutoFornecido",
+          "getProduto"
+        ],
+        "unresolved": [
+          {
+            "path": "output.produtoFornecido.produto.details.identification",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.produtoFornecido.produto.details.product",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.fornecedores.buscarFornecedores",
+        "pageId": "fornecedores",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "fornecedores",
+            "entity": "Fornecedor",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "fornecedores.details.identification",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "fornecedores",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              },
+              {
+                "field": "docId",
+                "path": "details.identification.docId"
+              },
+              {
+                "field": "status",
+                "path": "details.identification.status"
+              }
+            ]
+          },
+          {
+            "key": "fornecedores.details.company",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "fornecedores",
+            "mapped": [
+              {
+                "field": "legalName",
+                "path": "details.company.legalName"
+              },
+              {
+                "field": "tradeName",
+                "path": "details.company.tradeName"
+              },
+              {
+                "field": "companyKind",
+                "path": "details.company.companyKind"
+              }
+            ]
+          },
+          {
+            "key": "fornecedores.details.base",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "fornecedores",
+            "mapped": [
+              {
+                "field": "aliases",
+                "path": "details.base.aliases"
+              }
+            ]
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "fornecedores",
+            "pages": "fornecedores"
+          },
+          {
+            "name": "pageSize",
+            "target": "fornecedores",
+            "pages": "fornecedores"
+          },
+          {
+            "name": "texto",
+            "target": "fornecedores",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "listFornecedor",
+          "getFornecedor"
+        ],
+        "unresolved": [
+          {
+            "path": "output.fornecedores.details.identification",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fornecedores.details.company",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fornecedores.details.base",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "input.texto",
+            "reason": "Input texto is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "fornecedores:details.base.aliases",
+              "fornecedores:details.company.legalName",
+              "fornecedores:details.company.tradeName",
+              "fornecedores:details.identification.countryCode",
+              "fornecedores:details.identification.createdAt",
+              "fornecedores:details.identification.docId",
+              "fornecedores:details.identification.name",
+              "fornecedores:details.identification.tags",
+              "fornecedores:details.identification.updatedAt",
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.fornecedores.buscarProdutos",
+        "pageId": "fornecedores",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "produtos",
+            "entity": "Produto",
+            "many": true
+          },
+          {
+            "key": "produtos.details.identification",
+            "entity": "Produto",
+            "many": false,
+            "parent": "produtos",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "produtos.details.product",
+            "entity": "Produto",
+            "many": false,
+            "parent": "produtos",
+            "mapped": [
+              {
+                "field": "unitOfMeasure",
+                "path": "details.product.unitOfMeasure"
+              }
+            ]
+          }
+        ],
+        "params": [
+          {
+            "name": "texto",
+            "target": "produtos",
+            "field": "details.identification.name"
+          }
+        ],
+        "uses": [
+          "listProduto",
+          "getProduto"
+        ],
+        "unresolved": [
+          {
+            "path": "output.produtos.details.identification",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.produtos.details.product",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.fornecedores.obterFichaFornecedor",
+        "pageId": "fornecedores",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "fornecedor",
+            "entity": "Fornecedor",
+            "many": false
+          },
+          {
+            "key": "fornecedor.details.identification",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "fornecedor",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              },
+              {
+                "field": "docId",
+                "path": "details.identification.docId"
+              },
+              {
+                "field": "status",
+                "path": "details.identification.status"
+              }
+            ]
+          },
+          {
+            "key": "fornecedor.details.company",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "fornecedor",
+            "mapped": [
+              {
+                "field": "legalName",
+                "path": "details.company.legalName"
+              },
+              {
+                "field": "tradeName",
+                "path": "details.company.tradeName"
+              },
+              {
+                "field": "companyKind",
+                "path": "details.company.companyKind"
+              }
+            ]
+          },
+          {
+            "key": "fornecedor.details.base",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "fornecedor",
+            "mapped": [
+              {
+                "field": "aliases",
+                "path": "details.base.aliases"
+              }
+            ]
+          },
+          {
+            "key": "contatos",
+            "entity": "ContatoFornecedor",
+            "many": true
+          },
+          {
+            "key": "contatos.details.identification",
+            "entity": "ContatoFornecedor",
+            "many": false,
+            "parent": "contatos",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "contatos.details.contactChannel",
+            "entity": "ContatoFornecedor",
+            "many": false,
+            "parent": "contatos",
+            "mapped": [
+              {
+                "field": "contactType",
+                "path": "details.contactChannel.contactType"
+              },
+              {
+                "field": "value",
+                "path": "details.contactChannel.value"
+              },
+              {
+                "field": "isVerified",
+                "path": "details.contactChannel.isVerified"
+              }
+            ]
+          },
+          {
+            "key": "produtosFornecidos",
+            "entity": "ProdutoFornecido",
+            "many": true
+          },
+          {
+            "key": "produtosFornecidos.produto",
+            "entity": "Produto",
+            "many": false,
+            "parent": "produtosFornecidos",
+            "relationship": "produtoFornecidoProduto"
+          },
+          {
+            "key": "produtosFornecidos.produto.details.identification",
+            "entity": "Produto",
+            "many": false,
+            "parent": "produtosFornecidos.produto",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "produtosFornecidos.produto.details.product",
+            "entity": "Produto",
+            "many": false,
+            "parent": "produtosFornecidos.produto",
+            "mapped": [
+              {
+                "field": "unitOfMeasure",
+                "path": "details.product.unitOfMeasure"
+              }
+            ]
+          }
+        ],
+        "params": [
+          {
+            "name": "fornecedorId",
+            "target": "produtosFornecidos",
+            "field": "fornecedorId"
+          }
+        ],
+        "uses": [
+          "getFornecedor",
+          "listContatoFornecedor",
+          "getContatoFornecedor",
+          "listProdutoFornecido",
+          "getProduto"
+        ],
+        "unresolved": [
+          {
+            "path": "output.fornecedor.details.identification",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fornecedor.details.company",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fornecedor.details.base",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.contatos.details.identification",
+            "reason": "ContatoFornecedor inside ContatoFornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.contatos.details.contactChannel",
+            "reason": "ContatoFornecedor inside ContatoFornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.produtosFornecidos.produto.details.identification",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.produtosFornecidos.produto.details.product",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.fornecedores.salvarFornecedor",
+        "pageId": "fornecedores",
+        "kind": "cmd",
+        "writes": "Fornecedor.create",
+        "outputs": [
+          {
+            "key": "fornecedor",
+            "entity": "Fornecedor",
+            "many": false
+          },
+          {
+            "key": "fornecedor.details.identification",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "fornecedor",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              },
+              {
+                "field": "docId",
+                "path": "details.identification.docId"
+              },
+              {
+                "field": "status",
+                "path": "details.identification.status"
+              }
+            ]
+          },
+          {
+            "key": "fornecedor.details.company",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "fornecedor",
+            "mapped": [
+              {
+                "field": "legalName",
+                "path": "details.company.legalName"
+              },
+              {
+                "field": "tradeName",
+                "path": "details.company.tradeName"
+              },
+              {
+                "field": "companyKind",
+                "path": "details.company.companyKind"
+              }
+            ]
+          },
+          {
+            "key": "fornecedor.details.base",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "fornecedor",
+            "mapped": [
+              {
+                "field": "aliases",
+                "path": "details.base.aliases"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "createFornecedor"
+        ],
+        "unresolved": [
+          {
+            "path": "output.fornecedor.details.identification",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fornecedor.details.company",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.fornecedor.details.base",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.inicio_comprador.carregarInicioComprador",
+        "pageId": "inicio_comprador",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "alertas.solicitacoesVencidas",
+            "entity": "SolicitacaoCompra",
+            "many": true
+          },
+          {
+            "key": "alertas.solicitacoesVencidas.produto",
+            "entity": "Produto",
+            "many": false,
+            "parent": "alertas.solicitacoesVencidas",
+            "relationship": "solicitacaoProduto"
+          },
+          {
+            "key": "alertas.solicitacoesVencidas.produto.details.identification",
+            "entity": "Produto",
+            "many": false,
+            "parent": "alertas.solicitacoesVencidas.produto",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "alertas.solicitacoesVencidas.produto.details.product",
+            "entity": "Produto",
+            "many": false,
+            "parent": "alertas.solicitacoesVencidas.produto",
+            "mapped": [
+              {
+                "field": "unitOfMeasure",
+                "path": "details.product.unitOfMeasure"
+              }
+            ]
+          },
+          {
+            "key": "alertas.pedidosAtrasados",
+            "entity": "PedidoCompra",
+            "many": true
+          },
+          {
+            "key": "alertas.pedidosAtrasados.fornecedor",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "alertas.pedidosAtrasados",
+            "relationship": "pedidoFornecedor"
+          },
+          {
+            "key": "alertas.pedidosAtrasados.fornecedor.details.identification",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "alertas.pedidosAtrasados.fornecedor",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "solicitacoesParaEnviar",
+            "entity": "SolicitacaoCompra",
+            "many": true
+          },
+          {
+            "key": "solicitacoesParaEnviar.produto",
+            "entity": "Produto",
+            "many": false,
+            "parent": "solicitacoesParaEnviar",
+            "relationship": "solicitacaoProduto"
+          },
+          {
+            "key": "solicitacoesParaEnviar.produto.details.identification",
+            "entity": "Produto",
+            "many": false,
+            "parent": "solicitacoesParaEnviar.produto",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "solicitacoesParaEnviar.produto.details.product",
+            "entity": "Produto",
+            "many": false,
+            "parent": "solicitacoesParaEnviar.produto",
+            "mapped": [
+              {
+                "field": "unitOfMeasure",
+                "path": "details.product.unitOfMeasure"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "listSolicitacaoCompra",
+          "getProduto",
+          "listPedidoCompra",
+          "getFornecedor"
+        ],
+        "unresolved": [
+          {
+            "path": "output.alertas.totalSolicitacoesVencidas",
+            "reason": "Interface AlertasPendencias groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly totalSolicitacoesVencidas.",
+            "kind": "computedRule",
+            "candidates": [
+              "solicitacaoCompletaParaEnviar",
+              "none"
+            ]
+          },
+          {
+            "path": "output.alertas.totalPedidosAtrasados",
+            "reason": "Interface AlertasPendencias groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly totalPedidosAtrasados.",
+            "kind": "computedRule",
+            "candidates": [
+              "solicitacaoCompletaParaEnviar",
+              "none"
+            ]
+          },
+          {
+            "path": "output.alertas.solicitacoesVencidas.produto.details.identification",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.alertas.solicitacoesVencidas.produto.details.product",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.alertas.pedidosAtrasados.fornecedor.details.identification",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacoesParaEnviar.produto.details.identification",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacoesParaEnviar.produto.details.product",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.inicio_comprador.enviarSolicitacao",
+        "pageId": "inicio_comprador",
+        "kind": "cmd",
+        "writes": "SolicitacaoCompra.enviar",
+        "outputs": [
+          {
+            "key": "solicitacao",
+            "entity": "SolicitacaoCompra",
+            "many": false
+          },
+          {
+            "key": "solicitacao.produto",
+            "entity": "Produto",
+            "many": false,
+            "parent": "solicitacao",
+            "relationship": "solicitacaoProduto"
+          },
+          {
+            "key": "solicitacao.produto.details.identification",
+            "entity": "Produto",
+            "many": false,
+            "parent": "solicitacao.produto",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "solicitacao.produto.details.product",
+            "entity": "Produto",
+            "many": false,
+            "parent": "solicitacao.produto",
+            "mapped": [
+              {
+                "field": "unitOfMeasure",
+                "path": "details.product.unitOfMeasure"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "enviar",
+          "getProduto"
+        ],
+        "unresolved": [
+          {
+            "path": "output.solicitacao.produto.details.identification",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacao.produto.details.product",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.meu_cadastro.qryMeuCadastro",
+        "pageId": "meu_cadastro",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "comprador",
+            "entity": "Comprador",
+            "many": false
+          },
+          {
+            "key": "comprador.details.identification",
+            "entity": "Comprador",
+            "many": false,
+            "parent": "comprador",
+            "computed": [
+              "status"
+            ],
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "getComprador"
+        ],
+        "unresolved": [
+          {
+            "path": "output.comprador.details.identification",
+            "reason": "Comprador inside Comprador needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.comprador.details.identification.status",
+            "reason": "Interface MeuCadastroCompradorIdentification: readonly status is not a field of Comprador; it may stand for one of its paths.",
+            "kind": "fieldPath",
+            "candidates": [
+              "details.identification.status",
+              "none"
+            ]
+          },
+          {
+            "path": "output.comprador.details.compras",
+            "reason": "Interface MeuCadastroCompradorCompras has no field that is not readonly, so no entity owns it.",
+            "kind": "computedRule",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.painel_compras.autorizarSolicitacao",
+        "pageId": "painel_compras",
+        "kind": "cmd",
+        "writes": "SolicitacaoCompra.autorizar",
+        "outputs": [
+          {
+            "key": "solicitacao",
+            "entity": "SolicitacaoCompra",
+            "many": false,
+            "computed": [
+              "produto.details.identification.name",
+              "produto.details.product.unitOfMeasure",
+              "comprador.details.identification.name"
+            ]
+          },
+          {
+            "key": "solicitacao.opcoes",
+            "entity": "OpcaoCotacao",
+            "many": true,
+            "parent": "solicitacao",
+            "relationship": "opcaoSolicitacao"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "autorizar",
+          "listOpcaoCotacao"
+        ],
+        "unresolved": [
+          {
+            "path": "output.solicitacao.produto.details.identification.name",
+            "reason": "Interface SolicitacaoEmDecisao: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacao.produto.details.product.unitOfMeasure",
+            "reason": "Interface SolicitacaoEmDecisao: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacao.comprador.details.identification.name",
+            "reason": "Interface SolicitacaoEmDecisao: field comprador.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.painel_compras.carregarPainel",
+        "pageId": "painel_compras",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "solicitacoes",
+            "entity": "SolicitacaoCompra",
+            "many": true,
+            "computed": [
+              "produto.details.identification.name",
+              "produto.details.product.unitOfMeasure",
+              "comprador.details.identification.name"
+            ]
+          },
+          {
+            "key": "solicitacoes.opcoes",
+            "entity": "OpcaoCotacao",
+            "many": true,
+            "parent": "solicitacoes",
+            "relationship": "opcaoSolicitacao"
+          },
+          {
+            "key": "pedidosAtrasados",
+            "entity": "PedidoCompra",
+            "many": true,
+            "computed": [
+              "fornecedor.details.identification.name",
+              "produto.details.identification.name"
+            ],
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "pedidosAtrasados",
+            "pages": "pedidosAtrasados"
+          },
+          {
+            "name": "pageSize",
+            "target": "pedidosAtrasados",
+            "pages": "pedidosAtrasados"
+          }
+        ],
+        "uses": [
+          "listSolicitacaoCompra",
+          "listOpcaoCotacao",
+          "listPedidoCompra"
+        ],
+        "unresolved": [
+          {
+            "path": "output.resumo.periodo",
+            "reason": "Interface ResumoMes groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly periodo.",
+            "kind": "computedRule",
+            "candidates": [
+              "maximoTresOpcoes",
+              "opcaoSomenteEstimativa",
+              "pedidoAtrasadoAposDataPrevista",
+              "solicitacaoAguardandoAutorizacao",
+              "totalCompradoPorFornecedorNoMes",
+              "none"
+            ]
+          },
+          {
+            "path": "output.resumo.details.solicitacoesAguardandoAutorizacao",
+            "reason": "Interface ResumoMes groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly details.solicitacoesAguardandoAutorizacao.",
+            "kind": "computedRule",
+            "candidates": [
+              "maximoTresOpcoes",
+              "opcaoSomenteEstimativa",
+              "pedidoAtrasadoAposDataPrevista",
+              "solicitacaoAguardandoAutorizacao",
+              "totalCompradoPorFornecedorNoMes",
+              "none"
+            ]
+          },
+          {
+            "path": "output.resumo.details.pedidosEmAberto",
+            "reason": "Interface ResumoMes groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly details.pedidosEmAberto.",
+            "kind": "computedRule",
+            "candidates": [
+              "maximoTresOpcoes",
+              "opcaoSomenteEstimativa",
+              "pedidoAtrasadoAposDataPrevista",
+              "solicitacaoAguardandoAutorizacao",
+              "totalCompradoPorFornecedorNoMes",
+              "none"
+            ]
+          },
+          {
+            "path": "output.resumo.details.pedidosAtrasados",
+            "reason": "Interface ResumoMes groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly details.pedidosAtrasados.",
+            "kind": "computedRule",
+            "candidates": [
+              "maximoTresOpcoes",
+              "opcaoSomenteEstimativa",
+              "pedidoAtrasadoAposDataPrevista",
+              "solicitacaoAguardandoAutorizacao",
+              "totalCompradoPorFornecedorNoMes",
+              "none"
+            ]
+          },
+          {
+            "path": "output.resumo.totaisPorFornecedor.fornecedor.details.identification.name",
+            "reason": "Interface TotalFornecedor: field fornecedor.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacoes.produto.details.identification.name",
+            "reason": "Interface SolicitacaoEmDecisao: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacoes.produto.details.product.unitOfMeasure",
+            "reason": "Interface SolicitacaoEmDecisao: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacoes.comprador.details.identification.name",
+            "reason": "Interface SolicitacaoEmDecisao: field comprador.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedidosAtrasados.fornecedor.details.identification.name",
+            "reason": "Interface PedidoAtrasado: field fornecedor.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedidosAtrasados.produto.details.identification.name",
+            "reason": "Interface PedidoAtrasado: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.painel_compras.listarPedidosAtrasados",
+        "pageId": "painel_compras",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "pedidos",
+            "entity": "PedidoCompra",
+            "many": true,
+            "computed": [
+              "fornecedor.details.identification.name",
+              "produto.details.identification.name"
+            ],
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "pedidos",
+            "pages": "pedidos"
+          },
+          {
+            "name": "pageSize",
+            "target": "pedidos",
+            "pages": "pedidos"
+          }
+        ],
+        "uses": [
+          "listPedidoCompra"
+        ],
+        "unresolved": [
+          {
+            "path": "output.pedidos.fornecedor.details.identification.name",
+            "reason": "Interface PedidoAtrasado: field fornecedor.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedidos.produto.details.identification.name",
+            "reason": "Interface PedidoAtrasado: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.painel_compras.rejeitarSolicitacao",
+        "pageId": "painel_compras",
+        "kind": "cmd",
+        "writes": "SolicitacaoCompra.rejeitar",
+        "outputs": [
+          {
+            "key": "solicitacao",
+            "entity": "SolicitacaoCompra",
+            "many": false,
+            "computed": [
+              "produto.details.identification.name",
+              "produto.details.product.unitOfMeasure",
+              "comprador.details.identification.name"
+            ]
+          },
+          {
+            "key": "solicitacao.opcoes",
+            "entity": "OpcaoCotacao",
+            "many": true,
+            "parent": "solicitacao",
+            "relationship": "opcaoSolicitacao"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "rejeitar",
+          "listOpcaoCotacao"
+        ],
+        "unresolved": [
+          {
+            "path": "output.solicitacao.produto.details.identification.name",
+            "reason": "Interface SolicitacaoEmDecisao: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacao.produto.details.product.unitOfMeasure",
+            "reason": "Interface SolicitacaoEmDecisao: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacao.comprador.details.identification.name",
+            "reason": "Interface SolicitacaoEmDecisao: field comprador.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.pedidos.abrirPedido",
+        "pageId": "pedidos",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "pedido",
+            "entity": "PedidoCompra",
+            "many": false
+          },
+          {
+            "key": "pedido.fornecedor",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "pedido",
+            "relationship": "pedidoFornecedor"
+          },
+          {
+            "key": "pedido.fornecedor.details.identification",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "pedido.fornecedor",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "pedido.fornecedor.details.company",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "pedido.fornecedor",
+            "mapped": [
+              {
+                "field": "legalName",
+                "path": "details.company.legalName"
+              }
+            ]
+          },
+          {
+            "key": "pedido.produto",
+            "entity": "Produto",
+            "many": false,
+            "parent": "pedido",
+            "relationship": "pedidoProduto"
+          },
+          {
+            "key": "pedido.produto.details.identification",
+            "entity": "Produto",
+            "many": false,
+            "parent": "pedido.produto",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "pedido.produto.details.product",
+            "entity": "Produto",
+            "many": false,
+            "parent": "pedido.produto",
+            "mapped": [
+              {
+                "field": "unitOfMeasure",
+                "path": "details.product.unitOfMeasure"
+              }
+            ]
+          },
+          {
+            "key": "pedido.recebimentos",
+            "entity": "Recebimento",
+            "many": true,
+            "parent": "pedido",
+            "relationship": "recebimentoPedido"
+          }
+        ],
+        "params": [
+          {
+            "name": "pedidoId",
+            "target": "pedido",
+            "field": "numero"
+          }
+        ],
+        "uses": [
+          "listPedidoCompra",
+          "getFornecedor",
+          "getProduto",
+          "listRecebimento"
+        ],
+        "unresolved": [
+          {
+            "path": "output.pedido.fornecedor.details.identification",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.fornecedor.details.company",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.identification",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.product",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.pedidos.pesquisarPedidos",
+        "pageId": "pedidos",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "pedidos",
+            "entity": "PedidoCompra",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "pedidos.fornecedor",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "pedidos",
+            "relationship": "pedidoFornecedor"
+          },
+          {
+            "key": "pedidos.fornecedor.details.identification",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "pedidos.fornecedor",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "pedidos.fornecedor.details.company",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "pedidos.fornecedor",
+            "mapped": [
+              {
+                "field": "legalName",
+                "path": "details.company.legalName"
+              }
+            ]
+          },
+          {
+            "key": "pedidos.produto",
+            "entity": "Produto",
+            "many": false,
+            "parent": "pedidos",
+            "relationship": "pedidoProduto"
+          },
+          {
+            "key": "pedidos.produto.details.identification",
+            "entity": "Produto",
+            "many": false,
+            "parent": "pedidos.produto",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "pedidos.produto.details.product",
+            "entity": "Produto",
+            "many": false,
+            "parent": "pedidos.produto",
+            "mapped": [
+              {
+                "field": "unitOfMeasure",
+                "path": "details.product.unitOfMeasure"
+              }
+            ]
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "pedidos",
+            "pages": "pedidos"
+          },
+          {
+            "name": "pageSize",
+            "target": "pedidos",
+            "pages": "pedidos"
+          },
+          {
+            "name": "numero",
+            "target": "pedidos",
+            "field": "numero",
+            "optional": true
+          },
+          {
+            "name": "produto",
+            "target": "pedidos",
+            "field": "numero"
+          },
+          {
+            "name": "fornecedor",
+            "target": "pedidos",
+            "field": "numero"
+          },
+          {
+            "name": "status",
+            "target": "pedidos",
+            "field": "status",
+            "optional": true
+          },
+          {
+            "name": "emitidoDe",
+            "target": "pedidos",
+            "field": "numero",
+            "optional": true
+          },
+          {
+            "name": "emitidoAte",
+            "target": "pedidos",
+            "field": "numero",
+            "optional": true
+          },
+          {
+            "name": "details",
+            "target": "pedidos",
+            "field": "details"
+          }
+        ],
+        "uses": [
+          "listPedidoCompra",
+          "getFornecedor",
+          "getProduto"
+        ],
+        "unresolved": [
+          {
+            "path": "output.pedidos.fornecedor.details.identification",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedidos.fornecedor.details.company",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedidos.produto.details.identification",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedidos.produto.details.product",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.pedidos.registrarRecebimento",
+        "pageId": "pedidos",
+        "kind": "cmd",
+        "writes": "Recebimento.create",
+        "outputs": [
+          {
+            "key": "pedido",
+            "entity": "PedidoCompra",
+            "many": false
+          },
+          {
+            "key": "pedido.fornecedor",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "pedido",
+            "relationship": "pedidoFornecedor"
+          },
+          {
+            "key": "pedido.fornecedor.details.identification",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "pedido.fornecedor",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "pedido.fornecedor.details.company",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "pedido.fornecedor",
+            "mapped": [
+              {
+                "field": "legalName",
+                "path": "details.company.legalName"
+              }
+            ]
+          },
+          {
+            "key": "pedido.produto",
+            "entity": "Produto",
+            "many": false,
+            "parent": "pedido",
+            "relationship": "pedidoProduto"
+          },
+          {
+            "key": "pedido.produto.details.identification",
+            "entity": "Produto",
+            "many": false,
+            "parent": "pedido.produto",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "pedido.produto.details.product",
+            "entity": "Produto",
+            "many": false,
+            "parent": "pedido.produto",
+            "mapped": [
+              {
+                "field": "unitOfMeasure",
+                "path": "details.product.unitOfMeasure"
+              }
+            ]
+          },
+          {
+            "key": "pedido.recebimentos",
+            "entity": "Recebimento",
+            "many": true,
+            "parent": "pedido",
+            "relationship": "recebimentoPedido"
+          },
+          {
+            "key": "linha",
+            "entity": "PedidoCompra",
+            "many": false
+          },
+          {
+            "key": "linha.fornecedor",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "linha",
+            "relationship": "pedidoFornecedor"
+          },
+          {
+            "key": "linha.fornecedor.details.identification",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "linha.fornecedor",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "linha.fornecedor.details.company",
+            "entity": "Fornecedor",
+            "many": false,
+            "parent": "linha.fornecedor",
+            "mapped": [
+              {
+                "field": "legalName",
+                "path": "details.company.legalName"
+              }
+            ]
+          },
+          {
+            "key": "linha.produto",
+            "entity": "Produto",
+            "many": false,
+            "parent": "linha",
+            "relationship": "pedidoProduto"
+          },
+          {
+            "key": "linha.produto.details.identification",
+            "entity": "Produto",
+            "many": false,
+            "parent": "linha.produto",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "linha.produto.details.product",
+            "entity": "Produto",
+            "many": false,
+            "parent": "linha.produto",
+            "mapped": [
+              {
+                "field": "unitOfMeasure",
+                "path": "details.product.unitOfMeasure"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "createRecebimento",
+          "listPedidoCompra",
+          "getFornecedor",
+          "getProduto"
+        ],
+        "unresolved": [
+          {
+            "path": "output.pedido.fornecedor.details.identification",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.fornecedor.details.company",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.identification",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.pedido.produto.details.product",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.linha.fornecedor.details.identification",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.linha.fornecedor.details.company",
+            "reason": "Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.linha.produto.details.identification",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.linha.produto.details.product",
+            "reason": "Produto inside Produto needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.produtos.cadastrarProduto",
+        "pageId": "produtos",
+        "kind": "cmd",
+        "writes": "Produto.create",
+        "outputs": [
+          {
+            "key": "produto",
+            "entity": "Produto",
+            "many": false
+          }
+        ],
+        "params": [],
+        "uses": [
+          "createProduto"
+        ]
+      },
+      {
+        "route": "compras.produtos.listarProdutos",
+        "pageId": "produtos",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "produtos",
+            "entity": "Produto",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "produtos",
+            "pages": "produtos"
+          },
+          {
+            "name": "pageSize",
+            "target": "produtos",
+            "pages": "produtos"
+          }
+        ],
+        "uses": [
+          "listProduto"
+        ]
+      },
+      {
+        "route": "compras.produtos.obterProduto",
+        "pageId": "produtos",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "produto",
+            "entity": "Produto",
+            "many": false
+          }
+        ],
+        "params": [
+          {
+            "name": "id",
+            "target": "produto",
+            "field": "id"
+          }
+        ],
+        "uses": [
+          "getProduto"
+        ]
+      },
+      {
+        "route": "compras.produtos.pesquisarProdutos",
+        "pageId": "produtos",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "produtos",
+            "entity": "Produto",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "produtos",
+            "pages": "produtos"
+          },
+          {
+            "name": "pageSize",
+            "target": "produtos",
+            "pages": "produtos"
+          },
+          {
+            "name": "search",
+            "target": "produtos",
+            "field": "details.identification.name",
+            "optional": true
+          },
+          {
+            "name": "details",
+            "target": "produtos",
+            "field": "details"
+          }
+        ],
+        "uses": [
+          "listProduto"
+        ]
+      },
+      {
+        "route": "compras.produtos.salvarAlteracaoProduto",
+        "pageId": "produtos",
+        "kind": "cmd",
+        "writes": "Produto.update",
+        "outputs": [
+          {
+            "key": "produto",
+            "entity": "Produto",
+            "many": false
+          }
+        ],
+        "params": [],
+        "uses": [
+          "updateProduto"
+        ]
+      },
+      {
+        "route": "compras.solicitacoes.autorizarSolicitacao",
+        "pageId": "solicitacoes",
+        "kind": "cmd",
+        "writes": "SolicitacaoCompra.autorizar",
+        "outputs": [
+          {
+            "key": "solicitacao",
+            "entity": "SolicitacaoCompra",
+            "many": false,
+            "computed": [
+              "produto.details.identification.name",
+              "produto.details.product.unitOfMeasure"
+            ]
+          },
+          {
+            "key": "solicitacao.opcoes",
+            "entity": "OpcaoCotacao",
+            "many": true,
+            "parent": "solicitacao",
+            "relationship": "opcaoSolicitacao"
+          },
+          {
+            "key": "solicitacao.pedidoGerado",
+            "entity": "PedidoCompra",
+            "many": false,
+            "parent": "solicitacao",
+            "relationship": "pedidoSolicitacao"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "autorizar",
+          "listOpcaoCotacao",
+          "listPedidoCompra"
+        ],
+        "unresolved": [
+          {
+            "path": "output.solicitacao.produto.details.identification.name",
+            "reason": "Interface SolicitacaoDetalhe: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacao.produto.details.product.unitOfMeasure",
+            "reason": "Interface SolicitacaoDetalhe: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.solicitacoes.buscarProdutos",
+        "pageId": "solicitacoes",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "produtos",
+            "entity": "Produto",
+            "many": true
+          }
+        ],
+        "params": [
+          {
+            "name": "details",
+            "target": "produtos",
+            "field": "details"
+          }
+        ],
+        "uses": [
+          "listProduto"
+        ]
+      },
+      {
+        "route": "compras.solicitacoes.criarSolicitacao",
+        "pageId": "solicitacoes",
+        "kind": "cmd",
+        "writes": "SolicitacaoCompra.create",
+        "outputs": [
+          {
+            "key": "solicitacao",
+            "entity": "SolicitacaoCompra",
+            "many": false,
+            "computed": [
+              "produto.details.identification.name",
+              "produto.details.product.unitOfMeasure"
+            ]
+          },
+          {
+            "key": "solicitacao.opcoes",
+            "entity": "OpcaoCotacao",
+            "many": true,
+            "parent": "solicitacao",
+            "relationship": "opcaoSolicitacao"
+          },
+          {
+            "key": "solicitacao.pedidoGerado",
+            "entity": "PedidoCompra",
+            "many": false,
+            "parent": "solicitacao",
+            "relationship": "pedidoSolicitacao"
+          }
+        ],
+        "params": [
+          {
+            "name": "compradorId",
+            "target": "",
+            "optional": true
+          },
+          {
+            "name": "opcaoEscolhidaId",
+            "target": "",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "createSolicitacaoCompra",
+          "listOpcaoCotacao",
+          "listPedidoCompra"
+        ],
+        "unresolved": [
+          {
+            "path": "output.solicitacao.produto.details.identification.name",
+            "reason": "Interface SolicitacaoDetalhe: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacao.produto.details.product.unitOfMeasure",
+            "reason": "Interface SolicitacaoDetalhe: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.solicitacoes.enviarSolicitacao",
+        "pageId": "solicitacoes",
+        "kind": "cmd",
+        "writes": "SolicitacaoCompra.enviar",
+        "outputs": [
+          {
+            "key": "solicitacao",
+            "entity": "SolicitacaoCompra",
+            "many": false,
+            "computed": [
+              "produto.details.identification.name",
+              "produto.details.product.unitOfMeasure"
+            ]
+          },
+          {
+            "key": "solicitacao.opcoes",
+            "entity": "OpcaoCotacao",
+            "many": true,
+            "parent": "solicitacao",
+            "relationship": "opcaoSolicitacao"
+          },
+          {
+            "key": "solicitacao.pedidoGerado",
+            "entity": "PedidoCompra",
+            "many": false,
+            "parent": "solicitacao",
+            "relationship": "pedidoSolicitacao"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "enviar",
+          "listOpcaoCotacao",
+          "listPedidoCompra"
+        ],
+        "unresolved": [
+          {
+            "path": "output.solicitacao.produto.details.identification.name",
+            "reason": "Interface SolicitacaoDetalhe: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacao.produto.details.product.unitOfMeasure",
+            "reason": "Interface SolicitacaoDetalhe: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.solicitacoes.listarSolicitacoes",
+        "pageId": "solicitacoes",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "solicitacoes",
+            "entity": "SolicitacaoCompra",
+            "many": true,
+            "computed": [
+              "produto.details.identification.name",
+              "comprador.details.identification.name",
+              "opcaoCotacao.fornecedorNome"
+            ],
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "solicitacoes",
+            "pages": "solicitacoes"
+          },
+          {
+            "name": "pageSize",
+            "target": "solicitacoes",
+            "pages": "solicitacoes"
+          },
+          {
+            "name": "produtoId",
+            "target": "solicitacoes",
+            "field": "produtoId",
+            "optional": true
+          },
+          {
+            "name": "opcaoCotacao",
+            "target": "solicitacoes",
+            "field": "numero"
+          },
+          {
+            "name": "status",
+            "target": "solicitacoes",
+            "field": "status",
+            "optional": true
+          },
+          {
+            "name": "enviadaDe",
+            "target": "solicitacoes",
+            "field": "numero",
+            "optional": true
+          },
+          {
+            "name": "enviadaAte",
+            "target": "solicitacoes",
+            "field": "numero",
+            "optional": true
+          },
+          {
+            "name": "numero",
+            "target": "solicitacoes",
+            "field": "numero",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "listSolicitacaoCompra"
+        ],
+        "unresolved": [
+          {
+            "path": "output.solicitacoes.produto.details.identification.name",
+            "reason": "Interface SolicitacaoResumo: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacoes.comprador.details.identification.name",
+            "reason": "Interface SolicitacaoResumo: field comprador.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacoes.opcaoCotacao.fornecedorNome",
+            "reason": "Interface SolicitacaoResumo: field opcaoCotacao.fornecedorNome is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.solicitacoes.obterSolicitacao",
+        "pageId": "solicitacoes",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "solicitacao",
+            "entity": "SolicitacaoCompra",
+            "many": false,
+            "computed": [
+              "produto.details.identification.name",
+              "produto.details.product.unitOfMeasure"
+            ]
+          },
+          {
+            "key": "solicitacao.opcoes",
+            "entity": "OpcaoCotacao",
+            "many": true,
+            "parent": "solicitacao",
+            "relationship": "opcaoSolicitacao"
+          },
+          {
+            "key": "solicitacao.pedidoGerado",
+            "entity": "PedidoCompra",
+            "many": false,
+            "parent": "solicitacao",
+            "relationship": "pedidoSolicitacao"
+          }
+        ],
+        "params": [
+          {
+            "name": "id",
+            "target": "solicitacao",
+            "field": "id"
+          }
+        ],
+        "uses": [
+          "listSolicitacaoCompra",
+          "listOpcaoCotacao",
+          "listPedidoCompra"
+        ],
+        "unresolved": [
+          {
+            "path": "output.solicitacao.produto.details.identification.name",
+            "reason": "Interface SolicitacaoDetalhe: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacao.produto.details.product.unitOfMeasure",
+            "reason": "Interface SolicitacaoDetalhe: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "compras.solicitacoes.rejeitarSolicitacao",
+        "pageId": "solicitacoes",
+        "kind": "cmd",
+        "writes": "SolicitacaoCompra.rejeitar",
+        "outputs": [
+          {
+            "key": "solicitacao",
+            "entity": "SolicitacaoCompra",
+            "many": false,
+            "computed": [
+              "produto.details.identification.name",
+              "produto.details.product.unitOfMeasure"
+            ]
+          },
+          {
+            "key": "solicitacao.opcoes",
+            "entity": "OpcaoCotacao",
+            "many": true,
+            "parent": "solicitacao",
+            "relationship": "opcaoSolicitacao"
+          },
+          {
+            "key": "solicitacao.pedidoGerado",
+            "entity": "PedidoCompra",
+            "many": false,
+            "parent": "solicitacao",
+            "relationship": "pedidoSolicitacao"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "rejeitar",
+          "listOpcaoCotacao",
+          "listPedidoCompra"
+        ],
+        "unresolved": [
+          {
+            "path": "output.solicitacao.produto.details.identification.name",
+            "reason": "Interface SolicitacaoDetalhe: field produto.details.identification.name is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.solicitacao.produto.details.product.unitOfMeasure",
+            "reason": "Interface SolicitacaoDetalhe: field produto.details.product.unitOfMeasure is not a field of any entity.",
+            "kind": "fieldPath",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      }
+    ],
+    "usecases": [
+      {
+        "usecaseId": "autorizar",
+        "entity": "SolicitacaoCompra",
+        "operation": "transition",
+        "transitionRef": "autorizar",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "autorizar",
+        "routes": [
+          "compras.painel_compras.autorizarSolicitacao",
+          "compras.solicitacoes.autorizarSolicitacao"
+        ]
+      },
+      {
+        "usecaseId": "createFornecedor",
+        "entity": "Fornecedor",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createFornecedor",
+        "routes": [
+          "compras.fornecedores.salvarFornecedor"
+        ]
+      },
+      {
+        "usecaseId": "createProduto",
+        "entity": "Produto",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createProduto",
+        "routes": [
+          "compras.produtos.cadastrarProduto"
+        ]
+      },
+      {
+        "usecaseId": "createProdutoFornecido",
+        "entity": "ProdutoFornecido",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createProdutoFornecido",
+        "routes": [
+          "compras.fornecedores.adicionarProdutoFornecido"
+        ]
+      },
+      {
+        "usecaseId": "createRecebimento",
+        "entity": "Recebimento",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createRecebimento",
+        "routes": [
+          "compras.entregas_a_receber.registrarRecebimento",
+          "compras.pedidos.registrarRecebimento"
+        ]
+      },
+      {
+        "usecaseId": "createSolicitacaoCompra",
+        "entity": "SolicitacaoCompra",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createSolicitacaoCompra",
+        "routes": [
+          "compras.solicitacoes.criarSolicitacao"
+        ]
+      },
+      {
+        "usecaseId": "enviar",
+        "entity": "SolicitacaoCompra",
+        "operation": "transition",
+        "transitionRef": "enviar",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "enviar",
+        "routes": [
+          "compras.inicio_comprador.enviarSolicitacao",
+          "compras.solicitacoes.enviarSolicitacao"
+        ]
+      },
+      {
+        "usecaseId": "getComprador",
+        "entity": "Comprador",
+        "operation": "get",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "getComprador",
+        "routes": [
+          "compras.meu_cadastro.qryMeuCadastro"
+        ]
+      },
+      {
+        "usecaseId": "getContatoFornecedor",
+        "entity": "ContatoFornecedor",
+        "operation": "get",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "getContatoFornecedor",
+        "routes": [
+          "compras.fornecedores.obterFichaFornecedor"
+        ]
+      },
+      {
+        "usecaseId": "getFornecedor",
+        "entity": "Fornecedor",
+        "operation": "get",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "getFornecedor",
+        "routes": [
+          "compras.fornecedores.buscarFornecedores",
+          "compras.fornecedores.obterFichaFornecedor",
+          "compras.inicio_comprador.carregarInicioComprador",
+          "compras.pedidos.abrirPedido",
+          "compras.pedidos.pesquisarPedidos",
+          "compras.pedidos.registrarRecebimento"
+        ]
+      },
+      {
+        "usecaseId": "getProduto",
+        "entity": "Produto",
+        "operation": "get",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "getProduto",
+        "routes": [
+          "compras.fornecedores.adicionarProdutoFornecido",
+          "compras.fornecedores.buscarProdutos",
+          "compras.fornecedores.obterFichaFornecedor",
+          "compras.inicio_comprador.carregarInicioComprador",
+          "compras.inicio_comprador.enviarSolicitacao",
+          "compras.pedidos.abrirPedido",
+          "compras.pedidos.pesquisarPedidos",
+          "compras.pedidos.registrarRecebimento",
+          "compras.produtos.obterProduto"
+        ]
+      },
+      {
+        "usecaseId": "listContatoFornecedor",
+        "entity": "ContatoFornecedor",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listContatoFornecedor",
+        "routes": [
+          "compras.fornecedores.obterFichaFornecedor"
+        ]
+      },
+      {
+        "usecaseId": "listFornecedor",
+        "entity": "Fornecedor",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listFornecedor",
+        "routes": [
+          "compras.fornecedores.buscarFornecedores"
+        ]
+      },
+      {
+        "usecaseId": "listOpcaoCotacao",
+        "entity": "OpcaoCotacao",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listOpcaoCotacao",
+        "routes": [
+          "compras.painel_compras.autorizarSolicitacao",
+          "compras.painel_compras.carregarPainel",
+          "compras.painel_compras.rejeitarSolicitacao",
+          "compras.solicitacoes.autorizarSolicitacao",
+          "compras.solicitacoes.criarSolicitacao",
+          "compras.solicitacoes.enviarSolicitacao",
+          "compras.solicitacoes.obterSolicitacao",
+          "compras.solicitacoes.rejeitarSolicitacao"
+        ]
+      },
+      {
+        "usecaseId": "listPedidoCompra",
+        "entity": "PedidoCompra",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listPedidoCompra",
+        "routes": [
+          "compras.entregas_a_receber.buscarFilaEntregas",
+          "compras.entregas_a_receber.getEntregasDoDia",
+          "compras.entregas_a_receber.getPedidoParaRecebimento",
+          "compras.entregas_a_receber.registrarRecebimento",
+          "compras.inicio_comprador.carregarInicioComprador",
+          "compras.painel_compras.carregarPainel",
+          "compras.painel_compras.listarPedidosAtrasados",
+          "compras.pedidos.abrirPedido",
+          "compras.pedidos.pesquisarPedidos",
+          "compras.pedidos.registrarRecebimento",
+          "compras.solicitacoes.autorizarSolicitacao",
+          "compras.solicitacoes.criarSolicitacao",
+          "compras.solicitacoes.enviarSolicitacao",
+          "compras.solicitacoes.obterSolicitacao",
+          "compras.solicitacoes.rejeitarSolicitacao"
+        ]
+      },
+      {
+        "usecaseId": "listProduto",
+        "entity": "Produto",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listProduto",
+        "routes": [
+          "compras.fornecedores.buscarProdutos",
+          "compras.produtos.listarProdutos",
+          "compras.produtos.pesquisarProdutos",
+          "compras.solicitacoes.buscarProdutos"
+        ]
+      },
+      {
+        "usecaseId": "listProdutoFornecido",
+        "entity": "ProdutoFornecido",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listProdutoFornecido",
+        "routes": [
+          "compras.fornecedores.obterFichaFornecedor"
+        ]
+      },
+      {
+        "usecaseId": "listRecebimento",
+        "entity": "Recebimento",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listRecebimento",
+        "routes": [
+          "compras.entregas_a_receber.getPedidoParaRecebimento",
+          "compras.pedidos.abrirPedido"
+        ]
+      },
+      {
+        "usecaseId": "listSolicitacaoCompra",
+        "entity": "SolicitacaoCompra",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listSolicitacaoCompra",
+        "routes": [
+          "compras.inicio_comprador.carregarInicioComprador",
+          "compras.painel_compras.carregarPainel",
+          "compras.solicitacoes.listarSolicitacoes",
+          "compras.solicitacoes.obterSolicitacao"
+        ]
+      },
+      {
+        "usecaseId": "rejeitar",
+        "entity": "SolicitacaoCompra",
+        "operation": "transition",
+        "transitionRef": "rejeitar",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "rejeitar",
+        "routes": [
+          "compras.painel_compras.rejeitarSolicitacao",
+          "compras.solicitacoes.rejeitarSolicitacao"
+        ]
+      },
+      {
+        "usecaseId": "updateProduto",
+        "entity": "Produto",
+        "operation": "update",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "updateProduto",
+        "routes": [
+          "compras.produtos.salvarAlteracaoProduto"
+        ]
+      }
+    ],
+    "ports": [
+      {
+        "portId": "OpcaoCotacaoRepository",
+        "entity": "OpcaoCotacao",
+        "status": "toCreate"
+      },
+      {
+        "portId": "PedidoCompraRepository",
+        "entity": "PedidoCompra",
+        "status": "toCreate"
+      },
+      {
+        "portId": "ProdutoFornecidoRepository",
+        "entity": "ProdutoFornecido",
+        "status": "toCreate"
+      },
+      {
+        "portId": "RecebimentoRepository",
+        "entity": "Recebimento",
+        "status": "toCreate"
+      },
+      {
+        "portId": "SolicitacaoCompraRepository",
+        "entity": "SolicitacaoCompra",
+        "status": "toCreate"
+      }
+    ],
+    "tables": [
+      {
+        "tableId": "opcaoCotacao",
+        "entity": "OpcaoCotacao",
+        "status": "toCreate"
+      },
+      {
+        "tableId": "pedidoCompra",
+        "entity": "PedidoCompra",
+        "status": "toCreate"
+      },
+      {
+        "tableId": "produtoFornecido",
+        "entity": "ProdutoFornecido",
+        "status": "toCreate"
+      },
+      {
+        "tableId": "recebimento",
+        "entity": "Recebimento",
+        "status": "toCreate"
+      },
+      {
+        "tableId": "solicitacaoCompra",
+        "entity": "SolicitacaoCompra",
+        "status": "toCreate"
+      }
+    ],
+    "entities": [
+      "Comprador",
+      "ContatoFornecedor",
+      "Fornecedor",
+      "OpcaoCotacao",
+      "PedidoCompra",
+      "Produto",
+      "ProdutoFornecido",
+      "Recebimento",
+      "SolicitacaoCompra"
+    ],
+    "outbound": [
+      "recebimentoCompraRegistrado",
+      "pedidoCompraRecebido"
+    ]
+  },
+  "files": [
+    {
+      "id": "controller:entregas_a_receber",
+      "artifactType": "httpController",
+      "defPath": "l1/compras/layer_1_external/adapters/http/controllers/entregas_a_receber.defs.ts",
+      "action": "create",
+      "identity": "entregas_a_receber",
+      "ownerRefs": [
+        "endpoint:compras.entregas_a_receber.buscarFilaEntregas",
+        "endpoint:compras.entregas_a_receber.getEntregasDoDia",
+        "endpoint:compras.entregas_a_receber.getPedidoParaRecebimento",
+        "endpoint:compras.entregas_a_receber.registrarRecebimento"
+      ],
+      "dependsOn": [
+        "requestService:entregas_a_receber",
+        "usecase:listPedidoCompra",
+        "usecase:listRecebimento",
+        "usecase:createRecebimento",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:fornecedores",
+      "artifactType": "httpController",
+      "defPath": "l1/compras/layer_1_external/adapters/http/controllers/fornecedores.defs.ts",
+      "action": "create",
+      "identity": "fornecedores",
+      "ownerRefs": [
+        "endpoint:compras.fornecedores.adicionarProdutoFornecido",
+        "endpoint:compras.fornecedores.buscarFornecedores",
+        "endpoint:compras.fornecedores.buscarProdutos",
+        "endpoint:compras.fornecedores.obterFichaFornecedor",
+        "endpoint:compras.fornecedores.salvarFornecedor"
+      ],
+      "dependsOn": [
+        "requestService:fornecedores",
+        "usecase:createProdutoFornecido",
+        "usecase:getProduto",
+        "usecase:listFornecedor",
+        "usecase:getFornecedor",
+        "usecase:listProduto",
+        "usecase:listContatoFornecedor",
+        "usecase:getContatoFornecedor",
+        "usecase:listProdutoFornecido",
+        "usecase:createFornecedor",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:inicio_comprador",
+      "artifactType": "httpController",
+      "defPath": "l1/compras/layer_1_external/adapters/http/controllers/inicio_comprador.defs.ts",
+      "action": "create",
+      "identity": "inicio_comprador",
+      "ownerRefs": [
+        "endpoint:compras.inicio_comprador.carregarInicioComprador",
+        "endpoint:compras.inicio_comprador.enviarSolicitacao"
+      ],
+      "dependsOn": [
+        "requestService:inicio_comprador",
+        "usecase:listSolicitacaoCompra",
+        "usecase:getProduto",
+        "usecase:listPedidoCompra",
+        "usecase:getFornecedor",
+        "usecase:enviar",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:meu_cadastro",
+      "artifactType": "httpController",
+      "defPath": "l1/compras/layer_1_external/adapters/http/controllers/meu_cadastro.defs.ts",
+      "action": "create",
+      "identity": "meu_cadastro",
+      "ownerRefs": [
+        "endpoint:compras.meu_cadastro.qryMeuCadastro"
+      ],
+      "dependsOn": [
+        "requestService:meu_cadastro",
+        "usecase:getComprador",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:painel_compras",
+      "artifactType": "httpController",
+      "defPath": "l1/compras/layer_1_external/adapters/http/controllers/painel_compras.defs.ts",
+      "action": "create",
+      "identity": "painel_compras",
+      "ownerRefs": [
+        "endpoint:compras.painel_compras.autorizarSolicitacao",
+        "endpoint:compras.painel_compras.carregarPainel",
+        "endpoint:compras.painel_compras.listarPedidosAtrasados",
+        "endpoint:compras.painel_compras.rejeitarSolicitacao"
+      ],
+      "dependsOn": [
+        "requestService:painel_compras",
+        "usecase:autorizar",
+        "usecase:listOpcaoCotacao",
+        "usecase:listSolicitacaoCompra",
+        "usecase:listPedidoCompra",
+        "usecase:rejeitar",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:pedidos",
+      "artifactType": "httpController",
+      "defPath": "l1/compras/layer_1_external/adapters/http/controllers/pedidos.defs.ts",
+      "action": "create",
+      "identity": "pedidos",
+      "ownerRefs": [
+        "endpoint:compras.pedidos.abrirPedido",
+        "endpoint:compras.pedidos.pesquisarPedidos",
+        "endpoint:compras.pedidos.registrarRecebimento"
+      ],
+      "dependsOn": [
+        "requestService:pedidos",
+        "usecase:listPedidoCompra",
+        "usecase:getFornecedor",
+        "usecase:getProduto",
+        "usecase:listRecebimento",
+        "usecase:createRecebimento",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:produtos",
+      "artifactType": "httpController",
+      "defPath": "l1/compras/layer_1_external/adapters/http/controllers/produtos.defs.ts",
+      "action": "create",
+      "identity": "produtos",
+      "ownerRefs": [
+        "endpoint:compras.produtos.cadastrarProduto",
+        "endpoint:compras.produtos.listarProdutos",
+        "endpoint:compras.produtos.obterProduto",
+        "endpoint:compras.produtos.pesquisarProdutos",
+        "endpoint:compras.produtos.salvarAlteracaoProduto"
+      ],
+      "dependsOn": [
+        "requestService:produtos",
+        "usecase:createProduto",
+        "usecase:listProduto",
+        "usecase:getProduto",
+        "usecase:updateProduto",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:solicitacoes",
+      "artifactType": "httpController",
+      "defPath": "l1/compras/layer_1_external/adapters/http/controllers/solicitacoes.defs.ts",
+      "action": "create",
+      "identity": "solicitacoes",
+      "ownerRefs": [
+        "endpoint:compras.solicitacoes.autorizarSolicitacao",
+        "endpoint:compras.solicitacoes.buscarProdutos",
+        "endpoint:compras.solicitacoes.criarSolicitacao",
+        "endpoint:compras.solicitacoes.enviarSolicitacao",
+        "endpoint:compras.solicitacoes.listarSolicitacoes",
+        "endpoint:compras.solicitacoes.obterSolicitacao",
+        "endpoint:compras.solicitacoes.rejeitarSolicitacao"
+      ],
+      "dependsOn": [
+        "requestService:solicitacoes",
+        "usecase:autorizar",
+        "usecase:listOpcaoCotacao",
+        "usecase:listPedidoCompra",
+        "usecase:listProduto",
+        "usecase:createSolicitacaoCompra",
+        "usecase:enviar",
+        "usecase:listSolicitacaoCompra",
+        "usecase:rejeitar",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "integration:outbound",
+      "artifactType": "integrationOutbound",
+      "defPath": "l1/compras/layer_1_external/adapters/integration/outbound.defs.ts",
+      "action": "create",
+      "identity": "outbound",
+      "ownerRefs": [
+        "event:recebimentoCompraRegistrado",
+        "event:pedidoCompraRecebido"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "table:opcaoCotacao",
+      "artifactType": "table",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/opcaoCotacao.defs.ts",
+      "action": "create",
+      "identity": "opcaoCotacao",
+      "ownerRefs": [
+        "table:opcaoCotacao"
+      ],
+      "dependsOn": [
+        "entity:OpcaoCotacao"
+      ]
+    },
+    {
+      "id": "adapter:OpcaoCotacaoRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/opcaoCotacaoRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "OpcaoCotacaoRepository",
+      "ownerRefs": [
+        "port:OpcaoCotacaoRepository",
+        "table:opcaoCotacao"
+      ],
+      "dependsOn": [
+        "port:OpcaoCotacaoRepository",
+        "table:opcaoCotacao"
+      ]
+    },
+    {
+      "id": "table:pedidoCompra",
+      "artifactType": "table",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/pedidoCompra.defs.ts",
+      "action": "create",
+      "identity": "pedidoCompra",
+      "ownerRefs": [
+        "table:pedidoCompra"
+      ],
+      "dependsOn": [
+        "entity:PedidoCompra"
+      ]
+    },
+    {
+      "id": "adapter:PedidoCompraRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/pedidoCompraRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "PedidoCompraRepository",
+      "ownerRefs": [
+        "port:PedidoCompraRepository",
+        "table:pedidoCompra"
+      ],
+      "dependsOn": [
+        "port:PedidoCompraRepository",
+        "table:pedidoCompra"
+      ]
+    },
+    {
+      "id": "table:produtoFornecido",
+      "artifactType": "table",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/produtoFornecido.defs.ts",
+      "action": "create",
+      "identity": "produtoFornecido",
+      "ownerRefs": [
+        "table:produtoFornecido"
+      ],
+      "dependsOn": [
+        "entity:ProdutoFornecido"
+      ]
+    },
+    {
+      "id": "adapter:ProdutoFornecidoRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/produtoFornecidoRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "ProdutoFornecidoRepository",
+      "ownerRefs": [
+        "port:ProdutoFornecidoRepository",
+        "table:produtoFornecido"
+      ],
+      "dependsOn": [
+        "port:ProdutoFornecidoRepository",
+        "table:produtoFornecido"
+      ]
+    },
+    {
+      "id": "table:recebimento",
+      "artifactType": "table",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/recebimento.defs.ts",
+      "action": "create",
+      "identity": "recebimento",
+      "ownerRefs": [
+        "table:recebimento"
+      ],
+      "dependsOn": [
+        "entity:Recebimento"
+      ]
+    },
+    {
+      "id": "adapter:RecebimentoRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/recebimentoRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "RecebimentoRepository",
+      "ownerRefs": [
+        "port:RecebimentoRepository",
+        "table:recebimento"
+      ],
+      "dependsOn": [
+        "port:RecebimentoRepository",
+        "table:recebimento"
+      ]
+    },
+    {
+      "id": "registration:repositories",
+      "artifactType": "repositoryRegistration",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/registerRepositories.defs.ts",
+      "action": "create",
+      "identity": "registerRepositories",
+      "ownerRefs": [
+        "adapter:OpcaoCotacaoRepository",
+        "adapter:PedidoCompraRepository",
+        "adapter:ProdutoFornecidoRepository",
+        "adapter:RecebimentoRepository",
+        "adapter:SolicitacaoCompraRepository"
+      ],
+      "dependsOn": [
+        "adapter:OpcaoCotacaoRepository",
+        "adapter:PedidoCompraRepository",
+        "adapter:ProdutoFornecidoRepository",
+        "adapter:RecebimentoRepository",
+        "adapter:SolicitacaoCompraRepository"
+      ]
+    },
+    {
+      "id": "seeds:persistence",
+      "artifactType": "persistenceSeeds",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/seeds.defs.ts",
+      "action": "create",
+      "identity": "seeds",
+      "ownerRefs": [
+        "table:opcaoCotacao",
+        "table:pedidoCompra",
+        "table:produtoFornecido",
+        "table:recebimento",
+        "table:solicitacaoCompra"
+      ],
+      "dependsOn": [
+        "table:opcaoCotacao",
+        "table:pedidoCompra",
+        "table:produtoFornecido",
+        "table:recebimento",
+        "table:solicitacaoCompra"
+      ]
+    },
+    {
+      "id": "table:solicitacaoCompra",
+      "artifactType": "table",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/solicitacaoCompra.defs.ts",
+      "action": "create",
+      "identity": "solicitacaoCompra",
+      "ownerRefs": [
+        "table:solicitacaoCompra"
+      ],
+      "dependsOn": [
+        "entity:SolicitacaoCompra"
+      ]
+    },
+    {
+      "id": "adapter:SolicitacaoCompraRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/compras/layer_1_external/adapters/persistence/solicitacaoCompraRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "SolicitacaoCompraRepository",
+      "ownerRefs": [
+        "port:SolicitacaoCompraRepository",
+        "table:solicitacaoCompra"
+      ],
+      "dependsOn": [
+        "port:SolicitacaoCompraRepository",
+        "table:solicitacaoCompra"
+      ]
+    },
+    {
+      "id": "auth:authorityMap",
+      "artifactType": "authorityMap",
+      "defPath": "l1/compras/layer_1_external/auth/authorityMap.defs.ts",
+      "action": "create",
+      "identity": "authorityMap",
+      "ownerRefs": [
+        "grant:almoxarifeFornecedorProduto",
+        "grant:almoxarifeRecebimento",
+        "grant:compradorCadastros",
+        "grant:compradorListaCompradores",
+        "grant:compradorProprioRegistro",
+        "grant:compradorSolicitacoesPedidos",
+        "grant:gerenteCadastrosConsulta",
+        "grant:gerenteCompradores",
+        "grant:gerenteSolicitacoesPedidos"
+      ],
+      "dependsOn": [
+        "scope:access"
+      ]
+    },
+    {
+      "id": "port:OpcaoCotacaoRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/compras/layer_2_application/ports/opcaoCotacaoRepository.defs.ts",
+      "action": "create",
+      "identity": "OpcaoCotacaoRepository",
+      "ownerRefs": [
+        "port:OpcaoCotacaoRepository"
+      ],
+      "dependsOn": [
+        "entity:OpcaoCotacao"
+      ]
+    },
+    {
+      "id": "port:PedidoCompraRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/compras/layer_2_application/ports/pedidoCompraRepository.defs.ts",
+      "action": "create",
+      "identity": "PedidoCompraRepository",
+      "ownerRefs": [
+        "port:PedidoCompraRepository"
+      ],
+      "dependsOn": [
+        "entity:PedidoCompra"
+      ]
+    },
+    {
+      "id": "port:ProdutoFornecidoRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/compras/layer_2_application/ports/produtoFornecidoRepository.defs.ts",
+      "action": "create",
+      "identity": "ProdutoFornecidoRepository",
+      "ownerRefs": [
+        "port:ProdutoFornecidoRepository"
+      ],
+      "dependsOn": [
+        "entity:ProdutoFornecido"
+      ]
+    },
+    {
+      "id": "port:RecebimentoRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/compras/layer_2_application/ports/recebimentoRepository.defs.ts",
+      "action": "create",
+      "identity": "RecebimentoRepository",
+      "ownerRefs": [
+        "port:RecebimentoRepository"
+      ],
+      "dependsOn": [
+        "entity:Recebimento"
+      ]
+    },
+    {
+      "id": "port:SolicitacaoCompraRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/compras/layer_2_application/ports/solicitacaoCompraRepository.defs.ts",
+      "action": "create",
+      "identity": "SolicitacaoCompraRepository",
+      "ownerRefs": [
+        "port:SolicitacaoCompraRepository"
+      ],
+      "dependsOn": [
+        "entity:SolicitacaoCompra"
+      ]
+    },
+    {
+      "id": "requestService:entregas_a_receber",
+      "artifactType": "requestService",
+      "defPath": "l1/compras/layer_2_application/requests/entregas_a_receber.defs.ts",
+      "action": "create",
+      "identity": "entregas_a_receber",
+      "ownerRefs": [
+        "endpoint:compras.entregas_a_receber.buscarFilaEntregas",
+        "endpoint:compras.entregas_a_receber.getEntregasDoDia",
+        "endpoint:compras.entregas_a_receber.getPedidoParaRecebimento",
+        "endpoint:compras.entregas_a_receber.registrarRecebimento"
+      ],
+      "dependsOn": [
+        "usecase:listPedidoCompra",
+        "usecase:listRecebimento",
+        "usecase:createRecebimento"
+      ]
+    },
+    {
+      "id": "requestService:fornecedores",
+      "artifactType": "requestService",
+      "defPath": "l1/compras/layer_2_application/requests/fornecedores.defs.ts",
+      "action": "create",
+      "identity": "fornecedores",
+      "ownerRefs": [
+        "endpoint:compras.fornecedores.adicionarProdutoFornecido",
+        "endpoint:compras.fornecedores.buscarFornecedores",
+        "endpoint:compras.fornecedores.buscarProdutos",
+        "endpoint:compras.fornecedores.obterFichaFornecedor",
+        "endpoint:compras.fornecedores.salvarFornecedor"
+      ],
+      "dependsOn": [
+        "usecase:createProdutoFornecido",
+        "usecase:getProduto",
+        "usecase:listFornecedor",
+        "usecase:getFornecedor",
+        "usecase:listProduto",
+        "usecase:listContatoFornecedor",
+        "usecase:getContatoFornecedor",
+        "usecase:listProdutoFornecido",
+        "usecase:createFornecedor"
+      ]
+    },
+    {
+      "id": "requestService:inicio_comprador",
+      "artifactType": "requestService",
+      "defPath": "l1/compras/layer_2_application/requests/inicio_comprador.defs.ts",
+      "action": "create",
+      "identity": "inicio_comprador",
+      "ownerRefs": [
+        "endpoint:compras.inicio_comprador.carregarInicioComprador",
+        "endpoint:compras.inicio_comprador.enviarSolicitacao"
+      ],
+      "dependsOn": [
+        "usecase:listSolicitacaoCompra",
+        "usecase:getProduto",
+        "usecase:listPedidoCompra",
+        "usecase:getFornecedor",
+        "usecase:enviar"
+      ]
+    },
+    {
+      "id": "requestService:meu_cadastro",
+      "artifactType": "requestService",
+      "defPath": "l1/compras/layer_2_application/requests/meu_cadastro.defs.ts",
+      "action": "create",
+      "identity": "meu_cadastro",
+      "ownerRefs": [
+        "endpoint:compras.meu_cadastro.qryMeuCadastro"
+      ],
+      "dependsOn": [
+        "usecase:getComprador"
+      ]
+    },
+    {
+      "id": "requestService:painel_compras",
+      "artifactType": "requestService",
+      "defPath": "l1/compras/layer_2_application/requests/painel_compras.defs.ts",
+      "action": "create",
+      "identity": "painel_compras",
+      "ownerRefs": [
+        "endpoint:compras.painel_compras.autorizarSolicitacao",
+        "endpoint:compras.painel_compras.carregarPainel",
+        "endpoint:compras.painel_compras.listarPedidosAtrasados",
+        "endpoint:compras.painel_compras.rejeitarSolicitacao"
+      ],
+      "dependsOn": [
+        "usecase:autorizar",
+        "usecase:listOpcaoCotacao",
+        "usecase:listSolicitacaoCompra",
+        "usecase:listPedidoCompra",
+        "usecase:rejeitar"
+      ]
+    },
+    {
+      "id": "requestService:pedidos",
+      "artifactType": "requestService",
+      "defPath": "l1/compras/layer_2_application/requests/pedidos.defs.ts",
+      "action": "create",
+      "identity": "pedidos",
+      "ownerRefs": [
+        "endpoint:compras.pedidos.abrirPedido",
+        "endpoint:compras.pedidos.pesquisarPedidos",
+        "endpoint:compras.pedidos.registrarRecebimento"
+      ],
+      "dependsOn": [
+        "usecase:listPedidoCompra",
+        "usecase:getFornecedor",
+        "usecase:getProduto",
+        "usecase:listRecebimento",
+        "usecase:createRecebimento"
+      ]
+    },
+    {
+      "id": "requestService:produtos",
+      "artifactType": "requestService",
+      "defPath": "l1/compras/layer_2_application/requests/produtos.defs.ts",
+      "action": "create",
+      "identity": "produtos",
+      "ownerRefs": [
+        "endpoint:compras.produtos.cadastrarProduto",
+        "endpoint:compras.produtos.listarProdutos",
+        "endpoint:compras.produtos.obterProduto",
+        "endpoint:compras.produtos.pesquisarProdutos",
+        "endpoint:compras.produtos.salvarAlteracaoProduto"
+      ],
+      "dependsOn": [
+        "usecase:createProduto",
+        "usecase:listProduto",
+        "usecase:getProduto",
+        "usecase:updateProduto"
+      ]
+    },
+    {
+      "id": "requestService:solicitacoes",
+      "artifactType": "requestService",
+      "defPath": "l1/compras/layer_2_application/requests/solicitacoes.defs.ts",
+      "action": "create",
+      "identity": "solicitacoes",
+      "ownerRefs": [
+        "endpoint:compras.solicitacoes.autorizarSolicitacao",
+        "endpoint:compras.solicitacoes.buscarProdutos",
+        "endpoint:compras.solicitacoes.criarSolicitacao",
+        "endpoint:compras.solicitacoes.enviarSolicitacao",
+        "endpoint:compras.solicitacoes.listarSolicitacoes",
+        "endpoint:compras.solicitacoes.obterSolicitacao",
+        "endpoint:compras.solicitacoes.rejeitarSolicitacao"
+      ],
+      "dependsOn": [
+        "usecase:autorizar",
+        "usecase:listOpcaoCotacao",
+        "usecase:listPedidoCompra",
+        "usecase:listProduto",
+        "usecase:createSolicitacaoCompra",
+        "usecase:enviar",
+        "usecase:listSolicitacaoCompra",
+        "usecase:rejeitar"
+      ]
+    },
+    {
+      "id": "scope:access",
+      "artifactType": "accessScope",
+      "defPath": "l1/compras/layer_2_application/scope/accessScope.defs.ts",
+      "action": "create",
+      "identity": "accessScope",
+      "ownerRefs": [
+        "grant:almoxarifeFornecedorProduto",
+        "grant:almoxarifeRecebimento",
+        "grant:compradorCadastros",
+        "grant:compradorListaCompradores",
+        "grant:compradorProprioRegistro",
+        "grant:compradorSolicitacoesPedidos",
+        "grant:gerenteCadastrosConsulta",
+        "grant:gerenteCompradores",
+        "grant:gerenteSolicitacoesPedidos"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "usecase:autorizar",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/autorizar.defs.ts",
+      "action": "create",
+      "identity": "autorizar",
+      "ownerRefs": [
+        "usecase:autorizar",
+        "endpoint:compras.painel_compras.autorizarSolicitacao",
+        "endpoint:compras.solicitacoes.autorizarSolicitacao"
+      ],
+      "dependsOn": [
+        "entity:SolicitacaoCompra",
+        "port:SolicitacaoCompraRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createFornecedor",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/createFornecedor.defs.ts",
+      "action": "create",
+      "identity": "createFornecedor",
+      "ownerRefs": [
+        "usecase:createFornecedor",
+        "endpoint:compras.fornecedores.salvarFornecedor"
+      ],
+      "dependsOn": [
+        "entity:Fornecedor",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createProduto",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/createProduto.defs.ts",
+      "action": "create",
+      "identity": "createProduto",
+      "ownerRefs": [
+        "usecase:createProduto",
+        "endpoint:compras.produtos.cadastrarProduto"
+      ],
+      "dependsOn": [
+        "entity:Produto",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createProdutoFornecido",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/createProdutoFornecido.defs.ts",
+      "action": "create",
+      "identity": "createProdutoFornecido",
+      "ownerRefs": [
+        "usecase:createProdutoFornecido",
+        "endpoint:compras.fornecedores.adicionarProdutoFornecido"
+      ],
+      "dependsOn": [
+        "entity:ProdutoFornecido",
+        "port:ProdutoFornecidoRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createRecebimento",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/createRecebimento.defs.ts",
+      "action": "create",
+      "identity": "createRecebimento",
+      "ownerRefs": [
+        "usecase:createRecebimento",
+        "endpoint:compras.entregas_a_receber.registrarRecebimento",
+        "endpoint:compras.pedidos.registrarRecebimento"
+      ],
+      "dependsOn": [
+        "entity:Recebimento",
+        "port:RecebimentoRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createSolicitacaoCompra",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/createSolicitacaoCompra.defs.ts",
+      "action": "create",
+      "identity": "createSolicitacaoCompra",
+      "ownerRefs": [
+        "usecase:createSolicitacaoCompra",
+        "endpoint:compras.solicitacoes.criarSolicitacao"
+      ],
+      "dependsOn": [
+        "entity:SolicitacaoCompra",
+        "port:SolicitacaoCompraRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:enviar",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/enviar.defs.ts",
+      "action": "create",
+      "identity": "enviar",
+      "ownerRefs": [
+        "usecase:enviar",
+        "endpoint:compras.inicio_comprador.enviarSolicitacao",
+        "endpoint:compras.solicitacoes.enviarSolicitacao"
+      ],
+      "dependsOn": [
+        "entity:SolicitacaoCompra",
+        "port:SolicitacaoCompraRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:getComprador",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/getComprador.defs.ts",
+      "action": "create",
+      "identity": "getComprador",
+      "ownerRefs": [
+        "usecase:getComprador",
+        "endpoint:compras.meu_cadastro.qryMeuCadastro"
+      ],
+      "dependsOn": [
+        "entity:Comprador",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:getContatoFornecedor",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/getContatoFornecedor.defs.ts",
+      "action": "create",
+      "identity": "getContatoFornecedor",
+      "ownerRefs": [
+        "usecase:getContatoFornecedor",
+        "endpoint:compras.fornecedores.obterFichaFornecedor"
+      ],
+      "dependsOn": [
+        "entity:ContatoFornecedor",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:getFornecedor",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/getFornecedor.defs.ts",
+      "action": "create",
+      "identity": "getFornecedor",
+      "ownerRefs": [
+        "usecase:getFornecedor",
+        "endpoint:compras.fornecedores.buscarFornecedores",
+        "endpoint:compras.fornecedores.obterFichaFornecedor",
+        "endpoint:compras.inicio_comprador.carregarInicioComprador",
+        "endpoint:compras.pedidos.abrirPedido",
+        "endpoint:compras.pedidos.pesquisarPedidos",
+        "endpoint:compras.pedidos.registrarRecebimento"
+      ],
+      "dependsOn": [
+        "entity:Fornecedor",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:getProduto",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/getProduto.defs.ts",
+      "action": "create",
+      "identity": "getProduto",
+      "ownerRefs": [
+        "usecase:getProduto",
+        "endpoint:compras.fornecedores.adicionarProdutoFornecido",
+        "endpoint:compras.fornecedores.buscarProdutos",
+        "endpoint:compras.fornecedores.obterFichaFornecedor",
+        "endpoint:compras.inicio_comprador.carregarInicioComprador",
+        "endpoint:compras.inicio_comprador.enviarSolicitacao",
+        "endpoint:compras.pedidos.abrirPedido",
+        "endpoint:compras.pedidos.pesquisarPedidos",
+        "endpoint:compras.pedidos.registrarRecebimento",
+        "endpoint:compras.produtos.obterProduto"
+      ],
+      "dependsOn": [
+        "entity:Produto",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listContatoFornecedor",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/listContatoFornecedor.defs.ts",
+      "action": "create",
+      "identity": "listContatoFornecedor",
+      "ownerRefs": [
+        "usecase:listContatoFornecedor",
+        "endpoint:compras.fornecedores.obterFichaFornecedor"
+      ],
+      "dependsOn": [
+        "entity:ContatoFornecedor",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listFornecedor",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/listFornecedor.defs.ts",
+      "action": "create",
+      "identity": "listFornecedor",
+      "ownerRefs": [
+        "usecase:listFornecedor",
+        "endpoint:compras.fornecedores.buscarFornecedores"
+      ],
+      "dependsOn": [
+        "entity:Fornecedor",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listOpcaoCotacao",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/listOpcaoCotacao.defs.ts",
+      "action": "create",
+      "identity": "listOpcaoCotacao",
+      "ownerRefs": [
+        "usecase:listOpcaoCotacao",
+        "endpoint:compras.painel_compras.autorizarSolicitacao",
+        "endpoint:compras.painel_compras.carregarPainel",
+        "endpoint:compras.painel_compras.rejeitarSolicitacao",
+        "endpoint:compras.solicitacoes.autorizarSolicitacao",
+        "endpoint:compras.solicitacoes.criarSolicitacao",
+        "endpoint:compras.solicitacoes.enviarSolicitacao",
+        "endpoint:compras.solicitacoes.obterSolicitacao",
+        "endpoint:compras.solicitacoes.rejeitarSolicitacao"
+      ],
+      "dependsOn": [
+        "entity:OpcaoCotacao",
+        "port:OpcaoCotacaoRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listPedidoCompra",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/listPedidoCompra.defs.ts",
+      "action": "create",
+      "identity": "listPedidoCompra",
+      "ownerRefs": [
+        "usecase:listPedidoCompra",
+        "endpoint:compras.entregas_a_receber.buscarFilaEntregas",
+        "endpoint:compras.entregas_a_receber.getEntregasDoDia",
+        "endpoint:compras.entregas_a_receber.getPedidoParaRecebimento",
+        "endpoint:compras.entregas_a_receber.registrarRecebimento",
+        "endpoint:compras.inicio_comprador.carregarInicioComprador",
+        "endpoint:compras.painel_compras.carregarPainel",
+        "endpoint:compras.painel_compras.listarPedidosAtrasados",
+        "endpoint:compras.pedidos.abrirPedido",
+        "endpoint:compras.pedidos.pesquisarPedidos",
+        "endpoint:compras.pedidos.registrarRecebimento",
+        "endpoint:compras.solicitacoes.autorizarSolicitacao",
+        "endpoint:compras.solicitacoes.criarSolicitacao",
+        "endpoint:compras.solicitacoes.enviarSolicitacao",
+        "endpoint:compras.solicitacoes.obterSolicitacao",
+        "endpoint:compras.solicitacoes.rejeitarSolicitacao"
+      ],
+      "dependsOn": [
+        "entity:PedidoCompra",
+        "port:PedidoCompraRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listProduto",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/listProduto.defs.ts",
+      "action": "create",
+      "identity": "listProduto",
+      "ownerRefs": [
+        "usecase:listProduto",
+        "endpoint:compras.fornecedores.buscarProdutos",
+        "endpoint:compras.produtos.listarProdutos",
+        "endpoint:compras.produtos.pesquisarProdutos",
+        "endpoint:compras.solicitacoes.buscarProdutos"
+      ],
+      "dependsOn": [
+        "entity:Produto",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listProdutoFornecido",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/listProdutoFornecido.defs.ts",
+      "action": "create",
+      "identity": "listProdutoFornecido",
+      "ownerRefs": [
+        "usecase:listProdutoFornecido",
+        "endpoint:compras.fornecedores.obterFichaFornecedor"
+      ],
+      "dependsOn": [
+        "entity:ProdutoFornecido",
+        "port:ProdutoFornecidoRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listRecebimento",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/listRecebimento.defs.ts",
+      "action": "create",
+      "identity": "listRecebimento",
+      "ownerRefs": [
+        "usecase:listRecebimento",
+        "endpoint:compras.entregas_a_receber.getPedidoParaRecebimento",
+        "endpoint:compras.pedidos.abrirPedido"
+      ],
+      "dependsOn": [
+        "entity:Recebimento",
+        "port:RecebimentoRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listSolicitacaoCompra",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/listSolicitacaoCompra.defs.ts",
+      "action": "create",
+      "identity": "listSolicitacaoCompra",
+      "ownerRefs": [
+        "usecase:listSolicitacaoCompra",
+        "endpoint:compras.inicio_comprador.carregarInicioComprador",
+        "endpoint:compras.painel_compras.carregarPainel",
+        "endpoint:compras.solicitacoes.listarSolicitacoes",
+        "endpoint:compras.solicitacoes.obterSolicitacao"
+      ],
+      "dependsOn": [
+        "entity:SolicitacaoCompra",
+        "port:SolicitacaoCompraRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:rejeitar",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/rejeitar.defs.ts",
+      "action": "create",
+      "identity": "rejeitar",
+      "ownerRefs": [
+        "usecase:rejeitar",
+        "endpoint:compras.painel_compras.rejeitarSolicitacao",
+        "endpoint:compras.solicitacoes.rejeitarSolicitacao"
+      ],
+      "dependsOn": [
+        "entity:SolicitacaoCompra",
+        "port:SolicitacaoCompraRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:updateProduto",
+      "artifactType": "usecase",
+      "defPath": "l1/compras/layer_2_application/usecases/updateProduto.defs.ts",
+      "action": "create",
+      "identity": "updateProduto",
+      "ownerRefs": [
+        "usecase:updateProduto",
+        "endpoint:compras.produtos.salvarAlteracaoProduto"
+      ],
+      "dependsOn": [
+        "entity:Produto",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "workflow:cicloSolicitacaoCompra",
+      "artifactType": "workflowProcess",
+      "defPath": "l1/compras/layer_2_application/workflows/cicloSolicitacaoCompra.defs.ts",
+      "action": "create",
+      "identity": "cicloSolicitacaoCompra",
+      "ownerRefs": [
+        "process:cicloSolicitacaoCompra"
+      ],
+      "dependsOn": [
+        "usecase:autorizar",
+        "usecase:createRecebimento",
+        "usecase:createSolicitacaoCompra",
+        "usecase:enviar",
+        "usecase:rejeitar"
+      ]
+    },
+    {
+      "id": "entity:Comprador",
+      "artifactType": "domainEntity",
+      "defPath": "l1/compras/layer_3_domain/entities/comprador.defs.ts",
+      "action": "create",
+      "identity": "Comprador",
+      "ownerRefs": [
+        "usecase:getComprador"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:ContatoFornecedor",
+      "artifactType": "domainEntity",
+      "defPath": "l1/compras/layer_3_domain/entities/contatoFornecedor.defs.ts",
+      "action": "create",
+      "identity": "ContatoFornecedor",
+      "ownerRefs": [
+        "usecase:getContatoFornecedor",
+        "usecase:listContatoFornecedor"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:Fornecedor",
+      "artifactType": "domainEntity",
+      "defPath": "l1/compras/layer_3_domain/entities/fornecedor.defs.ts",
+      "action": "create",
+      "identity": "Fornecedor",
+      "ownerRefs": [
+        "usecase:createFornecedor",
+        "usecase:getFornecedor",
+        "usecase:listFornecedor"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:OpcaoCotacao",
+      "artifactType": "domainEntity",
+      "defPath": "l1/compras/layer_3_domain/entities/opcaoCotacao.defs.ts",
+      "action": "create",
+      "identity": "OpcaoCotacao",
+      "ownerRefs": [
+        "usecase:listOpcaoCotacao"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:PedidoCompra",
+      "artifactType": "domainEntity",
+      "defPath": "l1/compras/layer_3_domain/entities/pedidoCompra.defs.ts",
+      "action": "create",
+      "identity": "PedidoCompra",
+      "ownerRefs": [
+        "usecase:listPedidoCompra"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:Produto",
+      "artifactType": "domainEntity",
+      "defPath": "l1/compras/layer_3_domain/entities/produto.defs.ts",
+      "action": "create",
+      "identity": "Produto",
+      "ownerRefs": [
+        "usecase:createProduto",
+        "usecase:getProduto",
+        "usecase:listProduto",
+        "usecase:updateProduto"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:ProdutoFornecido",
+      "artifactType": "domainEntity",
+      "defPath": "l1/compras/layer_3_domain/entities/produtoFornecido.defs.ts",
+      "action": "create",
+      "identity": "ProdutoFornecido",
+      "ownerRefs": [
+        "usecase:createProdutoFornecido",
+        "usecase:listProdutoFornecido"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:Recebimento",
+      "artifactType": "domainEntity",
+      "defPath": "l1/compras/layer_3_domain/entities/recebimento.defs.ts",
+      "action": "create",
+      "identity": "Recebimento",
+      "ownerRefs": [
+        "usecase:createRecebimento",
+        "usecase:listRecebimento"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:SolicitacaoCompra",
+      "artifactType": "domainEntity",
+      "defPath": "l1/compras/layer_3_domain/entities/solicitacaoCompra.defs.ts",
+      "action": "create",
+      "identity": "SolicitacaoCompra",
+      "ownerRefs": [
+        "usecase:autorizar",
+        "usecase:createSolicitacaoCompra",
+        "usecase:enviar",
+        "usecase:listSolicitacaoCompra",
+        "usecase:rejeitar"
+      ],
+      "dependsOn": []
+    }
+  ],
+  "removed": [],
+  "problems": [
+    {
+      "severity": "review",
+      "code": "CONTRACT_ACCESS_DIVERGENT",
+      "path": "l2/compras/web/contracts/meu_cadastro.defs.ts",
+      "message": "Route compras.meu_cadastro.qryMeuCadastro access does not match the L4 access artifact. L4 stays the source.",
+      "ownerRef": "compras.meu_cadastro.qryMeuCadastro"
+    },
+    {
+      "severity": "review",
+      "code": "CONTRACT_ACCESS_DIVERGENT",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.autorizarSolicitacao access does not match the L4 access artifact. L4 stays the source.",
+      "ownerRef": "compras.solicitacoes.autorizarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "CONTRACT_ACCESS_DIVERGENT",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.buscarProdutos access does not match the L4 access artifact. L4 stays the source.",
+      "ownerRef": "compras.solicitacoes.buscarProdutos"
+    },
+    {
+      "severity": "review",
+      "code": "CONTRACT_ACCESS_DIVERGENT",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.criarSolicitacao access does not match the L4 access artifact. L4 stays the source.",
+      "ownerRef": "compras.solicitacoes.criarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "CONTRACT_ACCESS_DIVERGENT",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.enviarSolicitacao access does not match the L4 access artifact. L4 stays the source.",
+      "ownerRef": "compras.solicitacoes.enviarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "CONTRACT_ACCESS_DIVERGENT",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.listarSolicitacoes access does not match the L4 access artifact. L4 stays the source.",
+      "ownerRef": "compras.solicitacoes.listarSolicitacoes"
+    },
+    {
+      "severity": "review",
+      "code": "CONTRACT_ACCESS_DIVERGENT",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.obterSolicitacao access does not match the L4 access artifact. L4 stays the source.",
+      "ownerRef": "compras.solicitacoes.obterSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "CONTRACT_ACCESS_DIVERGENT",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.rejeitarSolicitacao access does not match the L4 access artifact. L4 stays the source.",
+      "ownerRef": "compras.solicitacoes.rejeitarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "INTEGRATION_UNBOUND",
+      "path": "l4/compras/integration.defs.ts",
+      "message": "Outbound pedidoCompraRecebido is preserved. No runtime mechanism is named on the integration artifact.",
+      "ownerRef": "pedidoCompraRecebido"
+    },
+    {
+      "severity": "review",
+      "code": "INTEGRATION_UNBOUND",
+      "path": "l4/compras/integration.defs.ts",
+      "message": "Outbound recebimentoCompraRegistrado is preserved. No runtime mechanism is named on the integration artifact.",
+      "ownerRef": "recebimentoCompraRegistrado"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.buscarFilaEntregas output.fila.fornecedor.details.identification.name is not derived: Interface PedidoAguardandoEntrega: field fornecedor.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.buscarFilaEntregas"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.buscarFilaEntregas output.fila.fornecedor.details.company.legalName is not derived: Interface PedidoAguardandoEntrega: field fornecedor.details.company.legalName is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.buscarFilaEntregas"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.buscarFilaEntregas output.fila.produto.details.identification.name is not derived: Interface PedidoAguardandoEntrega: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.buscarFilaEntregas"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.buscarFilaEntregas output.fila.produto.details.product.unitOfMeasure is not derived: Interface PedidoAguardandoEntrega: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.buscarFilaEntregas"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getEntregasDoDia output.resumo.entregasPrevistasHoje is not derived: Interface ResumoEntregas pages atrasados; entregasPrevistasHoje is not one of the paging keys total, page, pageSize, hasMore next to items, so the types do not say what it is.",
+      "ownerRef": "compras.entregas_a_receber.getEntregasDoDia"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getEntregasDoDia output.resumo.pedidosAtrasados is not derived: Interface ResumoEntregas pages atrasados; pedidosAtrasados is not one of the paging keys total, page, pageSize, hasMore next to items, so the types do not say what it is.",
+      "ownerRef": "compras.entregas_a_receber.getEntregasDoDia"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getEntregasDoDia output.resumo.maiorAtrasoDias is not derived: Interface ResumoEntregas pages atrasados; maiorAtrasoDias is not one of the paging keys total, page, pageSize, hasMore next to items, so the types do not say what it is.",
+      "ownerRef": "compras.entregas_a_receber.getEntregasDoDia"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getEntregasDoDia output.resumo.saldoTotalAReceber is not derived: Interface ResumoEntregas pages atrasados; saldoTotalAReceber is not one of the paging keys total, page, pageSize, hasMore next to items, so the types do not say what it is.",
+      "ownerRef": "compras.entregas_a_receber.getEntregasDoDia"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getEntregasDoDia output.fila.fornecedor.details.identification.name is not derived: Interface PedidoAguardandoEntrega: field fornecedor.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.getEntregasDoDia"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getEntregasDoDia output.fila.fornecedor.details.company.legalName is not derived: Interface PedidoAguardandoEntrega: field fornecedor.details.company.legalName is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.getEntregasDoDia"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getEntregasDoDia output.fila.produto.details.identification.name is not derived: Interface PedidoAguardandoEntrega: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.getEntregasDoDia"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getEntregasDoDia output.fila.produto.details.product.unitOfMeasure is not derived: Interface PedidoAguardandoEntrega: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.getEntregasDoDia"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getPedidoParaRecebimento output.pedido.fornecedor.details.company.legalName is not derived: Interface PedidoConferencia: field fornecedor.details.company.legalName is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.getPedidoParaRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getPedidoParaRecebimento output.pedido.fornecedor.details.company.tradeName is not derived: Interface PedidoConferencia: field fornecedor.details.company.tradeName is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.getPedidoParaRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getPedidoParaRecebimento output.pedido.fornecedor.details.identification.docId is not derived: Interface PedidoConferencia: field fornecedor.details.identification.docId is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.getPedidoParaRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getPedidoParaRecebimento output.pedido.produto.details.identification.name is not derived: Interface PedidoConferencia: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.getPedidoParaRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getPedidoParaRecebimento output.pedido.produto.details.product.sku is not derived: Interface PedidoConferencia: field produto.details.product.sku is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.getPedidoParaRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getPedidoParaRecebimento output.pedido.produto.details.product.unitOfMeasure is not derived: Interface PedidoConferencia: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.getPedidoParaRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.getPedidoParaRecebimento output.pedido.produto.details.product.isInventoried is not derived: Interface PedidoConferencia: field produto.details.product.isInventoried is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.getPedidoParaRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.registrarRecebimento output.pedido.fornecedor.details.company.legalName is not derived: Interface PedidoConferencia: field fornecedor.details.company.legalName is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.registrarRecebimento output.pedido.fornecedor.details.company.tradeName is not derived: Interface PedidoConferencia: field fornecedor.details.company.tradeName is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.registrarRecebimento output.pedido.fornecedor.details.identification.docId is not derived: Interface PedidoConferencia: field fornecedor.details.identification.docId is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.registrarRecebimento output.pedido.produto.details.identification.name is not derived: Interface PedidoConferencia: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.registrarRecebimento output.pedido.produto.details.product.sku is not derived: Interface PedidoConferencia: field produto.details.product.sku is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.registrarRecebimento output.pedido.produto.details.product.unitOfMeasure is not derived: Interface PedidoConferencia: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/entregas_a_receber.defs.ts",
+      "message": "Route compras.entregas_a_receber.registrarRecebimento output.pedido.produto.details.product.isInventoried is not derived: Interface PedidoConferencia: field produto.details.product.isInventoried is not a field of any entity.",
+      "ownerRef": "compras.entregas_a_receber.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.adicionarProdutoFornecido output.produtoFornecido.produto.details.identification is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.adicionarProdutoFornecido"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.adicionarProdutoFornecido output.produtoFornecido.produto.details.product is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.adicionarProdutoFornecido"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.buscarFornecedores output.fornecedores.details.identification is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.buscarFornecedores"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.buscarFornecedores output.fornecedores.details.company is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.buscarFornecedores"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.buscarFornecedores output.fornecedores.details.base is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.buscarFornecedores"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.buscarFornecedores input.texto is not derived: Input texto is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "compras.fornecedores.buscarFornecedores"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.buscarProdutos output.produtos.details.identification is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.buscarProdutos"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.buscarProdutos output.produtos.details.product is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.buscarProdutos"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.obterFichaFornecedor output.fornecedor.details.identification is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.obterFichaFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.obterFichaFornecedor output.fornecedor.details.company is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.obterFichaFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.obterFichaFornecedor output.fornecedor.details.base is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.obterFichaFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.obterFichaFornecedor output.contatos.details.identification is not derived: ContatoFornecedor inside ContatoFornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.obterFichaFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.obterFichaFornecedor output.contatos.details.contactChannel is not derived: ContatoFornecedor inside ContatoFornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.obterFichaFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.obterFichaFornecedor output.produtosFornecidos.produto.details.identification is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.obterFichaFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.obterFichaFornecedor output.produtosFornecidos.produto.details.product is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.obterFichaFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.salvarFornecedor output.fornecedor.details.identification is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.salvarFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.salvarFornecedor output.fornecedor.details.company is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.salvarFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.salvarFornecedor output.fornecedor.details.base is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.fornecedores.salvarFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/inicio_comprador.defs.ts",
+      "message": "Route compras.inicio_comprador.carregarInicioComprador output.alertas.totalSolicitacoesVencidas is not derived: Interface AlertasPendencias groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly totalSolicitacoesVencidas.",
+      "ownerRef": "compras.inicio_comprador.carregarInicioComprador"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/inicio_comprador.defs.ts",
+      "message": "Route compras.inicio_comprador.carregarInicioComprador output.alertas.totalPedidosAtrasados is not derived: Interface AlertasPendencias groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly totalPedidosAtrasados.",
+      "ownerRef": "compras.inicio_comprador.carregarInicioComprador"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/inicio_comprador.defs.ts",
+      "message": "Route compras.inicio_comprador.carregarInicioComprador output.alertas.solicitacoesVencidas.produto.details.identification is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.inicio_comprador.carregarInicioComprador"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/inicio_comprador.defs.ts",
+      "message": "Route compras.inicio_comprador.carregarInicioComprador output.alertas.solicitacoesVencidas.produto.details.product is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.inicio_comprador.carregarInicioComprador"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/inicio_comprador.defs.ts",
+      "message": "Route compras.inicio_comprador.carregarInicioComprador output.alertas.pedidosAtrasados.fornecedor.details.identification is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.inicio_comprador.carregarInicioComprador"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/inicio_comprador.defs.ts",
+      "message": "Route compras.inicio_comprador.carregarInicioComprador output.solicitacoesParaEnviar.produto.details.identification is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.inicio_comprador.carregarInicioComprador"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/inicio_comprador.defs.ts",
+      "message": "Route compras.inicio_comprador.carregarInicioComprador output.solicitacoesParaEnviar.produto.details.product is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.inicio_comprador.carregarInicioComprador"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/inicio_comprador.defs.ts",
+      "message": "Route compras.inicio_comprador.enviarSolicitacao output.solicitacao.produto.details.identification is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.inicio_comprador.enviarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/inicio_comprador.defs.ts",
+      "message": "Route compras.inicio_comprador.enviarSolicitacao output.solicitacao.produto.details.product is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.inicio_comprador.enviarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/meu_cadastro.defs.ts",
+      "message": "Route compras.meu_cadastro.qryMeuCadastro output.comprador.details.identification is not derived: Comprador inside Comprador needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.meu_cadastro.qryMeuCadastro"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/meu_cadastro.defs.ts",
+      "message": "Route compras.meu_cadastro.qryMeuCadastro output.comprador.details.identification.status is not derived: Interface MeuCadastroCompradorIdentification: readonly status is not a field of Comprador; it may stand for one of its paths.",
+      "ownerRef": "compras.meu_cadastro.qryMeuCadastro"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/meu_cadastro.defs.ts",
+      "message": "Route compras.meu_cadastro.qryMeuCadastro output.comprador.details.compras is not derived: Interface MeuCadastroCompradorCompras has no field that is not readonly, so no entity owns it.",
+      "ownerRef": "compras.meu_cadastro.qryMeuCadastro"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.autorizarSolicitacao output.solicitacao.produto.details.identification.name is not derived: Interface SolicitacaoEmDecisao: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.autorizarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.autorizarSolicitacao output.solicitacao.produto.details.product.unitOfMeasure is not derived: Interface SolicitacaoEmDecisao: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.autorizarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.autorizarSolicitacao output.solicitacao.comprador.details.identification.name is not derived: Interface SolicitacaoEmDecisao: field comprador.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.autorizarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.carregarPainel output.resumo.periodo is not derived: Interface ResumoMes groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly periodo.",
+      "ownerRef": "compras.painel_compras.carregarPainel"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.carregarPainel output.resumo.details.solicitacoesAguardandoAutorizacao is not derived: Interface ResumoMes groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly details.solicitacoesAguardandoAutorizacao.",
+      "ownerRef": "compras.painel_compras.carregarPainel"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.carregarPainel output.resumo.details.pedidosEmAberto is not derived: Interface ResumoMes groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly details.pedidosEmAberto.",
+      "ownerRef": "compras.painel_compras.carregarPainel"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.carregarPainel output.resumo.details.pedidosAtrasados is not derived: Interface ResumoMes groups outputs; it is not a list page (items plus paging keys), so no entity owns its readonly details.pedidosAtrasados.",
+      "ownerRef": "compras.painel_compras.carregarPainel"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.carregarPainel output.resumo.totaisPorFornecedor.fornecedor.details.identification.name is not derived: Interface TotalFornecedor: field fornecedor.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.carregarPainel"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.carregarPainel output.solicitacoes.produto.details.identification.name is not derived: Interface SolicitacaoEmDecisao: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.carregarPainel"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.carregarPainel output.solicitacoes.produto.details.product.unitOfMeasure is not derived: Interface SolicitacaoEmDecisao: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.carregarPainel"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.carregarPainel output.solicitacoes.comprador.details.identification.name is not derived: Interface SolicitacaoEmDecisao: field comprador.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.carregarPainel"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.carregarPainel output.pedidosAtrasados.fornecedor.details.identification.name is not derived: Interface PedidoAtrasado: field fornecedor.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.carregarPainel"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.carregarPainel output.pedidosAtrasados.produto.details.identification.name is not derived: Interface PedidoAtrasado: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.carregarPainel"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.listarPedidosAtrasados output.pedidos.fornecedor.details.identification.name is not derived: Interface PedidoAtrasado: field fornecedor.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.listarPedidosAtrasados"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.listarPedidosAtrasados output.pedidos.produto.details.identification.name is not derived: Interface PedidoAtrasado: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.listarPedidosAtrasados"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.rejeitarSolicitacao output.solicitacao.produto.details.identification.name is not derived: Interface SolicitacaoEmDecisao: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.rejeitarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.rejeitarSolicitacao output.solicitacao.produto.details.product.unitOfMeasure is not derived: Interface SolicitacaoEmDecisao: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.rejeitarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/painel_compras.defs.ts",
+      "message": "Route compras.painel_compras.rejeitarSolicitacao output.solicitacao.comprador.details.identification.name is not derived: Interface SolicitacaoEmDecisao: field comprador.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.painel_compras.rejeitarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.abrirPedido output.pedido.fornecedor.details.identification is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.abrirPedido"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.abrirPedido output.pedido.fornecedor.details.company is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.abrirPedido"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.abrirPedido output.pedido.produto.details.identification is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.abrirPedido"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.abrirPedido output.pedido.produto.details.product is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.abrirPedido"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.pesquisarPedidos output.pedidos.fornecedor.details.identification is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.pesquisarPedidos"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.pesquisarPedidos output.pedidos.fornecedor.details.company is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.pesquisarPedidos"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.pesquisarPedidos output.pedidos.produto.details.identification is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.pesquisarPedidos"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.pesquisarPedidos output.pedidos.produto.details.product is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.pesquisarPedidos"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.registrarRecebimento output.pedido.fornecedor.details.identification is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.registrarRecebimento output.pedido.fornecedor.details.company is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.registrarRecebimento output.pedido.produto.details.identification is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.registrarRecebimento output.pedido.produto.details.product is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.registrarRecebimento output.linha.fornecedor.details.identification is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.registrarRecebimento output.linha.fornecedor.details.company is not derived: Fornecedor inside Fornecedor needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.registrarRecebimento output.linha.produto.details.identification is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/pedidos.defs.ts",
+      "message": "Route compras.pedidos.registrarRecebimento output.linha.produto.details.product is not derived: Produto inside Produto needs one L4 relationship between them; found 0.",
+      "ownerRef": "compras.pedidos.registrarRecebimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.autorizarSolicitacao output.solicitacao.produto.details.identification.name is not derived: Interface SolicitacaoDetalhe: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.autorizarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.autorizarSolicitacao output.solicitacao.produto.details.product.unitOfMeasure is not derived: Interface SolicitacaoDetalhe: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.autorizarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.criarSolicitacao output.solicitacao.produto.details.identification.name is not derived: Interface SolicitacaoDetalhe: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.criarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.criarSolicitacao output.solicitacao.produto.details.product.unitOfMeasure is not derived: Interface SolicitacaoDetalhe: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.criarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.enviarSolicitacao output.solicitacao.produto.details.identification.name is not derived: Interface SolicitacaoDetalhe: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.enviarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.enviarSolicitacao output.solicitacao.produto.details.product.unitOfMeasure is not derived: Interface SolicitacaoDetalhe: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.enviarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.listarSolicitacoes output.solicitacoes.produto.details.identification.name is not derived: Interface SolicitacaoResumo: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.listarSolicitacoes"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.listarSolicitacoes output.solicitacoes.comprador.details.identification.name is not derived: Interface SolicitacaoResumo: field comprador.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.listarSolicitacoes"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.listarSolicitacoes output.solicitacoes.opcaoCotacao.fornecedorNome is not derived: Interface SolicitacaoResumo: field opcaoCotacao.fornecedorNome is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.listarSolicitacoes"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.obterSolicitacao output.solicitacao.produto.details.identification.name is not derived: Interface SolicitacaoDetalhe: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.obterSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.obterSolicitacao output.solicitacao.produto.details.product.unitOfMeasure is not derived: Interface SolicitacaoDetalhe: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.obterSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.rejeitarSolicitacao output.solicitacao.produto.details.identification.name is not derived: Interface SolicitacaoDetalhe: field produto.details.identification.name is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.rejeitarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/compras/web/contracts/solicitacoes.defs.ts",
+      "message": "Route compras.solicitacoes.rejeitarSolicitacao output.solicitacao.produto.details.product.unitOfMeasure is not derived: Interface SolicitacaoDetalhe: field produto.details.product.unitOfMeasure is not a field of any entity.",
+      "ownerRef": "compras.solicitacoes.rejeitarSolicitacao"
+    },
+    {
+      "severity": "review",
+      "code": "PORT_WITHOUT_USECASE",
+      "path": "l4/compras/pool/l2/web/backend.json",
+      "message": "Port PainelComprasRepository (PainelCompras) is outside the entity closure.",
+      "ownerRef": "PainelComprasRepository"
+    },
+    {
+      "severity": "review",
+      "code": "TABLE_WITHOUT_USECASE",
+      "path": "l4/compras/pool/l2/web/backend.json",
+      "message": "Table painelCompras (PainelCompras) is outside the entity closure.",
+      "ownerRef": "painelCompras"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.obterFichaFornecedor needs ContatoFornecedor.get, which is not in the planned pool. Usecase getContatoFornecedor was created from the contract.",
+      "ownerRef": "getContatoFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.buscarFornecedores needs Fornecedor.get, which is not in the planned pool. Usecase getFornecedor was created from the contract.",
+      "ownerRef": "getFornecedor"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l2/compras/web/contracts/fornecedores.defs.ts",
+      "message": "Route compras.fornecedores.obterFichaFornecedor needs Produto.get, which is not in the planned pool. Usecase getProduto was created from the contract.",
+      "ownerRef": "getProduto"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l2/compras/web/contracts/meu_cadastro.defs.ts",
+      "message": "Route compras.meu_cadastro.qryMeuCadastro needs Comprador.get, which is not in the planned pool. Usecase getComprador was created from the contract.",
+      "ownerRef": "getComprador"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_WITHOUT_REQUEST",
+      "path": "l4/compras/pool/l2/web/backend.json",
+      "message": "Usecase listComprador is in the pool and no contract request calls it. It is not generated.",
+      "ownerRef": "listComprador"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_WITHOUT_REQUEST",
+      "path": "l4/compras/pool/l2/web/backend.json",
+      "message": "Usecase listPainelCompras is in the pool and no contract request calls it. It is not generated.",
+      "ownerRef": "listPainelCompras"
+    }
+  ],
+  "consumersReleased": true,
+  "snapshotHash": "sha256:fd747687e4bad853a5c6c006795e5806c85b4142b0107288589e6c2b04a88323"
+}

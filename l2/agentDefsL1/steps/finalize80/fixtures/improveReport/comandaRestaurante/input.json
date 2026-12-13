@@ -1,0 +1,2251 @@
+{
+  "schemaVersion": "2026-10-01-d1-input-v2",
+  "project": 102047,
+  "moduleName": "comandaRestaurante",
+  "device": "web",
+  "plannerRun": {
+    "flowId": "agentPlannerL1",
+    "thread": "comandaRestaurante-20261004060939",
+    "round": 1,
+    "schemaVersion": "2026-09-20-p1-pipeline-v1"
+  },
+  "sources": [
+    {
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "sha256": "sha256:b628511a314e8d774b08f81d0da8a43ea0fa2a9e2139a85afe2678cde0c883e7",
+      "bytes": 9091,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/comandaRestaurante/web/contracts/cardapio.defs.ts",
+      "sha256": "sha256:740ef85d6cd25d2ed58ac47bd99c31bf6968ee62cb522caa8e9f478bfd6707b0",
+      "bytes": 5701,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/comandaRestaurante/web/contracts/fechamento.defs.ts",
+      "sha256": "sha256:d90cd091693c344846177d0c60740bc89655c80dccd7885fd3c426e9c1dd512e",
+      "bytes": 8835,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/comandaRestaurante/web/contracts/inicio.defs.ts",
+      "sha256": "sha256:cf5b99f33dc8dbe537f8c1b5116cb2c8f46232bde29dbcfe34819baae8ae61ed",
+      "bytes": 1555,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/comandaRestaurante/web/contracts/mesas.defs.ts",
+      "sha256": "sha256:623e1f74b58352dffbc645ca456eede749ce2b365a9d9bb772d90a26daeaa5cd",
+      "bytes": 3589,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/access.defs.ts",
+      "sha256": "sha256:b50cf4229a8f712244745d812ba5ebe6e953ee21d50b3f4f8e187cfb57aaa510",
+      "bytes": 3194,
+      "schemaVersion": "2026-09-12-ns5-access-v3",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/integration.defs.ts",
+      "sha256": "sha256:867cf1980316e9af1b687ef08dff247227903b3c887bef61017758f6c4769d54",
+      "bytes": 896,
+      "schemaVersion": "2026-09-12-ns5-integration-v2",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/journeys/abrirComanda.defs.ts",
+      "sha256": "sha256:a96e56cc9d5c278268d90d335984b4772b991a598db0a4eb9af16d2fbb63c908",
+      "bytes": 1535,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/journeys/cancelarItemComanda.defs.ts",
+      "sha256": "sha256:6ddbe55ef8384d7c032ec3f0dd2f3f4d33a4d9962eb42d4d9e4da67915d1f907",
+      "bytes": 1936,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/journeys/fecharComanda.defs.ts",
+      "sha256": "sha256:62c7eea9d7571be1d9412fd637e326c98fd7231b8f996f13f2722ab45961385d",
+      "bytes": 2025,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/journeys/index.defs.ts",
+      "sha256": "sha256:35195b4b2c2f611728d836fd5730b1759327d3fc1d6be252b69d0ef23fe397b3",
+      "bytes": 1055,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/journeys/lancarItemComanda.defs.ts",
+      "sha256": "sha256:ab1e3ff3c91d0c57883ec966282cbcaacbf9f27dd9c7fcfebf38c448983d957d",
+      "bytes": 1924,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/module.defs.ts",
+      "sha256": "sha256:2abe6ff4e79c1ccc0f296b4668d47e42aec24c3f7c3756b9cc6dfd84d4f5e5cc",
+      "bytes": 1043,
+      "schemaVersion": "2026-09-10-ns5-module-v2",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/ontology/Comanda.defs.ts",
+      "sha256": "sha256:7f4f1e05d03831667cc4f929c86c1e5785212da6de3c81d2b892e0a6136e6830",
+      "bytes": 8155,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/ontology/index.defs.ts",
+      "sha256": "sha256:b57fff37d6f174d3cdc64e22e1f1e01cbf07b140a2d0422e87d6dca55672e9f1",
+      "bytes": 2302,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/ontology/ItemCardapio.defs.ts",
+      "sha256": "sha256:8e8aa93bc1093bc29524857ab14ed6f9085e56a088aa667cc468c75231eff1f9",
+      "bytes": 4115,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/ontology/ItemComanda.defs.ts",
+      "sha256": "sha256:57204b81bb5051a42808f32133a2e6968dba79a0ce4031ac881a72d223d5e5d0",
+      "bytes": 6439,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/ontology/Mesa.defs.ts",
+      "sha256": "sha256:ec268ac88aaa158462da225a150553b45de065e8b445af897b4d59a03e09f239",
+      "bytes": 3725,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/pool/l1/pipeline.json",
+      "sha256": "sha256:bc84f185bed5bc27af7e608503b9872c5d766c5eddcf6f9f4876869b515517ec",
+      "bytes": 1767,
+      "schemaVersion": "2026-09-20-p1-pipeline-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/pool/l1/web/needs.json",
+      "sha256": "sha256:0e6d361a9ac117f3c6b57643ea9ae77c916edf963b815a5e9f8b3b0d3a4c32c5",
+      "bytes": 10347,
+      "schemaVersion": "2026-09-21-p2-needs-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/pool/l2/web/backend.json",
+      "sha256": "sha256:323114825dc8d4b8bacd3d6d34d00d7cd19754f7682eb9d41a2b93cee064f91c",
+      "bytes": 20521,
+      "schemaVersion": "2026-09-21-p1-backend-v1.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/pool/l2/web/effort.json",
+      "sha256": "sha256:641a87b37af5af894b8af58e201d4c818a408f4838e3603357341f437165d6e3",
+      "bytes": 17006,
+      "schemaVersion": "2026-09-21-p2-effort-v1.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/pool/l2/web/menu.json",
+      "sha256": "sha256:415e249ad2ad74b461c3f694301da6458448119c90251f3dbfda3cc1333349b5",
+      "bytes": 3044,
+      "schemaVersion": "2026-09-20-p2-menu-v2.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/rules.defs.ts",
+      "sha256": "sha256:e168d2733024cb69cb8695f093a50a70dfce600c395680a4781aad18411b0c81",
+      "bytes": 1818,
+      "schemaVersion": "2026-09-16-ns5-rules-v2",
+      "state": "present"
+    },
+    {
+      "path": "l4/comandaRestaurante/workflows.defs.ts",
+      "sha256": "sha256:444cc8ebc13999838d231d8f2b7a74375351e8c5f36fced0164111a1cbeeae73",
+      "bytes": 856,
+      "schemaVersion": "2026-09-17-ns5-workflows-v3",
+      "state": "present"
+    }
+  ],
+  "selection": {
+    "pages": [
+      {
+        "pageId": "atendimento",
+        "routes": [
+          "comandaRestaurante.atendimento.abrirComanda",
+          "comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+          "comandaRestaurante.atendimento.cancelarItem",
+          "comandaRestaurante.atendimento.carregarAtendimento",
+          "comandaRestaurante.atendimento.lancarItem",
+          "comandaRestaurante.atendimento.obterComandaAtendimento"
+        ]
+      },
+      {
+        "pageId": "cardapio",
+        "routes": [
+          "comandaRestaurante.cardapio.atualizarItemCardapio",
+          "comandaRestaurante.cardapio.cadastrarItemCardapio",
+          "comandaRestaurante.cardapio.carregarItensCardapio",
+          "comandaRestaurante.cardapio.carregarMaisItensCardapio",
+          "comandaRestaurante.cardapio.obterItemCardapio"
+        ]
+      },
+      {
+        "pageId": "fechamento",
+        "routes": [
+          "comandaRestaurante.fechamento.buscarComandasAbertas",
+          "comandaRestaurante.fechamento.carregarFechamento",
+          "comandaRestaurante.fechamento.carregarMaisComandasAbertas",
+          "comandaRestaurante.fechamento.fecharComandaPaga",
+          "comandaRestaurante.fechamento.obterComandaParaFechamento"
+        ]
+      },
+      {
+        "pageId": "inicio",
+        "routes": [
+          "comandaRestaurante.inicio.carregarResumoOperacional"
+        ]
+      },
+      {
+        "pageId": "mesas",
+        "routes": [
+          "comandaRestaurante.mesas.atualizarMesa",
+          "comandaRestaurante.mesas.carregarMesas",
+          "comandaRestaurante.mesas.criarMesa"
+        ]
+      }
+    ],
+    "requests": [
+      {
+        "route": "comandaRestaurante.atendimento.abrirComanda",
+        "pageId": "atendimento",
+        "kind": "cmd",
+        "writes": "Comanda.create",
+        "outputs": [
+          {
+            "key": "comanda",
+            "entity": "Comanda",
+            "many": false
+          },
+          {
+            "key": "comanda.mesa",
+            "entity": "Mesa",
+            "many": false,
+            "parent": "comanda",
+            "relationship": "comandaMesa"
+          },
+          {
+            "key": "comanda.itens",
+            "entity": "ItemComanda",
+            "many": true,
+            "parent": "comanda",
+            "relationship": "itemComandaComanda"
+          },
+          {
+            "key": "comanda.itens.itemCardapio",
+            "entity": "ItemCardapio",
+            "many": false,
+            "parent": "comanda.itens",
+            "relationship": "itemComandaItemCardapio"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "createComanda",
+          "getMesa",
+          "listItemComanda",
+          "getItemCardapio"
+        ]
+      },
+      {
+        "route": "comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+        "pageId": "atendimento",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "contextoAtendimento.mesasDisponiveis",
+            "entity": "Mesa",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "contextoAtendimento.comandasAbertas",
+            "entity": "Comanda",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "contextoAtendimento.comandasAbertas.mesa",
+            "entity": "Mesa",
+            "many": false,
+            "parent": "contextoAtendimento.comandasAbertas",
+            "relationship": "comandaMesa"
+          },
+          {
+            "key": "contextoAtendimento.itensCardapio",
+            "entity": "ItemCardapio",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "mesaTermo",
+            "target": ""
+          },
+          {
+            "name": "comandaNumero",
+            "target": ""
+          },
+          {
+            "name": "itemTermo",
+            "target": ""
+          }
+        ],
+        "uses": [
+          "listMesa",
+          "listComanda",
+          "getMesa",
+          "listItemCardapio"
+        ],
+        "unresolved": [
+          {
+            "path": "input.page",
+            "reason": "Page input page pages one of 3 lists; the types do not say which.",
+            "kind": "pageParam",
+            "candidates": [
+              "contextoAtendimento.comandasAbertas",
+              "contextoAtendimento.itensCardapio",
+              "contextoAtendimento.mesasDisponiveis",
+              "none"
+            ]
+          },
+          {
+            "path": "input.pageSize",
+            "reason": "Page input pageSize pages one of 3 lists; the types do not say which.",
+            "kind": "pageParam",
+            "candidates": [
+              "contextoAtendimento.comandasAbertas",
+              "contextoAtendimento.itensCardapio",
+              "contextoAtendimento.mesasDisponiveis",
+              "none"
+            ]
+          },
+          {
+            "path": "input.mesaTermo",
+            "reason": "Input mesaTermo is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "input.comandaNumero",
+            "reason": "Input comandaNumero is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "input.itemTermo",
+            "reason": "Input itemTermo is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "comandaRestaurante.atendimento.cancelarItem",
+        "pageId": "atendimento",
+        "kind": "cmd",
+        "writes": "ItemComanda.cancelarItemComanda",
+        "outputs": [
+          {
+            "key": "comanda",
+            "entity": "Comanda",
+            "many": false
+          },
+          {
+            "key": "comanda.mesa",
+            "entity": "Mesa",
+            "many": false,
+            "parent": "comanda",
+            "relationship": "comandaMesa"
+          },
+          {
+            "key": "comanda.itens",
+            "entity": "ItemComanda",
+            "many": true,
+            "parent": "comanda",
+            "relationship": "itemComandaComanda"
+          },
+          {
+            "key": "comanda.itens.itemCardapio",
+            "entity": "ItemCardapio",
+            "many": false,
+            "parent": "comanda.itens",
+            "relationship": "itemComandaItemCardapio"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "cancelarItemComanda",
+          "getComanda",
+          "getMesa",
+          "getItemCardapio"
+        ]
+      },
+      {
+        "route": "comandaRestaurante.atendimento.carregarAtendimento",
+        "pageId": "atendimento",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "contextoAtendimento.mesasDisponiveis",
+            "entity": "Mesa",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "contextoAtendimento.comandasAbertas",
+            "entity": "Comanda",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "contextoAtendimento.comandasAbertas.mesa",
+            "entity": "Mesa",
+            "many": false,
+            "parent": "contextoAtendimento.comandasAbertas",
+            "relationship": "comandaMesa"
+          },
+          {
+            "key": "contextoAtendimento.itensCardapio",
+            "entity": "ItemCardapio",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "listMesa",
+          "listComanda",
+          "getMesa",
+          "listItemCardapio"
+        ],
+        "unresolved": [
+          {
+            "path": "input.page",
+            "reason": "Page input page pages one of 3 lists; the types do not say which.",
+            "kind": "pageParam",
+            "candidates": [
+              "contextoAtendimento.comandasAbertas",
+              "contextoAtendimento.itensCardapio",
+              "contextoAtendimento.mesasDisponiveis",
+              "none"
+            ]
+          },
+          {
+            "path": "input.pageSize",
+            "reason": "Page input pageSize pages one of 3 lists; the types do not say which.",
+            "kind": "pageParam",
+            "candidates": [
+              "contextoAtendimento.comandasAbertas",
+              "contextoAtendimento.itensCardapio",
+              "contextoAtendimento.mesasDisponiveis",
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "comandaRestaurante.atendimento.lancarItem",
+        "pageId": "atendimento",
+        "kind": "cmd",
+        "writes": "ItemComanda.create",
+        "outputs": [
+          {
+            "key": "comanda",
+            "entity": "Comanda",
+            "many": false
+          },
+          {
+            "key": "comanda.mesa",
+            "entity": "Mesa",
+            "many": false,
+            "parent": "comanda",
+            "relationship": "comandaMesa"
+          },
+          {
+            "key": "comanda.itens",
+            "entity": "ItemComanda",
+            "many": true,
+            "parent": "comanda",
+            "relationship": "itemComandaComanda"
+          },
+          {
+            "key": "comanda.itens.itemCardapio",
+            "entity": "ItemCardapio",
+            "many": false,
+            "parent": "comanda.itens",
+            "relationship": "itemComandaItemCardapio"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "createItemComanda",
+          "getComanda",
+          "getMesa",
+          "getItemCardapio"
+        ]
+      },
+      {
+        "route": "comandaRestaurante.atendimento.obterComandaAtendimento",
+        "pageId": "atendimento",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "comanda",
+            "entity": "Comanda",
+            "many": false
+          },
+          {
+            "key": "comanda.mesa",
+            "entity": "Mesa",
+            "many": false,
+            "parent": "comanda",
+            "relationship": "comandaMesa"
+          },
+          {
+            "key": "comanda.itens",
+            "entity": "ItemComanda",
+            "many": true,
+            "parent": "comanda",
+            "relationship": "itemComandaComanda"
+          },
+          {
+            "key": "comanda.itens.itemCardapio",
+            "entity": "ItemCardapio",
+            "many": false,
+            "parent": "comanda.itens",
+            "relationship": "itemComandaItemCardapio"
+          }
+        ],
+        "params": [
+          {
+            "name": "comandaId",
+            "target": "comanda"
+          }
+        ],
+        "uses": [
+          "getComanda",
+          "getMesa",
+          "listItemComanda",
+          "getItemCardapio"
+        ],
+        "unresolved": [
+          {
+            "path": "input.comandaId",
+            "reason": "Input comandaId is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "comandaRestaurante.cardapio.atualizarItemCardapio",
+        "pageId": "cardapio",
+        "kind": "cmd",
+        "writes": "ItemCardapio.update",
+        "outputs": [
+          {
+            "key": "item",
+            "entity": "ItemCardapio",
+            "many": false
+          }
+        ],
+        "params": [],
+        "uses": [
+          "updateItemCardapio"
+        ]
+      },
+      {
+        "route": "comandaRestaurante.cardapio.cadastrarItemCardapio",
+        "pageId": "cardapio",
+        "kind": "cmd",
+        "writes": "ItemCardapio.create",
+        "outputs": [
+          {
+            "key": "item",
+            "entity": "ItemCardapio",
+            "many": false
+          }
+        ],
+        "params": [],
+        "uses": [
+          "createItemCardapio"
+        ]
+      },
+      {
+        "route": "comandaRestaurante.cardapio.carregarItensCardapio",
+        "pageId": "cardapio",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "pagina",
+            "entity": "ItemCardapio",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "pagina",
+            "pages": "pagina"
+          },
+          {
+            "name": "pageSize",
+            "target": "pagina",
+            "pages": "pagina"
+          }
+        ],
+        "uses": [
+          "listItemCardapio"
+        ]
+      },
+      {
+        "route": "comandaRestaurante.cardapio.carregarMaisItensCardapio",
+        "pageId": "cardapio",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "pagina",
+            "entity": "ItemCardapio",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "pagina",
+            "pages": "pagina"
+          },
+          {
+            "name": "pageSize",
+            "target": "pagina",
+            "pages": "pagina"
+          }
+        ],
+        "uses": [
+          "listItemCardapio"
+        ]
+      },
+      {
+        "route": "comandaRestaurante.cardapio.obterItemCardapio",
+        "pageId": "cardapio",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "item",
+            "entity": "ItemCardapio",
+            "many": false
+          }
+        ],
+        "params": [
+          {
+            "name": "id",
+            "target": "item",
+            "field": "id"
+          }
+        ],
+        "uses": [
+          "getItemCardapio"
+        ]
+      },
+      {
+        "route": "comandaRestaurante.fechamento.buscarComandasAbertas",
+        "pageId": "fechamento",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "openComandas",
+            "entity": "Comanda",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "openComandas.mesa",
+            "entity": "Mesa",
+            "many": false,
+            "parent": "openComandas",
+            "relationship": "comandaMesa"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "openComandas",
+            "pages": "openComandas"
+          },
+          {
+            "name": "pageSize",
+            "target": "openComandas",
+            "pages": "openComandas"
+          },
+          {
+            "name": "number",
+            "target": "openComandas",
+            "field": "number"
+          },
+          {
+            "name": "mesaCode",
+            "target": "openComandas"
+          }
+        ],
+        "uses": [
+          "listComanda",
+          "getMesa"
+        ],
+        "unresolved": [
+          {
+            "path": "input.mesaCode",
+            "reason": "Input mesaCode is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "comandaRestaurante.fechamento.carregarFechamento",
+        "pageId": "fechamento",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "openComandas",
+            "entity": "Comanda",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "openComandas.mesa",
+            "entity": "Mesa",
+            "many": false,
+            "parent": "openComandas",
+            "relationship": "comandaMesa"
+          },
+          {
+            "key": "selectedComanda",
+            "entity": "Comanda",
+            "many": false
+          },
+          {
+            "key": "selectedComanda.items",
+            "entity": "ItemComanda",
+            "many": true,
+            "parent": "selectedComanda",
+            "relationship": "itemComandaComanda"
+          },
+          {
+            "key": "selectedComanda.items.itemCardapio",
+            "entity": "ItemCardapio",
+            "many": false,
+            "parent": "selectedComanda.items",
+            "relationship": "itemComandaItemCardapio"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "openComandas",
+            "pages": "openComandas"
+          },
+          {
+            "name": "pageSize",
+            "target": "openComandas",
+            "pages": "openComandas"
+          },
+          {
+            "name": "comandaId",
+            "target": ""
+          },
+          {
+            "name": "number",
+            "target": "openComandas",
+            "field": "number"
+          },
+          {
+            "name": "mesaCode",
+            "target": ""
+          }
+        ],
+        "uses": [
+          "listComanda",
+          "getMesa",
+          "getComanda",
+          "listItemComanda",
+          "getItemCardapio"
+        ],
+        "unresolved": [
+          {
+            "path": "output.selectedComanda.mesa",
+            "reason": "Interface MesaNoFechamento has no field that is not readonly, so no entity owns it.",
+            "kind": "computedRule",
+            "candidates": [
+              "subtotalComandaCalculado",
+              "totalComandaCalculado",
+              "valorTotalItemComandaCalculado",
+              "none"
+            ]
+          },
+          {
+            "path": "input.comandaId",
+            "reason": "Input comandaId is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "input.mesaCode",
+            "reason": "Input mesaCode is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "comandaRestaurante.fechamento.carregarMaisComandasAbertas",
+        "pageId": "fechamento",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "openComandas",
+            "entity": "Comanda",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          },
+          {
+            "key": "openComandas.mesa",
+            "entity": "Mesa",
+            "many": false,
+            "parent": "openComandas",
+            "relationship": "comandaMesa"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "openComandas",
+            "pages": "openComandas"
+          },
+          {
+            "name": "pageSize",
+            "target": "openComandas",
+            "pages": "openComandas"
+          },
+          {
+            "name": "number",
+            "target": "openComandas",
+            "field": "number"
+          },
+          {
+            "name": "mesaCode",
+            "target": "openComandas"
+          }
+        ],
+        "uses": [
+          "listComanda",
+          "getMesa"
+        ],
+        "unresolved": [
+          {
+            "path": "input.mesaCode",
+            "reason": "Input mesaCode is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "comandaRestaurante.fechamento.fecharComandaPaga",
+        "pageId": "fechamento",
+        "kind": "cmd",
+        "writes": "Comanda.fecharComanda",
+        "outputs": [
+          {
+            "key": "comanda",
+            "entity": "Comanda",
+            "many": false
+          },
+          {
+            "key": "comanda.items",
+            "entity": "ItemComanda",
+            "many": true,
+            "parent": "comanda",
+            "relationship": "itemComandaComanda"
+          },
+          {
+            "key": "comanda.items.itemCardapio",
+            "entity": "ItemCardapio",
+            "many": false,
+            "parent": "comanda.items",
+            "relationship": "itemComandaItemCardapio"
+          }
+        ],
+        "params": [],
+        "uses": [
+          "fecharComanda",
+          "listItemComanda",
+          "getItemCardapio"
+        ],
+        "computedBy": [
+          {
+            "path": "comanda.mesa",
+            "rule": "fechamentoLiberaMesa"
+          }
+        ]
+      },
+      {
+        "route": "comandaRestaurante.fechamento.obterComandaParaFechamento",
+        "pageId": "fechamento",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "comanda",
+            "entity": "Comanda",
+            "many": false
+          },
+          {
+            "key": "comanda.items",
+            "entity": "ItemComanda",
+            "many": true,
+            "parent": "comanda",
+            "relationship": "itemComandaComanda"
+          },
+          {
+            "key": "comanda.items.itemCardapio",
+            "entity": "ItemCardapio",
+            "many": false,
+            "parent": "comanda.items",
+            "relationship": "itemComandaItemCardapio"
+          }
+        ],
+        "params": [
+          {
+            "name": "id",
+            "target": "comanda",
+            "field": "id"
+          }
+        ],
+        "uses": [
+          "getComanda",
+          "listItemComanda",
+          "getItemCardapio"
+        ],
+        "unresolved": [
+          {
+            "path": "output.comanda.mesa",
+            "reason": "Interface MesaNoFechamento has no field that is not readonly, so no entity owns it.",
+            "kind": "computedRule",
+            "candidates": [
+              "subtotalComandaCalculado",
+              "totalComandaCalculado",
+              "valorTotalItemComandaCalculado",
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "comandaRestaurante.inicio.carregarResumoOperacional",
+        "pageId": "inicio",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [],
+        "params": [],
+        "uses": [],
+        "computedBy": [
+          {
+            "path": "resumoOperacional",
+            "rule": "subtotalComandaCalculado"
+          }
+        ]
+      },
+      {
+        "route": "comandaRestaurante.mesas.atualizarMesa",
+        "pageId": "mesas",
+        "kind": "cmd",
+        "writes": "Mesa.update",
+        "outputs": [
+          {
+            "key": "mesa",
+            "entity": "Mesa",
+            "many": false
+          }
+        ],
+        "params": [],
+        "uses": [
+          "updateMesa"
+        ]
+      },
+      {
+        "route": "comandaRestaurante.mesas.carregarMesas",
+        "pageId": "mesas",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "mesas",
+            "entity": "Mesa",
+            "many": true
+          }
+        ],
+        "params": [],
+        "uses": [
+          "listMesa"
+        ]
+      },
+      {
+        "route": "comandaRestaurante.mesas.criarMesa",
+        "pageId": "mesas",
+        "kind": "cmd",
+        "writes": "Mesa.create",
+        "outputs": [
+          {
+            "key": "mesa",
+            "entity": "Mesa",
+            "many": false
+          }
+        ],
+        "params": [],
+        "uses": [
+          "createMesa"
+        ]
+      }
+    ],
+    "usecases": [
+      {
+        "usecaseId": "cancelarItemComanda",
+        "entity": "ItemComanda",
+        "operation": "transition",
+        "transitionRef": "cancelarItemComanda",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "cancelarItemComanda",
+        "routes": [
+          "comandaRestaurante.atendimento.cancelarItem"
+        ]
+      },
+      {
+        "usecaseId": "createComanda",
+        "entity": "Comanda",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createComanda",
+        "routes": [
+          "comandaRestaurante.atendimento.abrirComanda"
+        ]
+      },
+      {
+        "usecaseId": "createItemCardapio",
+        "entity": "ItemCardapio",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createItemCardapio",
+        "routes": [
+          "comandaRestaurante.cardapio.cadastrarItemCardapio"
+        ]
+      },
+      {
+        "usecaseId": "createItemComanda",
+        "entity": "ItemComanda",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createItemComanda",
+        "routes": [
+          "comandaRestaurante.atendimento.lancarItem"
+        ]
+      },
+      {
+        "usecaseId": "createMesa",
+        "entity": "Mesa",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createMesa",
+        "routes": [
+          "comandaRestaurante.mesas.criarMesa"
+        ]
+      },
+      {
+        "usecaseId": "fecharComanda",
+        "entity": "Comanda",
+        "operation": "transition",
+        "transitionRef": "fecharComanda",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "fecharComanda",
+        "routes": [
+          "comandaRestaurante.fechamento.fecharComandaPaga"
+        ]
+      },
+      {
+        "usecaseId": "getComanda",
+        "entity": "Comanda",
+        "operation": "get",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "getComanda",
+        "routes": [
+          "comandaRestaurante.atendimento.cancelarItem",
+          "comandaRestaurante.atendimento.lancarItem",
+          "comandaRestaurante.atendimento.obterComandaAtendimento",
+          "comandaRestaurante.fechamento.carregarFechamento",
+          "comandaRestaurante.fechamento.obterComandaParaFechamento"
+        ]
+      },
+      {
+        "usecaseId": "getItemCardapio",
+        "entity": "ItemCardapio",
+        "operation": "get",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "getItemCardapio",
+        "routes": [
+          "comandaRestaurante.atendimento.abrirComanda",
+          "comandaRestaurante.atendimento.cancelarItem",
+          "comandaRestaurante.atendimento.lancarItem",
+          "comandaRestaurante.atendimento.obterComandaAtendimento",
+          "comandaRestaurante.cardapio.obterItemCardapio",
+          "comandaRestaurante.fechamento.carregarFechamento",
+          "comandaRestaurante.fechamento.fecharComandaPaga",
+          "comandaRestaurante.fechamento.obterComandaParaFechamento"
+        ]
+      },
+      {
+        "usecaseId": "getMesa",
+        "entity": "Mesa",
+        "operation": "get",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "getMesa",
+        "routes": [
+          "comandaRestaurante.atendimento.abrirComanda",
+          "comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+          "comandaRestaurante.atendimento.cancelarItem",
+          "comandaRestaurante.atendimento.carregarAtendimento",
+          "comandaRestaurante.atendimento.lancarItem",
+          "comandaRestaurante.atendimento.obterComandaAtendimento",
+          "comandaRestaurante.fechamento.buscarComandasAbertas",
+          "comandaRestaurante.fechamento.carregarFechamento",
+          "comandaRestaurante.fechamento.carregarMaisComandasAbertas"
+        ]
+      },
+      {
+        "usecaseId": "listComanda",
+        "entity": "Comanda",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listComanda",
+        "routes": [
+          "comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+          "comandaRestaurante.atendimento.carregarAtendimento",
+          "comandaRestaurante.fechamento.buscarComandasAbertas",
+          "comandaRestaurante.fechamento.carregarFechamento",
+          "comandaRestaurante.fechamento.carregarMaisComandasAbertas"
+        ]
+      },
+      {
+        "usecaseId": "listItemCardapio",
+        "entity": "ItemCardapio",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listItemCardapio",
+        "routes": [
+          "comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+          "comandaRestaurante.atendimento.carregarAtendimento",
+          "comandaRestaurante.cardapio.carregarItensCardapio",
+          "comandaRestaurante.cardapio.carregarMaisItensCardapio"
+        ]
+      },
+      {
+        "usecaseId": "listItemComanda",
+        "entity": "ItemComanda",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listItemComanda",
+        "routes": [
+          "comandaRestaurante.atendimento.abrirComanda",
+          "comandaRestaurante.atendimento.obterComandaAtendimento",
+          "comandaRestaurante.fechamento.carregarFechamento",
+          "comandaRestaurante.fechamento.fecharComandaPaga",
+          "comandaRestaurante.fechamento.obterComandaParaFechamento"
+        ]
+      },
+      {
+        "usecaseId": "listMesa",
+        "entity": "Mesa",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listMesa",
+        "routes": [
+          "comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+          "comandaRestaurante.atendimento.carregarAtendimento",
+          "comandaRestaurante.mesas.carregarMesas"
+        ]
+      },
+      {
+        "usecaseId": "updateItemCardapio",
+        "entity": "ItemCardapio",
+        "operation": "update",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "updateItemCardapio",
+        "routes": [
+          "comandaRestaurante.cardapio.atualizarItemCardapio"
+        ]
+      },
+      {
+        "usecaseId": "updateMesa",
+        "entity": "Mesa",
+        "operation": "update",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "updateMesa",
+        "routes": [
+          "comandaRestaurante.mesas.atualizarMesa"
+        ]
+      }
+    ],
+    "ports": [
+      {
+        "portId": "ComandaRepository",
+        "entity": "Comanda",
+        "status": "toCreate"
+      },
+      {
+        "portId": "ItemCardapioRepository",
+        "entity": "ItemCardapio",
+        "status": "toCreate"
+      },
+      {
+        "portId": "ItemComandaRepository",
+        "entity": "ItemComanda",
+        "status": "toCreate"
+      },
+      {
+        "portId": "MesaRepository",
+        "entity": "Mesa",
+        "status": "toCreate"
+      }
+    ],
+    "tables": [
+      {
+        "tableId": "comanda",
+        "entity": "Comanda",
+        "status": "toCreate"
+      },
+      {
+        "tableId": "itemCardapio",
+        "entity": "ItemCardapio",
+        "status": "toCreate"
+      },
+      {
+        "tableId": "itemComanda",
+        "entity": "ItemComanda",
+        "status": "toCreate"
+      },
+      {
+        "tableId": "mesa",
+        "entity": "Mesa",
+        "status": "toCreate"
+      }
+    ],
+    "entities": [
+      "Comanda",
+      "ItemCardapio",
+      "ItemComanda",
+      "Mesa"
+    ],
+    "outbound": [
+      "comandaFechada"
+    ]
+  },
+  "files": [
+    {
+      "id": "controller:atendimento",
+      "artifactType": "httpController",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/http/controllers/atendimento.defs.ts",
+      "action": "create",
+      "identity": "atendimento",
+      "ownerRefs": [
+        "endpoint:comandaRestaurante.atendimento.abrirComanda",
+        "endpoint:comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+        "endpoint:comandaRestaurante.atendimento.cancelarItem",
+        "endpoint:comandaRestaurante.atendimento.carregarAtendimento",
+        "endpoint:comandaRestaurante.atendimento.lancarItem",
+        "endpoint:comandaRestaurante.atendimento.obterComandaAtendimento"
+      ],
+      "dependsOn": [
+        "requestService:atendimento",
+        "usecase:createComanda",
+        "usecase:getMesa",
+        "usecase:listItemComanda",
+        "usecase:getItemCardapio",
+        "usecase:listMesa",
+        "usecase:listComanda",
+        "usecase:listItemCardapio",
+        "usecase:cancelarItemComanda",
+        "usecase:getComanda",
+        "usecase:createItemComanda",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:cardapio",
+      "artifactType": "httpController",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/http/controllers/cardapio.defs.ts",
+      "action": "create",
+      "identity": "cardapio",
+      "ownerRefs": [
+        "endpoint:comandaRestaurante.cardapio.atualizarItemCardapio",
+        "endpoint:comandaRestaurante.cardapio.cadastrarItemCardapio",
+        "endpoint:comandaRestaurante.cardapio.carregarItensCardapio",
+        "endpoint:comandaRestaurante.cardapio.carregarMaisItensCardapio",
+        "endpoint:comandaRestaurante.cardapio.obterItemCardapio"
+      ],
+      "dependsOn": [
+        "requestService:cardapio",
+        "usecase:updateItemCardapio",
+        "usecase:createItemCardapio",
+        "usecase:listItemCardapio",
+        "usecase:getItemCardapio",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:fechamento",
+      "artifactType": "httpController",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/http/controllers/fechamento.defs.ts",
+      "action": "create",
+      "identity": "fechamento",
+      "ownerRefs": [
+        "endpoint:comandaRestaurante.fechamento.buscarComandasAbertas",
+        "endpoint:comandaRestaurante.fechamento.carregarFechamento",
+        "endpoint:comandaRestaurante.fechamento.carregarMaisComandasAbertas",
+        "endpoint:comandaRestaurante.fechamento.fecharComandaPaga",
+        "endpoint:comandaRestaurante.fechamento.obterComandaParaFechamento"
+      ],
+      "dependsOn": [
+        "requestService:fechamento",
+        "usecase:listComanda",
+        "usecase:getMesa",
+        "usecase:getComanda",
+        "usecase:listItemComanda",
+        "usecase:getItemCardapio",
+        "usecase:fecharComanda",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:inicio",
+      "artifactType": "httpController",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/http/controllers/inicio.defs.ts",
+      "action": "create",
+      "identity": "inicio",
+      "ownerRefs": [
+        "endpoint:comandaRestaurante.inicio.carregarResumoOperacional"
+      ],
+      "dependsOn": [
+        "requestService:inicio",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:mesas",
+      "artifactType": "httpController",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/http/controllers/mesas.defs.ts",
+      "action": "create",
+      "identity": "mesas",
+      "ownerRefs": [
+        "endpoint:comandaRestaurante.mesas.atualizarMesa",
+        "endpoint:comandaRestaurante.mesas.carregarMesas",
+        "endpoint:comandaRestaurante.mesas.criarMesa"
+      ],
+      "dependsOn": [
+        "requestService:mesas",
+        "usecase:updateMesa",
+        "usecase:listMesa",
+        "usecase:createMesa",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "integration:outbound",
+      "artifactType": "integrationOutbound",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/integration/outbound.defs.ts",
+      "action": "create",
+      "identity": "outbound",
+      "ownerRefs": [
+        "event:comandaFechada"
+      ],
+      "dependsOn": [
+        "usecase:fecharComanda"
+      ]
+    },
+    {
+      "id": "table:comanda",
+      "artifactType": "table",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/persistence/comanda.defs.ts",
+      "action": "create",
+      "identity": "comanda",
+      "ownerRefs": [
+        "table:comanda"
+      ],
+      "dependsOn": [
+        "entity:Comanda"
+      ]
+    },
+    {
+      "id": "adapter:ComandaRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/persistence/comandaRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "ComandaRepository",
+      "ownerRefs": [
+        "port:ComandaRepository",
+        "table:comanda"
+      ],
+      "dependsOn": [
+        "port:ComandaRepository",
+        "table:comanda"
+      ]
+    },
+    {
+      "id": "table:itemCardapio",
+      "artifactType": "table",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/persistence/itemCardapio.defs.ts",
+      "action": "create",
+      "identity": "itemCardapio",
+      "ownerRefs": [
+        "table:itemCardapio"
+      ],
+      "dependsOn": [
+        "entity:ItemCardapio"
+      ]
+    },
+    {
+      "id": "adapter:ItemCardapioRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/persistence/itemCardapioRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "ItemCardapioRepository",
+      "ownerRefs": [
+        "port:ItemCardapioRepository",
+        "table:itemCardapio"
+      ],
+      "dependsOn": [
+        "port:ItemCardapioRepository",
+        "table:itemCardapio"
+      ]
+    },
+    {
+      "id": "table:itemComanda",
+      "artifactType": "table",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/persistence/itemComanda.defs.ts",
+      "action": "create",
+      "identity": "itemComanda",
+      "ownerRefs": [
+        "table:itemComanda"
+      ],
+      "dependsOn": [
+        "entity:ItemComanda"
+      ]
+    },
+    {
+      "id": "adapter:ItemComandaRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/persistence/itemComandaRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "ItemComandaRepository",
+      "ownerRefs": [
+        "port:ItemComandaRepository",
+        "table:itemComanda"
+      ],
+      "dependsOn": [
+        "port:ItemComandaRepository",
+        "table:itemComanda"
+      ]
+    },
+    {
+      "id": "table:mesa",
+      "artifactType": "table",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/persistence/mesa.defs.ts",
+      "action": "create",
+      "identity": "mesa",
+      "ownerRefs": [
+        "table:mesa"
+      ],
+      "dependsOn": [
+        "entity:Mesa"
+      ]
+    },
+    {
+      "id": "adapter:MesaRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/persistence/mesaRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "MesaRepository",
+      "ownerRefs": [
+        "port:MesaRepository",
+        "table:mesa"
+      ],
+      "dependsOn": [
+        "port:MesaRepository",
+        "table:mesa"
+      ]
+    },
+    {
+      "id": "registration:repositories",
+      "artifactType": "repositoryRegistration",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/persistence/registerRepositories.defs.ts",
+      "action": "create",
+      "identity": "registerRepositories",
+      "ownerRefs": [
+        "adapter:ComandaRepository",
+        "adapter:ItemCardapioRepository",
+        "adapter:ItemComandaRepository",
+        "adapter:MesaRepository"
+      ],
+      "dependsOn": [
+        "adapter:ComandaRepository",
+        "adapter:ItemCardapioRepository",
+        "adapter:ItemComandaRepository",
+        "adapter:MesaRepository"
+      ]
+    },
+    {
+      "id": "seeds:persistence",
+      "artifactType": "persistenceSeeds",
+      "defPath": "l1/comandaRestaurante/layer_1_external/adapters/persistence/seeds.defs.ts",
+      "action": "create",
+      "identity": "seeds",
+      "ownerRefs": [
+        "table:comanda",
+        "table:itemCardapio",
+        "table:itemComanda",
+        "table:mesa"
+      ],
+      "dependsOn": [
+        "table:comanda",
+        "table:itemCardapio",
+        "table:itemComanda",
+        "table:mesa"
+      ]
+    },
+    {
+      "id": "auth:authorityMap",
+      "artifactType": "authorityMap",
+      "defPath": "l1/comandaRestaurante/layer_1_external/auth/authorityMap.defs.ts",
+      "action": "create",
+      "identity": "authorityMap",
+      "ownerRefs": [
+        "grant:caixaFechamentoEcadastroOperacional",
+        "grant:garcomAtendimentoComandas"
+      ],
+      "dependsOn": [
+        "scope:access"
+      ]
+    },
+    {
+      "id": "port:ComandaRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/comandaRestaurante/layer_2_application/ports/comandaRepository.defs.ts",
+      "action": "create",
+      "identity": "ComandaRepository",
+      "ownerRefs": [
+        "port:ComandaRepository"
+      ],
+      "dependsOn": [
+        "entity:Comanda"
+      ]
+    },
+    {
+      "id": "port:ItemCardapioRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/comandaRestaurante/layer_2_application/ports/itemCardapioRepository.defs.ts",
+      "action": "create",
+      "identity": "ItemCardapioRepository",
+      "ownerRefs": [
+        "port:ItemCardapioRepository"
+      ],
+      "dependsOn": [
+        "entity:ItemCardapio"
+      ]
+    },
+    {
+      "id": "port:ItemComandaRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/comandaRestaurante/layer_2_application/ports/itemComandaRepository.defs.ts",
+      "action": "create",
+      "identity": "ItemComandaRepository",
+      "ownerRefs": [
+        "port:ItemComandaRepository"
+      ],
+      "dependsOn": [
+        "entity:ItemComanda"
+      ]
+    },
+    {
+      "id": "port:MesaRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/comandaRestaurante/layer_2_application/ports/mesaRepository.defs.ts",
+      "action": "create",
+      "identity": "MesaRepository",
+      "ownerRefs": [
+        "port:MesaRepository"
+      ],
+      "dependsOn": [
+        "entity:Mesa"
+      ]
+    },
+    {
+      "id": "requestService:atendimento",
+      "artifactType": "requestService",
+      "defPath": "l1/comandaRestaurante/layer_2_application/requests/atendimento.defs.ts",
+      "action": "create",
+      "identity": "atendimento",
+      "ownerRefs": [
+        "endpoint:comandaRestaurante.atendimento.abrirComanda",
+        "endpoint:comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+        "endpoint:comandaRestaurante.atendimento.cancelarItem",
+        "endpoint:comandaRestaurante.atendimento.carregarAtendimento",
+        "endpoint:comandaRestaurante.atendimento.lancarItem",
+        "endpoint:comandaRestaurante.atendimento.obterComandaAtendimento"
+      ],
+      "dependsOn": [
+        "usecase:createComanda",
+        "usecase:getMesa",
+        "usecase:listItemComanda",
+        "usecase:getItemCardapio",
+        "usecase:listMesa",
+        "usecase:listComanda",
+        "usecase:listItemCardapio",
+        "usecase:cancelarItemComanda",
+        "usecase:getComanda",
+        "usecase:createItemComanda"
+      ]
+    },
+    {
+      "id": "requestService:cardapio",
+      "artifactType": "requestService",
+      "defPath": "l1/comandaRestaurante/layer_2_application/requests/cardapio.defs.ts",
+      "action": "create",
+      "identity": "cardapio",
+      "ownerRefs": [
+        "endpoint:comandaRestaurante.cardapio.atualizarItemCardapio",
+        "endpoint:comandaRestaurante.cardapio.cadastrarItemCardapio",
+        "endpoint:comandaRestaurante.cardapio.carregarItensCardapio",
+        "endpoint:comandaRestaurante.cardapio.carregarMaisItensCardapio",
+        "endpoint:comandaRestaurante.cardapio.obterItemCardapio"
+      ],
+      "dependsOn": [
+        "usecase:updateItemCardapio",
+        "usecase:createItemCardapio",
+        "usecase:listItemCardapio",
+        "usecase:getItemCardapio"
+      ]
+    },
+    {
+      "id": "requestService:fechamento",
+      "artifactType": "requestService",
+      "defPath": "l1/comandaRestaurante/layer_2_application/requests/fechamento.defs.ts",
+      "action": "create",
+      "identity": "fechamento",
+      "ownerRefs": [
+        "endpoint:comandaRestaurante.fechamento.buscarComandasAbertas",
+        "endpoint:comandaRestaurante.fechamento.carregarFechamento",
+        "endpoint:comandaRestaurante.fechamento.carregarMaisComandasAbertas",
+        "endpoint:comandaRestaurante.fechamento.fecharComandaPaga",
+        "endpoint:comandaRestaurante.fechamento.obterComandaParaFechamento"
+      ],
+      "dependsOn": [
+        "usecase:listComanda",
+        "usecase:getMesa",
+        "usecase:getComanda",
+        "usecase:listItemComanda",
+        "usecase:getItemCardapio",
+        "usecase:fecharComanda"
+      ]
+    },
+    {
+      "id": "requestService:inicio",
+      "artifactType": "requestService",
+      "defPath": "l1/comandaRestaurante/layer_2_application/requests/inicio.defs.ts",
+      "action": "create",
+      "identity": "inicio",
+      "ownerRefs": [
+        "endpoint:comandaRestaurante.inicio.carregarResumoOperacional"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "requestService:mesas",
+      "artifactType": "requestService",
+      "defPath": "l1/comandaRestaurante/layer_2_application/requests/mesas.defs.ts",
+      "action": "create",
+      "identity": "mesas",
+      "ownerRefs": [
+        "endpoint:comandaRestaurante.mesas.atualizarMesa",
+        "endpoint:comandaRestaurante.mesas.carregarMesas",
+        "endpoint:comandaRestaurante.mesas.criarMesa"
+      ],
+      "dependsOn": [
+        "usecase:updateMesa",
+        "usecase:listMesa",
+        "usecase:createMesa"
+      ]
+    },
+    {
+      "id": "scope:access",
+      "artifactType": "accessScope",
+      "defPath": "l1/comandaRestaurante/layer_2_application/scope/accessScope.defs.ts",
+      "action": "create",
+      "identity": "accessScope",
+      "ownerRefs": [
+        "grant:caixaFechamentoEcadastroOperacional",
+        "grant:garcomAtendimentoComandas"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "usecase:cancelarItemComanda",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/cancelarItemComanda.defs.ts",
+      "action": "create",
+      "identity": "cancelarItemComanda",
+      "ownerRefs": [
+        "usecase:cancelarItemComanda",
+        "endpoint:comandaRestaurante.atendimento.cancelarItem"
+      ],
+      "dependsOn": [
+        "entity:ItemComanda",
+        "port:ItemComandaRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createComanda",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/createComanda.defs.ts",
+      "action": "create",
+      "identity": "createComanda",
+      "ownerRefs": [
+        "usecase:createComanda",
+        "endpoint:comandaRestaurante.atendimento.abrirComanda"
+      ],
+      "dependsOn": [
+        "entity:Comanda",
+        "port:ComandaRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createItemCardapio",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/createItemCardapio.defs.ts",
+      "action": "create",
+      "identity": "createItemCardapio",
+      "ownerRefs": [
+        "usecase:createItemCardapio",
+        "endpoint:comandaRestaurante.cardapio.cadastrarItemCardapio"
+      ],
+      "dependsOn": [
+        "entity:ItemCardapio",
+        "port:ItemCardapioRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createItemComanda",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/createItemComanda.defs.ts",
+      "action": "create",
+      "identity": "createItemComanda",
+      "ownerRefs": [
+        "usecase:createItemComanda",
+        "endpoint:comandaRestaurante.atendimento.lancarItem"
+      ],
+      "dependsOn": [
+        "entity:ItemComanda",
+        "port:ItemComandaRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createMesa",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/createMesa.defs.ts",
+      "action": "create",
+      "identity": "createMesa",
+      "ownerRefs": [
+        "usecase:createMesa",
+        "endpoint:comandaRestaurante.mesas.criarMesa"
+      ],
+      "dependsOn": [
+        "entity:Mesa",
+        "port:MesaRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:fecharComanda",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/fecharComanda.defs.ts",
+      "action": "create",
+      "identity": "fecharComanda",
+      "ownerRefs": [
+        "usecase:fecharComanda",
+        "endpoint:comandaRestaurante.fechamento.fecharComandaPaga"
+      ],
+      "dependsOn": [
+        "entity:Comanda",
+        "port:ComandaRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:getComanda",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/getComanda.defs.ts",
+      "action": "create",
+      "identity": "getComanda",
+      "ownerRefs": [
+        "usecase:getComanda",
+        "endpoint:comandaRestaurante.atendimento.cancelarItem",
+        "endpoint:comandaRestaurante.atendimento.lancarItem",
+        "endpoint:comandaRestaurante.atendimento.obterComandaAtendimento",
+        "endpoint:comandaRestaurante.fechamento.carregarFechamento",
+        "endpoint:comandaRestaurante.fechamento.obterComandaParaFechamento"
+      ],
+      "dependsOn": [
+        "entity:Comanda",
+        "port:ComandaRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:getItemCardapio",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/getItemCardapio.defs.ts",
+      "action": "create",
+      "identity": "getItemCardapio",
+      "ownerRefs": [
+        "usecase:getItemCardapio",
+        "endpoint:comandaRestaurante.atendimento.abrirComanda",
+        "endpoint:comandaRestaurante.atendimento.cancelarItem",
+        "endpoint:comandaRestaurante.atendimento.lancarItem",
+        "endpoint:comandaRestaurante.atendimento.obterComandaAtendimento",
+        "endpoint:comandaRestaurante.cardapio.obterItemCardapio",
+        "endpoint:comandaRestaurante.fechamento.carregarFechamento",
+        "endpoint:comandaRestaurante.fechamento.fecharComandaPaga",
+        "endpoint:comandaRestaurante.fechamento.obterComandaParaFechamento"
+      ],
+      "dependsOn": [
+        "entity:ItemCardapio",
+        "port:ItemCardapioRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:getMesa",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/getMesa.defs.ts",
+      "action": "create",
+      "identity": "getMesa",
+      "ownerRefs": [
+        "usecase:getMesa",
+        "endpoint:comandaRestaurante.atendimento.abrirComanda",
+        "endpoint:comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+        "endpoint:comandaRestaurante.atendimento.cancelarItem",
+        "endpoint:comandaRestaurante.atendimento.carregarAtendimento",
+        "endpoint:comandaRestaurante.atendimento.lancarItem",
+        "endpoint:comandaRestaurante.atendimento.obterComandaAtendimento",
+        "endpoint:comandaRestaurante.fechamento.buscarComandasAbertas",
+        "endpoint:comandaRestaurante.fechamento.carregarFechamento",
+        "endpoint:comandaRestaurante.fechamento.carregarMaisComandasAbertas"
+      ],
+      "dependsOn": [
+        "entity:Mesa",
+        "port:MesaRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listComanda",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/listComanda.defs.ts",
+      "action": "create",
+      "identity": "listComanda",
+      "ownerRefs": [
+        "usecase:listComanda",
+        "endpoint:comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+        "endpoint:comandaRestaurante.atendimento.carregarAtendimento",
+        "endpoint:comandaRestaurante.fechamento.buscarComandasAbertas",
+        "endpoint:comandaRestaurante.fechamento.carregarFechamento",
+        "endpoint:comandaRestaurante.fechamento.carregarMaisComandasAbertas"
+      ],
+      "dependsOn": [
+        "entity:Comanda",
+        "port:ComandaRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listItemCardapio",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/listItemCardapio.defs.ts",
+      "action": "create",
+      "identity": "listItemCardapio",
+      "ownerRefs": [
+        "usecase:listItemCardapio",
+        "endpoint:comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+        "endpoint:comandaRestaurante.atendimento.carregarAtendimento",
+        "endpoint:comandaRestaurante.cardapio.carregarItensCardapio",
+        "endpoint:comandaRestaurante.cardapio.carregarMaisItensCardapio"
+      ],
+      "dependsOn": [
+        "entity:ItemCardapio",
+        "port:ItemCardapioRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listItemComanda",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/listItemComanda.defs.ts",
+      "action": "create",
+      "identity": "listItemComanda",
+      "ownerRefs": [
+        "usecase:listItemComanda",
+        "endpoint:comandaRestaurante.atendimento.abrirComanda",
+        "endpoint:comandaRestaurante.atendimento.obterComandaAtendimento",
+        "endpoint:comandaRestaurante.fechamento.carregarFechamento",
+        "endpoint:comandaRestaurante.fechamento.fecharComandaPaga",
+        "endpoint:comandaRestaurante.fechamento.obterComandaParaFechamento"
+      ],
+      "dependsOn": [
+        "entity:ItemComanda",
+        "port:ItemComandaRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listMesa",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/listMesa.defs.ts",
+      "action": "create",
+      "identity": "listMesa",
+      "ownerRefs": [
+        "usecase:listMesa",
+        "endpoint:comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento",
+        "endpoint:comandaRestaurante.atendimento.carregarAtendimento",
+        "endpoint:comandaRestaurante.mesas.carregarMesas"
+      ],
+      "dependsOn": [
+        "entity:Mesa",
+        "port:MesaRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:updateItemCardapio",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/updateItemCardapio.defs.ts",
+      "action": "create",
+      "identity": "updateItemCardapio",
+      "ownerRefs": [
+        "usecase:updateItemCardapio",
+        "endpoint:comandaRestaurante.cardapio.atualizarItemCardapio"
+      ],
+      "dependsOn": [
+        "entity:ItemCardapio",
+        "port:ItemCardapioRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:updateMesa",
+      "artifactType": "usecase",
+      "defPath": "l1/comandaRestaurante/layer_2_application/usecases/updateMesa.defs.ts",
+      "action": "create",
+      "identity": "updateMesa",
+      "ownerRefs": [
+        "usecase:updateMesa",
+        "endpoint:comandaRestaurante.mesas.atualizarMesa"
+      ],
+      "dependsOn": [
+        "entity:Mesa",
+        "port:MesaRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "entity:Comanda",
+      "artifactType": "domainEntity",
+      "defPath": "l1/comandaRestaurante/layer_3_domain/entities/comanda.defs.ts",
+      "action": "create",
+      "identity": "Comanda",
+      "ownerRefs": [
+        "usecase:createComanda",
+        "usecase:fecharComanda",
+        "usecase:getComanda",
+        "usecase:listComanda"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:ItemCardapio",
+      "artifactType": "domainEntity",
+      "defPath": "l1/comandaRestaurante/layer_3_domain/entities/itemCardapio.defs.ts",
+      "action": "create",
+      "identity": "ItemCardapio",
+      "ownerRefs": [
+        "usecase:createItemCardapio",
+        "usecase:getItemCardapio",
+        "usecase:listItemCardapio",
+        "usecase:updateItemCardapio"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:ItemComanda",
+      "artifactType": "domainEntity",
+      "defPath": "l1/comandaRestaurante/layer_3_domain/entities/itemComanda.defs.ts",
+      "action": "create",
+      "identity": "ItemComanda",
+      "ownerRefs": [
+        "usecase:cancelarItemComanda",
+        "usecase:createItemComanda",
+        "usecase:listItemComanda"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:Mesa",
+      "artifactType": "domainEntity",
+      "defPath": "l1/comandaRestaurante/layer_3_domain/entities/mesa.defs.ts",
+      "action": "create",
+      "identity": "Mesa",
+      "ownerRefs": [
+        "usecase:createMesa",
+        "usecase:getMesa",
+        "usecase:listMesa",
+        "usecase:updateMesa"
+      ],
+      "dependsOn": []
+    }
+  ],
+  "removed": [],
+  "problems": [
+    {
+      "severity": "review",
+      "code": "INTEGRATION_UNBOUND",
+      "path": "l4/comandaRestaurante/integration.defs.ts",
+      "message": "Outbound comandaFechada is preserved. No runtime mechanism is named on the integration artifact.",
+      "ownerRef": "comandaFechada"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "message": "Route comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento input.page is not derived: Page input page pages one of 3 lists; the types do not say which.",
+      "ownerRef": "comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "message": "Route comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento input.pageSize is not derived: Page input pageSize pages one of 3 lists; the types do not say which.",
+      "ownerRef": "comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "message": "Route comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento input.mesaTermo is not derived: Input mesaTermo is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "message": "Route comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento input.comandaNumero is not derived: Input comandaNumero is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "message": "Route comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento input.itemTermo is not derived: Input itemTermo is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "comandaRestaurante.atendimento.atualizarLocalizacaoAtendimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "message": "Route comandaRestaurante.atendimento.carregarAtendimento input.page is not derived: Page input page pages one of 3 lists; the types do not say which.",
+      "ownerRef": "comandaRestaurante.atendimento.carregarAtendimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "message": "Route comandaRestaurante.atendimento.carregarAtendimento input.pageSize is not derived: Page input pageSize pages one of 3 lists; the types do not say which.",
+      "ownerRef": "comandaRestaurante.atendimento.carregarAtendimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "message": "Route comandaRestaurante.atendimento.obterComandaAtendimento input.comandaId is not derived: Input comandaId is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "comandaRestaurante.atendimento.obterComandaAtendimento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/fechamento.defs.ts",
+      "message": "Route comandaRestaurante.fechamento.buscarComandasAbertas input.mesaCode is not derived: Input mesaCode is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "comandaRestaurante.fechamento.buscarComandasAbertas"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/fechamento.defs.ts",
+      "message": "Route comandaRestaurante.fechamento.carregarFechamento output.selectedComanda.mesa is not derived: Interface MesaNoFechamento has no field that is not readonly, so no entity owns it.",
+      "ownerRef": "comandaRestaurante.fechamento.carregarFechamento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/fechamento.defs.ts",
+      "message": "Route comandaRestaurante.fechamento.carregarFechamento input.comandaId is not derived: Input comandaId is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "comandaRestaurante.fechamento.carregarFechamento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/fechamento.defs.ts",
+      "message": "Route comandaRestaurante.fechamento.carregarFechamento input.mesaCode is not derived: Input mesaCode is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "comandaRestaurante.fechamento.carregarFechamento"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/fechamento.defs.ts",
+      "message": "Route comandaRestaurante.fechamento.carregarMaisComandasAbertas input.mesaCode is not derived: Input mesaCode is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "comandaRestaurante.fechamento.carregarMaisComandasAbertas"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/comandaRestaurante/web/contracts/fechamento.defs.ts",
+      "message": "Route comandaRestaurante.fechamento.obterComandaParaFechamento output.comanda.mesa is not derived: Interface MesaNoFechamento has no field that is not readonly, so no entity owns it.",
+      "ownerRef": "comandaRestaurante.fechamento.obterComandaParaFechamento"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "message": "Route comandaRestaurante.atendimento.obterComandaAtendimento needs Comanda.get, which is not in the planned pool. Usecase getComanda was created from the contract.",
+      "ownerRef": "getComanda"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "message": "Route comandaRestaurante.atendimento.obterComandaAtendimento needs ItemCardapio.get, which is not in the planned pool. Usecase getItemCardapio was created from the contract.",
+      "ownerRef": "getItemCardapio"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l2/comandaRestaurante/web/contracts/atendimento.defs.ts",
+      "message": "Route comandaRestaurante.atendimento.carregarAtendimento needs Mesa.get, which is not in the planned pool. Usecase getMesa was created from the contract.",
+      "ownerRef": "getMesa"
+    }
+  ],
+  "consumersReleased": true,
+  "snapshotHash": "sha256:2435ba10d14e012de99398f304c31177abefb9f1de7a6b6e697454073fdd49e1"
+}

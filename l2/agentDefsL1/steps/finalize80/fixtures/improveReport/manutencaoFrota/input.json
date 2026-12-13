@@ -1,0 +1,2138 @@
+{
+  "schemaVersion": "2026-10-01-d1-input-v2",
+  "project": 102047,
+  "moduleName": "manutencaoFrota",
+  "device": "web",
+  "plannerRun": {
+    "flowId": "agentPlannerL1",
+    "thread": "manutencaoFrota-20261213163229",
+    "round": 1,
+    "schemaVersion": "2026-09-20-p1-pipeline-v1"
+  },
+  "sources": [
+    {
+      "path": "l2/manutencaoFrota/web/contracts/cadastro_veiculos.defs.ts",
+      "sha256": "sha256:0a08f607d79f51ef9f3c8ff56a32dea57e7df12e878ee3ee0b668b74648f3904",
+      "bytes": 3592,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/manutencaoFrota/web/contracts/inicio_gestor.defs.ts",
+      "sha256": "sha256:538de413fc8a17ec6d12ceaa7dfa98be1c9e898d9058433364c9c1dce28e9a24",
+      "bytes": 1795,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/manutencaoFrota/web/contracts/inicio_motorista.defs.ts",
+      "sha256": "sha256:1c8b55b1eea5fa5f8af6e02ed6350b7d9ecdf96f66f4cc22e88f95a62fce4092",
+      "bytes": 1626,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "sha256": "sha256:f090e9826be0790bc2408e462a47cfa94c0ed17996a7f929ea9d3e2f54325275",
+      "bytes": 5555,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/manutencaoFrota/web/contracts/meus_veiculos_selecao.defs.ts",
+      "sha256": "sha256:4754fe0d42e01d4ed008a79d75bb32c7c263462c1458dfc2116dd597f5158686",
+      "bytes": 2156,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/manutencaoFrota/web/contracts/motoristas.defs.ts",
+      "sha256": "sha256:45e2740e7a762efec3c18fdc11f0a63dade40ac0d9671c465a141f344a2f102f",
+      "bytes": 2979,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/manutencaoFrota/web/contracts/veiculo_atribuido.defs.ts",
+      "sha256": "sha256:86c4409b4dfed42bf3686b6cf1f8487bcfe39c284f6536f4f08ab799623823da",
+      "bytes": 4656,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l2/manutencaoFrota/web/contracts/veiculos_da_frota_selecao.defs.ts",
+      "sha256": "sha256:4777d180f5dbeeee0ba57535c36e8c83ae84c22e27a745e34fd0a99906765885",
+      "bytes": 1950,
+      "schemaVersion": "",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/access.defs.ts",
+      "sha256": "sha256:3244bce9109e953afe799a77051314c6486f521ee24acb43d36fef5e3ff718cd",
+      "bytes": 4422,
+      "schemaVersion": "2026-09-12-ns5-access-v3",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/integration.defs.ts",
+      "sha256": "sha256:ce7667da1c4d931ec07da19ee4e427ad7e87af4df1528f99b67c08e1d6effd09",
+      "bytes": 1696,
+      "schemaVersion": "2026-11-17-ns5-integration-v3",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/journeys/abrirOrdemManutencao.defs.ts",
+      "sha256": "sha256:596f7aadcbae35f31785510e6fcae81844317d866394e75f60152dea029870ba",
+      "bytes": 1853,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/journeys/cadastrarPlanoPreventiva.defs.ts",
+      "sha256": "sha256:8d63b87a3f4d7a6e8ea4fc6f072ed3cee7b614516ba31749bdeec027f20713e9",
+      "bytes": 1868,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/journeys/consultarVeiculosAtribuidos.defs.ts",
+      "sha256": "sha256:96211ff89710c99ea2c1d5c0caa04f871739c5034ad8ee0b65c8fea32a350fee",
+      "bytes": 1516,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/journeys/index.defs.ts",
+      "sha256": "sha256:d1b5cc8c228f7320e79af536ce1955cd5114c3127ba9ac9d6f56261acb2c2e65",
+      "bytes": 1218,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/journeys/registrarAbastecimento.defs.ts",
+      "sha256": "sha256:557b095d4b5c7a5832d3361293e30cf2e76a5c3d120ff96cbcda31ce3a87e10b",
+      "bytes": 1900,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/journeys/tratarAvisoPreventiva.defs.ts",
+      "sha256": "sha256:51d1a3c50b7c76ed9a7e9a54422cc1d9390605a036d49ac091b7d2fe6526705e",
+      "bytes": 1593,
+      "schemaVersion": "2026-09-10-ns5-journey-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/module.defs.ts",
+      "sha256": "sha256:210a2f112454cb3928e18cfa9fef4ae407d58e513e690006534a2cc841cca307",
+      "bytes": 1217,
+      "schemaVersion": "2026-09-10-ns5-module-v2",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/ontology/Abastecimento.defs.ts",
+      "sha256": "sha256:687bc13b0d041f2f065aa5a14c8147629db2ba021ed021823d159fb67e0d8b71",
+      "bytes": 4121,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/ontology/index.defs.ts",
+      "sha256": "sha256:7db461da5e8a798ea767d2a1a5c0897b5c78590e7e32cdd650d3aa168b387a19",
+      "bytes": 3002,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/ontology/Motorista.defs.ts",
+      "sha256": "sha256:9d2d445733d628f6a71c33833fdd37626bb6dc0fad49e85146a9aa3478092471",
+      "bytes": 5627,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/ontology/OrdemManutencao.defs.ts",
+      "sha256": "sha256:4ecda925454e52387cf25a5d8c303c028045f502035b49af3ec0a39f0387ee2b",
+      "bytes": 5411,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/ontology/PlanoManutencao.defs.ts",
+      "sha256": "sha256:6d2960684fdfaa0b392d492fa2591004c4e554956495027219f5313c6ffe85c6",
+      "bytes": 4427,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/ontology/Veiculo.defs.ts",
+      "sha256": "sha256:20b20cd3935b887be48e7d0785179bd53d937aa41e1b69bccb6f10a244ae4088",
+      "bytes": 7852,
+      "schemaVersion": "2026-09-17-ns5-ontology-v3.1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/pool/l1/pipeline.json",
+      "sha256": "sha256:ba4ff2a33d7696a56e71f727fe0970674ce272ae61967e0f5e345ed858962734",
+      "bytes": 1719,
+      "schemaVersion": "2026-09-20-p1-pipeline-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/pool/l1/web/needs.json",
+      "sha256": "sha256:3e272f954d47b40fe8fd0fee34d77fd55319da4c92fce0646cec3e21e73ab0ba",
+      "bytes": 21795,
+      "schemaVersion": "2026-09-21-p2-needs-v1",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/pool/l2/web/backend.json",
+      "sha256": "sha256:d867b1a9ad6362260fc7ccf2b7bcdb1c98772af9e8d9351a1bd84df86f05b3d2",
+      "bytes": 23596,
+      "schemaVersion": "2026-09-21-p1-backend-v1.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/pool/l2/web/effort.json",
+      "sha256": "sha256:20e2fa8c10d2150c646b9095ba4d368b7107bd3152e67dc583a338ce23d8346b",
+      "bytes": 20978,
+      "schemaVersion": "2026-09-21-p2-effort-v1.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/pool/l2/web/menu.json",
+      "sha256": "sha256:15f942296775cbede46448b6a88c8e09b8bf999b8968a775096d8001258b3aa8",
+      "bytes": 7514,
+      "schemaVersion": "2026-09-20-p2-menu-v2.2",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/rules.defs.ts",
+      "sha256": "sha256:d472f141d1e7b1d3e0547c529106d280c4d9fe3f165497ad0a61741f10a417c0",
+      "bytes": 1853,
+      "schemaVersion": "2026-09-16-ns5-rules-v2",
+      "state": "present"
+    },
+    {
+      "path": "l4/manutencaoFrota/workflows.defs.ts",
+      "sha256": "sha256:3cf941438fa58c4d9e5fd9e83ddbe83491b7d6fe878c880e648c94fbb36593e9",
+      "bytes": 952,
+      "schemaVersion": "2026-09-17-ns5-workflows-v3",
+      "state": "present"
+    }
+  ],
+  "selection": {
+    "pages": [
+      {
+        "pageId": "cadastro_veiculos",
+        "routes": [
+          "manutencaoFrota.cadastro_veiculos.listarVeiculosFrota",
+          "manutencaoFrota.cadastro_veiculos.obterVeiculo"
+        ]
+      },
+      {
+        "pageId": "inicio_gestor",
+        "routes": [
+          "manutencaoFrota.inicio_gestor.resumoFrota"
+        ]
+      },
+      {
+        "pageId": "inicio_motorista",
+        "routes": [
+          "manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos"
+        ]
+      },
+      {
+        "pageId": "manutencao_veiculo",
+        "routes": [
+          "manutencaoFrota.manutencao_veiculo.abrirOrdem",
+          "manutencaoFrota.manutencao_veiculo.cadastrarPlano",
+          "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo",
+          "manutencaoFrota.manutencao_veiculo.listVeiculo"
+        ]
+      },
+      {
+        "pageId": "meus_veiculos_selecao",
+        "routes": [
+          "manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos"
+        ]
+      },
+      {
+        "pageId": "motoristas",
+        "routes": [
+          "manutencaoFrota.motoristas.consultarMotorista",
+          "manutencaoFrota.motoristas.localizarMotoristas"
+        ]
+      },
+      {
+        "pageId": "veiculo_atribuido",
+        "routes": [
+          "manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido",
+          "manutencaoFrota.veiculo_atribuido.listVeiculo",
+          "manutencaoFrota.veiculo_atribuido.salvarAbastecimento"
+        ]
+      },
+      {
+        "pageId": "veiculos_da_frota_selecao",
+        "routes": [
+          "manutencaoFrota.veiculos_da_frota_selecao.listarVeiculosFrota"
+        ]
+      }
+    ],
+    "requests": [
+      {
+        "route": "manutencaoFrota.cadastro_veiculos.listarVeiculosFrota",
+        "pageId": "cadastro_veiculos",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "veiculos",
+            "entity": "Veiculo",
+            "many": false,
+            "computed": [
+              "preventivaVencida"
+            ]
+          },
+          {
+            "key": "veiculos.details.identification",
+            "entity": "Veiculo",
+            "many": false,
+            "parent": "veiculos",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "veiculos.details.assetVehicle",
+            "entity": "Veiculo",
+            "many": false,
+            "parent": "veiculos",
+            "mapped": [
+              {
+                "field": "plate",
+                "path": "details.assetVehicle.plate"
+              },
+              {
+                "field": "model",
+                "path": "details.assetVehicle.model"
+              },
+              {
+                "field": "year",
+                "path": "details.assetVehicle.year"
+              }
+            ]
+          }
+        ],
+        "params": [
+          {
+            "name": "busca",
+            "target": "veiculos",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "getVeiculo",
+          "listAbastecimento"
+        ],
+        "computedBy": [
+          {
+            "path": "veiculos.details.manutencaoFrota",
+            "rule": "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+          }
+        ],
+        "unresolved": [
+          {
+            "path": "input.busca",
+            "reason": "Input busca is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "veiculos:details.assetVehicle.model",
+              "veiculos:details.assetVehicle.plate",
+              "veiculos:details.identification.countryCode",
+              "veiculos:details.identification.name",
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "manutencaoFrota.cadastro_veiculos.obterVeiculo",
+        "pageId": "cadastro_veiculos",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "veiculo",
+            "entity": "Veiculo",
+            "many": false,
+            "computed": [
+              "preventivaVencida"
+            ]
+          },
+          {
+            "key": "veiculo.details.identification",
+            "entity": "Veiculo",
+            "many": false,
+            "parent": "veiculo",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "veiculo.details.assetVehicle",
+            "entity": "Veiculo",
+            "many": false,
+            "parent": "veiculo",
+            "mapped": [
+              {
+                "field": "plate",
+                "path": "details.assetVehicle.plate"
+              },
+              {
+                "field": "model",
+                "path": "details.assetVehicle.model"
+              },
+              {
+                "field": "year",
+                "path": "details.assetVehicle.year"
+              }
+            ]
+          }
+        ],
+        "params": [
+          {
+            "name": "id",
+            "target": "veiculo",
+            "field": "id"
+          }
+        ],
+        "uses": [
+          "getVeiculo",
+          "listAbastecimento"
+        ],
+        "computedBy": [
+          {
+            "path": "veiculo.details.manutencaoFrota",
+            "rule": "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+          }
+        ]
+      },
+      {
+        "route": "manutencaoFrota.inicio_gestor.resumoFrota",
+        "pageId": "inicio_gestor",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "veiculos",
+            "entity": "Veiculo",
+            "many": true
+          },
+          {
+            "key": "motoristas",
+            "entity": "Motorista",
+            "many": true
+          }
+        ],
+        "params": [],
+        "uses": [
+          "listVeiculo",
+          "listMotorista",
+          "listAbastecimento"
+        ]
+      },
+      {
+        "route": "manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos",
+        "pageId": "inicio_motorista",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "veiculos",
+            "entity": "Veiculo",
+            "many": true
+          }
+        ],
+        "params": [],
+        "uses": [
+          "listVeiculo",
+          "listAbastecimento"
+        ]
+      },
+      {
+        "route": "manutencaoFrota.manutencao_veiculo.abrirOrdem",
+        "pageId": "manutencao_veiculo",
+        "kind": "cmd",
+        "writes": "OrdemManutencao.create",
+        "outputs": [],
+        "params": [
+          {
+            "name": "planoManutencaoId",
+            "target": "",
+            "optional": true
+          },
+          {
+            "name": "dataSaida",
+            "target": "",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "createOrdemManutencao"
+        ],
+        "unresolved": [
+          {
+            "path": "output.id",
+            "reason": "Output id is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.veiculoId",
+            "reason": "Output veiculoId is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.planoManutencaoId",
+            "reason": "Output planoManutencaoId is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.motivo",
+            "reason": "Output motivo is a value ('preventivaVencida' | 'defeito'), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.dataEntrada",
+            "reason": "Output dataEntrada is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.dataSaida",
+            "reason": "Output dataSaida is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.oficina",
+            "reason": "Output oficina is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.descricao",
+            "reason": "Output descricao is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.custo",
+            "reason": "Output custo is a value (Money), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "manutencaoFrota.manutencao_veiculo.cadastrarPlano",
+        "pageId": "manutencao_veiculo",
+        "kind": "cmd",
+        "writes": "PlanoManutencao.create",
+        "outputs": [],
+        "params": [],
+        "uses": [
+          "createPlanoManutencao"
+        ],
+        "unresolved": [
+          {
+            "path": "output.id",
+            "reason": "Output id is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.veiculoId",
+            "reason": "Output veiculoId is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.tipo",
+            "reason": "Output tipo is a value ('km' | 'months'), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.intervalo",
+            "reason": "Output intervalo is a value (number), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo",
+        "pageId": "manutencao_veiculo",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "planos",
+            "entity": "PlanoManutencao",
+            "many": true
+          },
+          {
+            "key": "ordens",
+            "entity": "OrdemManutencao",
+            "many": true
+          }
+        ],
+        "params": [
+          {
+            "name": "veiculoId",
+            "target": ""
+          }
+        ],
+        "uses": [
+          "listPlanoManutencao",
+          "listOrdemManutencao",
+          "listAbastecimento"
+        ],
+        "unresolved": [
+          {
+            "path": "output.id",
+            "reason": "Output id is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.plate",
+            "reason": "Output plate is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.model",
+            "reason": "Output model is a value (string), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.year",
+            "reason": "Output year is a value (number), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.quilometragemAtual",
+            "reason": "Output quilometragemAtual is a value (number), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.avisoPreventiva",
+            "reason": "Output avisoPreventiva is a value (boolean), not an interface; no entity owns it.",
+            "kind": "value",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "input.veiculoId",
+            "reason": "Input veiculoId names a field of more than one output entity; the types do not say which it filters.",
+            "kind": "filterField",
+            "candidates": [
+              "ordens:veiculoId",
+              "planos:veiculoId",
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "manutencaoFrota.manutencao_veiculo.listVeiculo",
+        "pageId": "manutencao_veiculo",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "options",
+            "entity": "Veiculo",
+            "many": true
+          }
+        ],
+        "params": [],
+        "uses": [
+          "listVeiculo",
+          "listAbastecimento"
+        ]
+      },
+      {
+        "route": "manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos",
+        "pageId": "meus_veiculos_selecao",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "veiculos",
+            "entity": "Veiculo",
+            "many": true
+          },
+          {
+            "key": "veiculos.details.identification",
+            "entity": "Veiculo",
+            "many": false,
+            "parent": "veiculos",
+            "mapped": [
+              {
+                "field": "name",
+                "path": "details.identification.name"
+              }
+            ]
+          },
+          {
+            "key": "veiculos.details.assetVehicle",
+            "entity": "Veiculo",
+            "many": false,
+            "parent": "veiculos",
+            "mapped": [
+              {
+                "field": "plate",
+                "path": "details.assetVehicle.plate"
+              }
+            ]
+          }
+        ],
+        "params": [],
+        "uses": [
+          "listVeiculo",
+          "getVeiculo",
+          "listAbastecimento"
+        ],
+        "computedBy": [
+          {
+            "path": "veiculos.details.manutencaoFrota",
+            "rule": "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+          }
+        ],
+        "unresolved": [
+          {
+            "path": "output.veiculos.details.identification",
+            "reason": "Veiculo inside Veiculo needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          },
+          {
+            "path": "output.veiculos.details.assetVehicle",
+            "reason": "Veiculo inside Veiculo needs one L4 relationship between them; found 0.",
+            "kind": "relationship",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "manutencaoFrota.motoristas.consultarMotorista",
+        "pageId": "motoristas",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "motorista",
+            "entity": "Motorista",
+            "many": false
+          }
+        ],
+        "params": [
+          {
+            "name": "id",
+            "target": "motorista",
+            "field": "id"
+          }
+        ],
+        "uses": [
+          "getMotorista"
+        ]
+      },
+      {
+        "route": "manutencaoFrota.motoristas.localizarMotoristas",
+        "pageId": "motoristas",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "items",
+            "entity": "Motorista",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "items",
+            "pages": "items"
+          },
+          {
+            "name": "pageSize",
+            "target": "items",
+            "pages": "items"
+          },
+          {
+            "name": "nome",
+            "target": "items",
+            "field": "details.identification.name",
+            "optional": true
+          }
+        ],
+        "uses": [
+          "listMotorista"
+        ]
+      },
+      {
+        "route": "manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido",
+        "pageId": "veiculo_atribuido",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "veiculo.details.assetVehicle",
+            "entity": "Veiculo",
+            "many": false,
+            "mapped": [
+              {
+                "field": "plate",
+                "path": "details.assetVehicle.plate"
+              },
+              {
+                "field": "model",
+                "path": "details.assetVehicle.model"
+              },
+              {
+                "field": "year",
+                "path": "details.assetVehicle.year"
+              }
+            ]
+          }
+        ],
+        "params": [
+          {
+            "name": "veiculoId",
+            "target": ""
+          }
+        ],
+        "uses": [
+          "getVeiculo",
+          "listAbastecimento"
+        ],
+        "computedBy": [
+          {
+            "path": "veiculo.details.manutencaoFrota",
+            "rule": "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+          }
+        ],
+        "unresolved": [
+          {
+            "path": "input.veiculoId",
+            "reason": "Input veiculoId is not the last segment of any field of the output entities; it filters one of their text fields.",
+            "kind": "filterField",
+            "candidates": [
+              "none"
+            ]
+          }
+        ]
+      },
+      {
+        "route": "manutencaoFrota.veiculo_atribuido.listVeiculo",
+        "pageId": "veiculo_atribuido",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "options",
+            "entity": "Veiculo",
+            "many": true
+          }
+        ],
+        "params": [],
+        "uses": [
+          "listVeiculo",
+          "listAbastecimento"
+        ]
+      },
+      {
+        "route": "manutencaoFrota.veiculo_atribuido.salvarAbastecimento",
+        "pageId": "veiculo_atribuido",
+        "kind": "cmd",
+        "writes": "Abastecimento.create",
+        "outputs": [
+          {
+            "key": "abastecimento",
+            "entity": "Abastecimento",
+            "many": false
+          }
+        ],
+        "params": [],
+        "uses": [
+          "createAbastecimento"
+        ]
+      },
+      {
+        "route": "manutencaoFrota.veiculos_da_frota_selecao.listarVeiculosFrota",
+        "pageId": "veiculos_da_frota_selecao",
+        "kind": "qry",
+        "writes": "",
+        "outputs": [
+          {
+            "key": "items",
+            "entity": "Veiculo",
+            "many": true,
+            "page": "page",
+            "pageSize": "pageSize",
+            "hasMore": "hasMore"
+          }
+        ],
+        "params": [
+          {
+            "name": "page",
+            "target": "items",
+            "pages": "items"
+          },
+          {
+            "name": "pageSize",
+            "target": "items",
+            "pages": "items"
+          },
+          {
+            "name": "details",
+            "target": "items",
+            "field": "details"
+          }
+        ],
+        "uses": [
+          "listVeiculo",
+          "listAbastecimento"
+        ]
+      }
+    ],
+    "usecases": [
+      {
+        "usecaseId": "createAbastecimento",
+        "entity": "Abastecimento",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createAbastecimento",
+        "routes": [
+          "manutencaoFrota.veiculo_atribuido.salvarAbastecimento"
+        ]
+      },
+      {
+        "usecaseId": "createOrdemManutencao",
+        "entity": "OrdemManutencao",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createOrdemManutencao",
+        "routes": [
+          "manutencaoFrota.manutencao_veiculo.abrirOrdem"
+        ]
+      },
+      {
+        "usecaseId": "createPlanoManutencao",
+        "entity": "PlanoManutencao",
+        "operation": "create",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "createPlanoManutencao",
+        "routes": [
+          "manutencaoFrota.manutencao_veiculo.cadastrarPlano"
+        ]
+      },
+      {
+        "usecaseId": "getMotorista",
+        "entity": "Motorista",
+        "operation": "get",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "getMotorista",
+        "routes": [
+          "manutencaoFrota.motoristas.consultarMotorista"
+        ]
+      },
+      {
+        "usecaseId": "getVeiculo",
+        "entity": "Veiculo",
+        "operation": "get",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "getVeiculo",
+        "routes": [
+          "manutencaoFrota.cadastro_veiculos.listarVeiculosFrota",
+          "manutencaoFrota.cadastro_veiculos.obterVeiculo",
+          "manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos",
+          "manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido"
+        ]
+      },
+      {
+        "usecaseId": "listAbastecimento",
+        "entity": "Abastecimento",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listAbastecimento",
+        "routes": [
+          "manutencaoFrota.cadastro_veiculos.listarVeiculosFrota",
+          "manutencaoFrota.cadastro_veiculos.obterVeiculo",
+          "manutencaoFrota.inicio_gestor.resumoFrota",
+          "manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos",
+          "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo",
+          "manutencaoFrota.manutencao_veiculo.listVeiculo",
+          "manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos",
+          "manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido",
+          "manutencaoFrota.veiculo_atribuido.listVeiculo",
+          "manutencaoFrota.veiculos_da_frota_selecao.listarVeiculosFrota"
+        ]
+      },
+      {
+        "usecaseId": "listMotorista",
+        "entity": "Motorista",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listMotorista",
+        "routes": [
+          "manutencaoFrota.inicio_gestor.resumoFrota",
+          "manutencaoFrota.motoristas.localizarMotoristas"
+        ]
+      },
+      {
+        "usecaseId": "listOrdemManutencao",
+        "entity": "OrdemManutencao",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listOrdemManutencao",
+        "routes": [
+          "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo"
+        ]
+      },
+      {
+        "usecaseId": "listPlanoManutencao",
+        "entity": "PlanoManutencao",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listPlanoManutencao",
+        "routes": [
+          "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo"
+        ]
+      },
+      {
+        "usecaseId": "listVeiculo",
+        "entity": "Veiculo",
+        "operation": "list",
+        "status": "toCreate",
+        "existing": "",
+        "identity": "listVeiculo",
+        "routes": [
+          "manutencaoFrota.inicio_gestor.resumoFrota",
+          "manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos",
+          "manutencaoFrota.manutencao_veiculo.listVeiculo",
+          "manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos",
+          "manutencaoFrota.veiculo_atribuido.listVeiculo",
+          "manutencaoFrota.veiculos_da_frota_selecao.listarVeiculosFrota"
+        ]
+      }
+    ],
+    "ports": [
+      {
+        "portId": "AbastecimentoRepository",
+        "entity": "Abastecimento",
+        "status": "toCreate"
+      },
+      {
+        "portId": "OrdemManutencaoRepository",
+        "entity": "OrdemManutencao",
+        "status": "toCreate"
+      },
+      {
+        "portId": "PlanoManutencaoRepository",
+        "entity": "PlanoManutencao",
+        "status": "toCreate"
+      }
+    ],
+    "tables": [
+      {
+        "tableId": "abastecimento",
+        "entity": "Abastecimento",
+        "status": "toCreate"
+      },
+      {
+        "tableId": "ordemManutencao",
+        "entity": "OrdemManutencao",
+        "status": "toCreate"
+      },
+      {
+        "tableId": "planoManutencao",
+        "entity": "PlanoManutencao",
+        "status": "toCreate"
+      }
+    ],
+    "entities": [
+      "Abastecimento",
+      "Motorista",
+      "OrdemManutencao",
+      "PlanoManutencao",
+      "Veiculo"
+    ],
+    "outbound": [
+      "abastecimentoRegistrado",
+      "planoManutencaoCadastrado",
+      "ordemManutencaoAberta"
+    ],
+    "requestSourcesGaps": [
+      {
+        "entityId": "Motorista",
+        "candidates": [
+          {
+            "entityId": "Abastecimento",
+            "title": "Abastecimento",
+            "relationship": ""
+          },
+          {
+            "entityId": "OrdemManutencao",
+            "title": "Ordem de Manutenção",
+            "relationship": ""
+          },
+          {
+            "entityId": "PlanoManutencao",
+            "title": "Plano de Manutenção Preventiva",
+            "relationship": ""
+          },
+          {
+            "entityId": "Veiculo",
+            "title": "Veículo",
+            "relationship": "Veículos atribuídos"
+          }
+        ],
+        "description": "E-mail de login da pessoa, lido do índice de login da plataforma; nunca digitado nem armazenado pelo módulo."
+      },
+      {
+        "entityId": "Veiculo",
+        "candidates": [
+          {
+            "entityId": "Abastecimento",
+            "title": "Abastecimento",
+            "relationship": "Abastecimentos"
+          },
+          {
+            "entityId": "Motorista",
+            "title": "Motorista",
+            "relationship": "Motorista responsável"
+          },
+          {
+            "entityId": "OrdemManutencao",
+            "title": "Ordem de Manutenção",
+            "relationship": "Ordens de manutenção"
+          },
+          {
+            "entityId": "PlanoManutencao",
+            "title": "Plano de Manutenção Preventiva",
+            "relationship": "Planos de manutenção preventiva"
+          }
+        ],
+        "description": "Quilometragem atual do veículo: é a quilometragem do painel do abastecimento mais recente registrado para o veículo."
+      },
+      {
+        "route": "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo",
+        "candidates": [
+          {
+            "entityId": "Abastecimento",
+            "title": "Abastecimento",
+            "relationship": ""
+          },
+          {
+            "entityId": "Motorista",
+            "title": "Motorista",
+            "relationship": ""
+          },
+          {
+            "entityId": "OrdemManutencao",
+            "title": "Ordem de Manutenção",
+            "relationship": ""
+          },
+          {
+            "entityId": "PlanoManutencao",
+            "title": "Plano de Manutenção Preventiva",
+            "relationship": ""
+          },
+          {
+            "entityId": "Veiculo",
+            "title": "Veículo",
+            "relationship": ""
+          }
+        ],
+        "description": "Lê o veículo pelo id. Calcula a quilometragem atual como a quilometragem do painel do abastecimento mais recente do veículo (quilometragemAtualIgualKmPainelAbastecimentoMaisRecente). Lista os planos e as ordens vinculados ao veículo. Calcula avisoPreventiva comparando a quilometragem atual com o km previsto nos planos por quilometragem (veiculoAlemKmProximaPreventiva)."
+      }
+    ],
+    "requestSources": {
+      "Motorista": [],
+      "Veiculo": [
+        "Abastecimento"
+      ],
+      "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo": [
+        "Abastecimento",
+        "OrdemManutencao",
+        "PlanoManutencao"
+      ]
+    }
+  },
+  "files": [
+    {
+      "id": "controller:cadastro_veiculos",
+      "artifactType": "httpController",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/http/controllers/cadastro_veiculos.defs.ts",
+      "action": "create",
+      "identity": "cadastro_veiculos",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.cadastro_veiculos.listarVeiculosFrota",
+        "endpoint:manutencaoFrota.cadastro_veiculos.obterVeiculo"
+      ],
+      "dependsOn": [
+        "requestService:cadastro_veiculos",
+        "usecase:getVeiculo",
+        "usecase:listAbastecimento",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:inicio_gestor",
+      "artifactType": "httpController",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/http/controllers/inicio_gestor.defs.ts",
+      "action": "create",
+      "identity": "inicio_gestor",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.inicio_gestor.resumoFrota"
+      ],
+      "dependsOn": [
+        "requestService:inicio_gestor",
+        "usecase:listVeiculo",
+        "usecase:listMotorista",
+        "usecase:listAbastecimento",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:inicio_motorista",
+      "artifactType": "httpController",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/http/controllers/inicio_motorista.defs.ts",
+      "action": "create",
+      "identity": "inicio_motorista",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos"
+      ],
+      "dependsOn": [
+        "requestService:inicio_motorista",
+        "usecase:listVeiculo",
+        "usecase:listAbastecimento",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:manutencao_veiculo",
+      "artifactType": "httpController",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/http/controllers/manutencao_veiculo.defs.ts",
+      "action": "create",
+      "identity": "manutencao_veiculo",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.manutencao_veiculo.abrirOrdem",
+        "endpoint:manutencaoFrota.manutencao_veiculo.cadastrarPlano",
+        "endpoint:manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo",
+        "endpoint:manutencaoFrota.manutencao_veiculo.listVeiculo"
+      ],
+      "dependsOn": [
+        "requestService:manutencao_veiculo",
+        "usecase:createOrdemManutencao",
+        "usecase:createPlanoManutencao",
+        "usecase:listPlanoManutencao",
+        "usecase:listOrdemManutencao",
+        "usecase:listAbastecimento",
+        "usecase:listVeiculo",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:meus_veiculos_selecao",
+      "artifactType": "httpController",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/http/controllers/meus_veiculos_selecao.defs.ts",
+      "action": "create",
+      "identity": "meus_veiculos_selecao",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos"
+      ],
+      "dependsOn": [
+        "requestService:meus_veiculos_selecao",
+        "usecase:listVeiculo",
+        "usecase:getVeiculo",
+        "usecase:listAbastecimento",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:motoristas",
+      "artifactType": "httpController",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/http/controllers/motoristas.defs.ts",
+      "action": "create",
+      "identity": "motoristas",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.motoristas.consultarMotorista",
+        "endpoint:manutencaoFrota.motoristas.localizarMotoristas"
+      ],
+      "dependsOn": [
+        "requestService:motoristas",
+        "usecase:getMotorista",
+        "usecase:listMotorista",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:veiculo_atribuido",
+      "artifactType": "httpController",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/http/controllers/veiculo_atribuido.defs.ts",
+      "action": "create",
+      "identity": "veiculo_atribuido",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido",
+        "endpoint:manutencaoFrota.veiculo_atribuido.listVeiculo",
+        "endpoint:manutencaoFrota.veiculo_atribuido.salvarAbastecimento"
+      ],
+      "dependsOn": [
+        "requestService:veiculo_atribuido",
+        "usecase:getVeiculo",
+        "usecase:listAbastecimento",
+        "usecase:listVeiculo",
+        "usecase:createAbastecimento",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "controller:veiculos_da_frota_selecao",
+      "artifactType": "httpController",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/http/controllers/veiculos_da_frota_selecao.defs.ts",
+      "action": "create",
+      "identity": "veiculos_da_frota_selecao",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.veiculos_da_frota_selecao.listarVeiculosFrota"
+      ],
+      "dependsOn": [
+        "requestService:veiculos_da_frota_selecao",
+        "usecase:listVeiculo",
+        "usecase:listAbastecimento",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "integration:outbound",
+      "artifactType": "integrationOutbound",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/integration/outbound.defs.ts",
+      "action": "create",
+      "identity": "outbound",
+      "ownerRefs": [
+        "event:abastecimentoRegistrado",
+        "event:planoManutencaoCadastrado",
+        "event:ordemManutencaoAberta"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "table:abastecimento",
+      "artifactType": "table",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/persistence/abastecimento.defs.ts",
+      "action": "create",
+      "identity": "abastecimento",
+      "ownerRefs": [
+        "table:abastecimento"
+      ],
+      "dependsOn": [
+        "entity:Abastecimento"
+      ]
+    },
+    {
+      "id": "adapter:AbastecimentoRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/persistence/abastecimentoRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "AbastecimentoRepository",
+      "ownerRefs": [
+        "port:AbastecimentoRepository",
+        "table:abastecimento"
+      ],
+      "dependsOn": [
+        "port:AbastecimentoRepository",
+        "table:abastecimento"
+      ]
+    },
+    {
+      "id": "table:ordemManutencao",
+      "artifactType": "table",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/persistence/ordemManutencao.defs.ts",
+      "action": "create",
+      "identity": "ordemManutencao",
+      "ownerRefs": [
+        "table:ordemManutencao"
+      ],
+      "dependsOn": [
+        "entity:OrdemManutencao"
+      ]
+    },
+    {
+      "id": "adapter:OrdemManutencaoRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/persistence/ordemManutencaoRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "OrdemManutencaoRepository",
+      "ownerRefs": [
+        "port:OrdemManutencaoRepository",
+        "table:ordemManutencao"
+      ],
+      "dependsOn": [
+        "port:OrdemManutencaoRepository",
+        "table:ordemManutencao"
+      ]
+    },
+    {
+      "id": "table:planoManutencao",
+      "artifactType": "table",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/persistence/planoManutencao.defs.ts",
+      "action": "create",
+      "identity": "planoManutencao",
+      "ownerRefs": [
+        "table:planoManutencao"
+      ],
+      "dependsOn": [
+        "entity:PlanoManutencao"
+      ]
+    },
+    {
+      "id": "adapter:PlanoManutencaoRepository",
+      "artifactType": "repositoryAdapter",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/persistence/planoManutencaoRepositoryAdapter.defs.ts",
+      "action": "create",
+      "identity": "PlanoManutencaoRepository",
+      "ownerRefs": [
+        "port:PlanoManutencaoRepository",
+        "table:planoManutencao"
+      ],
+      "dependsOn": [
+        "port:PlanoManutencaoRepository",
+        "table:planoManutencao"
+      ]
+    },
+    {
+      "id": "registration:repositories",
+      "artifactType": "repositoryRegistration",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/persistence/registerRepositories.defs.ts",
+      "action": "create",
+      "identity": "registerRepositories",
+      "ownerRefs": [
+        "adapter:AbastecimentoRepository",
+        "adapter:OrdemManutencaoRepository",
+        "adapter:PlanoManutencaoRepository"
+      ],
+      "dependsOn": [
+        "adapter:AbastecimentoRepository",
+        "adapter:OrdemManutencaoRepository",
+        "adapter:PlanoManutencaoRepository"
+      ]
+    },
+    {
+      "id": "seeds:persistence",
+      "artifactType": "persistenceSeeds",
+      "defPath": "l1/manutencaoFrota/layer_1_external/adapters/persistence/seeds.defs.ts",
+      "action": "create",
+      "identity": "seeds",
+      "ownerRefs": [
+        "table:abastecimento",
+        "table:ordemManutencao",
+        "table:planoManutencao"
+      ],
+      "dependsOn": [
+        "table:abastecimento",
+        "table:ordemManutencao",
+        "table:planoManutencao"
+      ]
+    },
+    {
+      "id": "auth:authorityMap",
+      "artifactType": "authorityMap",
+      "defPath": "l1/manutencaoFrota/layer_1_external/auth/authorityMap.defs.ts",
+      "action": "create",
+      "identity": "authorityMap",
+      "ownerRefs": [
+        "grant:consultarVeiculosAtribuidos",
+        "grant:gerirCadastrosFrota",
+        "grant:gerirManutencao",
+        "grant:gestorEstatisticaAbastecimento",
+        "grant:registrarAbastecimento"
+      ],
+      "dependsOn": [
+        "scope:access"
+      ]
+    },
+    {
+      "id": "port:AbastecimentoRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/manutencaoFrota/layer_2_application/ports/abastecimentoRepository.defs.ts",
+      "action": "create",
+      "identity": "AbastecimentoRepository",
+      "ownerRefs": [
+        "port:AbastecimentoRepository"
+      ],
+      "dependsOn": [
+        "entity:Abastecimento"
+      ]
+    },
+    {
+      "id": "port:OrdemManutencaoRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/manutencaoFrota/layer_2_application/ports/ordemManutencaoRepository.defs.ts",
+      "action": "create",
+      "identity": "OrdemManutencaoRepository",
+      "ownerRefs": [
+        "port:OrdemManutencaoRepository"
+      ],
+      "dependsOn": [
+        "entity:OrdemManutencao"
+      ]
+    },
+    {
+      "id": "port:PlanoManutencaoRepository",
+      "artifactType": "repositoryPort",
+      "defPath": "l1/manutencaoFrota/layer_2_application/ports/planoManutencaoRepository.defs.ts",
+      "action": "create",
+      "identity": "PlanoManutencaoRepository",
+      "ownerRefs": [
+        "port:PlanoManutencaoRepository"
+      ],
+      "dependsOn": [
+        "entity:PlanoManutencao"
+      ]
+    },
+    {
+      "id": "requestService:cadastro_veiculos",
+      "artifactType": "requestService",
+      "defPath": "l1/manutencaoFrota/layer_2_application/requests/cadastro_veiculos.defs.ts",
+      "action": "create",
+      "identity": "cadastro_veiculos",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.cadastro_veiculos.listarVeiculosFrota",
+        "endpoint:manutencaoFrota.cadastro_veiculos.obterVeiculo"
+      ],
+      "dependsOn": [
+        "usecase:getVeiculo",
+        "usecase:listAbastecimento"
+      ]
+    },
+    {
+      "id": "requestService:inicio_gestor",
+      "artifactType": "requestService",
+      "defPath": "l1/manutencaoFrota/layer_2_application/requests/inicio_gestor.defs.ts",
+      "action": "create",
+      "identity": "inicio_gestor",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.inicio_gestor.resumoFrota"
+      ],
+      "dependsOn": [
+        "usecase:listVeiculo",
+        "usecase:listMotorista",
+        "usecase:listAbastecimento"
+      ]
+    },
+    {
+      "id": "requestService:inicio_motorista",
+      "artifactType": "requestService",
+      "defPath": "l1/manutencaoFrota/layer_2_application/requests/inicio_motorista.defs.ts",
+      "action": "create",
+      "identity": "inicio_motorista",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos"
+      ],
+      "dependsOn": [
+        "usecase:listVeiculo",
+        "usecase:listAbastecimento"
+      ]
+    },
+    {
+      "id": "requestService:manutencao_veiculo",
+      "artifactType": "requestService",
+      "defPath": "l1/manutencaoFrota/layer_2_application/requests/manutencao_veiculo.defs.ts",
+      "action": "create",
+      "identity": "manutencao_veiculo",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.manutencao_veiculo.abrirOrdem",
+        "endpoint:manutencaoFrota.manutencao_veiculo.cadastrarPlano",
+        "endpoint:manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo",
+        "endpoint:manutencaoFrota.manutencao_veiculo.listVeiculo"
+      ],
+      "dependsOn": [
+        "usecase:createOrdemManutencao",
+        "usecase:createPlanoManutencao",
+        "usecase:listPlanoManutencao",
+        "usecase:listOrdemManutencao",
+        "usecase:listAbastecimento",
+        "usecase:listVeiculo"
+      ]
+    },
+    {
+      "id": "requestService:meus_veiculos_selecao",
+      "artifactType": "requestService",
+      "defPath": "l1/manutencaoFrota/layer_2_application/requests/meus_veiculos_selecao.defs.ts",
+      "action": "create",
+      "identity": "meus_veiculos_selecao",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos"
+      ],
+      "dependsOn": [
+        "usecase:listVeiculo",
+        "usecase:getVeiculo",
+        "usecase:listAbastecimento"
+      ]
+    },
+    {
+      "id": "requestService:motoristas",
+      "artifactType": "requestService",
+      "defPath": "l1/manutencaoFrota/layer_2_application/requests/motoristas.defs.ts",
+      "action": "create",
+      "identity": "motoristas",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.motoristas.consultarMotorista",
+        "endpoint:manutencaoFrota.motoristas.localizarMotoristas"
+      ],
+      "dependsOn": [
+        "usecase:getMotorista",
+        "usecase:listMotorista"
+      ]
+    },
+    {
+      "id": "requestService:veiculo_atribuido",
+      "artifactType": "requestService",
+      "defPath": "l1/manutencaoFrota/layer_2_application/requests/veiculo_atribuido.defs.ts",
+      "action": "create",
+      "identity": "veiculo_atribuido",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido",
+        "endpoint:manutencaoFrota.veiculo_atribuido.listVeiculo",
+        "endpoint:manutencaoFrota.veiculo_atribuido.salvarAbastecimento"
+      ],
+      "dependsOn": [
+        "usecase:getVeiculo",
+        "usecase:listAbastecimento",
+        "usecase:listVeiculo",
+        "usecase:createAbastecimento"
+      ]
+    },
+    {
+      "id": "requestService:veiculos_da_frota_selecao",
+      "artifactType": "requestService",
+      "defPath": "l1/manutencaoFrota/layer_2_application/requests/veiculos_da_frota_selecao.defs.ts",
+      "action": "create",
+      "identity": "veiculos_da_frota_selecao",
+      "ownerRefs": [
+        "endpoint:manutencaoFrota.veiculos_da_frota_selecao.listarVeiculosFrota"
+      ],
+      "dependsOn": [
+        "usecase:listVeiculo",
+        "usecase:listAbastecimento"
+      ]
+    },
+    {
+      "id": "scope:access",
+      "artifactType": "accessScope",
+      "defPath": "l1/manutencaoFrota/layer_2_application/scope/accessScope.defs.ts",
+      "action": "create",
+      "identity": "accessScope",
+      "ownerRefs": [
+        "grant:consultarVeiculosAtribuidos",
+        "grant:gerirCadastrosFrota",
+        "grant:gerirManutencao",
+        "grant:gestorEstatisticaAbastecimento",
+        "grant:registrarAbastecimento"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "usecase:createAbastecimento",
+      "artifactType": "usecase",
+      "defPath": "l1/manutencaoFrota/layer_2_application/usecases/createAbastecimento.defs.ts",
+      "action": "create",
+      "identity": "createAbastecimento",
+      "ownerRefs": [
+        "usecase:createAbastecimento",
+        "endpoint:manutencaoFrota.veiculo_atribuido.salvarAbastecimento"
+      ],
+      "dependsOn": [
+        "entity:Abastecimento",
+        "port:AbastecimentoRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createOrdemManutencao",
+      "artifactType": "usecase",
+      "defPath": "l1/manutencaoFrota/layer_2_application/usecases/createOrdemManutencao.defs.ts",
+      "action": "create",
+      "identity": "createOrdemManutencao",
+      "ownerRefs": [
+        "usecase:createOrdemManutencao",
+        "endpoint:manutencaoFrota.manutencao_veiculo.abrirOrdem"
+      ],
+      "dependsOn": [
+        "entity:OrdemManutencao",
+        "port:OrdemManutencaoRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:createPlanoManutencao",
+      "artifactType": "usecase",
+      "defPath": "l1/manutencaoFrota/layer_2_application/usecases/createPlanoManutencao.defs.ts",
+      "action": "create",
+      "identity": "createPlanoManutencao",
+      "ownerRefs": [
+        "usecase:createPlanoManutencao",
+        "endpoint:manutencaoFrota.manutencao_veiculo.cadastrarPlano"
+      ],
+      "dependsOn": [
+        "entity:PlanoManutencao",
+        "port:PlanoManutencaoRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:getMotorista",
+      "artifactType": "usecase",
+      "defPath": "l1/manutencaoFrota/layer_2_application/usecases/getMotorista.defs.ts",
+      "action": "create",
+      "identity": "getMotorista",
+      "ownerRefs": [
+        "usecase:getMotorista",
+        "endpoint:manutencaoFrota.motoristas.consultarMotorista"
+      ],
+      "dependsOn": [
+        "entity:Motorista",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:getVeiculo",
+      "artifactType": "usecase",
+      "defPath": "l1/manutencaoFrota/layer_2_application/usecases/getVeiculo.defs.ts",
+      "action": "create",
+      "identity": "getVeiculo",
+      "ownerRefs": [
+        "usecase:getVeiculo",
+        "endpoint:manutencaoFrota.cadastro_veiculos.listarVeiculosFrota",
+        "endpoint:manutencaoFrota.cadastro_veiculos.obterVeiculo",
+        "endpoint:manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos",
+        "endpoint:manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido"
+      ],
+      "dependsOn": [
+        "entity:Veiculo",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listAbastecimento",
+      "artifactType": "usecase",
+      "defPath": "l1/manutencaoFrota/layer_2_application/usecases/listAbastecimento.defs.ts",
+      "action": "create",
+      "identity": "listAbastecimento",
+      "ownerRefs": [
+        "usecase:listAbastecimento",
+        "endpoint:manutencaoFrota.cadastro_veiculos.listarVeiculosFrota",
+        "endpoint:manutencaoFrota.cadastro_veiculos.obterVeiculo",
+        "endpoint:manutencaoFrota.inicio_gestor.resumoFrota",
+        "endpoint:manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos",
+        "endpoint:manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo",
+        "endpoint:manutencaoFrota.manutencao_veiculo.listVeiculo",
+        "endpoint:manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos",
+        "endpoint:manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido",
+        "endpoint:manutencaoFrota.veiculo_atribuido.listVeiculo",
+        "endpoint:manutencaoFrota.veiculos_da_frota_selecao.listarVeiculosFrota"
+      ],
+      "dependsOn": [
+        "entity:Abastecimento",
+        "port:AbastecimentoRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listMotorista",
+      "artifactType": "usecase",
+      "defPath": "l1/manutencaoFrota/layer_2_application/usecases/listMotorista.defs.ts",
+      "action": "create",
+      "identity": "listMotorista",
+      "ownerRefs": [
+        "usecase:listMotorista",
+        "endpoint:manutencaoFrota.inicio_gestor.resumoFrota",
+        "endpoint:manutencaoFrota.motoristas.localizarMotoristas"
+      ],
+      "dependsOn": [
+        "entity:Motorista",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listOrdemManutencao",
+      "artifactType": "usecase",
+      "defPath": "l1/manutencaoFrota/layer_2_application/usecases/listOrdemManutencao.defs.ts",
+      "action": "create",
+      "identity": "listOrdemManutencao",
+      "ownerRefs": [
+        "usecase:listOrdemManutencao",
+        "endpoint:manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo"
+      ],
+      "dependsOn": [
+        "entity:OrdemManutencao",
+        "port:OrdemManutencaoRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listPlanoManutencao",
+      "artifactType": "usecase",
+      "defPath": "l1/manutencaoFrota/layer_2_application/usecases/listPlanoManutencao.defs.ts",
+      "action": "create",
+      "identity": "listPlanoManutencao",
+      "ownerRefs": [
+        "usecase:listPlanoManutencao",
+        "endpoint:manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo"
+      ],
+      "dependsOn": [
+        "entity:PlanoManutencao",
+        "port:PlanoManutencaoRepository",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "usecase:listVeiculo",
+      "artifactType": "usecase",
+      "defPath": "l1/manutencaoFrota/layer_2_application/usecases/listVeiculo.defs.ts",
+      "action": "create",
+      "identity": "listVeiculo",
+      "ownerRefs": [
+        "usecase:listVeiculo",
+        "endpoint:manutencaoFrota.inicio_gestor.resumoFrota",
+        "endpoint:manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos",
+        "endpoint:manutencaoFrota.manutencao_veiculo.listVeiculo",
+        "endpoint:manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos",
+        "endpoint:manutencaoFrota.veiculo_atribuido.listVeiculo",
+        "endpoint:manutencaoFrota.veiculos_da_frota_selecao.listarVeiculosFrota"
+      ],
+      "dependsOn": [
+        "entity:Veiculo",
+        "scope:access"
+      ]
+    },
+    {
+      "id": "entity:Abastecimento",
+      "artifactType": "domainEntity",
+      "defPath": "l1/manutencaoFrota/layer_3_domain/entities/abastecimento.defs.ts",
+      "action": "create",
+      "identity": "Abastecimento",
+      "ownerRefs": [
+        "usecase:createAbastecimento",
+        "usecase:listAbastecimento"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:Motorista",
+      "artifactType": "domainEntity",
+      "defPath": "l1/manutencaoFrota/layer_3_domain/entities/motorista.defs.ts",
+      "action": "create",
+      "identity": "Motorista",
+      "ownerRefs": [
+        "usecase:getMotorista",
+        "usecase:listMotorista"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:OrdemManutencao",
+      "artifactType": "domainEntity",
+      "defPath": "l1/manutencaoFrota/layer_3_domain/entities/ordemManutencao.defs.ts",
+      "action": "create",
+      "identity": "OrdemManutencao",
+      "ownerRefs": [
+        "usecase:createOrdemManutencao",
+        "usecase:listOrdemManutencao"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:PlanoManutencao",
+      "artifactType": "domainEntity",
+      "defPath": "l1/manutencaoFrota/layer_3_domain/entities/planoManutencao.defs.ts",
+      "action": "create",
+      "identity": "PlanoManutencao",
+      "ownerRefs": [
+        "usecase:createPlanoManutencao",
+        "usecase:listPlanoManutencao"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "entity:Veiculo",
+      "artifactType": "domainEntity",
+      "defPath": "l1/manutencaoFrota/layer_3_domain/entities/veiculo.defs.ts",
+      "action": "create",
+      "identity": "Veiculo",
+      "ownerRefs": [
+        "usecase:getVeiculo",
+        "usecase:listVeiculo"
+      ],
+      "dependsOn": []
+    }
+  ],
+  "removed": [],
+  "problems": [
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/cadastro_veiculos.defs.ts",
+      "message": "Route manutencaoFrota.cadastro_veiculos.listarVeiculosFrota input.busca is not derived: Input busca is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "manutencaoFrota.cadastro_veiculos.listarVeiculosFrota"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.abrirOrdem output.id is not derived: Output id is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.abrirOrdem"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.abrirOrdem output.veiculoId is not derived: Output veiculoId is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.abrirOrdem"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.abrirOrdem output.planoManutencaoId is not derived: Output planoManutencaoId is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.abrirOrdem"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.abrirOrdem output.motivo is not derived: Output motivo is a value ('preventivaVencida' | 'defeito'), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.abrirOrdem"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.abrirOrdem output.dataEntrada is not derived: Output dataEntrada is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.abrirOrdem"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.abrirOrdem output.dataSaida is not derived: Output dataSaida is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.abrirOrdem"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.abrirOrdem output.oficina is not derived: Output oficina is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.abrirOrdem"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.abrirOrdem output.descricao is not derived: Output descricao is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.abrirOrdem"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.abrirOrdem output.custo is not derived: Output custo is a value (Money), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.abrirOrdem"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.cadastrarPlano output.id is not derived: Output id is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.cadastrarPlano"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.cadastrarPlano output.veiculoId is not derived: Output veiculoId is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.cadastrarPlano"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.cadastrarPlano output.tipo is not derived: Output tipo is a value ('km' | 'months'), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.cadastrarPlano"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.cadastrarPlano output.intervalo is not derived: Output intervalo is a value (number), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.cadastrarPlano"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo output.id is not derived: Output id is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo output.plate is not derived: Output plate is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo output.model is not derived: Output model is a value (string), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo output.year is not derived: Output year is a value (number), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo output.quilometragemAtual is not derived: Output quilometragemAtual is a value (number), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo output.avisoPreventiva is not derived: Output avisoPreventiva is a value (boolean), not an interface; no entity owns it.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/manutencao_veiculo.defs.ts",
+      "message": "Route manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo input.veiculoId is not derived: Input veiculoId names a field of more than one output entity; the types do not say which it filters.",
+      "ownerRef": "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/meus_veiculos_selecao.defs.ts",
+      "message": "Route manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos output.veiculos.details.identification is not derived: Veiculo inside Veiculo needs one L4 relationship between them; found 0.",
+      "ownerRef": "manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/meus_veiculos_selecao.defs.ts",
+      "message": "Route manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos output.veiculos.details.assetVehicle is not derived: Veiculo inside Veiculo needs one L4 relationship between them; found 0.",
+      "ownerRef": "manutencaoFrota.meus_veiculos_selecao.listarVeiculosAtribuidos"
+    },
+    {
+      "severity": "review",
+      "code": "OUTPUT_UNRESOLVED",
+      "path": "l2/manutencaoFrota/web/contracts/veiculo_atribuido.defs.ts",
+      "message": "Route manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido input.veiculoId is not derived: Input veiculoId is not the last segment of any field of the output entities; it filters one of their text fields.",
+      "ownerRef": "manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l2/manutencaoFrota/web/contracts/cadastro_veiculos.defs.ts",
+      "message": "Route manutencaoFrota.cadastro_veiculos.listarVeiculosFrota needs Veiculo.get, which is not in the planned pool. Usecase getVeiculo was created from the contract.",
+      "ownerRef": "getVeiculo"
+    },
+    {
+      "severity": "review",
+      "code": "USECASE_FROM_CONTRACT",
+      "path": "l2/manutencaoFrota/web/contracts/motoristas.defs.ts",
+      "message": "Route manutencaoFrota.motoristas.consultarMotorista needs Motorista.get, which is not in the planned pool. Usecase getMotorista was created from the contract.",
+      "ownerRef": "getMotorista"
+    }
+  ],
+  "consumersReleased": true,
+  "snapshotHash": "sha256:99b31a1d82ca6022833687fe9946f04eff31cdf930bd7e611d33626dc235c1b8"
+}
