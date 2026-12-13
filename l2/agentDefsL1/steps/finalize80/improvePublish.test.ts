@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { installStudio } from '/_102021_/l2/agentDefsL1/helpers/d1TestHost.js';
 import { parseD1Source } from '/_102021_/l2/agentDefsL1/steps/input20/source.js';
 import type { D1FinalizeReport } from '/_102021_/l2/agentDefsL1/steps/finalize80/contracts.js';
-import { improveContributions, type ImproveReportInput } from '/_102021_/l2/agentDefsL1/steps/finalize80/improveReport.js';
+import { improveContributions, type ImproveReportInput, type ImproveReportRequest } from '/_102021_/l2/agentDefsL1/steps/finalize80/improveReport.js';
 import { publishDerivedImprove } from '/_102021_/l2/agentDefsL1/steps/finalize80/improvePublish.js';
 import { readImproveStore, writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
 
@@ -37,12 +37,25 @@ function load(moduleDir: string): ImproveReportInput {
   }
   const moduleName = isRecord(moduleBody) && typeof moduleBody.moduleName === 'string' ? moduleBody.moduleName : '';
   const userLanguage = isRecord(moduleBody) && typeof moduleBody.userLanguage === 'string' ? moduleBody.userLanguage : 'en';
+  const requestDir = path.join(moduleDir, 'requests');
+  const requests: ImproveReportRequest[] = [];
+  try {
+    for (const name of readdirSync(requestDir)) {
+      if (!name.endsWith('.defs.ts')) continue;
+      requests.push({
+        path: path.posix.join('requests', name),
+        body: parseD1Source(readFileSync(path.join(requestDir, name), 'utf8'), 'defs'),
+      });
+    }
+  } catch {
+    // A control receipt has no request defs.
+  }
   return {
     moduleName,
     problems: input.problems ?? [],
     selection: input.selection,
     entities,
-    requests: [],
+    requests,
     inputPath: 'input.json',
     userLanguage,
     seenAt: FIRST_SEEN,
@@ -50,13 +63,27 @@ function load(moduleDir: string): ImproveReportInput {
   };
 }
 
-function reportedModule(): string {
+function routeNames(file: ImproveReportRequest): string[] {
+  const data = isRecord(file.body) && isRecord(file.body.data) ? file.body.data : file.body;
+  const list = isRecord(data) && Array.isArray(data.requests) ? data.requests : [];
+  return list.filter(isRecord).map(item => item.route).filter((route): route is string => typeof route === 'string');
+}
+
+/** The request file that holds the unresolved route and still reports. The full receipt is the false positive. */
+function reportedInput(): ImproveReportInput {
   const hits = readdirSync(FIXTURES)
     .filter(name => !name.startsWith('.'))
     .map(name => load(path.join(FIXTURES, name)))
-    .filter(input => improveContributions(input).length === 1);
-  assert.equal(hits.length, 1);
-  return hits[0].moduleName;
+    .flatMap(input => {
+      const unresolved = new Set(input.problems.map(problem => problem.ownerRef).filter((route): route is string => typeof route === 'string'));
+      return input.requests
+        .filter(file => routeNames(file).some(route => unresolved.has(route)))
+        .map(file => ({ ...input, requests: [file] }))
+        .filter(candidate => improveContributions(candidate).length === 1);
+    });
+  hits.sort((left, right) => left.requests[0].path.localeCompare(right.requests[0].path));
+  assert.ok(hits.length >= 1);
+  return hits[0];
 }
 
 async function put(level: number, folder: string, shortName: string, extension: string, content: string): Promise<void> {
@@ -70,7 +97,7 @@ function stub(moduleName: string, shortName: string, body: Record<string, unknow
   return put(4, folder, name, '.defs.ts', `export const artifact = ${JSON.stringify({ ...body, moduleName })} as const;\n`);
 }
 
-async function seed(moduleName: string): Promise<void> {
+async function seed(moduleName: string, requests: readonly ImproveReportRequest[]): Promise<void> {
   const dir = path.join(FIXTURES, moduleName);
   await put(4, moduleName, 'module', '.defs.ts', readFileSync(path.join(dir, 'module.defs.ts'), 'utf8'));
   await put(4, `${moduleName}/ontology`, 'index', '.defs.ts', readFileSync(path.join(dir, 'ontology/index.defs.ts'), 'utf8'));
@@ -78,9 +105,9 @@ async function seed(moduleName: string): Promise<void> {
     if (!name.endsWith('.defs.ts') || name === 'index.defs.ts') continue;
     await put(4, `${moduleName}/ontology`, name.replace(/\.defs\.ts$/, ''), '.defs.ts', readFileSync(path.join(dir, 'ontology', name), 'utf8'));
   }
-  for (const name of readdirSync(path.join(dir, 'requests'))) {
-    if (!name.endsWith('.defs.ts')) continue;
-    await put(1, `${moduleName}/layer_2_application/requests`, name.replace(/\.defs\.ts$/, ''), '.defs.ts', readFileSync(path.join(dir, 'requests', name), 'utf8'));
+  for (const file of requests) {
+    const name = path.posix.basename(file.path).replace(/\.defs\.ts$/, '');
+    await put(1, `${moduleName}/layer_2_application/requests`, name, '.defs.ts', `export const definition = ${JSON.stringify(file.body)} as const;\n`);
   }
   await stub(moduleName, 'journeys/index.defs.ts', { schemaVersion: '2026-09-10-ns5-journey-v1', journeys: [] });
   await stub(moduleName, 'rules.defs.ts', { schemaVersion: '2026-09-16-ns5-rules-v2', rules: {} });
@@ -94,10 +121,10 @@ function bareReport(): D1FinalizeReport {
 }
 
 test('finalize80 writes the contribution, a second call does not duplicate it, and a failed write is a review', async () => {
-  const moduleName = reportedModule();
-  const input = load(path.join(FIXTURES, moduleName));
+  const input = reportedInput();
+  const moduleName = input.moduleName;
   installStudio(PROJECT);
-  await seed(moduleName);
+  await seed(moduleName, input.requests);
   await writeImproveContribution(PROJECT, moduleName, [{
     moduleName,
     requirement: 'kept-by-another-producer',
@@ -132,7 +159,7 @@ test('finalize80 writes the contribution, a second call does not duplicate it, a
   assert.ok(improve && typeof improve.content === 'string' && improve.content.includes(id));
 
   installStudio(PROJECT);
-  await seed(moduleName);
+  await seed(moduleName, input.requests);
   await put(4, moduleName, 'rules', '.defs.ts', '');
   const failed = await publishDerivedImprove(PROJECT, moduleName, input, bareReport(), FIRST_SEEN);
   assert.match(failed.trace, /^IMPROVE_WRITE_FAILED: /);

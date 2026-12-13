@@ -36,11 +36,11 @@ export interface ImproveReportInput {
   baseRevision: string;
 }
 
-/** Why a derived field did not become a contribution. `2` platform, `3` a declared byWindow read, `4` unresolved leaf. */
+/** Why a derived field did not become a contribution. `2` platform, `3` a declared byWindow read, `4` unresolved leaf, `5` a route already returns the whole path on the record, `6` no measured origin. */
 export interface DerivedFieldSkip {
   requirement: string;
   leaf: string;
-  rule: 2 | 3 | 4;
+  rule: 2 | 3 | 4 | 5 | 6;
 }
 
 interface FieldRef {
@@ -62,22 +62,27 @@ interface RouteUse {
 interface Copy {
   title: (description: string) => string;
   motivation: (uses: string) => string;
-  proposed: (field: string, entity: string, origins: string) => string;
-  proposedOpen: (field: string, entity: string) => string;
+  proposed: (field: string, entity: string, origins: string, rules: string) => string;
+  impact: string;
+}
+
+/** The L4 description loses its trailing punctuation before it enters the title. */
+function stated(description: string): string {
+  return description.replace(/[\s.:;!?…]+$/u, '');
 }
 
 const COPY: Record<string, Copy> = {
   en: {
-    title: description => `${description}: the specification does not say where the value comes from`,
-    motivation: uses => `It is calculated by the L4 rule; no record of the module stores it; the specification must say which record counts and in which order; used by ${uses}.`,
-    proposed: (field, entity, origins) => `Declare in the specification how ${field} of ${entity} is obtained: for example, keep the current value on ${entity} and update it when ${origins} is recorded.`,
-    proposedOpen: (field, entity) => `Declare in the specification how ${field} of ${entity} is obtained`,
+    title: description => `${stated(description)}: no record of the module stores the value`,
+    motivation: uses => `The value is calculated from the origin; no record of the module stores it; used by ${uses}.`,
+    proposed: (field, entity, origins, rules) => `${field} of ${entity} is no longer calculated and is stored on the record; recording ${origins} updates it. ${rules}.`,
+    impact: 'the backend would only deliver the value by inventing the read rule',
   },
   'pt-BR': {
-    title: description => `${description}: a especificação não diz de onde vem o valor`,
-    motivation: uses => `É calculado pela regra do L4; nenhum registro do módulo o guarda; falta dizer qual registro vale e em que ordem; usado por ${uses}.`,
-    proposed: (field, entity, origins) => `Declarar na especificação como ${field} de ${entity} é obtido: por exemplo, guardar o valor vigente em ${entity} e atualizá-lo quando ${origins} for registrado.`,
-    proposedOpen: (field, entity) => `Declarar na especificação como ${field} de ${entity} é obtido`,
+    title: description => `${stated(description)}: nenhum registro do módulo guarda o valor`,
+    motivation: uses => `O valor é calculado a partir da origem; nenhum registro do módulo o guarda; usado por ${uses}.`,
+    proposed: (field, entity, origins, rules) => `${field} de ${entity} deixa de ser calculado e passa a ser guardado no registro; registrar ${origins} o atualiza. ${rules}.`,
+    impact: 'o backend só entregaria o valor inventando a regra de leitura',
   },
 };
 
@@ -166,7 +171,7 @@ interface ParsedRequest {
   route: string;
   uses: string[];
   rules: string[];
-  outputs: Array<{ kind: string; entity: string; rules: string[]; fieldLeaves: string[] }>;
+  outputs: Array<{ kind: string; entity: string; rules: string[]; fieldLeaves: string[]; fieldPaths: string[] }>;
 }
 
 function parsedRequests(requests: readonly ImproveReportRequest[]): ParsedRequest[] {
@@ -190,6 +195,7 @@ function parsedRequests(requests: readonly ImproveReportRequest[]): ParsedReques
             const path = text(field.path) || text(field.field);
             return path.slice(path.lastIndexOf('.') + 1);
           }).filter(Boolean),
+          fieldPaths: (Array.isArray(row.fields) ? row.fields : []).filter(isRecord).map(field => text(field.path) || text(field.field)).filter(Boolean),
         })),
       });
     }
@@ -243,11 +249,36 @@ function joinUses(uses: readonly RouteUse[]): string {
   return [...routes, ...rules].join(', ');
 }
 
+/** Some route returns this field on its own record, whole path, not the leaf. */
+function resolvedOnRecord(field: FieldRef, requests: readonly ParsedRequest[]): boolean {
+  return requests.some(request => request.outputs.some(output => output.entity === field.entityId && output.fieldPaths.includes(field.path)));
+}
+
+/** Rule ids on the routes that show the field and that name the field. */
+function citingRules(field: FieldRef, uses: readonly RouteUse[], requests: readonly ParsedRequest[]): string[] {
+  const routes = new Set(uses.map(item => item.route));
+  const ids = new Set<string>();
+  for (const request of requests) {
+    if (!routes.has(request.route)) continue;
+    for (const rule of [...request.rules, ...request.outputs.flatMap(output => output.rules)]) {
+      if (rule.includes(field.leaf)) ids.add(rule);
+    }
+  }
+  return [...ids].sort();
+}
+
+function evidenceOf(inputPath: string, uses: readonly RouteUse[], requests: readonly ParsedRequest[]): string[] {
+  const routes = new Set(uses.map(item => item.route));
+  const files = requests.filter(request => routes.has(request.route)).map(request => request.path);
+  return [...new Set([inputPath, ...files].filter(Boolean))].sort();
+}
+
 /** The first condition that removes each derived field. A field that would be reported is absent. */
 export function derivedFieldSkips(input: ImproveReportInput): DerivedFieldSkip[] {
   void input.selection;
   const fields = derivedFields(input.moduleName, input.entities);
   const asked = unresolvedByLeaf(input.problems);
+  const requests = parsedRequests(input.requests);
   const skips: DerivedFieldSkip[] = [];
   for (const field of fields) {
     const requirement = `${field.entityId}.${field.path}`;
@@ -260,7 +291,17 @@ export function derivedFieldSkips(input: ImproveReportInput): DerivedFieldSkip[]
       continue;
     }
     const matches = fields.filter(item => item.moduleOwned && item.leaf === field.leaf);
-    if (matches.length !== 1 || !asked.has(field.leaf)) skips.push({ requirement, leaf: field.leaf, rule: 4 });
+    if (matches.length !== 1 || !asked.has(field.leaf)) {
+      skips.push({ requirement, leaf: field.leaf, rule: 4 });
+      continue;
+    }
+    if (resolvedOnRecord(field, requests)) {
+      skips.push({ requirement, leaf: field.leaf, rule: 5 });
+      continue;
+    }
+    const routes = asked.get(field.leaf) ?? [];
+    const origins = [...new Set(usesOf(field, routes, requests).flatMap(item => item.origins))];
+    if (origins.length === 0) skips.push({ requirement, leaf: field.leaf, rule: 6 });
   }
   return skips;
 }
@@ -272,15 +313,16 @@ export function improveContributions(input: ImproveReportInput): ImproveContribu
   const asked = unresolvedByLeaf(input.problems);
   const requests = parsedRequests(input.requests);
   const copy = copyOf(input.userLanguage);
-  const evidenceRefs = [input.inputPath, ...input.requests.map(item => item.path)].filter(Boolean).sort();
   const contributions: ImproveContribution[] = [];
   for (const field of fields) {
     if (!field.moduleOwned || field.windowRead) continue;
     const matches = fields.filter(item => item.moduleOwned && item.leaf === field.leaf);
     const routes = asked.get(field.leaf);
     if (matches.length !== 1 || !routes) continue;
+    if (resolvedOnRecord(field, requests)) continue;
     const uses = usesOf(field, routes, requests);
     const origins = [...new Set(uses.flatMap(item => item.origins))].sort();
+    if (origins.length === 0) continue;
     const requirement = `${field.entityId}.${field.path}`;
     contributions.push({
       moduleName: input.moduleName,
@@ -292,7 +334,7 @@ export function improveContributions(input: ImproveReportInput): ImproveContribu
       title: copy.title(field.description),
       motivation: copy.motivation(joinUses(uses)),
       priority: 'must',
-      proposedChange: origins.length > 0 ? copy.proposed(field.leaf, field.entityId, origins.join(', ')) : copy.proposedOpen(field.leaf, field.entityId),
+      proposedChange: copy.proposed(field.leaf, field.entityId, origins.join(', '), citingRules(field, uses, requests).join(', ')),
       verificationStatus: 'verified',
       classification: 'moduleGap',
       source: {
@@ -300,8 +342,8 @@ export function improveContributions(input: ImproveReportInput): ImproveContribu
         layer: 'L1',
         authorId: 'agentDefsL1',
         code: CAUSE,
-        evidenceRefs,
-        impact: 'o backend só entregaria o valor inventando a regra de leitura',
+        evidenceRefs: evidenceOf(input.inputPath, uses, requests),
+        impact: copy.impact,
       },
     });
   }

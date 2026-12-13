@@ -70,36 +70,50 @@ function modules(): string[] {
   return readdirSync(FIXTURES).filter(name => !name.startsWith('.')).sort();
 }
 
-test('one calculated field without a declared read is reported; the controls report nothing', () => {
-  const reports = modules().map(name => ({ name, input: load(path.join(FIXTURES, name)) }));
-  const hits = reports.filter(item => improveContributions(item.input).length > 0);
-  assert.equal(hits.length, 1, hits.map(item => item.name).join(','));
-  const input = hits[0].input;
-  const [report] = improveContributions(input);
-  assert.equal(report.requirement, `Veiculo.details.${input.moduleName}.quilometragemAtual`);
-  assert.equal(report.target, report.requirement);
-  assert.equal(report.cause, 'DERIVED_SOURCE_UNDECLARED');
-  assert.equal(input.userLanguage, 'pt-BR');
-  assert.match(report.title, /Quilometragem atual do veículo: é a quilometragem do painel do abastecimento mais recente registrado para o veículo\./);
-  assert.match(report.title, /a especificação não diz de onde vem o valor$/);
-  assert.match(report.motivation, /getManutencaoVeiculo/);
-  assert.match(report.motivation, /listarVeiculosFrota/);
-  assert.match(report.motivation, /veiculoAlemKmProximaPreventiva/);
-  assert.equal(report.motivation.includes('avisoPreventiva'), false);
-  assert.match(report.proposedChange ?? '', /como quilometragemAtual de Veiculo é obtido: por exemplo, guardar o valor vigente em Veiculo e atualizá-lo quando Abastecimento for registrado\.$/);
-  assert.equal((report.proposedChange ?? '').includes('tabela') || (report.proposedChange ?? '').includes('coluna'), false);
-  assert.equal(report.classification, 'moduleGap');
-  assert.equal(report.verificationStatus, 'verified');
-  assert.equal(report.priority, 'must');
-  assert.equal(report.source?.producer, 'agentDefsL1');
-  assert.equal(report.source?.layer, 'L1');
-  assert.equal(report.source?.authorId, 'agentDefsL1');
-  assert.equal(report.source?.code, 'DERIVED_SOURCE_UNDECLARED');
-  assert.equal(report.source?.impact, 'o backend só entregaria o valor inventando a regra de leitura');
-  assert.ok(report.source?.evidenceRefs.includes('input.json'));
-  assert.deepEqual(improveContributions(input), improveContributions(input));
+interface S1Checks {
+  entity: string;
+  leaf: string;
+  ruleId: string;
+  onlyRoute: string;
+  absentEvidence: string[];
+  banned: string[];
+  titleJunction: string;
+  'pt-BR': { stopsCalculated: string; impact: string };
+  en: { stopsCalculated: string; impact: string };
+}
 
-  const controls = reports.filter(item => item !== hits[0]);
+function keepRoute(body: unknown, route: string): unknown {
+  if (!isRecord(body)) return body;
+  const data = isRecord(body.data) ? body.data : body;
+  if (!isRecord(data) || !Array.isArray(data.requests)) return body;
+  const requests = data.requests.filter(item => isRecord(item) && item.route === route);
+  if (data === body) return { ...body, requests };
+  return { ...body, data: { ...data, requests } };
+}
+
+function dropListUses(body: unknown): unknown {
+  if (!isRecord(body)) return body;
+  const data = isRecord(body.data) ? body.data : body;
+  if (!isRecord(data) || !Array.isArray(data.requests)) return body;
+  const requests = data.requests.map(item => {
+    if (!isRecord(item) || !Array.isArray(item.uses)) return item;
+    return { ...item, uses: item.uses.filter(use => typeof use !== 'string' || !use.startsWith('list')) };
+  });
+  if (data === body) return { ...body, requests };
+  return { ...body, data: { ...data, requests } };
+}
+
+test('a route that already returns the field on its record is not reported; a route that does not still is', () => {
+  const reports = modules().map(name => ({ name, input: load(path.join(FIXTURES, name)) }));
+  const frota = reports.find(item => derivedFieldSkips(item.input).some(skip => skip.rule === 5));
+  assert.ok(frota);
+  const checks = JSON.parse(readFileSync(path.join(FIXTURES, frota.name, 's1-checks.json'), 'utf8')) as S1Checks;
+  assert.deepEqual(improveContributions(frota.input), []);
+  const skipped = derivedFieldSkips(frota.input).filter(skip => skip.leaf === checks.leaf && skip.rule === 5);
+  assert.equal(skipped.length, 1);
+  assert.equal(skipped[0].requirement, `${checks.entity}.details.${frota.input.moduleName}.${checks.leaf}`);
+
+  const controls = reports.filter(item => item !== frota);
   assert.equal(controls.length, 4);
   for (const control of controls) assert.deepEqual(improveContributions(control.input), []);
 
@@ -112,4 +126,50 @@ test('one calculated field without a declared read is reported; the controls rep
   const measures = skips.filter(skip => PANEL_LEAVES.includes(skip.leaf));
   assert.equal(measures.length, PANEL_LEAVES.length);
   assert.ok(measures.every(skip => skip.rule === 3), 'rule 3: the entity declares a window read');
+
+  const route = frota.input.requests.flatMap(file => {
+    const data = isRecord(file.body) && isRecord(file.body.data) ? file.body.data : file.body;
+    const list = isRecord(data) && Array.isArray(data.requests) ? data.requests : [];
+    return list.filter(isRecord).map(item => item.route).filter((item): item is string => typeof item === 'string' && item.endsWith(checks.onlyRoute));
+  });
+  assert.equal(route.length, 1);
+  const open: ImproveReportInput = {
+    ...frota.input,
+    requests: frota.input.requests.map(file => ({ ...file, body: keepRoute(file.body, route[0]) })).filter(file => {
+      const data = isRecord(file.body) && isRecord(file.body.data) ? file.body.data : file.body;
+      return isRecord(data) && Array.isArray(data.requests) && data.requests.length > 0;
+    }),
+  };
+  for (const language of ['pt-BR', 'en'] as const) {
+    const [report] = improveContributions({ ...open, userLanguage: language });
+    const text = checks[language];
+    assert.ok(report, language);
+    assert.equal(report.requirement, `${checks.entity}.details.${open.moduleName}.${checks.leaf}`);
+    assert.equal(report.target, report.requirement);
+    assert.equal(report.cause, 'DERIVED_SOURCE_UNDECLARED');
+    assert.equal(report.classification, 'moduleGap');
+    assert.equal(report.verificationStatus, 'verified');
+    assert.equal(report.priority, 'must');
+    const written = `${report.title}\n${report.motivation}\n${report.proposedChange}`;
+    for (const word of checks.banned) assert.equal(written.includes(word), false, word);
+    assert.equal(written.includes(checks.titleJunction), false);
+    assert.ok((report.proposedChange ?? '').includes(text.stopsCalculated), language);
+    assert.ok((report.proposedChange ?? '').includes(checks.ruleId));
+    assert.equal((report.proposedChange ?? '').includes('tabela') || (report.proposedChange ?? '').includes('coluna'), false);
+    assert.equal(report.source?.impact, text.impact);
+    assert.ok(report.source?.evidenceRefs.includes('input.json'));
+    for (const absent of checks.absentEvidence) {
+      assert.equal(report.source?.evidenceRefs.some(ref => ref.endsWith(absent)), false, absent);
+    }
+  }
+  assert.deepEqual(improveContributions(open), improveContributions(open));
+
+  const noOrigin: ImproveReportInput = {
+    ...open,
+    requests: open.requests.map(file => ({ ...file, body: dropListUses(file.body) })),
+  };
+  assert.deepEqual(improveContributions(noOrigin), []);
+  const own = derivedFieldSkips(noOrigin).filter(skip => skip.leaf === checks.leaf);
+  assert.equal(own.length, 1);
+  assert.equal(own[0].rule, 6);
 });
