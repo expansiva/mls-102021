@@ -462,3 +462,24 @@ test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {
   ]);
   assert.notDeepEqual(edits.edit_platformFields, edits.edit_moduleNamespace);
 });
+
+test('d1_472 s6d: column locate returns the page envelope and user locate returns nextCursor', () => {
+  const entities = frotaEntities();
+  const options = { entities };
+  const envelope = '{ items: Row[]; pageSize: number }';
+  for (const name of ['Abastecimento.defs.ts', 'OrdemManutencao.defs.ts']) {
+    const port = assemblePort('manutencaoFrota', fixtureEntity(name), null, options).port;
+    const fn = port.data.functions.find(item => item.function === 'locate_byColumn');
+    assert.equal(fn?.returns, envelope, name);
+    assert.equal(fn?.missingFromCatalog, undefined, name);
+  }
+  const motorista = assemblePort('manutencaoFrota', fixtureEntity('Motorista.defs.ts'), null, options).port;
+  const users = motorista.data.functions.find(item => item.function === 'locate_users');
+  assert.equal(users?.returns, '{ items: Row[]; nextCursor?: string }');
+  assert.equal(users?.params.find(param => param.name === 'roleTagMode')?.type, '"with" | "without"');
+  assert.equal(users?.params.find(param => param.name === 'status')?.type, '"Active" | "Inactive" | "Merged" | "Blocked" | "all"');
+  assert.equal(users?.missingFromCatalog, undefined);
+  assert.equal(tableCapabilitySignatures['read.window']?.returns, 'Row[]');
+  assert.equal(tableCapabilitySignatures['locate.byText']?.returns, 'Row[]');
+  assert.equal(mdmCapabilitySignatures['locate.byName']?.returns, 'Row[]');
+});

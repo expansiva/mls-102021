@@ -8,7 +8,7 @@ import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
 
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
-import { mdmCapabilitySignatures, tableCapabilitySignatures, type PortParam } from '/_102021_/l2/helpers/l1Defs/portSignatures.js';
+import { MISSING_RUNTIME_TYPES, mdmCapabilitySignatures, tableCapabilitySignatures, type PortParam } from '/_102021_/l2/helpers/l1Defs/portSignatures.js';
 
 export type { PortParam };
 
@@ -32,6 +32,8 @@ export interface PortFunction {
   writes?: string[];
   /** What the L4 does not state in structure. Absent when the L4 states it. */
   missingFromL4?: string[];
+  /** Params the catalog describes as a closed set and no runtime contract types. Absent when every such set is typed. */
+  missingFromCatalog?: string[];
 }
 
 export interface PortField {
@@ -653,6 +655,8 @@ export function assemblePort(
     };
     if (id === 'locate.byText' && signature.missing === 'searchFields') fn.missingFromL4 = ['searchFields'];
     if (id === 'read.mdmRecord' && signature.missing === 'mdmFk') fn.missingFromL4 = [NO_MDM_FK_REASON];
+    const missingCatalog = MISSING_RUNTIME_TYPES.filter(item => item.capability === id).map(item => item.param);
+    if (missingCatalog.length > 0) fn.missingFromCatalog = missingCatalog;
     const writes = editWrites(id, moduleName, entity, found?.hit.sentence ?? '');
     if (writes) fn.writes = writes;
     functions.push(fn);

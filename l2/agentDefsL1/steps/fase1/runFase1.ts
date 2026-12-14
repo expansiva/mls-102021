@@ -44,6 +44,8 @@ export interface Fase1Report {
     notImplemented: number;
   };
   genericSignatures: GenericSignature[];
+  /** Params left as `string` because the catalog names a closed set the runtime does not type. */
+  missingFromCatalog: Array<{ entityId: string; capability: string; param: string }>;
   calls: 0;
 }
 
@@ -178,6 +180,9 @@ function account(moduleName: string, built: ReadonlyArray<{ port: L1PortDef; dec
     entities,
     totals,
     genericSignatures: built.flatMap(item => item.genericSignatures),
+    missingFromCatalog: built.flatMap(item => item.port.data.functions.flatMap(fn =>
+      (fn.missingFromCatalog ?? []).map(param => ({ entityId: item.port.data.entityId, capability: fn.capability, param })),
+    )),
     calls: 0,
   };
 }

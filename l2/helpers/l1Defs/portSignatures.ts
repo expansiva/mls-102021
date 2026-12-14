@@ -23,10 +23,34 @@ const page = (withDefault: boolean): PortParam[] => [
   { name: 'offset', type: 'number', optional: true },
 ];
 
+/**
+ * Page envelope of `locate.byColumn`. The tdm sentence says the envelope declares the size actually used.
+ * `locate.byText`, `listByForeignKey`, `read.window` and `resample` name `findMany` or a list and do not
+ * say that envelope, so they stay `Row[]`. `locate.byName` says there is no default page size.
+ */
+const PAGE_ENVELOPE = '{ items: Row[]; pageSize: number }';
+
+/**
+ * Closed sets copied from `mls-102034/l1/mdm/layer_3_usecases/identityUsersContracts.ts`.
+ * `portSignatures.test.ts` reads that file and fails when a literal changes.
+ * `SelfRegistrationStatus`, `AccessRequestStatus` and `AccessRequestDecision` in `registrationContracts.ts`
+ * are not parameters of a catalog capability, so they are not copied here.
+ */
+export const MDM_USER_STATUS = '"Active" | "Inactive" | "Merged" | "Blocked"';
+export const MDM_LIST_USERS_STATUS = `${MDM_USER_STATUS} | "all"`;
+export const MDM_ROLE_TAG_MODE = '"with" | "without"';
+
+/**
+ * Catalog words that name a closed set and that no `*Contracts.ts` type declares.
+ * The param stays `string` and the port def lists the param in `missingFromCatalog`.
+ * Empty: every closed set the signatures use is declared in `identityUsersContracts.ts`.
+ */
+export const MISSING_RUNTIME_TYPES: readonly { capability: string; param: string }[] = [];
+
 /** `source: "table"` ids of the tdm and ddm catalogs, plus `read.mdmRecord` (source `platform`, filled from the L4). */
 export const tableCapabilitySignatures: Record<string, CapabilitySignature> = {
   'read.byId': { params: [{ name: 'id', type: 'string' }], returns: 'Row | null' },
-  'locate.byColumn': { params: [{ name: 'where', type: 'Where' }, ...page(true)], returns: 'Row[]' },
+  'locate.byColumn': { params: [{ name: 'where', type: 'Where' }, ...page(true)], returns: PAGE_ENVELOPE },
   'locate.byText': { params: [{ name: 'text', type: 'string' }, { name: 'fields', type: 'SearchFields' }], returns: 'Row[]' },
   'count': { params: [{ name: 'where', type: 'Where' }], returns: 'number' },
   'listByForeignKey': { params: [{ name: 'field', type: 'ForeignKey' }, { name: 'value', type: 'string' }], returns: 'Row[]' },
@@ -48,7 +72,6 @@ export const tableCapabilitySignatures: Record<string, CapabilitySignature> = {
 };
 
 const doc = '"SSN" | "EIN" | "Passport" | "DriversLicense" | "NationalId" | "CPF" | "CNPJ" | "VAT" | "Other"';
-const status = '"Active" | "Inactive" | "Merged" | "Blocked"';
 
 /** Every id of `mdm.capabilities`. Sentences that name a call shape supply the parameters; the rest name the one value the sentence asks for. */
 export const mdmCapabilitySignatures: Record<string, CapabilitySignature> = {
@@ -60,13 +83,13 @@ export const mdmCapabilitySignatures: Record<string, CapabilitySignature> = {
   'locate.users': {
     params: [
       { name: 'name', type: 'string', optional: true },
-      { name: 'status', type: `${status} | "all"`, optional: true, default: 'Active' },
+      { name: 'status', type: MDM_LIST_USERS_STATUS, optional: true, default: 'Active' },
       { name: 'roleTag', type: 'string', optional: true },
-      { name: 'roleTagMode', type: 'string', optional: true },
+      { name: 'roleTagMode', type: MDM_ROLE_TAG_MODE, optional: true },
       { name: 'pageSize', type: 'number', optional: true, default: 20 },
       { name: 'cursor', type: 'string', optional: true },
     ],
-    returns: 'Row[]',
+    returns: '{ items: Row[]; nextCursor?: string }',
   },
   'locate.byTag': { params: [{ name: 'tag', type: 'string' }, { name: 'namespace', type: 'string', optional: true }], returns: 'Row[]' },
   'locate.semantic': { params: [{ name: 'text', type: 'string' }], returns: 'Row[]' },
