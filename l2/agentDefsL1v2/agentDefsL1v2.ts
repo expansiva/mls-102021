@@ -8,7 +8,7 @@ export function createAgent(): IAgentAsync {
     agentName: 'agentDefsL1v2',
     agentProject: 102021,
     agentFolder: 'agentDefsL1v2',
-    agentDescription: 'L1 defs v2 — one contract route: inventory, route package, model answer, gate. Writes the accepted answer under pipeline/agentDefsL1v2/routes. Does not write defs.',
+    agentDescription: 'L1 defs v2 — one contract route: inventory, route package, model answer, gate. Writes the accepted answer as pipeline/agentDefsL1v2/routes/<page>--<route>.json. Does not write defs.',
     visibility: 'public',
     beforePromptImplicit,
     beforePromptStep,

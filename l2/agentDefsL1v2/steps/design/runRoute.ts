@@ -256,12 +256,19 @@ function attemptCost(step: mls.msg.AIAgentStep): number {
   return Number.isFinite(value) ? value : 0;
 }
 
+/** `<page>.<route>` with the module prefix removed, dots as `--`. Studio splits a shortName on `.`. */
+function routeFileShortName(moduleName: string, routeId: string): string {
+  const prefix = `${moduleName}.`;
+  const bare = routeId.startsWith(prefix) ? routeId.slice(prefix.length) : routeId;
+  return bare.replaceAll('.', '--');
+}
+
 async function writeAccepted(project: number, moduleName: string, routeId: string, body: { answer: unknown; attempts: number; cost: number }): Promise<void> {
   const info = {
     project,
     level: 1,
     folder: `${moduleName}/pipeline/agentDefsL1v2/routes`,
-    shortName: routeId,
+    shortName: routeFileShortName(moduleName, routeId),
     extension: '.json',
   };
   const text = `${JSON.stringify(body, null, 2)}\n`;

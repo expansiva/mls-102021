@@ -168,7 +168,7 @@ async function openRoute(command: string): Promise<{ ctx: mls.msg.ExecutionConte
   return { ctx, parent, step };
 }
 
-void test('d1_468 s4: /route accepts the recorded target answer and writes routes/<routeId>.json', async () => {
+void test('d1_468 s4: /route accepts the recorded target answer and writes routes/<page>--<route>.json', async () => {
   const host = readyHost();
   const agent = createAgent();
   const { ctx, parent, step } = await openRoute(`@@agentDefsL1v2 ${MODULE} /route ${ROUTE}`);
@@ -185,8 +185,9 @@ void test('d1_468 s4: /route accepts the recorded target answer and writes route
   assert.equal(done.some(intent => intent.type === 'add-step'), false);
   const status = done.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
   assert.equal(status?.status, 'completed');
-  const written = host.files[`${PROJECT}_1_${MODULE}/pipeline/agentDefsL1v2/routes/${ROUTE}.json`];
+  const written = host.files[`${PROJECT}_1_${MODULE}/pipeline/agentDefsL1v2/routes/veiculo_atribuido--carregarVeiculoAtribuido.json`];
   assert.ok(written, Object.keys(host.files).filter(key => key.includes('pipeline')).join(','));
+  assert.equal(written.shortName.includes('.'), false);
   const saved = JSON.parse(written.content) as { attempts: number; cost: number; answer: { route: string } };
   assert.equal(saved.attempts, 1);
   assert.equal(saved.cost, 0.02);
