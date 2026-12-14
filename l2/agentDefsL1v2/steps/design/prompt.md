@@ -11,6 +11,7 @@ For the single route in the human prompt:
 3. The reads, checks and writes of each use case.
 4. What the L4 does not support. Mark that with conventions 37 and 38 (`unavailable` / `unavailableWhen`, `improve` starting with `l4Gap.`).
 5. What is ambiguous. Mark that with convention 39. On `interpretation`, write only `reading` and `basedOn`. `basedOn` lists every L4 item the reading uses. Do not write `improve`. The gate sets the cause, and the same cause on several items or routes is one report (convention 40).
+6. A value the rule cites that no L4 field keeps, and that cannot be computed from L4 fields alone, is a gap (37 or 38), not an interpretation. Do not put another field of a different meaning or unit in its place (convention 43). Test the reading against every value of the enum and against the second cycle.
 
 Every call includes `want`: the output fields that call asks for. There is no omitted `want`. Every use case includes `transaction`, `single` or `none`. Omitted is not `none`. When the route is not `unavailable`, `rulesCovered` has one entry for every rule in the contract `rules` list, and the value names a use case the route calls.
 

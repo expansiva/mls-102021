@@ -10,4 +10,5 @@ Read the defs as if you had not seen them before. A point is a question the defs
 - `question` is that open question.
 - `kind` is `business` when the question is what the business requires, or `format` when no convention says how to write it.
 - A `format` point is a missing convention. Do not choose one. The planner decides it.
+- When a derived value or a rule in the defs rests on a reading (an `interpretation`), ask as `business` whether the value it stands for exists in the L4, and whether the reading holds for every enum value and after the first cycle (convention 43).
 - `points` is an empty array when the defs are clear.

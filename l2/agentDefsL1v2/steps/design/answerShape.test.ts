@@ -68,6 +68,9 @@ void test('d1_468 s4 r3: answerShape key paths match the target both ways', () =
   const conventions = readFileSync(path.join(DOCS, 'conventions.md'), 'utf8');
   assert.equal(MODULE_WORD.test(shape), false, 'answerShape names a module');
   assert.equal(MODULE_WORD.test(prompt), false, 'prompt names a module');
+  assert.match(conventions, /^43\. \*\*An interpretation does not invent data/mu, 'convention 43 missing');
+  assert.match(prompt, /convention 43/u, 'route prompt does not cite convention 43');
+  assert.match(readFileSync(path.join(DOCS, '../steps/blind/prompt.md'), 'utf8'), /convention 43/u, 'blind prompt does not cite convention 43');
 
   const fences = jsonFences(shape);
   const endpointShape = fences.find(text => text.includes('"qry | cmd"'));
