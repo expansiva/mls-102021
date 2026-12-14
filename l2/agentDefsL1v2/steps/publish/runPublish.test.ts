@@ -268,3 +268,30 @@ test('d1_469 s4: the report counts the use cases and names the ones that serve a
   assert.ok(report.singleRoute.some(row => row.usecase === 'abrirOrdemManutencao'));
   assert.equal(report.singleRoute.some(row => row.usecase === 'listarVeiculos'), false);
 });
+
+test('d1_470: a route the gate refused at the publish writes no endpoint, and the report says so', async () => {
+  const id = 'lookup';
+  const arquivo = `_${PROJECT}_/l1/${MODULE}/layer_2_application/usecases/${id}.defs.ts`;
+  const base = {
+    artifactType: 'l1Usecase', schemaVersion: '2026-12-14-d1v2', generatedBy: 'agentDefsL1v2', usecaseId: id,
+    input: {}, output: { id: { type: 'uuid' } }, reads: [], checks: [], writes: [], events: [], authority: [], transaction: 'none',
+  };
+  const call = { as: 'a', usecase: { nome: id, arquivo }, want: ['id'] };
+  const endpoint = { route: '', kind: 'qry', calls: [call], output: {}, rulesCovered: {} };
+  const pack = {
+    routeId: `${MODULE}.page.one`, pageId: 'page',
+    contract: { jsdoc: '', kind: 'qry', writes: '', rules: [], actors: [], grants: [], scope: '', input: '', output: '', interfaces: [] },
+    actors: [], grants: [], rules: [], entities: [], catalog: [],
+  } as RoutePackage;
+  const first: PublishRoute = { pack, answer: { route: `${MODULE}.page.one`, endpoint: { ...endpoint, route: `${MODULE}.page.one` }, usecases: [base] } };
+  const grown = { ...base, reads: [{ as: 'row', entity: 'Thing', store: 'module', capability: 'notAPort', order: 1 }] };
+  const second: PublishRoute = { answer: { route: `${MODULE}.page.two`, endpoint: { ...endpoint, route: `${MODULE}.page.two` }, usecases: [grown] } };
+  const studio = installStudio();
+  const report = await publishModule(PROJECT, MODULE, [first, second]);
+  const rows = Object.fromEntries(report.routes.map(row => [row.route, row]));
+  assert.equal(rows[`${MODULE}.page.one`].status, 'failed');
+  assert.equal(rows[`${MODULE}.page.one`].endpointWritten, false);
+  assert.equal(rows[`${MODULE}.page.two`].endpointWritten, true);
+  const written = definitionOf(studio.files, `${MODULE}/layer_2_application/endpoints`, 'page');
+  assert.deepEqual((written.routes as Array<{ route: string }>).map(item => item.route), [`${MODULE}.page.two`]);
+});

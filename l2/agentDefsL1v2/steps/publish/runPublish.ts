@@ -27,7 +27,8 @@ export interface PortNeed {
 export interface PublishReport {
   generatedBy: 'agentDefsL1v2';
   moduleName: string;
-  routes: Array<{ route: string; status: 'ok' | 'unavailable' | 'failed'; cost: number; errors: string[] }>;
+  /** `endpointWritten` is false for a `failed` route: the gate refused it at the publish, so its endpoint is not written. */
+  routes: Array<{ route: string; status: 'ok' | 'unavailable' | 'failed'; cost: number; errors: string[]; endpointWritten: boolean }>;
   usecases: string[];
   /** Convention 47: how many use cases the module ended with. */
   usecaseCount: number;
@@ -91,7 +92,8 @@ export function applyCatalog(project: number, routes: readonly PublishRoute[]): 
       latest.set(id, usecase);
     }
   });
-  const called = new Set(staged.flatMap(item => calls(item.answer)));
+  // A route the gate refused writes no endpoint, so the use cases only it calls are not written either.
+  const called = new Set(staged.filter(item => !errors.has(routeIdOf(item.answer))).flatMap(item => calls(item.answer)));
   const dropped: string[] = [];
   for (const id of [...latest.keys()]) {
     if (called.has(id)) continue;
@@ -227,11 +229,11 @@ export async function publishModule(
     const gateErrors = catalog.errors.get(routeId) ?? [];
     const endpoint = asRecord(answer.endpoint);
     const status = gateErrors.length ? 'failed' : endpoint?.unavailable ? 'unavailable' : 'ok';
-    routeRows.push({ route: routeId, status, cost: Number.isFinite(cost) ? cost : 0, errors: gateErrors });
+    routeRows.push({ route: routeId, status, cost: Number.isFinite(cost) ? cost : 0, errors: gateErrors, endpointWritten: status !== 'failed' && !!page && !!endpoint });
     costByRoute[routeId] = Number.isFinite(cost) ? cost : 0;
     if (Array.isArray(answer.contractIssues)) contractIssues.push(...answer.contractIssues);
     if (endpoint && Array.isArray(endpoint.gaps)) contractIssues.push(...endpoint.gaps);
-    if (!page || !endpoint) continue;
+    if (status === 'failed' || !page || !endpoint) continue;
     const file = endpointFiles.get(page) ?? {
       artifactType: 'l1Endpoint',
       schemaVersion: SCHEMA,
@@ -254,7 +256,7 @@ export async function publishModule(
   const names = l4NamesFrom(await levelTexts(project, 4, moduleName));
   const ports = requiredPorts([...catalog.usecases.values()], await portTexts(project, moduleName));
   const seenAt = new Date().toISOString();
-  const contributions = improveContributions(moduleName, catalog.routes, names, seenAt);
+  const contributions = improveContributions(moduleName, catalog.routes.filter(item => !catalog.errors.has(routeIdOf(item.answer))), names, seenAt);
   const holdGaps = options.holdGapReports === true;
   const heldGapReports = holdGaps ? contributions.filter(item => (item.cause ?? '').startsWith('l4Gap.')).map(item => ({
     cause: item.cause ?? '',
