@@ -5,7 +5,7 @@ import { M12_L1ADAPTER_FN_AGENT_NAME, clip, errorText, parseM12StepInvocation } 
 import { m12PromptReady, m12ToolPayload, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
-import { ANSWER_SCHEMA, ANSWER_TOOL, acceptAnswer, gateCall, humanFor, parseFunctionArg, promptText, readAnswer } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { ANSWER_SCHEMA, ANSWER_TOOL, acceptAnswer, gateCall, humanFor, isAdapterFunction, parseFunctionArg, promptText, readAnswer } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -29,10 +29,12 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   const arg = compact(args, step);
   if (parsed.kind === 'refusal' || !arg) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(parsed.kind === 'refusal' ? parsed.diagnostic : `Skipped ${args || ''}`))];
   try {
+    const { selected } = await loadRun(parsed);
+    const units = layerUnits(selected, 'l1adapters');
+    if (!isAdapterFunction(units, arg)) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', `${arg} is not a function of this adapter`)];
     const gate = await gateCall(parsed.project, parsed.module, context.task?.PK || '', step.stepId);
     if (gate !== 'call') return [updateM12Status(context, parentStep, step, hookSequential, 'completed', `No call for ${arg}: ${gate}`)];
-    const { selected } = await loadRun(parsed);
-    const human = await humanFor(parsed.project, parsed.module, layerUnits(selected, 'l1adapters'), arg);
+    const human = await humanFor(parsed.project, parsed.module, units, arg);
     const ready = m12PromptReady(context, parentStep, { ...step, prompt: arg }, hookSequential, {
       system: promptText(),
       human,
@@ -52,11 +54,17 @@ async function afterPromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCon
   if (parsed.kind === 'refusal' || !arg) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', 'No function on the answer.')];
   try {
     const { selected } = await loadRun(parsed);
-    const payload = m12ToolPayload(step, ANSWER_TOOL);
-    const source = readAnswer(payload);
     const rawTrace = (step.interaction as { trace?: unknown } | null)?.trace;
     const trace = Array.isArray(rawTrace) ? rawTrace.filter((item): item is string => typeof item === 'string') : [];
-    const result = await acceptAnswer(parsed.project, parsed.module, layerUnits(selected, 'l1adapters'), arg, source, trace);
+    let source = '';
+    let unusable = '';
+    try {
+      source = readAnswer(m12ToolPayload(step, ANSWER_TOOL));
+    } catch (error) {
+      // The cost comes from the trace of the step, not from the accept path: an answer without a method is a paid failed attempt.
+      unusable = `no usable method in the answer: ${errorText(error)}`;
+    }
+    const result = await acceptAnswer(parsed.project, parsed.module, layerUnits(selected, 'l1adapters'), arg, source, trace, unusable);
     const text = result.problems.length ? result.problems.join('\n') : 'accepted';
     return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${arg} ${result.outcome} (${result.attempts}): ${text}`), 'input')];
   } catch (error) {

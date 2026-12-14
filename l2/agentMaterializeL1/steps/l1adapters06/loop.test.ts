@@ -16,7 +16,7 @@ import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/steps
 import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
 import { emitTable } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
 import type { L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
-import { answeredTrace, MAX_PARALLEL, PROGRESS_TITLE, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { answeredTrace, MAX_PARALLEL, MAX_WAVES, PROGRESS_TITLE, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
 
 const PROJECT = 1;
 const MODULE = 'alpha';
@@ -288,6 +288,7 @@ test('only, the call limit and the cost ceiling cut the fan-out', async () => {
   assert.match(blocked.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /limit/);
   assert.equal(blocked.some(item => item.type === 'prompt_ready'), false);
 
+  install([{ function: 'read_byId' }, { function: 'count' }]);
   const costRun = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, maxCost: 0.02 });
   const costOpen = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, costRun, 'l1adapters06-alpha'), 4);
   const costFan = costOpen.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
@@ -494,9 +495,145 @@ void test('d1_473 s4c: attempts of another input do not count toward the two fai
   assert.match(text, /repair/u);
 });
 
+test('d1_473 s4g: a translator compile error stops on the first join', async () => {
+  useAdapterCompiler(async (source) => {
+    const line = source.split('\n').findIndex(row => row.includes('fromMdm')) + 1;
+    return `adapter.ts(${line},9): error TS2322: Type 'string | null' is not assignable to type 'string | undefined'.`;
+  });
+  const files = installWithTarget([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const join = createJoin();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const phaseStep = step(4, run, 'l1adapters06-alpha');
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+  const fan = opened.find(item => item.type === 'add-step');
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  const child = step(9, 'BoxAdapter.read_byId', 'fn');
+  await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'BoxAdapter.read_byId');
+  child.interaction = { payload: [{ answer: GOOD }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+  await worker.afterPromptStep!(worker, ctx, parent, child, 3);
+  const stopped = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, 'l1adapters06-join-alpha-1'), 4);
+  const text = stopped.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(text, /COMPILE_IN_TRANSLATOR/);
+  assert.match(text, /fromMdm/);
+  assert.match(text, /TS2322/);
+  assert.equal(stopped.some(item => item.type === 'add-step'), false);
+  const attemptKey = keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/adapters/Box/attempts`, shortName: 'fromMdmVeiculo', extension: '.json' });
+  assert.equal(files[attemptKey], undefined);
+});
+
+test('d1_473 s4g: two compile failures stay inside three waves and a refused cost is stored', async () => {
+  useAdapterCompiler(async () => 'adapter.ts(12,3): error TS2322: Type \'number\' is not assignable to type \'string\'.');
+  const files = install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const join = createJoin();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const phaseStep = step(4, run, 'l1adapters06-alpha');
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+  const fan = opened.find(item => item.type === 'add-step');
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  let waves = 1;
+  async function answer(): Promise<void> {
+    const child = step(9, 'BoxAdapter.read_byId', 'fn');
+    const before = await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'BoxAdapter.read_byId');
+    if (!before.some(item => item.type === 'prompt_ready')) return;
+    child.interaction = { payload: [{ answer: TYPE_BAD }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+    await worker.afterPromptStep!(worker, ctx, parent, child, 3);
+  }
+  await answer();
+  const first = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, 'l1adapters06-join-alpha-1'), 4);
+  const next = first.find(item => item.type === 'add-step' && (item as { step?: mls.msg.AIAgentStep }).step?.planning?.planId?.includes('-fns-'));
+  if (next) waves += 1;
+  const ceiling = await join.beforePromptStep!(join, ctx, phaseStep, step(12, run, 'l1adapters06-join-alpha-3'), 6);
+  const ceilingText = ceiling.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(ceilingText, /Wave ceiling 3/);
+  assert.match(ceilingText, /BoxAdapter\.read_byId/);
+  assert.equal(ceiling.some(item => item.type === 'add-step'), false);
+  await answer();
+  const second = await join.beforePromptStep!(join, ctx, phaseStep, step(11, run, 'l1adapters06-join-alpha-2'), 5);
+  assert.equal(second.some(item => item.type === 'add-step'), false);
+  const text = second.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(text, /Refused: BoxAdapter\.read_byId/);
+  assert.ok(waves <= MAX_WAVES);
+  assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })], undefined);
+  const state = JSON.parse(files[keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/adapters`, shortName: 'run', extension: '.json' })].content) as { calls: number; cost: number; limit: number };
+  assert.equal(state.cost, 0.04);
+  assert.ok(state.calls <= 1 * 3);
+  assert.ok(state.calls <= state.limit);
+});
+
+test('d1_473 s4g: an unknown function does not call the gate', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, run, 'l1adapters06-alpha'), 1);
+  const fan = opened.find(item => item.type === 'add-step');
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  const before = files[keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/adapters`, shortName: 'run', extension: '.json' })].content;
+  const child = step(9, 'BoxAdapter.fromMdm', 'fn');
+  const skipped = await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'BoxAdapter.fromMdm');
+  const text = skipped.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(text, /not a function of this adapter/);
+  assert.equal(skipped.some(item => item.type === 'prompt_ready'), false);
+  assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/adapters`, shortName: 'run', extension: '.json' })].content, before);
+});
+
+function installWithTarget(fns: Array<{ function: string; writes?: string[] }>): Record<string, FakeFile> {
+  const files = install(fns);
+  const definition = adapter(fns);
+  const data = definition.data as { mdmTargets?: unknown[] };
+  data.mdmTargets = [{ entityId: 'Veiculo', roleTag: 'alpha.Veiculo', subtype: 'AssetVehicle', fieldMap: [{ from: 'identification.name', to: 'name', required: true, type: 'string' }], missingFromRuntime: [] }];
+  add(files, ADAPTERS, 'BoxAdapter', '.defs.ts', render(definition, ADAPTERS));
+  return files;
+}
+
 void test('d1_473 s4f: the call input names the translators of the class (fromMdm, toMdmDetails, toMdmPatch, fromMdm<Target>)', () => {
   const source = readFileSync(fileURLToPath(new URL('loop.ts', import.meta.url)), 'utf8');
   assert.match(source, /this\.fromMdm\$\{target\.entityId\}\(read: MdmEntityReadResult\)/u);
   assert.match(source, /this\.toMdmDetails\(input: \$\{data\.entityId\}Record\)/u);
   assert.match(source, /translatorsText\(adapter\)/u);
+});
+
+void test('d1_473 s4g: a paid answer with no usable method costs and counts as a failed attempt; the run cost is the sum of the paid trace lines', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'size' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, run, 'l1adapters06-alpha'), 1);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  const paid = "provider: openai model:gpt-6.1-terra alias:code user:'u@x' inputTokens:1000 outputTokens:5 totalTokens:1005 cost:$0.0123 llmTime: 00:00:01.000";
+  let total = 0;
+  for (let round = 0; round < 2; round += 1) {
+    const child = step(9 + round, 'BoxAdapter.size', `fn${round}`);
+    const before = await worker.beforePromptStep!(worker, ctx, parent, child, 2 + round, 'BoxAdapter.size');
+    if (!before.some(item => item.type === 'prompt_ready')) break;
+    // The model was paid but the tool payload has no method (an empty answer).
+    child.interaction = { payload: [{}], trace: [paid], cost: 0.0123 } as mls.msg.AIAgentStep['interaction'];
+    await worker.afterPromptStep!(worker, ctx, parent, child, 3 + round);
+    total += 0.0123;
+  }
+  const stateText = Object.entries(files).find(([key]) => key.includes('adapters/run'))?.[1].content ?? '{}';
+  const state = JSON.parse(stateText) as { cost: number; calls: number };
+  assert.ok(Math.abs(state.cost - total) < 1e-9, `run cost ${state.cost} vs paid ${total}`);
+  const note = Object.entries(files).find(([key]) => key.includes('attempts/size'))?.[1].content ?? '';
+  assert.match(note, /one async method|no usable method/u, note);
+  assert.match(note, /"attempts": 2/u, 'the second paid failure takes the function out');
 });

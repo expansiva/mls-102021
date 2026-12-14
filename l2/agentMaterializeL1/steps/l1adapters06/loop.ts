@@ -40,6 +40,8 @@ export const PROGRESS_TITLE = '{{completed}}/{{total}} functions, failed {{faile
 export const DEFAULT_MAX_COST = 5;
 export const CALLS_PER_FUNCTION = 3;
 export const FAILURES_BEFORE_STOP = 2;
+/** Fan-out plus join, three times. The join of wave 3 does not open a fourth. */
+export const MAX_WAVES = 3;
 
 export const ANSWER_TOOL = 'answerMethod';
 export const ANSWER_SCHEMA: Record<string, unknown> = {
@@ -90,6 +92,8 @@ interface AttemptNote {
   problems: string[];
   /** The input the attempts were made for. Attempts of another input (a changed prompt, entry or extract) do not count (d1_473 s4c). */
   inputHash?: string;
+  /** Compile failures of this input. A passing check does not reset it, and it always rises (d1_473 s4g). */
+  compileAttempts?: number;
 }
 
 export interface ModelCallRow {
@@ -327,6 +331,16 @@ function translatorsText(adapter: L1AdapterDef): string {
   return ['Translators of this class (call them; the runtime details are flat, the record is nested):', ...targets.map(target => `- this.fromMdm${target.entityId}(read: MdmEntityReadResult): ${target.entityId}Record`)].join('\n');
 }
 
+/** True when `arg` names a function of an adapter def. Translators (`fromMdm`, …) are not functions. */
+export function isAdapterFunction(units: readonly M12Unit[], arg: string): boolean {
+  const parsed = parseFunctionArg(arg);
+  if (!parsed) return false;
+  const unit = units.find(item => item.unitId === parsed.artifactId);
+  const adapter = unit ? adapterDef(unit) : null;
+  const fn = adapter?.data.functions.find(item => item.function === parsed.functionName);
+  return !!fn && (adapter?.data.family === 'tdm' || adapter?.data.family === 'mdm');
+}
+
 export async function humanFor(project: number, moduleName: string, units: readonly M12Unit[], arg: string): Promise<string> {
   const parsed = parseFunctionArg(arg);
   if (!parsed) return `Unknown function ${arg}.`;
@@ -374,7 +388,7 @@ export interface AcceptResult {
 }
 
 /** Checks one answer and stores it. Two failures leave the function without an accepted body. */
-export async function acceptAnswer(project: number, moduleName: string, units: readonly M12Unit[], arg: string, source: string, trace: readonly string[]): Promise<AcceptResult> {
+export async function acceptAnswer(project: number, moduleName: string, units: readonly M12Unit[], arg: string, source: string, trace: readonly string[], unusable = ''): Promise<AcceptResult> {
   const parsed = parseFunctionArg(arg);
   const unit = parsed ? units.find(item => item.unitId === parsed.artifactId) : undefined;
   const adapter = unit ? adapterDef(unit) : null;
@@ -382,9 +396,12 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
   const family = adapter?.data.family === 'tdm' || adapter?.data.family === 'mdm' ? adapter.data.family : null;
   const meta = answeredTrace(trace) ?? { model: '', fallback: false, inputTokens: 0, outputTokens: 0, cost: 0, seconds: 0 };
   if (!adapter || !fn || !family || !parsed) {
-    return { outcome: 'refused', problems: [`${arg} is not a function of this module`], attempts: FAILURES_BEFORE_STOP };
+    await pushCall(project, moduleName, { ...meta, arg, attempts: FAILURES_BEFORE_STOP, outcome: 'refused', problems: [`${arg} is not a function of this adapter`] });
+    await addCost(project, moduleName, meta.cost);
+    return { outcome: 'refused', problems: [`${arg} is not a function of this adapter`], attempts: FAILURES_BEFORE_STOP };
   }
-  const problems = checkAdapterMethod(
+  // `unusable`: the model answered (and was paid) but no method came out of it; that is a failed attempt with its cost, never a silent skip.
+  const problems = unusable ? [unusable] : checkAdapterMethod(
     source,
     fn,
     extractOf(family).allowed,
@@ -405,12 +422,12 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
       seconds: meta.seconds,
     };
     await writeText(acceptedInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify(saved, null, 2)}\n`);
-    await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems: [], inputHash: hash }, null, 2)}\n`);
+    await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems: [], inputHash: hash, compileAttempts: prior?.compileAttempts ?? 0 }, null, 2)}\n`);
     await pushCall(project, moduleName, { ...meta, arg, attempts, outcome: attempts > 1 ? 'accepted' : 'accepted' });
     await addCost(project, moduleName, meta.cost);
     return { outcome: 'accepted', problems: [], attempts };
   }
-  await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems, inputHash: hash }, null, 2)}\n`);
+  await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems, inputHash: hash, compileAttempts: prior?.compileAttempts ?? 0 }, null, 2)}\n`);
   const outcome = attempts >= FAILURES_BEFORE_STOP ? 'refused' : 'repair';
   await pushCall(project, moduleName, { ...meta, arg, attempts, outcome, problems });
   await addCost(project, moduleName, meta.cost);
@@ -598,7 +615,14 @@ export async function planJoin(project: number, moduleName: string, units: reado
       const saved = family ? await readAccepted(project, moduleName, adapter.data.entityId, fn.function) : null;
       if (saved && family && !isPending(saved, hashOf(fn, family))) bodies.set(fn.function, saved.body);
     }
-    const joined = joinAdapter(adapter, bodies, project);
+    const ports = new Map<string, string>();
+    const own = await readOptional({ project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${adapter.data.entityId}Port`, extension: '.ts' });
+    if (own) ports.set(adapter.data.entityId, own);
+    for (const target of adapter.data.mdmTargets ?? []) {
+      const text = await readOptional({ project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${target.entityId}Port`, extension: '.ts' });
+      if (text) ports.set(target.entityId, text);
+    }
+    const joined = joinAdapter(adapter, bodies, project, ports);
     if ('missing' in joined) {
       for (const name of joined.missing) missing.push(functionArg(adapter.artifactId, name));
       await writeUnitStatus(project, moduleName, {
@@ -619,6 +643,17 @@ export async function planJoin(project: number, moduleName: string, units: reado
       continue;
     }
     const assigned = assignCompileErrors(joined.methods, hits, compiler);
+    const functionNames = new Set(adapter.data.functions.map(item => item.function));
+    const translatorHits = [...assigned.byFunction.entries()].filter(([name]) => !functionNames.has(name));
+    if (translatorHits.length > 0) {
+      generatorFault = `TRANSLATOR ${translatorHits.map(([name, problems]) => `${name}: ${problems.join(' ')}`).join(' | ')}`;
+      repair.splice(0, repair.length);
+      await writeUnitStatus(project, moduleName, {
+        layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'blocked', code: 'COMPILE_IN_TRANSLATOR', attempt: 0,
+        diagnostic: generatorFault, inputHash: '', outputs: {},
+      });
+      break;
+    }
     if (assigned.outside) {
       generatorFault = assigned.outside;
       repair.splice(0, repair.length);
@@ -634,8 +669,8 @@ export async function planJoin(project: number, moduleName: string, units: reado
       const compileFamily = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
       const compileHash = compileFn && compileFamily ? hashOf(compileFn, compileFamily) : '';
       const attempt = await readAttempt(project, moduleName, adapter.data.entityId, name, compileHash);
-      const attempts = attempt?.attempts ?? 1;
-      await writeText(attemptInfo(project, moduleName, adapter.data.entityId, name), `${JSON.stringify({ attempts, problems, inputHash: compileHash }, null, 2)}\n`);
+      const attempts = (attempt?.compileAttempts ?? 0) + 1;
+      await writeText(attemptInfo(project, moduleName, adapter.data.entityId, name), `${JSON.stringify({ attempts: attempt?.attempts ?? attempts, problems, inputHash: compileHash, compileAttempts: attempts }, null, 2)}\n`);
       await removeStorFile(acceptedInfo(project, moduleName, adapter.data.entityId, name));
       await markCompileCall(project, moduleName, arg, attempts, problems);
       if (attempts >= FAILURES_BEFORE_STOP) missing.push(arg);
@@ -648,9 +683,11 @@ export async function planJoin(project: number, moduleName: string, units: reado
     });
   }
   const callsAfter = await readCalls(project, moduleName);
-  const stoppedBy = generatorFault
-    ? `compile error outside a method (generator defect): ${generatorFault}`
-    : (state?.stoppedBy ?? '');
+  const stoppedBy = generatorFault.startsWith('TRANSLATOR ')
+    ? `COMPILE_IN_TRANSLATOR ${generatorFault.slice('TRANSLATOR '.length)}`
+    : generatorFault
+      ? `compile error outside a method (generator defect): ${generatorFault}`
+      : (state?.stoppedBy ?? '');
   const report = formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy);
   await writeText(file(project, moduleName, 'adapters', 'report', '.json'), `${JSON.stringify({ text: report }, null, 2)}\n`);
   return { repair, report, wrote, missing };

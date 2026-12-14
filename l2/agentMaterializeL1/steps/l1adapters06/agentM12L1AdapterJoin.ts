@@ -5,7 +5,7 @@ import { M12_L1ADAPTER_FN_AGENT_NAME, M12_L1ADAPTER_JOIN_AGENT_NAME, clip, error
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
-import { MAX_PARALLEL, fanoutStep, joinStep, planJoin } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { MAX_PARALLEL, MAX_WAVES, fanoutStep, joinStep, planJoin } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -18,6 +18,11 @@ export function createAgent(): IAgentAsync {
   };
 }
 
+function waveNumber(planId: string): number {
+  const match = /-(\d+)$/u.exec(planId);
+  return match ? Number(match[1]) : 1;
+}
+
 async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, hookSequential: number, args?: string): Promise<mls.msg.AgentIntent[]> {
   const parsed = parseM12StepInvocation(args || step.prompt || '', Number(mls.actualProject || 0));
   if (parsed.kind === 'refusal') return [updateM12Status(context, parentStep, step, hookSequential, 'failed', parsed.diagnostic)];
@@ -25,7 +30,12 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const { selected } = await loadRun(parsed);
     const plan = await planJoin(parsed.project, parsed.module, layerUnits(selected, 'l1adapters'));
     if (!plan.repair.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(plan.report, 3000))];
-    const wave = (step.planning?.planId || '').endsWith('-1') ? 2 : 3;
+    const current = waveNumber(step.planning?.planId || '');
+    if (current >= MAX_WAVES) {
+      const reason = `Wave ceiling ${MAX_WAVES}: stopped. Still open: ${plan.repair.join(', ')}. A later wave would repeat the same id.`;
+      return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${plan.report}\n${reason}`, 3000))];
+    }
+    const wave = current + 1;
     const prompt = runArgsJson(parsed);
     const fanId = `l1adapters06-fns-${parsed.module}-${wave}`;
     const host = parentStep.stepId;

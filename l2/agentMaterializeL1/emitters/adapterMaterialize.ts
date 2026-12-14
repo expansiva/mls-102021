@@ -393,6 +393,8 @@ export function joinAdapter(
   adapter: L1AdapterDef,
   bodies: ReadonlyMap<string, string>,
   project: number,
+  /** Port `.ts` by entity id. The translator fills record fields the field map does not write. */
+  portSources: ReadonlyMap<string, string> = new Map(),
 ): JoinResult {
   const missing = adapter.data.functions.filter(fn => !bodies.has(fn.function)).map(fn => fn.function);
   if (missing.length > 0) return { missing };
@@ -400,7 +402,7 @@ export function joinAdapter(
   const record = `${entity}Record`;
   const folder = `${adapter.moduleName}/layer_1_external/adapters`;
   const rendered = adapter.data.functions.map(fn => bodies.get(fn.function) ?? '');
-  const translators = translatorMethods(adapter);
+  const translators = translatorMethods(adapter, portSources);
   const usesAppError = translators.length > 0 || rendered.some(body => /\bAppError\b/u.test(body));
   const blob = `${adapter.data.functions.map(fn => methodHead(fn, record)).join(' ')} ${rendered.join(' ')} ${translators.join(' ')}`;
   const foreign = [...new Set([...blob.matchAll(/\b([A-Z][A-Za-z0-9]*Record)\b/gu)].map(match => match[1]))]
@@ -511,14 +513,20 @@ function methodName(method: string): string {
   return match?.[1] ?? 'translator';
 }
 
-function translatorMethods(adapter: L1AdapterDef): string[] {
+function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, string>): string[] {
   const methods = adapter.data.family === 'mdm' && adapter.data.fieldMap && adapter.data.subtype
     ? [
-      emitFromMdm('fromMdm', adapter.data.entityId, adapter.data.fieldMap),
+      emitFromMdm('fromMdm', adapter.data.entityId, adapter.data.fieldMap, ports.get(adapter.data.entityId) ?? '', adapter.data.subtype),
       emitToMdmDetails(adapter.data.entityId, adapter.data.subtype, adapter.data.fieldMap),
       emitToMdmPatch(adapter.data.entityId, adapter.data.fieldMap),
     ]
-    : (adapter.data.mdmTargets ?? []).map(target => emitFromMdm(`fromMdm${target.entityId}`, target.entityId, target.fieldMap));
+    : (adapter.data.mdmTargets ?? []).map(target => emitFromMdm(
+      `fromMdm${target.entityId}`,
+      target.entityId,
+      target.fieldMap,
+      ports.get(target.entityId) ?? '',
+      target.subtype,
+    ));
   return methods.length > 0 ? [...methods, translatorHelpers()] : [];
 }
 
@@ -537,21 +545,129 @@ function translatorHelpers(): string {
   ].join('\n');
 }
 
-function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMapEntry[]): string {
+interface PortLeaf {
+  name: string;
+  optional: boolean;
+  /** String-literal union, one literal, or `string` / `number` / `boolean`. */
+  literals: string[] | null;
+  scalar: 'string' | 'number' | 'boolean' | null;
+}
+
+function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMapEntry[], portSource: string, subtype: string): string {
   const groups = groupEntries(entries);
   const locals: string[] = ['  const flat = read.details;'];
   const lines = [`private ${name}(read: MdmEntityReadResult): ${entity}Record {`, '  return {', '    id: read.mdmId,', '    version: read.version,', '    details: {'];
+  const covered = new Set<string>();
   for (const [group, items] of groups) {
     lines.push(`      ${group}: {`);
     for (const entry of items) {
       const local = localName(entry);
       locals.push(`  const ${local} = ${readSource(entry)};`);
       lines.push(`        ${readAssign(entry, local)}`);
+      covered.add(`${group}.${entry.from.slice(entry.from.lastIndexOf('.') + 1)}`);
     }
+    for (const leaf of portLeaves(portSource, entity, group)) {
+      if (covered.has(`${group}.${leaf.name}`)) continue;
+      lines.push(`        ${unreadLeaf(leaf, subtype, locals, group)}`);
+    }
+    lines.push('      },');
+  }
+  for (const group of portGroupNames(portSource, entity)) {
+    if (groups.has(group)) continue;
+    const leaves = portLeaves(portSource, entity, group);
+    if (leaves.length === 0) continue;
+    lines.push(`      ${group}: {`);
+    for (const leaf of leaves) lines.push(`        ${unreadLeaf(leaf, subtype, locals, group)}`);
     lines.push('      },');
   }
   lines.push('    },', '  };', '}');
   return [lines[0], ...locals, ...lines.slice(1)].join('\n');
+}
+
+/** A record field the field map does not write. Optional scalars become `?? undefined` (runtime `null`). */
+function unreadLeaf(leaf: PortLeaf, subtype: string, locals: string[], group: string): string {
+  if (leaf.literals && leaf.literals.length === 1 && leaf.name === 'subtype') {
+    const literal = quote(leaf.literals[0] ?? subtype);
+    return `subtype: read.details.subtype === ${literal} ? ${literal} : this.missing('subtype'),`;
+  }
+  if (leaf.literals && leaf.literals.length > 1 && (leaf.name === 'status' || leaf.name === 'subtype')) {
+    const local = `extra_${group}_${leaf.name}`;
+    locals.push(`  const ${local} = read.details.${leaf.name};`);
+    const checks = leaf.literals.map(value => `${local} === ${quote(value)}`).join(' || ');
+    return `${leaf.name}: ${checks} ? ${local} : this.missing(${quote(leaf.name)}),`;
+  }
+  const local = `extra_${group}_${leaf.name}`;
+  locals.push(`  const ${local} = this.mdmBlock(this.mdmKey(flat, ${quote(group)})).${leaf.name};`);
+  if (leaf.optional) return `${leaf.name}: (typeof ${local} === '${leaf.scalar ?? 'string'}' ? ${local} : null) ?? undefined,`;
+  return `${leaf.name}: typeof ${local} === '${leaf.scalar ?? 'string'}' ? ${local} : this.missing(${quote(leaf.name)}),`;
+}
+
+function portGroupNames(source: string, entity: string): string[] {
+  return [...parsePortGroups(source, entity).keys()];
+}
+
+function portLeaves(source: string, entity: string, group: string): PortLeaf[] {
+  return parsePortGroups(source, entity).get(group) ?? [];
+}
+
+/** Object groups of `<Entity>Record['details']`. `Record<string, unknown>` groups are skipped. */
+function parsePortGroups(source: string, entity: string): Map<string, PortLeaf[]> {
+  const groups = new Map<string, PortLeaf[]>();
+  const header = source.indexOf(`export interface ${entity}Record`);
+  if (header < 0) return groups;
+  const details = source.indexOf('details:', header);
+  if (details < 0) return groups;
+  const open = source.indexOf('{', details);
+  if (open < 0) return groups;
+  const body = braceBlock(source, open);
+  if (body === null) return groups;
+  let index = 0;
+  while (index < body.length) {
+    const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)\??\s*:\s*/u.exec(body.slice(index));
+    if (!match) {
+      index += 1;
+      continue;
+    }
+    const name = match[1] ?? '';
+    const at = index + match[0].length;
+    if (body[at] === '{') {
+      const inner = braceBlock(body, at);
+      if (inner === null) break;
+      groups.set(name, leavesOf(inner));
+      index = at + inner.length + 2;
+      continue;
+    }
+    const lineEnd = body.indexOf('\n', at);
+    index = lineEnd < 0 ? body.length : lineEnd + 1;
+  }
+  return groups;
+}
+
+function leavesOf(inner: string): PortLeaf[] {
+  const leaves: PortLeaf[] = [];
+  for (const raw of inner.split('\n')) {
+    const line = raw.trim().replace(/,$/u, '').replace(/;$/u, '');
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)(\?)?\s*:\s*(.+)$/u.exec(line);
+    if (!match) continue;
+    const type = (match[3] ?? '').trim();
+    if (type.startsWith('{') || type.startsWith('Record<')) continue;
+    const literals = [...type.matchAll(/"([^"]+)"/gu)].map(item => item[1] ?? '');
+    const scalar = type === 'string' ? 'string' : type === 'number' ? 'number' : type === 'boolean' ? 'boolean' : null;
+    leaves.push({ name: match[1] ?? '', optional: match[2] === '?', literals: literals.length > 0 ? literals : null, scalar });
+  }
+  return leaves;
+}
+
+function braceBlock(source: string, open: number): string | null {
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1;
+    else if (source[index] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open + 1, index);
+    }
+  }
+  return null;
 }
 
 function localName(entry: MdmFieldMapEntry): string {

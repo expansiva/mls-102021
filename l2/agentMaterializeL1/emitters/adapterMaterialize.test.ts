@@ -578,3 +578,41 @@ test('d1_473 s4f2: translators, flat details, and a read that may miss', () => {
   assert.ok(byGet.some(item => item.includes('ctx.mdm.entity.get')), byGet.join('\n'));
 });
 
+test('d1_473 s4g: Motorista fromMdm coerces null to undefined and compiles', () => {
+  const motorista = builtOf('Motorista');
+  const abastecimento = builtOf('Abastecimento');
+  const portsOf = new Map(ports().map(port => [port.data.entityId, emitPort(port, PROJECT)]));
+  const bodies = new Map(motorista.adapter.data.functions.map(fn => [
+    fn.function,
+    `${methodHead(fn, 'MotoristaRecord')} {\n  throw new AppError('NOT_IMPLEMENTED', 'not implemented', 400);\n}`,
+  ]));
+  const joined = joinAdapter(motorista.adapter, bodies, PROJECT, portsOf);
+  assert.ok('source' in joined);
+  assert.match(joined.source, /\?\? undefined/u);
+  const fromMdm = joined.source.slice(joined.source.indexOf('private fromMdm('), joined.source.indexOf('private toMdmDetails'));
+  assert.match(fromMdm, /loginEmail: \(typeof extra_manutencaoFrota_loginEmail === 'string' \? extra_manutencaoFrota_loginEmail : null\) \?\? undefined/u);
+  const tdmBodies = new Map(abastecimento.adapter.data.functions.map(fn => [fn.function, handBody(fn, 'AbastecimentoRecord')]));
+  const tdmJoined = joinAdapter(abastecimento.adapter, tdmBodies, PROJECT, portsOf);
+  assert.ok('source' in tdmJoined);
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-s4g-'));
+  try {
+    const portsDir = path.join(dir, 'layer_2_application/ports');
+    const tablesDir = path.join(dir, 'layer_1_external/persistence');
+    const adaptersDir = path.join(dir, 'layer_1_external/adapters');
+    mkdirSync(portsDir, { recursive: true });
+    mkdirSync(tablesDir, { recursive: true });
+    mkdirSync(adaptersDir, { recursive: true });
+    for (const port of ports()) writeFileSync(path.join(portsDir, `${port.artifactId}.ts`), emitPort(port, PROJECT));
+    for (const name of TABLES) {
+      const table = builtOf(name).table;
+      assert.ok(table);
+      writeFileSync(path.join(tablesDir, `${name}Table.ts`), emitTable(table, PROJECT).source);
+    }
+    writeFileSync(path.join(adaptersDir, 'MotoristaAdapter.ts'), joined.source);
+    writeFileSync(path.join(adaptersDir, 'AbastecimentoAdapter.ts'), tdmJoined.source);
+    assert.equal(typecheckStrict(dir), '', typecheckStrict(dir));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
