@@ -33,7 +33,7 @@ function stateInfo(project: number, moduleName: string) {
   return { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1v2`, shortName: 'run', extension: '.json' };
 }
 
-/** Starts the count of a run. The task id keeps a `/route` of another task out of it. */
+/** Starts the count of a run. The task id may be empty here (the host has not created the task yet): the first counted step claims it. */
 export async function openRunState(project: number, moduleName: string, taskId: string, limit: number): Promise<void> {
   await writeState(project, { generatedBy: 'agentDefsL1v2', moduleName, taskId, active: true, limit, calls: 0, lastStep: 0 });
 }
@@ -67,8 +67,11 @@ export async function closeRunState(project: number, moduleName: string, taskId:
  * and writes the reason in `report.json`. Returns null when the call may go on, or when no run of this task is counting.
  */
 export async function countCall(project: number, moduleName: string, taskId: string, stepId: number): Promise<RunState | null> {
-  const state = await readRunState(project, moduleName);
-  if (!state || !state.active || state.taskId !== taskId) return null;
+  const read = await readRunState(project, moduleName);
+  if (!read || !read.active) return null;
+  // The host creates the task after the run opens, so the run claims the id of the first step it counts.
+  if (read.taskId && read.taskId !== taskId) return null;
+  const state = read.taskId ? read : { ...read, taskId };
   const next = { ...state, calls: state.calls + 1, lastStep: stepId };
   if (next.calls <= next.limit) {
     await writeState(project, next);

@@ -336,7 +336,7 @@ test('d1_469 s4: the run stops at the call limit, writes the reason in report.js
   assert.equal(state?.limit, 6 * 15 + 2 * 8, 'the limit is 6 per route and 2 per page');
   assert.equal(state?.calls, 0);
   assert.equal(state?.taskId, 'task-1');
-  await openRunState(PROJECT, MODULE, 'task-1', 10);
+  await openRunState(PROJECT, MODULE, '', 10);
   const run = await drive(ctx, parent, opened, answers);
   assert.equal(run.modelCalls, 10, 'ten calls went to the model, the eleventh was refused');
   assert.match(run.stopped ?? '', /^RUN_CALL_LIMIT: .*Limit 10, calls 10, last step \d+\./u);
@@ -347,5 +347,24 @@ test('d1_469 s4: the run stops at the call limit, writes the reason in report.js
   assert.ok(body.lastStep > 0);
   const written = Object.values(host.files).filter(file => file.content && file.content.includes('"artifactType"') && file.content.includes('l1Endpoint'));
   assert.equal(written.length, 0, 'no endpoint def was published');
-  assert.equal((await readRunState(PROJECT, MODULE))?.active, false);
+  const last = await readRunState(PROJECT, MODULE);
+  assert.equal(last?.active, false);
+  assert.equal(last?.taskId, 'task-1', 'the run claimed the task id of its first counted step');
+});
+
+test('d1_469 s4: a run whose task id was empty at the start counts, claims the id, and the publish closes it', async () => {
+  readyHost();
+  const answers = targetAnswers();
+  const agent = createAgent();
+  const command = `@@agentDefsL1v2 ${MODULE} /run`;
+  const ctx = context(command);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  await openRunState(PROJECT, MODULE, '', 6 * 15 + 2 * 8);
+  const run = await drive(ctx, parent, opened, answers);
+  assert.equal(run.stopped, undefined);
+  const state = await readRunState(PROJECT, MODULE);
+  assert.equal(state?.taskId, 'task-1');
+  assert.equal(state?.calls, run.modelCalls);
+  assert.equal(state?.active, false, 'the publish closed the run');
 });
