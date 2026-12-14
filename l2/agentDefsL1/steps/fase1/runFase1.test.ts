@@ -157,16 +157,37 @@ test('d1_471 s3: /fase1 writes one port per ontology entity, closes the account,
     const file = host.files[fileKey({ project: PROJECT, level: 1, folder, shortName: `${entityId}Port`, extension: '.defs.ts' })];
     assert.ok(file, name);
     const definition = parseDefinition(file.content);
-    const data = definition.data as { generatedBy: string; entityId: string };
+    const data = definition.data as {
+      generatedBy: string;
+      entityId: string;
+      source: string;
+      functions: Array<{ function: string; capability: string; platform: { calls: string[] } }>;
+      notImplemented: unknown[];
+    };
     assert.equal(data.generatedBy, 'agentDefsL1');
     assert.equal(data.entityId, entityId);
     assert.equal(definition.artifactType, 'l1Port');
-    assert.deepEqual(definition.dependencies, [`_${PROJECT}_/l4/${MODULE}/ontology/${name}`]);
+    assert.deepEqual(definition.dependencies, []);
+    assert.equal(data.source, `_${PROJECT}_/l4/${MODULE}/ontology/${name}`);
+    const declaredIds = Object.keys((parseDefinition(readFileSync(path.join(INPUT, MODULE, 'ontology', name), 'utf8')).capabilities ?? {}) as Record<string, unknown>);
+    const covered = [...data.functions.map(item => item.capability), ...data.notImplemented.map(item => (item as { capability: string }).capability)];
+    assert.deepEqual(covered.sort(), [...declaredIds].sort(), entityId);
+    assert.equal(new Set(data.functions.map(item => item.function)).size, data.functions.length, entityId);
   }
+  const abastecimento = parseDefinition(host.files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'AbastecimentoPort', extension: '.defs.ts' })].content);
+  const abastecimentoFns = (abastecimento.data as { functions: Array<{ function: string; platform: { calls: string[] } }> }).functions;
+  assert.equal(abastecimentoFns.length, 6);
+  const readMdm = abastecimentoFns.find(item => item.function === 'read_mdmRecord');
+  assert.ok(readMdm && readMdm.platform.calls.length > 0);
+  const motorista = parseDefinition(host.files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'MotoristaPort', extension: '.defs.ts' })].content);
+  const motoristaFns = (motorista.data as { functions: Array<{ function: string; platform: { calls: string[] } }> }).functions;
+  assert.deepEqual(motoristaFns.map(item => item.function), ['locate_users', 'read_byId', 'edit_moduleNamespace']);
+  for (const item of motoristaFns) assert.ok(item.platform.calls.length > 0, item.function);
   assert.equal(Object.values(host.files).some(file => String(file.folder).includes('/endpoints') || String(file.folder).includes('/usecases')), false);
 
   const report = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'fase1', extension: '.json' })].content) as Fase1Report;
   assert.equal(report.calls, 0);
+  assert.equal(JSON.stringify(report).includes('platformService'), false);
   assert.equal(report.generatedBy, 'agentDefsL1');
   assert.equal(report.entities.length, names.length);
   for (const row of report.entities) {
@@ -187,6 +208,31 @@ test('d1_471 s3: /fase1 writes one port per ontology entity, closes the account,
   assert.equal(againStatus?.status, 'completed', againStatus?.traceMsg);
   assert.equal(hand.status, 'changed');
   assert.equal(Object.values(host.files).filter(file => file.folder === folder && file.status === 'deleted').map(file => file.shortName).join(','), 'OldThingPort');
+});
+
+test('d1_472 s1r2: /fase1 fails on a shared function name and writes nothing', async () => {
+  const host = installStudio();
+  const entity = [
+    'export const definition = {',
+    '  "entityId": "Peca",',
+    '  "capabilities": { "update.row": "grava", "update_row": "outra grava" }',
+    '} as const;',
+    '',
+  ].join('\n');
+  seed(host.files, { project: PROJECT, level: 4, folder: 'peca/ontology', shortName: 'Peca', extension: '.defs.ts' }, entity);
+  const agent = createAgent();
+  const command = '@@agentDefsL1 peca /fase1';
+  const ctx = context(command);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const step = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step')!.step as mls.msg.AIAgentStep;
+  step.stepId = 2;
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parent, step, 1);
+  const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(status?.status, 'failed');
+  assert.match(status?.traceMsg ?? '', /update_row names both update\.row and update_row/u);
+  assert.equal(Object.values(host.files).filter(file => file.level === 1).length, 0);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: 'peca/pipeline/agentDefsL1', shortName: 'fase1', extension: '.json' })], undefined);
 });
 
 test('d1_471 s3: /fase1 refuses an extra argument and a file without the mark', async () => {

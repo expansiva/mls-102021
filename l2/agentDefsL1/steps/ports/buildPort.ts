@@ -8,10 +8,10 @@ import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
 
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
-import { mdmPortMethod } from '/_102021_/l2/helpers/l1Defs/mdmPortMap.js';
+import { mdmPortMap } from '/_102021_/l2/helpers/l1Defs/mdmPortMap.js';
+import { catalogHow, platformProxyCalls, tableCapabilitySignatures, type PortCall } from '/_102021_/l2/helpers/l1Defs/portSignatures.js';
 
 export const PORT_REASONS = [
-  'platformService',
   'schemaConstraint',
   'runtimeService',
   'integrationPort',
@@ -21,9 +21,37 @@ export const PORT_REASONS = [
 
 export type PortReason = typeof PORT_REASONS[number];
 
+export interface PortPlatform {
+  catalog: 'tdm' | 'ddm' | 'mdm';
+  promise: string;
+  /** Phrase between the first and the second ` · ` of `promise`. */
+  how: string;
+  calls: PortCall[];
+}
+
 export interface PortFunction {
   capability: string;
-  method: string;
+  function: string;
+  description: string;
+  platform: PortPlatform;
+  params: string[];
+  returns: string;
+  /** Fields this `edit_*` may change. Absent on every other function. */
+  writes?: string[];
+}
+
+export interface PortField {
+  name: string;
+  type: string;
+  required: boolean;
+  enum?: string[];
+}
+
+/** A fill the L4 does not state. The fase1 report lists these; the signature stays the generic one. */
+export interface GenericSignature {
+  entityId: string;
+  capability: string;
+  missing: string;
 }
 
 export interface PortGap {
@@ -50,8 +78,16 @@ export interface L1PortData {
   entityId: string;
   family: 'tdm' | 'ddm' | 'mdm';
   entityType: string;
+  /** Qualified L4 file this port was read from. The materializer does not open it. */
+  source: string;
+  record: { fields: PortField[] };
   functions: PortFunction[];
   notImplemented: PortGap[];
+}
+
+export interface BuiltPort {
+  port: L1PortDef;
+  genericSignatures: GenericSignature[];
 }
 
 export interface L1PortDef {
@@ -65,15 +101,16 @@ export interface L1PortDef {
 }
 
 export interface PortBuildOptions {
-  /** Studio project number. Qualifies `fileReference` and dependency paths. */
+  /** Studio project number. Qualifies `data.source` together with `sourceFile`. */
   project?: number;
-  /** Qualified def paths that already exist. The port does not read the disk. */
-  existing?: readonly string[];
+  /** Path after `_NNNNN_/`, such as `l4/<module>/ontology/<Entity>.defs.ts`. */
+  sourceFile?: string;
 }
 
 export interface CatalogHit {
   source: string;
   platform: string;
+  promise: string;
 }
 
 const MARK = '"generatedBy": "agentDefsL1"';
@@ -99,9 +136,10 @@ function indexOf(raw: unknown): Map<string, CatalogHit> {
       out.set(id, {
         source: typeof item.source === 'string' ? item.source : '',
         platform: typeof item.platform === 'string' ? item.platform : '',
+        promise: typeof item.sentence === 'string' ? item.sentence : '',
       });
     } else if (typeof value === 'string') {
-      out.set(id, { source: '', platform: platformOf(value) });
+      out.set(id, { source: '', platform: platformOf(value), promise: value });
     }
   }
   return out;
@@ -121,9 +159,27 @@ export function tableCapabilityIds(): string[] {
   return [...ids].sort();
 }
 
-export function capabilityMethod(id: string): string {
-  const parts = id.split(/[^A-Za-z0-9]+/).filter(Boolean);
-  return parts.map((part, index) => (index === 0 ? part.charAt(0).toLowerCase() + part.slice(1) : part.charAt(0).toUpperCase() + part.slice(1))).join('');
+/** `locate.byName` → `locate_byName`. Two capabilities of one entity must not share it. */
+export function functionName(id: string): string {
+  return id.replace(/\./g, '_');
+}
+
+export function refuseSharedFunctionName(entityId: string, capabilities: readonly string[]): void {
+  refusePortFunctionNames(entityId, capabilities.map(id => ({ capability: id, function: functionName(id) })));
+}
+
+/** Fails when two functions share a name, or a name is not the capability with `.` replaced by `_`. */
+export function refusePortFunctionNames(entityId: string, functions: ReadonlyArray<{ capability: string; function: string }>): void {
+  const names = new Map<string, string>();
+  for (const item of functions) {
+    const expected = functionName(item.capability);
+    if (item.function !== expected) {
+      throw new Error(`agentDefsL1 refuses ${entityId}: ${item.function} is not ${item.capability} with '.' replaced by '_'`);
+    }
+    const previous = names.get(item.function);
+    if (previous) throw new Error(`agentDefsL1 refuses ${entityId}: ${item.function} names both ${previous} and ${item.capability}`);
+    names.set(item.function, item.capability);
+  }
 }
 
 function familyOf(entity: Record<string, unknown>): 'mdm' | 'ddm' | 'tdm' {
@@ -135,15 +191,15 @@ function familyOf(entity: Record<string, unknown>): 'mdm' | 'ddm' | 'tdm' {
   return 'tdm';
 }
 
-function lookup(id: string, family: 'mdm' | 'ddm' | 'tdm'): CatalogHit | null {
+function lookup(id: string, family: 'mdm' | 'ddm' | 'tdm'): { hit: CatalogHit; catalog: 'mdm' | 'ddm' | 'tdm' } | null {
   const order = [family, 'tdm', 'ddm', 'mdm'].filter((name, index, all) => all.indexOf(name) === index) as Array<'mdm' | 'ddm' | 'tdm'>;
   for (const name of order) {
     const hit = CATALOGS[name].get(id);
     if (!hit) continue;
     // The mdm catalog words each capability as a sentence with no `source`; the same id in another catalog says who serves it.
-    if (hit.source) return hit;
-    const served = order.map(other => CATALOGS[other].get(id)).find(other => other && other.source);
-    return served ? { ...hit, source: served.source } : hit;
+    if (hit.source) return { hit, catalog: name };
+    const served = order.map(other => ({ other, hit: CATALOGS[other].get(id) })).find(item => item.hit && item.hit.source);
+    return served?.hit ? { hit: { ...hit, source: served.hit.source }, catalog: name } : { hit, catalog: name };
   }
   return null;
 }
@@ -164,12 +220,44 @@ function reasonFor(id: string, hit: CatalogHit | null, externals: readonly strin
   if (!hit) return 'notInCatalog';
   // A ddm table declaration is an index or a policy on the table def, including when the catalog says `missing`.
   if (DDM_TABLE_DECLARATION.has(id)) return 'schemaConstraint';
-  // Only `missing` is not ready. `partial` and an empty platform follow `source`.
+  // Only `missing` is not ready. `partial` is a proxy, same as `ready`.
   if (hit.platform === 'missing') return 'platformNotReady';
-  if (hit.source === 'platform') return 'platformService';
   if (id === 'uniqueKey') return 'schemaConstraint';
   if (id === 'transaction') return 'runtimeService';
   return null;
+}
+
+/** The clause before the first ` · `. That is where the catalog says what an edit changes. */
+function catalogLead(promise: string): string {
+  return promise.split(' · ')[0] ?? '';
+}
+
+/**
+ * `edit.platformFields` names the fields in the lead ("the name, document, addresses, consent").
+ * The catch-all "the other fields the platform owns" is not a field, so it is left out.
+ * `edit.moduleNamespace` is only `details[<moduleId>]`, plus each field the L4 lists under that namespace.
+ */
+function editWrites(id: string, moduleName: string, entity: Record<string, unknown>, promise: string): string[] | null {
+  if (id !== 'edit.platformFields' && id !== 'edit.moduleNamespace') return null;
+  const lead = catalogLead(promise);
+  if (id === 'edit.platformFields') {
+    const match = lead.match(/^Changes the (.+)$/u);
+    const listed = match ? match[1].split(/\s+and the other fields\b/u)[0] : '';
+    const fields = listed.split(',').map(item => item.trim()).filter(Boolean);
+    if (!match || fields.length === 0) throw new Error(`agentDefsL1 cannot separate edit.platformFields writes from: ${lead}`);
+    return fields;
+  }
+  if (!/^Changes only details\[moduleId\]/u.test(lead)) {
+    throw new Error(`agentDefsL1 cannot separate edit.moduleNamespace writes from: ${lead}`);
+  }
+  const writes = [`details[${moduleName}]`];
+  const details = record(record(record(entity.record)?.fields)?.details);
+  const branch = record(record(details?.fields)?.[moduleName]);
+  const fields = record(branch?.fields);
+  if (fields) {
+    for (const name of Object.keys(fields)) writes.push(`details.${moduleName}.${name}`);
+  }
+  return writes;
 }
 
 function entityTypeOf(entity: Record<string, unknown>): string {
@@ -178,25 +266,135 @@ function entityTypeOf(entity: Record<string, unknown>): string {
   return '';
 }
 
-function defFile(entityId: string): string {
-  return `${entityId.charAt(0).toLowerCase()}${entityId.slice(1)}.defs.ts`;
-}
-
-export function portDependencyPaths(project: number, moduleName: string, entityId: string): { table: string; entity: string } {
-  const file = defFile(entityId);
-  const root = `_${project}_/l1/${moduleName}`;
-  return {
-    table: `${root}/layer_1_external/adapters/persistence/${file}`,
-    entity: `${root}/layer_3_domain/entities/${file}`,
-  };
-}
-
-function methodFor(id: string, family: 'mdm' | 'ddm' | 'tdm'): string {
-  if (family === 'mdm') {
-    const mapped = mdmPortMethod(id);
-    if (mapped) return mapped;
+function callsFor(id: string, catalog: 'mdm' | 'ddm' | 'tdm'): PortCall[] {
+  if (catalog === 'mdm') {
+    const mapped = mdmPortMap[id];
+    if (mapped) return mapped.map(item => ({ ...item }));
   }
-  return capabilityMethod(id);
+  const table = tableCapabilitySignatures[id];
+  if (table && table.calls.length > 0) return table.calls.map(item => ({ ...item }));
+  const proxy = platformProxyCalls[id];
+  return proxy ? proxy.map(item => ({ ...item })) : [];
+}
+
+function indexedColumns(entity: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  walkFields(record(record(entity.record)?.fields), '', (path, row) => {
+    if (row.indexed === true) out.push(path);
+  });
+  return out;
+}
+
+function foreignKeyFields(entity: Record<string, unknown>, entityId: string): string[] {
+  const relationships = record(entity.relationships);
+  const names: string[] = [];
+  for (const raw of Object.values(relationships ?? {})) {
+    const row = record(raw);
+    if (!row || typeof row.via !== 'string' || !row.via) continue;
+    const owns = row.via.startsWith(`${entityId}.`) || row.direction === 'to';
+    if (!owns) continue;
+    const field = row.via.includes('.') ? row.via.slice(row.via.lastIndexOf('.') + 1) : row.via;
+    if (field) names.push(field);
+  }
+  return [...new Set(names)];
+}
+
+function searchFields(entity: Record<string, unknown>): string[] | null {
+  const storage = record(entity.storage);
+  const listed = storage?.searchFields ?? entity.searchFields;
+  if (!Array.isArray(listed)) return null;
+  const names = listed.filter((item): item is string => typeof item === 'string' && item.length > 0);
+  return names.length > 0 ? names : null;
+}
+
+function enumValues(row: Record<string, unknown>): string[] {
+  if (!Array.isArray(row.values)) return [];
+  const values: string[] = [];
+  for (const item of row.values) {
+    if (typeof item === 'string' && item) values.push(item);
+    else {
+      const entry = record(item);
+      if (entry && typeof entry.value === 'string' && entry.value) values.push(entry.value);
+    }
+  }
+  return values;
+}
+
+function stateField(entity: Record<string, unknown>): { name: string; values: string[] } | null {
+  const enums: Array<{ name: string; values: string[] }> = [];
+  walkFields(record(record(entity.record)?.fields), '', (path, row) => {
+    if (row.type !== 'enum') return;
+    const values = enumValues(row);
+    if (values.length > 0) enums.push({ name: path, values });
+  });
+  const named = enums.filter(item => item.name === 'status' || item.name.endsWith('.status'));
+  const chosen = named.length === 1 ? named[0] : enums.length === 1 ? enums[0] : null;
+  if (!chosen) return null;
+  const extra = transitionValues(entity);
+  const values = [...new Set([...chosen.values, ...extra])];
+  return { name: chosen.name, values };
+}
+
+function transitionValues(entity: Record<string, unknown>): string[] {
+  if (!Array.isArray(entity.transitions)) return [];
+  const values: string[] = [];
+  for (const item of entity.transitions) {
+    const row = record(item);
+    if (!row) continue;
+    for (const key of ['from', 'to', 'value']) {
+      if (typeof row[key] === 'string' && row[key]) values.push(row[key] as string);
+    }
+  }
+  return values;
+}
+
+function walkFields(fields: Record<string, unknown> | null, prefix: string, visit: (path: string, row: Record<string, unknown>) => void): void {
+  if (!fields) return;
+  for (const [name, raw] of Object.entries(fields)) {
+    const row = record(raw);
+    if (!row || typeof row.type !== 'string') continue;
+    const path = prefix ? `${prefix}.${name}` : name;
+    visit(path, row);
+    walkFields(record(row.fields), path, visit);
+  }
+}
+
+function recordShape(entity: Record<string, unknown>): { fields: PortField[] } {
+  const fields: PortField[] = [];
+  walkFields(record(record(entity.record)?.fields), '', (path, row) => {
+    const field: PortField = { name: path, type: row.type as string, required: row.required === true };
+    const values = enumValues(row);
+    if (values.length > 0) field.enum = values;
+    fields.push(field);
+  });
+  return { fields };
+}
+
+const FILLED = new Set(['listByForeignKey', 'locate.byColumn', 'locate.byText', 'transition']);
+
+function signatureOf(id: string, entity: Record<string, unknown>, entityId: string): { params: string[]; returns: string; missing: string | null } {
+  const base = tableCapabilitySignatures[id];
+  const params = base ? [...base.params] : [];
+  const returns = base ? base.returns : '';
+  if (!FILLED.has(id)) return { params, returns, missing: base ? null : 'signature' };
+  if (id === 'listByForeignKey') {
+    const keys = foreignKeyFields(entity, entityId);
+    if (!keys.length) return { params, returns, missing: 'foreignKey' };
+    return { params: [`field:${keys.join(',')}`, ...params.slice(1)], returns, missing: null };
+  }
+  if (id === 'locate.byColumn') {
+    const columns = indexedColumns(entity);
+    if (!columns.length) return { params, returns, missing: 'indexedColumns' };
+    return { params: [`where:${columns.join(',')}`, ...params.slice(1)], returns, missing: null };
+  }
+  if (id === 'locate.byText') {
+    const fields = searchFields(entity);
+    if (!fields) return { params, returns, missing: 'searchFields' };
+    return { params: [`ilike:${fields.join(',')}`, ...params.slice(1)], returns, missing: null };
+  }
+  const state = stateField(entity);
+  if (!state) return { params, returns, missing: 'stateField' };
+  return { params: [params[0] ?? 'id', `${state.name}:${state.values.join('|')}`], returns, missing: null };
 }
 
 export function buildPort(
@@ -205,42 +403,79 @@ export function buildPort(
   integration: Record<string, unknown> | null = null,
   options: PortBuildOptions = {},
 ): L1PortDef {
+  return assemblePort(moduleName, entity, integration, options).port;
+}
+
+export function assemblePort(
+  moduleName: string,
+  entity: Record<string, unknown>,
+  integration: Record<string, unknown> | null = null,
+  options: PortBuildOptions = {},
+): BuiltPort {
   const entityId = typeof entity.entityId === 'string' ? entity.entityId : '';
   const declared = record(entity.capabilities);
   const ids = declared ? Object.keys(declared) : [];
+  refuseSharedFunctionName(entityId || moduleName, ids);
   const externals = externalIds(integration);
   const family = familyOf(entity);
   const functions: PortFunction[] = [];
   const notImplemented: PortGap[] = [];
+  const genericSignatures: GenericSignature[] = [];
   const seen = new Set<string>();
   for (const id of ids) {
     if (seen.has(id)) continue;
     seen.add(id);
-    const reason = reasonFor(id, lookup(id, family), externals);
-    if (reason) notImplemented.push({ capability: id, reason });
-    else functions.push({ capability: id, method: methodFor(id, family) });
+    const found = lookup(id, family);
+    const reason = reasonFor(id, found?.hit ?? null, externals);
+    if (reason) {
+      notImplemented.push({ capability: id, reason });
+      continue;
+    }
+    const catalog = found?.catalog ?? family;
+    const signature = signatureOf(id, entity, entityId);
+    if (signature.missing) genericSignatures.push({ entityId, capability: id, missing: signature.missing });
+    const description = declared && typeof declared[id] === 'string' ? declared[id] as string : '';
+    const promise = found?.hit.promise ?? '';
+    const fn: PortFunction = {
+      capability: id,
+      function: functionName(id),
+      description,
+      platform: {
+        catalog,
+        promise,
+        how: catalogHow(promise),
+        calls: callsFor(id, catalog),
+      },
+      params: signature.params,
+      returns: signature.returns,
+    };
+    const writes = editWrites(id, moduleName, entity, promise);
+    if (writes) fn.writes = writes;
+    functions.push(fn);
   }
-  const existing = new Set(options.existing ?? []);
-  const dependencies: string[] = [];
-  if (options.project !== undefined && entityId) {
-    const paths = portDependencyPaths(options.project, moduleName, entityId);
-    if (existing.has(paths.table)) dependencies.push(paths.table);
-    if (existing.has(paths.entity)) dependencies.push(paths.entity);
-  }
+  refusePortFunctionNames(entityId || moduleName, functions);
+  const source = options.project !== undefined && options.sourceFile
+    ? `_${options.project}_/${options.sourceFile}`
+    : '';
   return {
-    schemaVersion: M1_DEFINITION_SCHEMA,
-    artifactType: 'l1Port',
-    artifactId: `${entityId}Port`,
-    moduleName,
-    status: 'pending',
-    dependencies,
-    data: {
-      generatedBy: 'agentDefsL1',
-      entityId,
-      family,
-      entityType: entityTypeOf(entity),
-      functions,
-      notImplemented,
+    genericSignatures,
+    port: {
+      schemaVersion: M1_DEFINITION_SCHEMA,
+      artifactType: 'l1Port',
+      artifactId: `${entityId}Port`,
+      moduleName,
+      status: 'pending',
+      dependencies: [],
+      data: {
+        generatedBy: 'agentDefsL1',
+        entityId,
+        family,
+        entityType: entityTypeOf(entity),
+        source,
+        record: recordShape(entity),
+        functions,
+        notImplemented,
+      },
     },
   };
 }

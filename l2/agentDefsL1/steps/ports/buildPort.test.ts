@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { tableCapabilitySignatures } from '/_102021_/l2/helpers/l1Defs/portSignatures.js';
-import { L1_PORT_ENVELOPE_KEYS, buildPort, capabilityMethod, portDependencyPaths, renderPort, tableCapabilityIds, writePort, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { L1_PORT_ENVELOPE_KEYS, buildPort, functionName, refusePortFunctionNames, refuseSharedFunctionName, renderPort, tableCapabilityIds, writePort, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 
 /** The eleven modules that already have an L1. agendaClinica stays out. */
 const MODULES = [
@@ -89,33 +89,40 @@ test('one synthetic capability for each closed reason, and the account closes', 
   const port = buildPort('oficina', entity, { externalSystems: [{ id: 'telegram' }] });
   const reasons = Object.fromEntries(port.data.notImplemented.map(item => [item.capability, item.reason])) as Record<string, PortReason>;
   assert.deepEqual(reasons, {
-    'read.mdmRecord': 'platformService',
     'uniqueKey': 'schemaConstraint',
     'transaction': 'runtimeService',
     'telegram.checkBot': 'integrationPort',
     'statusHistory.read': 'platformNotReady',
     'inventada': 'notInCatalog',
   });
-  assert.deepEqual(port.data.functions, [
-    { capability: 'create', method: 'create' },
-    { capability: 'transition', method: 'transition' },
-  ]);
+  const byName = Object.fromEntries(port.data.functions.map(item => [item.function, item]));
+  assert.deepEqual(Object.keys(byName).sort(), ['create', 'read_mdmRecord', 'transition']);
+  assert.deepEqual(byName.read_mdmRecord.platform.calls.map(item => item.call), ['ctx.mdm.entity.get', 'collection.getMany']);
+  assert.match(byName.read_mdmRecord.platform.how, /ctx\.mdm\.entity\.get/);
+  assert.equal(byName.read_mdmRecord.platform.catalog, 'tdm');
+  assert.equal(byName.read_mdmRecord.description, 'fachada');
   assert.equal(port.data.functions.length + port.data.notImplemented.length, Object.keys(entity.capabilities).length);
-  assert.equal(capabilityMethod('read.byId'), 'readById');
-  assert.equal(capabilityMethod('listByForeignKey'), 'listByForeignKey');
+  assert.equal(functionName('locate.byName'), 'locate_byName');
+  assert.equal(functionName('read.byId'), 'read_byId');
+  assert.equal(functionName('edit.platformFields'), 'edit_platformFields');
 });
 
-test('an mdm role takes the source of a capability from the catalog that names it (audit and status history are platform services)', () => {
+test('an mdm role takes the promise from the mdm catalog (audit and status history are partial proxies)', () => {
   const role = {
     entityId: 'Pessoa',
     kind: 'role',
     capabilities: { 'audit': 'x', 'statusHistory.read': 'y', 'locate.byName': 'z' },
   };
   const port = buildPort('oficina', role);
-  const reasons = Object.fromEntries(port.data.notImplemented.map(item => [item.capability, item.reason])) as Record<string, PortReason>;
-  assert.deepEqual(reasons, { 'audit': 'platformService', 'statusHistory.read': 'platformService' });
-  assert.deepEqual(port.data.functions, [{ capability: 'locate.byName', method: 'listByType' }]);
+  assert.deepEqual(port.data.notImplemented, []);
+  assert.deepEqual(port.data.functions.map(item => [item.function, item.platform.catalog, item.platform.calls.map(call => call.call)]), [
+    ['audit', 'mdm', []],
+    ['statusHistory_read', 'mdm', []],
+    ['locate_byName', 'mdm', ['listByType', 'inMemory']],
+  ]);
+  assert.match(port.data.functions[0].platform.promise, /platform: partial/);
   assert.equal(port.data.family, 'mdm');
+  assert.deepEqual(port.dependencies, []);
 });
 
 test('the writer refuses a file that this agent did not generate', () => {
@@ -166,25 +173,23 @@ test('the eleven modules close declared = functions + reasons', () => {
   console.log(JSON.stringify({ modules: MODULES.length, entities, declared, functions, byReason, notReadyById, notInCatalog: missing }, null, 2));
 });
 
-test('the rendered port is an envelope and the table dependency is only the path that was passed', () => {
+test('the rendered port is an envelope and dependencies stay empty', () => {
   const entity = { entityId: 'Peca', class: 'event', capabilities: { create: 'grava' } };
   const project = 102099;
-  const paths = portDependencyPaths(project, 'oficina', 'Peca');
-  const withTable = buildPort('oficina', entity, null, { project, existing: [paths.table] });
+  const withTable = buildPort('oficina', entity, null, { project, sourceFile: 'l4/oficina/ontology/Peca.defs.ts' });
   assert.deepEqual(Object.keys(withTable), [...L1_PORT_ENVELOPE_KEYS]);
   assert.equal(withTable.schemaVersion, '2026-09-24-d1-definition-v2');
   assert.equal(withTable.artifactType, 'l1Port');
   assert.equal(withTable.artifactId, 'PecaPort');
   assert.equal(withTable.status, 'pending');
-  assert.deepEqual(withTable.dependencies, [paths.table]);
+  assert.deepEqual(withTable.dependencies, []);
+  assert.equal(withTable.data.source, '_102099_/l4/oficina/ontology/Peca.defs.ts');
   assert.equal(withTable.data.generatedBy, 'agentDefsL1');
   assert.equal(withTable.data.family, 'tdm');
   assert.equal(withTable.data.entityType, 'event');
   const text = renderPort(withTable, project);
   assert.match(text, /export const definition = /);
   assert.match(text, /fileReference="_102099_\/l1\/oficina\/layer_2_application\/ports\/PecaPort.defs.ts"/);
-  const without = buildPort('oficina', entity, null, { project, existing: [] });
-  assert.deepEqual(without.dependencies, []);
 });
 
 test('a ddm table declaration is a schema constraint and read.window stays a function', () => {
@@ -226,10 +231,34 @@ test('an mdm role method comes from the facade map', () => {
   };
   const port = buildPort('oficina', role);
   assert.equal(port.data.entityType, 'Person');
-  assert.deepEqual(port.data.functions, [
-    { capability: 'read.byId', method: 'entity.get' },
-    { capability: 'inactivate', method: 'inactivate+reactivate' },
-    { capability: 'register.createOrAttach', method: 'findByDocument+create+attachRole' },
-    { capability: 'locate.users', method: 'identity.listUsers' },
+  assert.deepEqual(port.data.functions.map(item => [item.function, item.platform.calls.map(call => call.call)]), [
+    ['read_byId', ['get', 'getMany', 'hydrateMany']],
+    ['inactivate', ['reactivate']],
+    ['register_createOrAttach', ['locate.byDocument', 'create', 'attachRole']],
+    ['locate_users', ['ctx.mdm.identity.listUsers']],
   ]);
+});
+
+test('two capabilities that share a function name are refused and nothing is named twice', () => {
+  assert.throws(() => refuseSharedFunctionName('Peca', ['a.b', 'a_b']), /a_b names both a\.b and a_b/);
+  assert.throws(
+    () => refusePortFunctionNames('Peca', [{ capability: 'edit.update', function: 'update' }]),
+    /update is not edit\.update with '\.' replaced by '_'/u,
+  );
+});
+
+test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {
+  const text = readFileSync(fileURLToPath(new URL('../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/Veiculo.defs.ts', import.meta.url)), 'utf8');
+  const start = text.indexOf('= ');
+  const end = text.indexOf(' as const', start);
+  const entity = JSON.parse(text.slice(start + 2, end)) as Record<string, unknown>;
+  const port = buildPort('manutencaoFrota', entity);
+  const edits = Object.fromEntries(port.data.functions.filter(item => item.writes).map(item => [item.function, item.writes]));
+  assert.deepEqual(edits.edit_platformFields, ['name', 'document', 'addresses', 'consent']);
+  assert.deepEqual(edits.edit_moduleNamespace, [
+    'details[manutencaoFrota]',
+    'details.manutencaoFrota.motoristaId',
+    'details.manutencaoFrota.quilometragemAtual',
+  ]);
+  assert.notDeepEqual(edits.edit_platformFields, edits.edit_moduleNamespace);
 });

@@ -2,7 +2,7 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
-import { buildPort, PORT_REASONS, renderPort, type L1PortDef, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { assemblePort, PORT_REASONS, refusePortFunctionNames, renderPort, type GenericSignature, type L1PortDef, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 
 const MARK = '"generatedBy": "agentDefsL1"';
 
@@ -42,6 +42,7 @@ export interface Fase1Report {
     byReason: Record<PortReason, number>;
     notImplemented: number;
   };
+  genericSignatures: GenericSignature[];
   calls: 0;
 }
 
@@ -99,10 +100,14 @@ async function writeFase1(project: number, moduleName: string): Promise<Fase1Rep
   const ontology = await readOntology(project, moduleName);
   if (!ontology.length) throw new Error(`No ontology entities: ${moduleName}`);
   const integration = await readIntegration(project, moduleName);
-  const built: Array<{ port: L1PortDef; declared: number }> = [];
+  const built: Array<{ port: L1PortDef; declared: number; genericSignatures: GenericSignature[] }> = [];
   const seen = new Set<string>();
   for (const file of ontology) {
-    const port = buildPort(moduleName, file.entity, integration, {});
+    const assembled = assemblePort(moduleName, file.entity, integration, {
+      project,
+      sourceFile: `l4/${moduleName}/ontology/${file.shortName}.defs.ts`,
+    });
+    const port = assembled.port;
     const entityId = port.data.entityId;
     if (!entityId) throw new Error(`Ontology file has no entityId: ${file.shortName}`);
     if (seen.has(entityId)) throw new Error(`Fase 1 account does not close: ${entityId}`);
@@ -112,9 +117,9 @@ async function writeFase1(project: number, moduleName: string): Promise<Fase1Rep
     if (declared !== port.data.functions.length + port.data.notImplemented.length) {
       throw new Error(`Fase 1 account does not close: ${entityId}`);
     }
-    port.dependencies = [`_${project}_/l4/${moduleName}/ontology/${file.shortName}.defs.ts`];
-    built.push({ port, declared });
+    built.push({ port, declared, genericSignatures: assembled.genericSignatures });
   }
+  for (const item of built) refusePortFunctionNames(item.port.data.entityId, item.port.data.functions);
   const report = account(moduleName, built);
   const folder = `${moduleName}/layer_2_application/ports`;
   const written = built.map(item => ({ folder, shortName: `${item.port.data.entityId}Port` }));
@@ -134,7 +139,7 @@ async function writeFase1(project: number, moduleName: string): Promise<Fase1Rep
   return report;
 }
 
-function account(moduleName: string, built: ReadonlyArray<{ port: L1PortDef; declared: number }>): Fase1Report {
+function account(moduleName: string, built: ReadonlyArray<{ port: L1PortDef; declared: number; genericSignatures: GenericSignature[] }>): Fase1Report {
   const entities: Fase1EntityReport[] = built.map(({ port, declared }) => {
     const byReason = emptyReasons();
     for (const gap of port.data.notImplemented) byReason[gap.reason] += 1;
@@ -164,12 +169,18 @@ function account(moduleName: string, built: ReadonlyArray<{ port: L1PortDef; dec
   if (totals.declared !== totals.functions + sumReasons(totals.byReason) || totals.notImplemented !== sumReasons(totals.byReason)) {
     throw new Error('Fase 1 account does not close');
   }
-  return { generatedBy: 'agentDefsL1', moduleName, entities, totals, calls: 0 };
+  return {
+    generatedBy: 'agentDefsL1',
+    moduleName,
+    entities,
+    totals,
+    genericSignatures: built.flatMap(item => item.genericSignatures),
+    calls: 0,
+  };
 }
 
 function emptyReasons(): Record<PortReason, number> {
   return {
-    platformService: 0,
     schemaConstraint: 0,
     runtimeService: 0,
     integrationPort: 0,
