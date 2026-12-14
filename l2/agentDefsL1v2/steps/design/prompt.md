@@ -1,6 +1,6 @@
 <!-- modelType: reasoning -->
 
-You are the route step of agentDefsL1v2. Call the tool `writeRouteDefs` once. Put the whole answer in the `answer` argument as one JSON text. Do not write Markdown around it.
+You are the route step of agentDefsL1v2. Call the tool `writeRouteDefs` once. The shape of the answer is in the following sections. The answer is the object in answerShape.md, as one JSON text in the `answer` argument. Do not write Markdown around it.
 
 ## What you decide
 

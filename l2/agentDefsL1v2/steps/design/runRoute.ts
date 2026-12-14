@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1v2/steps/design/runRoute.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { routeAnswerSchema } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
 import { checkRouteAnswer } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 import { findRoute, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
 import { buildRoutePackage, renderRoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
@@ -31,6 +32,8 @@ export interface RouteJob {
   attempt: number;
   cost: number;
   errors: string[];
+  /** Raw `answer` text of the refused attempt. Empty when there was none. */
+  previousAnswer: string;
 }
 
 interface ReadableFile {
@@ -64,9 +67,10 @@ export function parseRouteJob(prompt: string): RouteJob {
   const attempt = Number(raw.attempt);
   const cost = Number(raw.cost);
   const errors = Array.isArray(raw.errors) ? raw.errors.filter((item): item is string => typeof item === 'string') : [];
+  const previousAnswer = typeof raw.previousAnswer === 'string' ? raw.previousAnswer : '';
   if (!moduleName || !routeId || !Number.isInteger(project) || project <= 0) throw new Error('Route step prompt needs moduleName, routeId and project.');
   if (!Number.isInteger(attempt) || attempt < 1) throw new Error('Route step prompt needs attempt.');
-  return { moduleName, routeId, project, attempt, cost: Number.isFinite(cost) ? cost : 0, errors };
+  return { moduleName, routeId, project, attempt, cost: Number.isFinite(cost) ? cost : 0, errors, previousAnswer };
 }
 
 export async function prepareRoutePrompt(
@@ -103,7 +107,7 @@ export async function finishRouteAttempt(
   if (job.attempt >= MAX_ATTEMPTS) {
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', `failed:\n${errors.join('\n')}`, 'input')];
   }
-  const next = routeStep(routeJobPrompt({ ...job, routeId: route.routeId, attempt: job.attempt + 1, cost, errors }));
+  const next = routeStep(routeJobPrompt({ ...job, routeId: route.routeId, attempt: job.attempt + 1, cost, errors, previousAnswer: rawAnswerText(step) }));
   return [
     addStep(context, parentStep.stepId, next),
     updateStatus(context, parentStep, step, hookSequential, 'completed', `Repair ${job.attempt}: ${errors.join(' | ')}`, 'input'),
@@ -172,7 +176,7 @@ export async function startRoute(agent: IAgentMeta, context: mls.msg.ExecutionCo
     if (message.startsWith('Invalid module name:')) return refusalIntents(agent, context, message);
     throw error;
   }
-  const job: RouteJob = { moduleName: invocation.moduleName, routeId: invocation.routeId, project, attempt: 1, cost: 0, errors: [] };
+  const job: RouteJob = { moduleName: invocation.moduleName, routeId: invocation.routeId, project, attempt: 1, cost: 0, errors: [], previousAnswer: '' };
   const addMessage: mls.msg.AgentIntentAddMessageAI = {
     type: 'add-message-ai',
     skipRootLLM: true,
@@ -200,15 +204,39 @@ export async function startRoute(agent: IAgentMeta, context: mls.msg.ExecutionCo
 
 function humanPrompt(packText: string, job: RouteJob): string {
   if (!job.errors.length) return packText;
-  return `${packText}\n# Repair ${job.attempt - 1}\nThe previous answer was refused. Fix every line.\n${job.errors.map(error => `- ${error}`).join('\n')}\n`;
+  const errors = job.errors.map(error => `- ${error}`).join('\n');
+  return `${packText}\n# Previous answer (refused)\n${job.previousAnswer}\n# Repair ${job.attempt - 1}\nThe previous answer was refused. Fix every line.\n${errors}\n`;
 }
 
 async function systemPrompt(): Promise<string> {
-  const [prompt, conventions] = await Promise.all([
+  const [prompt, shape, conventions] = await Promise.all([
     readAgentText('agentDefsL1v2/steps/design', 'prompt', '.md'),
+    readAgentText('agentDefsL1v2/docs', 'answerShape', '.md'),
     readAgentText('agentDefsL1v2/docs', 'conventions', '.md'),
   ]);
-  return `${prompt.trim()}\n\n${conventions.trim()}\n`;
+  const schema = JSON.stringify(routeAnswerSchema, null, 2);
+  return `${prompt.trim()}\n\n${schema}\n\n${shape.trim()}\n\n${conventions.trim()}\n`;
+}
+
+/** Raw `answer` argument. Missing or not a string → empty. */
+function rawAnswerText(step: mls.msg.AIAgentStep): string {
+  const value = (step.interaction as { payload?: unknown[] } | null)?.payload?.[0];
+  if (value === undefined || value === null || typeof value !== 'object') return '';
+  const root = value as Record<string, unknown>;
+  const fn = root.function as { arguments?: unknown } | undefined;
+  const flexible = root.result as { arguments?: unknown } | undefined;
+  const candidate = root.type === 'flexible' ? flexible?.arguments : fn?.arguments ?? root.arguments;
+  let payload: unknown = candidate;
+  if (typeof candidate === 'string') {
+    try {
+      payload = JSON.parse(candidate) as unknown;
+    } catch {
+      return '';
+    }
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return '';
+  const answer = (payload as { answer?: unknown }).answer;
+  return typeof answer === 'string' ? answer : '';
 }
 
 function answerErrors(step: mls.msg.AIAgentStep, pack: ReturnType<typeof buildRoutePackage>, project: number, inventory: ModuleInventory): string[] {

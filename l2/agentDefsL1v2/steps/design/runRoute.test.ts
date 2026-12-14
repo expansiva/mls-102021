@@ -143,6 +143,7 @@ function readyHost(): { files: Record<string, StoredFile>; writes: string[] } {
   const host = installStudio(PROJECT);
   seedInput(host.files, INPUT, '');
   seed(host.files, { project: 102021, level: 2, folder: 'agentDefsL1v2/steps/design', shortName: 'prompt', extension: '.md' }, readFileSync(path.join(HERE, 'prompt.md'), 'utf8'));
+  seed(host.files, { project: 102021, level: 2, folder: 'agentDefsL1v2/docs', shortName: 'answerShape', extension: '.md' }, readFileSync(path.join(HERE, '../../docs/answerShape.md'), 'utf8'));
   seed(host.files, { project: 102021, level: 2, folder: 'agentDefsL1v2/docs', shortName: 'conventions', extension: '.md' }, readFileSync(path.join(HERE, '../../docs/conventions.md'), 'utf8'));
   return host;
 }
@@ -197,6 +198,8 @@ void test('d1_468 s4: /route accepts the recorded target answer and writes route
   const ready = prepared.find((intent): intent is mls.msg.AgentIntentPromptReady => intent.type === 'prompt_ready');
   assert.ok(ready);
   assert.match(ready.systemPrompt, /modelType: reasoning/u);
+  assert.match(ready.systemPrompt, /"\$schema": "https:\/\/json-schema.org\/draft\/2020-12\/schema"/u);
+  assert.match(ready.systemPrompt, /# The shape of the answer/u);
   assert.match(ready.systemPrompt, /## How an origin is written/u);
   assert.equal(ready.tools?.[0]?.function.name, ROUTE_TOOL);
   assert.equal(ready.tools?.[0]?.function.parameters.properties.answer.type, 'string');
@@ -228,7 +231,14 @@ void test('d1_468 s4: a broken recorded answer is repaired twice and then failed
   const repairs: string[] = [];
   for (let seq = 1; seq <= 3; seq += 1) {
     const prepared = await agent.beforePromptStep!(meta(), ctx, parent, current, seq);
-    assert.equal(prepared.some(intent => intent.type === 'prompt_ready'), true);
+    const ready = prepared.find((intent): intent is mls.msg.AgentIntentPromptReady => intent.type === 'prompt_ready');
+    assert.ok(ready);
+    if (seq > 1) {
+      const previous = ready.humanPrompt.indexOf('# Previous answer (refused)');
+      const answerAt = ready.humanPrompt.indexOf(JSON.stringify(broken));
+      const errorAt = ready.humanPrompt.indexOf('- schema: / missing route');
+      assert.ok(previous >= 0 && answerAt > previous && errorAt > answerAt, 'repair human prompt must keep the refused answer before the errors');
+    }
     reply(current, broken, 0.01);
     const done = await agent.afterPromptStep!(meta(), ctx, parent, current, seq + 10);
     opened.host.apply(done);
