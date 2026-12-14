@@ -34,6 +34,8 @@ export function defPathOf(type: M1ArtifactType, artifactId: string): string {
     case 'workflowProcess': return `${P}/l1/${MODULE}/layer_2_application/workflows/${artifactId}.defs.ts`;
     case 'externalConnection': return `${P}/l1/${MODULE}/layer_1_external/connections/${artifactId}.defs.ts`;
     case 'l1Port': return `${P}/l1/${MODULE}/layer_2_application/ports/${artifactId}.defs.ts`;
+    case 'l1Table': return `${P}/l1/${MODULE}/layer_1_external/persistence/${artifactId}.defs.ts`;
+    case 'l1Adapter': return `${P}/l1/${MODULE}/layer_1_external/adapters/${artifactId}.defs.ts`;
   }
 }
 
@@ -269,6 +271,25 @@ export const definitionsByType: Record<M1ArtifactType, M1Definition> = {
     record: { fields: [] },
     functions: [],
     notImplemented: [],
+  }),
+  l1Table: envelope('l1Table', 'BuoyTable', 'pending', [], {
+    generatedBy: 'agentDefsL1',
+    entityId: 'Buoy',
+    source: `${P}/l4/${MODULE}/ontology/Buoy.defs.ts`,
+    tableName: 'reeflog_buoy',
+    columns: [],
+    primaryKey: ['id'],
+    foreignKeys: [],
+    indexes: [],
+    uniqueKeys: [],
+  }),
+  l1Adapter: envelope('l1Adapter', 'BuoyAdapter', 'pending', [], {
+    generatedBy: 'agentDefsL1',
+    entityId: 'Buoy',
+    family: 'tdm',
+    source: `${P}/l4/${MODULE}/ontology/Buoy.defs.ts`,
+    binding: { kind: 'table', artifactId: 'BuoyTable' },
+    functions: [],
   }),
 };
 

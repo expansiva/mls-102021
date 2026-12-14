@@ -34,6 +34,8 @@ export const M1_ARTIFACT_TYPES = [
   'workflowProcess',
   'externalConnection',
   'l1Port',
+  'l1Table',
+  'l1Adapter',
 ] as const;
 export type M1ArtifactType = typeof M1_ARTIFACT_TYPES[number];
 
@@ -106,6 +108,18 @@ const DATA_KEYS: Record<M1ArtifactType, { required: readonly string[]; optional:
   l1Port: {
     required: ['generatedBy', 'entityId', 'family', 'entityType', 'source', 'record', 'functions', 'notImplemented'],
     optional: [],
+    nonempty: [],
+  },
+  // d1_473 s1: the table def. The emitter is later.
+  l1Table: {
+    required: ['generatedBy', 'entityId', 'source', 'tableName', 'columns', 'primaryKey', 'foreignKeys', 'indexes', 'uniqueKeys'],
+    optional: ['state', 'missingFromL4'],
+    nonempty: [],
+  },
+  // d1_473 s1: the adapter def. No calls. The emitter is later.
+  l1Adapter: {
+    required: ['generatedBy', 'entityId', 'family', 'source', 'binding', 'functions'],
+    optional: ['missingFromL4'],
     nonempty: [],
   },
 };
@@ -857,7 +871,13 @@ function collectIdentityRefs(definition: M1Definition): Array<{ type: M1Artifact
       if (isRecord(field) && field.type === 'record') push('domainEntity', field.ref, `data.fields.${index}.ref`);
     });
   }
-  if (typeof data.entityId === 'string' && definition.artifactType !== 'domainEntity' && definition.artifactType !== 'l1Port') {
+  if (
+    typeof data.entityId === 'string'
+    && definition.artifactType !== 'domainEntity'
+    && definition.artifactType !== 'l1Port'
+    && definition.artifactType !== 'l1Table'
+    && definition.artifactType !== 'l1Adapter'
+  ) {
     push('domainEntity', data.entityId, 'data.entityId');
   }
   if (typeof data.portId === 'string') push('repositoryPort', data.portId, 'data.portId');

@@ -175,6 +175,11 @@ const CATALOGS = {
   mdm: indexOf(mdm),
 };
 
+/** Catalog sentence for one capability. Empty when the catalog has no sentence. */
+export function catalogSentence(id: string, family: 'mdm' | 'ddm' | 'tdm'): string {
+  return lookup(id, family)?.hit.sentence ?? '';
+}
+
 export function tableCapabilityIds(): string[] {
   const ids = new Set<string>();
   for (const catalog of [CATALOGS.tdm, CATALOGS.ddm]) {

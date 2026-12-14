@@ -53,6 +53,9 @@ const STRUCTURE: Record<M1ArtifactType, MaterializeHandler> = {
   externalConnection: handler('structure.externalConnection', 'externalConnection', 'structure', []),
   // d1_472 s3: code emits the port. needsLlm stays false. The run loop is not wired here.
   l1Port: handler('structure.l1Port', 'l1Port', 'structure', []),
+  // d1_473 s1: registered so the def type checks. The emitter is not wired.
+  l1Table: handler('structure.l1Table', 'l1Table', 'structure', []),
+  l1Adapter: handler('structure.l1Adapter', 'l1Adapter', 'structure', []),
 };
 
 /** Implement recipes. Null is a written absence: no fallback onto the structure scaffolder. */
@@ -73,6 +76,8 @@ export const M1_IMPLEMENT_HANDLERS: Record<M1ArtifactType, MaterializeHandler | 
   workflowProcess: null,
   externalConnection: null,
   l1Port: null,
+  l1Table: null,
+  l1Adapter: null,
 };
 
 export const M1_STRUCTURE_HANDLERS: Readonly<Record<M1ArtifactType, MaterializeHandler>> = STRUCTURE;

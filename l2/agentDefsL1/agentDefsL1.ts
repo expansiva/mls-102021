@@ -5,6 +5,7 @@ import { prepareBlindPrompt, finishBlindAttempt } from '/_102021_/l2/agentDefsL1
 import { finishCatalogAttempt, guardCatalogCall, isCatalogCommand, prepareCatalogPrompt, startCatalog } from '/_102021_/l2/agentDefsL1/steps/catalog/runCatalog.js';
 import { finishRouteAttempt, prepareRoutePrompt, startRoute } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { beforeFase1, isFase1Command, startFase1 } from '/_102021_/l2/agentDefsL1/steps/fase1/runFase1.js';
+import { beforeFase2, isFase2Command, startFase2 } from '/_102021_/l2/agentDefsL1/steps/fase2/runFase2.js';
 import { beforePublish, continueAfterBlind, continueAfterRoute, guardCall, isPublishCommand, isRunCommand, startPublish, startRun } from '/_102021_/l2/agentDefsL1/steps/run/runModule.js';
 
 export function createAgent(): IAgentAsync {
@@ -12,7 +13,7 @@ export function createAgent(): IAgentAsync {
     agentName: 'agentDefsL1',
     agentProject: 102021,
     agentFolder: 'agentDefsL1',
-    agentDescription: 'L1 defs v2. /route runs one contract route. /run runs the module. /catalog defines the use-case catalog in one call. /publish writes defs from accepted routes and blind reads, with no model call.',
+    agentDescription: 'L1 defs v2. /route runs one contract route. /run runs the module. /catalog defines the use-case catalog in one call. /publish writes defs from accepted routes and blind reads, with no model call. /fase1 writes ports. /fase2 writes table and adapter defs, with no model call.',
     visibility: 'public',
     beforePromptImplicit,
     beforePromptStep,
@@ -22,6 +23,7 @@ export function createAgent(): IAgentAsync {
 
 async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const text = userPrompt || context.message.content || '';
+  if (isFase2Command(text)) return startFase2(agent, context, text);
   if (isFase1Command(text)) return startFase1(agent, context, text);
   if (isPublishCommand(text)) return startPublish(agent, context, text);
   if (isCatalogCommand(text)) return startCatalog(agent, context, text);
@@ -48,6 +50,7 @@ async function beforePromptStep(
   if (step.planning?.planId === 'route') return prepareRoutePrompt(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'blind') return prepareBlindPrompt(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'fase1') return beforeFase1(context, parentStep, step, hookSequential);
+  if (step.planning?.planId === 'fase2') return beforeFase2(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'publish') return beforePublish(context, parentStep, step, hookSequential);
   return [bootstrapDone(context, parentStep, step, hookSequential)];
 }
