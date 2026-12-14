@@ -33,6 +33,7 @@ export const M1_ARTIFACT_TYPES = [
   'integrationOutbound',
   'workflowProcess',
   'externalConnection',
+  'l1Port',
 ] as const;
 export type M1ArtifactType = typeof M1_ARTIFACT_TYPES[number];
 
@@ -100,6 +101,12 @@ const DATA_KEYS: Record<M1ArtifactType, { required: readonly string[]; optional:
     required: ['systemId', 'title', 'description', 'settings', 'operations'],
     optional: [],
     nonempty: ['operations'],
+  },
+  // d1_472 s3: the port def is enough. The emitter reads these keys and writes no adapter.
+  l1Port: {
+    required: ['generatedBy', 'entityId', 'family', 'entityType', 'source', 'record', 'functions', 'notImplemented'],
+    optional: [],
+    nonempty: [],
   },
 };
 
@@ -850,7 +857,7 @@ function collectIdentityRefs(definition: M1Definition): Array<{ type: M1Artifact
       if (isRecord(field) && field.type === 'record') push('domainEntity', field.ref, `data.fields.${index}.ref`);
     });
   }
-  if (typeof data.entityId === 'string' && definition.artifactType !== 'domainEntity') {
+  if (typeof data.entityId === 'string' && definition.artifactType !== 'domainEntity' && definition.artifactType !== 'l1Port') {
     push('domainEntity', data.entityId, 'data.entityId');
   }
   if (typeof data.portId === 'string') push('repositoryPort', data.portId, 'data.portId');

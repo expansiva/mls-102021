@@ -33,6 +33,7 @@ export function defPathOf(type: M1ArtifactType, artifactId: string): string {
     case 'integrationOutbound': return `${P}/l1/${MODULE}/layer_1_external/integration/${artifactId}.defs.ts`;
     case 'workflowProcess': return `${P}/l1/${MODULE}/layer_2_application/workflows/${artifactId}.defs.ts`;
     case 'externalConnection': return `${P}/l1/${MODULE}/layer_1_external/connections/${artifactId}.defs.ts`;
+    case 'l1Port': return `${P}/l1/${MODULE}/layer_2_application/ports/${artifactId}.defs.ts`;
   }
 }
 
@@ -258,6 +259,16 @@ export const definitionsByType: Record<M1ArtifactType, M1Definition> = {
     description: 'Where the code of a project lives.',
     settings: [{ id: 'accessKey', title: 'Access key', description: 'Lets the module read the repository.', secret: true }],
     operations: [{ operationId: 'listChanges', direction: 'call', description: 'The latest changes of the repository.' }],
+  }),
+  l1Port: envelope('l1Port', 'BuoyPort', 'pending', [], {
+    generatedBy: 'agentDefsL1',
+    entityId: 'Buoy',
+    family: 'tdm',
+    entityType: 'thing',
+    source: `${P}/l4/${MODULE}/ontology/Buoy.defs.ts`,
+    record: { fields: [] },
+    functions: [],
+    notImplemented: [],
   }),
 };
 
