@@ -114,6 +114,17 @@ function targetAnswers(): Map<string, Record<string, unknown>> {
   return answers;
 }
 
+function withoutCauses<T>(def: T): T {
+  const copy = structuredClone(def) as Record<string, unknown>;
+  for (const key of ['checks', 'computes']) {
+    for (const item of (copy[key] as Array<Record<string, unknown>> | undefined) ?? []) {
+      const interpretation = item.interpretation as Record<string, unknown> | undefined;
+      if (interpretation) delete interpretation.improve;
+    }
+  }
+  return copy as T;
+}
+
 function readyHost(): { files: Record<string, StoredFile> } {
   const host = installStudio();
   seedInput(host.files, INPUT, '');
@@ -281,7 +292,8 @@ test('d1_469 s3: /run writes the 15 target files and the report, and the second 
     const expected = parseDefinition(readFileSync(path.join(usecaseDir, name), 'utf8'));
     const file = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: name.replace(/\.defs\.ts$/u, ''), extension: '.defs.ts' })];
     assert.ok(file, name);
-    assert.deepEqual(parseDefinition(file.content), expected);
+    // The target names five causes by hand; the agent writes the cause convention 39 calculates. The rest is compared.
+    assert.deepEqual(withoutCauses(parseDefinition(file.content)), withoutCauses(expected));
   }
   const report = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1v2`, shortName: 'report', extension: '.json' })];
   assert.ok(report);
@@ -451,7 +463,8 @@ test('d1_469 s5a: /publish writes the defs from accepted routes, holds l4Gap, an
     const expected = parseDefinition(readFileSync(path.join(usecaseDir, name), 'utf8'));
     const file = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: name.replace(/\.defs\.ts$/u, ''), extension: '.defs.ts' })];
     assert.ok(file, name);
-    assert.deepEqual(parseDefinition(file.content), expected);
+    // The target names five causes by hand; the agent writes the cause convention 39 calculates. The rest is compared.
+    assert.deepEqual(withoutCauses(parseDefinition(file.content)), withoutCauses(expected));
   }
   const report = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1v2`, shortName: 'report', extension: '.json' })].content) as {
     heldGapReports: Array<{ cause: string }>;
@@ -488,4 +501,56 @@ test('d1_469 s5a: /publish with one route missing fails and writes no def', asyn
   assert.match(status?.traceMsg ?? '', new RegExp(`No accepted route: ${missing.replace(/[.]/gu, '\\.')}`));
   const written = Object.values(host.files).filter(file => !before.has(fileKey(file)) && file.folder.includes('layer_2_application'));
   assert.equal(written.length, 0);
+});
+
+test('d1_469 s5: the accepted routes carry the calculated interpretation cause, so the publish sends ambiguity reports to Improve (round 4 sent none)', async () => {
+  const host = readyHost();
+  const answers = targetAnswers();
+  const stripped = new Map<string, Record<string, unknown>>();
+  for (const [routeId, answer] of answers) {
+    const copy = structuredClone(answer);
+    for (const usecase of (copy.usecases as Array<Record<string, unknown>>)) {
+      for (const key of ['checks', 'computes']) {
+        for (const item of (usecase[key] as Array<Record<string, unknown>> | undefined) ?? []) {
+          const interpretation = item.interpretation as Record<string, unknown> | undefined;
+          if (interpretation) delete interpretation.improve;
+        }
+      }
+    }
+    stripped.set(routeId, copy);
+  }
+  const agent = createAgent();
+  const command = `@@agentDefsL1v2 ${MODULE} /run`;
+  const ctx = context(command);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const run = await drive(ctx, parent, await agent.beforePromptImplicit!(meta(), ctx, command), stripped);
+  assert.equal(run.stopped, undefined);
+  const stored = Object.values(host.files).filter(file => file.content && file.content.includes('"packageHash"'));
+  assert.ok(stored.length >= 15);
+  assert.ok(stored.some(file => file.content.includes('"improve": "ambiguity.')), 'the accepted answers carry the stamped cause');
+  const report = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1v2`, shortName: 'report', extension: '.json' })];
+  const body = JSON.parse(report.content) as { improve: Array<{ cause: string }> };
+  assert.ok(body.improve.some(item => item.cause.startsWith('ambiguity.')), 'Improve gets the ambiguity causes');
+});
+
+test('d1_469 s5: /publish on routes stored without the cause (round 4 files) still sends the ambiguity reports', async () => {
+  const host = readyHost();
+  const answers = targetAnswers();
+  const agent = createAgent();
+  const run = `@@agentDefsL1v2 ${MODULE} /run`;
+  const ctx = context(run);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  await drive(ctx, parent, await agent.beforePromptImplicit!(meta(), ctx, run), answers);
+  for (const file of Object.values(host.files)) {
+    if (file.content && file.content.includes('"packageHash"')) file.content = file.content.replace(/"improve": "ambiguity\.[^"]*",?\s*/gu, '');
+  }
+  const report = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1v2`, shortName: 'report', extension: '.json' });
+  delete host.files[report];
+  const command = `@@agentDefsL1v2 ${MODULE} /publish`;
+  const publishCtx = context(command);
+  const publishParent = publishCtx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const done = await drive(publishCtx, publishParent, await agent.beforePromptImplicit!(meta(), publishCtx, command), answers);
+  assert.equal(done.modelCalls, 0);
+  const body = JSON.parse(host.files[report].content) as { improve: Array<{ cause: string }> };
+  assert.ok(body.improve.some(item => item.cause.startsWith('ambiguity.')));
 });

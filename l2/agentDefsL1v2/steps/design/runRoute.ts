@@ -5,7 +5,7 @@ import { routeAnswerSchema } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.
 import { checkRouteAnswer } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 import { findRoute, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
 import { buildRoutePackage, renderRoutePackage, type CatalogUsecase, type RoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
-import { requiredInputs, usecaseInterpretations, usecaseOperation, usecaseRuleIds } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
+import { requiredInputs, stampInterpretationCauses, usecaseInterpretations, usecaseOperation, usecaseRuleIds } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 
 export const ROUTE_TOOL = 'writeRouteDefs';
 
@@ -102,7 +102,9 @@ export async function finishRouteAttempt(
   const pack = buildRoutePackage(inventory, route.routeId, await priorCatalog(job.project, job.moduleName, route.routeId, inventory));
   const errors = answerErrors(step, pack, job.project, inventory);
   if (!errors.length) {
-    await writeAccepted(job.project, job.moduleName, route.routeId, { answer: parsedAnswer(step), attempts: job.attempt, cost, packageHash: await routeInputHash(pack) });
+    const accepted = parsedAnswer(step) as Record<string, unknown>;
+    stampInterpretationCauses(accepted);
+    await writeAccepted(job.project, job.moduleName, route.routeId, { answer: accepted, attempts: job.attempt, cost, packageHash: await routeInputHash(pack) });
     return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${route.routeId} in ${job.attempt} attempt(s).`, 'input')];
   }
   if (job.attempt >= MAX_ATTEMPTS) {
@@ -332,8 +334,10 @@ export async function readStoredRoute(project: number, moduleName: string, route
   const body = stored as { answer?: unknown; packageHash?: unknown; cost?: unknown };
   if (!body.answer || typeof body.answer !== 'object' || Array.isArray(body.answer)) return null;
   const cost = Number(body.cost);
+  const answer = body.answer as Record<string, unknown>;
+  stampInterpretationCauses(answer);
   return {
-    answer: body.answer as Record<string, unknown>,
+    answer,
     packageHash: typeof body.packageHash === 'string' ? body.packageHash : '',
     cost: Number.isFinite(cost) ? cost : 0,
   };

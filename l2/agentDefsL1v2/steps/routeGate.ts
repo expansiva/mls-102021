@@ -429,7 +429,8 @@ export function usecaseInterpretations(usecase: Record<string, unknown>): Array<
 }
 
 /** The model writes `reading` and `basedOn`. The cause is this code. */
-function stampInterpretationCauses(root: Record<string, unknown>): void {
+/** Writes the calculated `improve` on every interpretation of the answer (convention 39). The gate does it on the answer it checks; the accepted answer is stamped too. */
+export function stampInterpretationCauses(root: Record<string, unknown>): void {
   for (const usecase of asArray(root.usecases).map(asRecord)) {
     if (!usecase) continue;
     for (const item of [...asArray(usecase.checks), ...asArray(usecase.computes)].map(asRecord)) {
