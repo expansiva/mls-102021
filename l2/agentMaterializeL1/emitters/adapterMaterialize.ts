@@ -116,10 +116,52 @@ export function methodHead(fn: AdapterFunction, recordName = 'Row'): string {
   return `async ${fn.function}(${params}): Promise<${returns}>`;
 }
 
-/** Role identity of an mdm adapter. A tdm check omits it. */
+/** Role identity of an mdm adapter, or of the mdm target a tdm `read.mdmRecord` reads. */
 export interface AdapterRole {
   roleTag: string;
   subtype?: string;
+  /** L4 groups the runtime stores flat (`identification`, `base`, the subtype group). */
+  groups?: readonly string[];
+  /** Translator the read must call (`fromMdm`, or `fromMdmVeiculo` on a tdm adapter). */
+  fromMdm?: string;
+  /** Every `fromMdm<Target>` a tdm read may call. Absent on an mdm adapter. */
+  readers?: readonly string[];
+}
+
+const FLAT_GROUPS = ['identification', 'base'];
+
+/** Groups a field map flattens, plus `identification` and `base`. Nested module keys stay out. */
+export function runtimeGroups(entries: readonly MdmFieldMapEntry[] | undefined): string[] {
+  const groups = new Set<string>(FLAT_GROUPS);
+  for (const entry of entries ?? []) {
+    if (!entry.to.includes('.') && entry.from.includes('.')) groups.add(entry.from.split('.')[0]);
+  }
+  return [...groups];
+}
+
+/**
+ * What `checkAdapterMethod` needs for an mdm method, or for a tdm `read.mdmRecord`.
+ * Other tdm methods return `undefined` (they do not touch the facade shape).
+ */
+export function methodCheckContext(adapter: L1AdapterDef, fn: AdapterFunction): AdapterRole | undefined {
+  if (adapter.data.family === 'mdm' && adapter.data.roleTag) {
+    return {
+      roleTag: adapter.data.roleTag,
+      subtype: adapter.data.subtype,
+      groups: runtimeGroups(adapter.data.fieldMap),
+      fromMdm: 'fromMdm',
+    };
+  }
+  if (fn.capability !== 'read.mdmRecord') return undefined;
+  const targets = adapter.data.mdmTargets ?? [];
+  if (targets.length === 0) return undefined;
+  return {
+    roleTag: targets[0].roleTag,
+    subtype: targets[0].subtype,
+    groups: runtimeGroups(targets.flatMap(target => target.fieldMap)),
+    fromMdm: targets.length === 1 ? `fromMdm${targets[0].entityId}` : undefined,
+    readers: targets.map(target => `fromMdm${target.entityId}`),
+  };
 }
 
 /** Problems found in one model answer. Empty means the method can be joined. */
@@ -149,8 +191,27 @@ export function checkAdapterMethod(
   const writes = new Set(fn.writes ?? []);
   const writesDeclared = Array.isArray(fn.writes);
   const capabilityWrites = writesAllowedByCapability(fn.capability);
+  const groups = new Set(role?.groups ?? []);
+  const readerNames = new Set(role?.readers ?? (role?.fromMdm ? [role.fromMdm] : []));
+  const params = new Set(method.parameters.map(param => param.name.getText()));
   let filtersByRole = false;
+  let usesEntityGet = false;
+  let usesGetMany = false;
+  let usesFromMdm = false;
+  let usesToDetails = false;
+  let usesToPatch = false;
+  let usesCreate = false;
+  let usesUpdate = false;
   visit(method, node => {
+    if (role && isMdmDoubleCast(node)) {
+      problems.push('`as unknown as` on MDM details or a runtime result is refused; call this.fromMdm (the runtime details are flat)');
+    }
+    if (role && ts.isAsExpression(node) && node.type.getText() === 'any' && mdmCastSubject(node.expression)) {
+      problems.push('`as any` on MDM details or a runtime result is refused; call this.fromMdm');
+    }
+    if (role && ts.isPropertyAccessExpression(node) && groups.has(node.name.text) && !recordSide(node, params)) {
+      problems.push(`group key '${node.name.text}' is not a field of the runtime object; the runtime stores it flat. Use this.${role.fromMdm ?? 'fromMdm'} or this.toMdmDetails`);
+    }
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       problems.push('an import is not allowed in the method');
     }
@@ -185,7 +246,16 @@ export function checkAdapterMethod(
         }
       }
     }
+    const own = thisCallName(node.expression);
+    if (own && readerNames.has(own)) usesFromMdm = true;
+    if (own === 'toMdmDetails') usesToDetails = true;
+    if (own === 'toMdmPatch') usesToPatch = true;
     if (!qualified) return;
+    if (role && qualified.startsWith('ctx.mdm.')) refuseGroupLiteral(node.arguments[0], groups, problems);
+    if (qualified === 'ctx.mdm.entity.get') usesEntityGet = true;
+    if (qualified === 'ctx.mdm.collection.getMany') usesGetMany = true;
+    if (qualified === 'ctx.mdm.entity.create') usesCreate = true;
+    if (qualified === 'ctx.mdm.entity.update') usesUpdate = true;
     if (!qualified.startsWith('repo.') && !qualified.startsWith('ctx.')) return;
     if (!allowedSet.has(qualified)) {
       problems.push(`call ${qualified} is not in the runtime extract`);
@@ -201,6 +271,8 @@ export function checkAdapterMethod(
     const fields = writtenFields(node.arguments[0]);
     if (fields.hidden) problems.push(`call ${qualified} spreads a value, so the written fields are not visible`);
     for (const field of fields.names) {
+      const roleMark = field === 'roleTag' && [...writes].some(item => item.startsWith('roleTag:'));
+      if (roleMark) continue;
       if (!writes.has(field) && ![...writes].some(item => field.startsWith(`${item}.`) || item.startsWith(`${field}.`))) {
         problems.push(`call ${qualified} sets ${field}, which is not in writes`);
       }
@@ -213,11 +285,70 @@ export function checkAdapterMethod(
     const called = callName(node.expression);
     if (called && (called.startsWith('repo.') || called.startsWith('ctx.')) && !WRITE_METHODS.has(called.slice(called.lastIndexOf('.') + 1))) readsAnything = true;
   });
-  const readsByRole = role && readsAnything && (fn.capability === 'read.byId' || fn.capability.startsWith('locate.'));
-  if (readsByRole && !filtersByRole && !mentionsRoleTags(source, role.roleTag)) {
-    problems.push(`the method does not filter by role tag ${role.roleTag}; MdmEntityReadResult exposes the role on details.tags and index.tags, and a record of another role returns null or stays out of the list`);
+  if (role) {
+    const isMdmRead = readsAnything && (fn.capability === 'read.byId' || fn.capability === 'read.mdmRecord' || fn.capability.startsWith('locate.'));
+    if (isMdmRead && !filtersByRole && !mentionsRoleTags(source, role.roleTag)) {
+      problems.push(`the method does not filter by role tag ${role.roleTag}; MdmEntityReadResult exposes the role on details.tags and index.tags, and a record of another role returns null or stays out of the list`);
+    }
+    if (isMdmRead && usesEntityGet) {
+      problems.push('ctx.mdm.entity.get throws 404 when the record is missing; read with ctx.mdm.collection.getMany({ mdmIds: [id] }) and take the first item or null');
+    }
+    const mayMiss = readsAnything && (fn.capability === 'read.byId' || fn.capability === 'read.mdmRecord');
+    if (mayMiss && !usesGetMany) {
+      problems.push('a read that may miss the record uses ctx.mdm.collection.getMany({ mdmIds: [id] }) and the first item, or null');
+    }
+    if (isMdmRead && !usesFromMdm) {
+      const name = role.fromMdm ?? role.readers?.[0] ?? 'fromMdm';
+      problems.push(`map the runtime result with this.${name}(result); do not build the record by hand`);
+    }
+    if (usesCreate && !usesToDetails) {
+      problems.push('pass details through this.toMdmDetails(input); do not build the flat runtime object, or a group key, by hand');
+    }
+    if (usesUpdate && !usesToPatch) {
+      problems.push('pass the patch through this.toMdmPatch(patch); do not build the flat runtime object, or a group key, by hand');
+    }
   }
   return problems;
+}
+
+function isMdmDoubleCast(node: ts.Node): boolean {
+  if (!ts.isAsExpression(node) || node.type.getText() === 'unknown') return false;
+  if (!ts.isAsExpression(node.expression)) return false;
+  if (node.expression.type.getText().replace(/\s+/gu, '') !== 'unknown') return false;
+  return mdmCastSubject(node.expression.expression);
+}
+
+/** The cast hides MDM `details` or a runtime result. A cast of a port argument stays out. */
+function mdmCastSubject(expression: ts.Expression): boolean {
+  const text = expression.getText();
+  return /\.details\b/u.test(text) || /\bctx\.mdm\b/u.test(text) || /Record\b/u.test(text) || text === 'found' || text === 'result' || text === 'read';
+}
+
+function recordSide(node: ts.PropertyAccessExpression, params: ReadonlySet<string>): boolean {
+  let current: ts.Expression = node;
+  while (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current) || ts.isParenthesizedExpression(current) || ts.isNonNullExpression(current)) {
+    current = current.expression;
+  }
+  if (current.kind === ts.SyntaxKind.ThisKeyword) return true;
+  return ts.isIdentifier(current) && params.has(current.text);
+}
+
+function thisCallName(expression: ts.Expression): string | null {
+  if (!ts.isPropertyAccessExpression(expression)) return null;
+  if (expression.expression.kind !== ts.SyntaxKind.ThisKeyword) return null;
+  return expression.name.text;
+}
+
+function refuseGroupLiteral(argument: ts.Expression | undefined, groups: ReadonlySet<string>, problems: string[]): void {
+  if (!argument || !ts.isObjectLiteralExpression(argument)) return;
+  for (const prop of argument.properties) {
+    if (!ts.isPropertyAssignment(prop)) continue;
+    const key = prop.name && ts.isIdentifier(prop.name) ? prop.name.text : prop.name?.getText().replace(/['"]/gu, '') ?? '';
+    if (groups.has(key)) {
+      problems.push(`group key '${key}' passed to ctx.mdm is refused; the runtime stores it flat. Call this.toMdmDetails or this.toMdmPatch`);
+    }
+    if (ts.isObjectLiteralExpression(prop.initializer)) refuseGroupLiteral(prop.initializer, groups, problems);
+  }
 }
 
 /** `listByType` already filters `tags` by `type`. A get must name the role tag and read `.tags`. */

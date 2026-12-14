@@ -17,6 +17,7 @@ import {
   acceptedFunctionPath,
   allowedCalls,
   checkAdapterMethod,
+  methodCheckContext,
   extractRuntimeSignatures,
   inputHash,
   isPending,
@@ -370,7 +371,7 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
     fn,
     extractOf(family).allowed,
     `${adapter.data.entityId}Record`,
-    adapter.data.roleTag ? { roleTag: adapter.data.roleTag, subtype: adapter.data.subtype } : undefined,
+    methodCheckContext(adapter, fn),
   );
   const hash = hashOf(fn, family);
   const prior = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hash);

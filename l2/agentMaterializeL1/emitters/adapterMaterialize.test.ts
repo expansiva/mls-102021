@@ -12,6 +12,7 @@ import { buildPort, type L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/
 import {
   acceptedFunctionPath,
   checkAdapterMethod,
+  methodCheckContext,
   extractRuntimeSignatures,
   inputHash,
   isPending,
@@ -82,7 +83,7 @@ function handBody(fn: AdapterFunction, record: string): string {
   }
   if (fn.capability === 'create') return `${head} {\n  return { ...record, id: '1', version: 1 };\n}`;
   if (fn.capability === 'read.mdmRecord') {
-    return `${head} {\n  await this.ctx.mdm.entity.get({ mdmId: veiculoId });\n  return null;\n}`;
+    return `${head} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [veiculoId] });\n  const found = rows[0] ?? null;\n  if (!found || !(found.index.tags ?? []).includes('manutencaoFrota.Veiculo')) return null;\n  return this.fromMdmVeiculo(found);\n}`;
   }
   return `${head} {\n  throw new AppError('NOT_IMPLEMENTED', 'not implemented', 400);\n}`;
 }
@@ -290,11 +291,13 @@ test('d1_473 s4c: adapter writes come from the record, and a write call is allow
   const edit = veiculo.adapter.data.functions.find(fn => fn.capability === 'edit.platformFields');
   assert.ok(edit);
   const editHead = methodHead(edit, 'VeiculoRecord');
+  const editRole = methodCheckContext(veiculo.adapter, edit);
   const withKeys = checkAdapterMethod(
-    `${editHead} {\n  return this.ctx.mdm.entity.update({ mdmId, expectedVersion: 1, patch: { identification: { name: 'n' } } });\n}`,
+    `${editHead} {\n  return this.ctx.mdm.entity.update({ mdmId, expectedVersion: 1, patch: this.toMdmPatch(patch) });\n}`,
     edit,
     allowedCalls('mdm'),
     'VeiculoRecord',
+    editRole,
   );
   assert.deepEqual(withKeys, [], withKeys.join('\n'));
   const outside = checkAdapterMethod(
@@ -302,6 +305,7 @@ test('d1_473 s4c: adapter writes come from the record, and a write call is allow
     edit,
     allowedCalls('mdm'),
     'VeiculoRecord',
+    editRole,
   );
   assert.ok(outside.some(item => item.includes('secret')), outside.join('\n'));
 
@@ -343,9 +347,9 @@ test('d1_473 s4d3: mdm identity, role filter, and register without a lookup key'
   const portRegister = port.data.functions.find(fn => fn.function === 'register_createOrAttach');
   assert.equal(portRegister?.missingFromL4, undefined);
   assert.deepEqual(registered?.missingFromL4, ['lookupKey']);
-  const role = { roleTag: 'manutencaoFrota.Veiculo', subtype: 'AssetVehicle' };
   const locate = veiculo.adapter.data.functions.find(fn => fn.function === 'locate_byName');
   assert.ok(locate);
+  const role = methodCheckContext(veiculo.adapter, locate);
   const head = methodHead(locate, 'VeiculoRecord');
   const allowed = allowedCalls('mdm');
   const wrongType = checkAdapterMethod(
@@ -357,7 +361,7 @@ test('d1_473 s4d3: mdm identity, role filter, and register without a lookup key'
   );
   assert.ok(wrongType.some(item => item.includes("listByType type 'AssetVehicle'")), wrongType.join('\n'));
   const rightType = checkAdapterMethod(
-    `${head} {\n  return this.ctx.mdm.collection.listByType({ type: 'manutencaoFrota.Veiculo', subtype: 'AssetVehicle' });\n}`,
+    `${head} {\n  const page = await this.ctx.mdm.collection.listByType({ type: 'manutencaoFrota.Veiculo', subtype: 'AssetVehicle' });\n  return (page.items ?? []).map(item => this.fromMdm(item));\n}`,
     locate,
     allowed,
     'VeiculoRecord',
@@ -367,20 +371,22 @@ test('d1_473 s4d3: mdm identity, role filter, and register without a lookup key'
   const read = veiculo.adapter.data.functions.find(fn => fn.capability === 'read.byId');
   assert.ok(read);
   const readHead = methodHead(read, 'VeiculoRecord');
+  const readRole = methodCheckContext(veiculo.adapter, read);
   const unfiltered = checkAdapterMethod(
-    `${readHead} {\n  const found = await this.ctx.mdm.entity.get({ mdmId: id });\n  return found as unknown as VeiculoRecord;\n}`,
+    `${readHead} {\n  const found = await this.ctx.mdm.entity.get({ mdmId: id });\n  return found.details as unknown as VeiculoRecord['details'];\n}`,
     read,
     allowed,
     'VeiculoRecord',
-    role,
+    readRole,
   );
-  assert.ok(unfiltered.some(item => item.includes('does not filter by role tag')), unfiltered.join('\n'));
+  assert.ok(unfiltered.some(item => item.includes('ctx.mdm.entity.get')), unfiltered.join('\n'));
+  assert.ok(unfiltered.some(item => item.includes('as unknown as')), unfiltered.join('\n'));
   const filtered = checkAdapterMethod(
-    `${readHead} {\n  const found = await this.ctx.mdm.entity.get({ mdmId: id });\n  if (!found.details.tags.includes('manutencaoFrota.Veiculo')) return null;\n  return found as unknown as VeiculoRecord;\n}`,
+    `${readHead} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [id] });\n  const found = rows[0] ?? null;\n  if (!found || !(found.index.tags ?? []).includes('manutencaoFrota.Veiculo')) return null;\n  return this.fromMdm(found);\n}`,
     read,
     allowed,
     'VeiculoRecord',
-    role,
+    readRole,
   );
   assert.deepEqual(filtered, [], filtered.join('\n'));
   // d1_473 s4d3: a body that reads nothing and only throws an AppError (the runtime has no such capability) has nothing to filter.
@@ -412,7 +418,7 @@ test('the join is stable, keeps port order, and refuses a missing function', () 
   const refused = joinAdapter(built.adapter, dropped, PROJECT);
   assert.deepEqual('missing' in refused ? refused.missing : [], [order[0]]);
   for (const fn of built.adapter.data.functions) {
-    assert.deepEqual(checkAdapterMethod(bodies.get(fn.function) ?? '', fn, allowed, 'AbastecimentoRecord'), [], fn.function);
+    assert.deepEqual(checkAdapterMethod(bodies.get(fn.function) ?? '', fn, allowed, 'AbastecimentoRecord', methodCheckContext(built.adapter, fn)), [], fn.function);
   }
   const hash = inputHash(built.adapter.data.functions[0], extract.text, 'prompt');
   assert.equal(inputHash(built.adapter.data.functions[0], extract.text, 'prompt'), hash);
@@ -509,5 +515,66 @@ test('d1_473 s4f1: the field map and the emitted translators', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('d1_473 s4f2: translators, flat details, and a read that may miss', () => {
+  const vehicle = builtOf('Veiculo');
+  const registered = vehicle.adapter.data.functions.find(fn => fn.function === 'register_createOrAttach');
+  assert.ok(registered);
+  const shape = methodCheckContext(vehicle.adapter, registered);
+  assert.ok(shape);
+  assert.ok(shape.groups?.includes('identification'));
+  assert.ok(shape.groups?.includes('assetVehicle'));
+  const head = methodHead(registered, 'VeiculoRecord');
+  const allowed = allowedCalls('mdm');
+  const grouped = checkAdapterMethod(
+    `${head} {\n  return this.ctx.mdm.entity.create({ details: { identification: { name: 'Van' }, assetVehicle: { plate: 'ABC' } } });\n}`,
+    registered,
+    allowed,
+    'VeiculoRecord',
+    shape,
+  );
+  assert.ok(grouped.some(item => item.includes("group key 'identification'")), grouped.join('\n'));
+  const cast = checkAdapterMethod(
+    `${head} {\n  const details = input.details as any;\n  return this.ctx.mdm.entity.create({ details: this.toMdmDetails(input) });\n}`,
+    registered,
+    allowed,
+    'VeiculoRecord',
+    shape,
+  );
+  assert.ok(cast.some(item => item.includes('as any')), cast.join('\n'));
+  const through = checkAdapterMethod(
+    `${head} {\n  const created = await this.ctx.mdm.entity.create({ details: this.toMdmDetails(input) });\n  await this.ctx.mdm.entity.attachRole({ mdmId: created.mdmId, roleTag: 'manutencaoFrota.Veiculo' });\n  return this.fromMdm(created);\n}`,
+    registered,
+    allowed,
+    'VeiculoRecord',
+    shape,
+  );
+  assert.deepEqual(through, [], through.join('\n'));
+  const bodies = new Map([[registered.function, `${head} {\n  throw new AppError('NOT_IMPLEMENTED', 'not implemented', 400);\n}`]]);
+  for (const fn of vehicle.adapter.data.functions) {
+    if (!bodies.has(fn.function)) bodies.set(fn.function, `${methodHead(fn, 'VeiculoRecord')} {\n  throw new AppError('NOT_IMPLEMENTED', 'not implemented', 400);\n}`);
+  }
+  const joined = joinAdapter(vehicle.adapter, bodies, PROJECT);
+  assert.ok('source' in joined);
+  assert.match(joined.source, /subtype: 'AssetVehicle'/u);
+  assert.match(joined.source, /name: identification_name/u);
+  assert.match(joined.source, /countryCode: identification_countryCode/u);
+  assert.match(joined.source, /plate: assetVehicle_plate/u);
+  assert.match(joined.source, /model: assetVehicle_model/u);
+  assert.match(joined.source, /year: assetVehicle_year/u);
+
+  const abastecimento = builtOf('Abastecimento');
+  const readMdm = abastecimento.adapter.data.functions.find(fn => fn.capability === 'read.mdmRecord');
+  assert.ok(readMdm);
+  const tdmShape = methodCheckContext(abastecimento.adapter, readMdm);
+  const byGet = checkAdapterMethod(
+    `${methodHead(readMdm, 'AbastecimentoRecord')} {\n  const found = await this.ctx.mdm.entity.get({ mdmId: veiculoId });\n  return this.fromMdmVeiculo(found);\n}`,
+    readMdm,
+    allowedCalls('tdm'),
+    'AbastecimentoRecord',
+    tdmShape,
+  );
+  assert.ok(byGet.some(item => item.includes('ctx.mdm.entity.get')), byGet.join('\n'));
 });
 
