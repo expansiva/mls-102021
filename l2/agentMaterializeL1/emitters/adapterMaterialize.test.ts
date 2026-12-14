@@ -325,6 +325,64 @@ test('d1_473 s4c: adapter writes come from the record, and a write call is allow
   assert.equal(writesAllowedByCapability('read.byId'), 'read');
 });
 
+test('d1_473 s4d3: mdm identity, role filter, and register without a lookup key', () => {
+  const veiculo = builtOf('Veiculo');
+  const motorista = builtOf('Motorista');
+  assert.equal(veiculo.adapter.data.roleTag, 'manutencaoFrota.Veiculo');
+  assert.equal(veiculo.adapter.data.subtype, 'AssetVehicle');
+  assert.equal(motorista.adapter.data.roleTag, 'manutencaoFrota.Motorista');
+  assert.equal(motorista.adapter.data.subtype, 'Person');
+  assert.equal(builtOf('Abastecimento').adapter.data.roleTag, undefined);
+  const registered = veiculo.adapter.data.functions.find(fn => fn.function === 'register_createOrAttach');
+  const port = buildPort(MODULE, parseDefs(readFileSync(path.join(INPUT, 'ontology', 'Veiculo.defs.ts'), 'utf8')), null, {
+    project: PROJECT,
+    sourceFile: 'l4/manutencaoFrota/ontology/Veiculo.defs.ts',
+  });
+  const portRegister = port.data.functions.find(fn => fn.function === 'register_createOrAttach');
+  assert.equal(portRegister?.missingFromL4, undefined);
+  assert.deepEqual(registered?.missingFromL4, ['lookupKey']);
+  const role = { roleTag: 'manutencaoFrota.Veiculo', subtype: 'AssetVehicle' };
+  const locate = veiculo.adapter.data.functions.find(fn => fn.function === 'locate_byName');
+  assert.ok(locate);
+  const head = methodHead(locate, 'VeiculoRecord');
+  const allowed = allowedCalls('mdm');
+  const wrongType = checkAdapterMethod(
+    `${head} {\n  return this.ctx.mdm.collection.listByType({ type: 'AssetVehicle', subtype: 'AssetVehicle' });\n}`,
+    locate,
+    allowed,
+    'VeiculoRecord',
+    role,
+  );
+  assert.ok(wrongType.some(item => item.includes("listByType type 'AssetVehicle'")), wrongType.join('\n'));
+  const rightType = checkAdapterMethod(
+    `${head} {\n  return this.ctx.mdm.collection.listByType({ type: 'manutencaoFrota.Veiculo', subtype: 'AssetVehicle' });\n}`,
+    locate,
+    allowed,
+    'VeiculoRecord',
+    role,
+  );
+  assert.deepEqual(rightType, [], rightType.join('\n'));
+  const read = veiculo.adapter.data.functions.find(fn => fn.capability === 'read.byId');
+  assert.ok(read);
+  const readHead = methodHead(read, 'VeiculoRecord');
+  const unfiltered = checkAdapterMethod(
+    `${readHead} {\n  const found = await this.ctx.mdm.entity.get({ mdmId: id });\n  return found as unknown as VeiculoRecord;\n}`,
+    read,
+    allowed,
+    'VeiculoRecord',
+    role,
+  );
+  assert.ok(unfiltered.some(item => item.includes('does not filter by role tag')), unfiltered.join('\n'));
+  const filtered = checkAdapterMethod(
+    `${readHead} {\n  const found = await this.ctx.mdm.entity.get({ mdmId: id });\n  if (!found.details.tags.includes('manutencaoFrota.Veiculo')) return null;\n  return found as unknown as VeiculoRecord;\n}`,
+    read,
+    allowed,
+    'VeiculoRecord',
+    role,
+  );
+  assert.deepEqual(filtered, [], filtered.join('\n'));
+});
+
 test('the join is stable, keeps port order, and refuses a missing function', () => {
   const built = builtOf('Abastecimento');
   const extract = extractRuntimeSignatures('tdm');

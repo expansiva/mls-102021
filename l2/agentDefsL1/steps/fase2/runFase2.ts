@@ -29,6 +29,8 @@ export interface Fase2Report {
   tables: string[];
   adapters: Array<{ entityId: string; family: 'tdm' | 'ddm' | 'mdm'; functions: string[] }>;
   missingFromL4: Array<{ entityId: string; artifact: 'l1Table' | 'l1Adapter'; items: string[] }>;
+  /** Phrases of the L4 the generator cannot check. */
+  notes: string[];
   calls: 0;
 }
 
@@ -134,6 +136,7 @@ function account(moduleName: string, built: readonly Fase2Built[]): Fase2Report 
     throw new Error('Fase 2 account does not close');
   }
   const missingFromL4: Fase2Report['missingFromL4'] = [];
+  const notes: string[] = [];
   for (const item of built) {
     if (item.table?.data.missingFromL4?.length) {
       missingFromL4.push({ entityId: item.table.data.entityId, artifact: 'l1Table', items: item.table.data.missingFromL4 });
@@ -141,8 +144,12 @@ function account(moduleName: string, built: readonly Fase2Built[]): Fase2Report 
     if (item.adapter.data.missingFromL4?.length) {
       missingFromL4.push({ entityId: item.adapter.data.entityId, artifact: 'l1Adapter', items: item.adapter.data.missingFromL4 });
     }
+    for (const fn of item.adapter.data.functions) {
+      if (!fn.missingFromL4?.includes('lookupKey')) continue;
+      notes.push(`${item.adapter.data.entityId}.${fn.function}: the L4 says to create the record when it does not exist, and the L4 declares no lookup key, so that part cannot be checked`);
+    }
   }
-  return { generatedBy: 'agentDefsL1', moduleName, tables, adapters, missingFromL4, calls: 0 };
+  return { generatedBy: 'agentDefsL1', moduleName, tables, adapters, missingFromL4, notes, calls: 0 };
 }
 
 /** A marked port whose entity is not in this ontology fails before any write. */

@@ -163,7 +163,7 @@ test('d1_473 s1: /fase2 writes 3 tables and 5 adapters, copies the port function
     });
     const adapter = parseDefinition(host.files[fileKey({ project: PROJECT, level: 1, folder: adapterFolder, shortName: `${name}Adapter`, extension: '.defs.ts' })].content);
     assert.deepEqual(definitionIssues(adapter), [], name);
-    const data = adapter.data as { functions: Array<{ function: string; params: unknown; returns: string; writes?: string[]; missingFromL4?: string[]; missingFromCatalog?: string[]; calls?: unknown }>; family: string; binding: { kind: string } };
+    const data = adapter.data as { functions: Array<{ capability: string; function: string; params: unknown; returns: string; writes?: string[]; missingFromL4?: string[]; missingFromCatalog?: string[]; calls?: unknown }>; family: string; binding: { kind: string }; roleTag?: string; subtype?: string };
     assert.deepEqual(data.functions.map(fn => fn.function), expected.port.data.functions.map(fn => fn.function), name);
     for (let index = 0; index < data.functions.length; index += 1) {
       const got = data.functions[index];
@@ -178,12 +178,24 @@ test('d1_473 s1: /fase2 writes 3 tables and 5 adapters, copies the port function
         assert.ok(got.writes && got.writes.length > 0, `${name}.${got.function} adapter writes`);
       }
       // d1_473 s4: what the port says is missing is on the adapter entry too, so the model does not invent it.
-      assert.deepEqual(got.missingFromL4, want.missingFromL4, `${name}.${got.function}`);
+      // d1_473 s4d3: register without a lookup key adds `lookupKey` on the adapter only. The port stays as it is.
+      const lookup = got.capability === 'register.createOrAttach' && !(want.missingFromL4 ?? []).includes('lookupKey')
+        ? ['lookupKey']
+        : [];
+      const expectedMissing = [...(want.missingFromL4 ?? []), ...lookup];
+      assert.deepEqual(got.missingFromL4, expectedMissing.length > 0 ? expectedMissing : undefined, `${name}.${got.function}`);
       assert.deepEqual(got.missingFromCatalog, want.missingFromCatalog, `${name}.${got.function}`);
       assert.equal('calls' in got, false, got.function);
     }
-    if (TABLES.includes(name)) assert.equal(data.binding.kind, 'table', name);
-    else assert.equal(data.binding.kind, 'mdm', name);
+    if (TABLES.includes(name)) {
+      assert.equal(data.binding.kind, 'table', name);
+      assert.equal(data.roleTag, undefined, name);
+      assert.equal(data.subtype, undefined, name);
+    } else {
+      assert.equal(data.binding.kind, 'mdm', name);
+      assert.equal(data.roleTag, `${MODULE}.${name}`, name);
+      assert.equal(typeof data.subtype, 'string', name);
+    }
     const deps = adapter.dependencies as string[];
     assert.equal(deps.includes(`_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/${name}Port.defs.ts`), true, name);
   }
@@ -192,6 +204,7 @@ test('d1_473 s1: /fase2 writes 3 tables and 5 adapters, copies the port function
   assert.equal(report.calls, 0);
   assert.deepEqual(report.tables, TABLES);
   assert.equal(report.adapters.length, names.length);
+  assert.ok(report.notes.some(note => note.startsWith('Veiculo.register_createOrAttach:') && /lookup key/u.test(note)), report.notes.join('\n'));
 });
 
 test('d1_473 s1: a port without an entity writes nothing', async () => {

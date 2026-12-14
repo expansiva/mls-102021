@@ -116,8 +116,20 @@ export function methodHead(fn: AdapterFunction, recordName = 'Row'): string {
   return `async ${fn.function}(${params}): Promise<${returns}>`;
 }
 
+/** Role identity of an mdm adapter. A tdm check omits it. */
+export interface AdapterRole {
+  roleTag: string;
+  subtype?: string;
+}
+
 /** Problems found in one model answer. Empty means the method can be joined. */
-export function checkAdapterMethod(source: string, fn: AdapterFunction, allowed: readonly string[], recordName = 'Row'): string[] {
+export function checkAdapterMethod(
+  source: string,
+  fn: AdapterFunction,
+  allowed: readonly string[],
+  recordName = 'Row',
+  role?: AdapterRole,
+): string[] {
   const problems: string[] = [];
   const raw = ts.createSourceFile('method.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   if (raw.statements.some(statement => ts.isImportDeclaration(statement)) || /\bimport\s*\(/u.test(source)) {
@@ -137,6 +149,7 @@ export function checkAdapterMethod(source: string, fn: AdapterFunction, allowed:
   const writes = new Set(fn.writes ?? []);
   const writesDeclared = Array.isArray(fn.writes);
   const capabilityWrites = writesAllowedByCapability(fn.capability);
+  let filtersByRole = false;
   visit(method, node => {
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       problems.push('an import is not allowed in the method');
@@ -158,6 +171,20 @@ export function checkAdapterMethod(source: string, fn: AdapterFunction, allowed:
     }
     if (!ts.isCallExpression(node)) return;
     const qualified = callName(node.expression);
+    if (role && (qualified === 'ctx.mdm.collection.listByType' || qualified === 'ctx.mdm.prospect.listByType')) {
+      const typeText = literalProp(node.arguments?.[0], 'type');
+      if (typeText !== role.roleTag) {
+        problems.push(`listByType type ${typeText === null ? '(not a literal)' : `'${typeText}'`} is not the role tag ${role.roleTag}`);
+      } else {
+        filtersByRole = true;
+      }
+      if (role.subtype) {
+        const subtypeText = literalProp(node.arguments?.[0], 'subtype');
+        if (subtypeText !== role.subtype) {
+          problems.push(`listByType subtype ${subtypeText === null ? '(not a literal)' : `'${subtypeText}'`} is not ${role.subtype}`);
+        }
+      }
+    }
     if (!qualified) return;
     if (!qualified.startsWith('repo.') && !qualified.startsWith('ctx.')) return;
     if (!allowedSet.has(qualified)) {
@@ -179,7 +206,28 @@ export function checkAdapterMethod(source: string, fn: AdapterFunction, allowed:
       }
     }
   });
+  const readsByRole = role && (fn.capability === 'read.byId' || fn.capability.startsWith('locate.'));
+  if (readsByRole && !filtersByRole && !mentionsRoleTags(source, role.roleTag)) {
+    problems.push(`the method does not filter by role tag ${role.roleTag}; MdmEntityReadResult exposes the role on details.tags and index.tags, and a record of another role returns null or stays out of the list`);
+  }
   return problems;
+}
+
+/** `listByType` already filters `tags` by `type`. A get must name the role tag and read `.tags`. */
+function mentionsRoleTags(source: string, roleTag: string): boolean {
+  const named = source.includes(`'${roleTag}'`) || source.includes(`"${roleTag}"`);
+  return named && /\.tags\b/u.test(source);
+}
+
+function literalProp(argument: ts.Expression | undefined, name: string): string | null {
+  if (!argument || !ts.isObjectLiteralExpression(argument)) return null;
+  for (const prop of argument.properties) {
+    if (!ts.isPropertyAssignment(prop)) continue;
+    const key = ts.isIdentifier(prop.name) ? prop.name.text : prop.name.getText().replace(/['"]/gu, '');
+    if (key !== name) continue;
+    return ts.isStringLiteralLike(prop.initializer) ? prop.initializer.text : null;
+  }
+  return null;
 }
 
 export interface JoinedMethod {

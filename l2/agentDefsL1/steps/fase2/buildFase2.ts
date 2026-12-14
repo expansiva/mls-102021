@@ -72,6 +72,10 @@ export interface L1AdapterData {
   source: string;
   binding: { kind: 'table'; artifactId: string } | { kind: 'mdm' };
   functions: AdapterFunction[];
+  /** Canonical role tag of an mdm entity (`<module>.<Entity>`). Absent on a tdm adapter. */
+  roleTag?: string;
+  /** L4 subtype of an mdm entity, such as `AssetVehicle`. Absent on a tdm adapter. */
+  subtype?: string;
   missingFromL4?: string[];
 }
 
@@ -224,8 +228,28 @@ function adapterFunction(
   const writes = fn.writes ?? adapterWrites(fn, family, entity, moduleName);
   if (writes) item.writes = writes;
   if (fn.missingFromL4?.length) item.missingFromL4 = [...fn.missingFromL4];
+  if (family === 'mdm' && fn.capability === 'register.createOrAttach' && !declaresLookupKey(entity)) {
+    item.missingFromL4 = [...(item.missingFromL4 ?? []), 'lookupKey'];
+  }
   if (fn.missingFromCatalog?.length) item.missingFromCatalog = [...fn.missingFromCatalog];
   return { item, gap: catalog ? null : `catalog:${fn.function}` };
+}
+
+/** A document or a unique field the register could search before creating. The port is not changed. */
+function declaresLookupKey(entity: Record<string, unknown>): boolean {
+  if (Array.isArray(entity.uniqueKeys) && entity.uniqueKeys.length > 0) return true;
+  let found = false;
+  const walk = (fields: Record<string, unknown> | null) => {
+    if (!fields || found) return;
+    for (const raw of Object.values(fields)) {
+      const row = record(raw);
+      if (!row || typeof row.type !== 'string') continue;
+      if (row.unique === true) found = true;
+      walk(record(row.fields));
+    }
+  };
+  walk(record(record(entity.record)?.fields));
+  return found;
 }
 
 /**
@@ -350,6 +374,15 @@ export function buildFase2(
     functions,
   };
   if (gaps.length > 0) data.missingFromL4 = gaps;
+  if (family === 'mdm') {
+    const roleTag = typeof entity.roleTag === 'string' ? entity.roleTag.trim() : '';
+    const subtype = typeof entity.subtype === 'string' ? entity.subtype.trim() : '';
+    if (!roleTag || !subtype) {
+      throw new Error(`agentDefsL1: mdm adapter ${entityId} has no roleTag or subtype`);
+    }
+    data.roleTag = roleTag;
+    data.subtype = subtype;
+  }
   return {
     table,
     adapter: {

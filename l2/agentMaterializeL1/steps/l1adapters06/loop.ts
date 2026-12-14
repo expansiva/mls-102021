@@ -330,6 +330,8 @@ export async function humanFor(project: number, moduleName: string, units: reado
     `Catalog: ${fn.catalog}`,
     `Writes: ${JSON.stringify(fn.writes ?? [])}`,
     `Binding: ${adapter.data.binding.kind === 'table' ? `table ${adapter.data.binding.artifactId}` : 'mdm facade'}`,
+    adapter.data.roleTag ? `Role tag: ${adapter.data.roleTag}` : '',
+    adapter.data.subtype ? `Subtype: ${adapter.data.subtype}` : '',
     'L4 description: the def carries the catalog sentence. It does not carry a separate description.',
     portText ? `Record def:\n${portText}` : 'Record def: not on disk.',
     tableText ? `Table def:\n${tableText}` : (adapter.data.binding.kind === 'mdm' ? 'Facade: ctx.mdm.' : 'Table def: not on disk.'),
@@ -337,7 +339,7 @@ export async function humanFor(project: number, moduleName: string, units: reado
     `Runtime signatures:\n${extract.text}`,
   ];
   if (attempt?.problems.length) lines.push(`Repair. The previous answer was refused:\n${attempt.problems.join('\n')}`);
-  return lines.join('\n\n');
+  return lines.filter(line => line.length > 0).join('\n\n');
 }
 
 export function readAnswer(payload: unknown): string {
@@ -363,7 +365,13 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
   if (!adapter || !fn || !family || !parsed) {
     return { outcome: 'refused', problems: [`${arg} is not a function of this module`], attempts: FAILURES_BEFORE_STOP };
   }
-  const problems = checkAdapterMethod(source, fn, extractOf(family).allowed, `${adapter.data.entityId}Record`);
+  const problems = checkAdapterMethod(
+    source,
+    fn,
+    extractOf(family).allowed,
+    `${adapter.data.entityId}Record`,
+    adapter.data.roleTag ? { roleTag: adapter.data.roleTag, subtype: adapter.data.subtype } : undefined,
+  );
   const hash = hashOf(fn, family);
   const prior = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hash);
   const attempts = (prior?.attempts ?? 0) + 1;
