@@ -256,20 +256,21 @@ function catalogLead(sentence: string): string {
 }
 
 /**
- * `edit.platformFields` names the fields in the lead ("the name, document, addresses, consent").
- * The catch-all "the other fields the platform owns" is not a field, so it is left out.
+ * `edit.platformFields` writes the platform fields the entity record declares
+ * (`details.identification.*` and `details.<subtype>.*`). Derived fields stay out.
+ * A catalog field the record does not declare (addresses, consent, document) stays out.
  * `edit.moduleNamespace` is only `details[<moduleId>]`, plus each field the L4 lists under that namespace.
  */
 function editWrites(id: string, moduleName: string, entity: Record<string, unknown>, sentence: string): string[] | null {
   if (id !== 'edit.platformFields' && id !== 'edit.moduleNamespace') return null;
-  const lead = catalogLead(sentence);
   if (id === 'edit.platformFields') {
-    const match = lead.match(/^Changes the (.+)$/u);
-    const listed = match ? match[1].split(/\s+and the other fields\b/u)[0] : '';
-    const fields = listed.split(',').map(item => item.trim()).filter(Boolean);
-    if (!match || fields.length === 0) throw new Error(`agentDefsL1 cannot separate edit.platformFields writes from: ${lead}`);
-    return fields;
+    const leaves = platformLeaves(entity, moduleName);
+    if (leaves === 'no-record' || leaves.length === 0) {
+      throw new Error('agentDefsL1: the record declares no platform field for edit.platformFields');
+    }
+    return leaves.map(leaf => leaf.path);
   }
+  const lead = catalogLead(sentence);
   if (!/^Changes only details\[moduleId\]/u.test(lead)) {
     throw new Error(`agentDefsL1 cannot separate edit.moduleNamespace writes from: ${lead}`);
   }
@@ -453,26 +454,106 @@ function fkTargets(entity: Record<string, unknown>, entityId: string): Array<{ f
   return out;
 }
 
-function platformPatch(writes: readonly string[]): { type: string; missing: string | null } {
+interface PlatformLeaf {
+  /** Path under `details`, for example `identification.name` or `assetVehicle.plate`. */
+  path: string;
+  row: Record<string, unknown>;
+}
+
+function uncapitalize(value: string): string {
+  return value ? value[0].toLowerCase() + value.slice(1) : '';
+}
+
+/**
+ * Leaves of `details.identification` and of `details.<subtype>`.
+ * The module namespace and derived fields stay out. `'no-record'` means the entity has no `record`.
+ */
+function platformLeaves(entity: Record<string, unknown>, moduleName: string): PlatformLeaf[] | 'no-record' {
+  if (!record(entity.record)) return 'no-record';
+  const branches = record(record(record(record(entity.record)?.fields)?.details)?.fields);
+  if (!branches) return [];
+  const subtype = typeof entity.subtype === 'string' ? uncapitalize(entity.subtype) : '';
+  const wanted = new Set(['identification']);
+  if (subtype && subtype !== moduleName) wanted.add(subtype);
+  const leaves: PlatformLeaf[] = [];
+  for (const [branch, raw] of Object.entries(branches)) {
+    if (!wanted.has(branch)) continue;
+    walkFields(record(record(raw)?.fields), branch, (path, row) => {
+      if (row.derived === true) return;
+      leaves.push({ path, row });
+    });
+  }
+  return leaves;
+}
+
+function leafType(row: Record<string, unknown>, path: string): string {
+  const type = tsOf(row);
+  if (!type) throw new Error(`agentDefsL1 cannot type the platform field ${path}`);
+  return type;
+}
+
+/** One TypeScript object. `leafOptional` makes every leaf optional (an edit patch). */
+function nestedObject(leaves: readonly PlatformLeaf[], leafOptional: boolean): string {
+  const root = new Map<string, { type: string | null; children: PlatformLeaf[] }>();
+  for (const leaf of leaves) {
+    const dot = leaf.path.indexOf('.');
+    const head = dot < 0 ? leaf.path : leaf.path.slice(0, dot);
+    const rest = dot < 0 ? '' : leaf.path.slice(dot + 1);
+    let node = root.get(head);
+    if (!node) {
+      node = { type: null, children: [] };
+      root.set(head, node);
+    }
+    if (!rest) node.type = leafType(leaf.row, leaf.path);
+    else node.children.push({ path: rest, row: leaf.row });
+  }
+  const parts: string[] = [];
+  for (const [name, node] of root) {
+    const type = node.children.length > 0 ? nestedObject(node.children, leafOptional) : node.type;
+    if (!type) throw new Error(`agentDefsL1 cannot type the platform field ${name}`);
+    parts.push(`${prop(name)}${leafOptional ? '?' : ''}: ${type}`);
+  }
+  return `{ ${parts.join('; ')} }`;
+}
+
+function documentParam(): PortParam {
   const docType = record(record(record(record(mdm)?.groups)?.identification)?.fields)?.docType;
   const docValues = record(docType) ? enumValues(record(docType) as Record<string, unknown>) : [];
-  const document = docValues.length > 0
-    ? `{ docType?: ${docValues.map(value => JSON.stringify(value)).join(' | ')}; docId?: string }`
-    : '';
-  const addresses = structural('Address');
-  const consent = structural('PrivacyConsent');
-  const known = new Map<string, string>();
-  if (document) known.set('document', document);
-  if (addresses) known.set('addresses', `${addresses}[]`);
-  if (consent) known.set('consent', consent);
-  known.set('name', 'string');
-  const parts: string[] = [];
-  for (const write of writes) {
-    const type = known.get(write);
-    if (!type) return { type: '', missing: `writeType:${write}` };
-    parts.push(`${prop(write)}?: ${type}`);
+  if (docValues.length === 0) throw new Error('agentDefsL1 cannot read the catalog document type');
+  const union = docValues.map(value => JSON.stringify(value)).join(' | ');
+  return { name: 'document', type: `{ docType: ${union}; docId: string }`, optional: true };
+}
+
+/** Required platform leaves, one parameter per branch, plus the optional catalog document. */
+function registerParams(leaves: readonly PlatformLeaf[]): PortParam[] {
+  const required = leaves.filter(leaf => leaf.row.required === true);
+  const branches = new Map<string, PlatformLeaf[]>();
+  for (const leaf of required) {
+    const head = leaf.path.split('.')[0] ?? leaf.path;
+    const group = branches.get(head) ?? [];
+    group.push(leaf);
+    branches.set(head, group);
   }
-  return { type: `{ ${parts.join('; ')} }`, missing: null };
+  const params: PortParam[] = [];
+  for (const [name, group] of branches) {
+    const body = group.map(leaf => ({ ...leaf, path: leaf.path.slice(name.length + 1) }));
+    params.push({ name, type: nestedObject(body, false) });
+  }
+  params.push(documentParam());
+  return params;
+}
+
+function platformPatch(writes: readonly string[], entity: Record<string, unknown>, moduleName: string): { type: string; missing: string | null } {
+  const leaves = platformLeaves(entity, moduleName);
+  if (leaves === 'no-record') return { type: '', missing: 'platformFields' };
+  const byPath = new Map(leaves.map(leaf => [leaf.path, leaf]));
+  const chosen: PlatformLeaf[] = [];
+  for (const write of writes) {
+    const leaf = byPath.get(write);
+    if (!leaf) return { type: '', missing: `writeType:${write}` };
+    chosen.push(leaf);
+  }
+  return { type: nestedObject(chosen, true), missing: null };
 }
 
 function namespacePatch(writes: readonly string[], moduleName: string, entity: Record<string, unknown>): { type: string; missing: string | null } {
@@ -599,10 +680,16 @@ function signatureOf(
       missing: null,
     };
   }
+  if (id === 'register.createOrAttach') {
+    const leaves = platformLeaves(entity, moduleName);
+    if (leaves === 'no-record') return seal(params, returns, null);
+    if (leaves.length === 0) throw new Error('agentDefsL1: the record declares no platform field for register.createOrAttach');
+    return { params: registerParams(leaves), returns, missing: null };
+  }
   if (id === 'edit.platformFields' || id === 'edit.moduleNamespace') {
     const writes = editWrites(id, moduleName, entity, CATALOGS.mdm.get(id)?.sentence ?? '');
     if (!writes) return seal(params, returns, 'writes');
-    const patch = id === 'edit.platformFields' ? platformPatch(writes) : namespacePatch(writes, moduleName, entity);
+    const patch = id === 'edit.platformFields' ? platformPatch(writes, entity, moduleName) : namespacePatch(writes, moduleName, entity);
     if (patch.missing) return seal(params, returns, patch.missing);
     setType('patch', patch.type);
   }

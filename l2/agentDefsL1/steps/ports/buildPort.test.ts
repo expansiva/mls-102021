@@ -454,13 +454,61 @@ test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {
   const entity = fixtureEntity('Veiculo.defs.ts');
   const port = buildPort('manutencaoFrota', entity);
   const edits = Object.fromEntries(port.data.functions.filter(item => item.writes).map(item => [item.function, item.writes]));
-  assert.deepEqual(edits.edit_platformFields, ['name', 'document', 'addresses', 'consent']);
+  assert.deepEqual(edits.edit_platformFields, [
+    'identification.name',
+    'identification.countryCode',
+    'assetVehicle.plate',
+    'assetVehicle.model',
+    'assetVehicle.year',
+  ]);
   assert.deepEqual(edits.edit_moduleNamespace, [
     'details[manutencaoFrota]',
     'details.manutencaoFrota.motoristaId',
     'details.manutencaoFrota.quilometragemAtual',
   ]);
   assert.notDeepEqual(edits.edit_platformFields, edits.edit_moduleNamespace);
+});
+
+test('d1_472 s6c: platform edit and register follow the fields the record declares', () => {
+  const entities = frotaEntities();
+  const veiculo = assemblePort('manutencaoFrota', fixtureEntity('Veiculo.defs.ts'), null, { entities }).port;
+  const edit = veiculo.data.functions.find(fn => fn.function === 'edit_platformFields');
+  const writes = [
+    'identification.name',
+    'identification.countryCode',
+    'assetVehicle.plate',
+    'assetVehicle.model',
+    'assetVehicle.year',
+  ];
+  assert.deepEqual(edit?.writes, writes);
+  const patch = edit?.params.find(param => param.name === 'patch')?.type ?? '';
+  assert.match(patch, /identification\?: \{ name\?: string; countryCode\?: string \}/u);
+  assert.match(patch, /assetVehicle\?: \{ plate\?: string; model\?: string; year\?: number \}/u);
+  assert.equal(patch.includes('addresses'), false);
+  assert.equal(patch.includes('consent'), false);
+  assert.equal(patch.includes('document'), false);
+  const created = veiculo.data.functions.find(fn => fn.function === 'register_createOrAttach');
+  assert.deepEqual(created?.params.map(param => param.name), ['identification', 'assetVehicle', 'document']);
+  assert.match(created?.params[0]?.type ?? '', /name: string; countryCode: string/u);
+  assert.match(created?.params[1]?.type ?? '', /plate: string; model: string; year: number/u);
+  assert.equal(created?.params[2]?.optional, true);
+  assert.match(created?.params[2]?.type ?? '', /docType: "SSN"/u);
+  assert.equal(created?.params.some(param => param.name === 'docType' || param.name === 'docId'), false);
+
+  const person = fixtureEntity('Motorista.defs.ts');
+  person.capabilities = {
+    ...(person.capabilities as Record<string, string>),
+    'edit.platformFields': 'Edits the person fields the record declares.',
+    'register.createOrAttach': 'Registers the person from the record.',
+  };
+  const motorista = assemblePort('manutencaoFrota', person, null, { entities }).port;
+  const personEdit = motorista.data.functions.find(fn => fn.function === 'edit_platformFields');
+  assert.deepEqual(personEdit?.writes, ['identification.subtype', 'identification.name', 'identification.status']);
+  assert.equal(JSON.stringify(personEdit?.writes).includes('addresses'), false);
+  assert.equal(JSON.stringify(personEdit?.writes).includes('person.'), false);
+  const personRegister = motorista.data.functions.find(fn => fn.function === 'register_createOrAttach');
+  assert.match(personRegister?.params.find(param => param.name === 'identification')?.type ?? '', /name: string/u);
+  assert.equal(personRegister?.params.find(param => param.name === 'document')?.optional, true);
 });
 
 test('d1_472 s6d: column locate returns the page envelope and user locate returns nextCursor', () => {
