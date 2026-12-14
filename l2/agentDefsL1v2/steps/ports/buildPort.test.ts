@@ -77,11 +77,12 @@ test('one synthetic capability for each closed reason, and the account closes', 
     class: 'event',
     capabilities: {
       'create': 'grava',
+      'transition': 'parcial e tabela',
       'read.mdmRecord': 'fachada',
       'uniqueKey': 'indice',
       'transaction': 'runtime',
       'telegram.checkBot': 'fora',
-      'locate.byText': 'parcial',
+      'statusHistory.read': 'faltando',
       'inventada': 'nao existe',
     },
   };
@@ -92,13 +93,28 @@ test('one synthetic capability for each closed reason, and the account closes', 
     'uniqueKey': 'schemaConstraint',
     'transaction': 'runtimeService',
     'telegram.checkBot': 'integrationPort',
-    'locate.byText': 'platformNotReady',
+    'statusHistory.read': 'platformNotReady',
     'inventada': 'notInCatalog',
   });
-  assert.deepEqual(port.functions, [{ capability: 'create', method: 'create' }]);
+  assert.deepEqual(port.functions, [
+    { capability: 'create', method: 'create' },
+    { capability: 'transition', method: 'transition' },
+  ]);
   assert.equal(port.functions.length + port.notImplemented.length, Object.keys(entity.capabilities).length);
   assert.equal(capabilityMethod('read.byId'), 'readById');
   assert.equal(capabilityMethod('listByForeignKey'), 'listByForeignKey');
+});
+
+test('an mdm role takes the source of a capability from the catalog that names it (audit and status history are platform services)', () => {
+  const role = {
+    entityId: 'Pessoa',
+    kind: 'role',
+    capabilities: { 'audit': 'x', 'statusHistory.read': 'y', 'locate.byName': 'z' },
+  };
+  const port = buildPort('oficina', role);
+  const reasons = Object.fromEntries(port.notImplemented.map(item => [item.capability, item.reason])) as Record<string, PortReason>;
+  assert.deepEqual(reasons, { 'audit': 'platformService', 'statusHistory.read': 'platformService' });
+  assert.deepEqual(port.functions.map(item => item.capability), ['locate.byName']);
 });
 
 test('the writer refuses a file that this agent did not generate', () => {
@@ -114,6 +130,7 @@ test('the writer refuses a file that this agent did not generate', () => {
 
 test('the eleven modules close declared = functions + reasons', () => {
   const byReason: Record<string, number> = {};
+  const notReadyById: Record<string, number> = {};
   const missing: string[] = [];
   let declared = 0;
   let functions = 0;
@@ -138,11 +155,12 @@ test('the eleven modules close declared = functions + reasons', () => {
       functions += port.functions.length;
       for (const gap of port.notImplemented) {
         byReason[gap.reason] = (byReason[gap.reason] ?? 0) + 1;
+        if (gap.reason === 'platformNotReady') notReadyById[gap.capability] = (notReadyById[gap.capability] ?? 0) + 1;
         if (gap.reason === 'notInCatalog') missing.push(`${moduleName} ${entity.entityId} ${gap.capability}`);
       }
     }
   }
   assert.equal(entities > 0, true);
   assert.equal(functions + Object.values(byReason).reduce((sum, n) => sum + n, 0), declared);
-  console.log(JSON.stringify({ modules: MODULES.length, entities, declared, functions, byReason, notInCatalog: missing }, null, 2));
+  console.log(JSON.stringify({ modules: MODULES.length, entities, declared, functions, byReason, notReadyById, notInCatalog: missing }, null, 2));
 });

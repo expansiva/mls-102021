@@ -106,7 +106,11 @@ function lookup(id: string, family: 'mdm' | 'ddm' | 'tdm'): CatalogHit | null {
   const order = [family, 'tdm', 'ddm', 'mdm'].filter((name, index, all) => all.indexOf(name) === index) as Array<'mdm' | 'ddm' | 'tdm'>;
   for (const name of order) {
     const hit = CATALOGS[name].get(id);
-    if (hit) return hit;
+    if (!hit) continue;
+    // The mdm catalog words each capability as a sentence with no `source`; the same id in another catalog says who serves it.
+    if (hit.source) return hit;
+    const served = order.map(other => CATALOGS[other].get(id)).find(other => other && other.source);
+    return served ? { ...hit, source: served.source } : hit;
   }
   return null;
 }
@@ -125,10 +129,11 @@ function externalIds(integration: Record<string, unknown> | null): string[] {
 function reasonFor(id: string, hit: CatalogHit | null, externals: readonly string[]): PortReason | null {
   if (externals.some(systemId => id === systemId || id.startsWith(`${systemId}.`))) return 'integrationPort';
   if (!hit) return 'notInCatalog';
+  // Only `missing` is not ready. `partial` and an empty platform follow `source`.
+  if (hit.platform === 'missing') return 'platformNotReady';
   if (hit.source === 'platform') return 'platformService';
   if (id === 'uniqueKey') return 'schemaConstraint';
   if (id === 'transaction') return 'runtimeService';
-  if (hit.platform !== 'ready') return 'platformNotReady';
   return null;
 }
 
