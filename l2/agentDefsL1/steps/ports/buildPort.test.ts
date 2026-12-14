@@ -469,7 +469,6 @@ test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {
   assert.deepEqual(edits.edit_moduleNamespace, [
     'details[manutencaoFrota]',
     'details.manutencaoFrota.motoristaId',
-    'details.manutencaoFrota.quilometragemAtual',
   ]);
   assert.notDeepEqual(edits.edit_platformFields, edits.edit_moduleNamespace);
 });
@@ -493,12 +492,10 @@ test('d1_472 s6c: platform edit and register follow the fields the record declar
   assert.equal(patch.includes('consent'), false);
   assert.equal(patch.includes('document'), false);
   const created = veiculo.data.functions.find(fn => fn.function === 'register_createOrAttach');
-  assert.deepEqual(created?.params.map(param => param.name), ['identification', 'assetVehicle', 'document']);
+  assert.deepEqual(created?.params.map(param => param.name), ['identification', 'assetVehicle']);
   assert.match(created?.params[0]?.type ?? '', /name: string; countryCode: string/u);
   assert.match(created?.params[1]?.type ?? '', /plate: string; model: string; year: number/u);
-  assert.equal(created?.params[2]?.optional, true);
-  assert.match(created?.params[2]?.type ?? '', /docType: "SSN"/u);
-  assert.equal(created?.params.some(param => param.name === 'docType' || param.name === 'docId'), false);
+  assert.equal(created?.params.some(param => param.name === 'document' || param.name === 'docType' || param.name === 'docId'), false);
 
   const person = fixtureEntity('Motorista.defs.ts');
   person.capabilities = {
@@ -628,4 +625,67 @@ test('d1_472 s6d: column locate returns the page envelope and user locate return
   assert.equal(tableCapabilitySignatures['read.window']?.returns, 'Row[]');
   assert.equal(tableCapabilitySignatures['locate.byText']?.returns, 'Row[]');
   assert.equal(mdmCapabilitySignatures['locate.byName']?.returns, 'Row[]');
+});
+
+test('d1_472 s8: derived stays out of every write, a catalog field the record does not declare stays out, and a role with nothing to store assigns the tag', () => {
+  const entities = frotaEntities();
+  const options = { entities };
+  const names = ['Abastecimento.defs.ts', 'Motorista.defs.ts', 'OrdemManutencao.defs.ts', 'PlanoManutencao.defs.ts', 'Veiculo.defs.ts'];
+  const writeIds = new Set(['create', 'update']);
+  for (const name of names) {
+    const port = assemblePort('manutencaoFrota', fixtureEntity(name), null, options).port;
+    const derived = port.data.record.fields.filter(field => field.derived === true).map(field => field.name);
+    for (const fn of port.data.functions) {
+      const writes = fn.capability.startsWith('edit.') || fn.capability.startsWith('register.') || writeIds.has(fn.capability);
+      if (!writes) continue;
+      for (const path of derived) {
+        assert.equal(fn.writes?.includes(path) ?? false, false, `${name} ${fn.function} writes ${path}`);
+        const leaf = path.split('.').pop() ?? path;
+        for (const param of fn.params) {
+          if (param.name === 'where' || param.name === 'id' || param.name === 'mdmId') continue;
+          if (param.type.startsWith('Omit<')) continue;
+          assert.equal(new RegExp(`\\b${leaf}\\??:`).test(param.type), false, `${name} ${fn.function} ${param.name} ${path}`);
+        }
+      }
+    }
+  }
+
+  const veiculo = assemblePort('manutencaoFrota', fixtureEntity('Veiculo.defs.ts'), null, options).port;
+  const veiculoNamespace = veiculo.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
+  assert.deepEqual(veiculoNamespace?.writes, ['details[manutencaoFrota]', 'details.manutencaoFrota.motoristaId']);
+  assert.match(veiculoNamespace?.params.find(param => param.name === 'patch')?.type ?? '', /motoristaId\?: string/u);
+  assert.equal((veiculoNamespace?.params.find(param => param.name === 'patch')?.type ?? '').includes('quilometragemAtual'), false);
+  const veiculoRegister = veiculo.data.functions.find(fn => fn.function === 'register_createOrAttach');
+  assert.equal(veiculoRegister?.params.some(param => param.name === 'document'), false);
+
+  const motorista = assemblePort('manutencaoFrota', fixtureEntity('Motorista.defs.ts'), null, options).port;
+  const role = motorista.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
+  assert.deepEqual(role?.params.map(param => param.name), ['mdmId', 'assign']);
+  assert.equal(role?.params.find(param => param.name === 'assign')?.type, 'boolean');
+  assert.equal(role?.params.some(param => param.name === 'patch'), false);
+  assert.deepEqual(role?.writes, ['roleTag:manutencaoFrota.Motorista']);
+  assert.deepEqual(role?.missingFromCatalog, ['removeRole']);
+
+  const agentOntology = path.join(L4, 'agents/ontology');
+  const agentEntities = readdirSync(agentOntology)
+    .filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts')
+    .map(name => readDef(path.join(agentOntology, name)))
+    .filter((entity): entity is Record<string, unknown> => !!entity);
+  const agentTool = assemblePort('agents', agentEntities.find(entity => entity.entityId === 'AgentTool') ?? {}, null, { entities: agentEntities }).port;
+  const created = agentTool.data.functions.find(fn => fn.function === 'create');
+  const recordType = created?.params.find(param => param.name === 'record')?.type ?? '';
+  assert.match(recordType, /Omit<Row\["details"\], "decidedAt" \| "toolName" \| "toolRemoved">/u);
+  assert.equal(/\bdecidedAt\??:/u.test(recordType), false);
+  assert.equal(/\btoolName\??:/u.test(recordType), false);
+  assert.equal(/\btoolRemoved\??:/u.test(recordType), false);
+
+  assert.throws(
+    () => assemblePort('sample', {
+      entityId: 'Nota',
+      kind: 'role',
+      capabilities: { 'edit.moduleNamespace': 'Changes the namespace.' },
+      record: { fields: { details: { type: 'object', fields: { sample: { type: 'object', fields: { score: { type: 'integer', derived: true } } } } } } },
+    }),
+    /no roleTag/,
+  );
 });

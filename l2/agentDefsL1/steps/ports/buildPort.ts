@@ -322,9 +322,20 @@ function editWrites(id: string, moduleName: string, entity: Record<string, unkno
   const branch = record(record(details?.fields)?.[moduleName]);
   const fields = record(branch?.fields);
   if (fields) {
-    for (const name of Object.keys(fields)) writes.push(`details.${moduleName}.${name}`);
+    for (const [name, raw] of Object.entries(fields)) {
+      if (record(raw)?.derived === true) continue;
+      writes.push(`details.${moduleName}.${name}`);
+    }
   }
-  return writes;
+  const writable = writes.filter(item => item.startsWith(`details.${moduleName}.`));
+  if (writable.length > 0) return writes;
+  // No stored field left. A structured role tag makes this function assign or clear the role.
+  const tag = typeof entity.roleTag === 'string' ? entity.roleTag.trim() : '';
+  if (!tag) {
+    const entityId = typeof entity.entityId === 'string' ? entity.entityId : moduleName;
+    throw new Error(`agentDefsL1: edit.moduleNamespace has no writable field and ${entityId} has no roleTag`);
+  }
+  return [`roleTag:${tag}`];
 }
 
 function genericGap(entityId: string, capability: string, missing: string, phrase: string, options: PortBuildOptions): GenericSignature {
@@ -575,8 +586,23 @@ function documentParam(): PortParam {
   return { name: 'document', type: `{ docType: ${union}; docId: string }`, optional: true };
 }
 
-/** Required platform leaves, one parameter per branch, plus the optional catalog document. */
-function registerParams(leaves: readonly PlatformLeaf[]): PortParam[] {
+/**
+ * The catalog document is a parameter only when this record declares it:
+ * a `docType`, `docId` or `document` field, or the `person` branch (that branch is where the person document lives).
+ */
+function declaresDocument(entity: Record<string, unknown>): boolean {
+  const branches = record(record(record(record(entity.record)?.fields)?.details)?.fields);
+  if (branches && Object.prototype.hasOwnProperty.call(branches, 'person')) return true;
+  let found = false;
+  walkFields(record(record(entity.record)?.fields), '', (path) => {
+    const leaf = path.split('.').pop() ?? path;
+    if (leaf === 'docType' || leaf === 'docId' || leaf === 'document') found = true;
+  });
+  return found;
+}
+
+/** Required platform leaves, one parameter per branch, plus the optional catalog document when the record declares one. */
+function registerParams(leaves: readonly PlatformLeaf[], entity: Record<string, unknown>): PortParam[] {
   const required = leaves.filter(leaf => leaf.row.required === true);
   const branches = new Map<string, PlatformLeaf[]>();
   for (const leaf of required) {
@@ -590,7 +616,7 @@ function registerParams(leaves: readonly PlatformLeaf[]): PortParam[] {
     const body = group.map(leaf => ({ ...leaf, path: leaf.path.slice(name.length + 1) }));
     params.push({ name, type: nestedObject(body, false) });
   }
-  params.push(documentParam());
+  if (declaresDocument(entity)) params.push(documentParam());
   return params;
 }
 
@@ -629,24 +655,67 @@ function namespacePatch(writes: readonly string[], moduleName: string, entity: R
 
 const PLACEHOLDER_TYPES = new Set(['Where', 'SearchFields', 'ForeignKey', 'Status', 'MdmField', 'MdmRecord', 'PlatformPatch', 'NamespacePatch']);
 
-/** Top-level `derived` fields stay off a record or patch parameter. Nested derived is not removed here. */
-function derivedTop(entity: Record<string, unknown>): string[] {
+/** `derived` paths. Top-level ones can stay an `Omit`. A nested one needs a written type, because `Omit` does not reach inside an object. */
+function derivedPaths(entity: Record<string, unknown>): { top: string[]; nested: string[] } {
   const top: string[] = [];
+  const nested: string[] = [];
   walkFields(record(record(entity.record)?.fields), '', (path, row) => {
-    if (row.derived === true && !path.includes('.')) top.push(path);
+    if (row.derived !== true) return;
+    (path.includes('.') ? nested : top).push(path);
   });
-  return top;
+  return { top, nested };
+}
+
+interface DerivedGroup {
+  keys: string[];
+  children: Map<string, DerivedGroup>;
+}
+
+/** `Omit` of each nested `derived` field. `Omit<Row, …>` does not reach inside an object, so each parent is omitted on its own. */
+function nestedDerivedOmit(paths: readonly string[]): string {
+  const root: DerivedGroup = { keys: [], children: new Map() };
+  for (const path of paths) {
+    const parts = path.split('.');
+    let node = root;
+    for (let index = 0; index < parts.length - 1; index += 1) {
+      const part = parts[index] ?? '';
+      let child = node.children.get(part);
+      if (!child) {
+        child = { keys: [], children: new Map() };
+        node.children.set(part, child);
+      }
+      node = child;
+    }
+    node.keys.push(parts[parts.length - 1] ?? path);
+  }
+  const render = (node: DerivedGroup, access: string): string => {
+    const parts: string[] = [];
+    for (const [name, child] of node.children) {
+      const next = `${access}[${JSON.stringify(name)}]`;
+      const deeper = child.children.size > 0 ? render(child, next) : '';
+      const omitted = child.keys.length > 0
+        ? `Omit<${next}, ${child.keys.map(key => JSON.stringify(key)).join(' | ')}>`
+        : '';
+      const type = omitted && deeper ? `${omitted} & ${deeper}` : omitted || deeper;
+      parts.push(`${prop(name)}: ${type}`);
+    }
+    return `{ ${parts.join('; ')} }`;
+  };
+  return render(root, 'Row');
 }
 
 function applyWritableRecord(params: PortParam[], entity: Record<string, unknown>): void {
   const writesRecord = params.some(item => item.type === 'Row' || item.type === 'Partial<Row>');
   if (!writesRecord) return;
-  const top = derivedTop(entity);
-  if (top.length === 0) return;
-  const omit = `Omit<Row, ${top.map(name => JSON.stringify(name)).join(' | ')}>`;
+  const derived = derivedPaths(entity);
+  if (derived.top.length === 0 && derived.nested.length === 0) return;
+  let type = derived.top.length > 0
+    ? `Omit<Row, ${derived.top.map(name => JSON.stringify(name)).join(' | ')}>`
+    : 'Row';
+  if (derived.nested.length > 0) type = `${type} & ${nestedDerivedOmit(derived.nested)}`;
   for (const item of params) {
-    if (item.type === 'Row') item.type = omit;
-    else if (item.type === 'Partial<Row>') item.type = `Partial<${omit}>`;
+    if (item.type === 'Row') item.type = type;
+    else if (item.type === 'Partial<Row>') item.type = `Partial<${type}>`;
   }
 }
 
@@ -736,11 +805,18 @@ function signatureOf(
     const leaves = platformLeaves(entity, moduleName);
     if (leaves === 'no-record') return seal(params, returns, null);
     if (leaves.length === 0) throw new Error('agentDefsL1: the record declares no platform field for register.createOrAttach');
-    return { params: registerParams(leaves), returns, missing: null };
+    return { params: registerParams(leaves, entity), returns, missing: null };
   }
   if (id === 'edit.platformFields' || id === 'edit.moduleNamespace') {
     const writes = editWrites(id, moduleName, entity, CATALOGS.mdm.get(id)?.sentence ?? '');
     if (!writes) return seal(params, returns, 'writes');
+    if (writes.some(item => item.startsWith('roleTag:'))) {
+      return {
+        params: [{ name: 'mdmId', type: 'string' }, { name: 'assign', type: 'boolean' }],
+        returns,
+        missing: null,
+      };
+    }
     const patch = id === 'edit.platformFields' ? platformPatch(writes, entity, moduleName) : namespacePatch(writes, moduleName, entity);
     if (patch.type) setType('patch', patch.type);
     if (patch.missing) return seal(params, returns, patch.missing);
@@ -795,10 +871,12 @@ export function assemblePort(
     if (id === 'locate.byText' && signature.missing === 'searchFields') fn.missingFromL4 = ['searchFields'];
     if (id === 'read.mdmRecord' && signature.missing === 'mdmFk') fn.missingFromL4 = [NO_MDM_FK_REASON];
     if (id === 'edit.platformFields' && signature.missing === 'platformFields') fn.missingFromL4 = ['platformFields'];
-    const missingCatalog = MISSING_RUNTIME_TYPES.filter(item => item.capability === id).map(item => item.param);
-    if (missingCatalog.length > 0) fn.missingFromCatalog = missingCatalog;
     const writes = editWrites(id, moduleName, entity, found?.hit.sentence ?? '');
     if (writes) fn.writes = writes;
+    const missingCatalog = MISSING_RUNTIME_TYPES.filter(item => item.capability === id).map(item => item.param);
+    // The catalog names attachRole. It does not name a way to clear the role (`assign: false`).
+    if (writes?.some(item => item.startsWith('roleTag:'))) missingCatalog.push('removeRole');
+    if (missingCatalog.length > 0) fn.missingFromCatalog = missingCatalog;
     functions.push(fn);
   }
   refusePortFunctionNames(entityId || moduleName, functions);
