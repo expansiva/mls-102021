@@ -9,7 +9,7 @@ import {
   type Ns5FileInfo,
 } from '/_102035_/l2/solution/fs.js';
 import { keptLines, plansAreReadable, usedRemovedUsecases, type KeptUsecase } from '/_102021_/l2/agentNewReleaseL1/helpers/keptUsecases.js';
-import { readD1InputArtifacts } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
+import { backendNewReleaseWaits } from '/_102021_/l2/helpers/planPostprocess/usedRemoved.js';
 import { removeIndexed, type PreparedRecord } from '/_102021_/l2/agentNewReleaseL1/helpers/undo.js';
 
 const CREATION_BUCKETS = ['usecases', 'endpoints', 'ports', 'tables', 'testSupport', 'screens'] as const;
@@ -132,7 +132,7 @@ async function keptForCreation(
   moduleName: string,
 ): Promise<{ ok: true; kept: KeptUsecase[] } | { ok: false; outcome: PrepareOutcome }> {
   try {
-    const artifacts = await readD1InputArtifacts(project, moduleName);
+    const artifacts = backendNewReleaseWaits();
     if (!plansAreReadable(artifacts)) {
       return { ok: false, outcome: { ok: false, kind: 'refused', text: 'creation artifacts are unreadable' } };
     }

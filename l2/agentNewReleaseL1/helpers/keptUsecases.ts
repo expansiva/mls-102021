@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentNewReleaseL1/helpers/keptUsecases.ts" enhancement="_blank"/>
 
-import type { D1InputArtifacts } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+import type { D1InputArtifacts } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Contracts.js';
 import { usedRemovedUsecases } from '/_102021_/l2/helpers/planPostprocess/usedRemoved.js';
 
 export { usedRemovedUsecases };

@@ -6,16 +6,16 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { setFacadePlatformKeysForTest } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
+import { setFacadePlatformKeysForTest } from '/_102021_/l2/helpers/l1Defs/d1Legacy/usecases50MdmBinding.js';
 
 setFacadePlatformKeysForTest(readFileSync(
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../mls-102034/l1/mdm/defs/platformDetailKeys.ts'),
   'utf8',
 ));
 
-import { loadD1Fixture } from '/_102021_/l2/agentDefsL1/fixtures/readFixture.js';
-import { installStudio, seed, type TestHost } from '/_102021_/l2/agentDefsL1/helpers/d1TestHost.js';
-import { fileInfoFromDisplay } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
+import { loadD1Fixture } from '/_102021_/l2/helpers/l1Defs/d1Legacy/readFixture.js';
+import { installStudio, seed, type TestHost } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1TestHost.js';
+import { fileInfoFromDisplay } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Io.js';
 import { fixtureLogicalRel } from '/_102021_/l2/helpers/l1Fixtures/fixtureDisk.js';
 import { createContext } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { loadModuleUnits, storEntries } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
@@ -55,7 +55,7 @@ function put(host: TestHost, rel: string, text: string, tag: string): void {
   if (info) seed(host, info, text, tag);
 }
 
-const catalog = (name: string) => readFileSync(path.join(BASE, `mls-102021/l2/agentDefsL1/fixtures/agents-2e3e5a1b/_102034_/l2/shared/contracts/connections/${name}.txt`), 'utf8');
+const catalog = (name: string) => readFileSync(path.join(BASE, `mls-102021/l2/helpers/l1Defs/d1Legacy/agents-2e3e5a1b/_102034_/l2/shared/contracts/connections/${name}.txt`), 'utf8');
 
 async function loaded() {
   extract();
@@ -64,7 +64,7 @@ async function loaded() {
   for (const [rel, text] of Object.entries(loadD1Fixture('agents-2e3e5a1b'))) if (rel.startsWith('_102034_/')) put(host, rel, text, 'platform');
   const { units } = await loadModuleUnits(PROJECT, 'telegram', storEntries());
   const base = createContext({ project: PROJECT, module: 'telegram' } as never, units, 'dev');
-  const files: Record<string, string> = { 'connections/cm.ts': readFileSync(path.join(HERE, '../../../agentDefsL1/steps/input20/fixtures/d1_298/cmConnection.recorded.txt'), 'utf8'), 'connections/platform.ts': catalog('platform') };
+  const files: Record<string, string> = { 'connections/cm.ts': readFileSync(path.join(HERE, '../../../helpers/l1Defs/d1Legacy/d1_298/cmConnection.recorded.txt'), 'utf8'), 'connections/platform.ts': catalog('platform') };
   const read = async (ref: string) => {
     const hit = Object.entries(files).find(([end]) => ref.endsWith(end));
     return hit ? hit[1] : base.read(ref);

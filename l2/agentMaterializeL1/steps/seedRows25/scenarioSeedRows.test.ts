@@ -97,7 +97,7 @@ test('an external entity has no seed rows: no unit, with or without initialData'
 });
 
 // d1_342: repoHost, `repositoryEntry.parentEntryId` points at the entity itself (a folder inside a folder).
-const ENTRY_ONTOLOGY = readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../agentDefsL1/fixtures/repoHost-74f17ca3/l4/repoHost/ontology/RepositoryEntry.defs.txt'), 'utf8');
+const ENTRY_ONTOLOGY = readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../helpers/l1Defs/d1Legacy/repoHost-74f17ca3/l4/repoHost/ontology/RepositoryEntry.defs.txt'), 'utf8');
 
 function entryUnit(source: string, parentIds: string[]) {
   const unit = referenceSeedUnit({ scenarioId: 'folder', tableId: 'repositoryEntry', ontologySource: source, states: [], stateField: '', requireInitial: false, constraints: ['ref:parentEntryId:RepositoryEntry'] });

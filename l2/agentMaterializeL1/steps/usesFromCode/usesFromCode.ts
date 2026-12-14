@@ -3,9 +3,9 @@
 // After the request service is on disk, the code may call a usecase the def did not name.
 // The report says what the def would gain. applyUsesFromCode rewrites it through the D1.
 
-import { grantsForRoute, uncoveredEntities, writtenEntities } from '/_102021_/l2/agentDefsL1/steps/controllers60/gate.js';
-import { accessGrantsOf } from '/_102021_/l2/agentDefsL1/steps/controllers60/io.js';
-import { parseD1Source } from '/_102021_/l2/agentDefsL1/steps/input20/source.js';
+import { grantsForRoute, uncoveredEntities, writtenEntities } from '/_102021_/l2/helpers/l1Defs/d1Legacy/controllers60Gate.js';
+import { accessGrantsOf } from '/_102021_/l2/helpers/l1Defs/d1Legacy/controllers60Io.js';
+import { parseD1Source } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Source.js';
 import { parseDefinitionSource } from '/_102021_/l2/helpers/l1Defs/definition.js';
 
 export interface UsesFromCodeFile {

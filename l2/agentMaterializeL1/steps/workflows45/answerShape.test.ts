@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { seedD1Fixture } from '/_102021_/l2/agentDefsL1/fixtures/readFixture.js';
-import { installStudio } from '/_102021_/l2/agentDefsL1/helpers/d1TestHost.js';
+import { seedD1Fixture } from '/_102021_/l2/helpers/l1Defs/d1Legacy/readFixture.js';
+import { installStudio } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1TestHost.js';
 import { createContext } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { loadModuleUnits, storEntries } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { answerTypeNames, loadUsecaseContext } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
@@ -20,7 +20,7 @@ async function recorded() {
   const host = installStudio(PROJECT);
   seedD1Fixture(host, 'agents-2e3e5a1b', PROJECT);
   const { units } = await loadModuleUnits(PROJECT, 'agents', storEntries());
-  const cm = readFileSync(new URL('../../../agentDefsL1/fixtures/agents-2e3e5a1b/_102034_/l2/shared/contracts/connections/cm.txt', import.meta.url), 'utf8');
+  const cm = readFileSync(new URL('../../../helpers/l1Defs/d1Legacy/agents-2e3e5a1b/_102034_/l2/shared/contracts/connections/cm.txt', import.meta.url), 'utf8');
   const base = createContext({ project: PROJECT, module: 'agents' } as never, units, 'dev');
   const ctx = { ...base, read: async (ref: string) => (/connections\/cm\.ts$/u.test(ref) ? cm : base.read(ref)) };
   return { ctx, unit: (id: string) => units.find(item => item.unitId === id)!, cm };

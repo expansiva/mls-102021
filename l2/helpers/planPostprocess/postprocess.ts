@@ -8,9 +8,8 @@ import {
   writeSourceText,
   type Ns5FileInfo,
 } from '/_102035_/l2/solution/fs.js';
-import { readD1InputArtifacts } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
 import { correctPlan, type PlanCorrection } from '/_102021_/l2/helpers/planPostprocess/correctPlan.js';
-import { usedRemovedUsecases } from '/_102021_/l2/helpers/planPostprocess/usedRemoved.js';
+import { backendNewReleaseWaits, usedRemovedUsecases } from '/_102021_/l2/helpers/planPostprocess/usedRemoved.js';
 
 export type PostprocessOutcome =
   | { ok: true; corrections: PlanCorrection[]; text: string }
@@ -23,7 +22,7 @@ export async function postprocessPlan(moduleName: string): Promise<PostprocessOu
   const loaded = await loadPair(backendFile, effortFile);
   if (!loaded.ok) return loaded;
   const project = mls.actualProject || 0;
-  const artifacts = await readD1InputArtifacts(project, moduleName);
+  const artifacts = backendNewReleaseWaits();
   const corrected = correctPlan({
     moduleName,
     backend: loaded.backend,

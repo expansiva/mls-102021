@@ -10,8 +10,8 @@ import { registrationFile, reportFile, seedDropsFile, smokeFile } from '/_102021
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { emitterTargetLayer, registersModule, requestModules, storEntries, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { smokeInputsHash, smokeState, type M12SmokeState, type SmokeFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
-import { arrivalPendingText, type D1PendingArrival } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
-import { readD1Input } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
+import { arrivalPendingText, type D1PendingArrival } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Contracts.js';
+import { readD1Input } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Io.js';
 
 export function createAgent(): IAgentAsync {
   return { agentName: M12_FINALIZE_AGENT_NAME, agentProject: 102021, agentFolder: 'agentMaterializeL1/steps/finalize80', agentDescription: 'Report every unit of the run from its status file', visibility: 'private', beforePromptStep };

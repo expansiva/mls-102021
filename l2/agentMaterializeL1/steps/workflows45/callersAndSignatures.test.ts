@@ -10,16 +10,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { seedD1Fixture } from '/_102021_/l2/agentDefsL1/fixtures/readFixture.js';
-import { installStudio, seed } from '/_102021_/l2/agentDefsL1/helpers/d1TestHost.js';
-import { fileInfoFromDisplay } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
+import { seedD1Fixture } from '/_102021_/l2/helpers/l1Defs/d1Legacy/readFixture.js';
+import { installStudio, seed } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1TestHost.js';
+import { fileInfoFromDisplay } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Io.js';
 import { createContext } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { loadModuleUnits, storEntries } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { callersSection, loadWorkflowContext, workflowFacts } from '/_102021_/l2/agentMaterializeL1/steps/workflows45/context.js';
 
 const PROJECT = 102047;
 const out = (name: string) => readFileSync(new URL(`fixtures/agents4894055e/${name}.ts.txt`, import.meta.url), 'utf8');
-const catalog = (name: string) => readFileSync(new URL(`../../../agentDefsL1/fixtures/agents-2e3e5a1b/_102034_/l2/shared/contracts/connections/${name}.txt`, import.meta.url), 'utf8');
+const catalog = (name: string) => readFileSync(new URL(`../../../helpers/l1Defs/d1Legacy/agents-2e3e5a1b/_102034_/l2/shared/contracts/connections/${name}.txt`, import.meta.url), 'utf8');
 
 async function recorded() {
   const host = installStudio(PROJECT);

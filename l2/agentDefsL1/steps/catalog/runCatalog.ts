@@ -11,8 +11,6 @@ export const CATALOG_TOOL = 'writeCatalog';
 /** One call, then at most one repair. */
 export const CATALOG_CALL_LIMIT = 2;
 
-const KINDS = new Set(['list', 'read', 'create', 'update', 'transition']);
-
 const TOOL_PARAMETERS = {
   type: 'object',
   properties: {
@@ -186,7 +184,7 @@ export function checkCatalogAnswer(inventory: ModuleInventory, answer: unknown):
     }
     const operation = typeof row.operation === 'string' ? row.operation : '';
     const match = /^(\S+) (list|read|create|update|transition)$/u.exec(operation);
-    if (!match || !KINDS.has(match[2])) errors.push(`operation: ${label} must be "<entity> list|read|create|update|transition".`);
+    if (!match) errors.push(`operation: ${label} must be "<entity> list|read|create|update|transition".`);
     else if (!entities.has(match[1])) errors.push(`operation: ${label} entity "${match[1]}" is not in the L4.`);
     errors.push(...listErrors(row.interpretations, label, 'interpretations', 'reading'));
     errors.push(...listErrors(row.missing, label, 'missing', 'missing'));

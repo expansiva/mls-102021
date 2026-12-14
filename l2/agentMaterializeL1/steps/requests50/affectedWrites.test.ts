@@ -10,16 +10,16 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { setFacadePlatformKeysForTest } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
+import { setFacadePlatformKeysForTest } from '/_102021_/l2/helpers/l1Defs/d1Legacy/usecases50MdmBinding.js';
 
 setFacadePlatformKeysForTest(readFileSync(
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../mls-102034/l1/mdm/defs/platformDetailKeys.ts'),
   'utf8',
 ));
 
-import { loadD1Fixture } from '/_102021_/l2/agentDefsL1/fixtures/readFixture.js';
-import { installStudio, seed, type TestHost } from '/_102021_/l2/agentDefsL1/helpers/d1TestHost.js';
-import { fileInfoFromDisplay } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
+import { loadD1Fixture } from '/_102021_/l2/helpers/l1Defs/d1Legacy/readFixture.js';
+import { installStudio, seed, type TestHost } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1TestHost.js';
+import { fileInfoFromDisplay } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Io.js';
 import { fixtureLogicalRel } from '/_102021_/l2/helpers/l1Fixtures/fixtureDisk.js';
 import { createContext } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { loadModuleUnits, storEntries, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';

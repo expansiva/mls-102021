@@ -8,7 +8,7 @@ import {
   writeSourceText,
   type Ns5FileInfo,
 } from '/_102035_/l2/solution/fs.js';
-import { serverFillsField } from '/_102021_/l2/agentDefsL1/steps/domain30/gate.js';
+import { serverFillsField } from '/_102021_/l2/helpers/l1Defs/d1Legacy/domain30Gate.js';
 import { keptLines } from '/_102021_/l2/agentNewReleaseL1/helpers/keptUsecases.js';
 import { removeIndexed, undoPrepared, type PreparedRecord } from '/_102021_/l2/agentNewReleaseL1/helpers/undo.js';
 

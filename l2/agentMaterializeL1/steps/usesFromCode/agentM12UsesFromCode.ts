@@ -7,14 +7,14 @@ import { readOptional, writeText, writeUnitStatus } from '/_102021_/l2/agentMate
 import { materializeUnit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { storEntries } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
-import { artifactFile, } from '/_102021_/l2/agentDefsL1/helpers/d1Write.js';
-import { commitD1Unit, logicalDefPath, progressFile, readAdoptedReceipts, readWriterReceipts, saveAdoptedReceipts, type D1UnitPart } from '/_102021_/l2/agentDefsL1/helpers/d1Receipt.js';
-import { readD1Input } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
+import { artifactFile } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1Write.js';
+import { commitD1Unit, logicalDefPath, progressFile, readAdoptedReceipts, readWriterReceipts, saveAdoptedReceipts, type D1UnitPart } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1Receipt.js';
+import { readD1Input } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Io.js';
 import { hashesAgree, sourceIdentityHash } from '/_102021_/l2/helpers/l1Defs/identity.js';
-import { readText } from '/_102021_/l2/agentDefsL1/helpers/d1Stor.js';
-import { ontologyOf } from '/_102021_/l2/agentDefsL1/steps/controllers60/io.js';
-import { inputPaths } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
-import { parseD1Source } from '/_102021_/l2/agentDefsL1/steps/input20/source.js';
+import { readText } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1Stor.js';
+import { ontologyOf } from '/_102021_/l2/helpers/l1Defs/d1Legacy/controllers60Io.js';
+import { inputPaths } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Contracts.js';
+import { parseD1Source } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Source.js';
 import { applyUsesFromCode, mergeReceipts, resolveDefReceipt, type UsesApplyResult } from '/_102021_/l2/agentMaterializeL1/steps/usesFromCode/applyUsesFromCode.js';
 import { usesFromCodeReport, type UsesFromCodeFile, type UsesFromCodeReport } from '/_102021_/l2/agentMaterializeL1/steps/usesFromCode/usesFromCode.js';
 

@@ -1,9 +1,32 @@
 /// <mls fileReference="_102021_/l2/helpers/planPostprocess/usedRemoved.ts" enhancement="_blank"/>
 
 // Reads route→usecase the same way input20 does. A contract-only walk misses nested outputs
-// (output.tarefa.responsavel reads Participante). buildD1InputSnapshot is the oracle; agentDefsL1 stays unchanged.
-import { buildD1InputSnapshot } from '/_102021_/l2/agentDefsL1/steps/input20/gate.js';
-import type { D1InputArtifacts } from '/_102021_/l2/agentDefsL1/steps/input20/contracts.js';
+// (output.tarefa.responsavel reads Participante). The snapshot oracle waits for agentDefsL1.
+import type { D1InputArtifacts } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Contracts.js';
+
+/// **collab_i18n_start**
+const message_en = {
+  backendNewReleaseWaits: 'the backend New Release waits for the phase in which agentDefsL1 generates this',
+};
+const message_pt = {
+  backendNewReleaseWaits: 'o New Release do backend espera a fase em que o agentDefsL1 gera isto',
+};
+type WaitMessage = typeof message_en;
+const waitMessages: { [key: string]: WaitMessage } = { en: message_en, pt: message_pt };
+/// **collab_i18n_end**
+
+function waitLanguage(): string {
+  const sitesLang = (globalThis as { mls?: { sites?: { getLanguage?: () => string | undefined } } }).mls?.sites?.getLanguage?.();
+  const lang = String(sitesLang || '').toLowerCase();
+  if (waitMessages[lang]) return lang;
+  const short = Object.keys(waitMessages).find(key => lang.slice(0, 2) === key);
+  return short || 'en';
+}
+
+/** The New Release of the backend does not read the old defs agent. */
+export function backendNewReleaseWaits(): never {
+  throw new Error(`backendNewReleaseWaits: ${waitMessages[waitLanguage()].backendNewReleaseWaits}`);
+}
 
 /** A `toRemove` usecase a contract route still calls, with the entity and operation from the snapshot. */
 export interface UsedRemovedUsecase {
@@ -27,29 +50,9 @@ export function usedRemovedUsecases(
   identity: { project: number; moduleName: string },
   artifacts: D1InputArtifacts,
 ): UsedRemovedUsecase[] {
-  const removedIds = usecaseRemovedIds(artifacts);
-  const planned = plannedUsecaseIds(artifacts);
-  const snapshot = buildD1InputSnapshot(identity, withoutUsecaseRemoved(artifacts), null);
-  const byId = new Map<string, UsedRemovedUsecase>();
-  for (const request of snapshot.selection.requests) {
-    for (const id of request.uses) {
-      if (!removedIds.has(id)) continue;
-      const current = byId.get(id);
-      if (current) {
-        if (!current.routes.includes(request.route)) current.routes.push(request.route);
-        continue;
-      }
-      const selected = snapshot.selection.usecases.find(item => item.usecaseId === id);
-      byId.set(id, {
-        id,
-        routes: [request.route],
-        entity: selected?.entity ?? '',
-        operation: selected?.operation ?? '',
-        ...(selected && selected.status === 'toCreate' && selected.call && !planned.has(id) ? { derived: true } : {}),
-      });
-    }
-  }
-  return [...byId.values()].sort((left, right) => left.id.localeCompare(right.id));
+  void identity;
+  void artifacts;
+  backendNewReleaseWaits();
 }
 
 /** The ids of the usecase rows the plan (backend or effort) lists. */

@@ -3,7 +3,7 @@
 // Turns a usesFromCode report into def sources. The caller commits them through commitD1Unit.
 // A refusal writes nothing. A connection page writes nothing. A commit failure stops that page.
 
-import { renderDefinition } from '/_102021_/l2/agentDefsL1/helpers/d1Write.js';
+import { renderDefinition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { parseDefinitionSource } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import type { UsesFromCodeFile, UsesFromCodeReport } from '/_102021_/l2/agentMaterializeL1/steps/usesFromCode/usesFromCode.js';
 

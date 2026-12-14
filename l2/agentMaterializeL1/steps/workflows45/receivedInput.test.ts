@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { seedD1Fixture } from '/_102021_/l2/agentDefsL1/fixtures/readFixture.js';
-import { installStudio } from '/_102021_/l2/agentDefsL1/helpers/d1TestHost.js';
+import { seedD1Fixture } from '/_102021_/l2/helpers/l1Defs/d1Legacy/readFixture.js';
+import { installStudio } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1TestHost.js';
 import { isCatalogImport } from '/_102021_/l2/agentMaterializeL1/helpers/catalogSource.js';
 import { arrivalUpsertProblems } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
 import { createContext } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
@@ -19,7 +19,7 @@ import { loadWorkflowContext, moduleUsecaseCalls, receivedInputSection } from '/
 const PROJECT = 102047;
 const here = new URL('.', import.meta.url);
 const fixture = (name: string) => readFileSync(new URL(`fixtures/toolCatalogRefresh06e846f7/${name}`, here), 'utf8');
-const catalogs = (name: string) => readFileSync(new URL(`../../../agentDefsL1/fixtures/agents-2e3e5a1b/_102034_/l2/shared/contracts/connections/${name}.txt`, here), 'utf8');
+const catalogs = (name: string) => readFileSync(new URL(`../../../helpers/l1Defs/d1Legacy/agents-2e3e5a1b/_102034_/l2/shared/contracts/connections/${name}.txt`, here), 'utf8');
 
 const UPSERT = [{ entityId: 'Tool', key: ['toolKey'], keyKind: 'unique' }];
 const CALLS = [

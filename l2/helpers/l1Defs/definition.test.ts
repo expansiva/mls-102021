@@ -3,8 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { definitionIssues as d1DefinitionIssues } from '/_102021_/l2/agentDefsL1/helpers/d1Artifact.js';
-import { parseRendered } from '/_102021_/l2/agentDefsL1/helpers/d1Write.js';
+import { parseRendered } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1Write.js';
 import {
   D1_31_EXPORTS,
   D1_31_IMPORT,
@@ -14,6 +13,7 @@ import {
   M1_STATUSES,
   canonicalProjection,
   definitionIssues,
+  definitionIssues as d1DefinitionIssues,
   diagnoseUnit,
   generatedAllowsSkip,
   parseDefinitionSource,

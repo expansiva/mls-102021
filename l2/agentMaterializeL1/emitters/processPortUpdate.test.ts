@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { installStudio, seed } from '/_102021_/l2/agentDefsL1/helpers/d1TestHost.js';
-import { fileInfoFromDisplay } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
+import { installStudio, seed } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1TestHost.js';
+import { fileInfoFromDisplay } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Io.js';
 import { loadModuleUnits, storEntries } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 
 const PROJECT = 102047;

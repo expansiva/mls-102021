@@ -8,7 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { installStudio, seed } from '/_102021_/l2/agentDefsL1/helpers/d1TestHost.js';
+import { installStudio, seed } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1TestHost.js';
 import { createAgent } from '/_102021_/l2/agentReplayDecision/agentReplayDecision.js';
 import { packMessage, parsePackNumber, parseReplayFile, replaySummary } from '/_102021_/l2/agentReplayDecision/replayPack.js';
 

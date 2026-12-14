@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { declaredSystemsOf, DECLARATION_TYPES_REF } from '/_102021_/l2/helpers/connections/catalogResolve.js';
-import { parseD1Source } from '/_102021_/l2/agentDefsL1/steps/input20/source.js';
+import { parseD1Source } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Source.js';
 import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { declarationLiteral, declarationProblems, externalFacts, fixedPart, serveWithoutSecret, withFixedSettings } from '/_102021_/l2/agentMaterializeL1/steps/external15/declaration.js';
 import { externalAnswerProblems, loadExternalContext } from '/_102021_/l2/agentMaterializeL1/steps/external15/context.js';

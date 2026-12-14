@@ -16,7 +16,7 @@ import {
   siblingModuleNames,
   type ConnectionScope,
 } from '/_102021_/l2/helpers/connections/catalogResolve.js';
-import { parseD1Source } from '/_102021_/l2/agentDefsL1/steps/input20/source.js';
+import { parseD1Source } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Source.js';
 
 const DIR = path.dirname(new URL(import.meta.url).pathname);
 // Copies of the l4_p4_117 s5 rehearsal (mls-102035@7c91b5e): the three cases of an outside system.

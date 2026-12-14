@@ -12,16 +12,16 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { setFacadePlatformKeysForTest } from '/_102021_/l2/agentDefsL1/steps/usecases50/mdmBinding.js';
+import { setFacadePlatformKeysForTest } from '/_102021_/l2/helpers/l1Defs/d1Legacy/usecases50MdmBinding.js';
 
 setFacadePlatformKeysForTest(readFileSync(
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../mls-102034/l1/mdm/defs/platformDetailKeys.ts'),
   'utf8',
 ));
 
-import { loadD1Fixture } from '/_102021_/l2/agentDefsL1/fixtures/readFixture.js';
-import { installStudio, seed, type TestHost } from '/_102021_/l2/agentDefsL1/helpers/d1TestHost.js';
-import { fileInfoFromDisplay } from '/_102021_/l2/agentDefsL1/steps/input20/io.js';
+import { loadD1Fixture } from '/_102021_/l2/helpers/l1Defs/d1Legacy/readFixture.js';
+import { installStudio, seed, type TestHost } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1TestHost.js';
+import { fileInfoFromDisplay } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Io.js';
 import { fixtureLogicalRel } from '/_102021_/l2/helpers/l1Fixtures/fixtureDisk.js';
 import { testsGate } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
 import { pageTestsFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
@@ -99,7 +99,7 @@ function put(host: TestHost, rel: string, text: string, tag: string): void {
   if (info) seed(host, info, text, tag);
 }
 
-const catalog = (name: string) => readFileSync(path.join(BASE, `mls-102021/l2/agentDefsL1/fixtures/agents-2e3e5a1b/_102034_/l2/shared/contracts/connections/${name}.txt`), 'utf8');
+const catalog = (name: string) => readFileSync(path.join(BASE, `mls-102021/l2/helpers/l1Defs/d1Legacy/agents-2e3e5a1b/_102034_/l2/shared/contracts/connections/${name}.txt`), 'utf8');
 
 async function loaded() {
   extractTree();
