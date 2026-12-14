@@ -1,0 +1,219 @@
+{
+  "answer": {
+    "route": "manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido",
+    "endpoint": {
+      "route": "manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido",
+      "kind": "qry",
+      "calls": [
+        {
+          "as": "carregarVeiculoAtribuido",
+          "usecase": {
+            "nome": "carregarVeiculoAtribuido",
+            "arquivo": "_102047_/l1/manutencaoFrota/layer_2_application/usecases/carregarVeiculoAtribuido.defs.ts"
+          },
+          "args": {
+            "veiculoId": "input.veiculoId"
+          }
+        }
+      ],
+      "output": {
+        "veiculo.details.assetVehicle.plate": "carregarVeiculoAtribuido.veiculo.details.assetVehicle.plate",
+        "veiculo.details.assetVehicle.model": "carregarVeiculoAtribuido.veiculo.details.assetVehicle.model",
+        "veiculo.details.assetVehicle.year": "carregarVeiculoAtribuido.veiculo.details.assetVehicle.year",
+        "veiculo.details.manutencaoFrota.quilometragemAtual": "carregarVeiculoAtribuido.veiculo.details.manutencaoFrota.quilometragemAtual"
+      },
+      "rulesCovered": {
+        "motoristaVeApenasVeiculosAtribuidos": "check de visibilidade no use case carregarVeiculoAtribuido (404 quando não atribuído ao motorista)",
+        "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "compute + aggregate max(details.kmPainel) no use case carregarVeiculoAtribuido"
+      },
+      "gaps": [
+        {
+          "kind": "contract",
+          "what": "O input do contrato declara veiculoId como string, mas o L4 Veiculo.id é uuid.",
+          "why": "A rota aceita qualquer string; a validação de formato uuid fica no use case.",
+          "effect": "O contrato da rota não valida o formato uuid na borda.",
+          "goesTo": "Relatório DefsL1 (contract)"
+        },
+        {
+          "kind": "interpretation",
+          "what": "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente não define o critério de 'mais recente' e a L4 não expõe capability que devolva o abastecimento mais recente ordenado por data.",
+          "why": "A def interpreta 'mais recente' como o de maior kmPainel, apoiada em abastecimentoKmMonotono.",
+          "effect": "Se a L4 permitir registro fora da ordem de data, a quilometragemAtual pode divergir do kmPainel do abastecimento mais recente.",
+          "goesTo": "Relatório Improve L4 (ambiguity.quilometragemAtualMaisRecente)"
+        }
+      ]
+    },
+    "usecases": [
+      {
+        "artifactType": "l1Usecase",
+        "schemaVersion": "2026-12-14-d1v2",
+        "generatedBy": "agentDefsL1",
+        "usecaseId": "carregarVeiculoAtribuido",
+        "kind": "query",
+        "purpose": "Carrega o veículo atribuído ao motorista para que ele confira placa, modelo, ano e quilometragem atual antes de registrar o abastecimento.",
+        "l4": [
+          "l4/manutencaoFrota/access.defs.ts#motorista",
+          "l4/manutencaoFrota/access.defs.ts#consultarVeiculosAtribuidos",
+          "l4/manutencaoFrota/access.defs.ts#registrarAbastecimento",
+          "l4/manutencaoFrota/ontology/Veiculo.defs.ts#Veiculo",
+          "l4/manutencaoFrota/ontology/Veiculo.defs.ts#read.byId",
+          "l4/manutencaoFrota/ontology/Abastecimento.defs.ts#Abastecimento",
+          "l4/manutencaoFrota/ontology/Abastecimento.defs.ts#listByForeignKey",
+          "l4/manutencaoFrota/rules.defs.ts#motoristaVeApenasVeiculosAtribuidos",
+          "l4/manutencaoFrota/rules.defs.ts#quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+          "l4/manutencaoFrota/rules.defs.ts#abastecimentoKmMonotono"
+        ],
+        "actor": {
+          "from": "session.actor",
+          "person": "session.person.id"
+        },
+        "input": {
+          "veiculoId": {
+            "type": "uuid",
+            "required": true,
+            "description": "Identificador do veículo atribuído, vindo da URL ou da seleção feita na página anterior."
+          }
+        },
+        "output": {
+          "veiculo.details.assetVehicle.plate": {
+            "type": "string",
+            "from": "veiculoLido.details.assetVehicle.plate"
+          },
+          "veiculo.details.assetVehicle.model": {
+            "type": "string",
+            "from": "veiculoLido.details.assetVehicle.model"
+          },
+          "veiculo.details.assetVehicle.year": {
+            "type": "integer",
+            "from": "veiculoLido.details.assetVehicle.year"
+          },
+          "veiculo.details.manutencaoFrota.quilometragemAtual": {
+            "type": "integer",
+            "from": "kmMaximo",
+            "optional": true
+          }
+        },
+        "reads": [
+          {
+            "as": "veiculoLido",
+            "entity": "Veiculo",
+            "store": "mdm",
+            "capability": "read.byId",
+            "where": {
+              "id": "input.veiculoId"
+            },
+            "order": 1,
+            "notFound": {
+              "code": "NOT_FOUND",
+              "status": 404
+            },
+            "for": [
+              "veiculo.details.assetVehicle.plate",
+              "veiculo.details.assetVehicle.model",
+              "veiculo.details.assetVehicle.year",
+              "check motoristaVeApenasVeiculosAtribuidos"
+            ],
+            "why": "Carrega o veículo pelo id para conferir placa, modelo, ano e quilometragem atual."
+          },
+          {
+            "as": "kmMaximo",
+            "entity": "Abastecimento",
+            "store": "module",
+            "capability": "listByForeignKey",
+            "where": {
+              "veiculoId": "input.veiculoId"
+            },
+            "order": 4,
+            "aggregate": {
+              "max": "details.kmPainel"
+            },
+            "onlyIfWanted": [
+              "veiculo.details.manutencaoFrota.quilometragemAtual"
+            ],
+            "for": [
+              "veiculo.details.manutencaoFrota.quilometragemAtual"
+            ],
+            "why": "Deriva a quilometragem atual do veículo como o kmPainel do abastecimento mais recente."
+          }
+        ],
+        "checks": [
+          {
+            "order": 2,
+            "kind": "roleFilter",
+            "roleTag": "manutencaoFrota.Veiculo",
+            "onFail": {
+              "code": "NOT_FOUND",
+              "status": 404
+            },
+            "why": "Garante que o registro lido carrega o papel de Veículo da frota."
+          },
+          {
+            "order": 3,
+            "ruleId": "motoristaVeApenasVeiculosAtribuidos",
+            "kind": "filter",
+            "condition": "veiculoLido.details.manutencaoFrota.motoristaId == session.person.id",
+            "onFail": {
+              "code": "NOT_FOUND",
+              "status": 404
+            },
+            "why": "O motorista visualiza somente os veículos atribuídos a ele; fora disso, 404 sem revelar a existência."
+          }
+        ],
+        "computes": [
+          {
+            "field": "veiculo.details.manutencaoFrota.quilometragemAtual",
+            "ruleId": "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+            "formula": "kmMaximo",
+            "interpretation": {
+              "reading": "A quilometragem atual é o kmPainel do abastecimento mais recente. Como a L4 não expõe capability que devolva o abastecimento mais recente ordenado por data, a def usa max(details.kmPainel), que coincide com o abastecimento mais recente porque abastecimentoKmMonotono impede kmPainel decrescente.",
+              "basedOn": [
+                "l4/manutencaoFrota/rules.defs.ts#quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+                "l4/manutencaoFrota/rules.defs.ts#abastecimentoKmMonotono"
+              ],
+              "improve": "ambiguity.quilometragemAtualMaisRecente",
+              "convention": "39"
+            }
+          }
+        ],
+        "writes": [],
+        "events": [],
+        "authority": [
+          {
+            "actor": "motorista",
+            "grant": "consultarVeiculosAtribuidos",
+            "entity": "Veiculo",
+            "access": "read",
+            "disclosure": "fullRecord",
+            "for": "leitura do veículo atribuído (placa, modelo, ano)"
+          },
+          {
+            "actor": "motorista",
+            "grant": "registrarAbastecimento",
+            "entity": "Abastecimento",
+            "access": "read",
+            "disclosure": "fullRecord",
+            "for": "derivação da quilometragem atual (aggregate max details.kmPainel)"
+          }
+        ]
+      }
+    ],
+    "contractIssues": [
+      {
+        "kind": "contract",
+        "what": "O input do contrato declara veiculoId como string, mas o L4 Veiculo.id é uuid.",
+        "why": "A rota aceita qualquer string; a validação de formato uuid fica no use case.",
+        "effect": "O contrato da rota não valida o formato uuid na borda.",
+        "goesTo": "Relatório DefsL1 (contract)"
+      },
+      {
+        "kind": "interpretation",
+        "what": "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente não define o critério de 'mais recente' e a L4 não expõe capability que devolva o abastecimento mais recente ordenado por data.",
+        "why": "A def interpreta 'mais recente' como o de maior kmPainel, apoiada em abastecimentoKmMonotono.",
+        "effect": "Se a L4 permitir registro fora da ordem de data, a quilometragemAtual pode divergir do kmPainel do abastecimento mais recente.",
+        "goesTo": "Relatório Improve L4 (ambiguity.quilometragemAtualMaisRecente)"
+      }
+    ]
+  },
+  "attempts": 3,
+  "cost": 0.27909999999999996
+}

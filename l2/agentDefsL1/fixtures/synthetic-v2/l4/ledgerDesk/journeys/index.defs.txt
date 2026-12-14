@@ -1,7 +1,0 @@
-export const ledgerDeskJourneyIndex = {
-  "schemaVersion": "2026-09-10-ns5-journey-v1",
-  "moduleName": "ledgerDesk",
-  "journeys": [
-    { "journeyId": "decidirSlip", "actorRef": "clerk", "title": "Decide a slip" }
-  ]
-} as const;

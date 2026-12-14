@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "call": {
+      "type": "object",
+      "required": ["as", "usecase", "want"],
+      "properties": {
+        "as": { "type": "string", "minLength": 1 },
+        "usecase": {
+          "type": "object",
+          "required": ["nome", "arquivo"],
+          "properties": {
+            "nome": { "type": "string", "minLength": 1 },
+            "arquivo": { "type": "string", "minLength": 1 }
+          }
+        },
+        "want": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "required": ["route", "kind", "calls"],
+      "properties": {
+        "route": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["qry", "cmd"] },
+        "calls": { "type": "array", "items": { "$ref": "#/$defs/call" } },
+        "output": { "type": "object" },
+        "unavailable": { "type": "object" }
+      }
+    },
+    "usecase": {
+      "type": "object",
+      "required": ["artifactType", "schemaVersion", "generatedBy", "usecaseId", "input", "output", "reads", "checks", "writes", "events", "authority", "transaction"],
+      "properties": {
+        "artifactType": { "const": "l1Usecase" },
+        "schemaVersion": { "const": "2026-12-14-d1v2" },
+        "generatedBy": { "const": "agentDefsL1" },
+        "usecaseId": { "type": "string", "minLength": 1 },
+        "input": { "type": "object" },
+        "output": { "type": "object" },
+        "reads": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "itemAs": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "checks": { "type": "array" },
+        "writes": { "type": "array" },
+        "events": { "type": "array" },
+        "authority": { "type": "array" },
+        "paging": {
+          "type": "object",
+          "properties": {
+            "order": { "type": "number" },
+            "sort": { "type": "string" },
+            "sortSource": { "type": "string" },
+            "as": { "type": "string", "minLength": 1 }
+          }
+        },
+        "transaction": { "type": "string", "pattern": "^(single|none)($|\\s|\\()" }
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["route", "endpoint", "usecases", "contractIssues"],
+  "properties": {
+    "route": { "type": "string", "minLength": 1 },
+    "endpoint": { "$ref": "#/$defs/endpoint" },
+    "usecases": { "type": "array", "items": { "$ref": "#/$defs/usecase" } },
+    "contractIssues": { "type": "array" }
+  }
+}
