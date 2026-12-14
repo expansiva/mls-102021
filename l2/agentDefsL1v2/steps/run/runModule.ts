@@ -5,7 +5,8 @@ import { blindInputHash, blindStep } from '/_102021_/l2/agentDefsL1v2/steps/blin
 import type { BlindPoint } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
 import { priorCatalog, readStoredRoute, refusalIntents, routeInputHash, routeStep } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
 import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
-import { CALL_LIMIT_MESSAGE, callLimit, closeRunState, countCall, openRunState } from '/_102021_/l2/agentDefsL1v2/steps/run/callLimit.js';
+import { CALL_LIMIT_MESSAGE, callLimit, closeRunState, countCall, openRunState, readRunState } from '/_102021_/l2/agentDefsL1v2/steps/run/callLimit.js';
+import { publishedMessage, recordModelCall, resetCallLog } from '/_102021_/l2/agentDefsL1v2/steps/run/callLog.js';
 import { publishModule, type PublishRoute } from '/_102021_/l2/agentDefsL1v2/steps/publish/runPublish.js';
 import { buildRoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
 
@@ -43,6 +44,7 @@ export async function startRun(agent: IAgentMeta, context: mls.msg.ExecutionCont
   }
   const pages = pageIds(inventory);
   await openRunState(project, moduleName, context.task?.PK || '', callLimit(inventory.routes.length, pages.length));
+  await resetCallLog(project, moduleName);
   const pending: string[] = [];
   for (const route of inventory.routes) {
     if (await samePackage(project, moduleName, route.routeId, inventory)) continue;
@@ -84,6 +86,7 @@ export async function continueAfterRoute(
   intents: mls.msg.AgentIntent[],
 ): Promise<mls.msg.AgentIntent[]> {
   const raw = readCursor(step.prompt || '');
+  await recordRunCall(context, step);
   if (!raw) return intents;
   carry(raw, intents);
   if (failed(intents) || queued(intents)) return intents;
@@ -106,6 +109,7 @@ export async function continueAfterBlind(
   intents: mls.msg.AgentIntent[],
 ): Promise<mls.msg.AgentIntent[]> {
   const raw = readCursor(step.prompt || '');
+  await recordRunCall(context, step);
   if (!raw) return intents;
   carry(raw, intents);
   if (failed(intents) || queued(intents)) return intents;
@@ -115,6 +119,18 @@ export async function continueAfterBlind(
   const next = await nextAfterRoutes(project, moduleName, pages, Number(raw.pageIndex) + 1, false);
   insertBeforeFirstStatus(intents, addStep(context, parentStep.stepId, next));
   return intents;
+}
+
+/** Records the call of a route or blind step that belongs to the run of this task, a route sent back by a blind read included. */
+async function recordRunCall(context: mls.msg.ExecutionContext, step: mls.msg.AIAgentStep): Promise<void> {
+  const raw: unknown = JSON.parse(step.prompt || '{}');
+  const cursor = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as { moduleName?: unknown; project?: unknown } : {};
+  const moduleName = String(cursor.moduleName ?? '');
+  const project = Number(cursor.project);
+  if (!moduleName || !Number.isInteger(project) || project <= 0) return;
+  const state = await readRunState(project, moduleName);
+  if (!state || !state.taskId || state.taskId !== (context.task?.PK || '')) return;
+  await recordModelCall(project, moduleName, step);
 }
 
 /**
@@ -148,16 +164,16 @@ export async function beforePublish(
   const moduleName = String(raw.moduleName ?? '');
   const project = Number(raw.project);
   try {
-    await publishFromStor(project, moduleName, raw.holdGapReports === true);
+    const report = await publishFromStor(project, moduleName, raw.holdGapReports === true);
+    await closeRunState(project, moduleName, context.task?.PK || '');
+    return [updateStatus(context, parentStep, step, hookSequential, 'completed', publishedMessage(moduleName, report.fallbacks), 'input')];
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', message)];
   }
-  await closeRunState(project, moduleName, context.task?.PK || '');
-  return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Published ${moduleName}.`, 'input')];
 }
 
-async function publishFromStor(project: number, moduleName: string, holdGapReports = false): Promise<void> {
+async function publishFromStor(project: number, moduleName: string, holdGapReports = false) {
   const inventory = await readInventoryFromStor(project, moduleName);
   const routes: PublishRoute[] = [];
   for (const route of inventory.routes) {
@@ -166,7 +182,7 @@ async function publishFromStor(project: number, moduleName: string, holdGapRepor
     const pack = buildRoutePackage(inventory, route.routeId, await priorCatalog(project, moduleName, route.routeId, inventory));
     routes.push({ answer: stored.answer, pack, accessGrants: inventory.grants, cost: stored.cost });
   }
-  await publishModule(project, moduleName, routes, await blindPoints(project, moduleName, pageIds(inventory)), { holdGapReports });
+  return publishModule(project, moduleName, routes, await blindPoints(project, moduleName, pageIds(inventory)), { holdGapReports });
 }
 
 /** A stored route whose package hash is the hash of the package this run would send. */

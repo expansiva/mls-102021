@@ -162,7 +162,7 @@ function reply(step: mls.msg.AIAgentStep, tool: string, answer: unknown): void {
   step.interaction = {
     input: [],
     cost: 0.01,
-    trace: [],
+    trace: ["provider: openai model:gpt-6.2-sol alias:reasoning_high stage:primary user:'x' inputTokens:1 outputTokens:1 cost:$0.0100 llmTime: 00:00:01.000"],
     payload: [{ type: 'function', function: { name: tool, arguments: JSON.stringify({ answer: JSON.stringify(answer) }) } }],
   } as unknown as mls.msg.AIAgentStep['interaction'];
 }
@@ -324,7 +324,7 @@ test('d1_469 s3: /run with an extra argument is refused, and /route is not a run
 });
 
 test('d1_469 s4: a blind read that always sends a route back does not start the run again (round 3 looped)', async () => {
-  readyHost();
+  const host = readyHost();
   const answers = targetAnswers();
   const agent = createAgent();
   const command = `@@agentDefsL1v2 ${MODULE} /run`;
@@ -334,6 +334,8 @@ test('d1_469 s4: a blind read that always sends a route back does not start the 
   const firstOfPage = (pageId: string) => [...answers.keys()].find(route => route.split('.')[1] === pageId) ?? '';
   const run = await drive(ctx, parent, opened, answers, pageId => [{ where: firstOfPage(pageId), question: 'Is this what the business wants?', kind: 'business' }], 120);
   assert.ok(run.modelCalls <= 15 + 8 + 16, `${run.modelCalls} model calls: each route returns once and each page is read twice at most`);
+  const logged = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1v2`, shortName: 'calls', extension: '.json' })].content) as { calls: unknown[] };
+  assert.equal(logged.calls.length, run.modelCalls, 'every call is logged, the routes sent back by a blind read included');
 });
 
 test('d1_469 s4: the run stops at the call limit, writes the reason in report.json and publishes nothing (round 3 had no limit)', async () => {

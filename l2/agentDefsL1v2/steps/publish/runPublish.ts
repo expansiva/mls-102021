@@ -6,6 +6,7 @@ import type { InventoryGrant } from '/_102021_/l2/agentDefsL1v2/steps/inventory.
 import type { RoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
 import { checkRouteAnswer } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 import type { BlindPoint } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
+import { readCallLog, type ModelCall } from '/_102021_/l2/agentDefsL1v2/steps/run/callLog.js';
 
 const MARK = '"generatedBy": "agentDefsL1v2"';
 const SCHEMA = '2026-12-14-d1v2';
@@ -27,6 +28,10 @@ export interface PortNeed {
 export interface PublishReport {
   generatedBy: 'agentDefsL1v2';
   moduleName: string;
+  /** How many calls in `calls` were answered by a reserve model. */
+  fallbacks: number;
+  /** One line per model call of the round, from `calls.json`. `/publish` does not clear that file. */
+  calls: ModelCall[];
   /** `endpointWritten` is false for a `failed` route: the gate refused it at the publish, so its endpoint is not written. */
   routes: Array<{ route: string; status: 'ok' | 'unavailable' | 'failed'; cost: number; errors: string[]; endpointWritten: boolean }>;
   usecases: string[];
@@ -273,9 +278,12 @@ export async function publishModule(
       improveError = error instanceof Error ? error.message : String(error);
     }
   }
+  const calls = await readCallLog(project, moduleName);
   const report: PublishReport = {
     generatedBy: 'agentDefsL1v2',
     moduleName,
+    fallbacks: calls.filter(item => item.fallback).length,
+    calls,
     routes: routeRows,
     usecases: [...catalog.usecases.keys()].sort(),
     usecaseCount: catalog.usecases.size,
