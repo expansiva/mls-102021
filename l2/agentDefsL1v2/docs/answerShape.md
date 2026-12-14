@@ -37,6 +37,8 @@ The JSON Schema above fixes the required keys. The optional keys appear only whe
 }
 ```
 
+`<project>` and `<module>` are the first two lines of the human prompt (`project:` and `module:`). Use those values as they are: `arquivo` starts with `_<project>_/l1/<module>/`.
+
 An `<origin>` is one of: `input.<path>`, `<as>.<path>`, `session.person.id`, `session.actor`, `system`, `{ "literal": <value>, "why": "<string>" }`.
 
 | Key | When | Convention |
@@ -47,6 +49,8 @@ An `<origin>` is one of: `input.<path>`, `<as>.<path>`, `session.person.id`, `se
 | `gaps` | one entry per contract or L4 problem seen on the route; `goesTo` says who reads it | 40 |
 | `plannedCallsWhenL4Answers` | the route is unavailable: the calls it would make once the L4 answers | 37 |
 | `unavailable` | an L4 gap blocks the whole route; `calls` is `[]`, `improve` starts with `l4Gap.` | 37 |
+
+An L4 reference (`basedOn`) is `l4/<module>/<path of the L4 file in the module>#<id>`, for example `l4/<module>/rules.defs.ts#<ruleId>` or `l4/<module>/ontology/<Entity>.defs.ts#<id>`. The id is a rule id, an entity id, a field path, a capability, an event id, an actor or a grant that the file declares.
 
 ## Use case (`usecases[]`)
 
@@ -101,7 +105,7 @@ An `<origin>` is one of: `input.<path>`, `<as>.<path>`, `session.person.id`, `se
       "improve": "l4Gap.<name> | ambiguity.<name>",
       "convention": "<number>",
       "onFail": { "code": "<string>", "status": 400, "ruleId": null, "convention": "<number>" },
-      "interpretation": { "reading": "<string>", "basedOn": ["<L4 file>#<id>"], "improve": "ambiguity.<name>", "convention": "39" }
+      "interpretation": { "reading": "<string>", "basedOn": ["l4/<module>/<L4 file path>#<id>"], "improve": "ambiguity.<name>", "convention": "39" }
     }
   ],
   "computes": [
@@ -110,7 +114,7 @@ An `<origin>` is one of: `input.<path>`, `<as>.<path>`, `session.person.id`, `se
       "ruleId": "<ruleId of the L4>",
       "formula": "<string>",
       "whenEmpty": "<string>",
-      "interpretation": { "reading": "<string>", "basedOn": ["<L4 file>#<id>"], "improve": "ambiguity.<name>", "convention": "39" }
+      "interpretation": { "reading": "<string>", "basedOn": ["l4/<module>/<L4 file path>#<id>"], "improve": "ambiguity.<name>", "convention": "39" }
     }
   ],
   "writes": [

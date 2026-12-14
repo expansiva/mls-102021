@@ -203,9 +203,10 @@ export async function startRoute(agent: IAgentMeta, context: mls.msg.ExecutionCo
 }
 
 function humanPrompt(packText: string, job: RouteJob): string {
-  if (!job.errors.length) return packText;
+  const header = `module: ${job.moduleName}\nproject: ${job.project}\n`;
+  if (!job.errors.length) return `${header}${packText}`;
   const errors = job.errors.map(error => `- ${error}`).join('\n');
-  return `${packText}\n# Previous answer (refused)\n${job.previousAnswer}\n# Repair ${job.attempt - 1}\nThe previous answer was refused. Fix every line.\n${errors}\n`;
+  return `${header}${packText}\n# Previous answer (refused)\n${job.previousAnswer}\n# Repair ${job.attempt - 1}\nThe previous answer was refused. Fix every line.\n${errors}\n`;
 }
 
 async function systemPrompt(): Promise<string> {

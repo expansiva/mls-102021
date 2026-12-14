@@ -201,6 +201,8 @@ void test('d1_468 s4: /route accepts the recorded target answer and writes route
   assert.match(ready.systemPrompt, /"\$schema": "https:\/\/json-schema.org\/draft\/2020-12\/schema"/u);
   assert.match(ready.systemPrompt, /# The shape of the answer/u);
   assert.match(ready.systemPrompt, /## How an origin is written/u);
+  assert.match(ready.systemPrompt, /l4\/<module>\//u);
+  assert.match(ready.humanPrompt, new RegExp(`^module: ${MODULE}\\nproject: ${PROJECT}\\n`));
   assert.equal(ready.tools?.[0]?.function.name, ROUTE_TOOL);
   assert.equal(ready.tools?.[0]?.function.parameters.properties.answer.type, 'string');
   assert.equal(Object.keys(ready.tools?.[0]?.function.parameters.properties ?? {}).length, 1);
@@ -233,6 +235,7 @@ void test('d1_468 s4: a broken recorded answer is repaired twice and then failed
     const prepared = await agent.beforePromptStep!(meta(), ctx, parent, current, seq);
     const ready = prepared.find((intent): intent is mls.msg.AgentIntentPromptReady => intent.type === 'prompt_ready');
     assert.ok(ready);
+    assert.match(ready.humanPrompt, new RegExp(`^module: ${MODULE}\\nproject: ${PROJECT}\\n`));
     if (seq > 1) {
       const previous = ready.humanPrompt.indexOf('# Previous answer (refused)');
       const answerAt = ready.humanPrompt.indexOf(JSON.stringify(broken));
