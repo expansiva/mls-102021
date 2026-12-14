@@ -67,6 +67,7 @@ export function checkRouteAnswer(pack: RoutePackage, answer: unknown, project: n
   }
 
   for (const usecase of usecases) checkUsecase(usecase, pack, accessGrants, errors);
+  checkOneReadingPerCause(usecases, pack, errors);
   return errors;
 }
 
@@ -309,6 +310,28 @@ function checkRulesCovered(endpoint: Record<string, unknown>, calls: Array<Recor
       return pack.catalog.find(item => item.id === nome)?.rules.includes(ruleId) ?? false;
     });
     if (!found) errors.push(`rulesCovered: "${ruleId}" is not a check, a filter of a read (for), a compute or a rulesCoveredByInput of ${named.join(' or ')}`);
+  }
+}
+
+/** Convention 44: a cause has one reading in the module. The catalog of earlier routes and the answer itself must agree. */
+function checkOneReadingPerCause(usecases: Array<Record<string, unknown>>, pack: RoutePackage, errors: string[]): void {
+  const replaced = new Set(usecases.map(item => String(item.usecaseId ?? '')));
+  const known = new Map<string, string>();
+  for (const item of pack.catalog) {
+    if (replaced.has(item.id)) continue;
+    for (const entry of item.interpretations) if (!known.has(entry.cause)) known.set(entry.cause, entry.reading);
+  }
+  for (const usecase of usecases) {
+    for (const entry of usecaseInterpretations(usecase)) {
+      const reading = known.get(entry.cause);
+      if (reading === undefined) {
+        known.set(entry.cause, entry.reading);
+        continue;
+      }
+      if (reading.trim() !== entry.reading.trim()) {
+        errors.push(`interpretation: ${entry.cause} already has another reading in this module (convention 44); write exactly this reading: ${reading}`);
+      }
+    }
   }
 }
 

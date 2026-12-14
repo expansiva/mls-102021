@@ -230,3 +230,28 @@ test('an enlarged use case sends the earlier route back through the gate', () =>
   assert.deepEqual(catalog.dropped, ['nobody']);
   assert.ok((catalog.errors.get(`${MODULE}.page.one`) ?? []).length > 0);
 });
+
+test('d1_469 s4: the report lists a cause that has two readings (convention 44)', async () => {
+  const cause = 'ambiguity.sharedCause';
+  const withReadings = (second: string) => {
+    const routes = targetRoutes();
+    for (const route of routes) {
+      for (const usecase of (route.answer.usecases as Array<Record<string, unknown>>)) {
+        for (const item of (usecase.computes as Array<Record<string, unknown>> | undefined) ?? []) {
+          if (item.interpretation) item.interpretation = { reading: 'one reading', basedOn: ['l4/m/rules.defs.ts#sharedCause'], improve: cause };
+        }
+      }
+    }
+    const holders = routes.flatMap(route => (route.answer.usecases as Array<Record<string, unknown>>).flatMap(usecase => ((usecase.computes as Array<Record<string, unknown>> | undefined) ?? []).filter(item => item.interpretation)));
+    assert.ok(holders.length >= 2, 'fixture needs two interpreted computes');
+    for (const item of holders) delete item.ruleId;
+    (holders[1].interpretation as { reading: string }).reading = second;
+    return routes;
+  };
+  installStudio();
+  const same = await publishModule(PROJECT, MODULE, withReadings('one reading'));
+  assert.equal(same.readingConflicts?.some(item => item.cause === cause), undefined);
+  installStudio();
+  const different = await publishModule(PROJECT, MODULE, withReadings('another reading'));
+  assert.deepEqual(different.readingConflicts?.find(item => item.cause === cause)?.readings, ['another reading', 'one reading']);
+});

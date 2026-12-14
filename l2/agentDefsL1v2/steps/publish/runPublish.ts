@@ -35,6 +35,8 @@ export interface PublishReport {
   blindPoints: BlindPoint[];
   costByRoute: Record<string, number>;
   ports: PortNeed[];
+  /** Convention 44: a cause that reached the publish with more than one reading. */
+  readingConflicts?: Array<{ cause: string; readings: string[] }>;
   improveError?: string;
 }
 
@@ -246,6 +248,7 @@ export async function publishModule(
   const ports = requiredPorts([...catalog.usecases.values()], await portTexts(project, moduleName));
   const seenAt = new Date().toISOString();
   const contributions = improveContributions(moduleName, catalog.routes, names, seenAt);
+  const readingConflicts = ambiguityConflicts(catalog.routes);
   let improveError = '';
   if (contributions.length) {
     try {
@@ -270,6 +273,7 @@ export async function publishModule(
     blindPoints: blindPoints.map(item => ({ ...item })),
     costByRoute,
     ports,
+    ...(readingConflicts.length ? { readingConflicts } : {}),
     ...(improveError ? { improveError } : {}),
   };
   await writeText(
@@ -277,6 +281,20 @@ export async function publishModule(
     `${JSON.stringify(report, null, 2)}\n`,
   );
   return report;
+}
+
+/** Convention 44: an `ambiguity.*` cause with more than one reading across the accepted routes. */
+function ambiguityConflicts(routes: readonly PublishRoute[]): Array<{ cause: string; readings: string[] }> {
+  const readings = new Map<string, Set<string>>();
+  for (const route of routes) {
+    walk(route.answer, routeIdOf(route.answer), (hit) => {
+      if (!hit.cause.startsWith('ambiguity.')) return;
+      const set = readings.get(hit.cause) ?? new Set<string>();
+      set.add(hit.reading.trim());
+      readings.set(hit.cause, set);
+    });
+  }
+  return [...readings].filter(([, set]) => set.size > 1).map(([cause, set]) => ({ cause, readings: [...set].sort() }));
 }
 
 function enlarged(previous: Record<string, unknown>, next: Record<string, unknown>): boolean {

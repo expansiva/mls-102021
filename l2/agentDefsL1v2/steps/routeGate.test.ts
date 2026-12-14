@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { routeAnswerSchema } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
-import { checkRouteAnswer } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
+import { checkRouteAnswer, usecaseInterpretations } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 import { buildRoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/manutencaoFrota/', import.meta.url));
@@ -311,4 +311,18 @@ void test('d1_469 s4: a contract rule the called use case does not cover is refu
     if (tested) break;
   }
   assert.equal(tested, 1);
+});
+
+void test('d1_469 s4: a cause has one reading in the module, the catalog wins (convention 44)', () => {
+  const built = answers();
+  const first = built.find(item => (item.answer.usecases as Array<Record<string, unknown>>).some(usecase => usecaseInterpretations(usecase).length > 0));
+  if (!first) throw new Error('fixture has no interpretation');
+  const holder = (first.answer.usecases as Array<Record<string, unknown>>).find(usecase => usecaseInterpretations(usecase).length > 0);
+  if (!holder) throw new Error('use case missing');
+  const [entry] = usecaseInterpretations(holder);
+  const other = built.find(item => item !== first && (item.answer.usecases as Array<Record<string, unknown>>).some(usecase => usecase.usecaseId !== holder.usecaseId && usecaseInterpretations(usecase).some(known => known.cause === entry.cause)));
+  if (!other) throw new Error('fixture has no second use case with the same cause');
+  const pack = buildRoutePackage(inventory, other.routeId, [{ id: String(holder.usecaseId), purpose: '', input: '', output: '', reads: '', writes: '', rules: [], interpretations: [{ cause: entry.cause, reading: 'the catalog reading' }] }]);
+  const errors = checkRouteAnswer(pack, structuredClone(other.answer), other.project, inventory.grants);
+  assert.ok(errors.some(error => error.includes(`${entry.cause} already has another reading in this module (convention 44); write exactly this reading: the catalog reading`)), errors.join(' | '));
 });
