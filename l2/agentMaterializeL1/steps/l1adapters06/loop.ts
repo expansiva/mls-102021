@@ -274,6 +274,8 @@ export async function openAdapterRun(run: M12RunArgs, taskId: string, functions:
     wave: 1,
   };
   await writeState(run.project, state);
+  // A new run starts a new call log: the report names the calls of this run, not the history of the earlier ones.
+  await writeCalls(run.project, run.module, []);
 }
 
 export type CallGate = 'call' | 'limit' | 'cost' | 'idle';
