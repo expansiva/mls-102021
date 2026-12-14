@@ -35,6 +35,16 @@ export interface RouteJob {
   errors: string[];
   /** Raw `answer` text of the refused attempt. Empty when there was none. */
   previousAnswer: string;
+  /**
+   * A route that a blind read sent back runs one after another, and the blind read of its page runs after the last one.
+   * `routes` are the prompts of the repairs still to run; `blind` is the prompt of the blind read that follows them.
+   */
+  after?: RouteAfter;
+}
+
+export interface RouteAfter {
+  routes: string[];
+  blind: string;
 }
 
 interface ReadableFile {
@@ -71,7 +81,12 @@ export function parseRouteJob(prompt: string): RouteJob {
   const previousAnswer = typeof raw.previousAnswer === 'string' ? raw.previousAnswer : '';
   if (!moduleName || !routeId || !Number.isInteger(project) || project <= 0) throw new Error('Route step prompt needs moduleName, routeId and project.');
   if (!Number.isInteger(attempt) || attempt < 1) throw new Error('Route step prompt needs attempt.');
-  return { moduleName, routeId, project, attempt, cost: Number.isFinite(cost) ? cost : 0, errors, previousAnswer };
+  const job: RouteJob = { moduleName, routeId, project, attempt, cost: Number.isFinite(cost) ? cost : 0, errors, previousAnswer };
+  const after = raw.after as { routes?: unknown; blind?: unknown } | undefined;
+  if (after && typeof after.blind === 'string' && Array.isArray(after.routes)) {
+    job.after = { routes: after.routes.filter((item): item is string => typeof item === 'string'), blind: after.blind };
+  }
+  return job;
 }
 
 export async function prepareRoutePrompt(

@@ -87,7 +87,7 @@ export async function continueAfterRoute(
 ): Promise<mls.msg.AgentIntent[]> {
   const raw = readCursor(step.prompt || '');
   await recordRunCall(context, step);
-  if (!raw) return intents;
+  if (!raw) return continueAfterRepair(context, parentStep, step, intents);
   carry(raw, intents);
   if (failed(intents) || queued(intents)) return intents;
   const moduleName = String(raw.moduleName ?? '');
@@ -97,6 +97,25 @@ export async function continueAfterRoute(
   const next = pending.length
     ? routeStep(routePrompt(moduleName, pending[0], project, pages, pending.slice(1)))
     : await nextAfterRoutes(project, moduleName, pages, 0, false);
+  insertBeforeFirstStatus(intents, addStep(context, parentStep.stepId, next));
+  return intents;
+}
+
+/** After a route that a blind read sent back: the next repair, or the blind read of the page again after the last one. */
+function continueAfterRepair(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  intents: mls.msg.AgentIntent[],
+): mls.msg.AgentIntent[] {
+  const raw: unknown = JSON.parse(step.prompt || '{}');
+  const after = raw && typeof raw === 'object' ? (raw as { after?: { routes?: unknown; blind?: unknown } }).after : undefined;
+  if (!after || typeof after.blind !== 'string' || !Array.isArray(after.routes)) return intents;
+  if (failed(intents) || queued(intents)) return intents;
+  const rest = after.routes.filter((item): item is string => typeof item === 'string');
+  const next = rest.length
+    ? routeStep(JSON.stringify({ ...(JSON.parse(rest[0]) as Record<string, unknown>), after: { routes: rest.slice(1), blind: after.blind } }))
+    : blindStep(after.blind, ['route']);
   insertBeforeFirstStatus(intents, addStep(context, parentStep.stepId, next));
   return intents;
 }
@@ -302,7 +321,20 @@ function carry(raw: Record<string, unknown>, intents: mls.msg.AgentIntent[]): vo
     if (plan !== 'route' && plan !== 'blind') continue;
     // A route that a blind read sends back is a repair of that route. It carries no cursor: when it ends, the
     // blind read of the page that was queued with it goes on. With the cursor, it started the whole chain again.
-    if (plan === 'route' && raw.pendingRoutes === undefined) continue;
+    if (plan === 'route' && raw.pendingRoutes === undefined) {
+      // A repair has no cursor of its own; the blind read that follows the last repair carries the one of the page.
+      const repair = intent.step as mls.msg.AIAgentStep;
+      const job = JSON.parse(repair.prompt || '{}') as { after?: { routes: string[]; blind: string } };
+      if (job.after) {
+        const blind = JSON.parse(job.after.blind) as Record<string, unknown>;
+        blind.run = true;
+        blind.pages = raw.pages;
+        if (blind.pageIndex === undefined) blind.pageIndex = raw.pageIndex;
+        job.after.blind = JSON.stringify(blind);
+        repair.prompt = JSON.stringify(job);
+      }
+      continue;
+    }
     const step = intent.step as mls.msg.AIAgentStep;
     const body = JSON.parse(step.prompt || '{}') as Record<string, unknown>;
     body.run = true;

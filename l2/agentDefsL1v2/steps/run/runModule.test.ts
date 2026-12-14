@@ -556,3 +556,29 @@ test('d1_469 s5: /publish on routes stored without the cause (round 4 files) sti
   const body = JSON.parse(host.files[report].content) as { improve: Array<{ cause: string }> };
   assert.ok(body.improve.some(item => item.cause.startsWith('ambiguity.')));
 });
+
+test('d1_470: the routes a blind read sends back run one after another and the page is read again after the last one (round 4 proof: the re-read ran with the repairs)', async () => {
+  const host = readyHost();
+  const answers = targetAnswers();
+  const agent = createAgent();
+  const command = `@@agentDefsL1v2 ${MODULE} /run`;
+  const ctx = context(command);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const page = 'veiculo_atribuido';
+  const routesOfPage = [...answers.keys()].filter(route => route.split('.')[1] === page);
+  assert.ok(routesOfPage.length >= 2);
+  const reads: Record<string, number> = {};
+  const run = await drive(ctx, parent, await agent.beforePromptImplicit!(meta(), ctx, command), answers, pageId => {
+    reads[pageId] = (reads[pageId] ?? 0) + 1;
+    if (pageId !== page || reads[pageId] > 1) return [];
+    return routesOfPage.slice(0, 2).map(where => ({ where, question: 'Is this what the business wants?', kind: 'business' }));
+  });
+  assert.equal(run.stopped, undefined);
+  const logged = (JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1v2`, shortName: 'calls', extension: '.json' })].content) as { calls: Array<{ plan: string; route?: string; page?: string }> }).calls;
+  const reread = logged.map((call, index) => ({ call, index })).filter(item => item.call.plan === 'blind' && item.call.page === page);
+  assert.equal(reread.length, 2, 'the page is read twice');
+  const repairs = logged.map((call, index) => ({ call, index })).filter(item => item.call.plan === 'route' && item.index > reread[0].index && routesOfPage.slice(0, 2).includes(item.call.route ?? ''));
+  assert.equal(repairs.length, 2, 'both routes are sent back once');
+  assert.ok(repairs.every(item => item.index < reread[1].index), 'the second read of the page comes after both repairs');
+  assert.ok(repairs[0].index < repairs[1].index);
+});

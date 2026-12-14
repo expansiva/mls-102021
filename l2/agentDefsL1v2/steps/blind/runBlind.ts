@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1v2/steps/blind/runBlind.ts" enhancement="_blank"/>
 
-import { packageHash, routeJobPrompt, routeStep } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
+import { packageHash, routeJobPrompt, routeStep, type RouteJob } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
 
 export const BLIND_TOOL = 'listDecisionPoints';
 
@@ -143,11 +143,11 @@ export async function finishBlindAttempt(
     await writeBlindReport(job.project, job.moduleName, job.pageId, { pageId: job.pageId, cost, reported: decision.reported, sentBack: job.returned, inputHash: await blindInputHash(job.project, job.moduleName, job.pageId) });
     return [updateStatus(context, parentStep, step, hookSequential, 'completed', reportTrace(decision.reported), 'input')];
   }
-  const intents: mls.msg.AgentIntent[] = [];
+  const repairs: RouteJob[] = [];
   for (const [routeId, routePoints] of decision.sendBack) {
     const found = accepted.find(item => item.routeId === routeId);
     if (!found) throw new Error(`blind: accepted route missing: ${routeId}`);
-    const repair = routeJobPrompt({
+    repairs.push({
       moduleName: job.moduleName,
       routeId,
       project: job.project,
@@ -156,7 +156,6 @@ export async function finishBlindAttempt(
       errors: routePoints.map(point => `Blind read: ${point.question}`),
       previousAnswer: found.answerText,
     });
-    intents.push(addStep(context, parentStep.stepId, routeStep(repair)));
   }
   const next: BlindJob = {
     ...job,
@@ -164,7 +163,10 @@ export async function finishBlindAttempt(
     returned: [...job.returned, ...decision.sendBack.keys()],
     reported: decision.reported,
   };
-  intents.push(addStep(context, parentStep.stepId, blindStep(blindJobPrompt(next), ['route'])));
+  // One repair at a time, then the blind read of the page again: the host does not wait for sibling steps (round 4 proof).
+  const [first, ...rest] = repairs;
+  const chained = routeJobPrompt({ ...first, after: { routes: rest.map(item => routeJobPrompt(item)), blind: blindJobPrompt(next) } });
+  const intents: mls.msg.AgentIntent[] = [addStep(context, parentStep.stepId, routeStep(chained))];
   intents.push(updateStatus(context, parentStep, step, hookSequential, 'completed', `Sent back: ${[...decision.sendBack.keys()].join(', ')}`, 'input'));
   return intents;
 }
