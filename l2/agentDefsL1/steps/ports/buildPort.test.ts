@@ -97,17 +97,15 @@ test('one synthetic capability for each closed reason, and the account closes', 
   });
   const byName = Object.fromEntries(port.data.functions.map(item => [item.function, item]));
   assert.deepEqual(Object.keys(byName).sort(), ['create', 'read_mdmRecord', 'transition']);
-  assert.deepEqual(byName.read_mdmRecord.platform.calls.map(item => item.call), ['ctx.mdm.entity.get', 'collection.getMany']);
-  assert.match(byName.read_mdmRecord.platform.how, /ctx\.mdm\.entity\.get/);
-  assert.equal(byName.read_mdmRecord.platform.catalog, 'tdm');
   assert.equal(byName.read_mdmRecord.description, 'fachada');
+  assert.equal('platform' in byName.read_mdmRecord, false);
   assert.equal(port.data.functions.length + port.data.notImplemented.length, Object.keys(entity.capabilities).length);
   assert.equal(functionName('locate.byName'), 'locate_byName');
   assert.equal(functionName('read.byId'), 'read_byId');
   assert.equal(functionName('edit.platformFields'), 'edit_platformFields');
 });
 
-test('an mdm role takes the promise from the mdm catalog (audit and status history are partial proxies)', () => {
+test('an mdm role keeps partial catalog ids as functions and stores no platform block', () => {
   const role = {
     entityId: 'Pessoa',
     kind: 'role',
@@ -115,12 +113,9 @@ test('an mdm role takes the promise from the mdm catalog (audit and status histo
   };
   const port = buildPort('oficina', role);
   assert.deepEqual(port.data.notImplemented, []);
-  assert.deepEqual(port.data.functions.map(item => [item.function, item.platform.catalog, item.platform.calls.map(call => call.call)]), [
-    ['audit', 'mdm', []],
-    ['statusHistory_read', 'mdm', []],
-    ['locate_byName', 'mdm', ['listByType', 'inMemory']],
-  ]);
-  assert.match(port.data.functions[0].platform.promise, /platform: partial/);
+  assert.deepEqual(port.data.functions.map(item => item.function), ['audit', 'statusHistory_read', 'locate_byName']);
+  for (const item of port.data.functions) assert.equal('platform' in item, false, item.function);
+  assert.equal(port.data.functions[0].description, 'x');
   assert.equal(port.data.family, 'mdm');
   assert.deepEqual(port.dependencies, []);
 });
@@ -222,7 +217,7 @@ test('a ddm table declaration is a schema constraint and read.window stays a fun
   assert.equal(port.data.family, 'ddm');
 });
 
-test('an mdm role method comes from the facade map', () => {
+test('an mdm role names one function per declared capability and stores no platform block', () => {
   const role = {
     entityId: 'Pessoa',
     kind: 'role',
@@ -231,12 +226,13 @@ test('an mdm role method comes from the facade map', () => {
   };
   const port = buildPort('oficina', role);
   assert.equal(port.data.entityType, 'Person');
-  assert.deepEqual(port.data.functions.map(item => [item.function, item.platform.calls.map(call => call.call)]), [
-    ['read_byId', ['get', 'getMany', 'hydrateMany']],
-    ['inactivate', ['reactivate']],
-    ['register_createOrAttach', ['locate.byDocument', 'create', 'attachRole']],
-    ['locate_users', ['ctx.mdm.identity.listUsers']],
+  assert.deepEqual(port.data.functions.map(item => item.function), [
+    'read_byId',
+    'inactivate',
+    'register_createOrAttach',
+    'locate_users',
   ]);
+  for (const item of port.data.functions) assert.equal('platform' in item, false, item.function);
 });
 
 test('two capabilities that share a function name are refused and nothing is named twice', () => {

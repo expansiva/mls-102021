@@ -8,8 +8,7 @@ import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
 
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
-import { mdmPortMap } from '/_102021_/l2/helpers/l1Defs/mdmPortMap.js';
-import { catalogHow, platformProxyCalls, tableCapabilitySignatures, type PortCall } from '/_102021_/l2/helpers/l1Defs/portSignatures.js';
+import { tableCapabilitySignatures } from '/_102021_/l2/helpers/l1Defs/portSignatures.js';
 
 export const PORT_REASONS = [
   'schemaConstraint',
@@ -21,19 +20,10 @@ export const PORT_REASONS = [
 
 export type PortReason = typeof PORT_REASONS[number];
 
-export interface PortPlatform {
-  catalog: 'tdm' | 'ddm' | 'mdm';
-  promise: string;
-  /** Phrase between the first and the second ` · ` of `promise`. */
-  how: string;
-  calls: PortCall[];
-}
-
 export interface PortFunction {
   capability: string;
   function: string;
   description: string;
-  platform: PortPlatform;
   params: string[];
   returns: string;
   /** Fields this `edit_*` may change. Absent on every other function. */
@@ -110,7 +100,8 @@ export interface PortBuildOptions {
 export interface CatalogHit {
   source: string;
   platform: string;
-  promise: string;
+  /** Catalog sentence. Used to decide readiness and what an edit may change. Not copied onto the port function. */
+  sentence: string;
 }
 
 const MARK = '"generatedBy": "agentDefsL1"';
@@ -136,10 +127,10 @@ function indexOf(raw: unknown): Map<string, CatalogHit> {
       out.set(id, {
         source: typeof item.source === 'string' ? item.source : '',
         platform: typeof item.platform === 'string' ? item.platform : '',
-        promise: typeof item.sentence === 'string' ? item.sentence : '',
+        sentence: typeof item.sentence === 'string' ? item.sentence : '',
       });
     } else if (typeof value === 'string') {
-      out.set(id, { source: '', platform: platformOf(value), promise: value });
+      out.set(id, { source: '', platform: platformOf(value), sentence: value });
     }
   }
   return out;
@@ -227,9 +218,9 @@ function reasonFor(id: string, hit: CatalogHit | null, externals: readonly strin
   return null;
 }
 
-/** The clause before the first ` · `. That is where the catalog says what an edit changes. */
-function catalogLead(promise: string): string {
-  return promise.split(' · ')[0] ?? '';
+/** The clause before the first ` · ` of the catalog sentence. That is where the catalog says what an edit changes. */
+function catalogLead(sentence: string): string {
+  return sentence.split(' · ')[0] ?? '';
 }
 
 /**
@@ -237,9 +228,9 @@ function catalogLead(promise: string): string {
  * The catch-all "the other fields the platform owns" is not a field, so it is left out.
  * `edit.moduleNamespace` is only `details[<moduleId>]`, plus each field the L4 lists under that namespace.
  */
-function editWrites(id: string, moduleName: string, entity: Record<string, unknown>, promise: string): string[] | null {
+function editWrites(id: string, moduleName: string, entity: Record<string, unknown>, sentence: string): string[] | null {
   if (id !== 'edit.platformFields' && id !== 'edit.moduleNamespace') return null;
-  const lead = catalogLead(promise);
+  const lead = catalogLead(sentence);
   if (id === 'edit.platformFields') {
     const match = lead.match(/^Changes the (.+)$/u);
     const listed = match ? match[1].split(/\s+and the other fields\b/u)[0] : '';
@@ -264,17 +255,6 @@ function entityTypeOf(entity: Record<string, unknown>): string {
   if (typeof entity.subtype === 'string' && entity.subtype) return entity.subtype;
   if (typeof entity.class === 'string' && entity.class) return entity.class;
   return '';
-}
-
-function callsFor(id: string, catalog: 'mdm' | 'ddm' | 'tdm'): PortCall[] {
-  if (catalog === 'mdm') {
-    const mapped = mdmPortMap[id];
-    if (mapped) return mapped.map(item => ({ ...item }));
-  }
-  const table = tableCapabilitySignatures[id];
-  if (table && table.calls.length > 0) return table.calls.map(item => ({ ...item }));
-  const proxy = platformProxyCalls[id];
-  return proxy ? proxy.map(item => ({ ...item })) : [];
 }
 
 function indexedColumns(entity: Record<string, unknown>): string[] {
@@ -431,25 +411,17 @@ export function assemblePort(
       notImplemented.push({ capability: id, reason });
       continue;
     }
-    const catalog = found?.catalog ?? family;
     const signature = signatureOf(id, entity, entityId);
     if (signature.missing) genericSignatures.push({ entityId, capability: id, missing: signature.missing });
     const description = declared && typeof declared[id] === 'string' ? declared[id] as string : '';
-    const promise = found?.hit.promise ?? '';
     const fn: PortFunction = {
       capability: id,
       function: functionName(id),
       description,
-      platform: {
-        catalog,
-        promise,
-        how: catalogHow(promise),
-        calls: callsFor(id, catalog),
-      },
       params: signature.params,
       returns: signature.returns,
     };
-    const writes = editWrites(id, moduleName, entity, promise);
+    const writes = editWrites(id, moduleName, entity, found?.hit.sentence ?? '');
     if (writes) fn.writes = writes;
     functions.push(fn);
   }

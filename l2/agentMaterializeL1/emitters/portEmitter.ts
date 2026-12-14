@@ -76,7 +76,7 @@ function fieldType(field: PortField): string {
 }
 
 function jsDoc(fn: PortFunction): string {
-  const body = [fn.description, '', fn.platform.promise].join('\n').replace(/\*\//gu, '* /');
+  const body = fn.description.replace(/\*\//gu, '* /');
   const inner = body.split('\n').map(line => `   * ${line}`.trimEnd());
   return ['  /**', ...inner, '   */'].join('\n');
 }

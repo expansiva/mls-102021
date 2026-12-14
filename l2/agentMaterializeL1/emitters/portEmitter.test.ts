@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -34,6 +34,18 @@ function portsOfFixture(): L1PortDef[] {
       sourceFile: `l4/${MODULE}/ontology/${name}`,
     }));
 }
+
+test('d1_472 s5a: no port function carries a platform block, and the call map file is gone', () => {
+  const map = fileURLToPath(new URL(`../../helpers/l1Defs/${'mdm' + 'Port' + 'Map'}.ts`, import.meta.url));
+  assert.equal(existsSync(map), false);
+  for (const port of portsOfFixture()) {
+    for (const fn of port.data.functions) assert.equal('platform' in fn, false, `${port.artifactId}.${fn.function}`);
+    const source = emitPort(port, PROJECT);
+    assert.equal(/\bplatform\b/u.test(source), false, port.artifactId);
+    assert.equal(/\bpromise\b/u.test(source), false, port.artifactId);
+    assert.equal(/\bcalls\b/u.test(source), false, port.artifactId);
+  }
+});
 
 test('l1Port is a known type and its structure handler calls no model', () => {
   const handler = handlerFor('l1Port', 'structure');
@@ -68,7 +80,10 @@ test('each fixture port compiles, names every function, and a second run writes 
         assert.match(source, new RegExp(`\\b${fn.function}\\(`), `${port.artifactId} ${fn.function}`);
       }
       assert.match(source, new RegExp(`export interface ${port.artifactId}`));
-      assert.equal(source.includes('platform.calls'), false);
+      assert.equal(/\bplatform\b/u.test(source), false, port.artifactId);
+      assert.equal(/\bpromise\b/u.test(source), false, port.artifactId);
+      assert.equal(/\bcalls\b/u.test(source), false, port.artifactId);
+      for (const fn of port.data.functions) assert.equal('platform' in fn, false, fn.function);
       const file = path.join(dir, `${port.artifactId}.ts`);
       writeFileSync(file, source);
       writeFileSync(path.join(dir, `${port.artifactId}.json`), JSON.stringify({

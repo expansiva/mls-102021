@@ -161,7 +161,7 @@ test('d1_471 s3: /fase1 writes one port per ontology entity, closes the account,
       generatedBy: string;
       entityId: string;
       source: string;
-      functions: Array<{ function: string; capability: string; platform: { calls: string[] } }>;
+      functions: Array<{ function: string; capability: string }>;
       notImplemented: unknown[];
     };
     assert.equal(data.generatedBy, 'agentDefsL1');
@@ -175,14 +175,14 @@ test('d1_471 s3: /fase1 writes one port per ontology entity, closes the account,
     assert.equal(new Set(data.functions.map(item => item.function)).size, data.functions.length, entityId);
   }
   const abastecimento = parseDefinition(host.files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'AbastecimentoPort', extension: '.defs.ts' })].content);
-  const abastecimentoFns = (abastecimento.data as { functions: Array<{ function: string; platform: { calls: string[] } }> }).functions;
+  const abastecimentoFns = (abastecimento.data as { functions: Array<{ function: string }> }).functions;
   assert.equal(abastecimentoFns.length, 6);
-  const readMdm = abastecimentoFns.find(item => item.function === 'read_mdmRecord');
-  assert.ok(readMdm && readMdm.platform.calls.length > 0);
+  assert.equal(abastecimentoFns.some(item => item.function === 'read_mdmRecord'), true);
+  for (const item of abastecimentoFns) assert.equal('platform' in item, false, item.function);
   const motorista = parseDefinition(host.files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'MotoristaPort', extension: '.defs.ts' })].content);
-  const motoristaFns = (motorista.data as { functions: Array<{ function: string; platform: { calls: string[] } }> }).functions;
+  const motoristaFns = (motorista.data as { functions: Array<{ function: string }> }).functions;
   assert.deepEqual(motoristaFns.map(item => item.function), ['locate_users', 'read_byId', 'edit_moduleNamespace']);
-  for (const item of motoristaFns) assert.ok(item.platform.calls.length > 0, item.function);
+  for (const item of motoristaFns) assert.equal('platform' in item, false, item.function);
   assert.equal(Object.values(host.files).some(file => String(file.folder).includes('/endpoints') || String(file.folder).includes('/usecases')), false);
 
   const report = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'fase1', extension: '.json' })].content) as Fase1Report;
