@@ -1,5 +1,8 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase2/buildFase2.ts" enhancement="_blank"/>
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import {
   assemblePort,
@@ -76,7 +79,28 @@ export interface L1AdapterData {
   roleTag?: string;
   /** L4 subtype of an mdm entity, such as `AssetVehicle`. Absent on a tdm adapter. */
   subtype?: string;
+  /** L4 path (`identification.name`) to the runtime key (`name`, or a nested module path). */
+  fieldMap?: MdmFieldMapEntry[];
+  /** L4 paths the runtime has no key for. The adapter does not write them. */
+  missingFromRuntime?: string[];
+  /** MDM records a tdm adapter reads. Each target carries its own map. Absent on an mdm adapter. */
+  mdmTargets?: MdmTargetMap[];
   missingFromL4?: string[];
+}
+
+export interface MdmFieldMapEntry {
+  from: string;
+  to: string;
+  required: boolean;
+  type: 'string' | 'number' | 'boolean';
+}
+
+export interface MdmTargetMap {
+  entityId: string;
+  roleTag: string;
+  subtype: string;
+  fieldMap: MdmFieldMapEntry[];
+  missingFromRuntime: string[];
 }
 
 export interface L1AdapterDef {
@@ -382,6 +406,12 @@ export function buildFase2(
     }
     data.roleTag = roleTag;
     data.subtype = subtype;
+    const mapped = mdmFieldMap(moduleName, entity);
+    data.fieldMap = mapped.fieldMap;
+    if (mapped.missingFromRuntime.length > 0) data.missingFromRuntime = mapped.missingFromRuntime;
+  } else {
+    const targets = mdmTargetsOf(moduleName, entity, options.entities ?? []);
+    if (targets.length > 0) data.mdmTargets = targets;
   }
   return {
     table,
@@ -435,6 +465,179 @@ function tableDef(moduleName: string, entityId: string, source: string, entity: 
     dependencies: [],
     data,
   };
+}
+
+const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
+const NOT_WRITE = new Set(['tags', 'subtype', 'status', 'mdmId']);
+
+interface OntologySets {
+  platform: Set<string>;
+  /** Keys of the identification and base groups: platform keys that are not a subtype field. */
+  identification: Set<string>;
+  bySubtype: Map<string, Set<string>>;
+}
+
+let ontologyCache: OntologySets | null = null;
+
+function ontologySets(): OntologySets {
+  if (ontologyCache) return ontologyCache;
+  const keys = readFileSync(`${MLS}/mls-102034/l1/mdm/defs/platformDetailKeys.ts`, 'utf8');
+  const ontology = readFileSync(`${MLS}/mls-102034/l1/mdm/defs/ontology.ts`, 'utf8');
+  const platform = new Set(quoted(block(keys, 'MDM_CATALOG_PLATFORM_DETAIL_KEYS').concat(block(keys, 'MDM_ENGINE_COMPAT_DETAIL_KEYS'))));
+  const bySubtype = new Map<string, Set<string>>();
+  for (const name of exportNames(ontology, /export const ([A-Za-z0-9]+)Detail =/gu)) {
+    bySubtype.set(name, new Set(fieldNames(block(ontology, `${name}Detail`))));
+  }
+  const subtypeKeys = new Set([...bySubtype.values()].flatMap(set => [...set]));
+  const entityKeys = new Set(fieldNames(block(ontology, 'MdmEntity')));
+  const identification = new Set([...platform].filter(key => entityKeys.has(key) || !subtypeKeys.has(key)));
+  ontologyCache = { platform, identification, bySubtype };
+  return ontologyCache;
+}
+
+function exportNames(source: string, pattern: RegExp): string[] {
+  return [...source.matchAll(pattern)].map(match => match[1]);
+}
+
+function block(source: string, name: string): string {
+  const token = `const ${name} =`;
+  const at = source.indexOf(token);
+  if (at < 0) throw new Error(`agentDefsL1: runtime file has no ${name}`);
+  const open = source.slice(at + token.length).search(/[[{]/u);
+  if (open < 0) throw new Error(`agentDefsL1: runtime block ${name} has no body`);
+  const start = at + token.length + open;
+  const end = matchBrace(source, start);
+  return source.slice(start, end + 1);
+}
+
+function matchBrace(source: string, open: number): number {
+  const start = source[open];
+  const stop = start === '{' ? '}' : ']';
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === start) depth += 1;
+    else if (source[index] === stop) {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  throw new Error('agentDefsL1: runtime block does not close');
+}
+
+function quoted(text: string): string[] {
+  return [...text.matchAll(/'([^']+)'/gu)].map(match => match[1]);
+}
+
+function fieldNames(text: string): string[] {
+  const at = text.indexOf('fields:');
+  if (at < 0) return [];
+  const open = text.indexOf('{', at);
+  const names: string[] = [];
+  let depth = 0;
+  let index = open;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) break;
+    } else if (depth === 1 && /[A-Za-z_]/.test(char)) {
+      const match = /^[A-Za-z_][A-Za-z0-9_]*/u.exec(text.slice(index));
+      if (match && text.slice(index + match[0].length).trimStart().startsWith(':')) names.push(match[0]);
+      index += match ? match[0].length : 1;
+      continue;
+    }
+    index += 1;
+  }
+  return names;
+}
+
+export interface MdmMapResult {
+  fieldMap: MdmFieldMapEntry[];
+  missingFromRuntime: string[];
+}
+
+/** Group path of the L4 to the flat runtime key. Reads the runtime ontology; does not invent a key. */
+export function mdmFieldMap(moduleName: string, entity: Record<string, unknown>): MdmMapResult {
+  const sets = ontologySets();
+  const subtype = typeof entity.subtype === 'string' ? entity.subtype.trim() : '';
+  const subtypeFields = sets.bySubtype.get(subtype);
+  if (!subtype || !subtypeFields) {
+    throw new Error(`agentDefsL1: mdm subtype ${subtype || '(none)'} is not in the runtime ontology`);
+  }
+  const groupName = `${subtype.charAt(0).toLowerCase()}${subtype.slice(1)}`;
+  const fieldMap: MdmFieldMapEntry[] = [];
+  const missingFromRuntime: string[] = [];
+  const details = record(record(record(entity.record)?.fields)?.details);
+  const groups = record(details?.fields);
+  for (const [group, raw] of Object.entries(groups ?? {})) {
+    const row = record(raw);
+    const children = record(row?.fields);
+    if (!children) continue;
+    for (const [name, childRaw] of Object.entries(children)) {
+      const child = record(childRaw);
+      if (!child || typeof child.type !== 'string' || child.derived === true) continue;
+      if (NOT_WRITE.has(name)) continue;
+      const from = `${group}.${name}`;
+      const nested = group === moduleName || group === 'general';
+      if (nested) {
+        const type = scalarOf(child.type);
+        if (!type) throw new Error(`agentDefsL1: ${from} is stored with a type the runtime map does not name`);
+        fieldMap.push({ from, to: from, required: child.required === true, type });
+        continue;
+      }
+      const allowed = group === 'identification' || group === 'base'
+        ? sets.identification
+        : group === groupName ? subtypeFields : null;
+      if (allowed && sets.platform.has(name) && allowed.has(name)) {
+        const type = scalarOf(child.type);
+        if (!type) throw new Error(`agentDefsL1: ${from} is stored with a type the runtime map does not name`);
+        fieldMap.push({ from, to: name, required: child.required === true, type });
+      } else {
+        missingFromRuntime.push(from);
+      }
+    }
+  }
+  return { fieldMap, missingFromRuntime };
+}
+
+function scalarOf(type: string): MdmFieldMapEntry['type'] | null {
+  if (type === 'string' || type === 'text' || type === 'uuid' || type === 'date' || type === 'datetime' || type === 'money' || type === 'record' || type === 'enum') return 'string';
+  if (type === 'number' || type === 'integer') return 'number';
+  if (type === 'boolean') return 'boolean';
+  return null;
+}
+
+function mdmTargetsOf(moduleName: string, entity: Record<string, unknown>, entities: readonly Record<string, unknown>[]): MdmTargetMap[] {
+  const byId = new Map(entities.map(item => [item.entityId, item]));
+  const entityId = typeof entity.entityId === 'string' ? entity.entityId : '';
+  const targets: MdmTargetMap[] = [];
+  const seen = new Set<string>();
+  for (const raw of Object.values(record(entity.relationships) ?? {})) {
+    const row = record(raw);
+    if (!row || row.mode !== 'fk' || typeof row.to !== 'string' || typeof row.via !== 'string') continue;
+    const owns = row.via.startsWith(`${entityId}.`) || row.direction === 'to';
+    if (!owns || seen.has(row.to)) continue;
+    const target = record(byId.get(row.to));
+    if (!target || !isMdm(target)) continue;
+    seen.add(row.to);
+    const roleTag = typeof target.roleTag === 'string' ? target.roleTag.trim() : '';
+    const subtype = typeof target.subtype === 'string' ? target.subtype.trim() : '';
+    const mapped = mdmFieldMap(moduleName, target);
+    targets.push({
+      entityId: row.to,
+      roleTag,
+      subtype,
+      fieldMap: mapped.fieldMap,
+      ...(mapped.missingFromRuntime.length > 0 ? { missingFromRuntime: mapped.missingFromRuntime } : { missingFromRuntime: [] }),
+    });
+  }
+  return targets;
+}
+
+function isMdm(entity: Record<string, unknown>): boolean {
+  const source = typeof entity.source === 'string' ? entity.source : '';
+  return source.includes('mdm.defs') || entity.kind === 'role';
 }
 
 export function renderFase2(def: L1TableDef | L1AdapterDef, project: number): string {

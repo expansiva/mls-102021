@@ -163,7 +163,7 @@ test('d1_473 s1: /fase2 writes 3 tables and 5 adapters, copies the port function
     });
     const adapter = parseDefinition(host.files[fileKey({ project: PROJECT, level: 1, folder: adapterFolder, shortName: `${name}Adapter`, extension: '.defs.ts' })].content);
     assert.deepEqual(definitionIssues(adapter), [], name);
-    const data = adapter.data as { functions: Array<{ capability: string; function: string; params: unknown; returns: string; writes?: string[]; missingFromL4?: string[]; missingFromCatalog?: string[]; calls?: unknown }>; family: string; binding: { kind: string }; roleTag?: string; subtype?: string };
+    const data = adapter.data as { functions: Array<{ capability: string; function: string; params: unknown; returns: string; writes?: string[]; missingFromL4?: string[]; missingFromCatalog?: string[]; calls?: unknown }>; family: string; binding: { kind: string }; roleTag?: string; subtype?: string; fieldMap?: unknown; mdmTargets?: Array<{ entityId: string }> };
     assert.deepEqual(data.functions.map(fn => fn.function), expected.port.data.functions.map(fn => fn.function), name);
     for (let index = 0; index < data.functions.length; index += 1) {
       const got = data.functions[index];
@@ -191,6 +191,7 @@ test('d1_473 s1: /fase2 writes 3 tables and 5 adapters, copies the port function
       assert.equal(data.binding.kind, 'table', name);
       assert.equal(data.roleTag, undefined, name);
       assert.equal(data.subtype, undefined, name);
+      assert.equal(data.fieldMap, undefined, name);
     } else {
       assert.equal(data.binding.kind, 'mdm', name);
       assert.equal(data.roleTag, `${MODULE}.${name}`, name);
@@ -199,6 +200,25 @@ test('d1_473 s1: /fase2 writes 3 tables and 5 adapters, copies the port function
     const deps = adapter.dependencies as string[];
     assert.equal(deps.includes(`_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/${name}Port.defs.ts`), true, name);
   }
+
+  const veiculo = parseDefinition(host.files[fileKey({ project: PROJECT, level: 1, folder: adapterFolder, shortName: 'VeiculoAdapter', extension: '.defs.ts' })].content);
+  const veiculoData = veiculo.data as { fieldMap: Array<{ from: string; to: string }>; missingFromRuntime?: string[] };
+  assert.deepEqual(veiculoData.fieldMap.map(entry => [entry.from, entry.to]), [
+    ['identification.name', 'name'],
+    ['identification.countryCode', 'countryCode'],
+    ['assetVehicle.plate', 'plate'],
+    ['assetVehicle.model', 'model'],
+    ['assetVehicle.year', 'year'],
+    ['manutencaoFrota.motoristaId', 'manutencaoFrota.motoristaId'],
+  ]);
+  assert.equal(veiculoData.missingFromRuntime, undefined);
+  const motorista = parseDefinition(host.files[fileKey({ project: PROJECT, level: 1, folder: adapterFolder, shortName: 'MotoristaAdapter', extension: '.defs.ts' })].content);
+  const motoristaMap = (motorista.data as { fieldMap: Array<{ from: string; to: string }> }).fieldMap;
+  assert.deepEqual(motoristaMap.map(entry => [entry.from, entry.to]), [['identification.name', 'name']]);
+  const abastecimento = parseDefinition(host.files[fileKey({ project: PROJECT, level: 1, folder: adapterFolder, shortName: 'AbastecimentoAdapter', extension: '.defs.ts' })].content);
+  const targets = (abastecimento.data as { mdmTargets: Array<{ entityId: string; roleTag: string }> }).mdmTargets;
+  assert.equal(targets[0].entityId, 'Veiculo');
+  assert.equal(targets[0].roleTag, 'manutencaoFrota.Veiculo');
 
   const report = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'fase2', extension: '.json' })].content) as Fase2Report;
   assert.equal(report.calls, 0);

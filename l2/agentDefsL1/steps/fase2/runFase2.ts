@@ -144,6 +144,13 @@ function account(moduleName: string, built: readonly Fase2Built[]): Fase2Report 
     if (item.adapter.data.missingFromL4?.length) {
       missingFromL4.push({ entityId: item.adapter.data.entityId, artifact: 'l1Adapter', items: item.adapter.data.missingFromL4 });
     }
+    const unmapped = [
+      ...(item.adapter.data.missingFromRuntime ?? []),
+      ...(item.adapter.data.mdmTargets ?? []).flatMap(target => target.missingFromRuntime.map(path => `${target.entityId}.${path}`)),
+    ];
+    for (const path of unmapped) {
+      notes.push(`${item.adapter.data.entityId}: the L4 field ${path} has no runtime key, so the adapter does not write it`);
+    }
     for (const fn of item.adapter.data.functions) {
       if (!fn.missingFromL4?.includes('lookupKey')) continue;
       notes.push(`${item.adapter.data.entityId}.${fn.function}: the L4 says to create the record when it does not exist, and the L4 declares no lookup key, so that part cannot be checked`);

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-import type { AdapterFunction, L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { AdapterFunction, L1AdapterDef, MdmFieldMapEntry } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 
 const MLS = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -269,8 +269,9 @@ export function joinAdapter(
   const record = `${entity}Record`;
   const folder = `${adapter.moduleName}/layer_1_external/adapters`;
   const rendered = adapter.data.functions.map(fn => bodies.get(fn.function) ?? '');
-  const usesAppError = rendered.some(body => /\bAppError\b/u.test(body));
-  const blob = `${adapter.data.functions.map(fn => methodHead(fn, record)).join(' ')} ${rendered.join(' ')}`;
+  const translators = translatorMethods(adapter);
+  const usesAppError = translators.length > 0 || rendered.some(body => /\bAppError\b/u.test(body));
+  const blob = `${adapter.data.functions.map(fn => methodHead(fn, record)).join(' ')} ${rendered.join(' ')} ${translators.join(' ')}`;
   const foreign = [...new Set([...blob.matchAll(/\b([A-Z][A-Za-z0-9]*Record)\b/gu)].map(match => match[1]))]
     .filter(name => name !== record);
   const lines = [
@@ -281,6 +282,7 @@ export function joinAdapter(
   if (adapter.data.binding.kind === 'table') {
     lines.push(`import type { ITableRepository } from '/_102034_/l1/server/layer_1_external/data/moduleDataRuntime.js';`);
     lines.push(contextImport(usesAppError));
+    if (translators.length > 0) lines.push(`import type { MdmEntityReadResult } from '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js';`);
     lines.push(`import { tableDefinition } from '../persistence/${adapter.data.binding.artifactId}.js';`);
     lines.push('');
     lines.push(`export class ${entity}Adapter implements ${entity}Port {`);
@@ -289,12 +291,19 @@ export function joinAdapter(
     lines.push(`  constructor(private readonly repo: ITableRepository<${record}>, private readonly ctx: RequestContext) {}`);
   } else {
     lines.push(contextImport(usesAppError));
+    lines.push(`import type { MdmEntityCreateDetails, MdmEntityReadResult } from '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js';`);
     lines.push('');
     lines.push(`export class ${entity}Adapter implements ${entity}Port {`);
     lines.push(`  constructor(private readonly ctx: RequestContext) {}`);
   }
   lines.push('');
   const methods: JoinedMethod[] = [];
+  for (const method of translators) {
+    const body = indent(method);
+    const startLine = joinedLineCount(lines) + 1;
+    lines.push(body, '');
+    methods.push({ name: methodName(method), startLine, endLine: startLine + body.split('\n').length - 1 });
+  }
   for (const fn of adapter.data.functions) {
     const body = indent(bodies.get(fn.function) ?? '');
     const startLine = joinedLineCount(lines) + 1;
@@ -364,6 +373,199 @@ function extractMdm(sources: { rel: string; text: string }[]): RuntimeSignatures
     text: [ctxText, appErrorText(contracts), ...inputs, ...classText].filter(Boolean).join('\n\n'),
     allowed,
   };
+}
+
+function methodName(method: string): string {
+  const match = /(?:async )?([A-Za-z0-9_]+)\(/u.exec(method);
+  return match?.[1] ?? 'translator';
+}
+
+function translatorMethods(adapter: L1AdapterDef): string[] {
+  const methods = adapter.data.family === 'mdm' && adapter.data.fieldMap && adapter.data.subtype
+    ? [
+      emitFromMdm('fromMdm', adapter.data.entityId, adapter.data.fieldMap),
+      emitToMdmDetails(adapter.data.entityId, adapter.data.subtype, adapter.data.fieldMap),
+      emitToMdmPatch(adapter.data.entityId, adapter.data.fieldMap),
+    ]
+    : (adapter.data.mdmTargets ?? []).map(target => emitFromMdm(`fromMdm${target.entityId}`, target.entityId, target.fieldMap));
+  return methods.length > 0 ? [...methods, translatorHelpers()] : [];
+}
+
+function translatorHelpers(): string {
+  return [
+    'private mdmKey(details: MdmEntityReadResult[\'details\'], key: string): unknown {',
+    '  return (details as { [key: string]: unknown })[key];',
+    '}',
+    'private mdmBlock(value: unknown): { [key: string]: unknown } {',
+    '  if (!value || typeof value !== \'object\' || Array.isArray(value)) return {};',
+    '  return value as { [key: string]: unknown };',
+    '}',
+    'private missing(key: string): never {',
+    '  throw new AppError(\'MDM_RECORD_SHAPE\', `the mdm record has no ${key}`, 400);',
+    '}',
+  ].join('\n');
+}
+
+function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMapEntry[]): string {
+  const groups = groupEntries(entries);
+  const locals: string[] = ['  const flat = read.details;'];
+  const lines = [`private ${name}(read: MdmEntityReadResult): ${entity}Record {`, '  return {', '    id: read.mdmId,', '    version: read.version,', '    details: {'];
+  for (const [group, items] of groups) {
+    lines.push(`      ${group}: {`);
+    for (const entry of items) {
+      const local = localName(entry);
+      locals.push(`  const ${local} = ${readSource(entry)};`);
+      lines.push(`        ${readAssign(entry, local)}`);
+    }
+    lines.push('      },');
+  }
+  lines.push('    },', '  };', '}');
+  return [lines[0], ...locals, ...lines.slice(1)].join('\n');
+}
+
+function localName(entry: MdmFieldMapEntry): string {
+  return entry.from.replace(/[^A-Za-z0-9]/gu, '_');
+}
+
+function readSource(entry: MdmFieldMapEntry): string {
+  if (!entry.to.includes('.')) return `this.mdmKey(flat, ${quote(entry.to)})`;
+  const group = entry.to.split('.')[0];
+  const leaf = entry.to.slice(group.length + 1);
+  return `this.mdmBlock(this.mdmKey(flat, ${quote(group)})).${leaf}`;
+}
+
+function readAssign(entry: MdmFieldMapEntry, local: string): string {
+  const leaf = entry.from.slice(entry.from.lastIndexOf('.') + 1);
+  const check = guard(local, entry.type);
+  if (!entry.required) return `...(${check} ? { ${leaf}: ${local} } : {}),`;
+  return `${leaf}: ${check} ? ${local} : this.missing(${quote(entry.to)}),`;
+}
+
+function quote(value: string): string {
+  return `'${value.replace(/\\/gu, '\\\\').replace(/'/gu, "\\'")}'`;
+}
+
+function guard(source: string, type: MdmFieldMapEntry['type']): string {
+  if (type === 'number') return `typeof ${source} === 'number'`;
+  if (type === 'boolean') return `typeof ${source} === 'boolean'`;
+  return `typeof ${source} === 'string'`;
+}
+
+function emitToMdmDetails(entity: string, subtype: string, entries: readonly MdmFieldMapEntry[]): string {
+  const locals: string[] = [];
+  const fields: string[] = [`    subtype: ${quote(subtype)},`];
+  for (const entry of entries) {
+    const local = localName(entry);
+    locals.push(`  const ${local} = input.details${entry.from.split('.').map(part => `?.${part}`).join('')};`);
+    fields.push(`    ${writeValue(entry, local)}`);
+  }
+  return [
+    `private toMdmDetails(input: ${entity}Record): MdmEntityCreateDetails {`,
+    ...locals,
+    '  return {',
+    ...fields,
+    '  };',
+    '}',
+  ].join('\n');
+}
+
+function writeValue(entry: MdmFieldMapEntry, local: string): string {
+  if (entry.to.includes('.')) {
+    const [group, leaf] = splitTo(entry.to);
+    return `...(${local} !== undefined ? { ${group}: { ${leaf}: ${local} } } : {}),`;
+  }
+  if (!entry.required) return `...(${local} !== undefined ? { ${entry.to}: ${local} } : {}),`;
+  return `${entry.to}: ${local} ?? this.missing(${quote(entry.from)}),`;
+}
+
+function emitToMdmPatch(entity: string, entries: readonly MdmFieldMapEntry[]): string {
+  const groups = [...groupEntries(entries).keys()];
+  const params = groups.map(group => `${group}?: Partial<${entity}Record['details']['${group}']>`).join('; ');
+  const lines = [
+    `private toMdmPatch(patch: { ${params} }): Partial<MdmEntityCreateDetails> {`,
+    '  return {',
+  ];
+  for (const entry of entries) lines.push(...writeLeaf(entry, 'patch', '    ', true));
+  lines.push('  };', '}');
+  return lines.join('\n');
+}
+
+function writeLeaf(entry: MdmFieldMapEntry, root: string, pad: string, partial = false): string[] {
+  const access = partial ? optionalAccess(root, entry.from) : `${root}${entry.from.split('.').map(part => `.${part}`).join('')}`;
+  if (entry.to.includes('.')) {
+    const [group, leaf] = splitTo(entry.to);
+    if (partial) return [`${pad}...(${access} !== undefined ? { ${group}: { ${leaf}: ${access} } } : {}),`];
+    return [`${pad}${group}: { ...(${access} !== undefined ? { ${leaf}: ${access} } : {}) },`];
+  }
+  if (partial || !entry.required) return [`${pad}...(${access} !== undefined ? { ${entry.to}: ${access} } : {}),`];
+  return [`${pad}${entry.to}: ${access},`];
+}
+
+function optionalAccess(root: string, from: string): string {
+  return `${root}${from.split('.').map(part => `?.${part}`).join('')}`;
+}
+
+function splitTo(to: string): [string, string] {
+  const dot = to.indexOf('.');
+  return [to.slice(0, dot), to.slice(dot + 1)];
+}
+
+function groupEntries(entries: readonly MdmFieldMapEntry[]): Map<string, MdmFieldMapEntry[]> {
+  const groups = new Map<string, MdmFieldMapEntry[]>();
+  for (const entry of entries) {
+    const group = entry.from.split('.')[0];
+    const list = groups.get(group) ?? [];
+    list.push(entry);
+    groups.set(group, list);
+  }
+  return groups;
+}
+
+/** Same map the join emits, so a test can run the translation without the class. */
+export function projectToMdm(details: Record<string, unknown>, entries: readonly MdmFieldMapEntry[], subtype: string): Record<string, unknown> {
+  const out: Record<string, unknown> = { subtype };
+  for (const entry of entries) {
+    const value = readRecordPath(details, entry.from);
+    if (value === undefined) continue;
+    writeRecordPath(out, entry.to, value);
+  }
+  return out;
+}
+
+export function projectFromMdm(flat: Record<string, unknown>, entries: readonly MdmFieldMapEntry[]): Record<string, unknown> {
+  const details: Record<string, unknown> = {};
+  for (const entry of entries) {
+    const value = readRecordPath(flat, entry.to);
+    if (value === undefined) continue;
+    writeRecordPath(details, entry.from, value);
+  }
+  return details;
+}
+
+function readRecordPath(root: Record<string, unknown>, pathText: string): unknown {
+  const parts = pathText.split('.');
+  let current: unknown = root;
+  for (const part of parts) {
+    if (!current || typeof current !== 'object' || Array.isArray(current)) return undefined;
+    current = (current as Record<string, unknown>)[part];
+  }
+  return current;
+}
+
+function writeRecordPath(root: Record<string, unknown>, pathText: string, value: unknown): void {
+  const parts = pathText.split('.');
+  let current = root;
+  for (const part of parts.slice(0, -1)) {
+    const next = current[part];
+    if (!next || typeof next !== 'object' || Array.isArray(next)) {
+      const created: Record<string, unknown> = {};
+      current[part] = created;
+      current = created;
+    } else {
+      current = next as Record<string, unknown>;
+    }
+  }
+  current[parts[parts.length - 1]] = value;
 }
 
 /** Value import only when a method names `AppError`. `strict` does not flag an unused import. */

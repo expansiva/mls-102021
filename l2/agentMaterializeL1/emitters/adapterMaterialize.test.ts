@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildFase2, type AdapterFunction } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { buildFase2, mdmFieldMap, type AdapterFunction } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { buildPort, type L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import {
   acceptedFunctionPath,
@@ -17,6 +17,8 @@ import {
   isPending,
   allowedCalls,
   joinAdapter,
+  projectFromMdm,
+  projectToMdm,
   methodHead,
   RUNTIME_SIGNATURE_FILES,
   writesAllowedByCapability,
@@ -199,7 +201,7 @@ test('d1_473 s4d2: new Error is refused and new AppError follows the extract', (
   const bodies = new Map(built.adapter.data.functions.map(fn => [fn.function, handBody(fn, 'AbastecimentoRecord')]));
   const plain = joinAdapter(built.adapter, bodies, PROJECT);
   assert.ok('source' in plain);
-  assert.equal(plain.source.includes('AppError'), false);
+  assert.equal(plain.source.includes('AppError'), true);
   const named = built.adapter.data.functions[0];
   bodies.set(named.function, `${methodHead(named, 'AbastecimentoRecord')} {\n  throw new AppError('NOT_FOUND', 'record was not found', 404);\n}`);
   const joined = joinAdapter(built.adapter, bodies, PROJECT);
@@ -443,6 +445,67 @@ test('the joined adapter and the ports it uses compile', () => {
     writeFileSync(path.join(adaptersDir, `${adapter.artifactId}.ts`), joined.source);
     const diagnostics = typecheckStrict(dir);
     assert.equal(diagnostics, '', diagnostics);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('d1_473 s4f1: the field map and the emitted translators', () => {
+  const mapped = mdmFieldMap(MODULE, {
+    subtype: 'AssetVehicle',
+    record: { fields: { details: { type: 'object', fields: {
+      identification: { type: 'object', fields: { notInRuntime: { type: 'string', required: true } } },
+    } } } },
+  });
+  assert.deepEqual(mapped.missingFromRuntime, ['identification.notInRuntime']);
+  assert.deepEqual(mapped.fieldMap, []);
+
+  const vehicle = builtOf('Veiculo');
+  const details = {
+    identification: { name: 'Van', countryCode: 'BR' },
+    assetVehicle: { plate: 'ABC', model: 'Daily', year: 2020 },
+  };
+  assert.deepEqual(projectToMdm(details, vehicle.adapter.data.fieldMap ?? [], 'AssetVehicle'), {
+    subtype: 'AssetVehicle', name: 'Van', countryCode: 'BR', plate: 'ABC', model: 'Daily', year: 2020,
+  });
+  const flat = { name: 'Van', countryCode: 'BR', plate: 'ABC', model: 'Daily', year: 2020, manutencaoFrota: { motoristaId: 'm1' } };
+  assert.deepEqual(projectFromMdm(flat, vehicle.adapter.data.fieldMap ?? []), {
+    identification: { name: 'Van', countryCode: 'BR' },
+    assetVehicle: { plate: 'ABC', model: 'Daily', year: 2020 },
+    manutencaoFrota: { motoristaId: 'm1' },
+  });
+
+  const bodies = new Map(vehicle.adapter.data.functions.map(fn => [
+    fn.function,
+    `${methodHead(fn, 'VeiculoRecord')} {\n  throw new AppError('NOT_IMPLEMENTED', 'not implemented', 400);\n}`,
+  ]));
+  const first = joinAdapter(vehicle.adapter, bodies, PROJECT);
+  const second = joinAdapter(vehicle.adapter, bodies, PROJECT);
+  assert.ok('source' in first && 'source' in second);
+  assert.equal(second.source, first.source);
+  assert.match(first.source, /private fromMdm\(read: MdmEntityReadResult\): VeiculoRecord/u);
+  assert.match(first.source, /private toMdmDetails\(input: VeiculoRecord\): MdmEntityCreateDetails/u);
+  assert.match(first.source, /subtype: 'AssetVehicle'/u);
+  assert.match(first.source, /input\.details\?\.identification\?\.name/u);
+  assert.match(first.source, /input\.details\?\.assetVehicle\?\.plate/u);
+  const tdm = builtOf('Abastecimento');
+  const tdmBodies = new Map(tdm.adapter.data.functions.map(fn => [fn.function, handBody(fn, 'AbastecimentoRecord')]));
+  const tdmJoined = joinAdapter(tdm.adapter, tdmBodies, PROJECT);
+  assert.ok('source' in tdmJoined);
+  assert.match(tdmJoined.source, /private fromMdmVeiculo\(read: MdmEntityReadResult\): VeiculoRecord/u);
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-map-'));
+  try {
+    const portsDir = path.join(dir, 'layer_2_application/ports');
+    const adaptersDir = path.join(dir, 'layer_1_external/adapters');
+    mkdirSync(portsDir, { recursive: true });
+    mkdirSync(adaptersDir, { recursive: true });
+    for (const port of ports()) writeFileSync(path.join(portsDir, `${port.artifactId}.ts`), emitPort(port, PROJECT));
+    writeFileSync(path.join(adaptersDir, 'VeiculoAdapter.ts'), first.source);
+    assert.equal(typecheckStrict(dir), '');
+    const broken = first.source.replace('identification?.name', 'identification?.notAField');
+    writeFileSync(path.join(adaptersDir, 'VeiculoAdapter.ts'), broken);
+    assert.match(typecheckStrict(dir), /notAField/u);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

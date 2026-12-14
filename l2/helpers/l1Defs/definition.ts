@@ -119,7 +119,7 @@ const DATA_KEYS: Record<M1ArtifactType, { required: readonly string[]; optional:
   // d1_473 s1: the adapter def. No calls. The emitter is later.
   l1Adapter: {
     required: ['generatedBy', 'entityId', 'family', 'source', 'binding', 'functions'],
-    optional: ['missingFromL4', 'roleTag', 'subtype'],
+    optional: ['missingFromL4', 'roleTag', 'subtype', 'fieldMap', 'missingFromRuntime', 'mdmTargets'],
     nonempty: [],
   },
 };
