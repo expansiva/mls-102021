@@ -709,7 +709,7 @@ async function emitTdmAdapterTests(project: number, moduleName: string, units: r
     if (!adapter || adapter.data.family !== 'tdm' || adapter.data.binding.kind !== 'table') continue;
     if (!storExists(unit.output)) continue;
     const testInfo: M12FileInfo = {
-      project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}Adapter.test`, extension: '.ts',
+      project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}Adapter`, extension: '.test.ts',
     };
     if (storExists(testInfo)) continue;
     const table = tables.get(adapter.data.binding.artifactId);

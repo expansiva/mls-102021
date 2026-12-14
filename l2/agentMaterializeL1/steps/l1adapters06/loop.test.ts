@@ -637,3 +637,9 @@ void test('d1_473 s4g: a paid answer with no usable method costs and counts as a
   assert.match(note, /one async method|no usable method/u, note);
   assert.match(note, /"attempts": 2/u, 'the second paid failure takes the function out');
 });
+
+void test('d1_473 s5a: the adapter test file is named with the double extension, never a dot in the short name (the real stor refuses it)', () => {
+  const source = readFileSync(fileURLToPath(new URL('loop.ts', import.meta.url)), 'utf8');
+  assert.match(source, /shortName: `\$\{adapter\.data\.entityId\}Adapter`, extension: '\.test\.ts'/u);
+  assert.equal(/shortName: `[^`]*\.test`/u.test(source), false);
+});
