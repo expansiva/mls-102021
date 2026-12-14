@@ -136,6 +136,17 @@ test('each fixture port compiles, names every function, and a second run writes 
     assert.match(sample, /read_byId\(id: string, limit\?: number\): Promise<SampleRecord \| null>;/u);
     assert.equal(sample.includes('"details.'), false);
     writeFileSync(path.join(dir, 'SamplePort.ts'), sample);
+    assert.match(abastecimento, /create\(record: Omit<AbastecimentoRecord, "id" \| "version">\)/u);
+    assert.match(plano, /create\(record: Omit<PlanoManutencaoRecord, "id" \| "version">\)/u);
+    assert.match(ordemSource, /update\(where: \{[^}]*\}, patch: Partial<Omit<OrdemManutencaoRecord, "id" \| "version">>\)/u);
+    writeFileSync(path.join(dir, 'derivedWrite.ts'), [
+      "import type { OrdemManutencaoPort } from './OrdemManutencaoPort.js';",
+      'export function refuseDerived(port: OrdemManutencaoPort): void {',
+      '  // @ts-expect-error id and version are derived and are not part of the patch',
+      '  port.update({}, { id: "x", version: 1 });',
+      '}',
+      '',
+    ].join('\n'));
     execFileSync(process.execPath, [tsc, '-p', dir], { stdio: 'pipe' });
   } finally {
     rmSync(dir, { recursive: true, force: true });

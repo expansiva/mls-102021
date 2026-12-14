@@ -417,6 +417,39 @@ test('d1_472 s6a: read.mdmRecord takes the mdm key value and returns null', () =
   );
 });
 
+test('d1_472 s6b: derived fields stay out of create and of the update patch', () => {
+  const entities = frotaEntities();
+  const options = { entities };
+  const abastecimento = assemblePort('manutencaoFrota', fixtureEntity('Abastecimento.defs.ts'), null, options).port;
+  const plano = assemblePort('manutencaoFrota', fixtureEntity('PlanoManutencao.defs.ts'), null, options).port;
+  const ordem = assemblePort('manutencaoFrota', fixtureEntity('OrdemManutencao.defs.ts'), null, options).port;
+  const omit = 'Omit<Row, "id" | "version">';
+  for (const port of [abastecimento, plano]) {
+    const create = port.data.functions.find(fn => fn.function === 'create');
+    assert.equal(create?.params.find(param => param.name === 'record')?.type, omit, port.artifactId);
+  }
+  for (const port of [plano, ordem]) {
+    const update = port.data.functions.find(fn => fn.function === 'update');
+    assert.equal(update?.params.find(param => param.name === 'patch')?.type, `Partial<${omit}>`, port.artifactId);
+  }
+  const synthetic = assemblePort('sample', {
+    entityId: 'Nota',
+    class: 'table',
+    capabilities: { create: 'Creates a note.', update: 'Patches a note.' },
+    record: {
+      fields: {
+        id: { type: 'uuid', derived: true },
+        stamp: { type: 'string', derived: true },
+        title: { type: 'string', required: true },
+      },
+    },
+  }).port;
+  const created = synthetic.data.functions.find(fn => fn.function === 'create');
+  assert.equal(created?.params[0]?.type, 'Omit<Row, "id" | "stamp">');
+  const patched = synthetic.data.functions.find(fn => fn.function === 'update');
+  assert.equal(patched?.params.find(param => param.name === 'patch')?.type, 'Partial<Omit<Row, "id" | "stamp">>');
+});
+
 test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {
   const entity = fixtureEntity('Veiculo.defs.ts');
   const port = buildPort('manutencaoFrota', entity);

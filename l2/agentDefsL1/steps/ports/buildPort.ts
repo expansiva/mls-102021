@@ -494,6 +494,27 @@ function namespacePatch(writes: readonly string[], moduleName: string, entity: R
 
 const PLACEHOLDER_TYPES = new Set(['Where', 'SearchFields', 'ForeignKey', 'Status', 'MdmField', 'MdmRecord', 'PlatformPatch', 'NamespacePatch']);
 
+/** Top-level `derived` fields stay off a record or patch parameter. Nested derived is not removed here. */
+function derivedTop(entity: Record<string, unknown>): string[] {
+  const top: string[] = [];
+  walkFields(record(record(entity.record)?.fields), '', (path, row) => {
+    if (row.derived === true && !path.includes('.')) top.push(path);
+  });
+  return top;
+}
+
+function applyWritableRecord(params: PortParam[], entity: Record<string, unknown>): void {
+  const writesRecord = params.some(item => item.type === 'Row' || item.type === 'Partial<Row>');
+  if (!writesRecord) return;
+  const top = derivedTop(entity);
+  if (top.length === 0) return;
+  const omit = `Omit<Row, ${top.map(name => JSON.stringify(name)).join(' | ')}>`;
+  for (const item of params) {
+    if (item.type === 'Row') item.type = omit;
+    else if (item.type === 'Partial<Row>') item.type = `Partial<${omit}>`;
+  }
+}
+
 function seal(params: PortParam[], returns: string, missing: string | null): { params: PortParam[]; returns: string; missing: string | null } {
   return {
     params: params.map(item => PLACEHOLDER_TYPES.has(item.type) ? { ...item, type: 'string' } : item),
@@ -523,6 +544,7 @@ function signatureOf(
   const base = (family === 'mdm' ? mdmCapabilitySignatures[id] : undefined) ?? tableCapabilitySignatures[id];
   if (!base) return seal([], '', 'signature');
   const params = base.params.map(item => ({ ...item }));
+  applyWritableRecord(params, entity);
   let returns = base.returns;
   const setType = (name: string, type: string) => {
     const param = params.find(item => item.name === name);
