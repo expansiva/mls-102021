@@ -13,7 +13,10 @@ import { allowedCalls } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMa
 import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1Adapters.js';
 import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterFn.js';
 import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterJoin.js';
-import { answeredTrace, MAX_PARALLEL, PROGRESS_TITLE, promptText, useAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
+import { emitTable } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
+import type { L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { answeredTrace, MAX_PARALLEL, PROGRESS_TITLE, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
 
 const PROJECT = 1;
 const MODULE = 'alpha';
@@ -117,6 +120,7 @@ function install(fns: Array<{ function: string; writes?: string[] }>): Record<st
 }
 
 const GOOD = 'async read_byId(id: string): Promise<BoxRecord | null> {\n  return this.repo.findOne({ where: { id } });\n}';
+const TYPE_BAD = 'async read_byId(id: string): Promise<BoxRecord | null> {\n  const row: { id: string } = { id };\n  return row as number;\n}';
 const BAD = 'async read_byId(id: string): Promise<BoxRecord | null> {\n  return this.repo.notAMethod({ where: { id } });\n}';
 const TRACE = "provider: openai model:gpt-test alias:code stage:primary user:'x' inputTokens:11 outputTokens:7 cost:$0.0200 llmTime: 00:00:02.000";
 const RESERVE = [
@@ -300,6 +304,160 @@ void test('d1_473 s3: the real host trace line (with totalTokens) is read, as a 
   assert.deepEqual(answeredTrace(['starting', line, 'finished']), expected);
   assert.deepEqual(answeredTrace([JSON.stringify({ title: 'Processing', ok: true, trace: ['starting', line] })]), expected);
   assert.equal(answeredTrace(['no provider line here']), null);
+});
+
+function installRuntime(): Record<string, FakeFile> {
+  const files = install([{ function: 'read_byId' }]);
+  add(files, PORTS, 'BoxPort', '.ts', [
+    'export interface BoxRecord { id: string }',
+    'export interface BoxPort {',
+    '  read_byId(id: string): Promise<BoxRecord | null>;',
+    '}',
+    '',
+  ].join('\n'));
+  add(files, PERSIST, 'BoxTable', '.ts', emitTable(table() as unknown as L1TableDef, PROJECT).source);
+  return files;
+}
+
+test('the adapter tree compiles a valid body and reports TS2352 for a bad cast', () => {
+  const port = [
+    'export interface VeiculoRecord { id: string }',
+    'export interface VeiculoPort {',
+    '  read_mdmRecord(id: string): Promise<VeiculoRecord | null>;',
+    '}',
+    '',
+  ].join('\n');
+  const valid = [
+    "import type { VeiculoPort, VeiculoRecord } from '../../layer_2_application/ports/VeiculoPort.js';",
+    "import type { MdmEntityReadResult } from '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js';",
+    '',
+    'export class VeiculoAdapter implements VeiculoPort {',
+    '  async read_mdmRecord(id: string): Promise<VeiculoRecord | null> {',
+    '    const found = await Promise.resolve(id);',
+    '    return found ? { id: found } : null;',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+  const clean = compileAdapterTree({
+    moduleName: 'castcheck',
+    adapterRel: 'layer_1_external/adapters/VeiculoAdapter.ts',
+    source: valid,
+    siblings: [{ rel: 'layer_2_application/ports/VeiculoPort.ts', text: port }],
+  });
+  assert.equal(clean, '', clean);
+  const bad = valid.replace(
+    '    return found ? { id: found } : null;',
+    '    const value = { mdmId: found } as MdmEntityReadResult;\n    return value as VeiculoRecord;',
+  );
+  const failed = compileAdapterTree({
+    moduleName: 'castcheck',
+    adapterRel: 'layer_1_external/adapters/VeiculoAdapter.ts',
+    source: bad,
+    siblings: [{ rel: 'layer_2_application/ports/VeiculoPort.ts', text: port }],
+  });
+  assert.match(failed, /error TS2352/);
+  assert.match(failed, /MdmEntityReadResult/);
+  assert.doesNotMatch(failed, /\/var\/|\/tmp\/|l1-adapter-/);
+});
+
+test('a type error is returned to the function, and a second valid body is written', async () => {
+  useRealAdapterCompiler();
+  const files = installRuntime();
+  const phase = createPhase();
+  const worker = createFn();
+  const join = createJoin();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const phaseStep = step(4, run, 'l1adapters06-alpha');
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  async function answer(body: string): Promise<string> {
+    const child = step(9, 'BoxAdapter.read_byId', 'fn');
+    await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'BoxAdapter.read_byId');
+    child.interaction = { payload: [{ answer: body }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+    const after = await worker.afterPromptStep!(worker, ctx, parent, child, 3);
+    return after.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  }
+  const key = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' });
+  await answer(TYPE_BAD);
+  const repaired = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, 'l1adapters06-join-alpha-1'), 4);
+  const repairText = repaired.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(repairText, /error TS2352/);
+  assert.match(repairText, /Repair: BoxAdapter\.read_byId/);
+  assert.equal(files[key], undefined);
+  const repairFan = repaired.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+  assert.ok(repairFan && repairFan.type === 'add-step');
+  assert.deepEqual(repairFan.executionMode?.args, ['BoxAdapter.read_byId']);
+  await answer(GOOD);
+  const written = await join.beforePromptStep!(join, ctx, phaseStep, step(11, run, 'l1adapters06-join-alpha-2'), 5);
+  assert.equal(written.some(item => item.type === 'add-step'), false);
+  assert.ok(files[key]?.content.includes('findOne'));
+  const first = files[key].content;
+  const again = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 6);
+  assert.equal(again.some(item => item.type === 'add-step'), false);
+  assert.match(again.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /adapter calls: 0/);
+  assert.equal(files[key].content, first);
+});
+
+test('two type errors leave the function out and the adapter unwritten', async () => {
+  useRealAdapterCompiler();
+  const files = installRuntime();
+  const phase = createPhase();
+  const worker = createFn();
+  const join = createJoin();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const phaseStep = step(4, run, 'l1adapters06-alpha');
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+  const fan = opened.find(item => item.type === 'add-step');
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  async function answer(body: string): Promise<void> {
+    const child = step(9, 'BoxAdapter.read_byId', 'fn');
+    await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'BoxAdapter.read_byId');
+    child.interaction = { payload: [{ answer: body }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+    await worker.afterPromptStep!(worker, ctx, parent, child, 3);
+  }
+  await answer(TYPE_BAD);
+  await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, 'l1adapters06-join-alpha-1'), 4);
+  await answer(TYPE_BAD);
+  const blocked = await join.beforePromptStep!(join, ctx, phaseStep, step(11, run, 'l1adapters06-join-alpha-2'), 5);
+  const text = blocked.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(text, /error TS2352/);
+  assert.match(text, /Refused: BoxAdapter\.read_byId/);
+  assert.equal(blocked.some(item => item.type === 'add-step'), false);
+  assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })], undefined);
+});
+
+test('a compile error outside a method stops the step and names the generator defect', async () => {
+  useAdapterCompiler(async () => 'adapter.ts(1,1): error TS2307: Cannot find module \'./missing\'.');
+  install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const join = createJoin();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const phaseStep = step(4, run, 'l1adapters06-alpha');
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+  const fan = opened.find(item => item.type === 'add-step');
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  const child = step(9, 'BoxAdapter.read_byId', 'fn');
+  await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'BoxAdapter.read_byId');
+  child.interaction = { payload: [{ answer: GOOD }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+  await worker.afterPromptStep!(worker, ctx, parent, child, 3);
+  const stopped = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, 'l1adapters06-join-alpha-1'), 4);
+  const text = stopped.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(text, /outside a method/);
+  assert.match(text, /generator defect/);
+  assert.match(text, /TS2307/);
+  assert.equal(stopped.some(item => item.type === 'add-step'), false);
 });
 
 void test('d1_473 s3: the call input gives the exact signature, with the record name and not the placeholder Row', () => {

@@ -143,7 +143,21 @@ export function checkAdapterMethod(source: string, fn: AdapterFunction, allowed:
   return problems;
 }
 
-export type JoinResult = { source: string } | { missing: string[] };
+export interface JoinedMethod {
+  name: string;
+  /** First line of the method in the joined file, 1-based. */
+  startLine: number;
+  /** Last line of the method in the joined file, 1-based. */
+  endLine: number;
+}
+
+export type JoinResult = { source: string; methods: JoinedMethod[] } | { missing: string[] };
+
+/** The method whose body contains `line`, or null when the line is the header or an import. */
+export function methodAtLine(methods: readonly JoinedMethod[], line: number): string | null {
+  const found = methods.find(method => line >= method.startLine && line <= method.endLine);
+  return found ? found.name : null;
+}
 
 /**
  * Joins accepted method bodies into one adapter file.
@@ -185,11 +199,20 @@ export function joinAdapter(
     lines.push(`  constructor(private readonly ctx: RequestContext) {}`);
   }
   lines.push('');
+  const methods: JoinedMethod[] = [];
   for (const fn of adapter.data.functions) {
-    lines.push(indent(bodies.get(fn.function) ?? ''), '');
+    const body = indent(bodies.get(fn.function) ?? '');
+    const startLine = joinedLineCount(lines) + 1;
+    lines.push(body, '');
+    methods.push({ name: fn.function, startLine, endLine: startLine + body.split('\n').length - 1 });
   }
   lines.push('}', '');
-  return { source: lines.join('\n') };
+  return { source: lines.join('\n'), methods };
+}
+
+/** Lines already occupied by `parts.join('\\n')`. The next part starts on this plus one. */
+function joinedLineCount(parts: readonly string[]): number {
+  return parts.reduce((count, part) => count + part.split('\n').length, 0);
 }
 
 function extractTdm(sources: { rel: string; text: string }[]): RuntimeSignatures {

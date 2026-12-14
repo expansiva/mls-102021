@@ -9,9 +9,6 @@
  * the fan-out, schedules the repair wave.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -24,13 +21,15 @@ import {
   inputHash,
   isPending,
   joinAdapter,
+  methodAtLine,
   methodHead,
   type AcceptedFunction,
+  type JoinedMethod,
 } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
-import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
+import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
 import { emitTable, shouldWriteTable } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
 import type { M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
-import { readOptional, sha256Text, storExists, writeText, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
+import { readOptional, removeStorFile, sha256Text, storExists, writeText, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { fileRef } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
@@ -418,19 +417,73 @@ export function formatReport(moduleName: string, calls: readonly ModelCallRow[],
   return lines.join('\n');
 }
 
-let compileJoined = async (source: string): Promise<string> => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'l1-adapter-'));
-  try {
-    writeFileSync(path.join(dir, 'adapter.ts'), source);
-    return typecheckStrict(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+interface CompileRequest {
+  project: number;
+  moduleName: string;
+  artifactId: string;
+}
+
+const COMPILE_ERROR = /^(.+)\((\d+),(\d+)\): error TS\d+:/u;
+
+/** One compiler error, with the temporary directory removed. `line` is the line in the joined adapter. */
+export function parseCompileErrors(text: string): { line: number; message: string }[] {
+  const found: { line: number; message: string }[] = [];
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    const match = COMPILE_ERROR.exec(line);
+    if (!match) continue;
+    found.push({ line: Number(match[2]), message: line.slice(match[1].length).trim() });
   }
-};
+  return found;
+}
+
+interface StorSibling {
+  project?: number;
+  level?: number;
+  folder?: string;
+  shortName?: string;
+  extension?: string;
+  status?: string;
+}
+
+async function siblingSources(project: number, moduleName: string): Promise<{ rel: string; text: string }[]> {
+  const folders = new Set([
+    `${moduleName}/layer_2_application/ports`,
+    `${moduleName}/layer_1_external/persistence`,
+  ]);
+  const index = mls.stor.files as Record<string, StorSibling>;
+  const out: { rel: string; text: string }[] = [];
+  for (const file of Object.values(index)) {
+    if (!file || file.status === 'deleted' || file.project !== project || file.level !== 1) continue;
+    if (!file.folder || !file.shortName || !folders.has(file.folder) || file.extension !== '.ts') continue;
+    if (file.folder.endsWith('/persistence') && !file.shortName.endsWith('Table')) continue;
+    const text = await readOptional({ project, level: 1, folder: file.folder, shortName: file.shortName, extension: '.ts' });
+    if (text == null) continue;
+    out.push({ rel: `${file.folder.slice(moduleName.length + 1)}/${file.shortName}.ts`, text });
+  }
+  return out;
+}
+
+async function compileJoinedReal(source: string, request: CompileRequest): Promise<string> {
+  const siblings = await siblingSources(request.project, request.moduleName);
+  return compileAdapterTree({
+    moduleName: request.moduleName,
+    adapterRel: `layer_1_external/adapters/${request.artifactId}.ts`,
+    source,
+    siblings,
+  });
+}
+
+let compileJoined = compileJoinedReal;
 
 /** Tests pass a compiler that does not start tsc. */
 export function useAdapterCompiler(fn: (source: string) => Promise<string>): void {
-  compileJoined = fn;
+  compileJoined = (source) => fn(source);
+}
+
+/** Puts the module-tree compiler back after a test replaced it. */
+export function useRealAdapterCompiler(): void {
+  compileJoined = compileJoinedReal;
 }
 
 export interface JoinPlan {
@@ -438,6 +491,36 @@ export interface JoinPlan {
   report: string;
   wrote: string[];
   missing: string[];
+}
+
+function assignCompileErrors(
+  methods: readonly JoinedMethod[],
+  hits: readonly { line: number; message: string }[],
+  raw: string,
+): { outside: string; byFunction: Map<string, string[]> } {
+  const byFunction = new Map<string, string[]>();
+  if (hits.length === 0) return { outside: raw.trim(), byFunction };
+  const outside: string[] = [];
+  for (const hit of hits) {
+    const name = methodAtLine(methods, hit.line);
+    if (!name) outside.push(hit.message);
+    else {
+      const list = byFunction.get(name) ?? [];
+      list.push(hit.message);
+      byFunction.set(name, list);
+    }
+  }
+  return { outside: outside.join('\n'), byFunction };
+}
+
+async function markCompileCall(project: number, moduleName: string, arg: string, attempts: number, problems: string[]): Promise<void> {
+  const calls = await readCalls(project, moduleName);
+  const row = [...calls].reverse().find(call => call.arg === arg);
+  if (!row) return;
+  row.outcome = attempts >= FAILURES_BEFORE_STOP ? 'refused' : 'repair';
+  row.problems = problems;
+  row.attempts = attempts;
+  await writeCalls(project, moduleName, calls);
 }
 
 async function needsRepair(project: number, moduleName: string, adapter: L1AdapterDef, fn: AdapterFunction): Promise<boolean> {
@@ -468,6 +551,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
   }
   const missing: string[] = [];
   const wrote: string[] = [];
+  let generatorFault = '';
   for (const unit of units) {
     const adapter = adapterDef(unit);
     if (!adapter) continue;
@@ -490,17 +574,50 @@ export async function planJoin(project: number, moduleName: string, units: reado
       });
       continue;
     }
-    const compiler = await compileJoined(joined.source);
-    const hash = await writeText(unit.output, joined.source);
-    wrote.push(unit.outputRef);
+    const compiler = await compileJoined(joined.source, { project, moduleName, artifactId: adapter.artifactId });
+    const hits = parseCompileErrors(compiler);
+    if (!compiler.trim()) {
+      const hash = await writeText(unit.output, joined.source);
+      wrote.push(unit.outputRef);
+      await writeUnitStatus(project, moduleName, {
+        layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'done', code: '', attempt: 0,
+        diagnostic: '', inputHash: '', outputs: { [fileRef(unit.output)]: hash },
+      });
+      continue;
+    }
+    const assigned = assignCompileErrors(joined.methods, hits, compiler);
+    if (assigned.outside) {
+      generatorFault = assigned.outside;
+      repair.splice(0, repair.length);
+      await writeUnitStatus(project, moduleName, {
+        layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'blocked', code: 'COMPILE_OUTSIDE_METHOD', attempt: 0,
+        diagnostic: assigned.outside, inputHash: '', outputs: {},
+      });
+      break;
+    }
+    for (const [name, problems] of assigned.byFunction) {
+      const arg = functionArg(adapter.artifactId, name);
+      const attempt = await readAttempt(project, moduleName, adapter.data.entityId, name);
+      const attempts = attempt?.attempts ?? 1;
+      await writeText(attemptInfo(project, moduleName, adapter.data.entityId, name), `${JSON.stringify({ attempts, problems }, null, 2)}\n`);
+      await removeStorFile(acceptedInfo(project, moduleName, adapter.data.entityId, name));
+      await markCompileCall(project, moduleName, arg, attempts, problems);
+      if (attempts >= FAILURES_BEFORE_STOP) missing.push(arg);
+      else repair.push(arg);
+    }
     await writeUnitStatus(project, moduleName, {
-      layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'done', code: compiler ? 'COMPILE_FAILED' : '', attempt: 0,
-      diagnostic: compiler, inputHash: '', outputs: { [fileRef(unit.output)]: hash },
+      layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'blocked', code: 'COMPILE_FAILED', attempt: 0,
+      diagnostic: [...assigned.byFunction.entries()].map(([name, problems]) => `${name}: ${problems.join(' ')}`).join(' | '),
+      inputHash: '', outputs: {},
     });
   }
-  const report = formatReport(moduleName, calls, missing, state?.limit ?? 0, state?.stoppedBy ?? '');
+  const callsAfter = await readCalls(project, moduleName);
+  const stoppedBy = generatorFault
+    ? `compile error outside a method (generator defect): ${generatorFault}`
+    : (state?.stoppedBy ?? '');
+  const report = formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy);
   await writeText(file(project, moduleName, 'adapters', 'report', '.json'), `${JSON.stringify({ text: report }, null, 2)}\n`);
-  return { repair: [], report, wrote, missing };
+  return { repair, report, wrote, missing };
 }
 
 export async function emitTables(project: number, moduleName: string, units: readonly M12Unit[]): Promise<string[]> {
