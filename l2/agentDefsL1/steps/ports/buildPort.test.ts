@@ -243,11 +243,28 @@ test('two capabilities that share a function name are refused and nothing is nam
   );
 });
 
-test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {
-  const text = readFileSync(fileURLToPath(new URL('../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/Veiculo.defs.ts', import.meta.url)), 'utf8');
+function fixtureEntity(file: string): Record<string, unknown> {
+  const text = readFileSync(fileURLToPath(new URL(`../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/${file}`, import.meta.url)), 'utf8');
   const start = text.indexOf('= ');
   const end = text.indexOf(' as const', start);
-  const entity = JSON.parse(text.slice(start + 2, end)) as Record<string, unknown>;
+  return JSON.parse(text.slice(start + 2, end)) as Record<string, unknown>;
+}
+
+test('d1_472 s5c: the record keeps to, min and derived from the L4, and nothing else', () => {
+  const port = buildPort('manutencaoFrota', fixtureEntity('Abastecimento.defs.ts'));
+  const byName = Object.fromEntries(port.data.record.fields.map(field => [field.name, field]));
+  assert.deepEqual(byName.veiculoId.to, ['Veiculo']);
+  assert.equal(byName['details.litros'].min, 0);
+  assert.equal(byName.id.derived, true);
+  assert.equal('to' in byName.id, false);
+  assert.equal('min' in byName.id, false);
+  assert.equal('max' in byName.id, false);
+  assert.equal('derived' in byName.data, false);
+  assert.equal('to' in byName.data, false);
+});
+
+test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {
+  const entity = fixtureEntity('Veiculo.defs.ts');
   const port = buildPort('manutencaoFrota', entity);
   const edits = Object.fromEntries(port.data.functions.filter(item => item.writes).map(item => [item.function, item.writes]));
   assert.deepEqual(edits.edit_platformFields, ['name', 'document', 'addresses', 'consent']);

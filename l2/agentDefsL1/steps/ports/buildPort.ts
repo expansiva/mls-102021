@@ -35,6 +35,14 @@ export interface PortField {
   type: string;
   required: boolean;
   enum?: string[];
+  /** Entities this `record` field points to, copied from the L4 `to` list. */
+  to?: string[];
+  /** Lower bound from the L4, when the field states one. */
+  min?: number;
+  /** Upper bound from the L4, when the field states one. */
+  max?: number;
+  /** The L4 marks the field as derived. Absent when the L4 does not say. */
+  derived?: boolean;
 }
 
 /** A fill the L4 does not state. The fase1 report lists these; the signature stays the generic one. */
@@ -109,6 +117,11 @@ const MARK = '"generatedBy": "agentDefsL1"';
 function record(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
+}
+
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string' && item.length > 0);
 }
 
 function platformOf(sentence: string): string {
@@ -345,6 +358,11 @@ function recordShape(entity: Record<string, unknown>): { fields: PortField[] } {
     const field: PortField = { name: path, type: row.type as string, required: row.required === true };
     const values = enumValues(row);
     if (values.length > 0) field.enum = values;
+    const to = stringList(row.to);
+    if (to.length > 0) field.to = to;
+    if (typeof row.min === 'number') field.min = row.min;
+    if (typeof row.max === 'number') field.max = row.max;
+    if (typeof row.derived === 'boolean') field.derived = row.derived;
     fields.push(field);
   });
   return { fields };
