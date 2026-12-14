@@ -66,17 +66,43 @@ function usecaseReport(actual: UsecaseDef[], target: UsecaseDef[]): CompareRepor
       if (bag) diffs.push({ item: `usecase:${bag.identity.join('+') || bag.def.usecaseId}` });
       continue;
     }
-    diffs.push(...bagDiff(checkKeys(pair.left.def), checkKeys(pair.right.def), key => `check:${key}`));
+    const checks = collapseVariants(checkKeys(pair.left.def), checkKeys(pair.right.def));
+    diffs.push(...bagDiff(checks.left, checks.right, key => `check:${key}`));
     diffs.push(...bagDiff(readKeys(pair.left.def), readKeys(pair.right.def), key => `read:${key}`));
     diffs.push(...bagDiff(writeKeys(pair.left.def), writeKeys(pair.right.def), key => `write:${key}`));
     diffs.push(...bagDiff(eventKeys(pair.left.def), eventKeys(pair.right.def), key => `event:${key}`));
-    if ((pair.left.def.transaction ?? '') !== (pair.right.def.transaction ?? '')) diffs.push({ item: 'transaction' });
+    if (transactionWord(pair.left.def.transaction) !== transactionWord(pair.right.def.transaction)) diffs.push({ item: 'transaction' });
     diffs.push(...bagDiff(unavailableWhenKeys(pair.left.def), unavailableWhenKeys(pair.right.def), key => `unavailableWhen:${key}`));
     const interpreted = interpretationReport(pair.left.def, pair.right.def);
     diffs.push(...interpreted.diffs);
     notes.push(...interpreted.notes);
   }
   return { diffs, notes };
+}
+
+/** The value is `single` or `none`; a note after the word is prose (convention 14). */
+function transactionWord(value: string | undefined): string {
+  return (value ?? '').trim().split(/\s+/u)[0] ?? '';
+}
+
+/** One side has a rule as a single check and the other splits that rule into variants: the same coverage, so the variants count as that one check. */
+function collapseVariants(left: string[], right: string[]): { left: string[]; right: string[] } {
+  const ruleOf = (key: string) => key.split('#')[0];
+  const collapse = (own: string[], other: string[]): string[] => {
+    const out: string[] = [];
+    const done = new Set<string>();
+    for (const key of own) {
+      const rule = ruleOf(key);
+      const split = key.includes('#') && other.includes(rule) && !own.includes(rule);
+      if (!split) out.push(key);
+      else if (!done.has(rule)) {
+        done.add(rule);
+        out.push(rule);
+      }
+    }
+    return out;
+  };
+  return { left: collapse(left, right), right: collapse(right, left) };
 }
 
 function toBag(def: UsecaseDef): UseBag {

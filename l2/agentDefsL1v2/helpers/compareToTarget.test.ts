@@ -129,3 +129,23 @@ void test('d1_469 s0: interpretation matches on the calculated cause; basedOn an
   const recordedReport = compareToTargetReport(recorded.answer, load);
   assert.equal(recordedReport.diffs.some(diff => diff.item.startsWith('interpretation:')), false, recordedReport.diffs.map(diff => diff.item).join(', '));
 });
+
+void test('d1_469 s4: a transaction note and a rule split into variants are not differences', () => {
+  const built = answers();
+  const answer = built.find(item => item.usecases.some(usecase => usecase.transaction && usecase.checks.some(check => check.ruleId)));
+  if (!answer) throw new Error('fixture has no use case with a transaction and a check');
+  const noted = structuredClone(answer);
+  const usecase = noted.usecases.find(item => item.transaction && item.checks.some(check => check.ruleId));
+  if (!usecase) throw new Error('use case missing after clone');
+  usecase.transaction = `${usecase.transaction} (a note after the word)`;
+  assert.deepEqual(compareToTarget(noted, answer), []);
+
+  const split = structuredClone(answer);
+  const target = split.usecases.find(item => item.checks.some(check => check.ruleId && !check.variant));
+  if (!target) throw new Error('no check without variant');
+  const original = target.checks.find(check => check.ruleId && !check.variant);
+  if (!original) throw new Error('check missing');
+  target.checks = target.checks.flatMap(check => check === original ? [{ ...check, variant: 'a' }, { ...check, variant: 'b' }] : [check]);
+  assert.deepEqual(compareToTarget(split, answer), []);
+  assert.deepEqual(compareToTarget(answer, split), []);
+});
