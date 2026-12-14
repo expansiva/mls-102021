@@ -149,7 +149,7 @@ An L4 reference (`basedOn`) is `l4/<module>/<path of the L4 file in the module>#
 | `reads[].onlyIf` / `onlyIfWanted` | the read runs only for a condition, or only when the route wants those output paths | 10, 11, 34 |
 | `reads[].pick` / `returns` | the capability returns more than the use case wants; say what is picked | 33 |
 | `reads[].where` of `{}` | no filter (the capability lists everything) | 17 |
-| `search` | a term filtered in memory after the actor filter | 18 |
+| `search` | a term filtered in memory after the actor filter; `fields` is an input origin such as `input.campos` (the route passes the field names as a literal), never a record path | 18 |
 | `paging` | the output is a page; `paging.as` names the page after the cut, valid in a read ordered after the paging | 19, 20, 41 |
 | `checks[].variant` | two checks share the same `ruleId` | 35 |
 | `checks[].kind` `filter` / `roleFilter` | a rule that filters rows, or the role of the entity (no `ruleId`) | 21, 36 |

@@ -81,7 +81,8 @@ This holds for every def. The materializer always applies it the same way, witho
    - "contains" without case distinction compares in lowercase (`toLowerCase`), without stripping accents;
    - with several fields, one field containing the term is enough (OR);
    - an empty field on the record does not match;
-   - empty `campos` uses the def default.
+   - empty `campos` uses the def default;
+   - `search.fields` is the origin of the list of field names to search: an input of the use case (`input.campos`) that the calling route fills with `{ "literal": [...], "why": "..." }` when the fields are fixed. It is never a path of the record (`<itemAs>.details.<group>.<field>`, `details.<group>.<field>`).
 19. **Sort:** text comparison uses locale `pt-BR`. An empty value goes last, and a tie is broken by `id`.
 20. **Page:** `page` below 1 becomes 1. `pageSize` stays between 1 and 200. The output returns the resolved values.
 21. **Filter by a record field** (for example `ownerId == session.person.id`): a record without the field is left out.

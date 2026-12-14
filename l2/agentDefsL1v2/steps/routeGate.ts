@@ -174,9 +174,24 @@ function checkUsecase(usecase: Record<string, unknown>, pack: RoutePackage, acce
     const at = aliases.filter(item => item.order < numberOr(search.order, 0)).map(item => item.name);
     const ctx = base({ aliases: at });
     if (typeof search.term === 'string') checkOriginToken(search.term, ctx, errors, `${id}/search`, true);
-    if (typeof search.fields === 'string') checkOriginToken(search.fields, ctx, errors, `${id}/search`, true);
+    if (typeof search.fields === 'string') {
+      if (searchFieldsIsRecordPath(search.fields)) {
+        errors.push(`search.fields: ${id}/search.fields is the origin of the list of field names to search (an input such as input.campos, filled by the route with a literal), not a path of the record (convention 18)`);
+      } else {
+        checkOriginToken(search.fields, ctx, errors, `${id}/search`, true);
+      }
+    }
   }
   literals(usecase, errors, id);
+}
+
+/** Convention 18. `search.fields` carries field names from an input; a bare path or an alias path is a record path. */
+function searchFieldsIsRecordPath(raw: string): boolean {
+  const token = raw.trim().split(/\s+/u)[0] ?? '';
+  if (!token) return false;
+  const body = token.startsWith('in:') ? token.slice(3) : token;
+  if (body === 'input' || body.startsWith('input.') || body === 'system' || RESERVED_ORIGIN.test(body)) return false;
+  return true;
 }
 
 function aliasesOf(usecase: Record<string, unknown>): Array<{ name: string; order: number }> {

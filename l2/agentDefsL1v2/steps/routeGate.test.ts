@@ -256,3 +256,18 @@ void test('d1_468 s3: convention 41 refuses an undeclared item, a paging name us
     assert.ok(errors.some(error => item.message.test(error)), `${item.name}: ${errors.join(' | ')}`);
   }
 });
+
+void test('d1_469 s4: search.fields is an input origin, a record path is refused with the way out', () => {
+  const built = answers();
+  const list = built.find(item => String(item.answer.route) === 'manutencaoFrota.inicio_gestor.resumoFrota');
+  if (!list) throw new Error('list route missing');
+  for (const fields of ['veiculo.details.assetVehicle.plate', 'details.assetVehicle.plate']) {
+    const answer = structuredClone(list.answer);
+    const usecase = (answer.usecases as Array<Record<string, unknown>>).find(item => item.usecaseId === 'listarVeiculos');
+    const search = usecase?.search as Record<string, unknown> | undefined;
+    if (!search) throw new Error('search missing');
+    search.fields = fields;
+    const errors = checkRouteAnswer(buildRoutePackage(inventory, list.routeId), answer, list.project, inventory.grants);
+    assert.ok(errors.some(error => /search\.fields: .*not a path of the record \(convention 18\)/u.test(error)), `${fields}: ${errors.join(' | ')}`);
+  }
+});
