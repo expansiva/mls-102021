@@ -41,6 +41,8 @@ export interface PublishReport {
   ports: PortNeed[];
   /** Convention 44: a cause that reached the publish with more than one reading. */
   readingConflicts?: Array<{ cause: string; readings: string[] }>;
+  /** `/publish` only: `l4Gap.*` causes kept out of Improve until the name is computed by code. */
+  heldGapReports?: Array<{ cause: string; routes: string[]; missing: string }>;
   improveError?: string;
 }
 
@@ -210,6 +212,7 @@ export async function publishModule(
   moduleName: string,
   routes: readonly PublishRoute[],
   blindPoints: readonly BlindPoint[] = [],
+  options: { holdGapReports?: boolean } = {},
 ): Promise<PublishReport> {
   const catalog = applyCatalog(project, routes);
   const endpointFiles = new Map<string, Record<string, unknown>>();
@@ -252,11 +255,18 @@ export async function publishModule(
   const ports = requiredPorts([...catalog.usecases.values()], await portTexts(project, moduleName));
   const seenAt = new Date().toISOString();
   const contributions = improveContributions(moduleName, catalog.routes, names, seenAt);
+  const holdGaps = options.holdGapReports === true;
+  const heldGapReports = holdGaps ? contributions.filter(item => (item.cause ?? '').startsWith('l4Gap.')).map(item => ({
+    cause: item.cause ?? '',
+    routes: item.source?.evidenceRefs ?? [],
+    missing: item.motivation,
+  })) : [];
+  const toImprove = holdGaps ? contributions.filter(item => !(item.cause ?? '').startsWith('l4Gap.')) : contributions;
   const readingConflicts = ambiguityConflicts(catalog.routes);
   let improveError = '';
-  if (contributions.length) {
+  if (toImprove.length) {
     try {
-      await writeImproveContribution(project, moduleName, contributions);
+      await writeImproveContribution(project, moduleName, toImprove);
     } catch (error) {
       improveError = error instanceof Error ? error.message : String(error);
     }
@@ -269,7 +279,7 @@ export async function publishModule(
     usecaseCount: catalog.usecases.size,
     singleRoute: singleRouteUsecases(catalog.routes, catalog.usecases),
     droppedUsecases: catalog.dropped,
-    improve: contributions.map(item => ({
+    improve: toImprove.map(item => ({
       cause: item.cause ?? '',
       routes: item.source?.evidenceRefs ?? [],
       classification: item.classification ?? '',
@@ -280,6 +290,7 @@ export async function publishModule(
     costByRoute,
     ports,
     ...(readingConflicts.length ? { readingConflicts } : {}),
+    ...(holdGaps ? { heldGapReports } : {}),
     ...(improveError ? { improveError } : {}),
   };
   await writeText(

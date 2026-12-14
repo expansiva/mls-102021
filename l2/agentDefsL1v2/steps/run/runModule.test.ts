@@ -391,3 +391,101 @@ test('d1_469 s4: a changed convention or blind prompt redoes what used it; an un
   const everything = await drive(ctx, parent, await agent.beforePromptImplicit!(meta(), ctx, command), answers);
   assert.ok(everything.modelCalls >= 15 + 8, `a new convention redoes the 15 routes and the 8 blind reads, got ${everything.modelCalls}`);
 });
+
+function seedAccepted(files: Record<string, StoredFile>, answers: Map<string, Record<string, unknown>>, skipRoute = ''): void {
+  const pages = new Set<string>();
+  for (const [routeId, answer] of answers) {
+    const bare = routeId.startsWith(`${MODULE}.`) ? routeId.slice(MODULE.length + 1) : routeId;
+    pages.add(bare.split('.')[0] ?? '');
+    if (routeId === skipRoute) continue;
+    seed(files, {
+      project: PROJECT,
+      level: 1,
+      folder: `${MODULE}/pipeline/agentDefsL1v2/routes`,
+      shortName: bare.replaceAll('.', '--'),
+      extension: '.json',
+    }, `${JSON.stringify({ answer, attempts: 1, cost: 0, packageHash: 'not-checked' }, null, 2)}\n`);
+  }
+  for (const pageId of pages) {
+    if (!pageId) continue;
+    seed(files, {
+      project: PROJECT,
+      level: 1,
+      folder: `${MODULE}/pipeline/agentDefsL1v2/blind`,
+      shortName: pageId,
+      extension: '.json',
+    }, `${JSON.stringify({ pageId, reported: [] })}\n`);
+  }
+}
+
+test('d1_469 s5a: /publish writes the defs from accepted routes, holds l4Gap, and calls no model', async () => {
+  const host = readyHost();
+  const answers = targetAnswers();
+  seedAccepted(host.files, answers);
+  const agent = createAgent();
+  const command = `@@agentDefsL1v2 ${MODULE} /publish`;
+  const ctx = context(command);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const steps = opened.filter((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0].step.planning?.planId, 'publish');
+  const step = steps[0].step as mls.msg.AIAgentStep;
+  step.stepId = 2;
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parent, step, 1);
+  assert.equal(prepared.some(intent => intent.type === 'prompt_ready'), false);
+  const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(status?.status, 'completed', status?.traceMsg);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1v2`, shortName: 'run', extension: '.json' })], undefined);
+
+  const endpointDir = path.join(TARGET, 'endpoints');
+  const usecaseDir = path.join(TARGET, 'usecases');
+  assert.equal(readdirSync(endpointDir).length + readdirSync(usecaseDir).length, 15);
+  for (const name of readdirSync(endpointDir)) {
+    const expected = parseDefinition(readFileSync(path.join(endpointDir, name), 'utf8'));
+    const file = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/endpoints`, shortName: name.replace(/\.defs\.ts$/u, ''), extension: '.defs.ts' })];
+    assert.ok(file, name);
+    assert.deepEqual(parseDefinition(file.content), expected);
+  }
+  for (const name of readdirSync(usecaseDir)) {
+    const expected = parseDefinition(readFileSync(path.join(usecaseDir, name), 'utf8'));
+    const file = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: name.replace(/\.defs\.ts$/u, ''), extension: '.defs.ts' })];
+    assert.ok(file, name);
+    assert.deepEqual(parseDefinition(file.content), expected);
+  }
+  const report = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1v2`, shortName: 'report', extension: '.json' })].content) as {
+    heldGapReports: Array<{ cause: string }>;
+    improve: Array<{ cause: string }>;
+  };
+  assert.ok(report.heldGapReports.some(item => item.cause === 'l4Gap.situacaoDoPlano'));
+  assert.equal(report.improve.some(item => item.cause.startsWith('l4Gap.')), false);
+  const improve = Object.values(host.files).find(file => file.level === 4 && file.shortName === 'improve');
+  assert.ok(improve, 'ambiguity causes still go to Improve');
+  assert.equal(improve.content.includes('l4Gap.'), false);
+  assert.equal(improve.content.includes('moduleGap'), false);
+
+  const extra = `@@agentDefsL1v2 ${MODULE} /publish extra`;
+  const refused = await agent.beforePromptImplicit!(meta(), context(extra), extra);
+  assert.equal(refused.some(intent => intent.type === 'add-step' && intent.step.planning?.planId === 'publish'), false);
+});
+
+test('d1_469 s5a: /publish with one route missing fails and writes no def', async () => {
+  const host = readyHost();
+  const answers = targetAnswers();
+  const missing = [...answers.keys()][0];
+  seedAccepted(host.files, answers, missing);
+  const before = new Set(Object.keys(host.files));
+  const agent = createAgent();
+  const command = `@@agentDefsL1v2 ${MODULE} /publish`;
+  const ctx = context(command);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const step = (opened.find(intent => intent.type === 'add-step') as mls.msg.AgentIntentAddStep).step as mls.msg.AIAgentStep;
+  step.stepId = 2;
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parent, step, 1);
+  const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(status?.status, 'failed');
+  assert.match(status?.traceMsg ?? '', new RegExp(`No accepted route: ${missing.replace(/[.]/gu, '\\.')}`));
+  const written = Object.values(host.files).filter(file => !before.has(fileKey(file)) && file.folder.includes('layer_2_application'));
+  assert.equal(written.length, 0);
+});

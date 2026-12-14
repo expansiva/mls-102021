@@ -3,14 +3,14 @@
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { prepareBlindPrompt, finishBlindAttempt } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
 import { finishRouteAttempt, prepareRoutePrompt, startRoute } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
-import { beforePublish, continueAfterBlind, continueAfterRoute, guardCall, isRunCommand, startRun } from '/_102021_/l2/agentDefsL1v2/steps/run/runModule.js';
+import { beforePublish, continueAfterBlind, continueAfterRoute, guardCall, isPublishCommand, isRunCommand, startPublish, startRun } from '/_102021_/l2/agentDefsL1v2/steps/run/runModule.js';
 
 export function createAgent(): IAgentAsync {
   return {
     agentName: 'agentDefsL1v2',
     agentProject: 102021,
     agentFolder: 'agentDefsL1v2',
-    agentDescription: 'L1 defs v2. /route runs one contract route. /run runs the module: inventory, routes in order, blind read, catalog, defs and report.',
+    agentDescription: 'L1 defs v2. /route runs one contract route. /run runs the module. /publish writes defs from accepted routes and blind reads, with no model call.',
     visibility: 'public',
     beforePromptImplicit,
     beforePromptStep,
@@ -20,6 +20,7 @@ export function createAgent(): IAgentAsync {
 
 async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const text = userPrompt || context.message.content || '';
+  if (isPublishCommand(text)) return startPublish(agent, context, text);
   if (isRunCommand(text)) return startRun(agent, context, text);
   return startRoute(agent, context, userPrompt);
 }

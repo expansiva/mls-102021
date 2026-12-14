@@ -20,6 +20,11 @@ export function isRunCommand(value: string): boolean {
   return tokenize(value)[1] === '/run';
 }
 
+/** `@@agentDefsL1v2 <module> /publish`, including a publish with an extra argument. */
+export function isPublishCommand(value: string): boolean {
+  return tokenize(value)[1] === '/publish';
+}
+
 /** Opens the module run. The first step is the first route that still needs the model, a blind read, or publish. */
 export async function startRun(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const tokens = tokenize(userPrompt);
@@ -46,7 +51,29 @@ export async function startRun(agent: IAgentMeta, context: mls.msg.ExecutionCont
   const step = pending.length
     ? routeStep(routePrompt(moduleName, pending[0], project, pages, pending.slice(1)))
     : await nextAfterRoutes(project, moduleName, pages, 0, true);
-  return [opened(agent, context, moduleName, project), addStep(context, 1, step, true)];
+  return [opened(agent, context, moduleName, project, 'run'), addStep(context, 1, step, true)];
+}
+
+/**
+ * Opens publish only. Inventory, then one publish step over the accepted route files and blind reports.
+ * No package hash, no model, no `run.json`. A missing accepted route fails that step inside `publishFromStor`.
+ */
+export async function startPublish(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
+  const tokens = tokenize(userPrompt);
+  if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1v2 <module> /publish.');
+  if (tokens.length > 2) return refusalIntents(agent, context, `Unexpected extra argument: ${tokens.slice(2).join(' ')}.`);
+  const moduleName = tokens[0];
+  const project = Number(mls.actualProject || 0);
+  if (!Number.isInteger(project) || project <= 0) return refusalIntents(agent, context, 'No open project.');
+  try {
+    await readInventoryFromStor(project, moduleName);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.startsWith('Invalid module name:') || message.startsWith('No v2 contract')) return refusalIntents(agent, context, message);
+    throw error;
+  }
+  const step = publishStep(JSON.stringify({ run: true, moduleName, project, holdGapReports: true }));
+  return [opened(agent, context, moduleName, project, 'publish'), addStep(context, 1, step, true)];
 }
 
 /** After a route that belongs to `/run`, schedule the next route, then the blind reads. A repair stays on this route. */
@@ -121,7 +148,7 @@ export async function beforePublish(
   const moduleName = String(raw.moduleName ?? '');
   const project = Number(raw.project);
   try {
-    await publishFromStor(project, moduleName);
+    await publishFromStor(project, moduleName, raw.holdGapReports === true);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', message)];
@@ -130,7 +157,7 @@ export async function beforePublish(
   return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Published ${moduleName}.`, 'input')];
 }
 
-async function publishFromStor(project: number, moduleName: string): Promise<void> {
+async function publishFromStor(project: number, moduleName: string, holdGapReports = false): Promise<void> {
   const inventory = await readInventoryFromStor(project, moduleName);
   const routes: PublishRoute[] = [];
   for (const route of inventory.routes) {
@@ -139,7 +166,7 @@ async function publishFromStor(project: number, moduleName: string): Promise<voi
     const pack = buildRoutePackage(inventory, route.routeId, await priorCatalog(project, moduleName, route.routeId, inventory));
     routes.push({ answer: stored.answer, pack, accessGrants: inventory.grants, cost: stored.cost });
   }
-  await publishModule(project, moduleName, routes, await blindPoints(project, moduleName, pageIds(inventory)));
+  await publishModule(project, moduleName, routes, await blindPoints(project, moduleName, pageIds(inventory)), { holdGapReports });
 }
 
 /** A stored route whose package hash is the hash of the package this run would send. */
@@ -301,7 +328,7 @@ function tokenize(value: string): string[] {
   return String(value || '').replace(/@@agentDefsL1v2/giu, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
 }
 
-function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, moduleName: string, project: number): mls.msg.AgentIntentAddMessageAI {
+function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, moduleName: string, project: number, command: 'run' | 'publish'): mls.msg.AgentIntentAddMessageAI {
   return {
     type: 'add-message-ai',
     skipRootLLM: true,
@@ -310,9 +337,9 @@ function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, moduleName
       agentName: agent.agentName,
       inputAI: [
         { type: 'system', content: 'agentDefsL1v2 deterministic bootstrap. The root LLM is skipped.' },
-        { type: 'human', content: `${moduleName} /run` },
+        { type: 'human', content: `${moduleName} /${command}` },
       ],
-      taskTitle: `defs ${moduleName} /run`,
+      taskTitle: `defs ${moduleName} /${command}`,
       threadId: context.message.threadId,
       userMessage: context.message.content,
       longTermMemory: {
@@ -320,7 +347,7 @@ function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, moduleName
         flowName: 'agentDefsL1v2',
         moduleName,
         project: String(project),
-        command: 'run',
+        command,
       },
     },
   };
