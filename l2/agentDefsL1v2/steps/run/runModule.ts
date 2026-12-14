@@ -225,6 +225,9 @@ function carry(raw: Record<string, unknown>, intents: mls.msg.AgentIntent[]): vo
     if (intent.type !== 'add-step') continue;
     const plan = intent.step.planning?.planId;
     if (plan !== 'route' && plan !== 'blind') continue;
+    // A route that a blind read sends back is a repair of that route. It carries no cursor: when it ends, the
+    // blind read of the page that was queued with it goes on. With the cursor, it started the whole chain again.
+    if (plan === 'route' && raw.pendingRoutes === undefined) continue;
     const step = intent.step as mls.msg.AIAgentStep;
     const body = JSON.parse(step.prompt || '{}') as Record<string, unknown>;
     body.run = true;

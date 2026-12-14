@@ -192,7 +192,7 @@ function applyHost(steps: Map<number, LiveStep>, children: Map<number, number[]>
 }
 
 /** Drives the steps the host would run. Counts every prompt sent to the model. */
-async function drive(ctx: mls.msg.ExecutionContext, parent: mls.msg.AIAgentStep, opened: mls.msg.AgentIntent[], answers: Map<string, Record<string, unknown>>): Promise<{ modelCalls: number; catalogFed: boolean }> {
+async function drive(ctx: mls.msg.ExecutionContext, parent: mls.msg.AIAgentStep, opened: mls.msg.AgentIntent[], answers: Map<string, Record<string, unknown>>, blindPoints?: (pageId: string) => unknown[], limit = 400): Promise<{ modelCalls: number; catalogFed: boolean }> {
   const agent = createAgent();
   const queue: mls.msg.AIAgentStep[] = [];
   const steps = new Map<number, LiveStep>();
@@ -229,6 +229,7 @@ async function drive(ctx: mls.msg.ExecutionContext, parent: mls.msg.AIAgentStep,
     }
     assert.ok(ready, step.planning?.planId);
     modelCalls += 1;
+    assert.ok(modelCalls <= limit, `the run did not stop: ${modelCalls} model calls`);
     if (step.planning?.planId === 'route') {
       const job = JSON.parse(step.prompt || '') as { routeId: string };
       if (!ready.humanPrompt.includes('# Catalog\n(none)')) catalogFed = true;
@@ -236,7 +237,8 @@ async function drive(ctx: mls.msg.ExecutionContext, parent: mls.msg.AIAgentStep,
       assert.ok(answer, job.routeId);
       reply(step, ROUTE_TOOL, answer);
     } else {
-      reply(step, BLIND_TOOL, { points: [] });
+      const page = (JSON.parse(step.prompt || '') as { pageId: string }).pageId;
+      reply(step, BLIND_TOOL, { points: blindPoints ? blindPoints(page) : [] });
     }
     const done = await agent.afterPromptStep!(meta(), ctx, parent, step, seq);
     seq += 1;
@@ -304,4 +306,17 @@ test('d1_469 s3: /run with an extra argument is refused, and /route is not a run
   assert.equal(opened.some(intent => intent.type === 'add-step' && intent.step.planning?.planId === 'route'), true);
   const prompt = String((opened.find(intent => intent.type === 'add-step') as mls.msg.AgentIntentAddStep).step.prompt || '');
   assert.equal(prompt.includes('"run":true'), false);
+});
+
+test('d1_469 s4: a blind read that always sends a route back does not start the run again (round 3 looped)', async () => {
+  readyHost();
+  const answers = targetAnswers();
+  const agent = createAgent();
+  const command = `@@agentDefsL1v2 ${MODULE} /run`;
+  const ctx = context(command);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const firstOfPage = (pageId: string) => [...answers.keys()].find(route => route.split('.')[1] === pageId) ?? '';
+  const run = await drive(ctx, parent, opened, answers, pageId => [{ where: firstOfPage(pageId), question: 'Is this what the business wants?', kind: 'business' }], 120);
+  assert.ok(run.modelCalls <= 15 + 8 + 16, `${run.modelCalls} model calls: each route returns once and each page is read twice at most`);
 });
