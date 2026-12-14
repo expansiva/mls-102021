@@ -295,3 +295,23 @@ test('d1_470: a route the gate refused at the publish writes no endpoint, and th
   const written = definitionOf(studio.files, `${MODULE}/layer_2_application/endpoints`, 'page');
   assert.deepEqual((written.routes as Array<{ route: string }>).map(item => item.route), [`${MODULE}.page.two`]);
 });
+
+test('d1_470: a def of an earlier generation that this one does not write is removed, and a file this agent did not write stays', async () => {
+  const studio = installStudio();
+  const unlinked: string[] = [];
+  (globalThis as unknown as { mls: { events: unknown } }).mls.events = { fireFileAction: () => undefined };
+  (globalThis as unknown as { mls: { stor: { localStor: Record<string, unknown> } } }).mls.stor.localStor.deleteFile = async (file: StoredFile) => {
+    file.status = 'deleted';
+    unlinked.push(`${file.folder}/${file.shortName}`);
+  };
+  const folder = `${MODULE}/layer_2_application/usecases`;
+  seed(studio.files, { project: PROJECT, level: 1, folder, shortName: 'oldOne', extension: '.defs.ts' }, '{ "generatedBy": "agentDefsL1v2" }');
+  seed(studio.files, { project: PROJECT, level: 1, folder, shortName: 'handMade', extension: '.defs.ts' }, '{ "generatedBy": "agentDefsL1" }');
+  seed(studio.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/endpoints`, shortName: 'oldPage', extension: '.defs.ts' }, '{ "generatedBy": "agentDefsL1v2" }');
+  const report = await publishModule(PROJECT, MODULE, targetRoutes());
+  assert.deepEqual(report.removedStale, [`${MODULE}/layer_2_application/endpoints/oldPage`, `${folder}/oldOne`]);
+  assert.deepEqual(unlinked.sort(), [`${MODULE}/layer_2_application/endpoints/oldPage`, `${folder}/oldOne`]);
+  assert.notEqual(studio.files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'handMade', extension: '.defs.ts' })].status, 'deleted');
+  const again = await publishModule(PROJECT, MODULE, targetRoutes());
+  assert.equal(again.removedStale, undefined, 'nothing is left to remove');
+});

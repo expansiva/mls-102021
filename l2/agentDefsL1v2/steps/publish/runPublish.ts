@@ -49,6 +49,8 @@ export interface PublishReport {
   readingConflicts?: Array<{ cause: string; readings: string[] }>;
   /** `/publish` only: `l4Gap.*` causes kept out of Improve until the name is computed by code. */
   heldGapReports?: Array<{ cause: string; routes: string[]; missing: string }>;
+  /** Defs of an earlier generation that this one does not write, removed because they carry `generatedBy: agentDefsL1v2`. */
+  removedStale?: string[];
   improveError?: string;
 }
 
@@ -258,6 +260,7 @@ export async function publishModule(
     defs.push({ folder: `${moduleName}/layer_2_application/usecases`, shortName: id, body });
   }
   for (const def of defs) await writeDef(project, def.folder, def.shortName, def.body);
+  const removedStale = await removeStaleDefs(project, moduleName, defs);
   const names = l4NamesFrom(await levelTexts(project, 4, moduleName));
   const ports = requiredPorts([...catalog.usecases.values()], await portTexts(project, moduleName));
   const seenAt = new Date().toISOString();
@@ -300,6 +303,7 @@ export async function publishModule(
     costByRoute,
     ports,
     ...(readingConflicts.length ? { readingConflicts } : {}),
+    ...(removedStale.length ? { removedStale } : {}),
     ...(holdGaps ? { heldGapReports } : {}),
     ...(improveError ? { improveError } : {}),
   };
@@ -336,6 +340,26 @@ function ambiguityConflicts(routes: readonly PublishRoute[]): Array<{ cause: str
     });
   }
   return [...readings].filter(([, set]) => set.size > 1).map(([cause, set]) => ({ cause, readings: [...set].sort() }));
+}
+
+/**
+ * The endpoint and use case defs this agent wrote in an earlier generation and does not write now are removed. A file without
+ * `generatedBy: agentDefsL1v2` is never touched.
+ */
+async function removeStaleDefs(project: number, moduleName: string, written: ReadonlyArray<{ folder: string; shortName: string }>): Promise<string[]> {
+  const folders = [`${moduleName}/layer_2_application/endpoints`, `${moduleName}/layer_2_application/usecases`];
+  const keep = new Set(written.map(def => `${def.folder}/${def.shortName}`));
+  const removed: string[] = [];
+  const { deleteFile } = await import('/_102027_/l2/libStor.js');
+  for (const file of Object.values(mls.stor.files) as StorFile[]) {
+    if (!file || file.project !== project || file.level !== 1 || file.extension !== '.defs.ts' || file.status === 'deleted') continue;
+    const folder = String(file.folder ?? '');
+    if (!folders.includes(folder) || keep.has(`${folder}/${file.shortName}`)) continue;
+    if (!(await readText(file as Parameters<typeof readText>[0])).includes(MARK)) continue;
+    await deleteFile(file as unknown as mls.stor.IFileInfo);
+    removed.push(`${folder}/${file.shortName}`);
+  }
+  return removed.sort();
 }
 
 function enlarged(previous: Record<string, unknown>, next: Record<string, unknown>): boolean {
