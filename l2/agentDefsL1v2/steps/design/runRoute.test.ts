@@ -147,6 +147,22 @@ function readyHost(): { files: Record<string, StoredFile>; writes: string[] } {
   return host;
 }
 
+/** Studio host: add-message-ai creates root step 1; add-step whose parent is missing is refused. */
+function stepHost(): { apply: (intents: mls.msg.AgentIntent[]) => void } {
+  const steps = new Set<number>();
+  return {
+    apply(intents) {
+      for (const intent of intents) {
+        if (intent.type === 'add-message-ai') steps.add(1);
+        if (intent.type !== 'add-step') continue;
+        assert.ok(steps.has(intent.parentStepId), `Parent Step not found: ${intent.parentStepId}`);
+        const assigned = intent.step.stepId > 0 ? intent.step.stepId : steps.size + 1;
+        steps.add(assigned);
+      }
+    },
+  };
+}
+
 function reply(step: mls.msg.AIAgentStep, answer: unknown, cost: number): void {
   step.interaction = {
     input: [],
@@ -156,16 +172,21 @@ function reply(step: mls.msg.AIAgentStep, answer: unknown, cost: number): void {
   } as unknown as mls.msg.AIAgentStep['interaction'];
 }
 
-async function openRoute(command: string): Promise<{ ctx: mls.msg.ExecutionContext; parent: mls.msg.AIAgentStep; step: mls.msg.AIAgentStep }> {
+async function openRoute(command: string): Promise<{ ctx: mls.msg.ExecutionContext; parent: mls.msg.AIAgentStep; step: mls.msg.AIAgentStep; host: ReturnType<typeof stepHost> }> {
   const agent = createAgent();
   const ctx = context(command);
   const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
   const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const host = stepHost();
+  host.apply(opened);
   const added = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'route');
   assert.ok(added, opened.map(intent => intent.type).join(','));
+  assert.equal(added.parentStepId, 1);
+  assert.equal(added.messageId, '');
+  assert.equal(added.taskId, '');
   const step = added.step as mls.msg.AIAgentStep;
   step.stepId = 2;
-  return { ctx, parent, step };
+  return { ctx, parent, step, host };
 }
 
 void test('d1_468 s4: /route accepts the recorded target answer and writes routes/<page>--<route>.json', async () => {
@@ -200,7 +221,8 @@ void test('d1_468 s4: a broken recorded answer is repaired twice and then failed
   const agent = createAgent();
   const broken = targetAnswer();
   delete broken.route;
-  let current = (await openRoute(`@@agentDefsL1v2 ${MODULE} /route ${ROUTE}`)).step;
+  const opened = await openRoute(`@@agentDefsL1v2 ${MODULE} /route ${ROUTE}`);
+  let current = opened.step;
   const ctx = context('');
   const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
   const repairs: string[] = [];
@@ -209,6 +231,7 @@ void test('d1_468 s4: a broken recorded answer is repaired twice and then failed
     assert.equal(prepared.some(intent => intent.type === 'prompt_ready'), true);
     reply(current, broken, 0.01);
     const done = await agent.afterPromptStep!(meta(), ctx, parent, current, seq + 10);
+    opened.host.apply(done);
     const next = done.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
     const status = done.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
     if (seq < 3) {
@@ -239,8 +262,12 @@ void test('d1_468 s4: missing module, unknown route and an extra argument are re
   for (const command of cases) {
     const ctx = context(command);
     const intents = await agent.beforePromptImplicit!(meta(), ctx, command);
+    stepHost().apply(intents);
     assert.equal(intents.some(intent => intent.type === 'add-step' && intent.step.planning?.planId === 'route'), false, command);
     const result = intents.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+    assert.equal(result?.parentStepId, 1, command);
+    assert.equal(result?.messageId, '', command);
+    assert.equal(result?.taskId, '', command);
     const text = String((result?.step as { result?: string }).result || '');
     assert.match(text, /missing|Unknown route|extra argument/u, `${command}: ${text}`);
   }

@@ -137,7 +137,7 @@ export function refusalIntents(agent: IAgentMeta, context: mls.msg.ExecutionCont
     result: message,
     planning: { planId: 'status', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
   } as mls.msg.AIResultStep;
-  return [addMessage, addStep(context, 0, result)];
+  return [addMessage, addStep(context, 1, result, true)];
 }
 
 export function routeStep(prompt: string): mls.msg.AIAgentStep {
@@ -195,7 +195,7 @@ export async function startRoute(agent: IAgentMeta, context: mls.msg.ExecutionCo
       },
     },
   };
-  return [addMessage, addStep(context, 0, routeStep(routeJobPrompt(job)))];
+  return [addMessage, addStep(context, 1, routeStep(routeJobPrompt(job)), true)];
 }
 
 function humanPrompt(packText: string, job: RouteJob): string {
@@ -319,12 +319,12 @@ function promptReady(
   } as mls.msg.AgentIntentPromptReady;
 }
 
-function addStep(context: mls.msg.ExecutionContext, parentStepId: number, step: mls.msg.AIPayload): mls.msg.AgentIntentAddStep {
+function addStep(context: mls.msg.ExecutionContext, parentStepId: number, step: mls.msg.AIPayload, bootstrap = false): mls.msg.AgentIntentAddStep {
   return {
     type: 'add-step',
-    messageId: context.message.orderAt,
+    messageId: bootstrap ? '' : context.message.orderAt,
     threadId: context.message.threadId,
-    taskId: context.task?.PK || '',
+    taskId: bootstrap ? '' : (context.task?.PK || ''),
     parentStepId,
     step,
   };
