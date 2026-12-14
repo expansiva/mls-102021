@@ -231,7 +231,8 @@ function rawAnswerText(step: mls.msg.AIAgentStep): string {
     try {
       payload = JSON.parse(candidate) as unknown;
     } catch {
-      return '';
+      // Not JSON: the model sent this text as the arguments. Show it to the repair as it came.
+      return candidate;
     }
   }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return '';
