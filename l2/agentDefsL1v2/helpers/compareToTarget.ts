@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1v2/helpers/compareToTarget.ts" enhancement="_blank"/>
 
-import { interpretationCause, type EndpointRoute, type Interpretation, type RouteAnswer, type UsecaseCheck, type UsecaseDef, type UsecaseRead } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
+import { interpretationCause, type EndpointRoute, type Interpretation, type RouteAnswer, type UsecaseCheck, type UsecaseCompute, type UsecaseDef, type UsecaseRead } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
 
 /** One structural difference. `item` names the leaf (rule, read, `unavailable`, output key). */
 export interface TargetDiff {
@@ -29,7 +29,8 @@ export function compareToTargetReport(actual: RouteAnswer, target: RouteAnswer):
   const notes: TargetDiff[] = [];
   diffs.push(...unavailableDiff(actual.endpoint, target.endpoint));
   diffs.push(...outputDiff(actual.endpoint, target.endpoint));
-  const usecases = usecaseReport(actual.usecases, target.usecases);
+  const rules = contractRules(actual.endpoint, target.endpoint);
+  const usecases = usecaseReport(scopeUsecases(actual, rules), scopeUsecases(target, rules));
   diffs.push(...usecases.diffs);
   notes.push(...usecases.notes);
   notes.push(...contractIssueNotes(actual.contractIssues, target.contractIssues));
@@ -73,7 +74,8 @@ function usecaseReport(actual: UsecaseDef[], target: UsecaseDef[]): CompareRepor
     }
     const checks = collapseVariants(checkKeys(pair.left.def), checkKeys(pair.right.def));
     diffs.push(...bagDiff(checks.left, checks.right, key => `check:${key}`));
-    diffs.push(...bagDiff(readKeys(pair.left.def), readKeys(pair.right.def), key => `read:${key}`));
+    const feeders = interpretedFeeders(pair.left.def, pair.right.def);
+    diffs.push(...bagDiff(readKeys(pair.left.def, feeders), readKeys(pair.right.def, feeders), key => `read:${key}`));
     diffs.push(...bagDiff(writeKeys(pair.left.def), writeKeys(pair.right.def), key => `write:${key}`));
     diffs.push(...bagDiff(eventKeys(pair.left.def), eventKeys(pair.right.def), key => `event:${key}`));
     if (transactionWord(pair.left.def.transaction) !== transactionWord(pair.right.def.transaction)) diffs.push({ item: 'transaction' });
@@ -172,8 +174,92 @@ function checkKeys(def: UsecaseDef): string[] {
   return def.checks.map(check => check.variant ? `${check.ruleId ?? ''}#${check.variant}` : (check.ruleId ?? ''));
 }
 
-function readKeys(def: UsecaseDef): string[] {
-  return def.reads.map(read => `${read.entity}.${read.capability}|${read.store}|${aggregateKey(read)}|${fieldKey(read)}`);
+function readKeys(def: UsecaseDef, feeders?: Feeders): string[] {
+  return def.reads.filter(read => !feeders || !feeds(read, feeders)).map(read => `${read.entity}.${read.capability}|${read.store}|${aggregateKey(read)}|${fieldKey(read)}`);
+}
+
+interface Feeders { entities: Set<string> }
+
+/** Both sides read the same ambiguity (same cause on a compute): how each side reads it is part of the interpretation, not a difference. */
+function interpretedFeeders(left: UsecaseDef, right: UsecaseDef): Feeders {
+  const entities = new Set<string>();
+  const other = new Map<string, UsecaseCompute>();
+  for (const compute of right.computes ?? []) if (compute.interpretation) other.set(computeKey(compute), compute);
+  for (const compute of left.computes ?? []) {
+    if (!compute.interpretation) continue;
+    const mate = other.get(computeKey(compute));
+    if (!mate?.interpretation) continue;
+    if (interpretationCause(compute.ruleId, compute.interpretation.basedOn) !== interpretationCause(mate.ruleId, mate.interpretation.basedOn)) continue;
+    for (const side of [compute, mate]) {
+      for (const path of side.interpretation?.basedOn ?? []) {
+        const entity = /\/ontology\/([^/#]+)\.defs\.ts/u.exec(path)?.[1];
+        if (entity) entities.add(entity);
+      }
+    }
+  }
+  return { entities };
+}
+
+function computeKey(compute: UsecaseCompute): string {
+  return compute.ruleId || tail(compute.field ?? '');
+}
+
+function feeds(read: UsecaseRead, feeders: Feeders): boolean {
+  return feeders.entities.has(read.entity);
+}
+
+/** The leaf name: `items[].details.group.field` and `field` are the same leaf. */
+function tail(path: string): string {
+  return path.split('.').slice(-1)[0] ?? '';
+}
+
+/** The rules of the route contract: the keys of `rulesCovered` on either side. */
+function contractRules(actual: EndpointRoute, target: EndpointRoute): Set<string> {
+  const rules = new Set<string>();
+  for (const endpoint of [actual, target]) {
+    const covered = (endpoint as EndpointRoute & { rulesCovered?: Record<string, unknown> | null }).rulesCovered;
+    for (const rule of Object.keys(covered ?? {})) rules.add(rule);
+  }
+  return rules;
+}
+
+/**
+ * A route is compared on what it asks for: a check of a rule that its contract does not list, a compute of a
+ * field its `want` does not reach, and the reads only those computes use, are left out. A rule placed as the
+ * filter of a read (`for`) counts as the check of that rule.
+ */
+function scopeUsecases(answer: RouteAnswer, rules: ReadonlySet<string>): UsecaseDef[] {
+  return answer.usecases.map(def => {
+    const wanted = wantedLeaves(answer.endpoint, def.usecaseId);
+    const checks = def.checks.filter(check => !check.ruleId || rules.has(check.ruleId));
+    for (const read of def.reads) {
+      const forRules = (read as UsecaseRead & { for?: unknown }).for;
+      for (const rule of Array.isArray(forRules) ? forRules : []) {
+        const derived = (def.computes ?? []).some(compute => compute.ruleId === rule);
+        if (typeof rule === 'string' && rules.has(rule) && !derived && !checks.some(check => check.ruleId === rule)) checks.push({ ruleId: rule, kind: 'filter' });
+      }
+    }
+    if (!wanted) return { ...def, checks };
+    const computes = (def.computes ?? []).filter(compute => !compute.field || wanted.has(tail(compute.field)));
+    const dropped = (def.computes ?? []).filter(compute => !computes.includes(compute));
+    const keptText = JSON.stringify([computes, def.output, checks, def.writes, def.events]);
+    const reads = def.reads.filter(read => {
+      const mention = new RegExp(`\\b${read.as}\\b`, 'u');
+      return !(dropped.some(compute => mention.test(JSON.stringify(compute))) && !mention.test(keptText) && !def.reads.some(other => other !== read && mention.test(JSON.stringify(other.where ?? {}))));
+    });
+    return { ...def, checks, computes, reads };
+  });
+}
+
+function wantedLeaves(endpoint: EndpointRoute, usecaseId: string): Set<string> | null {
+  const leaves = new Set<string>();
+  let found = false;
+  for (const call of endpoint.calls ?? []) {
+    if (call.usecase?.nome !== usecaseId || !Array.isArray(call.want)) continue;
+    found = true;
+    for (const leaf of call.want) leaves.add(tail(leaf));
+  }
+  return found ? leaves : null;
 }
 
 function aggregateKey(read: UsecaseRead): string {

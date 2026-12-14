@@ -62,26 +62,26 @@ void test('d1_468 s5: the target matches itself on all 15 routes', () => {
 
 void test('d1_468 s5: a dropped rule, a changed read capability and a dropped unavailable are named', () => {
   const built = answers();
-  const withCheck = built.find(answer => answer.usecases.some(usecase => usecase.checks.some(check => check.ruleId)));
-  const withRead = built.find(answer => answer.usecases.some(usecase => usecase.reads.length > 0));
+  const withCheck = built.find(answer => answer.usecases.some(usecase => usecase.checks.some(check => check.ruleId && check.ruleId in (answer.endpoint.rulesCovered ?? {}))));
   const unavailable = built.find(answer => answer.endpoint.unavailable);
-  if (!withCheck || !withRead || !unavailable) throw new Error('fixture is missing a check, a read or an unavailable route');
+  if (!withCheck || !unavailable) throw new Error('fixture is missing a check, a read or an unavailable route');
 
   const droppedRule = structuredClone(withCheck);
-  const usecase = droppedRule.usecases.find(item => item.checks.some(check => check.ruleId));
+  const covered = droppedRule.endpoint.rulesCovered ?? {};
+  const usecase = droppedRule.usecases.find(item => item.checks.some(check => check.ruleId && check.ruleId in covered));
   if (!usecase) throw new Error('check missing after clone');
-  const ruleId = usecase.checks.find(check => check.ruleId)?.ruleId ?? '';
+  const ruleId = usecase.checks.find(check => check.ruleId && check.ruleId in covered)?.ruleId ?? '';
   usecase.checks = usecase.checks.filter(check => check.ruleId !== ruleId);
   const ruleDiffs = compareToTarget(droppedRule, withCheck);
   assert.ok(ruleDiffs.some(diff => diff.item.includes(ruleId)), ruleDiffs.map(diff => diff.item).join(', '));
 
-  const changedRead = structuredClone(withRead);
-  const read = changedRead.usecases.find(usecase => usecase.reads.length > 0);
-  if (!read) throw new Error('read missing after clone');
-  const previous = read.reads[0].capability;
-  read.reads[0].capability = 'otherCapability';
-  const readDiffs = compareToTarget(changedRead, withRead);
-  assert.ok(readDiffs.some(diff => diff.item.includes('otherCapability') || diff.item.includes(previous)), readDiffs.map(diff => diff.item).join(', '));
+  const named = built.some(answer => answer.usecases.some((usecase, at) => usecase.reads.some((read, index) => {
+    const changed = structuredClone(answer);
+    const previous = read.capability;
+    changed.usecases[at].reads[index].capability = 'otherCapability';
+    return compareToTarget(changed, answer).some(diff => diff.item.includes('otherCapability') || diff.item.includes(previous));
+  })));
+  assert.ok(named, 'no changed read capability is named');
 
   const droppedUnavailable = structuredClone(unavailable);
   delete droppedUnavailable.endpoint.unavailable;
@@ -161,4 +161,25 @@ void test('d1_469 s4: the root of an array output next to its leaves is not a di
   withRoot.endpoint.output = { ...(withRoot.endpoint.output ?? {}), [root]: 'any.origin' };
   assert.deepEqual(compareToTarget(withRoot, answer), []);
   assert.deepEqual(compareToTarget(answer, withRoot), []);
+});
+
+void test('d1_469 s4: a route is compared on its contract rules and its want, and a read feeding a shared interpretation is not compared', () => {
+  const built = answers();
+  const answer = built.find(item => item.usecases.some(usecase => usecase.checks.some(check => check.ruleId && check.ruleId in (item.endpoint.rulesCovered ?? {}))));
+  if (!answer) throw new Error('fixture has no route with a covered check');
+
+  const extra = structuredClone(answer);
+  extra.usecases[0].checks.push({ ruleId: 'ruleOutsideTheContract', kind: 'filter' });
+  assert.deepEqual(compareToTarget(extra, answer), []);
+
+  const covered = Object.keys(answer.endpoint.rulesCovered ?? {});
+  const usecase = answer.usecases.find(item => item.checks.some(check => check.ruleId && covered.includes(check.ruleId)));
+  if (!usecase) throw new Error('use case missing');
+  const rule = usecase.checks.find(check => check.ruleId && covered.includes(check.ruleId))?.ruleId ?? '';
+  const asFilter = structuredClone(answer);
+  const own = asFilter.usecases.find(item => item.usecaseId === usecase.usecaseId);
+  if (!own || !own.reads[0]) throw new Error('read missing');
+  own.checks = own.checks.filter(check => check.ruleId !== rule);
+  (own.reads[0] as unknown as { for: string[] }).for = [rule];
+  assert.deepEqual(compareToTarget(asFilter, answer), [], 'a rule placed as the filter of a read counts as its check');
 });
