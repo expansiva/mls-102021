@@ -5,7 +5,7 @@ import { M12_BUILD, M12_L1ADAPTER_FN_AGENT_NAME, M12_L1ADAPTER_JOIN_AGENT_NAME, 
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
-import { MAX_PARALLEL, emitTables, fanoutStep, functionWork, joinStep, openAdapterRun } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { MAX_PARALLEL, emitTables, fanoutStep, functionWork, joinStep, openAdapterRun, planJoin } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -26,9 +26,15 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const units = layerUnits(selected, 'l1adapters');
     const tables = await emitTables(parsed.project, parsed.module, units);
     const work = await functionWork(parsed.project, parsed.module, units, parsed.onlyFunction);
-    const pending = work.filter(item => item.pending).map(item => item.arg);
+    let pending = work.filter(item => item.pending).map(item => item.arg);
     const lines = [`adapter calls: ${pending.length}`, ...tables, `build ${M12_BUILD}`];
-    if (!pending.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(lines.join('\n'), 3000))];
+    if (!pending.length) {
+      // d1_473 s4: every function has an accepted answer, but an adapter `.ts` can still be missing (it was removed, or the last
+      // compile refused it). The join runs now, with no model call; a function the compiler sends back becomes a call.
+      const plan = await planJoin(parsed.project, parsed.module, units);
+      if (!plan.repair.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([...lines, plan.report].join('\n'), 3000))];
+      pending = plan.repair;
+    }
     await openAdapterRun(parsed, context.task?.PK || '', work.length);
     const prompt = runArgsJson(parsed);
     const fanId = `l1adapters06-fns-${parsed.module}-1`;

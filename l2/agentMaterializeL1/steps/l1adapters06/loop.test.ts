@@ -247,6 +247,11 @@ test('a finished adapter is not called again and its file is not rewritten', asy
   assert.match(again.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /adapter calls: 0/);
   assert.equal(files[key].content, first);
   assert.equal(first, files[key].content);
+  // d1_473 s4: every function accepted, the `.ts` removed: the join runs at once, with no model call, and writes the same file.
+  delete files[key];
+  const rejoined = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 6);
+  assert.equal(rejoined.some(item => item.type === 'add-step'), false);
+  assert.equal(files[key]?.content, first);
 });
 
 test('only, the call limit and the cost ceiling cut the fan-out', async () => {
