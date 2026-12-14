@@ -1,0 +1,295 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { planModules, planReport } from '/_102021_/l2/agentMaterializeL1/agentMaterializeL1.js';
+import { pendingModelWork, pendingText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Pending.js';
+import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
+import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
+import { allowedCalls } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
+import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1Adapters.js';
+import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterFn.js';
+import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterJoin.js';
+import { MAX_PARALLEL, PROGRESS_TITLE, promptText, useAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+
+const PROJECT = 1;
+const MODULE = 'alpha';
+const PORTS = `${MODULE}/layer_2_application/ports`;
+const PERSIST = `${MODULE}/layer_1_external/persistence`;
+const ADAPTERS = `${MODULE}/layer_1_external/adapters`;
+
+interface FakeFile extends M12FileInfo {
+  status: string;
+  content: string;
+  getContent(): Promise<string>;
+  getValueInfo(): Promise<{ content: string }>;
+}
+
+const keyOf = (info: M12FileInfo): string => `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
+
+function add(files: Record<string, FakeFile>, folder: string, shortName: string, extension: string, content: string): FakeFile {
+  const info = { project: PROJECT, level: 1, folder, shortName, extension };
+  const stored: FakeFile = {
+    ...info, status: 'changed', content,
+    getContent: async () => stored.content,
+    getValueInfo: async () => ({ content: stored.content }),
+  };
+  files[keyOf(info)] = stored;
+  return stored;
+}
+
+function render(definition: M1Definition, folder: string): string {
+  const rendered = renderDefinition(definition, `_${PROJECT}_/l1/${folder}/${definition.artifactId}.defs.ts`);
+  if (!('source' in rendered)) throw new Error(JSON.stringify(rendered));
+  return rendered.source;
+}
+
+function adapter(functions: Array<{ function: string; writes?: string[] }>): M1Definition {
+  return {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: 'BoxAdapter',
+    moduleName: MODULE,
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Box',
+      family: 'tdm',
+      source: `l4/${MODULE}/ontology/Box.defs.ts`,
+      binding: { kind: 'table', artifactId: 'BoxTable' },
+      functions: functions.map(fn => ({
+        capability: 'read.byId',
+        function: fn.function,
+        params: [{ name: 'id', type: 'string', optional: false }],
+        returns: 'Row | null',
+        catalog: 'Read one row by its id.',
+        ...(fn.writes ? { writes: fn.writes } : {}),
+      })),
+    },
+  };
+}
+
+function table(): M1Definition {
+  return {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Table',
+    artifactId: 'BoxTable',
+    moduleName: MODULE,
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Box',
+      source: `l4/${MODULE}/ontology/Box.defs.ts`,
+      tableName: 'box',
+      columns: [{ name: 'id', type: 'string', required: true }],
+      primaryKey: ['id'],
+      foreignKeys: [],
+      indexes: [],
+      uniqueKeys: [],
+    },
+  };
+}
+
+function install(fns: Array<{ function: string; writes?: string[] }>): Record<string, FakeFile> {
+  const files: Record<string, FakeFile> = {};
+  add(files, ADAPTERS, 'BoxAdapter', '.defs.ts', render(adapter(fns), ADAPTERS));
+  add(files, PERSIST, 'BoxTable', '.defs.ts', render(table(), PERSIST));
+  (globalThis as { mls: unknown }).mls = {
+    actualProject: PROJECT,
+    stor: {
+      files,
+      getKeyToFile: keyOf,
+      addOrUpdateFile: async (info: M12FileInfo & { source?: string }) => {
+        const existing = files[keyOf(info)];
+        if (existing) return existing;
+        return add(files, info.folder, info.shortName, info.extension, info.source ?? '');
+      },
+      localStor: { setContent: async (file: FakeFile, value: { content?: string | null }) => { file.content = value.content ?? ''; return true; } },
+      server: { loadProjectInfoIfNeeded: async () => undefined },
+    },
+  };
+  return files;
+}
+
+const GOOD = 'async read_byId(id: string): Promise<BoxRecord | null> {\n  return this.repo.findOne({ where: { id } });\n}';
+const BAD = 'async read_byId(id: string): Promise<BoxRecord | null> {\n  return this.repo.notAMethod({ where: { id } });\n}';
+const TRACE = "provider: openai model:gpt-test alias:code stage:primary user:'x' inputTokens:11 outputTokens:7 cost:$0.0200 llmTime: 00:00:02.000";
+const RESERVE = [
+  "provider: openai model:gpt-test alias:code stage:primary user:'x' inputTokens:1 outputTokens:1 cost:$0.0100 llmTime: 00:00:01.000 ERROR(down)",
+  "provider: openai model:reserve-test alias:code user:'x' inputTokens:3 outputTokens:4 cost:$0.0300 llmTime: 00:00:03.000",
+];
+
+function context(): mls.msg.ExecutionContext {
+  return { message: { orderAt: 'm1', threadId: 'th' }, task: { PK: 'task-1' } } as mls.msg.ExecutionContext;
+}
+
+function step(id: number, prompt: string, planId: string): mls.msg.AIAgentStep {
+  return { type: 'agent', stepId: id, interaction: null, stepTitle: 's', status: 'waiting_human_input', nextSteps: [], agentName: 'a', prompt, rags: [], planning: { planId, dependsOn: [], executionMode: 'sequential', executionHost: 'client' } } as mls.msg.AIAgentStep;
+}
+
+test('prompt files of the layer carry modelType', () => {
+  const dir = fileURLToPath(new URL('./', import.meta.url));
+  const prompts = readdirSync(dir).filter(name => name.endsWith('.md'));
+  assert.ok(prompts.length >= 1);
+  for (const name of prompts) assert.match(readFileSync(`${dir}${name}`, 'utf8'), /<!-- modelType: code -->/);
+  assert.match(promptText(), /<!-- modelType: code -->/);
+});
+
+test('the plan names the table and each adapter function', async () => {
+  install([{ function: 'read_byId' }]);
+  const request = { scope: MODULE, target: '', force: false };
+  const plan = await planModules(PROJECT, request);
+  const report = planReport(request, plan.modules);
+  assert.match(report, /- l1adapters: BoxTable \(LLM: BoxAdapter\.read_byId\)/);
+  const work = await pendingModelWork(PROJECT, MODULE, request);
+  const text = pendingText([work]).join('\n');
+  assert.match(text, /Adapter function calls: 1/);
+  assert.match(text, /l1adapters\/BoxAdapter\.read_byId/);
+});
+
+test('a recorded host repairs one call, refuses the second failure, and calls nothing the next time', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }, { function: 'count' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const join = createJoin();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const phaseStep = step(4, run, 'l1adapters06-alpha');
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: { maxParallel?: number } }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  assert.equal(fan.executionMode?.maxParallel, MAX_PARALLEL);
+  assert.equal(fan.step.stepTitle, PROGRESS_TITLE);
+  assert.deepEqual(fan.executionMode?.args, ['BoxAdapter.read_byId', 'BoxAdapter.count']);
+  assert.equal(fan.step.planning && (fan.step as mls.msg.AIAgentStep).planning?.executionMode, 'parallel_dynamic');
+
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  async function answer(arg: string, body: string, trace: string[]): Promise<string> {
+    const child = step(9, arg, `fn-${arg}`);
+    const before = await worker.beforePromptStep!(worker, ctx, parent, child, 2, arg);
+    assert.equal(before.some(item => item.type === 'update-status' && (item as { status?: string }).status === 'failed'), false);
+    assert.equal(before.some(item => item.type === 'add-step'), false);
+    if (!before.some(item => item.type === 'prompt_ready')) return 'no-call';
+    child.interaction = { payload: [{ answer: body }], trace, cost: 0 } as mls.msg.AIAgentStep['interaction'];
+    const after = await worker.afterPromptStep!(worker, ctx, parent, child, 3);
+    assert.equal(after.some(item => item.type === 'update-status' && (item as { status?: string }).status === 'failed'), false);
+    return after.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  }
+
+  const repaired = await answer('BoxAdapter.read_byId', BAD, [TRACE]);
+  assert.match(repaired, /repair/);
+  assert.match(repaired, /not in the runtime extract/);
+  const joined = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, 'l1adapters06-join-alpha-1'), 4);
+  assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })], undefined);
+  const repairFan = joined.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+  assert.ok(repairFan && repairFan.type === 'add-step');
+  assert.deepEqual(repairFan.executionMode?.args, ['BoxAdapter.read_byId']);
+
+  const accepted = await answer('BoxAdapter.read_byId', GOOD, RESERVE);
+  assert.match(accepted, /accepted/);
+  const written = await join.beforePromptStep!(join, ctx, phaseStep, step(11, run, 'l1adapters06-join-alpha-2'), 5);
+  const file = files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })];
+  assert.equal(file, undefined, 'count is still missing, so the adapter is not written');
+  const report = written.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(report, /BoxAdapter\.count/);
+  assert.match(report, /Reserve/);
+  assert.match(report, /reserve-test/);
+  assert.match(report, /Repaired: BoxAdapter\.read_byId/);
+
+  const refused = await answer('BoxAdapter.count', BAD.replaceAll('read_byId', 'count'), [TRACE]);
+  assert.match(refused, /repair|signature/);
+  await join.beforePromptStep!(join, ctx, phaseStep, step(12, run, 'l1adapters06-join-alpha-2'), 6);
+  const refusedAgain = await answer('BoxAdapter.count', BAD.replaceAll('read_byId', 'count'), [TRACE]);
+  assert.match(refusedAgain, /refused/);
+  const blocked = await join.beforePromptStep!(join, ctx, phaseStep, step(13, run, 'l1adapters06-join-alpha-3'), 7);
+  const blockedText = blocked.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(blockedText, /Missing: BoxAdapter\.count/);
+  assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })], undefined);
+
+  const second = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 8);
+  assert.match(second.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /adapter calls: 1/);
+});
+
+test('a finished adapter is not called again and its file is not rewritten', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const join = createJoin();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const phaseStep = step(4, run, 'l1adapters06-alpha');
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  const child = step(9, 'BoxAdapter.read_byId', 'fn');
+  await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'BoxAdapter.read_byId');
+  child.interaction = { payload: [{ answer: GOOD }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+  await worker.afterPromptStep!(worker, ctx, parent, child, 3);
+  await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, 'l1adapters06-join-alpha-1'), 4);
+  const key = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' });
+  const first = files[key].content;
+  const again = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 5);
+  assert.equal(again.some(item => item.type === 'add-step'), false);
+  assert.match(again.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /adapter calls: 0/);
+  assert.equal(files[key].content, first);
+  assert.equal(first, files[key].content);
+});
+
+test('only, the call limit and the cost ceiling cut the fan-out', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }, { function: 'count' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const ctx = context();
+  const onlyRun = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, onlyFunction: 'BoxAdapter.read_byId' });
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, onlyRun, 'l1adapters06-alpha'), 1);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  assert.deepEqual(fan.executionMode?.args, ['BoxAdapter.read_byId']);
+  const dry = pendingText([await pendingModelWork(PROJECT, MODULE, { scope: MODULE, target: '', force: false, onlyFunction: 'BoxAdapter.count' })]).join('\n');
+  assert.match(dry, /Adapter function calls: 1/);
+  assert.match(dry, /BoxAdapter\.count/);
+  assert.doesNotMatch(dry, /BoxAdapter\.read_byId/);
+
+  install([{ function: 'read_byId' }]);
+  const limited = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const limitOpen = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, limited, 'l1adapters06-alpha'), 2);
+  const limitFan = limitOpen.find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  assert.ok(limitFan && limitFan.type === 'add-step');
+  const parent = limitFan.step as mls.msg.AIAgentStep;
+  parent.stepId = 3;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const child = step(20 + attempt, 'BoxAdapter.read_byId', `fn-${attempt}`);
+    const before = await worker.beforePromptStep!(worker, ctx, parent, child, 10 + attempt, 'BoxAdapter.read_byId');
+    assert.equal(before.some(item => item.type === 'prompt_ready'), true);
+    child.interaction = { payload: [{ answer: BAD }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+    await worker.afterPromptStep!(worker, ctx, parent, child, 30 + attempt);
+  }
+  const blocked = await worker.beforePromptStep!(worker, ctx, parent, step(9, 'BoxAdapter.read_byId', 'fn'), 40, 'BoxAdapter.read_byId');
+  assert.match(blocked.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /limit/);
+  assert.equal(blocked.some(item => item.type === 'prompt_ready'), false);
+
+  const costRun = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, maxCost: 0.02 });
+  const costOpen = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, costRun, 'l1adapters06-alpha'), 4);
+  const costFan = costOpen.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+  assert.ok(costFan && costFan.type === 'add-step');
+  const costParent = costFan.step as mls.msg.AIAgentStep;
+  costParent.stepId = 6;
+  const first = step(9, 'BoxAdapter.read_byId', 'fn');
+  await worker.beforePromptStep!(worker, ctx, costParent, first, 5, 'BoxAdapter.read_byId');
+  first.interaction = { payload: [{ answer: GOOD }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+  await worker.afterPromptStep!(worker, ctx, costParent, first, 6);
+  const second = await worker.beforePromptStep!(worker, ctx, costParent, step(9, 'BoxAdapter.count', 'fn2'), 7, 'BoxAdapter.count');
+  assert.match(second.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /cost/);
+  assert.equal(second.some(item => item.type === 'prompt_ready'), false);
+});

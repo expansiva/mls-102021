@@ -22,6 +22,7 @@ import { ADAPTER_SPEC } from '/_102021_/l2/agentMaterializeL1/steps/adapter17/ag
 import { EXTERNAL_SPEC } from '/_102021_/l2/agentMaterializeL1/steps/external15/agentM12ExternalUnit.js';
 import type { M12ModelLayerSpec } from '/_102021_/l2/agentMaterializeL1/helpers/m12ModelUnits.js';
 import { storExists, writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
+import { pendingAdapterArgs } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
 
 const SPEC_OF_LAYER: Record<string, M12ModelLayerSpec> = { external: EXTERNAL_SPEC, adapter: ADAPTER_SPEC, usecases: USECASE_SPEC, workflows: WORKFLOW_SPEC, requests: REQUEST_SPEC };
 
@@ -113,11 +114,14 @@ export async function pendingModelWork(project: number, moduleName: string, requ
       }
     }
   }
+  for (const arg of await pendingAdapterArgs(project, moduleName, selected, request.onlyFunction)) work.generate.push(`l1adapters/${arg}`);
   return work;
 }
 
 export function pendingText(works: readonly M12PendingWork[]): string[] {
   const lines: string[] = [];
+  const adapterCalls = works.reduce((sum, work) => sum + work.generate.filter(item => item.startsWith('l1adapters/')).length, 0);
+  lines.push(`Adapter function calls: ${adapterCalls}.`);
   for (const work of works) {
     lines.push(`- ${work.module}: model units this run will generate ${work.generate.length}${work.generate.length ? ` (${work.generate.join(', ')})` : ''}; keep-or-repair ${work.keepOrRepair.length}${work.keepOrRepair.length ? ` (${work.keepOrRepair.join(', ')})` : ''}${work.kept.length ? `; kept (compiles and passes the gate as it is) ${work.kept.length} (${work.kept.join(', ')})` : ''}; serve pages without a test, skipped ${work.skipped.length}`);
   }

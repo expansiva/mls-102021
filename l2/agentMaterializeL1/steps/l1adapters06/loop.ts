@@ -1,0 +1,533 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.ts" enhancement="_blank"/>
+
+/**
+ * d1_473 s2b. One model call per adapter function. The table and the join stay code.
+ * The model unit of the other layers is one def. Here the unit is one function, so this step
+ * does not reuse modelWorkerAgent. The phase fans the functions out and stays open until the join,
+ * the same barrier a usecase phase keeps by staying in_progress until its workers finish.
+ * A fan-out child never adds a step and never returns failed. The join, which is not a child of
+ * the fan-out, schedules the repair wave.
+ */
+
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import {
+  acceptedFunctionPath,
+  allowedCalls,
+  checkAdapterMethod,
+  extractRuntimeSignatures,
+  inputHash,
+  isPending,
+  joinAdapter,
+  type AcceptedFunction,
+} from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
+import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
+import { emitTable, shouldWriteTable } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
+import type { M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
+import { readOptional, sha256Text, storExists, writeText, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
+import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
+import { fileRef } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
+import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
+
+export const MAX_PARALLEL = 10;
+export const PROGRESS_TITLE = '{{completed}}/{{total}} functions, failed {{failed}}';
+export const DEFAULT_MAX_COST = 5;
+export const CALLS_PER_FUNCTION = 3;
+export const FAILURES_BEFORE_STOP = 2;
+
+export const ANSWER_TOOL = 'answerMethod';
+export const ANSWER_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['answer'],
+  properties: { answer: { type: 'string', description: 'The method only, async, with the port signature.' } },
+};
+
+const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
+
+export function promptText(): string {
+  return PROMPT;
+}
+
+export function functionArg(artifactId: string, functionName: string): string {
+  return `${artifactId}.${functionName}`;
+}
+
+export function parseFunctionArg(arg: string): { artifactId: string; functionName: string } | null {
+  const dot = arg.indexOf('.');
+  if (dot <= 0 || dot !== arg.lastIndexOf('.')) return null;
+  const artifactId = arg.slice(0, dot);
+  const functionName = arg.slice(dot + 1);
+  if (!/^[A-Za-z][A-Za-z0-9]*$/u.test(artifactId) || !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(functionName)) return null;
+  return { artifactId, functionName };
+}
+
+export function callLimitOf(functions: number): number {
+  return functions * CALLS_PER_FUNCTION;
+}
+
+interface RunState {
+  generatedBy: 'agentMaterializeL1';
+  moduleName: string;
+  taskId: string;
+  active: boolean;
+  limit: number;
+  calls: number;
+  cost: number;
+  maxCost: number;
+  stoppedBy: '' | 'callLimit' | 'cost';
+  wave: number;
+}
+
+interface AttemptNote {
+  attempts: number;
+  problems: string[];
+}
+
+export interface ModelCallRow {
+  arg: string;
+  model: string;
+  fallback: boolean;
+  inputTokens: number;
+  outputTokens: number;
+  cost: number;
+  seconds: number;
+  attempts: number;
+  outcome: 'accepted' | 'repair' | 'refused';
+}
+
+interface CallLog {
+  generatedBy: 'agentMaterializeL1';
+  moduleName: string;
+  calls: ModelCallRow[];
+}
+
+const TRACE_LINE = /provider:\s*\S+\s+model:\s*(\S+)[\s\S]*?inputTokens:\s*(\d+)\s+outputTokens:\s*(\d+)\s+cost:\$(\d+(?:\.\d+)?)\s+llmTime:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/u;
+
+export function answeredTrace(trace: readonly string[]): Omit<ModelCallRow, 'arg' | 'attempts' | 'outcome'> | null {
+  let answer: Omit<ModelCallRow, 'arg' | 'attempts' | 'outcome'> | null = null;
+  let fallback = false;
+  for (const line of trace) {
+    if (/stage:\s*primary/u.test(line) && /ERROR\(/u.test(line)) fallback = true;
+    if (/ERROR\(/u.test(line)) continue;
+    const match = TRACE_LINE.exec(line);
+    if (!match) continue;
+    answer = {
+      model: match[1] ?? '',
+      fallback,
+      inputTokens: Number(match[2]),
+      outputTokens: Number(match[3]),
+      cost: Number(match[4]),
+      seconds: Number(match[5]) * 3600 + Number(match[6]) * 60 + Number(match[7]),
+    };
+  }
+  return answer;
+}
+
+function file(project: number, moduleName: string, tail: string, shortName: string, extension: string): M12FileInfo {
+  return { project, level: 1, folder: `${moduleName}/pipeline/agentMaterializeL1/${tail}`, shortName, extension };
+}
+
+function adapterDef(unit: M12Unit): L1AdapterDef | null {
+  if (unit.definition.artifactType !== 'l1Adapter') return null;
+  return unit.definition as unknown as L1AdapterDef;
+}
+
+function tableDef(unit: M12Unit): L1TableDef | null {
+  if (unit.definition.artifactType !== 'l1Table') return null;
+  return unit.definition as unknown as L1TableDef;
+}
+
+async function readJson<T>(info: M12FileInfo): Promise<T | null> {
+  const text = await readOptional(info);
+  if (!text) return null;
+  return JSON.parse(text) as T;
+}
+
+async function readState(project: number, moduleName: string): Promise<RunState | null> {
+  return readJson<RunState>(file(project, moduleName, 'adapters', 'run', '.json'));
+}
+
+async function writeState(project: number, state: RunState): Promise<void> {
+  await writeText(file(project, state.moduleName, 'adapters', 'run', '.json'), `${JSON.stringify(state, null, 2)}\n`);
+}
+
+async function readCalls(project: number, moduleName: string): Promise<ModelCallRow[]> {
+  const log = await readJson<CallLog>(file(project, moduleName, 'adapters', 'calls', '.json'));
+  return log?.calls ?? [];
+}
+
+async function writeCalls(project: number, moduleName: string, calls: ModelCallRow[]): Promise<void> {
+  const body: CallLog = { generatedBy: 'agentMaterializeL1', moduleName, calls };
+  await writeText(file(project, moduleName, 'adapters', 'calls', '.json'), `${JSON.stringify(body, null, 2)}\n`);
+}
+
+function attemptInfo(project: number, moduleName: string, entityId: string, functionName: string): M12FileInfo {
+  return file(project, moduleName, `adapters/${entityId}/attempts`, functionName, '.json');
+}
+
+function acceptedInfo(project: number, moduleName: string, entityId: string, functionName: string): M12FileInfo {
+  return file(project, moduleName, `adapters/${entityId}`, functionName, '.json');
+}
+
+export async function readAccepted(project: number, moduleName: string, entityId: string, functionName: string): Promise<AcceptedFunction | null> {
+  return readJson<AcceptedFunction>(acceptedInfo(project, moduleName, entityId, functionName));
+}
+
+async function readAttempt(project: number, moduleName: string, entityId: string, functionName: string): Promise<AttemptNote | null> {
+  return readJson<AttemptNote>(attemptInfo(project, moduleName, entityId, functionName));
+}
+
+function extractOf(family: 'tdm' | 'mdm'): { text: string; allowed: readonly string[] } {
+  const signatures = extractRuntimeSignatures(family);
+  const allowed = allowedCalls(family);
+  return { text: `${signatures.text}\n${allowed.join('\n')}`, allowed };
+}
+
+export function hashOf(fn: AdapterFunction, family: 'tdm' | 'mdm'): string {
+  const extract = extractOf(family);
+  return inputHash(fn, extract.text, PROMPT);
+}
+
+export interface FunctionWork {
+  arg: string;
+  artifactId: string;
+  entityId: string;
+  family: 'tdm' | 'mdm' | 'other';
+  pending: boolean;
+  fileKept: boolean;
+}
+
+/** Functions the phase would send to the model. A `.ts` already on disk is kept and is not a call. */
+export async function functionWork(project: number, moduleName: string, units: readonly M12Unit[], onlyFunction?: string): Promise<FunctionWork[]> {
+  const out: FunctionWork[] = [];
+  for (const unit of units) {
+    const adapter = adapterDef(unit);
+    if (!adapter) continue;
+    const kept = storExists(unit.output);
+    for (const fn of adapter.data.functions) {
+      const arg = functionArg(adapter.artifactId, fn.function);
+      if (onlyFunction && arg !== onlyFunction) continue;
+      const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : 'other';
+      if (kept || family === 'other') {
+        out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: false, fileKept: kept });
+        continue;
+      }
+      const saved = await readAccepted(project, moduleName, adapter.data.entityId, fn.function);
+      const pending = isPending(saved, hashOf(fn, family));
+      out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending, fileKept: false });
+    }
+  }
+  return out;
+}
+
+export async function pendingAdapterArgs(project: number, moduleName: string, units: readonly M12Unit[], onlyFunction?: string): Promise<string[]> {
+  const work = await functionWork(project, moduleName, units, onlyFunction);
+  return work.filter(item => item.pending).map(item => item.arg);
+}
+
+/** Opens the count. The host creates the task after the first step, so the id may be empty here. The first counted call claims it. */
+export async function openAdapterRun(run: M12RunArgs, taskId: string, functions: number): Promise<void> {
+  const state: RunState = {
+    generatedBy: 'agentMaterializeL1',
+    moduleName: run.module,
+    taskId,
+    active: true,
+    limit: callLimitOf(functions),
+    calls: 0,
+    cost: 0,
+    maxCost: run.maxCost ?? DEFAULT_MAX_COST,
+    stoppedBy: '',
+    wave: 1,
+  };
+  await writeState(run.project, state);
+}
+
+export type CallGate = 'call' | 'limit' | 'cost' | 'idle';
+
+/**
+ * Counts one call that is about to happen. Same claim as agentDefsL1 `countCall`: the task id is stored on the
+ * first counted step, because on the real host the task does not exist when the run opens, and `--max-cost` does not stop the step.
+ */
+export async function gateCall(project: number, moduleName: string, taskId: string, stepId: number): Promise<CallGate> {
+  const read = await readState(project, moduleName);
+  if (!read || !read.active) return read?.stoppedBy === 'cost' ? 'cost' : read?.stoppedBy === 'callLimit' ? 'limit' : 'idle';
+  if (read.taskId && taskId && read.taskId !== taskId) return 'idle';
+  const state = read.taskId || !taskId ? read : { ...read, taskId };
+  if (state.cost >= state.maxCost) {
+    await writeState(project, { ...state, active: false, stoppedBy: 'cost', lastStep: stepId } as RunState);
+    return 'cost';
+  }
+  if (state.calls >= state.limit) {
+    await writeState(project, { ...state, active: false, stoppedBy: 'callLimit', lastStep: stepId } as RunState);
+    return 'limit';
+  }
+  await writeState(project, { ...state, calls: state.calls + 1 });
+  return 'call';
+}
+
+async function addCost(project: number, moduleName: string, cost: number): Promise<void> {
+  const state = await readState(project, moduleName);
+  if (!state) return;
+  const next = { ...state, cost: state.cost + cost };
+  if (next.cost >= next.maxCost) next.active = false;
+  if (next.cost >= next.maxCost) next.stoppedBy = 'cost';
+  await writeState(project, next);
+}
+
+export async function humanFor(project: number, moduleName: string, units: readonly M12Unit[], arg: string): Promise<string> {
+  const parsed = parseFunctionArg(arg);
+  if (!parsed) return `Unknown function ${arg}.`;
+  const unit = units.find(item => item.unitId === parsed.artifactId);
+  const adapter = unit ? adapterDef(unit) : null;
+  const fn = adapter?.data.functions.find(item => item.function === parsed.functionName);
+  if (!adapter || !fn || (adapter.data.family !== 'tdm' && adapter.data.family !== 'mdm')) return `No callable function ${arg}.`;
+  const extract = extractOf(adapter.data.family);
+  const portText = await readOptional({ project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${adapter.data.entityId}Port`, extension: '.defs.ts' });
+  const tableText = adapter.data.binding.kind === 'table'
+    ? await readOptional({ project, level: 1, folder: `${moduleName}/layer_1_external/persistence`, shortName: adapter.data.binding.artifactId, extension: '.defs.ts' })
+    : null;
+  const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function);
+  const lines = [
+    `Function: ${arg}`,
+    `Entry: ${JSON.stringify(fn)}`,
+    `Catalog: ${fn.catalog}`,
+    `Writes: ${JSON.stringify(fn.writes ?? [])}`,
+    `Binding: ${adapter.data.binding.kind === 'table' ? `table ${adapter.data.binding.artifactId}` : 'mdm facade'}`,
+    'L4 description: the def carries the catalog sentence. It does not carry a separate description.',
+    portText ? `Record def:\n${portText}` : 'Record def: not on disk.',
+    tableText ? `Table def:\n${tableText}` : (adapter.data.binding.kind === 'mdm' ? 'Facade: ctx.mdm.' : 'Table def: not on disk.'),
+    `Allowed calls:\n${extract.allowed.join('\n')}`,
+    `Runtime signatures:\n${extract.text}`,
+  ];
+  if (attempt?.problems.length) lines.push(`Repair. The previous answer was refused:\n${attempt.problems.join('\n')}`);
+  return lines.join('\n\n');
+}
+
+export function readAnswer(payload: unknown): string {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return '';
+  const answer = (payload as { answer?: unknown }).answer;
+  return typeof answer === 'string' ? answer : '';
+}
+
+export interface AcceptResult {
+  outcome: 'accepted' | 'repair' | 'refused';
+  problems: string[];
+  attempts: number;
+}
+
+/** Checks one answer and stores it. Two failures leave the function without an accepted body. */
+export async function acceptAnswer(project: number, moduleName: string, units: readonly M12Unit[], arg: string, source: string, trace: readonly string[]): Promise<AcceptResult> {
+  const parsed = parseFunctionArg(arg);
+  const unit = parsed ? units.find(item => item.unitId === parsed.artifactId) : undefined;
+  const adapter = unit ? adapterDef(unit) : null;
+  const fn = adapter?.data.functions.find(item => item.function === parsed?.functionName);
+  const family = adapter?.data.family === 'tdm' || adapter?.data.family === 'mdm' ? adapter.data.family : null;
+  const meta = answeredTrace(trace) ?? { model: '', fallback: false, inputTokens: 0, outputTokens: 0, cost: 0, seconds: 0 };
+  if (!adapter || !fn || !family || !parsed) {
+    return { outcome: 'refused', problems: [`${arg} is not a function of this module`], attempts: FAILURES_BEFORE_STOP };
+  }
+  const problems = checkAdapterMethod(source, fn, extractOf(family).allowed, `${adapter.data.entityId}Record`);
+  const prior = await readAttempt(project, moduleName, adapter.data.entityId, fn.function);
+  const attempts = (prior?.attempts ?? 0) + 1;
+  if (problems.length === 0) {
+    const saved: AcceptedFunction = {
+      body: source,
+      inputHash: hashOf(fn, family),
+      attempts,
+      model: meta.model,
+      fallback: meta.fallback,
+      cost: meta.cost,
+      seconds: meta.seconds,
+    };
+    await writeText(acceptedInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify(saved, null, 2)}\n`);
+    await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems: [] }, null, 2)}\n`);
+    await pushCall(project, moduleName, { ...meta, arg, attempts, outcome: attempts > 1 ? 'accepted' : 'accepted' });
+    await addCost(project, moduleName, meta.cost);
+    return { outcome: 'accepted', problems: [], attempts };
+  }
+  await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems }, null, 2)}\n`);
+  const outcome = attempts >= FAILURES_BEFORE_STOP ? 'refused' : 'repair';
+  await pushCall(project, moduleName, { ...meta, arg, attempts, outcome });
+  await addCost(project, moduleName, meta.cost);
+  return { outcome, problems, attempts };
+}
+
+async function pushCall(project: number, moduleName: string, row: ModelCallRow): Promise<void> {
+  const calls = await readCalls(project, moduleName);
+  calls.push(row);
+  await writeCalls(project, moduleName, calls);
+}
+
+export function formatReport(moduleName: string, calls: readonly ModelCallRow[], missing: readonly string[], limit: number, stoppedBy: string): string {
+  const lines: string[] = [`# ${moduleName} adapter calls`];
+  const fallbacks = calls.filter(call => call.fallback);
+  if (fallbacks.length) {
+    lines.push('', '## Reserve');
+    for (const call of fallbacks) lines.push(`- ${call.arg} answered by reserve model ${call.model}`);
+  }
+  lines.push('', '## Calls');
+  for (const call of calls) {
+    lines.push(`- ${call.arg} model ${call.model} reserve ${call.fallback} in ${call.inputTokens} out ${call.outputTokens} cost ${call.cost} seconds ${call.seconds} attempts ${call.attempts} ${call.outcome}`);
+  }
+  const accepted = calls.filter(call => call.outcome === 'accepted').map(call => call.arg);
+  const repaired = calls.filter(call => call.outcome === 'accepted' && call.attempts > 1).map(call => call.arg);
+  const refused = calls.filter(call => call.outcome === 'refused').map(call => call.arg);
+  lines.push(
+    '',
+    `Accepted: ${accepted.join(', ') || 'none'}`,
+    `Repaired: ${repaired.join(', ') || 'none'}`,
+    `Refused: ${refused.join(', ') || 'none'}`,
+    `Missing: ${missing.join(', ') || 'none'}`,
+    `Calls: ${calls.length} / ${limit}`,
+    stoppedBy ? `Stopped: ${stoppedBy}` : 'Stopped: no',
+  );
+  return lines.join('\n');
+}
+
+let compileJoined = async (source: string): Promise<string> => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-adapter-'));
+  try {
+    writeFileSync(path.join(dir, 'adapter.ts'), source);
+    return typecheckStrict(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+/** Tests pass a compiler that does not start tsc. */
+export function useAdapterCompiler(fn: (source: string) => Promise<string>): void {
+  compileJoined = fn;
+}
+
+export interface JoinPlan {
+  repair: string[];
+  report: string;
+  wrote: string[];
+  missing: string[];
+}
+
+async function needsRepair(project: number, moduleName: string, adapter: L1AdapterDef, fn: AdapterFunction): Promise<boolean> {
+  const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
+  if (!family) return false;
+  const saved = await readAccepted(project, moduleName, adapter.data.entityId, fn.function);
+  if (saved && !isPending(saved, hashOf(fn, family))) return false;
+  const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function);
+  return !!attempt && attempt.attempts > 0 && attempt.attempts < FAILURES_BEFORE_STOP && attempt.problems.length > 0;
+}
+
+export async function planJoin(project: number, moduleName: string, units: readonly M12Unit[]): Promise<JoinPlan> {
+  const state = await readState(project, moduleName);
+  const calls = await readCalls(project, moduleName);
+  const repair: string[] = [];
+  if (state?.active) {
+    for (const unit of units) {
+      const adapter = adapterDef(unit);
+      if (!adapter || storExists(unit.output)) continue;
+      for (const fn of adapter.data.functions) {
+        if (await needsRepair(project, moduleName, adapter, fn)) repair.push(functionArg(adapter.artifactId, fn.function));
+      }
+    }
+  }
+  if (repair.length) {
+    const report = formatReport(moduleName, calls, [], state?.limit ?? 0, state?.stoppedBy ?? '');
+    return { repair, report, wrote: [], missing: [] };
+  }
+  const missing: string[] = [];
+  const wrote: string[] = [];
+  for (const unit of units) {
+    const adapter = adapterDef(unit);
+    if (!adapter) continue;
+    if (storExists(unit.output)) {
+      await writeUnitStatus(project, moduleName, { layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'reused', code: '', attempt: 0, diagnostic: 'kept: already exists', inputHash: '', outputs: {} });
+      continue;
+    }
+    const bodies = new Map<string, string>();
+    for (const fn of adapter.data.functions) {
+      const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
+      const saved = family ? await readAccepted(project, moduleName, adapter.data.entityId, fn.function) : null;
+      if (saved && family && !isPending(saved, hashOf(fn, family))) bodies.set(fn.function, saved.body);
+    }
+    const joined = joinAdapter(adapter, bodies, project);
+    if ('missing' in joined) {
+      for (const name of joined.missing) missing.push(functionArg(adapter.artifactId, name));
+      await writeUnitStatus(project, moduleName, {
+        layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'blocked', code: 'FUNCTION_MISSING', attempt: 0,
+        diagnostic: `missing ${joined.missing.join(', ')}`, inputHash: '', outputs: {},
+      });
+      continue;
+    }
+    const compiler = await compileJoined(joined.source);
+    const hash = await writeText(unit.output, joined.source);
+    wrote.push(unit.outputRef);
+    await writeUnitStatus(project, moduleName, {
+      layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'done', code: compiler ? 'COMPILE_FAILED' : '', attempt: 0,
+      diagnostic: compiler, inputHash: '', outputs: { [fileRef(unit.output)]: hash },
+    });
+  }
+  const report = formatReport(moduleName, calls, missing, state?.limit ?? 0, state?.stoppedBy ?? '');
+  await writeText(file(project, moduleName, 'adapters', 'report', '.json'), `${JSON.stringify({ text: report }, null, 2)}\n`);
+  return { repair: [], report, wrote, missing };
+}
+
+export async function emitTables(project: number, moduleName: string, units: readonly M12Unit[]): Promise<string[]> {
+  const lines: string[] = [];
+  for (const unit of units) {
+    const table = tableDef(unit);
+    if (!table) continue;
+    const defsExists = storExists(unit.def);
+    const tsExists = storExists(unit.output);
+    if (!shouldWriteTable({ defsExists, tsExists })) {
+      const hash = tsExists ? await sha256Text(await readOptional(unit.output) ?? '') : '';
+      if (tsExists) await writeUnitStatus(project, moduleName, { layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'reused', code: '', attempt: 0, diagnostic: 'kept: already exists', inputHash: '', outputs: { [fileRef(unit.output)]: hash } });
+      lines.push(`${unit.unitId}: kept: already exists`);
+      continue;
+    }
+    const emitted = emitTable(table, project);
+    const hash = await writeText(unit.output, emitted.source);
+    await writeUnitStatus(project, moduleName, { layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'done', code: '', attempt: 0, diagnostic: emitted.report.join('; '), inputHash: '', outputs: { [fileRef(unit.output)]: hash } });
+    lines.push(`${unit.unitId}: ${unit.outputRef}`);
+  }
+  return lines;
+}
+
+export function fanoutStep(agentName: string, planId: string, prompt: string): mls.msg.AIAgentStep {
+  return {
+    type: 'agent',
+    stepId: 0,
+    interaction: null,
+    stepTitle: PROGRESS_TITLE,
+    status: 'in_progress',
+    nextSteps: [],
+    agentName,
+    prompt,
+    rags: [],
+    onFailure: 'wait_after_prompt',
+    planning: { planId, dependsOn: [], executionMode: 'parallel_dynamic', executionHost: 'client' },
+  } as mls.msg.AIAgentStep;
+}
+
+export function joinStep(agentName: string, planId: string, dependsOn: string, prompt: string): mls.msg.AIAgentStep {
+  return {
+    type: 'agent',
+    stepId: 0,
+    interaction: null,
+    stepTitle: 'Join adapter methods',
+    status: 'waiting_dependency',
+    nextSteps: [],
+    agentName,
+    prompt,
+    rags: [],
+    planning: { planId, dependsOn: [dependsOn], executionMode: 'sequential', executionHost: 'client' },
+  } as mls.msg.AIAgentStep;
+}
+
+/** The path the s2a record uses, kept next to the stor file this step writes. */
+export function acceptedPath(moduleName: string, entityId: string, functionName: string): string {
+  return acceptedFunctionPath(moduleName, entityId, functionName);
+}

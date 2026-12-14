@@ -10,6 +10,9 @@ import { pendingModelWork, pendingScope, pendingText } from '/_102021_/l2/agentM
 import { reportScope } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
 import { unitNeedsLlm } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import '/_102021_/l2/agentMaterializeL1/steps/ports05/agentM12Ports.js';
+import '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1Adapters.js';
+import '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterFn.js';
+import '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterJoin.js';
 import '/_102021_/l2/agentMaterializeL1/steps/domain10/agentM12Domain.js';
 import '/_102021_/l2/agentMaterializeL1/steps/external15/agentM12External.js';
 import '/_102021_/l2/agentMaterializeL1/steps/external15/agentM12ExternalUnit.js';
@@ -59,6 +62,15 @@ export function planReport(request: M12Request, modules: readonly M12ModulePlan[
     lines.push('', `## ${item.module}`);
     for (const layer of item.layers) {
       if (layer === 'tests') { lines.push('- tests: one LLM worker per page whose controller is ready'); continue; }
+      if (layer === 'l1adapters') {
+        const tables = item.units.filter(unit => unit.definition.artifactType === 'l1Table').map(unit => unit.unitId);
+        const fns = item.units.filter(unit => unit.definition.artifactType === 'l1Adapter').flatMap(unit => {
+          const data = unit.definition.data as { functions?: Array<{ function?: string }> };
+          return (data.functions ?? []).flatMap(fn => typeof fn.function === 'string' ? [`${unit.unitId}.${fn.function}`] : []);
+        });
+        lines.push(`- l1adapters: ${tables.join(', ')}${fns.length ? ` (LLM: ${fns.join(', ')})` : ''}`);
+        continue;
+      }
       const units = item.units.filter(unit => unit.layer === layer);
       const llm = units.filter(unitNeedsLlm).map(unit => unit.unitId);
       lines.push(`- ${layer}: ${[...units.map(unit => unit.unitId), ...(layer === 'workflows' ? item.emitted ?? [] : [])].join(', ')}${llm.length ? ` (LLM: ${llm.join(', ')})` : ''}`);
@@ -114,7 +126,7 @@ async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.Executio
   if (invocation.kind === 'stamp') return statusOnly(await stampScope(invocation.project, invocation.scope, invocation.dry));
   if (invocation.kind === 'report') return statusOnly(await reportScope(invocation.project, invocation.scope));
   if (invocation.kind === 'pending') return statusOnly(await pendingScope(invocation.project, invocation));
-  const request: M12Request = { scope: invocation.scope, target: invocation.target, force: invocation.force, ...(invocation.scratch === undefined ? {} : { scratch: invocation.scratch }), ...(invocation.asserted ? { asserted: true } : {}) };
+  const request: M12Request = { scope: invocation.scope, target: invocation.target, force: invocation.force, ...(invocation.scratch === undefined ? {} : { scratch: invocation.scratch }), ...(invocation.asserted ? { asserted: true } : {}), ...(invocation.onlyFunction ? { onlyFunction: invocation.onlyFunction } : {}), ...(invocation.maxCost !== undefined ? { maxCost: invocation.maxCost } : {}) };
   const plan = await planModules(invocation.project, request);
   if (plan.refusal) return statusOnly(plan.refusal);
 
