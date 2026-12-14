@@ -8,7 +8,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildPort, type L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { buildPort, type L1PortDef, type PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { handlerFor } from '/_102021_/l2/agentMaterializeL1/emitters/registry.js';
 import { emitPort, materializePortFile, shouldWritePort } from '/_102021_/l2/agentMaterializeL1/emitters/portEmitter.js';
 
@@ -84,6 +85,11 @@ test('each fixture port compiles, names every function, and a second run writes 
       assert.equal(/\bpromise\b/u.test(source), false, port.artifactId);
       assert.equal(/\bcalls\b/u.test(source), false, port.artifactId);
       for (const fn of port.data.functions) assert.equal('platform' in fn, false, fn.function);
+      assert.equal(source.includes('"details.'), false, port.artifactId);
+      assert.match(source, /details: \{/u, port.artifactId);
+      for (const fn of port.data.functions) {
+        assert.match(source, new RegExp(`\\b${fn.function}\\([^)]*\\): Promise<`), `${port.artifactId} ${fn.function}`);
+      }
       const file = path.join(dir, `${port.artifactId}.ts`);
       writeFileSync(file, source);
       assert.equal(materializePortFile(files, defs, 'again'), false, port.artifactId);
@@ -93,8 +99,80 @@ test('each fixture port compiles, names every function, and a second run writes 
       compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'nodenext', moduleResolution: 'nodenext', skipLibCheck: true },
       include: ['*.ts'],
     }));
+    const ordem = portsOfFixture().find(port => port.artifactId === 'OrdemManutencaoPort');
+    assert.ok(ordem);
+    const ordemSource = files.get(`_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/OrdemManutencaoPort.ts`) ?? '';
+    assert.match(ordemSource, /field: "veiculoId" \| "planoManutencaoId"/u);
+    assert.match(ordemSource, /limit\?: number/u);
+    const sample = emitPort(syntheticPort(), PROJECT);
+    assert.match(sample, /box: \{\n    inner\?: \{\n      note\?: string;\n    \};\n  \};/u);
+    assert.match(sample, /amount: string;/u);
+    assert.match(sample, /ownerId: string;/u);
+    assert.match(sample, /kind: "A" \| "B";/u);
+    assert.match(sample, /when: string;/u);
+    assert.match(sample, /limit\?: number/u);
+    assert.match(sample, /read_byId\(id: string, limit\?: number\): Promise<SampleRecord \| null>;/u);
+    assert.equal(sample.includes('"details.'), false);
+    writeFileSync(path.join(dir, 'SamplePort.ts'), sample);
     execFileSync(process.execPath, [tsc, '-p', dir], { stdio: 'pipe' });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+function field(name: string, type: string, required: boolean, extra?: Partial<PortField>): PortField {
+  return { name, type, required, ...extra };
+}
+
+/** One of each platform scalar, plus a two-level object. Not a module from disk. */
+function syntheticPort(): L1PortDef {
+  return {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Port',
+    artifactId: 'SamplePort',
+    moduleName: 'sample',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Sample',
+      family: 'tdm',
+      entityType: 'row',
+      source: 'l4/sample/ontology/Sample.defs.ts',
+      record: {
+        fields: [
+          field('amount', 'money', true),
+          field('ownerId', 'record', true, { to: ['Other'] }),
+          field('kind', 'enum', true, { enum: ['A', 'B'] }),
+          field('when', 'date', true),
+          field('box', 'object', true),
+          field('box.inner', 'object', false),
+          field('box.inner.note', 'string', false),
+        ],
+      },
+      functions: [
+        {
+          capability: 'read.byId',
+          function: 'read_byId',
+          description: 'Reads one row.',
+          params: [
+            { name: 'id', type: 'string' },
+            { name: 'limit', type: 'number', optional: true, default: 20 },
+          ],
+          returns: 'Row | null',
+        },
+        {
+          capability: 'listByForeignKey',
+          function: 'listByForeignKey',
+          description: 'Lists by one foreign key.',
+          params: [
+            { name: 'field', type: '"ownerId" | "kind"' },
+            { name: 'value', type: 'string' },
+          ],
+          returns: 'Row[]',
+        },
+      ],
+      notImplemented: [],
+    },
+  };
+}

@@ -35,7 +35,7 @@ export function emitPort(port: L1PortDef, project: number): string {
     '',
     ...foreignRecordImports(port, recordName),
     `export interface ${recordName} {`,
-    ...port.data.record.fields.map(field => `  ${fieldLine(field)}`),
+    ...renderFields(port.data.record.fields, '  '),
     '}',
     '',
     `export interface ${port.artifactId} {`,
@@ -47,32 +47,71 @@ export function emitPort(port: L1PortDef, project: number): string {
   return lines.join('\n');
 }
 
-function fieldLine(field: PortField): string {
-  const optional = field.required ? '' : '?';
-  return `${property(field.name)}${optional}: ${fieldType(field)};`;
+/** A dotted L4 path is one nested object. A parent with children is that object, not a scalar beside it. */
+interface TypeNode {
+  optional: boolean;
+  leaf: string | null;
+  children: Map<string, TypeNode>;
+}
+
+function renderFields(fields: readonly PortField[], indent: string): string[] {
+  const root: TypeNode = { optional: false, leaf: null, children: new Map() };
+  for (const field of fields) {
+    const parts = field.name.split('.').filter(Boolean);
+    let node = root;
+    parts.forEach((part, index) => {
+      let child = node.children.get(part);
+      if (!child) {
+        child = { optional: false, leaf: null, children: new Map() };
+        node.children.set(part, child);
+      }
+      if (index === parts.length - 1) {
+        child.optional = !field.required;
+        child.leaf = scalarType(field);
+      }
+      node = child;
+    });
+  }
+  return renderNodes(root.children, indent);
+}
+
+function renderNodes(nodes: Map<string, TypeNode>, indent: string): string[] {
+  const lines: string[] = [];
+  for (const [name, node] of nodes) {
+    const optional = node.optional ? '?' : '';
+    const type = node.children.size > 0
+      ? `{\n${renderNodes(node.children, `${indent}  `).join('\n')}\n${indent}}`
+      : (node.leaf ?? 'unknown');
+    lines.push(`${indent}${property(name)}${optional}: ${type};`);
+  }
+  return lines;
 }
 
 function property(name: string): string {
   return IDENT.test(name) ? name : JSON.stringify(name);
 }
 
-function fieldType(field: PortField): string {
+/** Platform scalars. An object with no children is an open record. A type outside this list is a stop, not `unknown`. */
+function scalarType(field: PortField): string {
   if (field.enum && field.enum.length > 0) return field.enum.map(value => JSON.stringify(value)).join(' | ');
   switch (field.type) {
     case 'string':
+    case 'text':
     case 'uuid':
     case 'date':
     case 'datetime':
-    case 'text':
+    case 'money':
+    case 'record':
       return 'string';
     case 'number':
     case 'integer':
-    case 'money':
       return 'number';
     case 'boolean':
       return 'boolean';
+    case 'object':
+      return 'Record<string, unknown>';
     default:
-      return 'unknown';
+      throw new Error(`port record field type is not mapped: ${field.type}`);
   }
 }
 
@@ -108,6 +147,6 @@ function paramOf(param: PortParam | string, recordName: string): string {
 }
 
 function returnOf(returns: string, recordName: string): string {
-  if (!returns) return 'unknown';
-  return returns.replace(/\bRow\b/gu, recordName);
+  const inner = returns ? returns.replace(/\bRow\b/gu, recordName) : 'unknown';
+  return `Promise<${inner}>`;
 }
