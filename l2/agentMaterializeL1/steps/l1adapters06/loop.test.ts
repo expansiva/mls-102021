@@ -493,3 +493,10 @@ void test('d1_473 s4c: attempts of another input do not count toward the two fai
   assert.match(text, /\(1\)/u, 'the first failure of this input, not the second');
   assert.match(text, /repair/u);
 });
+
+void test('d1_473 s4f: the call input names the translators of the class (fromMdm, toMdmDetails, toMdmPatch, fromMdm<Target>)', () => {
+  const source = readFileSync(fileURLToPath(new URL('loop.ts', import.meta.url)), 'utf8');
+  assert.match(source, /this\.fromMdm\$\{target\.entityId\}\(read: MdmEntityReadResult\)/u);
+  assert.match(source, /this\.toMdmDetails\(input: \$\{data\.entityId\}Record\)/u);
+  assert.match(source, /translatorsText\(adapter\)/u);
+});

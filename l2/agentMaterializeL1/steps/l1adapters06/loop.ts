@@ -311,6 +311,22 @@ async function addCost(project: number, moduleName: string, cost: number): Promi
   await writeState(project, next);
 }
 
+/** The translators the class already has, by name. The model cannot guess `fromMdmVeiculo`: it is named after the target entity. */
+function translatorsText(adapter: L1AdapterDef): string {
+  const data = adapter.data as { entityId: string; family: string; mdmTargets?: Array<{ entityId: string }> };
+  if (data.family === 'mdm') {
+    return [
+      'Translators of this class (call them; the runtime details are flat, the record is nested):',
+      `- this.fromMdm(read: MdmEntityReadResult): ${data.entityId}Record`,
+      `- this.toMdmDetails(input: ${data.entityId}Record): MdmEntityCreateDetails`,
+      '- this.toMdmPatch(patch): the flat patch for entity.update',
+    ].join('\n');
+  }
+  const targets = data.mdmTargets ?? [];
+  if (!targets.length) return 'Translators of this class: none.';
+  return ['Translators of this class (call them; the runtime details are flat, the record is nested):', ...targets.map(target => `- this.fromMdm${target.entityId}(read: MdmEntityReadResult): ${target.entityId}Record`)].join('\n');
+}
+
 export async function humanFor(project: number, moduleName: string, units: readonly M12Unit[], arg: string): Promise<string> {
   const parsed = parseFunctionArg(arg);
   if (!parsed) return `Unknown function ${arg}.`;
@@ -328,6 +344,7 @@ export async function humanFor(project: number, moduleName: string, units: reado
     `Function: ${arg}`,
     `Signature (the first line of the answer, exactly as given, then the body): ${methodHead(fn, `${adapter.data.entityId}Record`)}`,
     `Entry: ${JSON.stringify(fn)}`,
+    translatorsText(adapter),
     `Catalog: ${fn.catalog}`,
     `Writes: ${JSON.stringify(fn.writes ?? [])}`,
     `Binding: ${adapter.data.binding.kind === 'table' ? `table ${adapter.data.binding.artifactId}` : 'mdm facade'}`,
