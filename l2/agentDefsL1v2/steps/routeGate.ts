@@ -72,7 +72,6 @@ export function checkRouteAnswer(pack: RoutePackage, answer: unknown, project: n
 
   for (const usecase of usecases) checkUsecase(usecase, pack, accessGrants, errors);
   checkOneReadingPerCause(usecases, pack, errors);
-  checkNewUsecases(usecases, pack, errors);
   return errors;
 }
 
@@ -333,22 +332,6 @@ export function usecaseOperation(usecase: Record<string, unknown>): string {
   const first = reads[0];
   if (asRecord(usecase.paging) || String(first.capability ?? '').startsWith('locate.')) return `${String(first.entity ?? '')} list`;
   return `${String(reads[0].entity ?? '')} read`;
-}
-
-/** Convention 47. A new use case that does the operation of a catalog one is refused unless it says `newBecause`. */
-function checkNewUsecases(usecases: Array<Record<string, unknown>>, pack: RoutePackage, errors: string[]): void {
-  const known = new Map<string, string>();
-  for (const item of pack.catalog) if (item.operation && !known.has(item.operation)) known.set(item.operation, item.id);
-  const inCatalog = new Set(pack.catalog.map(item => item.id));
-  for (const usecase of usecases) {
-    const id = String(usecase.usecaseId ?? '');
-    if (inCatalog.has(id)) continue;
-    const operation = usecaseOperation(usecase);
-    const same = operation ? known.get(operation) : undefined;
-    if (!same) continue;
-    if (typeof usecase.newBecause === 'string' && usecase.newBecause.trim()) continue;
-    errors.push(`usecase: "${id}" does the operation "${operation}" of the catalog use case "${same}"; call "${same}" (write it again under the same id in usecases if it needs more) or give newBecause (convention 47)`);
-  }
 }
 
 /** Convention 46. The input fields a use case requires: each call needs an origin for every one. */

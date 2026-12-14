@@ -363,7 +363,7 @@ void test('d1_469 s4: every required input has an origin in args (convention 46)
   assert.deepEqual(checkRouteAnswer(buildRoutePackage(inventory, item.routeId), structuredClone(item.answer), item.project, inventory.grants).filter(error => error.includes('convention 46')), []);
 });
 
-void test('d1_469 s4: a use case is an operation: a second list of the same entity needs newBecause (convention 47)', () => {
+void test('d1_469 s4: a second use case of the same operation is not refused by the gate (convention 47 is asked in the prompt and counted in the report)', () => {
   const built = answers();
   const list = built.find(item => String(item.answer.route) === 'manutencaoFrota.inicio_gestor.resumoFrota');
   if (!list) throw new Error('list route missing');
@@ -377,9 +377,6 @@ void test('d1_469 s4: a use case is an operation: a second list of the same enti
   const copy = structuredClone(source);
   copy.usecaseId = 'listarMaisUmaVez';
   (answer.usecases as Array<Record<string, unknown>>).push(copy);
-  const refused = checkRouteAnswer(buildRoutePackage(inventory, other.routeId, catalog), answer, other.project, inventory.grants);
-  assert.ok(refused.some(error => /"listarMaisUmaVez" does the operation "[A-Za-z]+ list" of the catalog use case "listarVeiculos".*\(convention 47\)/u.test(error)), refused.join(' | '));
-  copy.newBecause = 'a reason';
-  const allowed = checkRouteAnswer(buildRoutePackage(inventory, other.routeId, catalog), answer, other.project, inventory.grants);
-  assert.equal(allowed.some(error => error.includes('convention 47')), false, allowed.join(' | '));
+  const errors = checkRouteAnswer(buildRoutePackage(inventory, other.routeId, catalog), answer, other.project, inventory.grants);
+  assert.equal(errors.some(error => error.includes('convention 47')), false, errors.join(' | '));
 });
