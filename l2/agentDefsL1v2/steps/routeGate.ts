@@ -105,6 +105,9 @@ function checkUsecase(usecase: Record<string, unknown>, pack: RoutePackage, acce
     const at = aliases.filter(item => item.order < numberOr(read.order, 0)).map(item => item.name);
     const ctx = base({ aliases: at, readOrder: numberOr(read.order, 0) });
     checkEntityCapability(String(read.entity ?? ''), String(read.store ?? ''), String(read.capability ?? ''), pack, errors);
+    if (read.aggregate && read.store === 'module' && read.capability !== 'listByForeignKey') {
+      errors.push(`capability: ${id}/${String(read.as ?? '')} has an aggregate on a module table, which uses listByForeignKey, never "${String(read.capability ?? '')}" (convention 28)`);
+    }
     checkOriginTree(read.where, ctx, errors, `${id}/where`, false);
     scanProse(read.onlyIf, ctx, errors, `${id}/onlyIf`);
   }

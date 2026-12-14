@@ -103,7 +103,7 @@ This holds for every def. The materializer always applies it the same way, witho
 25. **Signature:** `usecase(input, ctx, want?)`. The use-case code lives on the same path as the def, with `.ts` in place of `.defs.ts`, and the exported function has the `usecaseId` name. The route follows the page request file, as today.
 26. **Sort:** the `id` tie-break is a plain text comparison; `localeCompare('pt-BR')` uses the default options.
 27. **MDM:** `locate.byTag` with `all: true` walks every page of the port. The record has `tags: string[]` and `version` at the root.
-28. **A read with `aggregate`** uses the port aggregation method on the same key (for example, max by foreign key). That wins over table 17.
+28. **A read with `aggregate`** uses the port aggregation method on the same key (for example, max by foreign key). That wins over table 17. On a module table that is `listByForeignKey` with `aggregate`, never `locate.byColumn`.
 
 ## Complement (third blind read, remaining pages)
 29. **A read with `notFound`** always runs, even with no check that uses it: it is the existence check ("the pointed-to record exists"). A read used only by the output runs when some requested field depends on it.

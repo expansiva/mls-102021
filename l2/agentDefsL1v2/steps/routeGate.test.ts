@@ -271,3 +271,21 @@ void test('d1_469 s4: search.fields is an input origin, a record path is refused
     assert.ok(errors.some(error => /search\.fields: .*not a path of the record \(convention 18\)/u.test(error)), `${fields}: ${errors.join(' | ')}`);
   }
 });
+
+void test('d1_469 s4: an aggregate on a module table must use listByForeignKey (convention 28)', () => {
+  const built = answers();
+  const list = built.find(item => String(item.answer.route) === 'manutencaoFrota.inicio_gestor.resumoFrota');
+  if (!list) throw new Error('list route missing');
+  const answer = structuredClone(list.answer);
+  const reads = (answer.usecases as Array<Record<string, unknown>>).flatMap(item => asReadList(item.reads));
+  const aggregated = reads.find(read => read.aggregate && read.store === 'module');
+  if (!aggregated) throw new Error('fixture has no aggregate read on a module table');
+  assert.deepEqual(checkRouteAnswer(buildRoutePackage(inventory, list.routeId), structuredClone(list.answer), list.project, inventory.grants), []);
+  aggregated.capability = 'locate.byColumn';
+  const errors = checkRouteAnswer(buildRoutePackage(inventory, list.routeId), answer, list.project, inventory.grants);
+  assert.ok(errors.some(error => /aggregate on a module table.*\(convention 28\)/u.test(error)), errors.join(' | '));
+});
+
+function asReadList(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object') : [];
+}
