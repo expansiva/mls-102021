@@ -65,7 +65,7 @@ export async function continueAfterRoute(
   const next = pending.length
     ? routeStep(routePrompt(moduleName, pending[0], project, pages, pending.slice(1)))
     : await nextAfterRoutes(project, moduleName, pages, 0, false);
-  intents.push(addStep(context, parentStep.stepId, next));
+  insertBeforeFirstStatus(intents, addStep(context, parentStep.stepId, next));
   return intents;
 }
 
@@ -84,7 +84,7 @@ export async function continueAfterBlind(
   const project = Number(raw.project);
   const pages = stringArray(raw.pages);
   const next = await nextAfterRoutes(project, moduleName, pages, Number(raw.pageIndex) + 1, false);
-  intents.push(addStep(context, parentStep.stepId, next));
+  insertBeforeFirstStatus(intents, addStep(context, parentStep.stepId, next));
   return intents;
 }
 
@@ -245,6 +245,13 @@ function readCursor(prompt: string): Record<string, unknown> | null {
 
 function failed(intents: readonly mls.msg.AgentIntent[]): boolean {
   return intents.some(item => item.type === 'update-status' && item.status === 'failed');
+}
+
+/** The host closes the parent when its only child completes. The next child has to exist before that status. */
+function insertBeforeFirstStatus(intents: mls.msg.AgentIntent[], intent: mls.msg.AgentIntent): void {
+  const index = intents.findIndex(item => item.type === 'update-status');
+  if (index < 0) intents.push(intent);
+  else intents.splice(index, 0, intent);
 }
 
 function queued(intents: readonly mls.msg.AgentIntent[]): boolean {

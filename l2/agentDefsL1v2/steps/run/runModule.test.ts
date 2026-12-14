@@ -155,31 +155,71 @@ function reply(step: mls.msg.AIAgentStep, tool: string, answer: unknown): void {
   } as unknown as mls.msg.AIAgentStep['interaction'];
 }
 
+interface LiveStep {
+  stepId: number;
+  status: string;
+  parentStepId: number;
+}
+
+/**
+ * The real host refuses add-step once the parent is completed.
+ * A step becomes completed on update-status completed. The parent becomes completed when every child is.
+ */
+function applyHost(steps: Map<number, LiveStep>, children: Map<number, number[]>, intents: mls.msg.AgentIntent[], assign: (intent: mls.msg.AgentIntentAddStep) => void): void {
+  for (const intent of intents) {
+    if (intent.type === 'add-step') {
+      const parent = steps.get(intent.parentStepId);
+      if (parent?.status === 'completed') {
+        throw new Error(`HTTP 409 Parent step cannot be modified, parentStepId=${intent.parentStepId}, status=completed`);
+      }
+      assign(intent);
+      const step = intent.step as mls.msg.AIAgentStep;
+      steps.set(step.stepId, { stepId: step.stepId, status: 'waiting_human_input', parentStepId: intent.parentStepId });
+      const list = children.get(intent.parentStepId) ?? [];
+      list.push(step.stepId);
+      children.set(intent.parentStepId, list);
+      continue;
+    }
+    if (intent.type !== 'update-status' || intent.status !== 'completed') continue;
+    const step = steps.get(intent.stepId);
+    if (step) step.status = 'completed';
+    const ids = children.get(intent.parentStepId) ?? [];
+    if (ids.length && ids.every(id => steps.get(id)?.status === 'completed')) {
+      const parent = steps.get(intent.parentStepId);
+      if (parent) parent.status = 'completed';
+    }
+  }
+}
+
 /** Drives the steps the host would run. Counts every prompt sent to the model. */
 async function drive(ctx: mls.msg.ExecutionContext, parent: mls.msg.AIAgentStep, opened: mls.msg.AgentIntent[], answers: Map<string, Record<string, unknown>>): Promise<{ modelCalls: number; catalogFed: boolean }> {
   const agent = createAgent();
   const queue: mls.msg.AIAgentStep[] = [];
+  const steps = new Map<number, LiveStep>();
+  const children = new Map<number, number[]>();
+  parent.status = 'waiting_human_input';
+  steps.set(parent.stepId, { stepId: parent.stepId, status: parent.status, parentStepId: 0 });
   let nextId = 2;
   let modelCalls = 0;
   let catalogFed = false;
-  const take = (intents: mls.msg.AgentIntent[]) => {
-    for (const intent of intents) {
-      if (intent.type !== 'add-step') continue;
+  const apply = (intents: mls.msg.AgentIntent[]) => {
+    applyHost(steps, children, intents, intent => {
       const plan = intent.step.planning?.planId;
-      if (plan !== 'route' && plan !== 'blind' && plan !== 'publish') continue;
+      if (plan !== 'route' && plan !== 'blind' && plan !== 'publish') return;
       const step = intent.step as mls.msg.AIAgentStep;
       step.stepId = nextId;
       nextId += 1;
       queue.push(step);
-    }
+    });
   };
-  take(opened);
+  apply(opened);
   let seq = 1;
   while (queue.length) {
     const step = queue.shift();
     if (!step) break;
     const prepared = await agent.beforePromptStep!(meta(), ctx, parent, step, seq);
     seq += 1;
+    apply(prepared);
     const ready = prepared.find((intent): intent is mls.msg.AgentIntentPromptReady => intent.type === 'prompt_ready');
     if (step.planning?.planId === 'publish') {
       assert.equal(ready, undefined);
@@ -202,7 +242,7 @@ async function drive(ctx: mls.msg.ExecutionContext, parent: mls.msg.AIAgentStep,
     seq += 1;
     const status = done.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
     assert.notEqual(status?.status, 'failed', status?.traceMsg);
-    take(done);
+    apply(done);
   }
   return { modelCalls, catalogFed };
 }
