@@ -24,6 +24,7 @@ import {
   inputHash,
   isPending,
   joinAdapter,
+  methodHead,
   type AcceptedFunction,
 } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
 import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
@@ -320,6 +321,7 @@ export async function humanFor(project: number, moduleName: string, units: reado
   const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function);
   const lines = [
     `Function: ${arg}`,
+    `Signature (the first line of the answer, exactly as given, then the body): ${methodHead(fn, `${adapter.data.entityId}Record`)}`,
     `Entry: ${JSON.stringify(fn)}`,
     `Catalog: ${fn.catalog}`,
     `Writes: ${JSON.stringify(fn.writes ?? [])}`,

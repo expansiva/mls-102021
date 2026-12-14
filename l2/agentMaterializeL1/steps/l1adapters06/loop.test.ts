@@ -301,3 +301,9 @@ void test('d1_473 s3: the real host trace line (with totalTokens) is read, as a 
   assert.deepEqual(answeredTrace([JSON.stringify({ title: 'Processing', ok: true, trace: ['starting', line] })]), expected);
   assert.equal(answeredTrace(['no provider line here']), null);
 });
+
+void test('d1_473 s3: the call input gives the exact signature, with the record name and not the placeholder Row', () => {
+  const source = readFileSync(fileURLToPath(new URL('loop.ts', import.meta.url)), 'utf8');
+  assert.match(source, /Signature \(the first line of the answer, exactly as given, then the body\): \$\{methodHead\(fn, `\$\{adapter\.data\.entityId\}Record`\)\}/u);
+  assert.match(promptText(), /never `Row`/u);
+});
