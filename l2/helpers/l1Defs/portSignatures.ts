@@ -16,7 +16,7 @@ export interface CapabilitySignature {
 }
 
 const page = (withDefault: boolean): PortParam[] => [
-  { name: 'orderBy', type: 'string', optional: true },
+  { name: 'orderBy', type: 'OrderBy', optional: true },
   withDefault
     ? { name: 'limit', type: 'number', optional: true, default: 20 }
     : { name: 'limit', type: 'number', optional: true },

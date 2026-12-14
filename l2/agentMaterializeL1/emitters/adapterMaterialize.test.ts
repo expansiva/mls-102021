@@ -112,6 +112,8 @@ test('the three fleet tables compile and a second write does nothing', () => {
         assert.match(emitted.source, /satisfies TableDefinition/u);
         assert.ok(emitted.report.some(line => line.includes('veiculoId')));
       }
+      assert.equal(emitted.source.includes('"columns": [\n        "id"\n      ]'), false, name);
+      assert.equal(built.table.data.indexes.includes('id'), false, name);
     }
     const diagnostics = typecheckStrict(dir);
     assert.equal(diagnostics, '', diagnostics);

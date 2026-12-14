@@ -122,6 +122,7 @@ test('each fixture port compiles, names every function, and a second run writes 
     const searchNote = 'search columns are not structured in the L4';
     assert.equal(ordemSource.split(searchNote).length - 1, 1);
     assert.match(ordemSource, /locate_byText\(text: string\): Promise</u);
+    assert.match(abastecimento, /orderBy\?: \{ field: "id" \| "veiculoId" \| "data"; direction: "asc" \| "desc" \}/u);
     assert.match(abastecimento, /locate_byColumn\([^)]*\): Promise<\{ items: AbastecimentoRecord\[\]; pageSize: number \}>/u);
     assert.match(ordemSource, /locate_byColumn\([^)]*\): Promise<\{ items: OrdemManutencaoRecord\[\]; pageSize: number \}>/u);
     const motorista = files.get(`_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/MotoristaPort.ts`) ?? '';
@@ -143,6 +144,14 @@ test('each fixture port compiles, names every function, and a second run writes 
     assert.match(abastecimento, /create\(record: Omit<AbastecimentoRecord, "id" \| "version">\)/u);
     assert.match(plano, /create\(record: Omit<PlanoManutencaoRecord, "id" \| "version">\)/u);
     assert.match(ordemSource, /update\(where: \{[^}]*\}, patch: Partial<Omit<OrdemManutencaoRecord, "id" \| "version">>\)/u);
+    writeFileSync(path.join(dir, 'orderByString.ts'), [
+      "import type { AbastecimentoPort } from './AbastecimentoPort.js';",
+      'export function refuseStringOrder(port: AbastecimentoPort): void {',
+      '  // @ts-expect-error orderBy is { field, direction }, not a string',
+      "  port.locate_byColumn({}, 'id');",
+      '}',
+      '',
+    ].join('\n'));
     writeFileSync(path.join(dir, 'derivedWrite.ts'), [
       "import type { OrdemManutencaoPort } from './OrdemManutencaoPort.js';",
       'export function refuseDerived(port: OrdemManutencaoPort): void {',

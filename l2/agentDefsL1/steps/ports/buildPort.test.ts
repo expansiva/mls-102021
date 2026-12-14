@@ -606,6 +606,28 @@ test('d1_472 s7: edit.platformFields writes only the fields the L4 phrase names'
   );
 });
 
+test('d1_473 s4d1: orderBy is the runtime object of indexed columns', () => {
+  const entities = frotaEntities();
+  const options = { entities };
+  const expected: Record<string, string> = {
+    'Abastecimento.defs.ts': '{ field: "id" | "veiculoId" | "data"; direction: "asc" | "desc" }',
+    'OrdemManutencao.defs.ts': '{ field: "id" | "veiculoId" | "planoManutencaoId" | "motivo" | "dataEntrada" | "dataSaida"; direction: "asc" | "desc" }',
+    'PlanoManutencao.defs.ts': '{ field: "id" | "veiculoId"; direction: "asc" | "desc" }',
+  };
+  for (const [name, type] of Object.entries(expected)) {
+    const port = assemblePort('manutencaoFrota', fixtureEntity(name), null, options).port;
+    const fn = port.data.functions.find(item => item.function === 'locate_byColumn');
+    assert.equal(fn?.params.find(param => param.name === 'orderBy')?.type, type, name);
+    assert.equal(fn?.params.find(param => param.name === 'orderBy')?.optional, true, name);
+  }
+  for (const name of ['Veiculo.defs.ts', 'Motorista.defs.ts']) {
+    const port = assemblePort('manutencaoFrota', fixtureEntity(name), null, options).port;
+    for (const fn of port.data.functions) {
+      assert.equal(fn.params.some(param => param.name === 'orderBy'), false, `${name} ${fn.function}`);
+    }
+  }
+});
+
 test('d1_472 s6d: column locate returns the page envelope and user locate returns nextCursor', () => {
   const entities = frotaEntities();
   const options = { entities };

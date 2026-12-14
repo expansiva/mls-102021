@@ -163,8 +163,11 @@ function indexed(entity: Record<string, unknown>, name: string): boolean {
   return row?.indexed === true;
 }
 
-function indexesOf(entity: Record<string, unknown>, columns: readonly TableColumn[]): string[] {
-  return columns.filter(column => indexed(entity, column.name)).map(column => column.name);
+function indexesOf(entity: Record<string, unknown>, columns: readonly TableColumn[], primaryKey: readonly string[]): string[] {
+  return columns
+    .filter(column => indexed(entity, column.name))
+    .map(column => column.name)
+    .filter(name => !(primaryKey.length === 1 && primaryKey[0] === name));
 }
 
 function uniqueKeysOf(entity: Record<string, unknown>): { keys: TableUniqueKey[]; gap: boolean } {
@@ -385,7 +388,7 @@ function tableDef(moduleName: string, entityId: string, source: string, entity: 
     columns: columns.columns,
     primaryKey,
     foreignKeys: foreign.keys,
-    indexes: indexesOf(entity, columns.columns),
+    indexes: indexesOf(entity, columns.columns, primaryKey),
     uniqueKeys: unique.keys,
   };
   if (state.state) data.state = state.state;

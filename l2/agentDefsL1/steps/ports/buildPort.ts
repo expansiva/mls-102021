@@ -479,19 +479,33 @@ function prop(name: string): string {
   return /^[A-Za-z_$][\w$]*$/u.test(name) ? name : JSON.stringify(name);
 }
 
-function whereType(entity: Record<string, unknown>): { type: string; missing: string | null } {
+function indexedColumns(entity: Record<string, unknown>): { columns: Array<{ path: string; row: Record<string, unknown> }>; missing: string | null } {
   const columns: Array<{ path: string; row: Record<string, unknown> }> = [];
   walkFields(record(record(entity.record)?.fields), '', (path, row) => {
     if (row.indexed === true) columns.push({ path, row });
   });
-  if (columns.length === 0) return { type: '', missing: 'indexedColumns' };
+  if (columns.length === 0) return { columns: [], missing: 'indexedColumns' };
+  return { columns, missing: null };
+}
+
+function whereType(entity: Record<string, unknown>): { type: string; missing: string | null } {
+  const indexed = indexedColumns(entity);
+  if (indexed.missing) return { type: '', missing: indexed.missing };
   const parts: string[] = [];
-  for (const column of columns) {
+  for (const column of indexed.columns) {
     const type = tsOf(column.row);
     if (!type) return { type: '', missing: `type:${column.path}` };
     parts.push(`${prop(column.path)}?: ${type}`);
   }
   return { type: `{ ${parts.join('; ')} }`, missing: null };
+}
+
+/** Same indexed columns as `where`. Shape matches `IFindManyInput.orderBy` in the runtime. */
+function orderByType(entity: Record<string, unknown>): { type: string; missing: string | null } {
+  const indexed = indexedColumns(entity);
+  if (indexed.missing) return { type: '', missing: indexed.missing };
+  const union = indexed.columns.map(column => JSON.stringify(column.path)).join(' | ');
+  return { type: `{ field: ${union}; direction: "asc" | "desc" }`, missing: null };
 }
 
 function recordFields(entity: Record<string, unknown>): string[] {
@@ -653,7 +667,7 @@ function namespacePatch(writes: readonly string[], moduleName: string, entity: R
   return { type: `{ details: { ${prop(moduleName)}?: { ${parts.join('; ')} } } }`, missing: null };
 }
 
-const PLACEHOLDER_TYPES = new Set(['Where', 'SearchFields', 'ForeignKey', 'Status', 'MdmField', 'MdmRecord', 'PlatformPatch', 'NamespacePatch']);
+const PLACEHOLDER_TYPES = new Set(['Where', 'OrderBy', 'SearchFields', 'ForeignKey', 'Status', 'MdmField', 'MdmRecord', 'PlatformPatch', 'NamespacePatch']);
 
 /** `derived` paths. Top-level ones can stay an `Omit`. A nested one needs a written type, because `Omit` does not reach inside an object. */
 function derivedPaths(entity: Record<string, unknown>): { top: string[]; nested: string[] } {
@@ -758,6 +772,11 @@ function signatureOf(
     const where = whereType(entity);
     if (where.missing) return seal(params, returns, where.missing);
     setType('where', where.type);
+  }
+  if (params.some(item => item.type === 'OrderBy')) {
+    const order = orderByType(entity);
+    if (order.missing) return seal(params, returns, order.missing);
+    setType('orderBy', order.type);
   }
   if (id === 'listByForeignKey') {
     const keys = recordFields(entity);

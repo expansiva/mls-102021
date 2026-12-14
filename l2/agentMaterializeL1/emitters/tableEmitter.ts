@@ -99,16 +99,22 @@ function defaultSql(value: string | number | boolean | null): string {
   return `'${value.replace(/'/gu, "''")}'`;
 }
 
+function sameAsPrimaryKey(columns: readonly string[], primaryKey: readonly string[]): boolean {
+  return columns.length === primaryKey.length && columns.every((column, index) => column === primaryKey[index]);
+}
+
 function emitIndexes(table: L1TableDef, report: string[]): Array<Record<string, unknown>> {
   const indexes: Array<Record<string, unknown>> = [];
   const seen = new Set<string>();
   for (const column of table.data.indexes) {
+    if (sameAsPrimaryKey([column], table.data.primaryKey)) continue;
     const name = `${repositoryNameOf(table.data.entityId)}_${column}`;
     if (seen.has(name)) continue;
     seen.add(name);
     indexes.push({ name, columns: [column] });
   }
   for (const key of table.data.uniqueKeys) {
+    if (sameAsPrimaryKey(key.columns, table.data.primaryKey)) continue;
     const name = `${repositoryNameOf(table.data.entityId)}_${key.columns.join('_')}_uk`;
     indexes.push({
       name,
