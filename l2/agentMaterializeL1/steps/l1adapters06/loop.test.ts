@@ -13,7 +13,7 @@ import { allowedCalls } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMa
 import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1Adapters.js';
 import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterFn.js';
 import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterJoin.js';
-import { MAX_PARALLEL, PROGRESS_TITLE, promptText, useAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { answeredTrace, MAX_PARALLEL, PROGRESS_TITLE, promptText, useAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
 
 const PROJECT = 1;
 const MODULE = 'alpha';
@@ -292,4 +292,12 @@ test('only, the call limit and the cost ceiling cut the fan-out', async () => {
   const second = await worker.beforePromptStep!(worker, ctx, costParent, step(9, 'BoxAdapter.count', 'fn2'), 7, 'BoxAdapter.count');
   assert.match(second.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /cost/);
   assert.equal(second.some(item => item.type === 'prompt_ready'), false);
+});
+
+void test('d1_473 s3: the real host trace line (with totalTokens) is read, as a line and wrapped in JSON', () => {
+  const line = "provider: openai model:gpt-6.1-terra alias:code user:'u@x' inputTokens:2810 outputTokens:48 totalTokens:2858 cost:$0.0037 llmTime: 00:00:02.762";
+  const expected = { model: 'gpt-6.1-terra', fallback: false, inputTokens: 2810, outputTokens: 48, cost: 0.0037, seconds: 2.762 };
+  assert.deepEqual(answeredTrace(['starting', line, 'finished']), expected);
+  assert.deepEqual(answeredTrace([JSON.stringify({ title: 'Processing', ok: true, trace: ['starting', line] })]), expected);
+  assert.equal(answeredTrace(['no provider line here']), null);
 });

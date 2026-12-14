@@ -99,6 +99,8 @@ export interface ModelCallRow {
   seconds: number;
   attempts: number;
   outcome: 'accepted' | 'repair' | 'refused';
+  /** Why the answer was refused (repair and refused rows), so a repair is explained in the report. */
+  problems?: string[];
 }
 
 interface CallLog {
@@ -107,12 +109,35 @@ interface CallLog {
   calls: ModelCallRow[];
 }
 
-const TRACE_LINE = /provider:\s*\S+\s+model:\s*(\S+)[\s\S]*?inputTokens:\s*(\d+)\s+outputTokens:\s*(\d+)\s+cost:\$(\d+(?:\.\d+)?)\s+llmTime:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/u;
+// The host line: `provider: openai model:gpt-6.1-terra alias:code user:'…' inputTokens:2810 outputTokens:48 totalTokens:2858 cost:$0.0037 llmTime: 00:00:02.762`.
+// `totalTokens` sits between the output tokens and the cost (d1_473 s3: the first regex missed it and every call logged zero).
+const TRACE_LINE = /provider:\s*\S+\s+model:\s*(\S+)[\s\S]*?inputTokens:\s*(\d+)\s+outputTokens:\s*(\d+)\s+(?:totalTokens:\s*\d+\s+)?cost:\$(\d+(?:\.\d+)?)\s+llmTime:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/u;
+
+/** A trace entry can be a line, or a JSON text `{"trace":[…lines]}` (what the parent of a parallel call keeps). Both are read. */
+function flattenTrace(trace: readonly string[]): string[] {
+  const lines: string[] = [];
+  for (const entry of trace) {
+    if (entry.startsWith('{')) {
+      try {
+        const parsed: unknown = JSON.parse(entry);
+        const inner = parsed && typeof parsed === 'object' ? (parsed as { trace?: unknown }).trace : undefined;
+        if (Array.isArray(inner)) {
+          for (const item of inner) if (typeof item === 'string') lines.push(item);
+          continue;
+        }
+      } catch {
+        // not JSON: the entry is read as a line below
+      }
+    }
+    lines.push(entry);
+  }
+  return lines;
+}
 
 export function answeredTrace(trace: readonly string[]): Omit<ModelCallRow, 'arg' | 'attempts' | 'outcome'> | null {
   let answer: Omit<ModelCallRow, 'arg' | 'attempts' | 'outcome'> | null = null;
   let fallback = false;
-  for (const line of trace) {
+  for (const line of flattenTrace(trace)) {
     if (/stage:\s*primary/u.test(line) && /ERROR\(/u.test(line)) fallback = true;
     if (/ERROR\(/u.test(line)) continue;
     const match = TRACE_LINE.exec(line);
@@ -353,7 +378,7 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
   }
   await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems }, null, 2)}\n`);
   const outcome = attempts >= FAILURES_BEFORE_STOP ? 'refused' : 'repair';
-  await pushCall(project, moduleName, { ...meta, arg, attempts, outcome });
+  await pushCall(project, moduleName, { ...meta, arg, attempts, outcome, problems });
   await addCost(project, moduleName, meta.cost);
   return { outcome, problems, attempts };
 }
@@ -374,6 +399,7 @@ export function formatReport(moduleName: string, calls: readonly ModelCallRow[],
   lines.push('', '## Calls');
   for (const call of calls) {
     lines.push(`- ${call.arg} model ${call.model} reserve ${call.fallback} in ${call.inputTokens} out ${call.outputTokens} cost ${call.cost} seconds ${call.seconds} attempts ${call.attempts} ${call.outcome}`);
+    for (const problem of call.problems ?? []) lines.push(`  - ${problem}`);
   }
   const accepted = calls.filter(call => call.outcome === 'accepted').map(call => call.arg);
   const repaired = calls.filter(call => call.outcome === 'accepted' && call.attempts > 1).map(call => call.arg);
