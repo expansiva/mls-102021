@@ -5,6 +5,7 @@ import { blindStep } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
 import type { BlindPoint } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
 import { packageHash, priorCatalog, readStoredRoute, refusalIntents, routeStep } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
 import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
+import { CALL_LIMIT_MESSAGE, callLimit, closeRunState, countCall, openRunState } from '/_102021_/l2/agentDefsL1v2/steps/run/callLimit.js';
 import { publishModule, type PublishRoute } from '/_102021_/l2/agentDefsL1v2/steps/publish/runPublish.js';
 import { buildRoutePackage, renderRoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
 
@@ -36,6 +37,7 @@ export async function startRun(agent: IAgentMeta, context: mls.msg.ExecutionCont
     throw error;
   }
   const pages = pageIds(inventory);
+  await openRunState(project, moduleName, context.task?.PK || '', callLimit(inventory.routes.length, pages.length));
   const pending: string[] = [];
   for (const route of inventory.routes) {
     if (await samePackage(project, moduleName, route.routeId, inventory)) continue;
@@ -88,6 +90,26 @@ export async function continueAfterBlind(
   return intents;
 }
 
+/**
+ * Counts the model call of a route or blind step of the run. When the run is over its limit, the step fails with the reason
+ * and nothing else is scheduled or published. Returns null when the call may go on.
+ */
+export async function guardCall(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+): Promise<mls.msg.AgentIntent[] | null> {
+  const raw: unknown = JSON.parse(step.prompt || '{}');
+  const cursor = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as { moduleName?: unknown; project?: unknown } : {};
+  const moduleName = String(cursor.moduleName ?? '');
+  const project = Number(cursor.project);
+  if (!moduleName || !Number.isInteger(project) || project <= 0) return null;
+  const stopped = await countCall(project, moduleName, context.task?.PK || '', step.stepId);
+  if (!stopped) return null;
+  return [updateStatus(context, parentStep, step, hookSequential, 'failed', `${CALL_LIMIT_MESSAGE} Limit ${stopped.limit}, calls ${stopped.calls}, last step ${stopped.lastStep}.`)];
+}
+
 /** Publish reads the accepted routes and the blind reports. It does not call the model. */
 export async function beforePublish(
   context: mls.msg.ExecutionContext,
@@ -104,6 +126,7 @@ export async function beforePublish(
     const message = error instanceof Error ? error.message : String(error);
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', message)];
   }
+  await closeRunState(project, moduleName, context.task?.PK || '');
   return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Published ${moduleName}.`, 'input')];
 }
 

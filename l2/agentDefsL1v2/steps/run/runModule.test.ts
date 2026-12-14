@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1v2/agentDefsL1v2.js';
+import { openRunState, readRunState } from '/_102021_/l2/agentDefsL1v2/steps/run/callLimit.js';
 import { BLIND_TOOL } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
 import { ROUTE_TOOL } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
 
@@ -192,7 +193,7 @@ function applyHost(steps: Map<number, LiveStep>, children: Map<number, number[]>
 }
 
 /** Drives the steps the host would run. Counts every prompt sent to the model. */
-async function drive(ctx: mls.msg.ExecutionContext, parent: mls.msg.AIAgentStep, opened: mls.msg.AgentIntent[], answers: Map<string, Record<string, unknown>>, blindPoints?: (pageId: string) => unknown[], limit = 400): Promise<{ modelCalls: number; catalogFed: boolean }> {
+async function drive(ctx: mls.msg.ExecutionContext, parent: mls.msg.AIAgentStep, opened: mls.msg.AgentIntent[], answers: Map<string, Record<string, unknown>>, blindPoints?: (pageId: string) => unknown[], limit = 400): Promise<{ modelCalls: number; catalogFed: boolean; stopped?: string }> {
   const agent = createAgent();
   const queue: mls.msg.AIAgentStep[] = [];
   const steps = new Map<number, LiveStep>();
@@ -220,6 +221,8 @@ async function drive(ctx: mls.msg.ExecutionContext, parent: mls.msg.AIAgentStep,
     const prepared = await agent.beforePromptStep!(meta(), ctx, parent, step, seq);
     seq += 1;
     apply(prepared);
+    const refused = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status' && intent.status === 'failed');
+    if (refused && step.planning?.planId !== 'publish') return { modelCalls, catalogFed, stopped: refused.traceMsg };
     const ready = prepared.find((intent): intent is mls.msg.AgentIntentPromptReady => intent.type === 'prompt_ready');
     if (step.planning?.planId === 'publish') {
       assert.equal(ready, undefined);
@@ -319,4 +322,30 @@ test('d1_469 s4: a blind read that always sends a route back does not start the 
   const firstOfPage = (pageId: string) => [...answers.keys()].find(route => route.split('.')[1] === pageId) ?? '';
   const run = await drive(ctx, parent, opened, answers, pageId => [{ where: firstOfPage(pageId), question: 'Is this what the business wants?', kind: 'business' }], 120);
   assert.ok(run.modelCalls <= 15 + 8 + 16, `${run.modelCalls} model calls: each route returns once and each page is read twice at most`);
+});
+
+test('d1_469 s4: the run stops at the call limit, writes the reason in report.json and publishes nothing (round 3 had no limit)', async () => {
+  const host = readyHost();
+  const answers = targetAnswers();
+  const agent = createAgent();
+  const command = `@@agentDefsL1v2 ${MODULE} /run`;
+  const ctx = context(command);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const state = await readRunState(PROJECT, MODULE);
+  assert.equal(state?.limit, 6 * 15 + 2 * 8, 'the limit is 6 per route and 2 per page');
+  assert.equal(state?.calls, 0);
+  assert.equal(state?.taskId, 'task-1');
+  await openRunState(PROJECT, MODULE, 'task-1', 10);
+  const run = await drive(ctx, parent, opened, answers);
+  assert.equal(run.modelCalls, 10, 'ten calls went to the model, the eleventh was refused');
+  assert.match(run.stopped ?? '', /^RUN_CALL_LIMIT: .*Limit 10, calls 10, last step \d+\./u);
+  const report = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1v2`, shortName: 'report', extension: '.json' })];
+  assert.ok(report);
+  const body = JSON.parse(report.content) as { stoppedBy: string; limit: number; calls: number; lastStep: number };
+  assert.deepEqual({ stoppedBy: body.stoppedBy, limit: body.limit, calls: body.calls }, { stoppedBy: 'callLimit', limit: 10, calls: 10 });
+  assert.ok(body.lastStep > 0);
+  const written = Object.values(host.files).filter(file => file.content && file.content.includes('"artifactType"') && file.content.includes('l1Endpoint'));
+  assert.equal(written.length, 0, 'no endpoint def was published');
+  assert.equal((await readRunState(PROJECT, MODULE))?.active, false);
 });

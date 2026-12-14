@@ -3,7 +3,7 @@
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { prepareBlindPrompt, finishBlindAttempt } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
 import { finishRouteAttempt, prepareRoutePrompt, startRoute } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
-import { beforePublish, continueAfterBlind, continueAfterRoute, isRunCommand, startRun } from '/_102021_/l2/agentDefsL1v2/steps/run/runModule.js';
+import { beforePublish, continueAfterBlind, continueAfterRoute, guardCall, isRunCommand, startRun } from '/_102021_/l2/agentDefsL1v2/steps/run/runModule.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -31,6 +31,10 @@ async function beforePromptStep(
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
+  if (step.planning?.planId === 'route' || step.planning?.planId === 'blind') {
+    const stopped = await guardCall(context, parentStep, step, hookSequential);
+    if (stopped) return stopped;
+  }
   if (step.planning?.planId === 'route') return prepareRoutePrompt(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'blind') return prepareBlindPrompt(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'publish') return beforePublish(context, parentStep, step, hookSequential);
