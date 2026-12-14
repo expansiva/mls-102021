@@ -117,7 +117,9 @@ function scalarType(field: PortField): string {
 
 function jsDoc(fn: PortFunction): string {
   const body = fn.description.replace(/\*\//gu, '* /');
-  const inner = body.split('\n').map(line => `   * ${line}`.trimEnd());
+  const lines = body.split('\n');
+  if (fn.missingFromL4?.includes('searchFields')) lines.push('search columns are not structured in the L4');
+  const inner = lines.map(line => `   * ${line}`.trimEnd());
   return ['  /**', ...inner, '   */'].join('\n');
 }
 

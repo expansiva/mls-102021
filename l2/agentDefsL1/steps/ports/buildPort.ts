@@ -30,6 +30,8 @@ export interface PortFunction {
   returns: string;
   /** Fields this `edit_*` may change. Absent on every other function. */
   writes?: string[];
+  /** What the L4 does not state in structure. Absent when the L4 states it. */
+  missingFromL4?: string[];
 }
 
 export interface PortField {
@@ -47,12 +49,20 @@ export interface PortField {
   derived?: boolean;
 }
 
-/** A fill the L4 does not state. The fase1 report lists these; the signature stays the generic one. */
+/** A fill the L4 does not state. The fase1 report lists these. */
 export interface GenericSignature {
   entityId: string;
   capability: string;
   missing: string;
+  /** Full reason. Present when the gap is prose instead of a structured list. */
+  reason?: string;
+  /** L4 file, when the build was given one. */
+  file?: string;
+  /** Line of the capability in that file, when the source text contains it. */
+  line?: number;
 }
+
+const SEARCH_FIELDS_REASON = 'the L4 does not carry the search fields structured (only prose in the description)';
 
 export interface PortGap {
   capability: string;
@@ -105,6 +115,8 @@ export interface PortBuildOptions {
   project?: number;
   /** Path after `_NNNNN_/`, such as `l4/<module>/ontology/<Entity>.defs.ts`. */
   sourceFile?: string;
+  /** Raw L4 source. Used only to name the line of a capability the report cites. */
+  sourceText?: string;
   /** Entity ids of this module. A foreign record type is `unknown` when its id is not here. */
   entityIds?: readonly string[];
 }
@@ -266,6 +278,17 @@ function editWrites(id: string, moduleName: string, entity: Record<string, unkno
     for (const name of Object.keys(fields)) writes.push(`details.${moduleName}.${name}`);
   }
   return writes;
+}
+
+function genericGap(entityId: string, capability: string, missing: string, options: PortBuildOptions): GenericSignature {
+  const gap: GenericSignature = { entityId, capability, missing };
+  if (capability !== 'locate.byText' || missing !== 'searchFields') return gap;
+  gap.reason = SEARCH_FIELDS_REASON;
+  if (options.sourceFile) gap.file = options.sourceFile;
+  if (!options.sourceText) return gap;
+  const at = options.sourceText.indexOf(`"${capability}"`);
+  if (at >= 0) gap.line = options.sourceText.slice(0, at).split('\n').length;
+  return gap;
 }
 
 function entityTypeOf(entity: Record<string, unknown>): string {
@@ -502,7 +525,10 @@ function signatureOf(
   }
   if (id === 'locate.byText') {
     const fields = searchFields(entity);
-    if (!fields) return seal(params, returns, 'searchFields');
+    if (!fields) {
+      const text = params.filter(item => item.name === 'text');
+      return seal(text.length > 0 ? text : [{ name: 'text', type: 'string' }], 'Row[]', 'searchFields');
+    }
     setType('fields', fields.map(field => JSON.stringify(field)).join(' | '));
   }
   if (id === 'transition') {
@@ -565,7 +591,7 @@ export function assemblePort(
     }
     const known = options.entityIds ? new Set(options.entityIds) : null;
     const signature = signatureOf(id, entity, entityId, moduleName, family, known);
-    if (signature.missing) genericSignatures.push({ entityId, capability: id, missing: signature.missing });
+    if (signature.missing) genericSignatures.push(genericGap(entityId, id, signature.missing, options));
     const description = declared && typeof declared[id] === 'string' ? declared[id] as string : '';
     const fn: PortFunction = {
       capability: id,
@@ -574,6 +600,7 @@ export function assemblePort(
       params: signature.params,
       returns: signature.returns,
     };
+    if (id === 'locate.byText' && signature.missing === 'searchFields') fn.missingFromL4 = ['searchFields'];
     const writes = editWrites(id, moduleName, entity, found?.hit.sentence ?? '');
     if (writes) fn.writes = writes;
     functions.push(fn);

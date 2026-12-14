@@ -282,7 +282,12 @@ test('d1_472 s5b: frota functions carry typed params and returns', () => {
     .map(fn => `${port.data.entityId}.${fn.capability}`));
   assert.deepEqual(gaps, []);
   assert.deepEqual(built.flatMap(item => item.genericSignatures), [
-    { entityId: 'OrdemManutencao', capability: 'locate.byText', missing: 'searchFields' },
+    {
+      entityId: 'OrdemManutencao',
+      capability: 'locate.byText',
+      missing: 'searchFields',
+      reason: 'the L4 does not carry the search fields structured (only prose in the description)',
+    },
   ]);
   const abastecimento = ports.find(port => port.data.entityId === 'Abastecimento');
   const readMdm = abastecimento?.data.functions.find(fn => fn.function === 'read_mdmRecord');
@@ -293,6 +298,48 @@ test('d1_472 s5b: frota functions carry typed params and returns', () => {
   assert.equal(list?.params.find(param => param.name === 'field')?.type, '"veiculoId" | "planoManutencaoId"');
   const generic = ports.flatMap(port => port.data.functions.filter(fn => fn.capability === 'locate.byText').map(() => 'locate.byText'));
   assert.deepEqual(generic, ['locate.byText']);
+});
+
+test('d1_472 s5e: locate.byText says the L4 has no structured search fields', () => {
+  const ontology = fileURLToPath(new URL('../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/', import.meta.url));
+  const files = readdirSync(ontology).filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts');
+  const built = files.map(name => {
+    const sourceText = readFileSync(path.join(ontology, name), 'utf8');
+    return assemblePort('manutencaoFrota', fixtureEntity(name), null, {
+      sourceFile: `l4/manutencaoFrota/ontology/${name}`,
+      sourceText,
+    });
+  });
+  const marked = built.flatMap(item => item.port.data.functions.filter(fn => fn.missingFromL4).map(fn => `${item.port.data.entityId}.${fn.function}`));
+  assert.deepEqual(marked, ['OrdemManutencao.locate_byText']);
+  const ordem = built.find(item => item.port.data.entityId === 'OrdemManutencao');
+  const fn = ordem?.port.data.functions.find(item => item.function === 'locate_byText');
+  assert.ok(fn);
+  assert.deepEqual(fn.missingFromL4, ['searchFields']);
+  assert.deepEqual(fn.params.map(param => param.name), ['text']);
+  assert.equal(fn.params[0]?.type, 'string');
+  assert.equal(fn.returns, 'Row[]');
+  assert.equal(fn.description.includes('descrição'), true);
+  const sourceText = readFileSync(path.join(ontology, 'OrdemManutencao.defs.ts'), 'utf8');
+  const line = sourceText.slice(0, sourceText.indexOf('"locate.byText"')).split('\n').length;
+  assert.deepEqual(ordem?.genericSignatures, [{
+    entityId: 'OrdemManutencao',
+    capability: 'locate.byText',
+    missing: 'searchFields',
+    reason: 'the L4 does not carry the search fields structured (only prose in the description)',
+    file: 'l4/manutencaoFrota/ontology/OrdemManutencao.defs.ts',
+    line,
+  }]);
+  const listed = assemblePort('sample', {
+    entityId: 'Nota',
+    capabilities: { 'locate.byText': 'Finds a note by the words of its title.' },
+    storage: { searchFields: ['title', 'body'] },
+    record: { fields: {} },
+  });
+  const found = listed.port.data.functions.find(item => item.function === 'locate_byText');
+  assert.equal(found?.missingFromL4, undefined);
+  assert.equal(found?.params.find(param => param.name === 'fields')?.type, '"title" | "body"');
+  assert.deepEqual(listed.genericSignatures, []);
 });
 
 test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {

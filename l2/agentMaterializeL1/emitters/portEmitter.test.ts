@@ -104,6 +104,13 @@ test('each fixture port compiles, names every function, and a second run writes 
     const ordemSource = files.get(`_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/OrdemManutencaoPort.ts`) ?? '';
     assert.match(ordemSource, /field: "veiculoId" \| "planoManutencaoId"/u);
     assert.match(ordemSource, /limit\?: number/u);
+    const searchNote = 'search columns are not structured in the L4';
+    assert.equal(ordemSource.split(searchNote).length - 1, 1);
+    assert.match(ordemSource, /locate_byText\(text: string\): Promise</u);
+    for (const [name, source] of files) {
+      if (name.endsWith('OrdemManutencaoPort.ts')) continue;
+      assert.equal(source.includes(searchNote), false, name);
+    }
     const sample = emitPort(syntheticPort(), PROJECT);
     assert.match(sample, /box: \{\n    inner\?: \{\n      note\?: string;\n    \};\n  \};/u);
     assert.match(sample, /amount: string;/u);

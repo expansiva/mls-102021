@@ -20,6 +20,7 @@ interface StorFile {
 interface OntologyFile {
   shortName: string;
   entity: Record<string, unknown>;
+  text: string;
 }
 
 export interface Fase1EntityReport {
@@ -107,6 +108,7 @@ async function writeFase1(project: number, moduleName: string): Promise<Fase1Rep
     const assembled = assemblePort(moduleName, file.entity, integration, {
       project,
       sourceFile: `l4/${moduleName}/ontology/${file.shortName}.defs.ts`,
+      sourceText: file.text,
       entityIds,
     });
     const port = assembled.port;
@@ -204,7 +206,7 @@ async function readOntology(project: number, moduleName: string): Promise<Ontolo
     const text = await readText(file);
     const entity = parseDefs(text, `${moduleName}/ontology/${file.shortName}.defs.ts`);
     if (!entity) continue;
-    found.push({ shortName: file.shortName, entity });
+    found.push({ shortName: file.shortName, entity, text });
   }
   found.sort((a, b) => String(a.entity.entityId ?? a.shortName).localeCompare(String(b.entity.entityId ?? b.shortName), 'en'));
   return found;
