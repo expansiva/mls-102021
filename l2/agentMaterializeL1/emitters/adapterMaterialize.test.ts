@@ -19,6 +19,7 @@ import {
   joinAdapter,
   methodHead,
   RUNTIME_SIGNATURE_FILES,
+  writesAllowedByCapability,
   type AcceptedFunction,
 } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
 import { emitPort } from '/_102021_/l2/agentMaterializeL1/emitters/portEmitter.js';
@@ -175,6 +176,104 @@ test('the method check accepts a matching body and refuses import, a foreign cal
     allowed,
   );
   assert.ok(other.some(item => item.includes('signature')), other.join('\n'));
+});
+
+test('d1_473 s4c: adapter writes come from the record, and a write call is allowed by capability', () => {
+  const abastecimento = builtOf('Abastecimento');
+  const create = abastecimento.adapter.data.functions.find(fn => fn.capability === 'create');
+  assert.ok(create);
+  assert.deepEqual(create.writes, ['veiculoId', 'data', 'details.litros', 'details.valor', 'details.kmPainel']);
+  assert.equal(create.writes?.includes('id'), false);
+  assert.equal(create.writes?.includes('version'), false);
+  const createHead = methodHead(create, 'AbastecimentoRecord');
+  assert.deepEqual(checkAdapterMethod(
+    `${createHead} {\n  return this.repo.insert({ record: { veiculoId: 'v', data: 'd', details: { litros: 1, valor: 1, kmPainel: 1 } } });\n}`,
+    create,
+    allowedCalls('tdm'),
+    'AbastecimentoRecord',
+  ), []);
+
+  const ordem = builtOf('OrdemManutencao');
+  const update = ordem.adapter.data.functions.find(fn => fn.capability === 'update');
+  assert.ok(update);
+  assert.deepEqual(update.writes, [
+    'veiculoId', 'planoManutencaoId', 'motivo', 'dataEntrada', 'dataSaida',
+    'details.oficina', 'details.descricao', 'details.custo',
+  ]);
+  const updateHead = methodHead(update, 'OrdemManutencaoRecord');
+  const wrongCall = checkAdapterMethod(
+    `${updateHead} {\n  await this.repo.delete({ where });\n  return patch as OrdemManutencaoRecord;\n}`,
+    update,
+    allowedCalls('tdm'),
+    'OrdemManutencaoRecord',
+  );
+  assert.ok(wrongCall.some(item => item.includes('repo.delete')), wrongCall.join('\n'));
+
+  const plano = builtOf('PlanoManutencao');
+  const deleted = plano.adapter.data.functions.find(fn => fn.capability === 'delete');
+  assert.ok(deleted);
+  assert.equal(deleted.writes, undefined);
+  const deleteHead = methodHead(deleted, 'PlanoManutencaoRecord');
+  assert.deepEqual(checkAdapterMethod(
+    `${deleteHead} {\n  await this.repo.delete({ where });\n}`,
+    deleted,
+    allowedCalls('tdm'),
+    'PlanoManutencaoRecord',
+  ), []);
+  assert.deepEqual(
+    plano.adapter.data.functions.find(fn => fn.capability === 'create')?.writes,
+    ['veiculoId', 'details.periodicidade.tipo', 'details.periodicidade.intervalo'],
+  );
+
+  const veiculo = builtOf('Veiculo');
+  const registered = veiculo.adapter.data.functions.find(fn => fn.capability === 'register.createOrAttach');
+  assert.ok(registered);
+  assert.deepEqual(registered.writes, [
+    'identification.name', 'identification.countryCode',
+    'assetVehicle.plate', 'assetVehicle.model', 'assetVehicle.year',
+    'roleTag:manutencaoFrota.Veiculo',
+  ]);
+  const inactivated = veiculo.adapter.data.functions.find(fn => fn.capability === 'inactivate');
+  assert.ok(inactivated);
+  assert.deepEqual(inactivated.writes, ['status']);
+  const edit = veiculo.adapter.data.functions.find(fn => fn.capability === 'edit.platformFields');
+  assert.ok(edit);
+  const editHead = methodHead(edit, 'VeiculoRecord');
+  const withKeys = checkAdapterMethod(
+    `${editHead} {\n  return this.ctx.mdm.entity.update({ mdmId, expectedVersion: 1, patch: { identification: { name: 'n' } } });\n}`,
+    edit,
+    allowedCalls('mdm'),
+    'VeiculoRecord',
+  );
+  assert.deepEqual(withKeys, [], withKeys.join('\n'));
+  const outside = checkAdapterMethod(
+    `${editHead} {\n  return this.ctx.mdm.entity.update({ mdmId, patch: { identification: { secret: 'x' } } });\n}`,
+    edit,
+    allowedCalls('mdm'),
+    'VeiculoRecord',
+  );
+  assert.ok(outside.some(item => item.includes('secret')), outside.join('\n'));
+
+  const read = abastecimento.adapter.data.functions.find(fn => fn.capability === 'read.byId');
+  assert.ok(read);
+  assert.equal(read.writes, undefined);
+  const readHead = methodHead(read, 'AbastecimentoRecord');
+  const readWrite = checkAdapterMethod(
+    `${readHead} {\n  await this.repo.update({ where: { id }, patch: { data: 'd' } });\n  return null;\n}`,
+    read,
+    allowedCalls('tdm'),
+    'AbastecimentoRecord',
+  );
+  assert.ok(readWrite.some(item => item.includes('repo.update')), readWrite.join('\n'));
+
+  assert.deepEqual(writesAllowedByCapability('create'), ['repo.insert', 'repo.upsert']);
+  assert.deepEqual(writesAllowedByCapability('update'), ['repo.update']);
+  assert.deepEqual(writesAllowedByCapability('delete'), ['repo.delete']);
+  assert.deepEqual(writesAllowedByCapability('transition'), ['repo.update']);
+  assert.deepEqual(writesAllowedByCapability('register.createOrAttach'), ['ctx.mdm.entity.create', 'ctx.mdm.entity.attachRole']);
+  assert.deepEqual(writesAllowedByCapability('inactivate'), ['ctx.mdm.entity.inactivate']);
+  assert.deepEqual(writesAllowedByCapability('edit.platformFields'), ['ctx.mdm.entity.update', 'ctx.mdm.entity.attachRole']);
+  assert.equal(writesAllowedByCapability('read.byId'), 'read');
 });
 
 test('the join is stable, keeps port order, and refuses a missing function', () => {

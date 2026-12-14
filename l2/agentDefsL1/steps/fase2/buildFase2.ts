@@ -203,7 +203,12 @@ function stateOf(entity: Record<string, unknown>, columns: readonly TableColumn[
   return { state: { column: status.name, values: status.enum }, gap: false };
 }
 
-function adapterFunction(fn: PortFunction, family: 'tdm' | 'ddm' | 'mdm'): { item: AdapterFunction; gap: string | null } {
+function adapterFunction(
+  fn: PortFunction,
+  family: 'tdm' | 'ddm' | 'mdm',
+  entity: Record<string, unknown>,
+  moduleName: string,
+): { item: AdapterFunction; gap: string | null } {
   const catalog = catalogSentence(fn.capability, family);
   const item: AdapterFunction = {
     capability: fn.capability,
@@ -212,10 +217,94 @@ function adapterFunction(fn: PortFunction, family: 'tdm' | 'ddm' | 'mdm'): { ite
     returns: fn.returns,
     catalog,
   };
-  if (fn.writes) item.writes = fn.writes;
+  // The port `writes` stay as they are (`edit.*`). The adapter adds the rest from the record and the params.
+  const writes = fn.writes ?? adapterWrites(fn, family, entity, moduleName);
+  if (writes) item.writes = writes;
   if (fn.missingFromL4?.length) item.missingFromL4 = [...fn.missingFromL4];
   if (fn.missingFromCatalog?.length) item.missingFromCatalog = [...fn.missingFromCatalog];
   return { item, gap: catalog ? null : `catalog:${fn.function}` };
+}
+
+/**
+ * Fields an adapter function may set, when the port did not already name them.
+ * `delete` stays without a list: the capability is enough. Reads stay without one.
+ */
+function adapterWrites(
+  fn: PortFunction,
+  family: 'tdm' | 'ddm' | 'mdm',
+  entity: Record<string, unknown>,
+  moduleName: string,
+): string[] | undefined {
+  if (family === 'tdm' && (fn.capability === 'create' || fn.capability === 'update')) return recordLeaves(entity);
+  if (fn.capability === 'register.createOrAttach') return [...paramFieldPaths(fn.params), roleTagWrite(entity, moduleName)];
+  if (fn.capability === 'inactivate') return ['status'];
+  return undefined;
+}
+
+/** Non-derived leaves. An object with no children is one field. A derived field is left out. */
+function recordLeaves(entity: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const walk = (fields: Record<string, unknown> | null, prefix: string) => {
+    if (!fields) return;
+    for (const [name, raw] of Object.entries(fields)) {
+      const row = record(raw);
+      if (!row || typeof row.type !== 'string' || row.derived === true) continue;
+      const path = prefix ? `${prefix}.${name}` : name;
+      const children = record(row.fields);
+      if (!children || Object.keys(children).length === 0) out.push(path);
+      else walk(children, path);
+    }
+  };
+  walk(record(record(entity.record)?.fields), '');
+  return out;
+}
+
+/** Paths named by the function parameters (`identification.name`, `assetVehicle.plate`). */
+function paramFieldPaths(params: readonly PortParam[]): string[] {
+  return params.flatMap(param => typePaths(param.type, param.name));
+}
+
+function typePaths(type: string, prefix: string): string[] {
+  const text = type.trim();
+  if (!text.startsWith('{')) return [prefix];
+  const close = text.lastIndexOf('}');
+  const inner = (close > 0 ? text.slice(1, close) : '').trim();
+  if (!inner) return [prefix];
+  const paths: string[] = [];
+  for (const part of splitTop(inner, ';')) {
+    const colon = part.indexOf(':');
+    if (colon < 0) continue;
+    const name = part.slice(0, colon).trim().replace(/\?$/u, '').replace(/^['"]|['"]$/gu, '');
+    if (!name) continue;
+    paths.push(...typePaths(part.slice(colon + 1).trim(), `${prefix}.${name}`));
+  }
+  return paths;
+}
+
+function splitTop(text: string, sep: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '{') depth += 1;
+    else if (char === '}') depth -= 1;
+    else if (char === sep && depth === 0) {
+      parts.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts.map(part => part.trim()).filter(part => part.length > 0);
+}
+
+function roleTagWrite(entity: Record<string, unknown>, moduleName: string): string {
+  const tag = typeof entity.roleTag === 'string' ? entity.roleTag.trim() : '';
+  if (!tag) {
+    const entityId = typeof entity.entityId === 'string' ? entity.entityId : moduleName;
+    throw new Error(`agentDefsL1: register.createOrAttach has no roleTag on ${entityId}`);
+  }
+  return `roleTag:${tag}`;
 }
 
 function qualified(project: number | undefined, sourceFile: string | undefined): string {
@@ -242,7 +331,7 @@ export function buildFase2(
   if (family === 'ddm') throw new Error(`Fase 2 account does not close: ${entityId} is ddm`);
   const gaps: string[] = [];
   const functions = port.data.functions.map(fn => {
-    const mapped = adapterFunction(fn, family);
+    const mapped = adapterFunction(fn, family, entity, moduleName);
     if (mapped.gap) gaps.push(mapped.gap);
     return mapped.item;
   });

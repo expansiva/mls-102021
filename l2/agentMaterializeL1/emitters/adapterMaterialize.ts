@@ -34,7 +34,25 @@ const WRITE_METHODS = new Set([
 ]);
 
 /** Argument keys that carry the written record. They are not fields. */
-const WRITE_WRAPPERS = new Set(['record', 'patch', 'document', 'where', 'key']);
+const FIELD_CARRIERS = new Set(['record', 'patch', 'details', 'document', 'key']);
+
+/** Keys the call uses to address a row. They are not fields the function sets. */
+const CONTROL_KEYS = new Set(['mdmId', 'id', 'version', 'expectedVersion', 'where', 'limit', 'offset']);
+
+/**
+ * Write calls one capability may make.
+ * `'read'` means a read: a write call is refused. An empty list means this capability writes nothing.
+ */
+export function writesAllowedByCapability(capability: string): readonly string[] | 'read' {
+  if (capability === 'create') return ['repo.insert', 'repo.upsert'];
+  if (capability === 'update' || capability === 'transition') return ['repo.update'];
+  if (capability === 'delete') return ['repo.delete'];
+  if (capability.startsWith('register.')) return ['ctx.mdm.entity.create', 'ctx.mdm.entity.attachRole'];
+  if (capability === 'inactivate') return ['ctx.mdm.entity.inactivate'];
+  if (capability.startsWith('edit.')) return ['ctx.mdm.entity.update', 'ctx.mdm.entity.attachRole'];
+  if (/^(?:read|locate)\./u.test(capability) || capability === 'count' || capability === 'listByForeignKey') return 'read';
+  return [];
+}
 
 export interface RuntimeSignatures {
   family: 'tdm' | 'mdm';
@@ -114,6 +132,7 @@ export function checkAdapterMethod(source: string, fn: AdapterFunction, allowed:
   const allowedSet = new Set(allowed);
   const writes = new Set(fn.writes ?? []);
   const writesDeclared = Array.isArray(fn.writes);
+  const capabilityWrites = writesAllowedByCapability(fn.capability);
   visit(method, node => {
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       problems.push('an import is not allowed in the method');
@@ -128,10 +147,11 @@ export function checkAdapterMethod(source: string, fn: AdapterFunction, allowed:
     }
     const methodName = qualified.slice(qualified.lastIndexOf('.') + 1);
     if (!WRITE_METHODS.has(methodName)) return;
-    if (!writesDeclared) {
-      problems.push(`call ${qualified} writes, and this function has no writes`);
+    if (capabilityWrites === 'read' || !capabilityWrites.includes(qualified)) {
+      problems.push(`call ${qualified} is not a write ${fn.capability} allows`);
       return;
     }
+    if (!writesDeclared) return;
     const fields = writtenFields(node.arguments[0]);
     if (fields.hidden) problems.push(`call ${qualified} spreads a value, so the written fields are not visible`);
     for (const field of fields.names) {
@@ -325,7 +345,7 @@ function writtenFields(argument: ts.Expression | undefined): { names: string[]; 
   if (!argument || !ts.isObjectLiteralExpression(argument)) return { names: [], hidden: false };
   const names: string[] = [];
   let hidden = false;
-  const walk = (literal: ts.ObjectLiteralExpression, prefix: string) => {
+  const walk = (literal: ts.ObjectLiteralExpression, prefix: string, unwrap: boolean) => {
     for (const prop of literal.properties) {
       if (ts.isSpreadAssignment(prop)) {
         hidden = true;
@@ -335,18 +355,17 @@ function writtenFields(argument: ts.Expression | undefined): { names: string[]; 
       const raw = prop.name && ts.isIdentifier(prop.name) ? prop.name.text : prop.name?.getText().replace(/['"]/gu, '') ?? '';
       if (!raw) continue;
       const value = ts.isPropertyAssignment(prop) ? prop.initializer : null;
-      const name = !prefix && WRITE_WRAPPERS.has(raw) ? '' : raw;
-      if (!name && value && ts.isObjectLiteralExpression(value)) {
-        walk(value, '');
+      if (CONTROL_KEYS.has(raw)) continue;
+      if (unwrap && FIELD_CARRIERS.has(raw)) {
+        if (value && ts.isObjectLiteralExpression(value)) walk(value, '', false);
         continue;
       }
-      if (!name) continue;
-      const pathName = prefix ? `${prefix}.${name}` : name;
-      if (value && ts.isObjectLiteralExpression(value)) walk(value, pathName);
+      const pathName = prefix ? `${prefix}.${raw}` : raw;
+      if (value && ts.isObjectLiteralExpression(value)) walk(value, pathName, false);
       else names.push(pathName);
     }
   };
-  walk(argument, '');
+  walk(argument, '', true);
   return { names, hidden };
 }
 

@@ -9,7 +9,9 @@ The method is `async`, with the name, the parameters and the return type of the 
 
 No import. No second method. No text around the method.
 
-A function that lists `writes` may set only those fields. A function that does not list `writes` does not insert, update, upsert or delete.
+The function writes by its capability. `create` may call `repo.insert` or `repo.upsert`. `update` and `transition` may call `repo.update`. `delete` may call `repo.delete`. `register.*` may call `ctx.mdm.entity.create` or `ctx.mdm.entity.attachRole`. `inactivate` may call `ctx.mdm.entity.inactivate`. `edit.*` may call `ctx.mdm.entity.update` or `ctx.mdm.entity.attachRole`. Any other write call is refused, and the check names it. A read (`read.*`, `locate.*`, `count`, `listByForeignKey`) does not write.
+
+When the entry lists `writes`, those are the only fields the call may set (`record`, `patch`, `details`, and the fields inside them). Control keys are not fields and do not count: `mdmId`, `id`, `version`, `expectedVersion`, `where`, `limit`, `offset`. A function with no `writes` list (a `delete`) may still make the write call its capability allows.
 
 The catalog sentence and the L4 description are support. They do not add a field, a call or a type.
 

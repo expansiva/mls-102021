@@ -170,7 +170,13 @@ test('d1_473 s1: /fase2 writes 3 tables and 5 adapters, copies the port function
       const want = expected.port.data.functions[index];
       assert.deepEqual(got.params, want.params, `${name}.${got.function}`);
       assert.equal(got.returns, want.returns, `${name}.${got.function}`);
-      assert.deepEqual(got.writes, want.writes, `${name}.${got.function}`);
+      // d1_473 s4c: the port `writes` stay. The adapter adds `writes` for create, update, register and inactivate.
+      if (want.writes || !['create', 'update', 'register.createOrAttach', 'inactivate'].includes(want.capability)) {
+        assert.deepEqual(got.writes, want.writes, `${name}.${got.function}`);
+      } else {
+        assert.equal(want.writes, undefined, `${name}.${got.function} port`);
+        assert.ok(got.writes && got.writes.length > 0, `${name}.${got.function} adapter writes`);
+      }
       // d1_473 s4: what the port says is missing is on the adapter entry too, so the model does not invent it.
       assert.deepEqual(got.missingFromL4, want.missingFromL4, `${name}.${got.function}`);
       assert.deepEqual(got.missingFromCatalog, want.missingFromCatalog, `${name}.${got.function}`);
