@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1v2/steps/routeGate.ts" enhancement="_blank"/>
 
-import { routeAnswerSchema, type JsonSchema } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
+import { interpretationCause, routeAnswerSchema, type JsonSchema } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
 import type { InventoryGrant } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
 import type { RoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
 
@@ -20,6 +20,7 @@ export function checkRouteAnswer(pack: RoutePackage, answer: unknown, project: n
   const schemaErrors = schemaProblems(answer);
   if (schemaErrors.length) return schemaErrors;
   const root = answer as Record<string, unknown>;
+  stampInterpretationCauses(root);
   const errors: string[] = [];
   const moduleName = pack.routeId.split('.')[0] ?? '';
   if (root.route !== pack.routeId) errors.push(`route: answer route "${String(root.route)}" is not "${pack.routeId}"`);
@@ -62,6 +63,7 @@ export function checkRouteAnswer(pack: RoutePackage, answer: unknown, project: n
     for (const leaf of requiredOutputLeaves(pack)) {
       if (!output || !Object.prototype.hasOwnProperty.call(output, leaf)) errors.push(`output: required contract field "${leaf}" has no origin`);
     }
+    checkRulesCovered(endpoint, calls, pack, errors);
   }
 
   for (const usecase of usecases) checkUsecase(usecase, pack, accessGrants, errors);
@@ -210,7 +212,6 @@ function noteInterpretation(value: unknown, pack: RoutePackage, errors: string[]
     const problem = l4RefProblem(ref, pack);
     if (problem) errors.push(problem);
   }
-  if (!startsWith(row.improve, 'ambiguity.')) errors.push('interpretation: improve must start with "ambiguity."');
 }
 
 function l4RefProblem(ref: string, pack: RoutePackage): string | null {
@@ -262,6 +263,39 @@ function scanProse(value: unknown, ctx: OriginCtx, errors: string[], path: strin
   if (typeof value !== 'string') return;
   for (const match of value.match(/input(?:\.[A-Za-z0-9_]+)+/gu) ?? []) checkOriginToken(match, ctx, errors, path, true);
   for (const match of value.match(/\bin:[A-Za-z_][A-Za-z0-9_]*[.\[]/gu) ?? []) checkOriginToken(match, ctx, errors, path, true);
+}
+
+/** Every contract rule is a key, and the value names a use case this route calls. */
+function checkRulesCovered(endpoint: Record<string, unknown>, calls: Array<Record<string, unknown>>, pack: RoutePackage, errors: string[]): void {
+  const covered = asRecord(endpoint.rulesCovered);
+  if (!covered) {
+    errors.push('rulesCovered: required unless the route is unavailable');
+    return;
+  }
+  const called = calls.map(call => String(asRecord(call.usecase)?.nome ?? '')).filter(nome => nome);
+  for (const ruleId of pack.contract.rules) {
+    const value = covered[ruleId];
+    if (typeof value !== 'string' || !value.trim()) {
+      errors.push(`rulesCovered: contract rule "${ruleId}" is missing`);
+      continue;
+    }
+    if (!called.some(nome => value.includes(nome))) errors.push(`rulesCovered: "${ruleId}" does not name a called use case`);
+  }
+}
+
+/** The model writes `reading` and `basedOn`. The cause is this code. */
+function stampInterpretationCauses(root: Record<string, unknown>): void {
+  for (const usecase of asArray(root.usecases).map(asRecord)) {
+    if (!usecase) continue;
+    for (const item of [...asArray(usecase.checks), ...asArray(usecase.computes)].map(asRecord)) {
+      if (!item) continue;
+      const interpretation = asRecord(item.interpretation);
+      if (!interpretation) continue;
+      const basedOn = asArray(interpretation.basedOn).filter((entry): entry is string => typeof entry === 'string');
+      const ruleId = typeof item.ruleId === 'string' && item.ruleId ? item.ruleId : undefined;
+      interpretation.improve = interpretationCause(ruleId, basedOn);
+    }
+  }
 }
 
 function endpointCtx(aliases: readonly string[], inputPaths: ReadonlySet<string>): OriginCtx {
@@ -496,7 +530,10 @@ function checkSchema(schema: JsonSchema, value: unknown, root: JsonSchema, path:
   }
   if (resolved.type === 'string') {
     if (typeof value !== 'string') errors.push(`schema: ${path || '/'} must be a string`);
-    else if (resolved.minLength !== undefined && value.length < resolved.minLength) errors.push(`schema: ${path || '/'} must not be empty`);
+    else {
+      if (resolved.minLength !== undefined && value.length < resolved.minLength) errors.push(`schema: ${path || '/'} must not be empty`);
+      if (resolved.pattern && !new RegExp(resolved.pattern, 'u').test(value)) errors.push(`schema: ${path || '/'} must be single or none`);
+    }
   }
   if (resolved.type === 'number' && typeof value !== 'number') errors.push(`schema: ${path || '/'} must be a number`);
 }

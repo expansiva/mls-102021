@@ -16,7 +16,15 @@
             "nomeContem": "entrada.nome",
             "page": "entrada.page",
             "pageSize": "entrada.pageSize"
-          }
+          },
+          "want": [
+            "items[].id",
+            "items[].details.identification.name",
+            "items[].details.manutencaoFrota.loginEmail",
+            "page",
+            "pageSize",
+            "hasMore"
+          ]
         }
       ],
       "output": {

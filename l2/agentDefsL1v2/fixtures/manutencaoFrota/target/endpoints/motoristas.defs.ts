@@ -21,7 +21,15 @@ export const definition = {
             "nomeContem": "input.nome",
             "page": "input.page",
             "pageSize": "input.pageSize"
-          }
+          },
+          "want": [
+            "items[].id",
+            "items[].details.identification.name",
+            "items[].details.manutencaoFrota.loginEmail",
+            "page",
+            "pageSize",
+            "hasMore"
+          ]
         }
       ],
       "output": {

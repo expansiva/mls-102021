@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { compareToTarget } from '/_102021_/l2/agentDefsL1v2/helpers/compareToTarget.js';
+import { compareToTarget, compareToTargetReport } from '/_102021_/l2/agentDefsL1v2/helpers/compareToTarget.js';
 import type { RouteAnswer, UsecaseDef } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
 
 const TARGET = fileURLToPath(new URL('../fixtures/manutencaoFrota/target/', import.meta.url));
@@ -87,4 +87,45 @@ void test('d1_468 s5: a dropped rule, a changed read capability and a dropped un
   delete droppedUnavailable.endpoint.unavailable;
   const unavailableDiffs = compareToTarget(droppedUnavailable, unavailable);
   assert.ok(unavailableDiffs.some(diff => diff.item === 'unavailable'), unavailableDiffs.map(diff => diff.item).join(', '));
+});
+
+void test('d1_469 s0: interpretation matches on the calculated cause; basedOn and contractIssues are notes', () => {
+  const built = answers();
+  const load = built.find(answer => answer.route === 'manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido');
+  if (!load) throw new Error('load route missing');
+
+  const otherCause = structuredClone(load);
+  const compute = otherCause.usecases[0].computes?.[0];
+  if (!compute?.interpretation) throw new Error('interpretation missing');
+  compute.interpretation.improve = 'ambiguity.otherName';
+  compute.interpretation.basedOn = ['l4/manutencaoFrota/rules.defs.ts#quilometragemAtualIgualKmPainelAbastecimentoMaisRecente'];
+  const sameCause = compareToTargetReport(otherCause, load);
+  assert.equal(sameCause.diffs.some(diff => diff.item.startsWith('interpretation:')), false, sameCause.diffs.map(diff => diff.item).join(', '));
+  assert.ok(sameCause.notes.some(note => note.item.startsWith('basedOn:')), sameCause.notes.map(note => note.item).join(', '));
+
+  const otherRule = structuredClone(load);
+  const moved = otherRule.usecases[0].computes?.[0];
+  if (!moved) throw new Error('compute missing');
+  moved.ruleId = 'abastecimentoKmMonotono';
+  const causeDiff = compareToTargetReport(otherRule, load);
+  assert.ok(causeDiff.diffs.some(diff => diff.item.startsWith('interpretation:')), causeDiff.diffs.map(diff => diff.item).join(', '));
+
+  const roleFilter = structuredClone(load);
+  const read = roleFilter.usecases[0].reads.find(item => item.capability === 'read.byId');
+  if (!read?.where) throw new Error('byId read missing');
+  const roleTag = read.where.roleTag;
+  delete read.where.roleTag;
+  roleFilter.usecases[0].checks.push({ kind: 'roleFilter', roleTag, order: 2 });
+  const roleDiffs = compareToTarget(roleFilter, load);
+  assert.ok(roleDiffs.some(diff => diff.item.startsWith('check:')), roleDiffs.map(diff => diff.item).join(', '));
+
+  const extraIssue = structuredClone(load);
+  extraIssue.contractIssues = [{ kind: 'contract', what: 'input type string where the L4 id is uuid', effect: 'the route does not check the format' }];
+  const issues = compareToTargetReport(extraIssue, load);
+  assert.equal(issues.diffs.some(diff => diff.item.startsWith('contractIssue:')), false);
+  assert.equal(issues.notes.filter(note => note.item.startsWith('contractIssue:')).length, 1);
+
+  const recorded = JSON.parse(readFileSync(path.join(TARGET, '../recorded/s6_carregarVeiculoAtribuido.json'), 'utf8')) as { answer: RouteAnswer };
+  const recordedReport = compareToTargetReport(recorded.answer, load);
+  assert.equal(recordedReport.diffs.some(diff => diff.item.startsWith('interpretation:')), false, recordedReport.diffs.map(diff => diff.item).join(', '));
 });

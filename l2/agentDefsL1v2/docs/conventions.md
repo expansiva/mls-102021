@@ -62,10 +62,10 @@ This holds for every def. The materializer always applies it the same way, witho
 
 **Execution**
 10. **Order:** input validation first; then reads and checks in `order`. Each read runs just before the first check or compute that uses it; a read that no requested check uses does not run.
-11. **`want`:** the list of output fields the call asks for. Without `want`, all of them. The use case runs only the reads and computes marked `onlyIfWanted` for a requested field, and always returns the full def output. Fields not computed are absent.
+11. **`want`:** the list of output fields the call asks for. Every call writes `want`. There is no omitted list. The use case runs only the reads and computes marked `onlyIfWanted` for a requested field, and always returns the full def output. Fields not computed are absent.
 12. **Absent:** an optional field with no value is **omitted** (no `null`). A required field missing on the loaded record is copied as it came; that is a data defect, not a rule.
 13. **`aggregate` on a read** (for example `max`): the port does the computation, and the rows do not leave it (L4 `aggregateOnly` applies). Rows with an empty field do not enter the computation. With no rows, the result is absent.
-14. **Transaction** (writing use case): validation, reads, checks, write and event stay inside it, with no lock.
+14. **Transaction:** every use case writes `transaction` as `single` or `none`. Omitted is not `none`. On a writing use case, validation, reads, checks, write and event stay inside `single`, with no lock.
    - **Accepted, recorded risk:** two commands at the same time may both pass a rule that compares against existing records, such as a value that must never decrease.
    - The event is published after the write, inside the transaction, with the record as it left the write.
    - Audit fields belong to the platform.
@@ -112,13 +112,14 @@ This holds for every def. The materializer always applies it the same way, witho
 33. **`locate.users`** (table 17): lists the people of the organization who have a login, walking every page. Each person brings `id`, `tags`, `details.identification.name` and `loginEmail`. A `where { id }` selects by id in memory.
 34. **Permission per route** (completes 9): the controller requires the grants of the reads and writes that **run** for the route `want`. An unrequested `onlyIfWanted` read does not require a grant. Def `authority` is structured: `{ actor, grant, entity, access: read|write, disclosure: fullRecord|aggregateOnly, for }`.
 35. **Error variant:** when two checks share the same `ruleId`, each one brings `variant`, and the i18n key is `<code>.<ruleId>.<variant>`.
-36. **Filter by role:** `{ "kind": "roleFilter", "roleTag": "..." }`, with no `ruleId`. It is not an L4 rule: it is the entity role.
+36. **Filter by role:** `{ "kind": "roleFilter", "roleTag": "..." }`, with no `ruleId`. It is not an L4 rule: it is the entity role. On an MDM `read.byId`, the role goes in `where.roleTag`; `roleFilter` is only for a list (`locate.*`).
 
 ## Missing and ambiguous L4
 37. **Unavailable route** (an L4 gap that blocks the whole route): the route exists and returns an error. The route def has `"unavailable": { "code": "ROUTE_UNAVAILABLE", "status": 501, "missing": "<what the L4 lacks>", "improve": "<cause>" }` and `"calls": []`. The controller checks the actor (convention 9, from the contract `access`), does not validate input and does not read, and returns `AppError("ROUTE_UNAVAILABLE", …, 501)`. The i18n key is `ROUTE_UNAVAILABLE.<cause>`, default text in English. `plannedCallsWhenL4Answers` only records what the route would call; the materializer does not read it.
 38. **Unavailable part** (an L4 gap that blocks one branch of the use case): a check with `"unavailableWhen": "<condition>"`, `"onFail": { "code": "ROUTE_UNAVAILABLE", "status": 501 }` and `"improve": "<cause>"`. When the condition holds, the use case returns the error; the other branches run in full. It replaces `notChecked`.
-39. **Interpretation** (the L4 is ambiguous and the reading leans on it): on the item that uses it, `"interpretation": { "reading": "<the reading>", "basedOn": ["<L4 path>#<id>"], "improve": "<cause>" }`. Without `basedOn` it is not an interpretation: it is a gap (37 or 38).
+39. **Interpretation** (the L4 is ambiguous and the reading leans on it): on the item that uses it, `"interpretation": { "reading": "<the reading>", "basedOn": ["<L4 path>#<id>"] }`. Write `reading` and `basedOn` only. `basedOn` lists every L4 item the reading uses. The code writes `improve`: `ambiguity.<ruleId of the item>` when the item has a `ruleId`, otherwise `ambiguity.<id of the first basedOn>`. Without `basedOn` it is not an interpretation: it is a gap (37 or 38).
 40. **Report to Improve:** the cause is a stable code (`l4Gap.<name>` for a gap, `ambiguity.<name>` for an interpretation); the same cause in several defs is one report. A gap confirmed by code: `moduleGap` + `verified`. An interpretation: `unclassified` + `notMeasured`, with no priority, with the reading in the motivation and the question in the proposed change.
 
 ## Names declared in the def
 41. **List item and page, with a declared name:** a list read declares `"itemAs": "<name>"`, and `<name>.<path>` is the record at hand, valid only on the leaves of `items[]` of the output and in the `computes` of `items[]`. The `paging` declares `"as": "<name>"`, and `<name>.items[]` is the page after the cut, valid only in a read whose `order` is greater than the `paging` one. No name is deduced (plural, lower-cased entity): without the declaration, the origin is refused.
+42. **`want` always explicit:** every call of the endpoint lists the leaves of the output of the use case that the route uses. "Without `want`, all of them" no longer holds (convention 11).

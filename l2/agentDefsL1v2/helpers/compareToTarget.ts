@@ -1,10 +1,16 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1v2/helpers/compareToTarget.ts" enhancement="_blank"/>
 
-import type { EndpointRoute, RouteAnswer, UsecaseCheck, UsecaseDef, UsecaseRead } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
+import { interpretationCause, type EndpointRoute, type Interpretation, type RouteAnswer, type UsecaseCheck, type UsecaseDef, type UsecaseRead } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
 
 /** One structural difference. `item` names the leaf (rule, read, `unavailable`, output key). */
 export interface TargetDiff {
   item: string;
+}
+
+/** A difference the comparator records but does not fail the route on. */
+export interface CompareReport {
+  diffs: TargetDiff[];
+  notes: TargetDiff[];
 }
 
 interface UseBag {
@@ -14,11 +20,20 @@ interface UseBag {
 
 /** Structural compare. Names, `as`, key order, item order and prose may differ. */
 export function compareToTarget(actual: RouteAnswer, target: RouteAnswer): TargetDiff[] {
+  return compareToTargetReport(actual, target).diffs;
+}
+
+/** Diffs plus notes: a different `basedOn`, and contract issues the other side does not have. */
+export function compareToTargetReport(actual: RouteAnswer, target: RouteAnswer): CompareReport {
   const diffs: TargetDiff[] = [];
+  const notes: TargetDiff[] = [];
   diffs.push(...unavailableDiff(actual.endpoint, target.endpoint));
   diffs.push(...outputDiff(actual.endpoint, target.endpoint));
-  diffs.push(...usecaseDiffs(actual.usecases, target.usecases));
-  return diffs;
+  const usecases = usecaseReport(actual.usecases, target.usecases);
+  diffs.push(...usecases.diffs);
+  notes.push(...usecases.notes);
+  notes.push(...contractIssueNotes(actual.contractIssues, target.contractIssues));
+  return { diffs, notes };
 }
 
 function unavailableDiff(actual: EndpointRoute, target: EndpointRoute): TargetDiff[] {
@@ -39,10 +54,11 @@ function outputDiff(actual: EndpointRoute, target: EndpointRoute): TargetDiff[] 
   return bagDiff([...left], [...right], key => `output:${key}`);
 }
 
-function usecaseDiffs(actual: UsecaseDef[], target: UsecaseDef[]): TargetDiff[] {
+function usecaseReport(actual: UsecaseDef[], target: UsecaseDef[]): CompareReport {
   const left = actual.map(toBag);
   const right = target.map(toBag);
   const diffs: TargetDiff[] = [];
+  const notes: TargetDiff[] = [];
   const pairs = pairBags(left, right);
   for (const pair of pairs) {
     if (!pair.left || !pair.right) {
@@ -56,9 +72,11 @@ function usecaseDiffs(actual: UsecaseDef[], target: UsecaseDef[]): TargetDiff[] 
     diffs.push(...bagDiff(eventKeys(pair.left.def), eventKeys(pair.right.def), key => `event:${key}`));
     if ((pair.left.def.transaction ?? '') !== (pair.right.def.transaction ?? '')) diffs.push({ item: 'transaction' });
     diffs.push(...bagDiff(unavailableWhenKeys(pair.left.def), unavailableWhenKeys(pair.right.def), key => `unavailableWhen:${key}`));
-    diffs.push(...bagDiff(interpretationKeys(pair.left.def), interpretationKeys(pair.right.def), key => `interpretation:${key}`));
+    const interpreted = interpretationReport(pair.left.def, pair.right.def);
+    diffs.push(...interpreted.diffs);
+    notes.push(...interpreted.notes);
   }
-  return diffs;
+  return { diffs, notes };
 }
 
 function toBag(def: UsecaseDef): UseBag {
@@ -150,13 +168,53 @@ function unavailableWhenKeys(def: UsecaseDef): string[] {
   return def.checks.filter(check => check.unavailableWhen).map(check => `${label(check)}|${check.unavailableWhen}`);
 }
 
-function interpretationKeys(def: UsecaseDef): string[] {
-  const fromChecks = def.checks.map(check => check.interpretation).filter(item => item);
-  const fromComputes = (def.computes ?? []).map(compute => compute.interpretation).filter(item => item);
-  return [...fromChecks, ...fromComputes].map(item => {
-    const basedOn = [...(item?.basedOn ?? [])].sort().join(',');
-    return `${item?.improve ?? ''}|${basedOn}`;
+interface InterpItem { key: string; cause: string; basedOn: string }
+
+function interpretationReport(left: UsecaseDef, right: UsecaseDef): CompareReport {
+  const diffs: TargetDiff[] = [];
+  const notes: TargetDiff[] = [];
+  const rightItems = interpItems(right);
+  const used = new Set<number>();
+  for (const item of interpItems(left)) {
+    const at = rightItems.findIndex((other, index) => !used.has(index) && other.key === item.key);
+    if (at < 0) {
+      diffs.push({ item: `interpretation:${item.key}` });
+      continue;
+    }
+    used.add(at);
+    const other = rightItems[at];
+    if (item.cause !== other.cause) diffs.push({ item: `interpretation:${item.key}` });
+    if (item.basedOn !== other.basedOn) notes.push({ item: `basedOn:${item.key}` });
+  }
+  rightItems.forEach((item, index) => {
+    if (!used.has(index)) diffs.push({ item: `interpretation:${item.key}` });
   });
+  return { diffs, notes };
+}
+
+function interpItems(def: UsecaseDef): InterpItem[] {
+  const checks = def.checks.filter(check => check.interpretation).map(check => interpItem(`check:${checkKey(check)}`, check.ruleId, check.interpretation));
+  const computes = (def.computes ?? []).filter(compute => compute.interpretation).map(compute => interpItem(`compute:${compute.ruleId || compute.field || ''}`, compute.ruleId, compute.interpretation));
+  return [...checks, ...computes];
+}
+
+function interpItem(key: string, ruleId: string | undefined, item: Interpretation | undefined): InterpItem {
+  const basedOn = [...(item?.basedOn ?? [])];
+  return { key, cause: interpretationCause(ruleId, basedOn), basedOn: basedOn.slice().sort().join(',') };
+}
+
+function checkKey(check: UsecaseCheck): string {
+  if (check.ruleId) return label(check);
+  return check.kind ?? '';
+}
+
+function contractIssueNotes(actual: RouteAnswer['contractIssues'], target: RouteAnswer['contractIssues']): TargetDiff[] {
+  const key = (issue: RouteAnswer['contractIssues'][number]) => `${issue.kind ?? ''}|${issue.what ?? ''}|${issue.effect ?? ''}`;
+  return bagDiff(
+    (actual ?? []).map(key),
+    (target ?? []).map(key),
+    name => `contractIssue:${name}`,
+  );
 }
 
 function label(check: UsecaseCheck): string {

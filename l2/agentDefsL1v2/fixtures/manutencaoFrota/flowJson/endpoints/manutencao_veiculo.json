@@ -30,7 +30,13 @@
             "veiculoId": "entrada.veiculoId",
             "details.periodicidade.tipo": "entrada.details.periodicidade.tipo",
             "details.periodicidade.intervalo": "entrada.details.periodicidade.intervalo"
-          }
+          },
+          "want": [
+            "id",
+            "veiculoId",
+            "details.periodicidade.tipo",
+            "details.periodicidade.intervalo"
+          ]
         }
       ],
       "output": {
@@ -70,7 +76,18 @@
             "details.oficina": "entrada.details.oficina",
             "details.descricao": "entrada.details.descricao",
             "details.custo": "entrada.details.custo"
-          }
+          },
+          "want": [
+            "id",
+            "veiculoId",
+            "planoManutencaoId",
+            "motivo",
+            "dataEntrada",
+            "dataSaida",
+            "details.oficina",
+            "details.descricao",
+            "details.custo"
+          ]
         }
       ],
       "output": {

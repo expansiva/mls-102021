@@ -4,6 +4,10 @@ The `answer` argument of `writeRouteDefs` is one JSON text: `{ route, endpoint, 
 Every value below is a marker for a type or a source; replace it. A key written `<name>` is a free key: repeat it once per real name.
 The JSON Schema above fixes the required keys. The optional keys appear only when the "When" table says so.
 
+`contractIssues` lists only a contract problem that changes what the route does: an output with no page, a grant that is missing, or text that contradicts the output type. A type-name difference the conventions already resolve (`string` and `uuid`, convention 22) does not go in.
+
+On `interpretation`, write only `reading` and `basedOn`. `basedOn` lists every L4 item the reading uses. Do not write `improve`: the gate sets `ambiguity.<ruleId of the item>` when the item has a `ruleId`, otherwise `ambiguity.<id of the first basedOn>`. The same cause is one report (convention 40).
+
 ## Answer
 
 ```json
@@ -43,9 +47,9 @@ An `<origin>` is one of: `input.<path>`, `<as>.<path>`, `session.person.id`, `se
 
 | Key | When | Convention |
 |---|---|---|
-| `calls[].want` | the call asks only for some output fields | 11 |
+| `calls[].want` | every call; the output fields that call asks for. There is no omitted list | 11 |
 | `calls[].args` of a fixed value | a value that no source gives: `{ literal, why }` | 3 |
-| `rulesCovered` | one entry per L4 rule the route relies on | — |
+| `rulesCovered` | every contract rule, and the value names a called use case; omit only when the route is unavailable | — |
 | `gaps` | one entry per contract or L4 problem seen on the route; `goesTo` says who reads it | 40 |
 | `plannedCallsWhenL4Answers` | the route is unavailable: the calls it would make once the L4 answers | 37 |
 | `unavailable` | an L4 gap blocks the whole route; `calls` is `[]`, `improve` starts with `l4Gap.` | 37 |
@@ -155,4 +159,4 @@ An L4 reference (`basedOn`) is `l4/<module>/<path of the L4 file in the module>#
 | `notWritten` | a field the use case does not write, with the reason | — |
 | `rulesCoveredByInput` | a rule the input type already enforces | 22 |
 | `events` | an event of the L4 published after the write | 14 |
-| `transaction` | `single` for the use case that writes | 14 |
+| `transaction` | every use case: `single` or `none`. Omitted is not `none` | 14 |

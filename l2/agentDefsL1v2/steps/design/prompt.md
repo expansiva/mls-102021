@@ -10,7 +10,11 @@ For the single route in the human prompt:
 2. Which use cases solve it. Reuse a use case from the catalog when the same reads and writes already fit. Otherwise define a new one, in full, inside `usecases`.
 3. The reads, checks and writes of each use case.
 4. What the L4 does not support. Mark that with conventions 37 and 38 (`unavailable` / `unavailableWhen`, `improve` starting with `l4Gap.`).
-5. What is ambiguous. Mark that with convention 39 (`interpretation`, `basedOn`, `improve` starting with `ambiguity.`).
+5. What is ambiguous. Mark that with convention 39. On `interpretation`, write only `reading` and `basedOn`. `basedOn` lists every L4 item the reading uses. Do not write `improve`. The gate sets the cause, and the same cause on several items or routes is one report (convention 40).
+
+Every call includes `want`: the output fields that call asks for. There is no omitted `want`. Every use case includes `transaction`, `single` or `none`. Omitted is not `none`. When the route is not `unavailable`, `rulesCovered` has one entry for every rule in the contract `rules` list, and the value names a use case the route calls.
+
+`contractIssues` lists only a contract problem that changes what the route does: an output with no page, a grant that is missing, or text that contradicts the output type. A type-name difference the conventions already resolve (`string` and `uuid`, convention 22) does not go in.
 
 The L4 and the contract decide. Every entity, capability, rule, grant, event and origin must come from the L4 or from the contract in the human prompt. Invent none.
 

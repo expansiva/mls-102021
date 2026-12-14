@@ -3,7 +3,7 @@
   "$defs": {
     "call": {
       "type": "object",
-      "required": ["as", "usecase"],
+      "required": ["as", "usecase", "want"],
       "properties": {
         "as": { "type": "string", "minLength": 1 },
         "usecase": {
@@ -13,7 +13,8 @@
             "nome": { "type": "string", "minLength": 1 },
             "arquivo": { "type": "string", "minLength": 1 }
           }
-        }
+        },
+        "want": { "type": "array", "items": { "type": "string" } }
       }
     },
     "endpoint": {
@@ -29,7 +30,7 @@
     },
     "usecase": {
       "type": "object",
-      "required": ["artifactType", "schemaVersion", "generatedBy", "usecaseId", "input", "output", "reads", "checks", "writes", "events", "authority"],
+      "required": ["artifactType", "schemaVersion", "generatedBy", "usecaseId", "input", "output", "reads", "checks", "writes", "events", "authority", "transaction"],
       "properties": {
         "artifactType": { "const": "l1Usecase" },
         "schemaVersion": { "const": "2026-12-14-d1v2" },
@@ -58,7 +59,8 @@
             "sortSource": { "type": "string" },
             "as": { "type": "string", "minLength": 1 }
           }
-        }
+        },
+        "transaction": { "type": "string", "pattern": "^(single|none)($|\\s|\\()" }
       }
     }
   },

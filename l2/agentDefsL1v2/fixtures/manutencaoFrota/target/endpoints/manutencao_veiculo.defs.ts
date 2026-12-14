@@ -35,7 +35,13 @@ export const definition = {
             "veiculoId": "input.veiculoId",
             "details.periodicidade.tipo": "input.details.periodicidade.tipo",
             "details.periodicidade.intervalo": "input.details.periodicidade.intervalo"
-          }
+          },
+          "want": [
+            "id",
+            "veiculoId",
+            "details.periodicidade.tipo",
+            "details.periodicidade.intervalo"
+          ]
         }
       ],
       "output": {
@@ -75,7 +81,18 @@ export const definition = {
             "details.oficina": "input.details.oficina",
             "details.descricao": "input.details.descricao",
             "details.custo": "input.details.custo"
-          }
+          },
+          "want": [
+            "id",
+            "veiculoId",
+            "planoManutencaoId",
+            "motivo",
+            "dataEntrada",
+            "dataSaida",
+            "details.oficina",
+            "details.descricao",
+            "details.custo"
+          ]
         }
       ],
       "output": {

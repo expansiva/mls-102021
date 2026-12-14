@@ -51,7 +51,16 @@
             "details.litros": "entrada.details.litros",
             "details.valor": "entrada.details.valor",
             "details.kmPainel": "entrada.details.kmPainel"
-          }
+          },
+          "want": [
+            "id",
+            "version",
+            "veiculoId",
+            "data",
+            "details.litros",
+            "details.valor",
+            "details.kmPainel"
+          ]
         }
       ],
       "output": {

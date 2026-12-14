@@ -163,7 +163,11 @@ void test('d1_468 s3: one mutation per gate rule is refused with that rule in th
     {
       name: 'event',
       item: save,
-      mutate: answer => { ((answer.usecases as Array<Record<string, unknown>>)[0].events as Array<Record<string, unknown>>)[0].eventId = 'noSuchEvent'; },
+      mutate: answer => {
+        const call = ((answer.endpoint as Record<string, unknown>).calls as Array<Record<string, unknown>>)[0];
+        call.want = ['id'];
+        ((answer.usecases as Array<Record<string, unknown>>)[0].events as Array<Record<string, unknown>>)[0].eventId = 'noSuchEvent';
+      },
       message: /event: "noSuchEvent"/u,
     },
   ];
@@ -175,6 +179,41 @@ void test('d1_468 s3: one mutation per gate rule is refused with that rule in th
     const errors = checkRouteAnswer(pack, answer, item.item.project, inventory.grants);
     assert.ok(errors.some(error => item.message.test(error)), `${item.name}: ${errors.join(' | ')}`);
   }
+});
+
+void test('d1_469 s0: transaction, want and rulesCovered are required, and the recorded first route is refused', () => {
+  const built = answers();
+  const load = built.find(item => String(item.answer.route) === 'manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido');
+  if (!load) throw new Error('load route missing');
+  const refuse = (mutate: (answer: Record<string, unknown>) => void, message: RegExp) => {
+    const answer = structuredClone(load.answer);
+    mutate(answer);
+    const errors = checkRouteAnswer(buildRoutePackage(inventory, load.routeId), answer, load.project, inventory.grants);
+    assert.ok(errors.some(error => message.test(error)), errors.join(' | '));
+  };
+  refuse(answer => { delete (answer.usecases as Array<Record<string, unknown>>)[0].transaction; }, /missing transaction/u);
+  refuse(answer => { ((answer.usecases as Array<Record<string, unknown>>)[0].transaction) = 'implicit'; }, /must be single or none/u);
+  refuse(answer => { delete ((answer.endpoint as Record<string, unknown>).calls as Array<Record<string, unknown>>)[0].want; }, /missing want/u);
+  refuse(answer => { delete ((answer.endpoint as Record<string, unknown>).rulesCovered as Record<string, unknown>).motoristaVeApenasVeiculosAtribuidos; }, /rulesCovered: contract rule "motoristaVeApenasVeiculosAtribuidos" is missing/u);
+  refuse(answer => { ((answer.endpoint as Record<string, unknown>).rulesCovered as Record<string, unknown>).motoristaVeApenasVeiculosAtribuidos = 'checks'; }, /does not name a called use case/u);
+
+  const recorded = JSON.parse(readFileSync(path.join(FIXTURE, 'recorded/s6_carregarVeiculoAtribuido.json'), 'utf8')) as { answer: Record<string, unknown> };
+  const errors = checkRouteAnswer(buildRoutePackage(inventory, load.routeId), structuredClone(recorded.answer), load.project, inventory.grants);
+  assert.ok(errors.some(error => /missing transaction/u.test(error)), errors.join(' | '));
+  assert.ok(errors.some(error => /missing want/u.test(error)), errors.join(' | '));
+});
+
+void test('d1_469 s0: the gate writes the interpretation cause and does not require the model to', () => {
+  const built = answers();
+  const load = built.find(item => String(item.answer.route) === 'manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido');
+  if (!load) throw new Error('load route missing');
+  const answer = structuredClone(load.answer);
+  const compute = ((answer.usecases as Array<Record<string, unknown>>)[0].computes as Array<Record<string, unknown>>)[0];
+  const interpretation = compute.interpretation as Record<string, unknown>;
+  delete interpretation.improve;
+  const errors = checkRouteAnswer(buildRoutePackage(inventory, load.routeId), answer, load.project, inventory.grants);
+  assert.deepEqual(errors, []);
+  assert.equal(interpretation.improve, 'ambiguity.quilometragemAtualIgualKmPainelAbastecimentoMaisRecente');
 });
 
 void test('d1_468 s3: convention 41 refuses an undeclared item, a paging name used too early, and itemAs outside items[]', () => {

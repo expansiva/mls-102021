@@ -56,7 +56,16 @@ export const definition = {
             "details.litros": "input.details.litros",
             "details.valor": "input.details.valor",
             "details.kmPainel": "input.details.kmPainel"
-          }
+          },
+          "want": [
+            "id",
+            "version",
+            "veiculoId",
+            "data",
+            "details.litros",
+            "details.valor",
+            "details.kmPainel"
+          ]
         }
       ],
       "output": {

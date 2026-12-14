@@ -112,7 +112,17 @@ export interface UsecaseCheck {
 export interface Interpretation {
   reading?: string;
   basedOn: string[];
-  improve: string;
+  /** Written by the gate, not by the model. See `interpretationCause`. */
+  improve?: string;
+}
+
+/** Convention 39. The same cause on several items is one report (convention 40). */
+export function interpretationCause(ruleId: string | undefined, basedOn: readonly string[]): string {
+  if (ruleId) return `ambiguity.${ruleId}`;
+  const first = basedOn[0] ?? '';
+  const hash = first.lastIndexOf('#');
+  const id = hash >= 0 ? first.slice(hash + 1) : first;
+  return `ambiguity.${id}`;
 }
 
 export interface UsecaseWrite {
@@ -152,7 +162,7 @@ export const routeAnswerSchema = {
   $defs: {
     call: {
       type: 'object',
-      required: ['as', 'usecase'],
+      required: ['as', 'usecase', 'want'],
       properties: {
         as: { type: 'string', minLength: 1 },
         usecase: {
@@ -163,6 +173,7 @@ export const routeAnswerSchema = {
             arquivo: { type: 'string', minLength: 1 },
           },
         },
+        want: { type: 'array', items: { type: 'string' } },
       },
     },
     endpoint: {
@@ -178,7 +189,7 @@ export const routeAnswerSchema = {
     },
     usecase: {
       type: 'object',
-      required: ['artifactType', 'schemaVersion', 'generatedBy', 'usecaseId', 'input', 'output', 'reads', 'checks', 'writes', 'events', 'authority'],
+      required: ['artifactType', 'schemaVersion', 'generatedBy', 'usecaseId', 'input', 'output', 'reads', 'checks', 'writes', 'events', 'authority', 'transaction'],
       properties: {
         artifactType: { const: 'l1Usecase' },
         schemaVersion: { const: '2026-12-14-d1v2' },
@@ -208,6 +219,7 @@ export const routeAnswerSchema = {
             as: { type: 'string', minLength: 1 },
           },
         },
+        transaction: { type: 'string', pattern: '^(single|none)($|\\s|\\()' },
       },
     },
   },
@@ -234,4 +246,5 @@ export interface JsonSchema {
   const?: unknown;
   enum?: readonly unknown[];
   minLength?: number;
+  pattern?: string;
 }
