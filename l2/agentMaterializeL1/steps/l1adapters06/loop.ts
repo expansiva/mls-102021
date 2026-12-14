@@ -345,6 +345,7 @@ export async function humanFor(project: number, moduleName: string, units: reado
     `Signature (the first line of the answer, exactly as given, then the body): ${methodHead(fn, `${adapter.data.entityId}Record`)}`,
     `Entry: ${JSON.stringify(fn)}`,
     translatorsText(adapter),
+    'Runtime values use null for absent: where the port record or result has an optional field (nextCursor, loginEmail, …), convert with `?? undefined`; never assign a `string | null` to a `string | undefined`.',
     `Catalog: ${fn.catalog}`,
     `Writes: ${JSON.stringify(fn.writes ?? [])}`,
     `Binding: ${adapter.data.binding.kind === 'table' ? `table ${adapter.data.binding.artifactId}` : 'mdm facade'}`,
