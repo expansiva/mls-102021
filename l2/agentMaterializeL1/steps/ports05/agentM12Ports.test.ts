@@ -1,0 +1,163 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/ports05/agentM12Ports.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { planModules, planReport } from '/_102021_/l2/agentMaterializeL1/agentMaterializeL1.js';
+import { pendingModelWork, pendingText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Pending.js';
+import { M12_PORTS_AGENT_NAME } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
+import { runDeterministicLayer } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
+import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
+import { readOptional } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
+import { createAgent } from '/_102021_/l2/agentMaterializeL1/steps/ports05/agentM12Ports.js';
+import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
+
+const PROJECT = 1;
+const MODULE = 'alpha';
+const PLAIN = 'beta';
+const FOLDER = `${MODULE}/layer_2_application/ports`;
+const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
+
+interface FakeFile extends M12FileInfo {
+  status: string;
+  content: string;
+  getContent(): Promise<string>;
+  getValueInfo(): Promise<{ content: string }>;
+}
+
+const keyOf = (info: M12FileInfo): string => `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
+
+function add(files: Record<string, FakeFile>, folder: string, shortName: string, extension: string, content: string): FakeFile {
+  const info = { project: PROJECT, level: 1, folder, shortName, extension };
+  const stored: FakeFile = {
+    ...info, status: 'changed', content,
+    getContent: async () => stored.content,
+    getValueInfo: async () => ({ content: stored.content }),
+  };
+  files[keyOf(info)] = stored;
+  return stored;
+}
+
+function portDef(artifactId: string, entityId: string, fn: string): string {
+  const definition: M1Definition = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Port',
+    artifactId,
+    moduleName: MODULE,
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId,
+      family: 'tdm',
+      entityType: 'tdm',
+      source: `l4/${MODULE}/ontology/${entityId}.defs.ts`,
+      record: { fields: [{ name: 'id', type: 'string', required: true }] },
+      functions: [{
+        capability: 'read',
+        function: fn,
+        description: 'Reads one row',
+        platform: { catalog: 'tdm', promise: 'one · two · three', how: 'two', calls: [] },
+        params: ['id'],
+        returns: 'Row',
+      }],
+      notImplemented: [],
+    },
+  };
+  const ref = `_${PROJECT}_/l1/${FOLDER}/${artifactId}.defs.ts`;
+  const rendered = renderDefinition(definition, ref);
+  assert.ok('source' in rendered, JSON.stringify(rendered));
+  return rendered.source;
+}
+
+function valueDef(): string {
+  const definition: M1Definition = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'valueObject',
+    artifactId: 'Label',
+    moduleName: PLAIN,
+    status: 'pending',
+    dependencies: [],
+    data: { valueObjectId: 'Label', fields: [], referencedBy: ['note'] },
+  };
+  const rendered = renderDefinition(definition, `_${PROJECT}_/l1/${PLAIN}/layer_3_domain/values/Label.defs.ts`);
+  assert.ok('source' in rendered, JSON.stringify(rendered));
+  return rendered.source;
+}
+
+function install(): Record<string, FakeFile> {
+  const files: Record<string, FakeFile> = {};
+  add(files, FOLDER, 'OnePort', '.defs.ts', portDef('OnePort', 'One', 'read_one'));
+  add(files, FOLDER, 'TwoPort', '.defs.ts', portDef('TwoPort', 'Two', 'read_two'));
+  add(files, `${PLAIN}/layer_3_domain/values`, 'Label', '.defs.ts', valueDef());
+  (globalThis as { mls: unknown }).mls = {
+    actualProject: PROJECT,
+    stor: {
+      files,
+      getKeyToFile: keyOf,
+      addOrUpdateFile: async (info: M12FileInfo & { source?: string }) => {
+        const existing = files[keyOf(info)];
+        if (existing) return existing;
+        return add(files, info.folder, info.shortName, info.extension, info.source ?? '');
+      },
+      localStor: { setContent: async (file: FakeFile, value: { content?: string | null }) => { file.content = value.content ?? ''; return true; } },
+      server: { loadProjectInfoIfNeeded: async () => undefined },
+    },
+  };
+  return files;
+}
+
+test('ports layer plans two units and zero model calls, writes once, and keeps a hand edit', async () => {
+  const files = install();
+  const request = { scope: MODULE, target: '', force: false };
+  const plan = await planModules(PROJECT, request);
+  assert.equal(plan.refusal, '');
+  const item = plan.modules[0];
+  assert.equal(item.module, MODULE);
+  assert.deepEqual(item.layers, ['ports']);
+  const units = item.units.filter(unit => unit.layer === 'ports');
+  assert.deepEqual(units.map(unit => unit.unitId), ['OnePort', 'TwoPort']);
+  const work = await pendingModelWork(PROJECT, MODULE, request);
+  const report = [planReport(request, plan.modules), '', '## Model work of this run', ...pendingText([work])].join('\n');
+  assert.match(report, /- ports: OnePort, TwoPort$/m);
+  assert.equal(report.includes('(LLM:'), false);
+  assert.match(report, /Model calls: 0 unit\(s\) from scratch\. This run calls no model\./);
+
+  const plain = await planModules(PROJECT, { scope: PLAIN, target: '', force: false });
+  assert.equal(plain.modules[0].layers.includes('ports'), false);
+
+  assert.equal(createAgent().agentName, M12_PORTS_AGENT_NAME);
+  const run = { project: PROJECT, module: MODULE, scope: MODULE, target: '', force: true };
+  const first = await runDeterministicLayer(run, 'ports');
+  assert.equal(first.filter(line => line.includes(':')).length, 2);
+  for (const id of ['OnePort', 'TwoPort']) {
+    const text = files[`${PROJECT}_1_${FOLDER}/${id}.ts`].content;
+    assert.match(text, new RegExp(`\\b${id === 'OnePort' ? 'read_one' : 'read_two'}\\(`));
+    const dir = mkdtempSync(path.join(MLS, '.port-layer-'));
+    try {
+      writeFileSync(path.join(dir, `${id}.ts`), text);
+      writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({
+        compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'nodenext', moduleResolution: 'nodenext', skipLibCheck: true },
+        files: [`${id}.ts`],
+      }));
+      execFileSync(process.execPath, [path.join(MLS, 'node_modules/typescript/bin/tsc'), '-p', path.join(dir, 'tsconfig.json')], { stdio: 'pipe' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  const before = files[`${PROJECT}_1_${FOLDER}/OnePort.ts`].content;
+  const second = await runDeterministicLayer(run, 'ports');
+  assert.deepEqual(second, ['OnePort: kept: already exists', 'TwoPort: kept: already exists']);
+  assert.equal(files[`${PROJECT}_1_${FOLDER}/OnePort.ts`].content, before);
+
+  files[`${PROJECT}_1_${FOLDER}/OnePort.ts`].content = 'export interface HandEdit { id: string }\n';
+  const kept = await runDeterministicLayer({ ...run, force: true }, 'ports');
+  assert.match(kept[0], /kept: already exists/);
+  assert.equal(files[`${PROJECT}_1_${FOLDER}/OnePort.ts`].content, 'export interface HandEdit { id: string }\n');
+  assert.equal(await readOptional({ project: PROJECT, level: 1, folder: FOLDER, shortName: 'TwoPort', extension: '.ts' }) !== null, true);
+});

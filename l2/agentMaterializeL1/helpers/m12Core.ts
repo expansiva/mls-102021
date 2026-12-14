@@ -8,6 +8,7 @@ export const M12_AGENT_NAME = 'agentMaterializeL1' as const;
  * its own stor and compiled cache, so the trace is how a run shows which code it is running.
  */
 export const M12_BUILD = 'm12-2026-10-21.48 (an import the Studio could not fetch (a project it has not loaded, no GitHub session) leaves the unit unproven, not failed; the Studio compile is back on: the imports are loaded first and the worker is warmed once with a long deadline before any compile, and a timeout turns the breaker on for the run instead of a 60s wait per file; an import the compiler did not load in time leaves the unit unproven, not failed; a request service waits for the workflow of the processes its routes reach; a readonly output member is set when the object is built; the input validator applies a required path to each item of a list, and a test runs it; a request never types a repository of its own; a child a route writes with its parent, matched by its fields to a 1:N relationship of the l4, gets its port methods and a request section; the workflow transition gate reads each call by its brackets, so a record built inside the call is judged too; a collection of objects is a list in the entity and the usecase signature and is stored whole at its path; a workflow transition must write the state it leads to on the record; a port and its adapter carry the methods a process applies through them and no usecase brings (an operation with no usecase, a system transition); the workflow prompt carries every entity its prose names; the workflow service (§11): a workflows45 phase writes one function per process function from the l4 prose, over a mechanical Task adapter, and a module tick for the scheduled ones; a request whose usecase is a process operation calls the process; own scope read per entity, a direct step is a column and a longer chain a join; a caller needs one grant of the route, own applies only to the grants held and is set before the validation; a contract route the controller def leaves out gets its handler from the contract access; the usecase def carries only its intent (§10): its function, port, selector, transition payload, rules and unique keys follow from the operation, the entity, the table and the l4; an MDM entity no usecase owns is read and written by the request through ctx.mdm, the own-scope anchor being the session actor; MDM links go with their compact keys; no inline or unknown repository; entities are type aliases, so they fit Record-based usecase outputs; tests60 back on, with the code model; a usecase reads only the input it declares, a sequence number is calculated; a transition writes the state it leads to; null from the MDM is absent, never an error; a request takes its contract input type and the controller passes it uncast; the request def goes compact, under the prompt limit; list filters are optional in the scaffold; platform MDM rules belong to the engine; an absent optional output field is left out; compile errors carry line, column and code; l4 collections are lists and MDM entities follow l4 optionality; no input casts in requests; an MDM usecase gets the flat engine shape and the ctx.mdm types; node: means an import, not a local named node; a text or day search is not an exact filter; a rule about a parent record obliges reading it; a rule handed to a usecase in a comment must be in that usecase; a list applies every filter its input declares; the usecase prompt says what each context section decides; a usecase never reads a derived field from a record the repository returned; a stored record comes back with every declared object, even empty; a write keeps the version it read: the repository increments it; usecase context sends the entities its rules name, by title and relationship; repository types only from ports; controller input opens named contract interfaces; requests typed by the contract outputs; no as-unknown/as-any; usecases (input, ctx) only; whole-module registration; controllers after request services; l1 proven by worker diagnostics only, breaker on a silent worker; briefing §2.1: def fields are hints; recipes first; usecases and request services always to the model; prompts declare modelType)' as const;
+export const M12_PORTS_AGENT_NAME = 'agentM12Ports' as const;
 export const M12_DOMAIN_AGENT_NAME = 'agentM12Domain' as const;
 export const M12_EXTERNAL_AGENT_NAME = 'agentM12External' as const;
 export const M12_EXTERNAL_UNIT_AGENT_NAME = 'agentM12ExternalUnit' as const;
@@ -38,13 +39,14 @@ export const M12_FINALIZE_AGENT_NAME = 'agentM12Finalize' as const;
  */
 // The workflow service (§11) calls the usecases and is called by the request services: between the two.
 // d1_208: the declaration of a system outside the app comes before the gateways (persistence) and the routes (requests) that read its types.
-export const M12_LAYERS = ['domain', 'external', 'adapter', 'persistence', 'seedRows', 'usecases', 'workflows', 'requests', 'controllers', 'tests'] as const;
+export const M12_LAYERS = ['ports', 'domain', 'external', 'adapter', 'persistence', 'seedRows', 'usecases', 'workflows', 'requests', 'controllers', 'tests'] as const;
 export type M12Layer = typeof M12_LAYERS[number];
 
-export const M12_STEP_IDS = ['domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'usesFromCode', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
+export const M12_STEP_IDS = ['ports05', 'domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'usesFromCode', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
 export type M12StepId = typeof M12_STEP_IDS[number];
 
 const LAYER_STEP: Record<M12Layer, M12StepId> = {
+  ports: 'ports05',
   domain: 'domain10',
   external: 'external15',
   adapter: 'adapter17',
@@ -58,6 +60,7 @@ const LAYER_STEP: Record<M12Layer, M12StepId> = {
 };
 
 const STEP_AGENT: Record<M12StepId, string> = {
+  ports05: M12_PORTS_AGENT_NAME,
   domain10: M12_DOMAIN_AGENT_NAME,
   external15: M12_EXTERNAL_AGENT_NAME,
   adapter17: M12_ADAPTER_AGENT_NAME,
@@ -74,6 +77,7 @@ const STEP_AGENT: Record<M12StepId, string> = {
 };
 
 const STEP_TITLE: Record<M12StepId, string> = {
+  ports05: 'Materialize ports',
   domain10: 'Materialize domain',
   external15: 'Materialize the declarations of the outside systems',
   adapter17: 'Materialize the adapters of the outside systems',
@@ -91,6 +95,7 @@ const STEP_TITLE: Record<M12StepId, string> = {
 
 /** Which layer materializes a def, by its artifactType. Unknown types are not planned (the report names them). */
 export const LAYER_OF_TYPE: Readonly<Record<string, M12Layer>> = {
+  l1Port: 'ports',
   domainEntity: 'domain',
   valueObject: 'domain',
   repositoryPort: 'domain',
@@ -161,7 +166,7 @@ export const M12_HELP = [
   'target on a model unit that has an output and a stamped receipt: unchanged = reused; only a dependency (or a file the unit imports, d1_353) moved = kept (it compiles against it) or repaired (the file on disk goes to the repair), on a scope run too; def or L4 moved, or no stamp = generated on a target (a scope run reuses it); a connection whose def only gained operations = repaired from the file on disk (d1_353 s2). One line per unit says which. A recipe whose fix is in the text of the generator needs "force": true, written in the recipe.',
   '{"target":"…","asserted":true}: for a model unit whose receipt has no `inputParts`, the operator asserts that its def and L4 did not move (the recipe proves it with git diff): it goes through keep/repair and answers `kept (asserted)` or `repaired (asserted)`. Not with "force".',
   'Optional "force": true regenerates reusable units from scratch and overwrites outputs this agent did not write.',
-  'Order per module: domain10 -> persistence20 (recipes) -> seedRows25 (model, only tables the l4 says the module seed loads) -> usecases40 -> requests50 (model) -> usesFromCode (writes the def when the code calls more) -> controllers30 (recipe, imports the request service) -> tests60 (model) -> register70 -> finalize80. A unit whose dependency is not ready is blocked.',
+  'Order per module: ports05 (recipe, no model; writes a .ts only when the .defs.ts exists and the .ts does not) -> domain10 -> persistence20 (recipes) -> seedRows25 (model, only tables the l4 says the module seed loads) -> usecases40 -> requests50 (model) -> usesFromCode (writes the def when the code calls more) -> controllers30 (recipe, imports the request service) -> tests60 (model) -> register70 -> finalize80. A unit whose dependency is not ready is blocked.',
 ].join('\n');
 
 /** A module name: lowerCamel, no path, no separator. */

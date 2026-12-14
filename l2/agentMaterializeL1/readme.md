@@ -35,6 +35,7 @@ Per module: `domain10 → persistence20` (recipes) `→ usecases40 → requests5
 
 | step | LLM | writes |
 |---|---|---|
+| ports05 | no | l1 port interfaces, only where the `.defs.ts` exists and the `.ts` does not |
 | domain10 | no | entities, value objects, ports, access scope, authority map |
 | persistence20 | no | tables, repository adapters, registration, seeds (outbound without mechanism = declared gap) |
 | usecases40 | always (one worker per usecase, recipe attempt as draft) | usecases |

@@ -12,6 +12,15 @@
   ],
   "steps": [
     {
+      "planId": "ports05-<module>",
+      "agentName": "agentM12Ports",
+      "llm": false,
+      "types": [
+        "l1Port"
+      ],
+      "goal": "Emit each l1 port interface from its def, next to the .defs.ts. No model. A .ts that already exists is kept, including when force is set."
+    },
+    {
       "planId": "domain10-<module>",
       "agentName": "agentM12Domain",
       "llm": false,

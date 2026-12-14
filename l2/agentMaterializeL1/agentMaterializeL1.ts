@@ -9,6 +9,7 @@ import { stampScope } from '/_102021_/l2/agentMaterializeL1/helpers/m12Stamp.js'
 import { pendingModelWork, pendingScope, pendingText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Pending.js';
 import { reportScope } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
 import { unitNeedsLlm } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
+import '/_102021_/l2/agentMaterializeL1/steps/ports05/agentM12Ports.js';
 import '/_102021_/l2/agentMaterializeL1/steps/domain10/agentM12Domain.js';
 import '/_102021_/l2/agentMaterializeL1/steps/external15/agentM12External.js';
 import '/_102021_/l2/agentMaterializeL1/steps/external15/agentM12ExternalUnit.js';

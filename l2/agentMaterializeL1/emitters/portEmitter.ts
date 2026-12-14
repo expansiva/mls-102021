@@ -2,7 +2,7 @@
 
 /**
  * d1_472 s3. Emits the port interfaces from an l1Port def. No model, no adapter.
- * The run loop of agentMaterializeL1 is not called from here: that file does not load until s2.
+ * The ports05 step calls `emitPort` from the materializer loop. This file does not start that loop.
  */
 
 import type { L1PortDef, PortField, PortFunction } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';

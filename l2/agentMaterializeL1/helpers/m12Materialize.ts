@@ -7,6 +7,8 @@ import { connectionCatalogSource } from '/_102021_/l2/agentMaterializeL1/helpers
 import { DECLARATION_TYPES_REF, integrationLogicalPath, integrationOf } from '/_102021_/l2/helpers/connections/catalogResolve.js';
 import { isRecord, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { auditImports, emitController, emitValueObject, type EmitFailure, type EmitResult } from '/_102021_/l2/agentMaterializeL1/emitters/emit.js';
+import { emitPort, shouldWritePort } from '/_102021_/l2/agentMaterializeL1/emitters/portEmitter.js';
+import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { behaviorNeedsLlm, emitBehavior } from '/_102021_/l2/agentMaterializeL1/emitters/emitBehavior.js';
 import { emitPersistence, type PersistenceEmit, type ReferenceSeedDataset } from '/_102021_/l2/agentMaterializeL1/emitters/emitPersistence.js';
 import { clip, errorText, LAYER_OF_TYPE, M12_LAYERS, type M12Layer, type M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
@@ -398,9 +400,31 @@ export async function writeAndProve(
  * One deterministic unit, end to end. A usecase the routing sends to the model is not handled here (the
  * caller dispatches a worker). Never throws: an exception is a failed status with its message.
  */
+/** `l1Port` is not a copied recipe. Code emits the interfaces and never overwrites a `.ts`, including with `force`. */
+function portDef(definition: M1Definition): L1PortDef | null {
+  const data = definition.data;
+  if (definition.artifactType !== 'l1Port' || !isRecord(data) || !isRecord(data.record) || !Array.isArray(data.functions)) return null;
+  return definition as unknown as L1PortDef;
+}
+
+async function materializePortUnit(ctx: M12Context, unit: M12Unit): Promise<M12UnitOutcome> {
+  const defsExists = storExists(unit.def);
+  const tsExists = storExists(unit.output);
+  if (!shouldWritePort({ defsExists, tsExists })) {
+    const line = tsExists ? `${unit.unitId}: kept: already exists` : `${unit.unitId}: not written`;
+    return { status: tsExists ? 'reused' : 'blocked', code: '', line };
+  }
+  const port = portDef(unit.definition);
+  if (!port) return { status: 'failed', code: 'PORT_SHAPE', line: `${unit.unitId}: failed, PORT_SHAPE` };
+  const source = emitPort(port, ctx.run.project);
+  await writeText(unit.output, source.endsWith('\n') ? source : `${source}\n`);
+  return { status: 'done', code: '', line: `${unit.unitId}: ${unit.outputRef}` };
+}
+
 export async function materializeUnit(ctx: M12Context, unit: M12Unit): Promise<M12UnitOutcome> {
   const { project, module: moduleName, force } = ctx.run;
   try {
+    if (unit.definition.artifactType === 'l1Port') return await materializePortUnit(ctx, unit);
     const waiting = await blockingDependencies(ctx, unit);
     if (waiting.length) {
       const diagnostic = `BLOCKED_BY: ${waiting.join(', ')}`;
