@@ -49,9 +49,14 @@ function cause(value: EndpointRoute['unavailable']): string {
 }
 
 function outputDiff(actual: EndpointRoute, target: EndpointRoute): TargetDiff[] {
-  const left = new Set(Object.keys(actual.output ?? {}));
-  const right = new Set(Object.keys(target.output ?? {}));
-  return bagDiff([...left], [...right], key => `output:${key}`);
+  const left = leafOutputKeys(Object.keys(actual.output ?? {}));
+  const right = leafOutputKeys(Object.keys(target.output ?? {}));
+  return bagDiff(left, right, key => `output:${key}`);
+}
+
+/** The root of an array (`rows`) next to its leaves (`rows[].id`) says nothing the leaves do not say. */
+function leafOutputKeys(keys: string[]): string[] {
+  return keys.filter(key => !keys.some(other => other.startsWith(`${key}[]`)));
 }
 
 function usecaseReport(actual: UsecaseDef[], target: UsecaseDef[]): CompareReport {

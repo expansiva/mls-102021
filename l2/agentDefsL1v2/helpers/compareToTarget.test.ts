@@ -149,3 +149,16 @@ void test('d1_469 s4: a transaction note and a rule split into variants are not 
   assert.deepEqual(compareToTarget(split, answer), []);
   assert.deepEqual(compareToTarget(answer, split), []);
 });
+
+void test('d1_469 s4: the root of an array output next to its leaves is not a difference', () => {
+  const built = answers();
+  const answer = built.find(item => Object.keys(item.endpoint.output ?? {}).some(key => key.includes('[]')));
+  if (!answer) throw new Error('fixture has no array output');
+  const leaf = Object.keys(answer.endpoint.output ?? {}).find(key => key.includes('[]'));
+  if (!leaf) throw new Error('leaf missing');
+  const root = leaf.slice(0, leaf.indexOf('[]'));
+  const withRoot = structuredClone(answer);
+  withRoot.endpoint.output = { ...(withRoot.endpoint.output ?? {}), [root]: 'any.origin' };
+  assert.deepEqual(compareToTarget(withRoot, answer), []);
+  assert.deepEqual(compareToTarget(answer, withRoot), []);
+});
