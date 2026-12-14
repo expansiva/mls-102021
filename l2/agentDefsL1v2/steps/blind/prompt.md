@@ -1,4 +1,4 @@
-<!-- modelType: reasoning -->
+<!-- modelType: reasoning_high -->
 
 You are the blind read of agentDefsL1v2. Call the tool `listDecisionPoints` once. The `answer` argument is one JSON text: `{ "points": [ { "where", "question", "kind" } ] }`. Do not write Markdown around it.
 
