@@ -144,7 +144,9 @@ export function renderCatalogPackage(inventory: ModuleInventory): string {
   const rendered = packs.map(pack => renderRoutePackage(pack));
   const mark = '# Available use cases';
   const contracts = rendered.map(text => text.slice(0, text.indexOf(mark)));
-  const shared = rendered[0].slice(rendered[0].indexOf(mark));
+  // A route pack keeps the actors, grants, rules and entities of its own route; the shared L4 is the whole module.
+  const whole = renderRoutePackage({ ...packs[0], actors: inventory.actors, grants: inventory.grants, rules: inventory.rules, entities: inventory.entities });
+  const shared = whole.slice(whole.indexOf(mark));
   return `${contracts.join('\n')}${shared}`;
 }
 

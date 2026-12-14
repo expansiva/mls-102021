@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1v2/agentDefsL1v2.js';
-import { CATALOG_TOOL, checkCatalogAnswer } from '/_102021_/l2/agentDefsL1v2/steps/catalog/runCatalog.js';
+import { CATALOG_TOOL, checkCatalogAnswer, renderCatalogPackage } from '/_102021_/l2/agentDefsL1v2/steps/catalog/runCatalog.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
 import { usecaseOperation, usecaseRuleIds } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 
@@ -274,4 +274,22 @@ void test('d1_470 s2: one repair, then the second refusal stops', async () => {
   const stopped = await agent.afterPromptStep!(meta(), ctx, parent, repairStep, 4);
   assert.equal(stopped.find(intent => intent.type === 'update-status')?.status, 'failed');
   assert.equal(stopped.some(intent => intent.type === 'add-step'), false);
+});
+
+test('d1_470 s2: the L4 of the catalog package is the whole module, not the actors of the first route', () => {
+  const files: DefsFile[] = [];
+  const walk = (dir: string, rel: string) => {
+    for (const name of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, name.name);
+      const next = rel ? `${rel}/${name.name}` : name.name;
+      if (name.isDirectory()) walk(full, next);
+      else if (name.name.endsWith('.defs.ts')) files.push({ path: next, text: readFileSync(full, 'utf8') });
+    }
+  };
+  walk(INPUT, '');
+  const inventory = inventoryFromFiles(files);
+  const text = renderCatalogPackage(inventory);
+  for (const actor of inventory.actors) assert.ok(text.includes(`actor ${actor.actorId} `), `actor ${actor.actorId} is missing from the package`);
+  for (const grant of inventory.grants) assert.ok(text.includes(`grant ${grant.grantId} `), `grant ${grant.grantId} is missing from the package`);
+  assert.equal(text.split('# Access').length - 1, 1, 'the L4 comes once');
 });
