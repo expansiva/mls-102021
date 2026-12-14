@@ -302,7 +302,7 @@ export async function priorCatalog(project: number, moduleName: string, routeId:
     const stored = await readStoredRoute(project, moduleName, route.routeId);
     if (!stored) continue;
     for (const usecase of asRecords(stored.answer.usecases)) {
-      const line = catalogLine(usecase);
+      const line = catalogLine(usecase, route.routeId);
       if (line) latest.set(line.id, line);
     }
   }
@@ -351,11 +351,12 @@ export function packageHash(text: string): string {
   return `${(high >>> 0).toString(16).padStart(8, '0')}${(low >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-function catalogLine(usecase: Record<string, unknown>): CatalogUsecase | null {
+function catalogLine(usecase: Record<string, unknown>, routeId: string): CatalogUsecase | null {
   const id = typeof usecase.usecaseId === 'string' ? usecase.usecaseId : '';
   if (!id) return null;
   return {
     id,
+    route: routeId,
     purpose: typeof usecase.purpose === 'string' ? usecase.purpose : '',
     input: fieldNames(usecase.input),
     output: fieldNames(usecase.output),

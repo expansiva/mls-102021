@@ -43,3 +43,33 @@ void test('d1_468 s2: 15 routes in 8 pages, and the assigned-vehicle load sees t
   assert.match(text, /listByForeignKey/);
   assert.equal(pack.catalog.length, 0);
 });
+
+void test('d1_469 s4: the package lists the available use cases with name, origin and one sentence, before the detail', () => {
+  const inventory = inventoryFromFiles(readTree(INPUT, ''));
+  const pack = buildRoutePackage(inventory, 'manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido', [
+    {
+      id: 'listarAlgo',
+      route: 'manutencaoFrota.pagina.listar',
+      purpose: 'Lists the records of the entity. A second sentence with detail that stays under the catalog.',
+      input: 'a, b',
+      output: 'items[].id',
+      reads: 'Entidade.locate.byTag',
+      writes: '',
+      operation: 'Entidade list',
+      required: [],
+      rules: [],
+      interpretations: [],
+    },
+  ]);
+  const text = renderRoutePackage(pack);
+  const available = text.indexOf('# Available use cases');
+  assert.ok(available > 0);
+  assert.ok(available < text.indexOf('# Access'), 'the list comes before the detail');
+  assert.ok(text.indexOf('# Access') < text.indexOf('\n# Catalog\n'));
+  assert.match(text, /- listarAlgo \(l1\/manutencaoFrota\/layer_2_application\/usecases\/listarAlgo\.defs\.ts, written by route manutencaoFrota\.pagina\.listar; Entidade list\): Lists the records of the entity\.\n/u);
+  const list = text.slice(available, text.indexOf('# Access'));
+  assert.equal(list.includes('A second sentence'), false, 'only the first sentence is in the list');
+  assert.ok(text.slice(text.indexOf('\n# Catalog\n')).includes('A second sentence'), 'the detail keeps the whole purpose');
+  const none = renderRoutePackage(buildRoutePackage(inventory, 'manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido'));
+  assert.match(none, /# Available use cases\n[^\n]*\n\(none\)\n# Access/u);
+});

@@ -322,7 +322,7 @@ void test('d1_469 s4: a cause has one reading in the module, the catalog wins (c
   const [entry] = usecaseInterpretations(holder);
   const other = built.find(item => item !== first && (item.answer.usecases as Array<Record<string, unknown>>).some(usecase => usecase.usecaseId !== holder.usecaseId && usecaseInterpretations(usecase).some(known => known.cause === entry.cause)));
   if (!other) throw new Error('fixture has no second use case with the same cause');
-  const pack = buildRoutePackage(inventory, other.routeId, [{ id: String(holder.usecaseId), purpose: '', input: '', output: '', reads: '', writes: '', required: [], rules: [], interpretations: [{ cause: entry.cause, reading: 'the catalog reading' }] }]);
+  const pack = buildRoutePackage(inventory, other.routeId, [{ id: String(holder.usecaseId), route: 'm.p.r', purpose: '', input: '', output: '', reads: '', writes: '', required: [], rules: [], interpretations: [{ cause: entry.cause, reading: 'the catalog reading' }] }]);
   const errors = checkRouteAnswer(pack, structuredClone(other.answer), other.project, inventory.grants);
   assert.ok(errors.some(error => error.includes(`${entry.cause} already has another reading in this module (convention 44); write exactly this reading: the catalog reading`)), errors.join(' | '));
 });
@@ -371,7 +371,7 @@ void test('d1_469 s4: a use case is an operation: a second list of the same enti
   if (!source) throw new Error('list use case missing');
   const operation = usecaseOperation(source);
   assert.match(operation, / list$/u);
-  const catalog = [{ id: 'listarVeiculos', purpose: '', input: '', output: '', reads: '', writes: '', operation, required: [], rules: [], interpretations: [] }];
+  const catalog = [{ id: 'listarVeiculos', route: 'm.p.r', purpose: '', input: '', output: '', reads: '', writes: '', operation, required: [], rules: [], interpretations: [] }];
   const other = built.find(item => String(item.answer.route) === 'manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos') ?? list;
   const answer = structuredClone(other.answer);
   const copy = structuredClone(source);

@@ -13,6 +13,8 @@ import {
 /** A use case already accepted in this round. Reads and writes are one line each. */
 export interface CatalogUsecase {
   id: string;
+  /** The route that wrote this use case (the latest one that did). */
+  route: string;
   purpose: string;
   input: string;
   output: string;
@@ -103,6 +105,14 @@ export function renderRoutePackage(pack: RoutePackage): string {
     if (item.jsdoc) lines.push(item.jsdoc);
     lines.push(item.body);
   }
+  lines.push('# Available use cases');
+  lines.push('A route calls one of these when it does the operation; the detail of each is under # Catalog.');
+  if (!pack.catalog.length) lines.push('(none)');
+  const moduleName = pack.routeId.split('.')[0] ?? '';
+  for (const item of pack.catalog) {
+    const origin = `l1/${moduleName}/layer_2_application/usecases/${item.id}.defs.ts, written by route ${item.route}`;
+    lines.push(`- ${item.id} (${origin}${item.operation ? `; ${item.operation}` : ''}): ${firstSentence(item.purpose)}`);
+  }
   lines.push('# Access');
   for (const actor of pack.actors) {
     lines.push(`actor ${actor.actorId} personEntity ${actor.personEntity}`);
@@ -146,6 +156,14 @@ export function renderRoutePackage(pack: RoutePackage): string {
     for (const reading of item.interpretations) lines.push(`interpretation ${reading.cause}: ${reading.reading}`);
   }
   return `${lines.join('\n')}\n`;
+}
+
+/** One sentence of the purpose, at most 200 characters. */
+function firstSentence(text: string): string {
+  const flat = text.replace(/\s+/gu, ' ').trim();
+  const end = /[.!?](\s|$)/u.exec(flat);
+  const sentence = end ? flat.slice(0, end.index + 1) : flat;
+  return sentence.length > 200 ? `${sentence.slice(0, 197)}...` : sentence;
 }
 
 function interfacesNamedBy(input: string, output: string, projections: readonly D2ContractV2Projection[]): RouteContractView['interfaces'] {
