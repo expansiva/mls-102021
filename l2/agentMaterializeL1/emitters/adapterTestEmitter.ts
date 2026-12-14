@@ -1,0 +1,492 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/emitters/adapterTestEmitter.ts" enhancement="_blank"/>
+
+/**
+ * d1_473 s5a. Writes one integration test per tdm adapter function. No model.
+ * The text comes from the adapter def, the port record and the table def.
+ * `read.mdmRecord` is left out. A function that only reports a known L4 gap
+ * asserts that error. Anything else this emitter cannot prove on the table
+ * is `test.skip` with the reason.
+ */
+
+import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+
+export interface AdapterTestEmitInput {
+  adapter: L1AdapterDef;
+  table: L1TableDef;
+  /** Port record fields, dotted (`details.litros`). */
+  fields: readonly PortField[];
+  project: number;
+}
+
+export function shouldWriteAdapterTest(presence: { adapterTsExists: boolean; testTsExists: boolean }): boolean {
+  return presence.adapterTsExists && !presence.testTsExists;
+}
+
+/** Puts `source` next to the adapter `.ts` only when that file exists and the test does not. */
+export function materializeAdapterTest(files: Map<string, string>, adapterTsPath: string, source: string): boolean {
+  if (!adapterTsPath.endsWith('.ts') || adapterTsPath.endsWith('.test.ts') || adapterTsPath.endsWith('.defs.ts')) return false;
+  const testPath = adapterTsPath.replace(/\.ts$/u, '.test.ts');
+  if (!shouldWriteAdapterTest({ adapterTsExists: files.has(adapterTsPath), testTsExists: files.has(testPath) })) return false;
+  files.set(testPath, source);
+  return true;
+}
+
+export function emitAdapterTest(input: AdapterTestEmitInput): string {
+  const entity = input.adapter.data.entityId;
+  const moduleName = input.adapter.moduleName;
+  const record = `${entity}Record`;
+  const leaves = leafFields(input.fields);
+  const columns = input.table.data.columns.map(column => column.name);
+  const functions = input.adapter.data.functions.filter(fn => fn.capability !== 'read.mdmRecord');
+  const body = functions.map(fn => renderTest(fn, entity, record, leaves)).join('\n\n');
+  return [
+    `/// <mls fileReference="_${input.project}_/l1/${moduleName}/layer_1_external/adapters/${entity}Adapter.test.ts" enhancement="_blank"/>`,
+    `import assert from 'node:assert/strict';`,
+    `import { randomBytes } from 'node:crypto';`,
+    `import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';`,
+    `import { tmpdir } from 'node:os';`,
+    `import path from 'node:path';`,
+    `import test from 'node:test';`,
+    `import { fileURLToPath } from 'node:url';`,
+    `import { Pool } from 'pg';`,
+    `import type { AppEnv } from '/_102034_/l1/server/layer_1_external/config/env.js';`,
+    `import { resetProjectsConfigCache } from '/_102034_/l1/server/layer_1_external/config/projectConfig.js';`,
+    `import { createPostgresModuleDataRuntime, type ITableRepository } from '/_102034_/l1/server/layer_1_external/data/moduleDataRuntime.js';`,
+    `import { buildCreateIndexSql, buildCreateTableSql } from '/_102034_/l1/server/layer_1_external/persistence/schemaBootstrap.js';`,
+    `import { loadResolvedTableDefinitions, resetResolvedTableDefinitionsCache } from '/_102034_/l1/server/layer_1_external/persistence/registry.js';`,
+    `import { AppError, type RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`,
+    `import { ${entity}Adapter } from './${entity}Adapter.js';`,
+    `import type { ${record} } from '../../layer_2_application/ports/${entity}Port.js';`,
+    `import { tableDefinition } from '../persistence/${input.table.artifactId}.js';`,
+    '',
+    `const MODULE_ID = ${JSON.stringify(moduleName)};`,
+    `const PROJECT_ID = ${JSON.stringify(String(input.project))};`,
+    `const REPOSITORY = ${JSON.stringify(repositoryName(entity))};`,
+    `const optedIn = process.env.RUN_INTEGRATION_TESTS === 'true' && (process.env.L1F2_TEST_PG_URL ?? '') !== '';`,
+    `const skipReason = 'needs RUN_INTEGRATION_TESTS=true and L1F2_TEST_PG_URL';`,
+    `const COLUMNS = [${columns.map(name => JSON.stringify(name)).join(', ')}] as const;`,
+    '',
+    `let pool: Pool | null = null;`,
+    `let schema = '';`,
+    `let projectsDir = '';`,
+    `let previousCwd = '';`,
+    `let repo: ITableRepository<${record}>;`,
+    `let sqlTable = '';`,
+    `let adapter: ${entity}Adapter;`,
+    '',
+    HELPERS.replaceAll('AdapterPlaceholder', `${entity}Adapter`),
+    '',
+    body,
+    '',
+  ].join('\n');
+}
+
+const HELPERS = `function localTestUrl(): string {
+  const raw = process.env.L1F2_TEST_PG_URL ?? '';
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('L1F2_TEST_PG_URL must be a local collab_app_test URL');
+  }
+  const database = decodeURIComponent(url.pathname.replace(/^\\//u, ''));
+  if (!['localhost', '127.0.0.1', '::1'].includes(url.hostname) || database !== 'collab_app_test') {
+    throw new Error('L1F2_TEST_PG_URL must be a local collab_app_test URL');
+  }
+  return raw;
+}
+
+function quoteIdent(name: string): string {
+  return '"' + name.replace(/"/gu, '') + '"';
+}
+
+function appEnv(): AppEnv {
+  return {
+    appEnv: 'development',
+    runtimeMode: 'postgres',
+    writeBehindEnabled: false,
+    tickEnabled: false,
+    testsEnabled: true,
+    port: 0,
+    pgHost: '127.0.0.1',
+    pgPort: 5432,
+    pgDatabase: 'collab_app_test',
+    pgUser: 'test',
+    pgPassword: '',
+    logLevel: 'silent',
+    actorScope: [],
+    organizationCountryCode: 'US',
+    studioEnabled: false,
+    s3BucketPattern: '',
+    s3BucketTmpPattern: '',
+    attachmentMaxBytes: 1,
+    attachmentAllowedMime: [],
+    identityCacheTtlSeconds: 300,
+    dynamoTableMdm: 'mdm',
+    dynamoTableMdmRelationship: 'mdmRelationship',
+    dynamoTableMdmProspectRelationship: 'mdmProspectRelationship',
+    dynamoTableMdmAuditLog: 'mdmAuditLog',
+    dynamoTableMdmTag: 'mdmTag',
+    dynamoTableMdmComment: 'mdmComment',
+    dynamoTableMdmAttachment: 'mdmAttachment',
+    dynamoTableMdmNumberSequence: 'mdmNumberSequence',
+    awsRegion: 'us-east-1',
+  } as AppEnv;
+}
+
+function stamp(): string {
+  return new Date().toISOString().replace(/\\D/gu, '').slice(0, 14);
+}
+
+function schemaAge(name: string): number | null {
+  const match = /^l1f2_.+_(\\d{14})_[a-z0-9]+$/u.exec(name);
+  if (!match?.[1]) return null;
+  const digits = match[1];
+  const iso = digits.slice(0, 4) + '-' + digits.slice(4, 6) + '-' + digits.slice(6, 8) + 'T' + digits.slice(8, 10) + ':' + digits.slice(10, 12) + ':' + digits.slice(12, 14) + 'Z';
+  const parsed = Date.parse(iso);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function readPath(value: unknown, pathName: string): unknown {
+  let current = value;
+  for (const part of pathName.split('.')) {
+    if (!current || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[part];
+  }
+  return current;
+}
+
+async function dropOldSchemas(client: Pool): Promise<void> {
+  const found = await client.query<{ nspname: string }>("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'l1f2_%'");
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  for (const row of found.rows) {
+    const born = schemaAge(row.nspname);
+    if (born !== null && born < cutoff) await client.query('DROP SCHEMA ' + quoteIdent(row.nspname) + ' CASCADE');
+  }
+}
+
+async function insertSql(record: Record<string, unknown>): Promise<void> {
+  const values = COLUMNS.map(name => record[name]);
+  const marks = COLUMNS.map((_, index) => '$' + String(index + 1)).join(', ');
+  await pool!.query('INSERT INTO ' + sqlTable + ' (' + COLUMNS.map(quoteIdent).join(', ') + ') VALUES (' + marks + ')', values);
+}
+
+async function selectWhere(column: string, value: unknown): Promise<Record<string, unknown>[]> {
+  const found = await pool!.query<Record<string, unknown>>('SELECT * FROM ' + sqlTable + ' WHERE ' + quoteIdent(column) + ' = $1', [value]);
+  return found.rows;
+}
+
+async function open(): Promise<void> {
+  const url = new URL(localTestUrl());
+  schema = 'l1f2_' + MODULE_ID.toLowerCase() + '_' + stamp() + '_' + randomBytes(3).toString('hex');
+  url.searchParams.set('options', '-c search_path=' + schema);
+  pool = new Pool({ connectionString: url.toString(), max: 2 });
+  const client = await pool.connect();
+  try {
+    await dropOldSchemas(pool);
+    await client.query('CREATE SCHEMA ' + quoteIdent(schema));
+    await client.query('SET search_path TO ' + quoteIdent(schema));
+    const shown = await client.query<{ search_path: string }>('SHOW search_path');
+    const current = (shown.rows[0]?.search_path ?? '').split(',')[0]?.trim().replace(/"/gu, '') ?? '';
+    if (current === 'public' || current !== schema) throw new Error('search_path fell on public');
+    projectsDir = mkdtempSync(path.join(tmpdir(), 'l1f2-projects-'));
+    const persistence = path.join(projectsDir, 'mls-' + PROJECT_ID, 'l1', MODULE_ID, 'layer_1_external', 'persistence');
+    mkdirSync(persistence, { recursive: true });
+    const sourceDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'persistence');
+    for (const name of readdirSync(sourceDir)) {
+      if (!name.endsWith('Table.ts') || name.endsWith('.defs.ts') || name.includes('.test.')) continue;
+      writeFileSync(path.join(persistence, name), readFileSync(path.join(sourceDir, name), 'utf8'));
+    }
+    writeFileSync(path.join(projectsDir, 'config.json'), JSON.stringify({
+      defaultProjectId: PROJECT_ID,
+      projects: {
+        [PROJECT_ID]: {
+          root: './client',
+          type: 'client',
+          persistenceModules: [{ moduleId: MODULE_ID, tableDefsDir: '_' + PROJECT_ID + '_/l1/' + MODULE_ID + '/layer_1_external/persistence' }],
+        },
+        '102029': { root: './fe', type: 'master frontend' },
+        '102034': { root: './be', type: 'master backend' },
+      },
+    }));
+    previousCwd = process.cwd();
+    process.chdir(projectsDir);
+    resetProjectsConfigCache();
+    resetResolvedTableDefinitionsCache();
+    const env = appEnv();
+    const resolved = (await loadResolvedTableDefinitions(env)).find(item => item.repositoryName === REPOSITORY && item.moduleId === MODULE_ID);
+    if (!resolved) throw new Error('resolved table was not registered for ' + REPOSITORY);
+    if (resolved.repositoryName !== tableDefinition.repositoryName) throw new Error('registered repository does not match the table file');
+    await client.query(buildCreateTableSql(resolved));
+    for (const sql of buildCreateIndexSql(resolved)) await client.query(sql);
+    sqlTable = quoteIdent(resolved.tableName);
+    repo = await createPostgresModuleDataRuntime(env, pool).getTable(REPOSITORY);
+  } catch (error) {
+    await pool.end();
+    pool = null;
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+test.before(async () => {
+  if (!optedIn) return;
+  await open();
+  adapter = new AdapterPlaceholder(repo, { moduleId: MODULE_ID } as RequestContext);
+});
+
+test.after(async () => {
+  if (previousCwd) process.chdir(previousCwd);
+  resetProjectsConfigCache();
+  resetResolvedTableDefinitionsCache();
+  if (projectsDir) rmSync(projectsDir, { recursive: true, force: true });
+  if (pool && schema) {
+    try { await pool.query('DROP SCHEMA ' + quoteIdent(schema) + ' CASCADE'); } catch { /* the schema is already gone */ }
+  }
+  if (pool) await pool.end();
+  pool = null;
+});`;
+
+function repositoryName(entityId: string): string {
+  return entityId.length === 0 ? entityId : entityId.charAt(0).toLowerCase() + entityId.slice(1);
+}
+
+function leafFields(fields: readonly PortField[]): PortField[] {
+  return fields.filter(field => !fields.some(other => other.name.startsWith(`${field.name}.`)));
+}
+
+function renderTest(fn: AdapterFunction, entity: string, record: string, leaves: readonly PortField[]): string {
+  const title = `${entity}.${fn.function}`;
+  const gap = [...(fn.missingFromL4 ?? []), ...(fn.missingFromCatalog ?? [])];
+  if (gap.length > 0) {
+    const code = fn.capability === 'locate.byText' && gap.some(item => item.toLowerCase().includes('search'))
+      ? 'L4_NO_SEARCH_FIELDS'
+      : null;
+    if (!code) return `test(${JSON.stringify(title)}, { skip: ${JSON.stringify(`not measured: ${gap.join(', ')}`)} }, () => undefined);`;
+    const args = fn.params.map(param => param.name === 'text' ? JSON.stringify('fuel') : 'undefined').join(', ');
+    return `test(${JSON.stringify(`${title} reports ${code}`)}, { skip: !optedIn && skipReason }, async () => {
+  await assert.rejects(() => adapter.${fn.function}(${args}), (error: unknown) => error instanceof AppError && error.code === ${JSON.stringify(code)});
+});`;
+  }
+  if (fn.capability === 'create') return createTest(title, fn, record, leaves);
+  if (fn.capability === 'read.byId') return readTest(title, fn, record, leaves);
+  if (fn.capability === 'locate.byColumn') return locateTest(title, fn, record, leaves);
+  if (fn.capability === 'listByForeignKey') return listTest(title, fn, record, leaves);
+  if (fn.capability === 'count') return countTest(title, fn, record, leaves);
+  if (fn.capability === 'update') return updateTest(title, fn, record, leaves);
+  if (fn.capability === 'delete') return deleteTest(title, fn, record, leaves);
+  return `test(${JSON.stringify(title)}, { skip: ${JSON.stringify(`not measured: ${fn.capability} is outside the table proof`)} }, () => undefined);`;
+}
+
+function createTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
+  const row = rowOf(leaves, 40);
+  const param = fn.params.find(item => item.name === 'record');
+  const omitId = param?.type.includes('Omit') === true;
+  if (omitId) {
+    delete row.id;
+    delete row.version;
+  }
+  const paramType = (param?.type ?? 'Row').replace(/\bRow\b/gu, record);
+  const anchor = anchorColumn(leaves);
+  const checks = (fn.writes ?? []).filter(path => path !== 'id' && path !== 'version')
+    .map(path => `  assert.deepEqual(readPath(found, ${JSON.stringify(path)}), readPath(input, ${JSON.stringify(path)}));`)
+    .join('\n');
+  return `test(${JSON.stringify(`${title} inserts the row`)}, { skip: !optedIn && skipReason }, async () => {
+  const input = ${JSON.stringify(row)} as ${paramType};
+  await adapter.${fn.function}(input);
+  const rows = await selectWhere(${JSON.stringify(anchor)}, readPath(input, ${JSON.stringify(anchor)}));
+  assert.equal(rows.length, 1);
+  const found = rows[0] ?? {};
+  assert.equal(typeof found.id, 'string');
+  assert.ok(found.id);
+  assert.ok(found.version !== undefined && found.version !== null);
+${checks}
+});`;
+}
+
+function readTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
+  const row = rowOf(leaves, 50);
+  return `test(${JSON.stringify(`${title} returns the seeded row`)}, { skip: !optedIn && skipReason }, async () => {
+  const input = ${cast(record, row)};
+  await insertSql(input as unknown as Record<string, unknown>);
+  const found = await adapter.${fn.function}(input.id);
+  assert.equal(found?.id, input.id);
+  const missing = await adapter.${fn.function}('00000000-0000-4000-8000-000000009999');
+  assert.equal(missing, null);
+});`;
+}
+
+function locateTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
+  const orderField = firstLiteral(fn, 'orderBy') ?? 'id';
+  const filterField = whereColumn(fn, orderField);
+  const shared = sample(leafNamed(leaves, filterField), 60);
+  const rows = [0, 1, 2].map(index => {
+    const row = rowOf(leaves, 60 + index);
+    setPath(row, filterField, shared);
+    setPath(row, orderField, sample(leafNamed(leaves, orderField), 60 + index));
+    return row;
+  });
+  return `test(${JSON.stringify(`${title} filters, orders and pages`)}, { skip: !optedIn && skipReason }, async () => {
+  const seeded = ${JSON.stringify(rows)} as ${record}[];
+  for (const row of seeded) await insertSql(row as unknown as Record<string, unknown>);
+  const page = await adapter.${fn.function}({ ${filterField}: seeded[0]!.${filterField} }, { field: ${JSON.stringify(orderField)}, direction: 'desc' }, 1, 1);
+  assert.equal(page.pageSize, 1);
+  assert.equal(page.items.length, 1);
+  const ordered = [...seeded].sort((left, right) => String(right.${orderField}).localeCompare(String(left.${orderField})));
+  assert.equal(page.items[0]?.id, ordered[1]?.id);
+});`;
+}
+
+function listTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
+  const field = firstLiteral(fn, 'field') ?? 'id';
+  const leaf = leafNamed(leaves, field);
+  const wanted = sample(leaf, 70);
+  const other = sample(leaf, 79);
+  const rows = [0, 1, 2].map(index => {
+    const row = rowOf(leaves, 70 + index);
+    setPath(row, field, index === 2 ? other : wanted);
+    return row;
+  });
+  return `test(${JSON.stringify(`${title} returns one foreign key`)}, { skip: !optedIn && skipReason }, async () => {
+  const seeded = ${JSON.stringify(rows)} as ${record}[];
+  for (const row of seeded) await insertSql(row as unknown as Record<string, unknown>);
+  const found = await adapter.${fn.function}(${JSON.stringify(field)}, seeded[0]!.${field} as string);
+  assert.deepEqual(found.map(row => row.id).sort(), [seeded[0]!.id, seeded[1]!.id].sort());
+});`;
+}
+
+function countTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
+  const field = whereColumn(fn, 'id');
+  const leaf = leafNamed(leaves, field);
+  const wanted = sample(leaf, 80);
+  const other = sample(leaf, 89);
+  const rows = [0, 1, 2].map(index => {
+    const row = rowOf(leaves, 80 + index);
+    setPath(row, field, index === 2 ? other : wanted);
+    return row;
+  });
+  return `test(${JSON.stringify(`${title} matches count(*)`)}, { skip: !optedIn && skipReason }, async () => {
+  const seeded = ${JSON.stringify(rows)} as ${record}[];
+  for (const row of seeded) await insertSql(row as unknown as Record<string, unknown>);
+  const counted = await adapter.${fn.function}({ ${field}: seeded[0]!.${field} });
+  const sql = await pool!.query<{ count: string }>('SELECT count(*)::text AS count FROM ' + sqlTable + ' WHERE ' + quoteIdent(${JSON.stringify(field)}) + ' = $1', [seeded[0]!.${field}]);
+  assert.equal(counted, Number(sql.rows[0]?.count ?? 0));
+});`;
+}
+
+function updateTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
+  const row = rowOf(leaves, 90);
+  const target = (fn.writes ?? []).find(path => path !== 'id' && path !== 'version')
+    ?? leaves.find(leaf => leaf.name !== 'id' && leaf.name !== 'version')?.name
+    ?? 'id';
+  const changed = sample(leafNamed(leaves, target), 91);
+  const patch = patchValue(row, target, changed);
+  const unchanged = leaves
+    .filter(leaf => leaf.name !== target && leaf.name !== 'id' && leaf.name !== 'version')
+    .map(leaf => `  assert.deepEqual(readPath(found, ${JSON.stringify(leaf.name)}), readPath(input, ${JSON.stringify(leaf.name)}));`)
+    .join('\n');
+  return `test(${JSON.stringify(`${title} changes only the patch`)}, { skip: !optedIn && skipReason }, async () => {
+  const input = ${cast(record, row)};
+  await insertSql(input as unknown as Record<string, unknown>);
+  await adapter.${fn.function}({ id: input.id }, ${JSON.stringify(patch)} as Partial<${record}>);
+  const rows = await selectWhere('id', input.id);
+  assert.equal(rows.length, 1);
+  const found = rows[0] ?? {};
+  assert.equal(found.id, input.id);
+  assert.equal(Number(found.version), Number(input.version));
+  assert.deepEqual(readPath(found, ${JSON.stringify(target)}), ${JSON.stringify(changed)});
+${unchanged}
+});`;
+}
+
+function patchValue(row: Record<string, unknown>, pathName: string, value: unknown): Record<string, unknown> {
+  if (!pathName.includes('.')) return { [pathName]: value };
+  const head = pathName.split('.')[0] ?? pathName;
+  const copy = JSON.parse(JSON.stringify(row[head] ?? {})) as Record<string, unknown>;
+  setPath(copy, pathName.slice(head.length + 1), value);
+  return { [head]: copy };
+}
+
+function deleteTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
+  const row = rowOf(leaves, 95);
+  return `test(${JSON.stringify(`${title} removes the row`)}, { skip: !optedIn && skipReason }, async () => {
+  const input = ${cast(record, row)};
+  await insertSql(input as unknown as Record<string, unknown>);
+  await adapter.${fn.function}({ id: input.id });
+  assert.equal((await selectWhere('id', input.id)).length, 0);
+});`;
+}
+
+function firstLiteral(fn: AdapterFunction, param: string): string | null {
+  const found = fn.params.find(item => item.name === param);
+  const match = found ? /"([^"]+)"/u.exec(found.type) : null;
+  return match?.[1] ?? null;
+}
+
+function whereColumn(fn: AdapterFunction, avoid: string): string {
+  const param = fn.params.find(item => item.name === 'where');
+  const names = param ? [...param.type.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\?/gu)].map(item => item[1] ?? '') : [];
+  return names.find(name => name !== avoid) ?? names[0] ?? 'id';
+}
+
+function anchorColumn(leaves: readonly PortField[]): string {
+  return leaves.find(item => !item.name.includes('.') && item.name !== 'id' && item.name !== 'version')?.name ?? 'id';
+}
+
+function leafNamed(leaves: readonly PortField[], name: string): PortField {
+  return leaves.find(leaf => leaf.name === name) ?? { name, type: 'string', required: true };
+}
+
+function rowOf(leaves: readonly PortField[], seed: number): Record<string, unknown> {
+  const value: Record<string, unknown> = {};
+  for (const leaf of leaves) setPath(value, leaf.name, sample(leaf, seed));
+  return value;
+}
+
+function cast(record: string, value: unknown): string {
+  return `${JSON.stringify(value)} as ${record}`;
+}
+
+function setPath(target: Record<string, unknown>, pathName: string, value: unknown): void {
+  const parts = pathName.split('.');
+  let current = target;
+  for (const part of parts.slice(0, -1)) {
+    const next = current[part];
+    if (!next || typeof next !== 'object') {
+      const created: Record<string, unknown> = {};
+      current[part] = created;
+      current = created;
+    } else current = next as Record<string, unknown>;
+  }
+  current[parts[parts.length - 1] ?? pathName] = value;
+}
+
+function sample(field: PortField, seed: number): unknown {
+  if (field.enum && field.enum.length > 0) return field.enum[0];
+  const min = field.min ?? 0;
+  switch (field.type) {
+    case 'string':
+    case 'text':
+      return `v${seed}`;
+    case 'uuid':
+    case 'record':
+      return `00000000-0000-4000-8000-${String(seed).padStart(12, '0')}`;
+    case 'date':
+      return `2026-12-${String(14 + (seed % 14)).padStart(2, '0')}`;
+    case 'datetime':
+    case 'timestamp':
+      return `2026-12-14T00:00:${String(seed % 60).padStart(2, '0')}Z`;
+    case 'integer':
+      return Math.max(min, seed);
+    case 'number':
+      return Math.max(min, seed) + 0.5;
+    case 'money':
+      return Math.max(min, 12.5).toFixed(2);
+    case 'boolean':
+      return true;
+    default:
+      throw new Error(`adapter test emitter does not know how to fill ${field.name} (${field.type})`);
+  }
+}

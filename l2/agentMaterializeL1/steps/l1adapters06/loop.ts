@@ -28,7 +28,9 @@ import {
   type JoinedMethod,
 } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
 import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
+import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/emitters/adapterTestEmitter.js';
 import { emitTable, shouldWriteTable } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
+import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import type { M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { readOptional, removeStorFile, sha256Text, storExists, writeText, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
@@ -597,6 +599,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
   }
   if (repair.length) {
     const report = formatReport(moduleName, calls, [], state?.limit ?? 0, state?.stoppedBy ?? '');
+    await emitTdmAdapterTests(project, moduleName, units);
     return { repair, report, wrote: [], missing: [] };
   }
   const missing: string[] = [];
@@ -690,7 +693,37 @@ export async function planJoin(project: number, moduleName: string, units: reado
       : (state?.stoppedBy ?? '');
   const report = formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy);
   await writeText(file(project, moduleName, 'adapters', 'report', '.json'), `${JSON.stringify({ text: report }, null, 2)}\n`);
+  await emitTdmAdapterTests(project, moduleName, units);
   return { repair, report, wrote, missing };
+}
+
+/** After the join, a tdm adapter that already has a `.ts` and no `.test.ts` gets one test per function. */
+async function emitTdmAdapterTests(project: number, moduleName: string, units: readonly M12Unit[]): Promise<void> {
+  const tables = new Map<string, L1TableDef>();
+  for (const unit of units) {
+    const table = tableDef(unit);
+    if (table) tables.set(table.artifactId, table);
+  }
+  for (const unit of units) {
+    const adapter = adapterDef(unit);
+    if (!adapter || adapter.data.family !== 'tdm' || adapter.data.binding.kind !== 'table') continue;
+    if (!storExists(unit.output)) continue;
+    const testInfo: M12FileInfo = {
+      project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}Adapter.test`, extension: '.ts',
+    };
+    if (storExists(testInfo)) continue;
+    const table = tables.get(adapter.data.binding.artifactId);
+    const portText = await readOptional({
+      project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${adapter.data.entityId}Port`, extension: '.defs.ts',
+    });
+    if (!table || !portText) continue;
+    const start = portText.indexOf('= ');
+    const end = portText.indexOf(' as const', start);
+    if (start < 0 || end < 0) continue;
+    const port = JSON.parse(portText.slice(start + 2, end)) as L1PortDef;
+    const source = emitAdapterTest({ adapter, table, fields: port.data.record.fields, project });
+    await writeText(testInfo, source);
+  }
 }
 
 export async function emitTables(project: number, moduleName: string, units: readonly M12Unit[]): Promise<string[]> {
