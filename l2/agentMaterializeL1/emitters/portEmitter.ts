@@ -5,7 +5,7 @@
  * The ports05 step calls `emitPort` from the materializer loop. This file does not start that loop.
  */
 
-import type { L1PortDef, PortField, PortFunction } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { L1PortDef, PortField, PortFunction, PortParam } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 
 const IDENT = /^[A-Za-z_$][\w$]*$/u;
 
@@ -33,6 +33,7 @@ export function emitPort(port: L1PortDef, project: number): string {
   const lines = [
     `/// <mls fileReference="_${project}_/l1/${port.moduleName}/layer_2_application/ports/${port.artifactId}.ts" enhancement="_blank"/>`,
     '',
+    ...foreignRecordImports(port, recordName),
     `export interface ${recordName} {`,
     ...port.data.record.fields.map(field => `  ${fieldLine(field)}`),
     '}',
@@ -81,34 +82,29 @@ function jsDoc(fn: PortFunction): string {
   return ['  /**', ...inner, '   */'].join('\n');
 }
 
+function foreignRecordImports(port: L1PortDef, recordName: string): string[] {
+  const blob = port.data.functions.map(fn => `${fn.returns} ${fn.params.map(param => typeof param === 'string' ? param : param.type).join(' ')}`).join(' ');
+  const names = [...new Set([...blob.matchAll(/\b([A-Z][A-Za-z0-9]*Record)\b/gu)].map(match => match[1]))]
+    .filter(name => name !== recordName);
+  if (names.length === 0) return [];
+  return [...names.map(name => `import type { ${name} } from './${name.slice(0, -'Record'.length)}Port.js';`), ''];
+}
+
 function methodLine(fn: PortFunction, recordName: string): string {
-  const params = fn.params.map((token, index) => paramOf(token, index, recordName)).join(', ');
+  const params = fn.params.map(param => paramOf(param, recordName)).join(', ');
   return `${fn.function}(${params}): ${returnOf(fn.returns, recordName)};`;
 }
 
-function paramOf(token: string, index: number, recordName: string): string {
-  const colon = token.indexOf(':');
-  if (colon > 0 && IDENT.test(token.slice(0, colon))) {
-    const name = token.slice(0, colon);
-    const detail = token.slice(colon + 1);
-    return `${name}: ${detailType(detail)}`;
+function paramOf(param: PortParam | string, recordName: string): string {
+  if (typeof param === 'string') {
+    const name = IDENT.test(param) ? param : 'arg';
+    if (param === 'id') return `${name}: string`;
+    if (param === 'record') return `${name}: ${recordName}`;
+    if (param === 'limit' || param === 'offset') return `${name}: number`;
+    return `${name}: unknown`;
   }
-  const name = IDENT.test(token) ? token : `arg${index}`;
-  if (token === 'id') return `${name}: string`;
-  if (token === 'record') return `${name}: ${recordName}`;
-  if (token === 'limit' || token === 'offset') return `${name}: number`;
-  return `${name}: unknown`;
-}
-
-function detailType(detail: string): string {
-  if (!detail) return 'unknown';
-  if (detail.includes('|')) return detail.split('|').map(part => JSON.stringify(part)).join(' | ');
-  if (detail.includes(',')) {
-    const names = detail.split(',').filter(name => IDENT.test(name));
-    if (names.length === 0) return 'unknown';
-    return `{ ${names.map(name => `${name}?: unknown`).join('; ')} }`;
-  }
-  return JSON.stringify(detail);
+  const name = IDENT.test(param.name) ? param.name : 'arg';
+  return `${name}${param.optional ? '?' : ''}: ${param.type.replace(/\bRow\b/gu, recordName)}`;
 }
 
 function returnOf(returns: string, recordName: string): string {

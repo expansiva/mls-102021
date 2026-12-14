@@ -7,8 +7,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { tableCapabilitySignatures } from '/_102021_/l2/helpers/l1Defs/portSignatures.js';
-import { L1_PORT_ENVELOPE_KEYS, buildPort, functionName, refusePortFunctionNames, refuseSharedFunctionName, renderPort, tableCapabilityIds, writePort, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
+import { mdmCapabilitySignatures, tableCapabilitySignatures } from '/_102021_/l2/helpers/l1Defs/portSignatures.js';
+import { L1_PORT_ENVELOPE_KEYS, assemblePort, buildPort, functionName, refusePortFunctionNames, refuseSharedFunctionName, renderPort, tableCapabilityIds, writePort, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 
 /** The eleven modules that already have an L1. agendaClinica stays out. */
 const MODULES = [
@@ -66,8 +67,14 @@ function readDef(file: string): Record<string, unknown> | null {
   }
 }
 
-test('the signature map is exactly the table ids of the tdm and ddm catalogs', () => {
-  assert.deepEqual(Object.keys(tableCapabilitySignatures).sort(), tableCapabilityIds());
+test('the signature map covers every table id of the tdm and ddm catalogs', () => {
+  const tableIds = tableCapabilityIds();
+  for (const id of tableIds) assert.ok(tableCapabilitySignatures[id], id);
+  for (const id of Object.keys(tableCapabilitySignatures)) {
+    assert.equal(tableIds.includes(id) || id === 'read.mdmRecord', true, id);
+  }
+  const capabilities = (mdm as { capabilities?: Record<string, unknown> }).capabilities ?? {};
+  assert.deepEqual(Object.keys(mdmCapabilitySignatures).sort(), Object.keys(capabilities).sort());
 });
 
 test('one synthetic capability for each closed reason, and the account closes', () => {
@@ -261,6 +268,31 @@ test('d1_472 s5c: the record keeps to, min and derived from the L4, and nothing 
   assert.equal('max' in byName.id, false);
   assert.equal('derived' in byName.data, false);
   assert.equal('to' in byName.data, false);
+});
+
+test('d1_472 s5b: frota functions carry typed params and returns', () => {
+  const ontology = fileURLToPath(new URL('../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/', import.meta.url));
+  const files = readdirSync(ontology).filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts');
+  const entities = files.map(name => fixtureEntity(name));
+  const entityIds = entities.map(entity => entity.entityId).filter((id): id is string => typeof id === 'string');
+  const built = entities.map(entity => assemblePort('manutencaoFrota', entity, null, { entityIds }));
+  const ports = built.map(item => item.port);
+  const gaps = ports.flatMap(port => port.data.functions
+    .filter(fn => (fn.params.length === 0 && fn.capability !== 'register.self') || !fn.returns || /\bunknown\b/u.test(`${fn.returns} ${fn.params.map(param => param.type).join(' ')}`))
+    .map(fn => `${port.data.entityId}.${fn.capability}`));
+  assert.deepEqual(gaps, []);
+  assert.deepEqual(built.flatMap(item => item.genericSignatures), [
+    { entityId: 'OrdemManutencao', capability: 'locate.byText', missing: 'searchFields' },
+  ]);
+  const abastecimento = ports.find(port => port.data.entityId === 'Abastecimento');
+  const readMdm = abastecimento?.data.functions.find(fn => fn.function === 'read_mdmRecord');
+  assert.equal(readMdm?.params.find(param => param.name === 'field')?.type, '"veiculoId"');
+  assert.equal(readMdm?.returns, 'VeiculoRecord');
+  const ordem = ports.find(port => port.data.entityId === 'OrdemManutencao');
+  const list = ordem?.data.functions.find(fn => fn.function === 'listByForeignKey');
+  assert.equal(list?.params.find(param => param.name === 'field')?.type, '"veiculoId" | "planoManutencaoId"');
+  const generic = ports.flatMap(port => port.data.functions.filter(fn => fn.capability === 'locate.byText').map(() => 'locate.byText'));
+  assert.deepEqual(generic, ['locate.byText']);
 });
 
 test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {

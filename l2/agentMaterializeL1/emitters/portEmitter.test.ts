@@ -86,14 +86,14 @@ test('each fixture port compiles, names every function, and a second run writes 
       for (const fn of port.data.functions) assert.equal('platform' in fn, false, fn.function);
       const file = path.join(dir, `${port.artifactId}.ts`);
       writeFileSync(file, source);
-      writeFileSync(path.join(dir, `${port.artifactId}.json`), JSON.stringify({
-        compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'nodenext', moduleResolution: 'nodenext', skipLibCheck: true },
-        files: [`${port.artifactId}.ts`],
-      }));
-      execFileSync(process.execPath, [tsc, '-p', path.join(dir, `${port.artifactId}.json`)], { stdio: 'pipe' });
       assert.equal(materializePortFile(files, defs, 'again'), false, port.artifactId);
       assert.equal(files.get(defs.replace(/\.defs\.ts$/u, '.ts')), source);
     }
+    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'nodenext', moduleResolution: 'nodenext', skipLibCheck: true },
+      include: ['*.ts'],
+    }));
+    execFileSync(process.execPath, [tsc, '-p', dir], { stdio: 'pipe' });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
