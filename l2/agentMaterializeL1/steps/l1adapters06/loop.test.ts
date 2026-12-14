@@ -470,3 +470,26 @@ void test('d1_473 s3: the call input gives the exact signature, with the record 
   assert.match(source, /Signature \(the first line of the answer, exactly as given, then the body\): \$\{methodHead\(fn, `\$\{adapter\.data\.entityId\}Record`\)\}/u);
   assert.match(promptText(), /never `Row`/u);
 });
+
+void test('d1_473 s4c: attempts of another input do not count toward the two failures', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'listAll' }]);
+  add(files, `${MODULE}/pipeline/agentMaterializeL1/adapters/Box/attempts`, 'listAll', '.json', JSON.stringify({ attempts: 1, problems: ['old input'], inputHash: 'another-input' }));
+  const phase = createPhase();
+  const worker = createFn();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, run, 'l1adapters06-alpha'), 1);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  const child = step(9, 'BoxAdapter.listAll', 'fn');
+  const before = await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'BoxAdapter.listAll');
+  assert.equal(before.some(item => item.type === 'prompt_ready'), true);
+  child.interaction = { payload: [{ answer: BAD.replace('read_byId', 'listAll') }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+  const after = await worker.afterPromptStep!(worker, ctx, parent, child, 3);
+  const text = after.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(text, /\(1\)/u, 'the first failure of this input, not the second');
+  assert.match(text, /repair/u);
+});

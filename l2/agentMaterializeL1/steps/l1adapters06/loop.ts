@@ -87,6 +87,8 @@ interface RunState {
 interface AttemptNote {
   attempts: number;
   problems: string[];
+  /** The input the attempts were made for. Attempts of another input (a changed prompt, entry or extract) do not count (d1_473 s4c). */
+  inputHash?: string;
 }
 
 export interface ModelCallRow {
@@ -204,8 +206,9 @@ export async function readAccepted(project: number, moduleName: string, entityId
   return readJson<AcceptedFunction>(acceptedInfo(project, moduleName, entityId, functionName));
 }
 
-async function readAttempt(project: number, moduleName: string, entityId: string, functionName: string): Promise<AttemptNote | null> {
-  return readJson<AttemptNote>(attemptInfo(project, moduleName, entityId, functionName));
+async function readAttempt(project: number, moduleName: string, entityId: string, functionName: string, hash: string): Promise<AttemptNote | null> {
+  const note = await readJson<AttemptNote>(attemptInfo(project, moduleName, entityId, functionName));
+  return note && note.inputHash === hash ? note : null;
 }
 
 function extractOf(family: 'tdm' | 'mdm'): { text: string; allowed: readonly string[] } {
@@ -317,7 +320,7 @@ export async function humanFor(project: number, moduleName: string, units: reado
   const tableText = adapter.data.binding.kind === 'table'
     ? await readOptional({ project, level: 1, folder: `${moduleName}/layer_1_external/persistence`, shortName: adapter.data.binding.artifactId, extension: '.defs.ts' })
     : null;
-  const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function);
+  const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, adapter.data.family));
   const lines = [
     `Function: ${arg}`,
     `Signature (the first line of the answer, exactly as given, then the body): ${methodHead(fn, `${adapter.data.entityId}Record`)}`,
@@ -359,7 +362,8 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
     return { outcome: 'refused', problems: [`${arg} is not a function of this module`], attempts: FAILURES_BEFORE_STOP };
   }
   const problems = checkAdapterMethod(source, fn, extractOf(family).allowed, `${adapter.data.entityId}Record`);
-  const prior = await readAttempt(project, moduleName, adapter.data.entityId, fn.function);
+  const hash = hashOf(fn, family);
+  const prior = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hash);
   const attempts = (prior?.attempts ?? 0) + 1;
   if (problems.length === 0) {
     const saved: AcceptedFunction = {
@@ -372,12 +376,12 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
       seconds: meta.seconds,
     };
     await writeText(acceptedInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify(saved, null, 2)}\n`);
-    await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems: [] }, null, 2)}\n`);
+    await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems: [], inputHash: hash }, null, 2)}\n`);
     await pushCall(project, moduleName, { ...meta, arg, attempts, outcome: attempts > 1 ? 'accepted' : 'accepted' });
     await addCost(project, moduleName, meta.cost);
     return { outcome: 'accepted', problems: [], attempts };
   }
-  await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems }, null, 2)}\n`);
+  await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems, inputHash: hash }, null, 2)}\n`);
   const outcome = attempts >= FAILURES_BEFORE_STOP ? 'refused' : 'repair';
   await pushCall(project, moduleName, { ...meta, arg, attempts, outcome, problems });
   await addCost(project, moduleName, meta.cost);
@@ -528,7 +532,7 @@ async function needsRepair(project: number, moduleName: string, adapter: L1Adapt
   if (!family) return false;
   const saved = await readAccepted(project, moduleName, adapter.data.entityId, fn.function);
   if (saved && !isPending(saved, hashOf(fn, family))) return false;
-  const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function);
+  const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, family));
   return !!attempt && attempt.attempts > 0 && attempt.attempts < FAILURES_BEFORE_STOP && attempt.problems.length > 0;
 }
 
@@ -597,9 +601,12 @@ export async function planJoin(project: number, moduleName: string, units: reado
     }
     for (const [name, problems] of assigned.byFunction) {
       const arg = functionArg(adapter.artifactId, name);
-      const attempt = await readAttempt(project, moduleName, adapter.data.entityId, name);
+      const compileFn = adapter.data.functions.find(item => item.function === name);
+      const compileFamily = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
+      const compileHash = compileFn && compileFamily ? hashOf(compileFn, compileFamily) : '';
+      const attempt = await readAttempt(project, moduleName, adapter.data.entityId, name, compileHash);
       const attempts = attempt?.attempts ?? 1;
-      await writeText(attemptInfo(project, moduleName, adapter.data.entityId, name), `${JSON.stringify({ attempts, problems }, null, 2)}\n`);
+      await writeText(attemptInfo(project, moduleName, adapter.data.entityId, name), `${JSON.stringify({ attempts, problems, inputHash: compileHash }, null, 2)}\n`);
       await removeStorFile(acceptedInfo(project, moduleName, adapter.data.entityId, name));
       await markCompileCall(project, moduleName, arg, attempts, problems);
       if (attempts >= FAILURES_BEFORE_STOP) missing.push(arg);
