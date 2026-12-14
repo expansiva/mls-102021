@@ -381,6 +381,15 @@ test('d1_473 s4d3: mdm identity, role filter, and register without a lookup key'
     role,
   );
   assert.deepEqual(filtered, [], filtered.join('\n'));
+  // d1_473 s4d3: a body that reads nothing and only throws an AppError (the runtime has no such capability) has nothing to filter.
+  const onlyThrows = checkAdapterMethod(
+    `${readHead} {\n  throw new AppError('PLATFORM_NO_TAG_LOOKUP', 'the facade does not expose a tag lookup', 400);\n}`,
+    read,
+    allowed,
+    'VeiculoRecord',
+    role,
+  );
+  assert.deepEqual(onlyThrows, [], onlyThrows.join('\n'));
 });
 
 test('the join is stable, keeps port order, and refuses a missing function', () => {

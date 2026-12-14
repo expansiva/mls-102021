@@ -206,7 +206,14 @@ export function checkAdapterMethod(
       }
     }
   });
-  const readsByRole = role && (fn.capability === 'read.byId' || fn.capability.startsWith('locate.'));
+  // A body that reads nothing (it only throws an AppError, as for a capability the runtime does not have) has nothing to filter.
+  let readsAnything = false;
+  visit(method, node => {
+    if (!ts.isCallExpression(node)) return;
+    const called = callName(node.expression);
+    if (called && (called.startsWith('repo.') || called.startsWith('ctx.')) && !WRITE_METHODS.has(called.slice(called.lastIndexOf('.') + 1))) readsAnything = true;
+  });
+  const readsByRole = role && readsAnything && (fn.capability === 'read.byId' || fn.capability.startsWith('locate.'));
   if (readsByRole && !filtersByRole && !mentionsRoleTags(source, role.roleTag)) {
     problems.push(`the method does not filter by role tag ${role.roleTag}; MdmEntityReadResult exposes the role on details.tags and index.tags, and a record of another role returns null or stays out of the list`);
   }
