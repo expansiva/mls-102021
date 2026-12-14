@@ -18,6 +18,8 @@ export interface CatalogUsecase {
   output: string;
   reads: string;
   writes: string;
+  /** Convention 47: the main entity and the kind of the operation (`Veiculo list`, `Veiculo read`, `Abastecimento create`); empty when it reads and writes nothing. */
+  operation: string;
   /** Required input fields (convention 46): every call of the use case needs an origin for each. */
   required: string[];
   /** Rule ids the use case covers: a check, a filter of a read, a compute, or an input rule. */
@@ -136,6 +138,7 @@ export function renderRoutePackage(pack: RoutePackage): string {
     lines.push(`purpose: ${item.purpose}`);
     lines.push(`input: ${item.input}`);
     lines.push(`required input: ${item.required.join(', ')}`);
+    if (item.operation) lines.push(`operation: ${item.operation}`);
     lines.push(`output: ${item.output}`);
     lines.push(`reads: ${item.reads}`);
     lines.push(`writes: ${item.writes}`);

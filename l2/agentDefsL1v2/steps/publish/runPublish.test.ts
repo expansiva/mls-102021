@@ -255,3 +255,16 @@ test('d1_469 s4: the report lists a cause that has two readings (convention 44)'
   const different = await publishModule(PROJECT, MODULE, withReadings('another reading'));
   assert.deepEqual(different.readingConflicts?.find(item => item.cause === cause)?.readings, ['another reading', 'one reading']);
 });
+
+test('d1_469 s4: the report counts the use cases and names the ones that serve a single route (convention 47)', async () => {
+  installStudio();
+  const report = await publishModule(PROJECT, MODULE, targetRoutes());
+  assert.equal(report.usecaseCount, 7);
+  assert.equal(report.usecaseCount, report.usecases.length);
+  for (const row of report.singleRoute) {
+    assert.ok(report.usecases.includes(row.usecase), row.usecase);
+    assert.equal(typeof row.newBecause, 'string');
+  }
+  assert.ok(report.singleRoute.some(row => row.usecase === 'abrirOrdemManutencao'));
+  assert.equal(report.singleRoute.some(row => row.usecase === 'listarVeiculos'), false);
+});

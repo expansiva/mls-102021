@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { routeAnswerSchema } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
-import { checkRouteAnswer, usecaseInterpretations } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
+import { checkRouteAnswer, usecaseInterpretations, usecaseOperation } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 import { buildRoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/manutencaoFrota/', import.meta.url));
@@ -361,4 +361,25 @@ void test('d1_469 s4: every required input has an origin in args (convention 46)
   const item = built.find(candidate => String(candidate.answer.route) === route);
   if (!item) throw new Error('target route missing');
   assert.deepEqual(checkRouteAnswer(buildRoutePackage(inventory, item.routeId), structuredClone(item.answer), item.project, inventory.grants).filter(error => error.includes('convention 46')), []);
+});
+
+void test('d1_469 s4: a use case is an operation: a second list of the same entity needs newBecause (convention 47)', () => {
+  const built = answers();
+  const list = built.find(item => String(item.answer.route) === 'manutencaoFrota.inicio_gestor.resumoFrota');
+  if (!list) throw new Error('list route missing');
+  const source = (list.answer.usecases as Array<Record<string, unknown>>).find(item => item.usecaseId === 'listarVeiculos');
+  if (!source) throw new Error('list use case missing');
+  const operation = usecaseOperation(source);
+  assert.match(operation, / list$/u);
+  const catalog = [{ id: 'listarVeiculos', purpose: '', input: '', output: '', reads: '', writes: '', operation, required: [], rules: [], interpretations: [] }];
+  const other = built.find(item => String(item.answer.route) === 'manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos') ?? list;
+  const answer = structuredClone(other.answer);
+  const copy = structuredClone(source);
+  copy.usecaseId = 'listarMaisUmaVez';
+  (answer.usecases as Array<Record<string, unknown>>).push(copy);
+  const refused = checkRouteAnswer(buildRoutePackage(inventory, other.routeId, catalog), answer, other.project, inventory.grants);
+  assert.ok(refused.some(error => /"listarMaisUmaVez" does the operation "[A-Za-z]+ list" of the catalog use case "listarVeiculos".*\(convention 47\)/u.test(error)), refused.join(' | '));
+  copy.newBecause = 'a reason';
+  const allowed = checkRouteAnswer(buildRoutePackage(inventory, other.routeId, catalog), answer, other.project, inventory.grants);
+  assert.equal(allowed.some(error => error.includes('convention 47')), false, allowed.join(' | '));
 });

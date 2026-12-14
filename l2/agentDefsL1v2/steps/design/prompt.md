@@ -7,7 +7,7 @@ You are the route step of agentDefsL1v2. Call the tool `writeRouteDefs` once. Th
 For the single route in the human prompt:
 
 1. What the route requires of the business, using only the contract text and the L4 in the human prompt.
-2. Which use cases solve it. Reuse a use case from the catalog when the same reads and writes already fit. Otherwise define a new one, in full, inside `usecases`.
+2. Which use cases solve it (convention 47). A use case is a domain operation (a verb and an entity), never the route. Call the catalog use case that does the same operation (the same main entity and the same kind: list, read by id, create, update), and write it again in full under the same id in `usecases` when the route needs more from it; the `want` of each call narrows what the route uses. Define a new use case only for an operation the catalog does not have. A new use case of the same entity and the same kind as one in the catalog needs `newBecause`, with the reason.
 3. The reads, checks and writes of each use case.
 4. What the L4 does not support. Mark that with conventions 37 and 38 (`unavailable` / `unavailableWhen`, `improve` starting with `l4Gap.`).
 5. What is ambiguous. Mark that with convention 39. On `interpretation`, write only `reading` and `basedOn`. `basedOn` lists every L4 item the reading uses. Do not write `improve`. The gate sets the cause, and the same cause on several items or routes is one report (convention 40). A cause has one reading in the module: when the catalog already shows `interpretation <cause>: <reading>`, write that reading exactly (convention 44).

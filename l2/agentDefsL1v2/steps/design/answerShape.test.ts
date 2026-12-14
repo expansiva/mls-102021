@@ -106,7 +106,7 @@ void test('d1_468 s4 r3: answerShape key paths match the target both ways', () =
     const numbers = [...convention.matchAll(/\d+/gu)].map(match => Number(match[0]));
     assert.ok(numbers.length > 0, line);
     for (const number of numbers) {
-      assert.ok(number >= 1 && number <= 41 && numbered.has(number), `${number} in ${line}`);
+      assert.ok(number >= 1 && number <= 47 && numbered.has(number), `${number} in ${line}`);
     }
   }
 });

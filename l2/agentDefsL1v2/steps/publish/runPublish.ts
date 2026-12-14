@@ -29,6 +29,10 @@ export interface PublishReport {
   moduleName: string;
   routes: Array<{ route: string; status: 'ok' | 'unavailable' | 'failed'; cost: number; errors: string[] }>;
   usecases: string[];
+  /** Convention 47: how many use cases the module ended with. */
+  usecaseCount: number;
+  /** Convention 47: each use case that serves one route only, with its `newBecause` (empty when it has none). */
+  singleRoute: Array<{ usecase: string; route: string; newBecause: string }>;
   droppedUsecases: string[];
   improve: Array<{ cause: string; routes: string[]; classification: string; priority?: string }>;
   contractIssues: unknown[];
@@ -262,6 +266,8 @@ export async function publishModule(
     moduleName,
     routes: routeRows,
     usecases: [...catalog.usecases.keys()].sort(),
+    usecaseCount: catalog.usecases.size,
+    singleRoute: singleRouteUsecases(catalog.routes, catalog.usecases),
     droppedUsecases: catalog.dropped,
     improve: contributions.map(item => ({
       cause: item.cause ?? '',
@@ -281,6 +287,20 @@ export async function publishModule(
     `${JSON.stringify(report, null, 2)}\n`,
   );
   return report;
+}
+
+/** Convention 47: the use cases that only one route calls, and why each one exists. */
+function singleRouteUsecases(routes: readonly PublishRoute[], usecases: ReadonlyMap<string, Record<string, unknown>>): Array<{ usecase: string; route: string; newBecause: string }> {
+  const callers = new Map<string, string[]>();
+  for (const route of routes) {
+    for (const nome of calls(route.answer)) callers.set(nome, [...(callers.get(nome) ?? []), routeIdOf(route.answer)]);
+  }
+  return [...usecases.keys()].sort().flatMap(id => {
+    const list = [...new Set(callers.get(id) ?? [])];
+    if (list.length !== 1) return [];
+    const body = usecases.get(id);
+    return [{ usecase: id, route: list[0], newBecause: typeof body?.newBecause === 'string' ? body.newBecause : '' }];
+  });
 }
 
 /** Convention 44: an `ambiguity.*` cause with more than one reading across the accepted routes. */
