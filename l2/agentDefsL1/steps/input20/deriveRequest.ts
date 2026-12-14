@@ -724,13 +724,11 @@ function matchEntity(ctx: Context, leaves: readonly string[]): EntityMatch {
   return { found, reason: `fields ${leaves.join(', ')} are not all fields of one entity or of one entity linked to it by an N:1 relationship.` };
 }
 
-/** `{ field, path }` of every member of a nested interface when each is an ontology path of the parent's entity under the nested key (d1_313, d1_354: any object field of the entity); null otherwise. */
+/** `{ field, path }` of every member of a nested interface when each is an ontology path of the parent's entity under the nested key (d1_313, d1_354, d1_467: any object field of the entity, including an item of a list); null otherwise. */
 function embeddedPathsOf(ctx: Context, parent: D1RequestOutput, key: string, members: readonly string[], leafOnly: boolean): D1RequestMappedField[] | null {
   if (!members.length || !key.startsWith(`${parent.key}.`)) return null;
   // Under an output whose own relationship is still a gap, only the gaps are kept (as `shadow` does): nothing below it is settled yet.
   if (parent.parent && !parent.relationship) return null;
-  // A list item is not settled here: the fields of an item of a list stay as they were (the agents fixtures keep their outputs, d1_313).
-  if (parent.many) return null;
   const relative = key.slice(parent.key.length + 1);
   // `details` is the one nested object every entity record has (`collect` reads it the same way). d1_354: an object field of the entity of its own (`lastDeliveryError`) is the same
   // when the nested interface has no interface of its own below it (`understanding.actions` is a list with its own relationship to settle, which this does not do).

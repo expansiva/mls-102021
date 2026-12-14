@@ -539,12 +539,13 @@ void test('d1_255 (on 30f16c8e): the result the manager reads at the end of the 
   assert.equal(result.materializeTargets?.length, result.rederiveChanged);
   // The fixture and the rules are fixed: the exact targets the manager has to materialize. d1_264: next to the 28 defs whose bytes changed come the 17 that
   // read one of them through `dependencies` (the controllers of the requests, the usecases of the entity AgentDraft, and the workflow virtualEmployeeCreation, which
-  // reads draft.situation and was left stale before).
+  // reads draft.situation and was left stale before). d1_467: the request agent_simulation joins the changed defs, since its people list now maps people.details.identification.
   assert.deepEqual(result.materializeTargets, [
     'layer_1_external/adapters/integration/outbound',
     'layer_2_application/requests/agent_behavior',
     'layer_2_application/requests/agent_configuration',
     'layer_2_application/requests/agent_overview',
+    'layer_2_application/requests/agent_simulation',
     'layer_2_application/requests/person_restrictions',
     'layer_2_application/requests/tool_catalog',
     'layer_2_application/scope/accessScope',

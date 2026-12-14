@@ -545,6 +545,59 @@ const OBJECT_FIELD_ENTITIES: Record<string, unknown> = {
   },
 };
 
+/** d1_467: a list item carries `details.<object>` whose fields are paths of the same entity. */
+function listItemDetailsContract(): string {
+  return `/// <mls fileReference="_102099_/l2/hub/web/contracts/shelf.defs.ts" enhancement="_blank"/>
+
+export interface Label {
+  name: string;
+}
+
+export interface Row {
+  id: string;
+  details: { label: Label };
+}
+
+export interface ShelfContracts {
+  'hub.shelf.list': {
+    kind: 'qry';
+    input: { page: number; pageSize: number };
+    output: { rows: { items: Row[]; page: number; pageSize: number; hasMore: boolean } };
+    rules: [];
+    access: { actors: ['clerk']; grants: ['seeRows']; scope: 'organization' };
+  };
+}
+`;
+}
+
+const LIST_ITEM_DETAILS_ENTITY: Record<string, unknown> = {
+  RowRecord: {
+    entityId: 'RowRecord',
+    record: {
+      fields: {
+        id: { type: 'uuid' },
+        details: { type: 'object', fields: { label: { type: 'object', fields: { name: { type: 'string' } } } } },
+      },
+    },
+  },
+};
+
+void test('d1_467: details of a list item are fields of the same entity: mapped by prefix, no relationship gap', () => {
+  const definition = parseD2ContractV2(listItemDetailsContract());
+  const derived = deriveRequest(definition.routes[0], definition, LIST_ITEM_DETAILS_ENTITY);
+  assert.equal(derived.unresolved.some(gap => gap.kind === 'relationship'), false);
+  const item = derived.outputs.find(output => output.key === 'rows');
+  const label = derived.outputs.find(output => output.key === 'rows.details.label');
+  assert.deepEqual(item && { key: item.key, entity: item.entity, many: item.many }, { key: 'rows', entity: 'RowRecord', many: true });
+  assert.deepEqual(label && { key: label.key, entity: label.entity, parent: label.parent, relationship: label.relationship, mapped: label.mapped }, {
+    key: 'rows.details.label',
+    entity: 'RowRecord',
+    parent: 'rows',
+    relationship: undefined,
+    mapped: [{ field: 'name', path: 'details.label.name' }],
+  });
+});
+
 void test('d1_354: an object field of the entity itself (lastDeliveryError) is that field of the same entity: mapped by prefix, no relationship gap', () => {
   const definition = parseD2ContractV2(objectFieldContract());
   const derived = deriveRequest(definition.routes[0], definition, OBJECT_FIELD_ENTITIES);
