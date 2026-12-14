@@ -98,7 +98,9 @@ export const definition = {
       "for": [
         "output"
       ],
-      "order": 1
+      "order": 1,
+      "itemAs": "veiculo",
+      "itemAsConvention": "41"
     },
     {
       "as": "kmPorVeiculo",
@@ -143,7 +145,7 @@ export const definition = {
     {
       "field": "items[].details.manutencaoFrota.quilometragemAtual",
       "ruleId": "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
-      "formula": "kmPorVeiculo[item.id] (o maior details.kmPainel do veículo)",
+      "formula": "kmPorVeiculo[veiculo.id] (o maior details.kmPainel do veículo)",
       "whenEmpty": "ausente",
       "interpretation": {
         "reading": "maior km = mais recente: o Abastecimento só tem data, e a regra abastecimentoKmMonotono garante que o km nunca diminui",
@@ -160,7 +162,8 @@ export const definition = {
   "paging": {
     "order": 4,
     "sort": "details.identification.name crescente",
-    "sortSource": "displayField do Veiculo (L4)"
+    "sortSource": "displayField do Veiculo (L4)",
+    "as": "pagina"
   },
   "writes": [],
   "events": [],

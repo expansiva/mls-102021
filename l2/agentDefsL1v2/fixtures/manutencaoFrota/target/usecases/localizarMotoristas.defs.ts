@@ -62,7 +62,9 @@ export const definition = {
       "where": {},
       "all": true,
       "returns": "as pessoas da organização com login, cada uma com o e-mail de login",
-      "order": 1
+      "order": 1,
+      "itemAs": "pessoa",
+      "itemAsConvention": "41"
     }
   ],
   "checks": [
@@ -94,7 +96,8 @@ export const definition = {
   "paging": {
     "order": 4,
     "sort": "details.identification.name crescente",
-    "sortSource": "nome (displayField do papel Person)"
+    "sortSource": "nome (displayField do papel Person)",
+    "as": "pagina"
   },
   "computes": [],
   "writes": [],
