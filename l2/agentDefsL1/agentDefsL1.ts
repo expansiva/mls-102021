@@ -4,6 +4,7 @@ import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { prepareBlindPrompt, finishBlindAttempt } from '/_102021_/l2/agentDefsL1/steps/blind/runBlind.js';
 import { finishCatalogAttempt, guardCatalogCall, isCatalogCommand, prepareCatalogPrompt, startCatalog } from '/_102021_/l2/agentDefsL1/steps/catalog/runCatalog.js';
 import { finishRouteAttempt, prepareRoutePrompt, startRoute } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
+import { beforeFase1, isFase1Command, startFase1 } from '/_102021_/l2/agentDefsL1/steps/fase1/runFase1.js';
 import { beforePublish, continueAfterBlind, continueAfterRoute, guardCall, isPublishCommand, isRunCommand, startPublish, startRun } from '/_102021_/l2/agentDefsL1/steps/run/runModule.js';
 
 export function createAgent(): IAgentAsync {
@@ -21,6 +22,7 @@ export function createAgent(): IAgentAsync {
 
 async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const text = userPrompt || context.message.content || '';
+  if (isFase1Command(text)) return startFase1(agent, context, text);
   if (isPublishCommand(text)) return startPublish(agent, context, text);
   if (isCatalogCommand(text)) return startCatalog(agent, context, text);
   if (isRunCommand(text)) return startRun(agent, context, text);
@@ -45,6 +47,7 @@ async function beforePromptStep(
   }
   if (step.planning?.planId === 'route') return prepareRoutePrompt(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'blind') return prepareBlindPrompt(context, parentStep, step, hookSequential);
+  if (step.planning?.planId === 'fase1') return beforeFase1(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'publish') return beforePublish(context, parentStep, step, hookSequential);
   return [bootstrapDone(context, parentStep, step, hookSequential)];
 }
