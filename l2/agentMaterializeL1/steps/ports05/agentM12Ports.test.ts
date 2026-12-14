@@ -10,9 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { planModules, planReport } from '/_102021_/l2/agentMaterializeL1/agentMaterializeL1.js';
 import { pendingModelWork, pendingText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Pending.js';
 import { M12_PORTS_AGENT_NAME } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
-import { runDeterministicLayer } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
+import { loadRun, runDeterministicLayer } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
-import { readOptional } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
+import { readOptional, readUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
+import { writeModuleReport } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
 import { createAgent } from '/_102021_/l2/agentMaterializeL1/steps/ports05/agentM12Ports.js';
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 
@@ -151,13 +152,32 @@ test('ports layer plans two units and zero model calls, writes once, and keeps a
   }
 
   const before = files[`${PROJECT}_1_${FOLDER}/OnePort.ts`].content;
+  const selected = (await loadRun(run)).selected;
+  const written = await writeModuleReport(run, selected, []);
+  assert.equal(written.report.counts.done, 2);
+  assert.equal(written.report.counts.reused, 0);
+  assert.deepEqual(written.report.byLayer.ports, { done: 2 });
+  assert.equal(written.report.missing.some(item => item.startsWith('ports/')), false);
+  for (const id of ['OnePort', 'TwoPort']) {
+    const status = await readUnitStatus(PROJECT, MODULE, 'ports', id);
+    assert.equal(status?.status, 'done');
+    assert.equal(status?.inputParts, undefined);
+    assert.equal(Object.keys(status?.outputs ?? {}).length, 1);
+  }
   const second = await runDeterministicLayer(run, 'ports');
   assert.deepEqual(second, ['OnePort: kept: already exists', 'TwoPort: kept: already exists']);
   assert.equal(files[`${PROJECT}_1_${FOLDER}/OnePort.ts`].content, before);
+  const again = await writeModuleReport(run, (await loadRun(run)).selected, []);
+  assert.equal(again.report.counts.done, 0);
+  assert.equal(again.report.counts.reused, 2);
+  assert.deepEqual(again.report.byLayer.ports, { reused: 2 });
+  assert.equal(again.report.missing.some(item => item.startsWith('ports/')), false);
 
   files[`${PROJECT}_1_${FOLDER}/OnePort.ts`].content = 'export interface HandEdit { id: string }\n';
   const kept = await runDeterministicLayer({ ...run, force: true }, 'ports');
   assert.match(kept[0], /kept: already exists/);
   assert.equal(files[`${PROJECT}_1_${FOLDER}/OnePort.ts`].content, 'export interface HandEdit { id: string }\n');
+  const hand = await readUnitStatus(PROJECT, MODULE, 'ports', 'OnePort');
+  assert.equal(hand?.status, 'reused');
   assert.equal(await readOptional({ project: PROJECT, level: 1, folder: FOLDER, shortName: 'TwoPort', extension: '.ts' }) !== null, true);
 });

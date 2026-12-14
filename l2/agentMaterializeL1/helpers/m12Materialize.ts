@@ -21,6 +21,7 @@ import {
   readUnitStatus,
   removeStorFile,
   reuseDecision,
+  sha256Text,
   storExists,
   writeSource,
   writeText,
@@ -407,17 +408,31 @@ function portDef(definition: M1Definition): L1PortDef | null {
   return definition as unknown as L1PortDef;
 }
 
+/** Same status file the other recipe layers write. No model hash and no `inputParts`. */
+async function writePortStatus(ctx: M12Context, unit: M12Unit, status: 'done' | 'reused', hash: string): Promise<void> {
+  await writeUnitStatus(ctx.run.project, ctx.run.module, {
+    ...base(unit),
+    status,
+    code: '',
+    diagnostic: '',
+    inputHash: '',
+    outputs: { [fileRef(unit.output)]: hash },
+  });
+}
+
 async function materializePortUnit(ctx: M12Context, unit: M12Unit): Promise<M12UnitOutcome> {
   const defsExists = storExists(unit.def);
   const tsExists = storExists(unit.output);
   if (!shouldWritePort({ defsExists, tsExists })) {
     const line = tsExists ? `${unit.unitId}: kept: already exists` : `${unit.unitId}: not written`;
+    if (tsExists) await writePortStatus(ctx, unit, 'reused', await sha256Text(await readOptional(unit.output) ?? ''));
     return { status: tsExists ? 'reused' : 'blocked', code: '', line };
   }
   const port = portDef(unit.definition);
   if (!port) return { status: 'failed', code: 'PORT_SHAPE', line: `${unit.unitId}: failed, PORT_SHAPE` };
   const source = emitPort(port, ctx.run.project);
-  await writeText(unit.output, source.endsWith('\n') ? source : `${source}\n`);
+  const hash = await writeText(unit.output, source.endsWith('\n') ? source : `${source}\n`);
+  await writePortStatus(ctx, unit, 'done', hash);
   return { status: 'done', code: '', line: `${unit.unitId}: ${unit.outputRef}` };
 }
 
