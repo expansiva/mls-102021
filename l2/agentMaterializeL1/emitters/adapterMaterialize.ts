@@ -1,0 +1,350 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.ts" enhancement="_blank"/>
+
+/**
+ * d1_473 s2a. Code side of the adapter materializer: runtime signatures, the check of one
+ * method, the join, and the accepted-function record. No model.
+ */
+
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+import type { AdapterFunction, L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+
+const MLS = fileURLToPath(new URL('../../../../', import.meta.url));
+
+/** Files the extract reads. A missing file fails the test that lists these paths. */
+export const RUNTIME_SIGNATURE_FILES = {
+  tdm: [
+    'mls-102034/l1/server/layer_1_external/data/moduleDataRuntime.ts',
+    'mls-102034/l1/server/layer_1_external/persistence/contracts.ts',
+  ],
+  mdm: [
+    'mls-102034/l1/mdm/layer_3_usecases/mdmFacade.ts',
+    'mls-102034/l1/server/layer_2_controllers/contracts.ts',
+  ],
+} as const;
+
+const WRITE_METHODS = new Set([
+  'insert', 'upsert', 'update', 'delete',
+  'create', 'attachRole', 'inactivate', 'reactivate', 'link', 'unlink',
+  'setLogin', 'invite', 'promoteToEntity', 'attach', 'detach',
+]);
+
+/** Argument keys that carry the written record. They are not fields. */
+const WRITE_WRAPPERS = new Set(['record', 'patch', 'document', 'where', 'key']);
+
+export interface RuntimeSignatures {
+  family: 'tdm' | 'mdm';
+  files: readonly string[];
+  text: string;
+  /** Qualified names the check allows, such as `repo.findMany` or `ctx.mdm.entity.get`. */
+  allowed: readonly string[];
+}
+
+export function extractRuntimeSignatures(family: 'tdm' | 'mdm'): RuntimeSignatures {
+  const files = RUNTIME_SIGNATURE_FILES[family];
+  const sources = files.map(rel => ({ rel, text: readFileSync(path.join(MLS, rel), 'utf8') }));
+  if (family === 'tdm') return extractTdm(sources);
+  return extractMdm(sources);
+}
+
+/**
+ * Calls a method may use. A tdm adapter may also call the mdm facade (`read.mdmRecord`),
+ * so its list is the repository plus the facade. An mdm adapter gets the facade only.
+ */
+export function allowedCalls(family: 'tdm' | 'mdm'): readonly string[] {
+  if (family === 'mdm') return extractRuntimeSignatures('mdm').allowed;
+  return [...extractRuntimeSignatures('tdm').allowed, ...extractRuntimeSignatures('mdm').allowed];
+}
+
+export interface AcceptedFunction {
+  body: string;
+  inputHash: string;
+  attempts: number;
+  model: string;
+  fallback: boolean;
+  cost: number;
+  seconds: number;
+}
+
+/** `l1/<module>/pipeline/agentMaterializeL1/adapters/<entity>/<function>.json` */
+export function acceptedFunctionPath(moduleName: string, entityId: string, functionName: string): string {
+  return `l1/${moduleName}/pipeline/agentMaterializeL1/adapters/${entityId}/${functionName}.json`;
+}
+
+export function inputHash(entry: unknown, extract: string, prompt: string): string {
+  return createHash('sha256').update(`${stable(entry)}\n${extract}\n${prompt}`).digest('hex');
+}
+
+/** Pending when there is no accepted record, or the stored hash is not the hash of this entry. */
+export function isPending(saved: AcceptedFunction | null, hash: string): boolean {
+  return saved === null || saved.inputHash !== hash;
+}
+
+/** `Row` in the def is the entity record, the same replacement the port emitter writes. */
+export function methodHead(fn: AdapterFunction, recordName = 'Row'): string {
+  const params = fn.params.map(param => {
+    const name = /^[A-Za-z_$][\w$]*$/u.test(param.name) ? param.name : 'arg';
+    return `${name}${param.optional ? '?' : ''}: ${param.type.replace(/\bRow\b/gu, recordName)}`;
+  }).join(', ');
+  const returns = (fn.returns || 'unknown').replace(/\bRow\b/gu, recordName);
+  return `async ${fn.function}(${params}): Promise<${returns}>`;
+}
+
+/** Problems found in one model answer. Empty means the method can be joined. */
+export function checkAdapterMethod(source: string, fn: AdapterFunction, allowed: readonly string[], recordName = 'Row'): string[] {
+  const problems: string[] = [];
+  const raw = ts.createSourceFile('method.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  if (raw.statements.some(statement => ts.isImportDeclaration(statement)) || /\bimport\s*\(/u.test(source)) {
+    problems.push('an import is not allowed in the method');
+  }
+  const file = ts.createSourceFile('host.ts', `class Host {\n${source}\n}`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const host = file.statements.find(ts.isClassDeclaration) ?? null;
+  const method = host?.members.find(ts.isMethodDeclaration) ?? null;
+  if (!host || host.members.length !== 1 || !method || !method.name || !ts.isIdentifier(method.name)) {
+    problems.push('the answer must be one async method, with nothing else around it');
+    return problems;
+  }
+  const head = printedHead(method);
+  const expected = normalize(methodHead(fn, recordName));
+  if (head !== expected) problems.push(`signature is ${head || '(unreadable)'}; the port says ${expected}`);
+  const allowedSet = new Set(allowed);
+  const writes = new Set(fn.writes ?? []);
+  const writesDeclared = Array.isArray(fn.writes);
+  visit(method, node => {
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      problems.push('an import is not allowed in the method');
+    }
+    if (!ts.isCallExpression(node)) return;
+    const qualified = callName(node.expression);
+    if (!qualified) return;
+    if (!qualified.startsWith('repo.') && !qualified.startsWith('ctx.')) return;
+    if (!allowedSet.has(qualified)) {
+      problems.push(`call ${qualified} is not in the runtime extract`);
+      return;
+    }
+    const methodName = qualified.slice(qualified.lastIndexOf('.') + 1);
+    if (!WRITE_METHODS.has(methodName)) return;
+    if (!writesDeclared) {
+      problems.push(`call ${qualified} writes, and this function has no writes`);
+      return;
+    }
+    const fields = writtenFields(node.arguments[0]);
+    if (fields.hidden) problems.push(`call ${qualified} spreads a value, so the written fields are not visible`);
+    for (const field of fields.names) {
+      if (!writes.has(field) && ![...writes].some(item => field.startsWith(`${item}.`) || item.startsWith(`${field}.`))) {
+        problems.push(`call ${qualified} sets ${field}, which is not in writes`);
+      }
+    }
+  });
+  return problems;
+}
+
+export type JoinResult = { source: string } | { missing: string[] };
+
+/**
+ * Joins accepted method bodies into one adapter file.
+ * A missing function returns the missing names and no source.
+ * The same def and the same bodies always return the same text.
+ */
+export function joinAdapter(
+  adapter: L1AdapterDef,
+  bodies: ReadonlyMap<string, string>,
+  project: number,
+): JoinResult {
+  const missing = adapter.data.functions.filter(fn => !bodies.has(fn.function)).map(fn => fn.function);
+  if (missing.length > 0) return { missing };
+  const entity = adapter.data.entityId;
+  const record = `${entity}Record`;
+  const folder = `${adapter.moduleName}/layer_1_external/adapters`;
+  const rendered = adapter.data.functions.map(fn => bodies.get(fn.function) ?? '');
+  const blob = `${adapter.data.functions.map(fn => methodHead(fn, record)).join(' ')} ${rendered.join(' ')}`;
+  const foreign = [...new Set([...blob.matchAll(/\b([A-Z][A-Za-z0-9]*Record)\b/gu)].map(match => match[1]))]
+    .filter(name => name !== record);
+  const lines = [
+    `/// <mls fileReference="_${project}_/l1/${folder}/${adapter.artifactId}.ts" enhancement="_blank"/>`,
+    `import type { ${adapter.artifactId.replace(/Adapter$/u, 'Port')}, ${record} } from '../../layer_2_application/ports/${entity}Port.js';`,
+    ...foreign.map(name => `import type { ${name} } from '../../layer_2_application/ports/${name.slice(0, -'Record'.length)}Port.js';`),
+  ];
+  if (adapter.data.binding.kind === 'table') {
+    lines.push(`import type { ITableRepository } from '/_102034_/l1/server/layer_1_external/data/moduleDataRuntime.js';`);
+    lines.push(`import type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`);
+    lines.push(`import { tableDefinition } from '../persistence/${adapter.data.binding.artifactId}.js';`);
+    lines.push('');
+    lines.push(`export class ${entity}Adapter implements ${entity}Port {`);
+    lines.push('  readonly table = tableDefinition;');
+    lines.push('');
+    lines.push(`  constructor(private readonly repo: ITableRepository<${record}>, private readonly ctx: RequestContext) {}`);
+  } else {
+    lines.push(`import type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`);
+    lines.push('');
+    lines.push(`export class ${entity}Adapter implements ${entity}Port {`);
+    lines.push(`  constructor(private readonly ctx: RequestContext) {}`);
+  }
+  lines.push('');
+  for (const fn of adapter.data.functions) {
+    lines.push(indent(bodies.get(fn.function) ?? ''), '');
+  }
+  lines.push('}', '');
+  return { source: lines.join('\n') };
+}
+
+function extractTdm(sources: { rel: string; text: string }[]): RuntimeSignatures {
+  const runtime = sources[0];
+  const contracts = sources[1];
+  const runtimeFile = parse(runtime.rel, runtime.text);
+  const contractFile = parse(contracts.rel, contracts.text);
+  const keep = new Set(['IFindManyInput', 'ITableRepository', 'IModuleDataRuntime', 'TableDefinition', 'TableColumnDefinition', 'TableIndexDefinition']);
+  const chunks = [
+    ...printedTypes(runtimeFile, keep),
+    ...printedTypes(contractFile, keep),
+  ];
+  const repo = runtimeFile.statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === 'ITableRepository');
+  const allowed = repo && ts.isInterfaceDeclaration(repo)
+    ? repo.members.flatMap(member => ts.isMethodSignature(member) && member.name ? [`repo.${member.name.getText()}`] : [])
+    : [];
+  return { family: 'tdm', files: RUNTIME_SIGNATURE_FILES.tdm, text: chunks.join('\n\n'), allowed };
+}
+
+function extractMdm(sources: { rel: string; text: string }[]): RuntimeSignatures {
+  const facade = parse(sources[0].rel, sources[0].text);
+  const contracts = parse(sources[1].rel, sources[1].text);
+  const classes = new Map<string, ts.ClassDeclaration>();
+  for (const node of facade.statements) {
+    if (ts.isClassDeclaration(node) && node.name) classes.set(node.name.text, node);
+  }
+  const facadeInterface = facade.statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === 'MdmFacade');
+  const allowed: string[] = [];
+  const classText: string[] = [];
+  if (facadeInterface && ts.isInterfaceDeclaration(facadeInterface)) {
+    for (const member of facadeInterface.members) {
+      if (!ts.isPropertySignature(member) || !member.name || !member.type) continue;
+      const prop = member.name.getText();
+      const className = member.type.getText();
+      const found = classes.get(className);
+      if (!found) continue;
+      classText.push(printClass(found));
+      for (const item of found.members) {
+        if (!ts.isMethodDeclaration(item) || !item.name) continue;
+        if (item.modifiers?.some(mod => mod.kind === ts.SyntaxKind.PrivateKeyword || mod.kind === ts.SyntaxKind.ProtectedKeyword)) continue;
+        allowed.push(`ctx.mdm.${prop}.${item.name.getText()}`);
+      }
+    }
+  }
+  const ctx = contracts.statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === 'RequestContext');
+  const ctxText = ctx ? ctx.getText() : '';
+  const inputs = printedTypes(facade, null);
+  return {
+    family: 'mdm',
+    files: RUNTIME_SIGNATURE_FILES.mdm,
+    text: [ctxText, ...inputs, ...classText].filter(Boolean).join('\n\n'),
+    allowed,
+  };
+}
+
+function printedTypes(file: ts.SourceFile, names: Set<string> | null): string[] {
+  const chunks: string[] = [];
+  for (const node of file.statements) {
+    if (!ts.isInterfaceDeclaration(node) && !ts.isTypeAliasDeclaration(node)) continue;
+    const exported = (ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Export) !== 0;
+    if (!exported) continue;
+    if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) {
+      if (names && !names.has(node.name.text)) continue;
+      chunks.push(node.getText());
+    }
+  }
+  return chunks;
+}
+
+function printClass(node: ts.ClassDeclaration): string {
+  const lines = [`export class ${node.name?.text ?? ''} {`];
+  for (const member of node.members) {
+    if (!ts.isMethodDeclaration(member) || !member.name) continue;
+    if (member.modifiers?.some(mod => mod.kind === ts.SyntaxKind.PrivateKeyword || mod.kind === ts.SyntaxKind.ProtectedKeyword)) continue;
+    const async = member.modifiers?.some(mod => mod.kind === ts.SyntaxKind.AsyncKeyword) ? 'async ' : '';
+    const type = member.type ? member.type.getText() : 'unknown';
+    lines.push(`  ${async}${member.name.getText()}(${member.parameters.map(param => param.getText()).join(', ')}): ${type};`);
+  }
+  lines.push('}');
+  return lines.join('\n');
+}
+
+function parse(rel: string, text: string): ts.SourceFile {
+  return ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+}
+
+function printedHead(method: ts.MethodDeclaration): string {
+  if (!method.name) return '';
+  const isAsync = method.modifiers?.some(mod => mod.kind === ts.SyntaxKind.AsyncKeyword) ?? false;
+  const params = method.parameters.map(param => param.getText()).join(', ');
+  const type = method.type ? method.type.getText() : '';
+  if (!isAsync || !type) return '';
+  return normalize(`async ${method.name.getText()}(${params}): ${type}`);
+}
+
+function callName(expression: ts.Expression): string | null {
+  const parts: string[] = [];
+  let node: ts.Expression | undefined = expression;
+  while (node && ts.isPropertyAccessExpression(node)) {
+    parts.unshift(node.name.text);
+    node = node.expression;
+  }
+  if (node && ts.isIdentifier(node)) parts.unshift(node.text);
+  if (parts[0] === 'this') parts.shift();
+  if (parts.length < 2) return null;
+  return parts.join('.');
+}
+
+function writtenFields(argument: ts.Expression | undefined): { names: string[]; hidden: boolean } {
+  if (!argument || !ts.isObjectLiteralExpression(argument)) return { names: [], hidden: false };
+  const names: string[] = [];
+  let hidden = false;
+  const walk = (literal: ts.ObjectLiteralExpression, prefix: string) => {
+    for (const prop of literal.properties) {
+      if (ts.isSpreadAssignment(prop)) {
+        hidden = true;
+        continue;
+      }
+      if (!ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) continue;
+      const raw = prop.name && ts.isIdentifier(prop.name) ? prop.name.text : prop.name?.getText().replace(/['"]/gu, '') ?? '';
+      if (!raw) continue;
+      const value = ts.isPropertyAssignment(prop) ? prop.initializer : null;
+      const name = !prefix && WRITE_WRAPPERS.has(raw) ? '' : raw;
+      if (!name && value && ts.isObjectLiteralExpression(value)) {
+        walk(value, '');
+        continue;
+      }
+      if (!name) continue;
+      const pathName = prefix ? `${prefix}.${name}` : name;
+      if (value && ts.isObjectLiteralExpression(value)) walk(value, pathName);
+      else names.push(pathName);
+    }
+  };
+  walk(argument, '');
+  return { names, hidden };
+}
+
+function visit(node: ts.Node, onNode: (node: ts.Node) => void): void {
+  onNode(node);
+  ts.forEachChild(node, child => visit(child, onNode));
+}
+
+function normalize(value: string): string {
+  return value.replace(/\s+/gu, ' ').trim();
+}
+
+function indent(body: string): string {
+  return body.split('\n').map(line => (line.length === 0 ? '' : `  ${line}`)).join('\n');
+}
+
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(item => stable(item)).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map(key => `${JSON.stringify(key)}:${stable(record[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
