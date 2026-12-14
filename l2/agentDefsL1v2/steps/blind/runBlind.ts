@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1v2/steps/blind/runBlind.ts" enhancement="_blank"/>
 
-import { routeJobPrompt, routeStep } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
+import { packageHash, routeJobPrompt, routeStep } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
 
 export const BLIND_TOOL = 'listDecisionPoints';
 
@@ -98,6 +98,12 @@ export function blindStep(prompt: string, dependsOn: string[] = []): mls.msg.AIA
   } as mls.msg.AIAgentStep;
 }
 
+/** What the blind read is given: its system prompt (prompt.md and conventions.md) and the defs of the page. */
+export async function blindInputHash(project: number, moduleName: string, pageId: string): Promise<string> {
+  const accepted = await readAcceptedRoutes(project, moduleName, pageId);
+  return packageHash(`${await systemPrompt()}\n=====\n${renderPageDefs(pageId, accepted)}`);
+}
+
 export async function prepareBlindPrompt(
   context: mls.msg.ExecutionContext,
   parentStep: mls.msg.AIAgentStep,
@@ -134,7 +140,7 @@ export async function finishBlindAttempt(
   }
   const decision = decideBlind({ ...job, cost }, points);
   if (!decision.sendBack.size) {
-    await writeBlindReport(job.project, job.moduleName, job.pageId, { pageId: job.pageId, cost, reported: decision.reported, sentBack: job.returned });
+    await writeBlindReport(job.project, job.moduleName, job.pageId, { pageId: job.pageId, cost, reported: decision.reported, sentBack: job.returned, inputHash: await blindInputHash(job.project, job.moduleName, job.pageId) });
     return [updateStatus(context, parentStep, step, hookSequential, 'completed', reportTrace(decision.reported), 'input')];
   }
   const intents: mls.msg.AgentIntent[] = [];
@@ -275,7 +281,7 @@ function attemptCost(step: mls.msg.AIAgentStep): number {
   return Number.isFinite(value) ? value : 0;
 }
 
-async function writeBlindReport(project: number, moduleName: string, pageId: string, body: { pageId: string; cost: number; reported: BlindPoint[]; sentBack: string[] }): Promise<void> {
+async function writeBlindReport(project: number, moduleName: string, pageId: string, body: { pageId: string; cost: number; reported: BlindPoint[]; sentBack: string[]; inputHash: string }): Promise<void> {
   const info = { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1v2/blind`, shortName: pageId, extension: '.json' };
   const text = `${JSON.stringify(body, null, 2)}\n`;
   const key = mls.stor.getKeyToFile(info);

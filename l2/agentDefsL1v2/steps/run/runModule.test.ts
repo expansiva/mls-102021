@@ -368,3 +368,26 @@ test('d1_469 s4: a run whose task id was empty at the start counts, claims the i
   assert.equal(state?.calls, run.modelCalls);
   assert.equal(state?.active, false, 'the publish closed the run');
 });
+
+test('d1_469 s4: a changed convention or blind prompt redoes what used it; an unchanged run calls no model', async () => {
+  const host = readyHost();
+  const answers = targetAnswers();
+  const agent = createAgent();
+  const command = `@@agentDefsL1v2 ${MODULE} /run`;
+  const ctx = context(command);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const first = await drive(ctx, parent, await agent.beforePromptImplicit!(meta(), ctx, command), answers);
+  assert.ok(first.modelCalls > 0);
+  const unchanged = await drive(ctx, parent, await agent.beforePromptImplicit!(meta(), ctx, command), answers);
+  assert.equal(unchanged.modelCalls, 0, 'same prompts, same packages: nothing is asked again');
+
+  const blindPrompt = readFileSync(path.join(HERE, '../blind/prompt.md'), 'utf8');
+  seed(host.files, { project: 102021, level: 2, folder: 'agentDefsL1v2/steps/blind', shortName: 'prompt', extension: '.md' }, `${blindPrompt}\nA changed line.\n`);
+  const blindOnly = await drive(ctx, parent, await agent.beforePromptImplicit!(meta(), ctx, command), answers);
+  assert.equal(blindOnly.modelCalls, 8, 'a new blind prompt redoes the 8 blind reads and no route');
+
+  const conventions = readFileSync(path.join(HERE, '../../docs/conventions.md'), 'utf8');
+  seed(host.files, { project: 102021, level: 2, folder: 'agentDefsL1v2/docs', shortName: 'conventions', extension: '.md' }, `${conventions}\nA changed line.\n`);
+  const everything = await drive(ctx, parent, await agent.beforePromptImplicit!(meta(), ctx, command), answers);
+  assert.ok(everything.modelCalls >= 15 + 8, `a new convention redoes the 15 routes and the 8 blind reads, got ${everything.modelCalls}`);
+});

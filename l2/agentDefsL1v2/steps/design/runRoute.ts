@@ -4,7 +4,7 @@ import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { routeAnswerSchema } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
 import { checkRouteAnswer } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 import { findRoute, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
-import { buildRoutePackage, renderRoutePackage, type CatalogUsecase } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
+import { buildRoutePackage, renderRoutePackage, type CatalogUsecase, type RoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
 import { requiredInputs, usecaseInterpretations, usecaseOperation, usecaseRuleIds } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 
 export const ROUTE_TOOL = 'writeRouteDefs';
@@ -102,7 +102,7 @@ export async function finishRouteAttempt(
   const pack = buildRoutePackage(inventory, route.routeId, await priorCatalog(job.project, job.moduleName, route.routeId, inventory));
   const errors = answerErrors(step, pack, job.project, inventory);
   if (!errors.length) {
-    await writeAccepted(job.project, job.moduleName, route.routeId, { answer: parsedAnswer(step), attempts: job.attempt, cost, packageHash: packageHash(renderRoutePackage(pack)) });
+    await writeAccepted(job.project, job.moduleName, route.routeId, { answer: parsedAnswer(step), attempts: job.attempt, cost, packageHash: await routeInputHash(pack) });
     return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${route.routeId} in ${job.attempt} attempt(s).`, 'input')];
   }
   if (job.attempt >= MAX_ATTEMPTS) {
@@ -337,6 +337,14 @@ export async function readStoredRoute(project: number, moduleName: string, route
     packageHash: typeof body.packageHash === 'string' ? body.packageHash : '',
     cost: Number.isFinite(cost) ? cost : 0,
   };
+}
+
+/**
+ * What the model of a route is given: the system prompt (prompt.md, the schema, answerShape.md, conventions.md) and the package.
+ * A stored answer is reused only when this hash is the same, so a change in a convention redoes the route.
+ */
+export async function routeInputHash(pack: RoutePackage): Promise<string> {
+  return packageHash(`${await systemPrompt()}\n=====\n${renderRoutePackage(pack)}`);
 }
 
 /** Stable hash of the package text. Same text, same hash, in the Studio host and in Node. */

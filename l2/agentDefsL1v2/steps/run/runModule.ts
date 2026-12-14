@@ -1,13 +1,13 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1v2/steps/run/runModule.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import { blindStep } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
+import { blindInputHash, blindStep } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
 import type { BlindPoint } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
-import { packageHash, priorCatalog, readStoredRoute, refusalIntents, routeStep } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
+import { priorCatalog, readStoredRoute, refusalIntents, routeInputHash, routeStep } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
 import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
 import { CALL_LIMIT_MESSAGE, callLimit, closeRunState, countCall, openRunState } from '/_102021_/l2/agentDefsL1v2/steps/run/callLimit.js';
 import { publishModule, type PublishRoute } from '/_102021_/l2/agentDefsL1v2/steps/publish/runPublish.js';
-import { buildRoutePackage, renderRoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
+import { buildRoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
 
 interface ReadableFile {
   status?: string;
@@ -147,16 +147,25 @@ async function samePackage(project: number, moduleName: string, routeId: string,
   const stored = await readStoredRoute(project, moduleName, routeId);
   if (!stored?.packageHash) return false;
   const pack = buildRoutePackage(inventory, routeId, await priorCatalog(project, moduleName, routeId, inventory));
-  return stored.packageHash === packageHash(renderRoutePackage(pack));
+  return stored.packageHash === await routeInputHash(pack);
 }
 
 /** `reuse` skips a page that already has a blind report. After a route was redone, every page is read again. */
 async function nextAfterRoutes(project: number, moduleName: string, pages: readonly string[], from: number, reuse: boolean): Promise<mls.msg.AIAgentStep> {
   for (let index = from; index < pages.length; index += 1) {
-    if (reuse && await blindText(project, moduleName, pages[index])) continue;
+    if (reuse && await blindIsCurrent(project, moduleName, pages[index])) continue;
     return blindStep(blindPrompt(moduleName, pages[index], project, pages, index));
   }
   return publishStep(JSON.stringify({ run: true, moduleName, project }));
+}
+
+/** A blind report is reused only when it was made with the same system prompt and the same page defs. */
+async function blindIsCurrent(project: number, moduleName: string, pageId: string): Promise<boolean> {
+  const text = await blindText(project, moduleName, pageId);
+  if (!text) return false;
+  const stored: unknown = JSON.parse(text);
+  const hash = stored && typeof stored === 'object' ? (stored as { inputHash?: unknown }).inputHash : undefined;
+  return typeof hash === 'string' && hash === await blindInputHash(project, moduleName, pageId);
 }
 
 async function blindPoints(project: number, moduleName: string, pages: readonly string[]): Promise<BlindPoint[]> {
