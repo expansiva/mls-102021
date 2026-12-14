@@ -5,6 +5,7 @@ import { routeAnswerSchema } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.
 import { checkRouteAnswer } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 import { findRoute, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
 import { buildRoutePackage, renderRoutePackage, type CatalogUsecase } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
+import { usecaseInterpretations, usecaseRuleIds } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 
 export const ROUTE_TOOL = 'writeRouteDefs';
 
@@ -360,6 +361,8 @@ function catalogLine(usecase: Record<string, unknown>): CatalogUsecase | null {
     output: fieldNames(usecase.output),
     reads: asRecords(usecase.reads).map(item => `${String(item.entity ?? '')}.${String(item.capability ?? '')}`).filter(item => item !== '.').join(', '),
     writes: asRecords(usecase.writes).map(item => `${String(item.entity ?? '')}.${String(item.operation ?? 'write')}`).filter(item => item !== '.').join(', '),
+    rules: [...usecaseRuleIds(usecase)],
+    interpretations: usecaseInterpretations(usecase),
   };
 }
 

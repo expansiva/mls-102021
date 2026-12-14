@@ -289,3 +289,26 @@ void test('d1_469 s4: an aggregate on a module table must use listByForeignKey (
 function asReadList(value: unknown): Array<Record<string, unknown>> {
   return Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object') : [];
 }
+
+void test('d1_469 s4: a contract rule the called use case does not cover is refused (rulesCovered)', () => {
+  const built = answers();
+  let tested = 0;
+  for (const item of built) {
+    const covered = (item.answer.endpoint as Record<string, unknown>).rulesCovered as Record<string, string> | undefined;
+    for (const usecase of item.answer.usecases as Array<Record<string, unknown>>) {
+      const checks = asReadList(usecase.checks);
+      const target = checks.find(check => typeof check.ruleId === 'string' && covered && check.ruleId in covered && !String(covered[check.ruleId]).includes('notWritten'));
+      if (!target) continue;
+      const answer = structuredClone(item.answer);
+      const own = (answer.usecases as Array<Record<string, unknown>>).find(candidate => candidate.usecaseId === usecase.usecaseId);
+      if (!own) continue;
+      own.checks = asReadList(own.checks).filter(check => check.ruleId !== target.ruleId);
+      const errors = checkRouteAnswer(buildRoutePackage(inventory, item.routeId), answer, item.project, inventory.grants);
+      assert.ok(errors.some(error => new RegExp(`rulesCovered: "${String(target.ruleId)}" is not a check`, 'u').test(error)), `${item.routeId}: ${errors.join(' | ')}`);
+      tested += 1;
+      break;
+    }
+    if (tested) break;
+  }
+  assert.equal(tested, 1);
+});

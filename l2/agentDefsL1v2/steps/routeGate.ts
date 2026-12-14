@@ -63,7 +63,7 @@ export function checkRouteAnswer(pack: RoutePackage, answer: unknown, project: n
     for (const leaf of requiredOutputLeaves(pack)) {
       if (!output || !Object.prototype.hasOwnProperty.call(output, leaf)) errors.push(`output: required contract field "${leaf}" has no origin`);
     }
-    checkRulesCovered(endpoint, calls, pack, errors);
+    checkRulesCovered(endpoint, calls, pack, byId, errors);
   }
 
   for (const usecase of usecases) checkUsecase(usecase, pack, accessGrants, errors);
@@ -283,8 +283,8 @@ function scanProse(value: unknown, ctx: OriginCtx, errors: string[], path: strin
   for (const match of value.match(/\bin:[A-Za-z_][A-Za-z0-9_]*[.\[]/gu) ?? []) checkOriginToken(match, ctx, errors, path, true);
 }
 
-/** Every contract rule is a key, and the value names a use case this route calls. */
-function checkRulesCovered(endpoint: Record<string, unknown>, calls: Array<Record<string, unknown>>, pack: RoutePackage, errors: string[]): void {
+/** Every contract rule is a key, the value names a use case this route calls, and that use case covers the rule. */
+function checkRulesCovered(endpoint: Record<string, unknown>, calls: Array<Record<string, unknown>>, pack: RoutePackage, byId: ReadonlyMap<string, Record<string, unknown>>, errors: string[]): void {
   const covered = asRecord(endpoint.rulesCovered);
   if (!covered) {
     errors.push('rulesCovered: required unless the route is unavailable');
@@ -297,8 +297,51 @@ function checkRulesCovered(endpoint: Record<string, unknown>, calls: Array<Recor
       errors.push(`rulesCovered: contract rule "${ruleId}" is missing`);
       continue;
     }
-    if (!called.some(nome => value.includes(nome))) errors.push(`rulesCovered: "${ruleId}" does not name a called use case`);
+    const named = called.filter(nome => value.includes(nome));
+    if (!named.length) {
+      errors.push(`rulesCovered: "${ruleId}" does not name a called use case`);
+      continue;
+    }
+    if (value.includes('notWritten')) continue;
+    const found = named.some(nome => {
+      const def = byId.get(nome);
+      if (def) return usecaseRuleIds(def).has(ruleId);
+      return pack.catalog.find(item => item.id === nome)?.rules.includes(ruleId) ?? false;
+    });
+    if (!found) errors.push(`rulesCovered: "${ruleId}" is not a check, a filter of a read (for), a compute or a rulesCoveredByInput of ${named.join(' or ')}`);
   }
+}
+
+/** The rules a use case covers: a check, a compute, an input rule, or the `for` of a read (a rule placed as the filter of that read). */
+export function usecaseRuleIds(usecase: Record<string, unknown>): Set<string> {
+  const rules = new Set<string>();
+  for (const key of ['checks', 'computes', 'rulesCoveredByInput']) {
+    for (const item of asArray(usecase[key])) {
+      const ruleId = asRecord(item)?.ruleId;
+      if (typeof ruleId === 'string' && ruleId) rules.add(ruleId);
+    }
+  }
+  for (const read of asArray(usecase.reads)) {
+    for (const entry of asArray(asRecord(read)?.for)) if (typeof entry === 'string' && entry) rules.add(entry);
+  }
+  return rules;
+}
+
+/** Convention 44: each `ambiguity.*` cause of a use case with its reading. */
+export function usecaseInterpretations(usecase: Record<string, unknown>): Array<{ cause: string; reading: string }> {
+  const out: Array<{ cause: string; reading: string }> = [];
+  for (const key of ['checks', 'computes']) {
+    for (const item of asArray(usecase[key])) {
+      const row = asRecord(item);
+      const interpretation = asRecord(row?.interpretation);
+      if (!row || !interpretation) continue;
+      const basedOn = asArray(interpretation.basedOn).filter((entry): entry is string => typeof entry === 'string');
+      const cause = interpretationCause(typeof row.ruleId === 'string' ? row.ruleId : undefined, basedOn);
+      const reading = typeof interpretation.reading === 'string' ? interpretation.reading : '';
+      if (!out.some(entry => entry.cause === cause)) out.push({ cause, reading });
+    }
+  }
+  return out;
 }
 
 /** The model writes `reading` and `basedOn`. The cause is this code. */

@@ -18,6 +18,10 @@ export interface CatalogUsecase {
   output: string;
   reads: string;
   writes: string;
+  /** Rule ids the use case covers: a check, a filter of a read, a compute, or an input rule. */
+  rules: string[];
+  /** Convention 44: the reading of each `ambiguity.*` cause this use case already carries. */
+  interpretations: Array<{ cause: string; reading: string }>;
 }
 
 export interface RouteContractView {
@@ -131,6 +135,8 @@ export function renderRoutePackage(pack: RoutePackage): string {
     lines.push(`output: ${item.output}`);
     lines.push(`reads: ${item.reads}`);
     lines.push(`writes: ${item.writes}`);
+    lines.push(`rules: ${item.rules.join(', ')}`);
+    for (const reading of item.interpretations) lines.push(`interpretation ${reading.cause}: ${reading.reading}`);
   }
   return `${lines.join('\n')}\n`;
 }
