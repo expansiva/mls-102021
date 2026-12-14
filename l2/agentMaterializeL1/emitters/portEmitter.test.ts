@@ -213,3 +213,34 @@ function syntheticPort(): L1PortDef {
     },
   };
 }
+
+test('d1_472 s7r2: an unnamed platform edit writes nothing and says so in the JSDoc', () => {
+  const port = buildPort('sample', {
+    entityId: 'Gestor',
+    kind: 'role',
+    subtype: 'Person',
+    capabilities: { 'edit.platformFields': 'Atualiza os dados mestres permitidos do gestor' },
+    record: {
+      fields: {
+        details: {
+          type: 'object',
+          fields: {
+            identification: {
+              type: 'object',
+              fields: {
+                name: { type: 'string', title: 'Nome' },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  const fn = port.data.functions.find(item => item.function === 'edit_platformFields');
+  assert.deepEqual(fn?.writes, []);
+  assert.deepEqual(fn?.missingFromL4, ['platformFields']);
+  assert.equal(fn?.params.find(param => param.name === 'patch')?.type, 'Record<string, never>');
+  const source = emitPort(port, PROJECT);
+  assert.match(source, /platform fields are not named in the L4/u);
+  assert.match(source, /edit_platformFields\(mdmId: string, patch: Record<string, never>\): Promise<GestorRecord>/u);
+});

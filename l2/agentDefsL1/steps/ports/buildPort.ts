@@ -66,6 +66,7 @@ export interface GenericSignature {
 
 const SEARCH_FIELDS_REASON = 'the L4 does not carry the search fields structured (only prose in the description)';
 const NO_MDM_FK_REASON = 'the L4 declares read.mdmRecord and no fk reaches an mdm entity';
+const PLATFORM_FIELDS_NOTE = 'platform fields are not named in the L4';
 
 export interface PortGap {
   capability: string;
@@ -255,10 +256,42 @@ function catalogLead(sentence: string): string {
   return sentence.split(' · ')[0] ?? '';
 }
 
+/** Lower case, accents removed. Used only to match an L4 phrase to a field name or title. */
+function foldToken(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
 /**
- * `edit.platformFields` writes the platform fields the entity record declares
- * (`details.identification.*` and `details.<subtype>.*`). Derived fields stay out.
- * A catalog field the record does not declare (addresses, consent, document) stays out.
+ * Words of the clause before the first ` · `.
+ * A word is a run of letters or digits after `foldToken`. There is no stop-word list.
+ */
+function phraseWords(phrase: string): Set<string> {
+  const lead = phrase.split(' · ')[0] ?? '';
+  const words = foldToken(lead).split(/[^a-z0-9]+/u).filter(word => word.length > 0);
+  return new Set(words);
+}
+
+/**
+ * Match rule for `edit.platformFields` (exact):
+ * one word of the L4 phrase equals the field's own name (the segment after the last `.`),
+ * the whole `title`, or the first word of the `title`.
+ * A leaf with no `title` matches only by its own name.
+ */
+function phraseNamesLeaf(words: ReadonlySet<string>, leaf: PlatformLeaf): boolean {
+  const own = leaf.path.split('.').pop() ?? leaf.path;
+  if (words.has(foldToken(own))) return true;
+  if (typeof leaf.row.title !== 'string' || leaf.row.title.trim() === '') return false;
+  const title = foldToken(leaf.row.title.trim());
+  if (words.has(title)) return true;
+  const first = title.split(/[^a-z0-9]+/u).find(word => word.length > 0) ?? '';
+  return first !== '' && words.has(first);
+}
+
+/**
+ * `edit.platformFields` writes only the platform fields the L4 phrase of this entity names
+ * (`details.identification.*` and `details.<subtype>.*` that the record declares).
+ * Derived fields stay out. A catalog field the record does not declare stays out.
+ * A field in the same group that the phrase does not name stays out.
  * `edit.moduleNamespace` is only `details[<moduleId>]`, plus each field the L4 lists under that namespace.
  */
 function editWrites(id: string, moduleName: string, entity: Record<string, unknown>, sentence: string): string[] | null {
@@ -268,7 +301,12 @@ function editWrites(id: string, moduleName: string, entity: Record<string, unkno
     if (leaves === 'no-record' || leaves.length === 0) {
       throw new Error('agentDefsL1: the record declares no platform field for edit.platformFields');
     }
-    return leaves.map(leaf => leaf.path);
+    const declared = record(entity.capabilities);
+    const phrase = declared && typeof declared[id] === 'string' ? declared[id] as string : '';
+    const words = phraseWords(phrase);
+    const named = leaves.filter(leaf => phraseNamesLeaf(words, leaf));
+    // No named field: the function still exists and writes nothing. The caller marks `platformFields`.
+    return named.map(leaf => leaf.path);
   }
   const lead = catalogLead(sentence);
   if (!/^Changes only details\[moduleId\]/u.test(lead)) {
@@ -284,14 +322,22 @@ function editWrites(id: string, moduleName: string, entity: Record<string, unkno
   return writes;
 }
 
-function genericGap(entityId: string, capability: string, missing: string, options: PortBuildOptions): GenericSignature {
+function genericGap(entityId: string, capability: string, missing: string, phrase: string, options: PortBuildOptions): GenericSignature {
   const gap: GenericSignature = { entityId, capability, missing };
   if (capability === 'read.mdmRecord' && missing === 'mdmFk') {
     gap.reason = NO_MDM_FK_REASON;
     return gap;
   }
+  if (capability === 'edit.platformFields' && missing === 'platformFields') {
+    gap.reason = `${PLATFORM_FIELDS_NOTE}: ${phrase}`;
+    return attachSource(gap, capability, options);
+  }
   if (capability !== 'locate.byText' || missing !== 'searchFields') return gap;
   gap.reason = SEARCH_FIELDS_REASON;
+  return attachSource(gap, capability, options);
+}
+
+function attachSource(gap: GenericSignature, capability: string, options: PortBuildOptions): GenericSignature {
   if (options.sourceFile) gap.file = options.sourceFile;
   if (!options.sourceText) return gap;
   const at = options.sourceText.indexOf(`"${capability}"`);
@@ -544,6 +590,7 @@ function registerParams(leaves: readonly PlatformLeaf[]): PortParam[] {
 }
 
 function platformPatch(writes: readonly string[], entity: Record<string, unknown>, moduleName: string): { type: string; missing: string | null } {
+  if (writes.length === 0) return { type: 'Record<string, never>', missing: 'platformFields' };
   const leaves = platformLeaves(entity, moduleName);
   if (leaves === 'no-record') return { type: '', missing: 'platformFields' };
   const byPath = new Map(leaves.map(leaf => [leaf.path, leaf]));
@@ -690,8 +737,8 @@ function signatureOf(
     const writes = editWrites(id, moduleName, entity, CATALOGS.mdm.get(id)?.sentence ?? '');
     if (!writes) return seal(params, returns, 'writes');
     const patch = id === 'edit.platformFields' ? platformPatch(writes, entity, moduleName) : namespacePatch(writes, moduleName, entity);
+    if (patch.type) setType('patch', patch.type);
     if (patch.missing) return seal(params, returns, patch.missing);
-    setType('patch', patch.type);
   }
   return seal(params, returns, null);
 }
@@ -731,8 +778,8 @@ export function assemblePort(
       continue;
     }
     const signature = signatureOf(id, entity, entityId, moduleName, family, familiesOf(options.entities));
-    if (signature.missing) genericSignatures.push(genericGap(entityId, id, signature.missing, options));
     const description = declared && typeof declared[id] === 'string' ? declared[id] as string : '';
+    if (signature.missing) genericSignatures.push(genericGap(entityId, id, signature.missing, description, options));
     const fn: PortFunction = {
       capability: id,
       function: functionName(id),
@@ -742,6 +789,7 @@ export function assemblePort(
     };
     if (id === 'locate.byText' && signature.missing === 'searchFields') fn.missingFromL4 = ['searchFields'];
     if (id === 'read.mdmRecord' && signature.missing === 'mdmFk') fn.missingFromL4 = [NO_MDM_FK_REASON];
+    if (id === 'edit.platformFields' && signature.missing === 'platformFields') fn.missingFromL4 = ['platformFields'];
     const missingCatalog = MISSING_RUNTIME_TYPES.filter(item => item.capability === id).map(item => item.param);
     if (missingCatalog.length > 0) fn.missingFromCatalog = missingCatalog;
     const writes = editWrites(id, moduleName, entity, found?.hit.sentence ?? '');

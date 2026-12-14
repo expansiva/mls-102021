@@ -142,6 +142,7 @@ test('the eleven modules close declared = functions + reasons', () => {
   const byReason: Record<string, number> = {};
   const notReadyById: Record<string, number> = {};
   const missing: string[] = [];
+  const unnamedPlatform: string[] = [];
   let declared = 0;
   let functions = 0;
   let entities = 0;
@@ -152,7 +153,11 @@ test('the eleven modules close declared = functions + reasons', () => {
     const moduleEntities = files.map(file => readDef(path.join(ontology, file))).filter((entity): entity is Record<string, unknown> => !!entity && typeof entity.entityId === 'string');
     for (const entity of moduleEntities) {
       entities += 1;
-      const port = buildPort(moduleName, entity, integration, { entities: moduleEntities });
+      const built = assemblePort(moduleName, entity, integration, { entities: moduleEntities });
+      const port = built.port;
+      for (const gap of built.genericSignatures) {
+        if (gap.missing === 'platformFields') unnamedPlatform.push(`${moduleName}.${gap.entityId}`);
+      }
       const names = [
         ...port.data.functions.map(item => item.capability),
         ...port.data.notImplemented.map(item => item.capability),
@@ -171,6 +176,7 @@ test('the eleven modules close declared = functions + reasons', () => {
   }
   assert.equal(entities > 0, true);
   assert.equal(functions + Object.values(byReason).reduce((sum, n) => sum + n, 0), declared);
+  assert.deepEqual(unnamedPlatform, ['reembolsoDespesas.GestorEquipe']);
   console.log(JSON.stringify({ modules: MODULES.length, entities, declared, functions, byReason, notReadyById, notInCatalog: missing }, null, 2));
 });
 
@@ -456,7 +462,6 @@ test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {
   const edits = Object.fromEntries(port.data.functions.filter(item => item.writes).map(item => [item.function, item.writes]));
   assert.deepEqual(edits.edit_platformFields, [
     'identification.name',
-    'identification.countryCode',
     'assetVehicle.plate',
     'assetVehicle.model',
     'assetVehicle.year',
@@ -475,14 +480,14 @@ test('d1_472 s6c: platform edit and register follow the fields the record declar
   const edit = veiculo.data.functions.find(fn => fn.function === 'edit_platformFields');
   const writes = [
     'identification.name',
-    'identification.countryCode',
     'assetVehicle.plate',
     'assetVehicle.model',
     'assetVehicle.year',
   ];
   assert.deepEqual(edit?.writes, writes);
   const patch = edit?.params.find(param => param.name === 'patch')?.type ?? '';
-  assert.match(patch, /identification\?: \{ name\?: string; countryCode\?: string \}/u);
+  assert.match(patch, /identification\?: \{ name\?: string \}/u);
+  assert.equal(patch.includes('countryCode'), false);
   assert.match(patch, /assetVehicle\?: \{ plate\?: string; model\?: string; year\?: number \}/u);
   assert.equal(patch.includes('addresses'), false);
   assert.equal(patch.includes('consent'), false);
@@ -501,14 +506,107 @@ test('d1_472 s6c: platform edit and register follow the fields the record declar
     'edit.platformFields': 'Edits the person fields the record declares.',
     'register.createOrAttach': 'Registers the person from the record.',
   };
-  const motorista = assemblePort('manutencaoFrota', person, null, { entities }).port;
-  const personEdit = motorista.data.functions.find(fn => fn.function === 'edit_platformFields');
-  assert.deepEqual(personEdit?.writes, ['identification.subtype', 'identification.name', 'identification.status']);
+  const motorista = assemblePort('manutencaoFrota', person, null, { entities });
+  const personEdit = motorista.port.data.functions.find(fn => fn.function === 'edit_platformFields');
+  assert.deepEqual(personEdit?.writes, []);
+  assert.deepEqual(personEdit?.missingFromL4, ['platformFields']);
+  assert.equal(personEdit?.params.find(param => param.name === 'patch')?.type, 'Record<string, never>');
   assert.equal(JSON.stringify(personEdit?.writes).includes('addresses'), false);
   assert.equal(JSON.stringify(personEdit?.writes).includes('person.'), false);
-  const personRegister = motorista.data.functions.find(fn => fn.function === 'register_createOrAttach');
+  const personRegister = motorista.port.data.functions.find(fn => fn.function === 'register_createOrAttach');
   assert.match(personRegister?.params.find(param => param.name === 'identification')?.type ?? '', /name: string/u);
   assert.equal(personRegister?.params.find(param => param.name === 'document')?.optional, true);
+});
+
+test('d1_472 s7: edit.platformFields writes only the fields the L4 phrase names', () => {
+  // Match rule: one word of the clause before " · " (lower case, accents removed, no stop-word list)
+  // equals the field's own name, the whole title, or the first word of the title.
+  // "nome" matches the first word of "Nome do veículo"; "país" is not in the phrase, so countryCode stays out.
+  const entities = frotaEntities();
+  const veiculo = assemblePort('manutencaoFrota', fixtureEntity('Veiculo.defs.ts'), null, { entities }).port;
+  const edit = veiculo.data.functions.find(fn => fn.function === 'edit_platformFields');
+  const writes = [
+    'identification.name',
+    'assetVehicle.plate',
+    'assetVehicle.model',
+    'assetVehicle.year',
+  ];
+  assert.deepEqual(edit?.writes, writes);
+  const patch = edit?.params.find(param => param.name === 'patch')?.type ?? '';
+  assert.match(patch, /name\?: string/u);
+  assert.match(patch, /plate\?: string/u);
+  assert.match(patch, /model\?: string/u);
+  assert.match(patch, /year\?: number/u);
+  assert.equal(patch.includes('countryCode'), false);
+  const created = veiculo.data.functions.find(fn => fn.function === 'register_createOrAttach');
+  assert.match(created?.params.find(param => param.name === 'identification')?.type ?? '', /countryCode: string/u);
+
+  const synthetic = assemblePort('sample', {
+    entityId: 'Peca',
+    kind: 'role',
+    subtype: 'AssetVehicle',
+    capabilities: { 'edit.platformFields': 'Altera só a placa do item.' },
+    record: {
+      fields: {
+        details: {
+          type: 'object',
+          fields: {
+            assetVehicle: {
+              type: 'object',
+              fields: {
+                plate: { type: 'string', title: 'Placa' },
+                model: { type: 'string', title: 'Modelo' },
+                year: { type: 'integer', title: 'Ano' },
+              },
+            },
+          },
+        },
+      },
+    },
+  }).port;
+  const one = synthetic.data.functions.find(fn => fn.function === 'edit_platformFields');
+  assert.deepEqual(one?.writes, ['assetVehicle.plate']);
+  assert.equal((one?.params.find(param => param.name === 'patch')?.type ?? '').includes('model'), false);
+
+  const gestorFile = path.join(L4, 'reembolsoDespesas/ontology/GestorEquipe.defs.ts');
+  const gestorText = readFileSync(gestorFile, 'utf8');
+  const gestorEntity = parseDefinition(gestorText);
+  const ontology = path.join(L4, 'reembolsoDespesas/ontology');
+  const gestorPeers = readdirSync(ontology)
+    .filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts')
+    .map(name => readDef(path.join(ontology, name)))
+    .filter((entity): entity is Record<string, unknown> => !!entity);
+  const gestor = assemblePort('reembolsoDespesas', gestorEntity, null, {
+    entities: gestorPeers,
+    sourceFile: 'l4/reembolsoDespesas/ontology/GestorEquipe.defs.ts',
+    sourceText: gestorText,
+  });
+  const phrase = (gestorEntity.capabilities as Record<string, string>)['edit.platformFields'];
+  const editGestor = gestor.port.data.functions.find(fn => fn.function === 'edit_platformFields');
+  assert.deepEqual(editGestor?.writes, []);
+  assert.deepEqual(editGestor?.missingFromL4, ['platformFields']);
+  assert.equal(editGestor?.params.find(param => param.name === 'patch')?.type, 'Record<string, never>');
+  assert.equal(editGestor?.description, phrase);
+  const line = gestorText.slice(0, gestorText.indexOf('"edit.platformFields"')).split('\n').length;
+  assert.deepEqual(gestor.genericSignatures.filter(gap => gap.capability === 'edit.platformFields'), [{
+    entityId: 'GestorEquipe',
+    capability: 'edit.platformFields',
+    missing: 'platformFields',
+    reason: `platform fields are not named in the L4: ${phrase}`,
+    file: 'l4/reembolsoDespesas/ontology/GestorEquipe.defs.ts',
+    line,
+  }]);
+
+  const namedPerson = fixtureEntity('Motorista.defs.ts');
+  namedPerson.capabilities = {
+    ...(namedPerson.capabilities as Record<string, string>),
+    'edit.platformFields': 'Altera subtipo, nome e status.',
+  };
+  const named = assemblePort('manutencaoFrota', namedPerson, null, { entities }).port;
+  assert.deepEqual(
+    named.data.functions.find(fn => fn.function === 'edit_platformFields')?.writes,
+    ['identification.subtype', 'identification.name', 'identification.status'],
+  );
 });
 
 test('d1_472 s6d: column locate returns the page envelope and user locate returns nextCursor', () => {
