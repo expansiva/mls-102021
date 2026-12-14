@@ -2,6 +2,7 @@
 
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { prepareBlindPrompt, finishBlindAttempt } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
+import { finishCatalogAttempt, guardCatalogCall, isCatalogCommand, prepareCatalogPrompt, startCatalog } from '/_102021_/l2/agentDefsL1v2/steps/catalog/runCatalog.js';
 import { finishRouteAttempt, prepareRoutePrompt, startRoute } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
 import { beforePublish, continueAfterBlind, continueAfterRoute, guardCall, isPublishCommand, isRunCommand, startPublish, startRun } from '/_102021_/l2/agentDefsL1v2/steps/run/runModule.js';
 
@@ -10,7 +11,7 @@ export function createAgent(): IAgentAsync {
     agentName: 'agentDefsL1v2',
     agentProject: 102021,
     agentFolder: 'agentDefsL1v2',
-    agentDescription: 'L1 defs v2. /route runs one contract route. /run runs the module. /publish writes defs from accepted routes and blind reads, with no model call.',
+    agentDescription: 'L1 defs v2. /route runs one contract route. /run runs the module. /catalog defines the use-case catalog in one call. /publish writes defs from accepted routes and blind reads, with no model call.',
     visibility: 'public',
     beforePromptImplicit,
     beforePromptStep,
@@ -21,6 +22,7 @@ export function createAgent(): IAgentAsync {
 async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const text = userPrompt || context.message.content || '';
   if (isPublishCommand(text)) return startPublish(agent, context, text);
+  if (isCatalogCommand(text)) return startCatalog(agent, context, text);
   if (isRunCommand(text)) return startRun(agent, context, text);
   return startRoute(agent, context, userPrompt);
 }
@@ -36,6 +38,11 @@ async function beforePromptStep(
     const stopped = await guardCall(context, parentStep, step, hookSequential);
     if (stopped) return stopped;
   }
+  if (step.planning?.planId === 'catalog') {
+    const stopped = await guardCatalogCall(context, parentStep, step, hookSequential);
+    if (stopped) return stopped;
+    return prepareCatalogPrompt(context, parentStep, step, hookSequential);
+  }
   if (step.planning?.planId === 'route') return prepareRoutePrompt(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'blind') return prepareBlindPrompt(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'publish') return beforePublish(context, parentStep, step, hookSequential);
@@ -49,6 +56,7 @@ async function afterPromptStep(
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
+  if (step.planning?.planId === 'catalog') return finishCatalogAttempt(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'route') {
     const intents = await finishRouteAttempt(context, parentStep, step, hookSequential);
     return continueAfterRoute(context, parentStep, step, intents);
