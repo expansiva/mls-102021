@@ -496,20 +496,31 @@ export async function emitTables(project: number, moduleName: string, units: rea
   return lines;
 }
 
-export function fanoutStep(agentName: string, planId: string, prompt: string): mls.msg.AIAgentStep {
+/**
+ * The fan-out parent. The host refuses an update-status of a parallel child, and does not start the child model call,
+ * when the parent has progress and no interaction (the real host, d1_473 s3: HTTP 409 "Parallel parent step has no
+ * interaction"). The interaction below is the shape agentNewSolution5 and the old defs agent proved.
+ */
+export function fanoutStep(agentName: string, planId: string, prompt: string, total: number): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: {
+      input: [{ type: 'system', content: '<!-- modelType: code -->' }],
+      cost: 0,
+      trace: [`queued ${total} functions with maxParallel=${MAX_PARALLEL}`],
+      payload: null,
+    },
     stepTitle: PROGRESS_TITLE,
     status: 'in_progress',
     nextSteps: [],
     agentName,
     prompt,
     rags: [],
-    onFailure: 'wait_after_prompt',
+    onFailure: 'continue',
+    progress: { total, completed: 0, failed: 0, templateTitle: PROGRESS_TITLE },
     planning: { planId, dependsOn: [], executionMode: 'parallel_dynamic', executionHost: 'client' },
-  } as mls.msg.AIAgentStep;
+  } as unknown as mls.msg.AIAgentStep;
 }
 
 export function joinStep(agentName: string, planId: string, dependsOn: string, prompt: string): mls.msg.AIAgentStep {

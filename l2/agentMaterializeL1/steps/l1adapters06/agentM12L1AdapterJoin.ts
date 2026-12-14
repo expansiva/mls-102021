@@ -29,7 +29,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const prompt = runArgsJson(parsed);
     const fanId = `l1adapters06-fns-${parsed.module}-${wave}`;
     const host = parentStep.stepId;
-    const fan = addM12Step(context, host, fanoutStep(M12_L1ADAPTER_FN_AGENT_NAME, fanId, prompt));
+    const fan = addM12Step(context, host, fanoutStep(M12_L1ADAPTER_FN_AGENT_NAME, fanId, prompt, plan.repair.length));
     const join = addM12Step(context, host, joinStep(M12_L1ADAPTER_JOIN_AGENT_NAME, `l1adapters06-join-${parsed.module}-${wave}`, fanId, prompt));
     return [
       { ...fan, executionMode: { type: 'parallel', args: plan.repair, maxParallel: MAX_PARALLEL } },
