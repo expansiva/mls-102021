@@ -1,0 +1,267 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1v2/steps/run/runModule.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { createAgent } from '/_102021_/l2/agentDefsL1v2/agentDefsL1v2.js';
+import { BLIND_TOOL } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
+import { ROUTE_TOOL } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const INPUT = fileURLToPath(new URL('../../fixtures/manutencaoFrota/input/', import.meta.url));
+const TARGET = fileURLToPath(new URL('../../fixtures/manutencaoFrota/target/', import.meta.url));
+const PROJECT = 102047;
+const MODULE = 'manutencaoFrota';
+
+interface StoredFile {
+  project: number;
+  level: number;
+  folder: string;
+  shortName: string;
+  extension: string;
+  status: string;
+  content: string;
+  getValueInfo: () => Promise<{ content: string }>;
+  getContent: () => Promise<string>;
+}
+
+function fileKey(info: { project: number; level: number; folder: string; shortName: string; extension: string }): string {
+  return `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
+}
+
+function blankFile(params: { project: number; level: number; folder: string; shortName: string; extension: string }): StoredFile {
+  const file: StoredFile = {
+    ...params,
+    status: 'new',
+    content: '',
+    getValueInfo: async () => ({ content: file.content }),
+    getContent: async () => file.content,
+  };
+  return file;
+}
+
+function installStudio(): { files: Record<string, StoredFile> } {
+  const files: Record<string, StoredFile> = {};
+  (globalThis as { mls: unknown }).mls = {
+    actualProject: PROJECT,
+    events: { addEventListener() {}, removeEventListener() {}, dispatch() {} },
+    stor: {
+      files,
+      getKeyToFile: fileKey,
+      addOrUpdateFile: async (params: StoredFile) => {
+        const file = blankFile(params);
+        files[fileKey(file)] = file;
+        return file;
+      },
+      localStor: {
+        setContent: async (file: StoredFile, value: { content?: string | null }) => {
+          file.content = value.content || '';
+          return true;
+        },
+      },
+    },
+  };
+  return { files };
+}
+
+function seed(files: Record<string, StoredFile>, info: { project: number; level: number; folder: string; shortName: string; extension: string }, content: string): void {
+  const stored = blankFile(info);
+  stored.content = content;
+  stored.status = 'changed';
+  files[fileKey(stored)] = stored;
+}
+
+function seedInput(files: Record<string, StoredFile>, dir: string, rel: string): void {
+  for (const name of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, name.name);
+    const next = rel ? `${rel}/${name.name}` : name.name;
+    if (name.isDirectory()) {
+      seedInput(files, full, next);
+      continue;
+    }
+    if (!name.name.endsWith('.defs.ts')) continue;
+    const match = /^l(\d+)\/(.+)\/([^/]+)\.defs\.ts$/u.exec(next);
+    if (!match) throw new Error(next);
+    seed(files, { project: PROJECT, level: Number(match[1]), folder: match[2], shortName: match[3], extension: '.defs.ts' }, readFileSync(full, 'utf8'));
+  }
+}
+
+function parseDefinition(text: string): Record<string, unknown> {
+  const start = text.indexOf('= ');
+  const end = text.indexOf(' as const', start);
+  return JSON.parse(text.slice(start + 2, end)) as Record<string, unknown>;
+}
+
+function targetAnswers(): Map<string, Record<string, unknown>> {
+  const usecases = new Map<string, Record<string, unknown>>();
+  for (const name of readdirSync(path.join(TARGET, 'usecases'))) {
+    usecases.set(name.replace(/\.defs\.ts$/u, ''), parseDefinition(readFileSync(path.join(TARGET, 'usecases', name), 'utf8')));
+  }
+  const answers = new Map<string, Record<string, unknown>>();
+  for (const name of readdirSync(path.join(TARGET, 'endpoints'))) {
+    const definition = parseDefinition(readFileSync(path.join(TARGET, 'endpoints', name), 'utf8'));
+    for (const endpoint of definition.routes as Array<Record<string, unknown>>) {
+      const ids = [...new Set(((endpoint.calls as Array<Record<string, unknown>>) ?? []).map(call => String((call.usecase as { nome?: string }).nome)))];
+      const routeId = String(endpoint.route);
+      answers.set(routeId, { route: routeId, endpoint, usecases: ids.map(id => usecases.get(id)), contractIssues: [] });
+    }
+  }
+  return answers;
+}
+
+function readyHost(): { files: Record<string, StoredFile> } {
+  const host = installStudio();
+  seedInput(host.files, INPUT, '');
+  seed(host.files, { project: 102021, level: 2, folder: 'agentDefsL1v2/steps/design', shortName: 'prompt', extension: '.md' }, readFileSync(path.join(HERE, '../design/prompt.md'), 'utf8'));
+  seed(host.files, { project: 102021, level: 2, folder: 'agentDefsL1v2/steps/blind', shortName: 'prompt', extension: '.md' }, readFileSync(path.join(HERE, '../blind/prompt.md'), 'utf8'));
+  seed(host.files, { project: 102021, level: 2, folder: 'agentDefsL1v2/docs', shortName: 'answerShape', extension: '.md' }, readFileSync(path.join(HERE, '../../docs/answerShape.md'), 'utf8'));
+  seed(host.files, { project: 102021, level: 2, folder: 'agentDefsL1v2/docs', shortName: 'conventions', extension: '.md' }, readFileSync(path.join(HERE, '../../docs/conventions.md'), 'utf8'));
+  return host;
+}
+
+function context(content: string): mls.msg.ExecutionContext {
+  const root: mls.msg.AIAgentStep = {
+    type: 'agent',
+    stepId: 1,
+    interaction: null,
+    stepTitle: 'defs',
+    status: 'waiting_human_input',
+    nextSteps: [],
+    agentName: 'agentDefsL1v2',
+    prompt: '',
+    rags: [],
+    planning: { planId: 'root', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  };
+  return {
+    message: { orderAt: 'msg-1', threadId: 'thread-1', content, senderId: 'u' },
+    task: { PK: 'task-1', iaCompressed: { nextSteps: [root], longMemory: {} } },
+  } as unknown as mls.msg.ExecutionContext;
+}
+
+function meta(): IAgentMeta {
+  return { agentName: 'agentDefsL1v2', agentProject: 102021, agentFolder: 'agentDefsL1v2', agentDescription: 'test', visibility: 'public' };
+}
+
+function reply(step: mls.msg.AIAgentStep, tool: string, answer: unknown): void {
+  step.interaction = {
+    input: [],
+    cost: 0.01,
+    trace: [],
+    payload: [{ type: 'function', function: { name: tool, arguments: JSON.stringify({ answer: JSON.stringify(answer) }) } }],
+  } as unknown as mls.msg.AIAgentStep['interaction'];
+}
+
+/** Drives the steps the host would run. Counts every prompt sent to the model. */
+async function drive(ctx: mls.msg.ExecutionContext, parent: mls.msg.AIAgentStep, opened: mls.msg.AgentIntent[], answers: Map<string, Record<string, unknown>>): Promise<{ modelCalls: number; catalogFed: boolean }> {
+  const agent = createAgent();
+  const queue: mls.msg.AIAgentStep[] = [];
+  let nextId = 2;
+  let modelCalls = 0;
+  let catalogFed = false;
+  const take = (intents: mls.msg.AgentIntent[]) => {
+    for (const intent of intents) {
+      if (intent.type !== 'add-step') continue;
+      const plan = intent.step.planning?.planId;
+      if (plan !== 'route' && plan !== 'blind' && plan !== 'publish') continue;
+      const step = intent.step as mls.msg.AIAgentStep;
+      step.stepId = nextId;
+      nextId += 1;
+      queue.push(step);
+    }
+  };
+  take(opened);
+  let seq = 1;
+  while (queue.length) {
+    const step = queue.shift();
+    if (!step) break;
+    const prepared = await agent.beforePromptStep!(meta(), ctx, parent, step, seq);
+    seq += 1;
+    const ready = prepared.find((intent): intent is mls.msg.AgentIntentPromptReady => intent.type === 'prompt_ready');
+    if (step.planning?.planId === 'publish') {
+      assert.equal(ready, undefined);
+      const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+      assert.equal(status?.status, 'completed', status?.traceMsg);
+      continue;
+    }
+    assert.ok(ready, step.planning?.planId);
+    modelCalls += 1;
+    if (step.planning?.planId === 'route') {
+      const job = JSON.parse(step.prompt || '') as { routeId: string };
+      if (!ready.humanPrompt.includes('# Catalog\n(none)')) catalogFed = true;
+      const answer = answers.get(job.routeId);
+      assert.ok(answer, job.routeId);
+      reply(step, ROUTE_TOOL, answer);
+    } else {
+      reply(step, BLIND_TOOL, { points: [] });
+    }
+    const done = await agent.afterPromptStep!(meta(), ctx, parent, step, seq);
+    seq += 1;
+    const status = done.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+    assert.notEqual(status?.status, 'failed', status?.traceMsg);
+    take(done);
+  }
+  return { modelCalls, catalogFed };
+}
+
+test('d1_469 s3: /run writes the 15 target files and the report, and the second run calls no model', async () => {
+  const host = readyHost();
+  const answers = targetAnswers();
+  const agent = createAgent();
+  const command = `@@agentDefsL1v2 ${MODULE} /run`;
+  const ctx = context(command);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const first = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.equal(first?.parentStepId, 1);
+  assert.equal(first?.messageId, '');
+  assert.equal(first?.step.planning?.planId, 'route');
+  const run = await drive(ctx, parent, opened, answers);
+  assert.equal(run.catalogFed, true);
+  assert.ok(run.modelCalls > 0);
+
+  const endpointDir = path.join(TARGET, 'endpoints');
+  const usecaseDir = path.join(TARGET, 'usecases');
+  assert.equal(readdirSync(endpointDir).length + readdirSync(usecaseDir).length, 15);
+  for (const name of readdirSync(endpointDir)) {
+    const expected = parseDefinition(readFileSync(path.join(endpointDir, name), 'utf8'));
+    const file = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/endpoints`, shortName: name.replace(/\.defs\.ts$/u, ''), extension: '.defs.ts' })];
+    assert.ok(file, name);
+    assert.deepEqual(parseDefinition(file.content), expected);
+  }
+  for (const name of readdirSync(usecaseDir)) {
+    const expected = parseDefinition(readFileSync(path.join(usecaseDir, name), 'utf8'));
+    const file = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: name.replace(/\.defs\.ts$/u, ''), extension: '.defs.ts' })];
+    assert.ok(file, name);
+    assert.deepEqual(parseDefinition(file.content), expected);
+  }
+  const report = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1v2`, shortName: 'report', extension: '.json' })];
+  assert.ok(report);
+  const body = JSON.parse(report.content) as { generatedBy: string; routes: unknown[] };
+  assert.equal(body.generatedBy, 'agentDefsL1v2');
+  assert.equal(body.routes.length, answers.size);
+
+  const again = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const second = await drive(ctx, parent, again, answers);
+  assert.equal(second.modelCalls, 0);
+});
+
+test('d1_469 s3: /run with an extra argument is refused, and /route is not a run', async () => {
+  readyHost();
+  const agent = createAgent();
+  const command = `@@agentDefsL1v2 ${MODULE} /run extra`;
+  const ctx = context(command);
+  const intents = await agent.beforePromptImplicit!(meta(), ctx, command);
+  assert.equal(intents.some(intent => intent.type === 'add-step' && intent.step.planning?.planId === 'route'), false);
+  const result = intents.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.match(String((result?.step as { result?: string }).result || ''), /extra argument/u);
+
+  const route = `@@agentDefsL1v2 ${MODULE} /route ${MODULE}.veiculo_atribuido.carregarVeiculoAtribuido`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(route), route);
+  assert.equal(opened.some(intent => intent.type === 'add-step' && intent.step.planning?.planId === 'route'), true);
+  const prompt = String((opened.find(intent => intent.type === 'add-step') as mls.msg.AgentIntentAddStep).step.prompt || '');
+  assert.equal(prompt.includes('"run":true'), false);
+});

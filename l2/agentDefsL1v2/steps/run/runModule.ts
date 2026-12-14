@@ -1,0 +1,319 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1v2/steps/run/runModule.ts" enhancement="_blank"/>
+
+import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { blindStep } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
+import type { BlindPoint } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
+import { packageHash, priorCatalog, readStoredRoute, refusalIntents, routeStep } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
+import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
+import { publishModule, type PublishRoute } from '/_102021_/l2/agentDefsL1v2/steps/publish/runPublish.js';
+import { buildRoutePackage, renderRoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
+
+interface ReadableFile {
+  status?: string;
+  getValueInfo?: () => Promise<{ content?: unknown }>;
+  getContent?: () => Promise<unknown>;
+}
+
+/** `@@agentDefsL1v2 <module> /run`, including a run with an extra argument. `/route` is not a run. */
+export function isRunCommand(value: string): boolean {
+  return tokenize(value)[1] === '/run';
+}
+
+/** Opens the module run. The first step is the first route that still needs the model, a blind read, or publish. */
+export async function startRun(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
+  const tokens = tokenize(userPrompt);
+  if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1v2 <module> /run.');
+  if (tokens.length > 2) return refusalIntents(agent, context, `Unexpected extra argument: ${tokens.slice(2).join(' ')}.`);
+  const moduleName = tokens[0];
+  const project = Number(mls.actualProject || 0);
+  if (!Number.isInteger(project) || project <= 0) return refusalIntents(agent, context, 'No open project.');
+  let inventory: ModuleInventory;
+  try {
+    inventory = await readInventoryFromStor(project, moduleName);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.startsWith('Invalid module name:') || message.startsWith('No v2 contract')) return refusalIntents(agent, context, message);
+    throw error;
+  }
+  const pages = pageIds(inventory);
+  const pending: string[] = [];
+  for (const route of inventory.routes) {
+    if (await samePackage(project, moduleName, route.routeId, inventory)) continue;
+    pending.push(route.routeId);
+  }
+  const step = pending.length
+    ? routeStep(routePrompt(moduleName, pending[0], project, pages, pending.slice(1)))
+    : await nextAfterRoutes(project, moduleName, pages, 0, true);
+  return [opened(agent, context, moduleName, project), addStep(context, 1, step, true)];
+}
+
+/** After a route that belongs to `/run`, schedule the next route, then the blind reads. A repair stays on this route. */
+export async function continueAfterRoute(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  intents: mls.msg.AgentIntent[],
+): Promise<mls.msg.AgentIntent[]> {
+  const raw = readCursor(step.prompt || '');
+  if (!raw) return intents;
+  carry(raw, intents);
+  if (failed(intents) || queued(intents)) return intents;
+  const moduleName = String(raw.moduleName ?? '');
+  const project = Number(raw.project);
+  const pages = stringArray(raw.pages);
+  const pending = stringArray(raw.pendingRoutes);
+  const next = pending.length
+    ? routeStep(routePrompt(moduleName, pending[0], project, pages, pending.slice(1)))
+    : await nextAfterRoutes(project, moduleName, pages, 0, false);
+  intents.push(addStep(context, parentStep.stepId, next));
+  return intents;
+}
+
+/** After a blind read that belongs to `/run`, schedule the next page, or publish when the pages are done. */
+export async function continueAfterBlind(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  intents: mls.msg.AgentIntent[],
+): Promise<mls.msg.AgentIntent[]> {
+  const raw = readCursor(step.prompt || '');
+  if (!raw) return intents;
+  carry(raw, intents);
+  if (failed(intents) || queued(intents)) return intents;
+  const moduleName = String(raw.moduleName ?? '');
+  const project = Number(raw.project);
+  const pages = stringArray(raw.pages);
+  const next = await nextAfterRoutes(project, moduleName, pages, Number(raw.pageIndex) + 1, false);
+  intents.push(addStep(context, parentStep.stepId, next));
+  return intents;
+}
+
+/** Publish reads the accepted routes and the blind reports. It does not call the model. */
+export async function beforePublish(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+): Promise<mls.msg.AgentIntent[]> {
+  const raw = readCursor(step.prompt || '') ?? {};
+  const moduleName = String(raw.moduleName ?? '');
+  const project = Number(raw.project);
+  try {
+    await publishFromStor(project, moduleName);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', message)];
+  }
+  return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Published ${moduleName}.`, 'input')];
+}
+
+async function publishFromStor(project: number, moduleName: string): Promise<void> {
+  const inventory = await readInventoryFromStor(project, moduleName);
+  const routes: PublishRoute[] = [];
+  for (const route of inventory.routes) {
+    const stored = await readStoredRoute(project, moduleName, route.routeId);
+    if (!stored) throw new Error(`No accepted route: ${route.routeId}`);
+    const pack = buildRoutePackage(inventory, route.routeId, await priorCatalog(project, moduleName, route.routeId, inventory));
+    routes.push({ answer: stored.answer, pack, accessGrants: inventory.grants, cost: stored.cost });
+  }
+  await publishModule(project, moduleName, routes, await blindPoints(project, moduleName, pageIds(inventory)));
+}
+
+/** A stored route whose package hash is the hash of the package this run would send. */
+async function samePackage(project: number, moduleName: string, routeId: string, inventory: ModuleInventory): Promise<boolean> {
+  const stored = await readStoredRoute(project, moduleName, routeId);
+  if (!stored?.packageHash) return false;
+  const pack = buildRoutePackage(inventory, routeId, await priorCatalog(project, moduleName, routeId, inventory));
+  return stored.packageHash === packageHash(renderRoutePackage(pack));
+}
+
+/** `reuse` skips a page that already has a blind report. After a route was redone, every page is read again. */
+async function nextAfterRoutes(project: number, moduleName: string, pages: readonly string[], from: number, reuse: boolean): Promise<mls.msg.AIAgentStep> {
+  for (let index = from; index < pages.length; index += 1) {
+    if (reuse && await blindText(project, moduleName, pages[index])) continue;
+    return blindStep(blindPrompt(moduleName, pages[index], project, pages, index));
+  }
+  return publishStep(JSON.stringify({ run: true, moduleName, project }));
+}
+
+async function blindPoints(project: number, moduleName: string, pages: readonly string[]): Promise<BlindPoint[]> {
+  const points: BlindPoint[] = [];
+  for (const pageId of pages) {
+    const text = await blindText(project, moduleName, pageId);
+    if (!text) continue;
+    const stored: unknown = JSON.parse(text);
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) throw new Error(`blind report is not an object: ${pageId}`);
+    const reported = (stored as { reported?: unknown }).reported;
+    if (!Array.isArray(reported)) throw new Error(`blind report has no points: ${pageId}`);
+    for (const item of reported) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`blind report point is not an object: ${pageId}`);
+      const point = item as BlindPoint;
+      points.push({ where: String(point.where ?? ''), question: String(point.question ?? ''), kind: point.kind });
+    }
+  }
+  return points;
+}
+
+async function blindText(project: number, moduleName: string, pageId: string): Promise<string> {
+  const info = { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1v2/blind`, shortName: pageId, extension: '.json' };
+  const file = mls.stor.files[mls.stor.getKeyToFile(info)] as ReadableFile | undefined;
+  if (!file || file.status === 'deleted') return '';
+  if (file.getValueInfo) {
+    const local = await file.getValueInfo();
+    if (typeof local?.content === 'string') return local.content;
+  }
+  if (!file.getContent) return '';
+  const content = await file.getContent();
+  return typeof content === 'string' ? content : '';
+}
+
+function pageIds(inventory: ModuleInventory): string[] {
+  const pages: string[] = [];
+  for (const route of inventory.routes) {
+    if (!pages.includes(route.pageId)) pages.push(route.pageId);
+  }
+  return pages;
+}
+
+function routePrompt(moduleName: string, routeId: string, project: number, pages: readonly string[], pendingRoutes: readonly string[]): string {
+  return JSON.stringify({
+    moduleName,
+    routeId,
+    project,
+    attempt: 1,
+    cost: 0,
+    errors: [],
+    previousAnswer: '',
+    run: true,
+    pages,
+    pendingRoutes,
+  });
+}
+
+function blindPrompt(moduleName: string, pageId: string, project: number, pages: readonly string[], pageIndex: number): string {
+  return JSON.stringify({
+    moduleName,
+    pageId,
+    project,
+    cost: 0,
+    returned: [],
+    reported: [],
+    run: true,
+    pages,
+    pageIndex,
+  });
+}
+
+function publishStep(prompt: string): mls.msg.AIAgentStep {
+  return {
+    type: 'agent',
+    stepId: 0,
+    interaction: null,
+    stepTitle: 'publish',
+    status: 'waiting_human_input',
+    nextSteps: [],
+    agentName: 'agentDefsL1v2',
+    prompt,
+    rags: [],
+    onFailure: 'wait_after_prompt',
+    planning: { planId: 'publish', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  } as mls.msg.AIAgentStep;
+}
+
+function carry(raw: Record<string, unknown>, intents: mls.msg.AgentIntent[]): void {
+  for (const intent of intents) {
+    if (intent.type !== 'add-step') continue;
+    const plan = intent.step.planning?.planId;
+    if (plan !== 'route' && plan !== 'blind') continue;
+    const step = intent.step as mls.msg.AIAgentStep;
+    const body = JSON.parse(step.prompt || '{}') as Record<string, unknown>;
+    body.run = true;
+    body.pages = raw.pages;
+    if (plan === 'route' && body.pendingRoutes === undefined) body.pendingRoutes = raw.pendingRoutes;
+    if (plan === 'blind' && body.pageIndex === undefined) body.pageIndex = raw.pageIndex;
+    step.prompt = JSON.stringify(body);
+  }
+}
+
+function readCursor(prompt: string): Record<string, unknown> | null {
+  if (!prompt.includes('"run":true')) return null;
+  const parsed: unknown = JSON.parse(prompt);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const raw = parsed as Record<string, unknown>;
+  return raw.run === true ? raw : null;
+}
+
+function failed(intents: readonly mls.msg.AgentIntent[]): boolean {
+  return intents.some(item => item.type === 'update-status' && item.status === 'failed');
+}
+
+function queued(intents: readonly mls.msg.AgentIntent[]): boolean {
+  return intents.some(item => item.type === 'add-step' && (item.step.planning?.planId === 'route' || item.step.planning?.planId === 'blind'));
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+function tokenize(value: string): string[] {
+  return String(value || '').replace(/@@agentDefsL1v2/giu, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+}
+
+function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, moduleName: string, project: number): mls.msg.AgentIntentAddMessageAI {
+  return {
+    type: 'add-message-ai',
+    skipRootLLM: true,
+    request: {
+      action: 'addMessageAI',
+      agentName: agent.agentName,
+      inputAI: [
+        { type: 'system', content: 'agentDefsL1v2 deterministic bootstrap. The root LLM is skipped.' },
+        { type: 'human', content: `${moduleName} /run` },
+      ],
+      taskTitle: `defs ${moduleName} /run`,
+      threadId: context.message.threadId,
+      userMessage: context.message.content,
+      longTermMemory: {
+        taskName: 'agentDefsL1v2',
+        flowName: 'agentDefsL1v2',
+        moduleName,
+        project: String(project),
+        command: 'run',
+      },
+    },
+  };
+}
+
+function addStep(context: mls.msg.ExecutionContext, parentStepId: number, step: mls.msg.AIPayload, bootstrap = false): mls.msg.AgentIntentAddStep {
+  return {
+    type: 'add-step',
+    messageId: bootstrap ? '' : context.message.orderAt,
+    threadId: context.message.threadId,
+    taskId: bootstrap ? '' : (context.task?.PK || ''),
+    parentStepId,
+    step,
+  };
+}
+
+function updateStatus(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIPayload,
+  step: mls.msg.AIPayload,
+  hookSequential: number,
+  status: mls.msg.AIStepStatus,
+  traceMsg: string,
+  clean: 'input' | false = false,
+): mls.msg.AgentIntentUpdateStatus {
+  return {
+    type: 'update-status',
+    hookSequential,
+    messageId: context.message.orderAt,
+    threadId: context.message.threadId,
+    taskId: context.task?.PK || '',
+    parentStepId: parentStep.stepId,
+    stepId: step.stepId,
+    status,
+    ...(clean === 'input' ? { cleaner: 'input' as const } : {}),
+    traceMsg,
+  };
+}

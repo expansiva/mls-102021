@@ -4,7 +4,7 @@ import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { routeAnswerSchema } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
 import { checkRouteAnswer } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
 import { findRoute, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
-import { buildRoutePackage, renderRoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
+import { buildRoutePackage, renderRoutePackage, type CatalogUsecase } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
 
 export const ROUTE_TOOL = 'writeRouteDefs';
 
@@ -82,7 +82,7 @@ export async function prepareRoutePrompt(
   const job = parseRouteJob(step.prompt || '');
   const inventory = await readInventoryFromStor(job.project, job.moduleName);
   const route = findRoute(inventory, job.routeId);
-  const pack = buildRoutePackage(inventory, route.routeId, []);
+  const pack = buildRoutePackage(inventory, route.routeId, await priorCatalog(job.project, job.moduleName, route.routeId, inventory));
   const system = await systemPrompt();
   const human = humanPrompt(renderRoutePackage(pack), job);
   return [promptReady(context, parentStep, step, hookSequential, system, human)];
@@ -98,10 +98,10 @@ export async function finishRouteAttempt(
   const cost = job.cost + attemptCost(step);
   const inventory = await readInventoryFromStor(job.project, job.moduleName);
   const route = findRoute(inventory, job.routeId);
-  const pack = buildRoutePackage(inventory, route.routeId, []);
+  const pack = buildRoutePackage(inventory, route.routeId, await priorCatalog(job.project, job.moduleName, route.routeId, inventory));
   const errors = answerErrors(step, pack, job.project, inventory);
   if (!errors.length) {
-    await writeAccepted(job.project, job.moduleName, route.routeId, { answer: parsedAnswer(step), attempts: job.attempt, cost });
+    await writeAccepted(job.project, job.moduleName, route.routeId, { answer: parsedAnswer(step), attempts: job.attempt, cost, packageHash: packageHash(renderRoutePackage(pack)) });
     return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${route.routeId} in ${job.attempt} attempt(s).`, 'input')];
   }
   if (job.attempt >= MAX_ATTEMPTS) {
@@ -293,7 +293,98 @@ function routeFileShortName(moduleName: string, routeId: string): string {
   return bare.replaceAll('.', '--');
 }
 
-async function writeAccepted(project: number, moduleName: string, routeId: string, body: { answer: unknown; attempts: number; cost: number }): Promise<void> {
+/** Use cases accepted by earlier routes, in inventory order. The current route is not part of its own catalog. */
+export async function priorCatalog(project: number, moduleName: string, routeId: string, inventory: ModuleInventory): Promise<CatalogUsecase[]> {
+  const index = inventory.routes.findIndex(item => item.routeId === routeId);
+  const latest = new Map<string, CatalogUsecase>();
+  for (const route of inventory.routes.slice(0, index < 0 ? 0 : index)) {
+    const stored = await readStoredRoute(project, moduleName, route.routeId);
+    if (!stored) continue;
+    for (const usecase of asRecords(stored.answer.usecases)) {
+      const line = catalogLine(usecase);
+      if (line) latest.set(line.id, line);
+    }
+  }
+  return [...latest.values()];
+}
+
+export interface StoredRoute {
+  answer: Record<string, unknown>;
+  packageHash: string;
+  cost: number;
+}
+
+/** Accepted route file, or null when this run has not accepted the route yet. */
+export async function readStoredRoute(project: number, moduleName: string, routeId: string): Promise<StoredRoute | null> {
+  const info = {
+    project,
+    level: 1,
+    folder: `${moduleName}/pipeline/agentDefsL1v2/routes`,
+    shortName: routeFileShortName(moduleName, routeId),
+    extension: '.json',
+  };
+  const file = mls.stor.files[mls.stor.getKeyToFile(info)] as ReadableFile | undefined;
+  if (!file || file.status === 'deleted') return null;
+  const text = await readFileText(file);
+  const stored: unknown = JSON.parse(text);
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
+  const body = stored as { answer?: unknown; packageHash?: unknown; cost?: unknown };
+  if (!body.answer || typeof body.answer !== 'object' || Array.isArray(body.answer)) return null;
+  const cost = Number(body.cost);
+  return {
+    answer: body.answer as Record<string, unknown>,
+    packageHash: typeof body.packageHash === 'string' ? body.packageHash : '',
+    cost: Number.isFinite(cost) ? cost : 0,
+  };
+}
+
+/** Stable hash of the package text. Same text, same hash, in the Studio host and in Node. */
+export function packageHash(text: string): string {
+  let high = 2166136261;
+  let low = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    high = Math.imul(high ^ code, 16777619);
+    low = Math.imul(low ^ code, 2246822519);
+  }
+  return `${(high >>> 0).toString(16).padStart(8, '0')}${(low >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function catalogLine(usecase: Record<string, unknown>): CatalogUsecase | null {
+  const id = typeof usecase.usecaseId === 'string' ? usecase.usecaseId : '';
+  if (!id) return null;
+  return {
+    id,
+    purpose: typeof usecase.purpose === 'string' ? usecase.purpose : '',
+    input: fieldNames(usecase.input),
+    output: fieldNames(usecase.output),
+    reads: asRecords(usecase.reads).map(item => `${String(item.entity ?? '')}.${String(item.capability ?? '')}`).filter(item => item !== '.').join(', '),
+    writes: asRecords(usecase.writes).map(item => `${String(item.entity ?? '')}.${String(item.operation ?? 'write')}`).filter(item => item !== '.').join(', '),
+  };
+}
+
+function fieldNames(value: unknown): string {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return '';
+  return Object.keys(value).sort().join(', ');
+}
+
+function asRecords(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item));
+}
+
+async function readFileText(file: ReadableFile): Promise<string> {
+  if (file.getValueInfo) {
+    const local = await file.getValueInfo();
+    if (typeof local?.content === 'string') return local.content;
+  }
+  if (!file.getContent) throw new Error('agentDefsL1v2 route file is not text.');
+  const content = await file.getContent();
+  if (typeof content === 'string') return content;
+  throw new Error('agentDefsL1v2 route file is not text.');
+}
+
+async function writeAccepted(project: number, moduleName: string, routeId: string, body: { answer: unknown; attempts: number; cost: number; packageHash: string }): Promise<void> {
   const info = {
     project,
     level: 1,
