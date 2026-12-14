@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1v2/agentDefsL1v2.js';
-import { interpretationCause } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
 import { BLIND_TOOL } from '/_102021_/l2/agentDefsL1v2/steps/blind/runBlind.js';
 import { ROUTE_TOOL } from '/_102021_/l2/agentDefsL1v2/steps/design/runRoute.js';
 
@@ -102,7 +101,6 @@ function targetAnswers(): Map<string, Record<string, unknown>> {
   for (const name of readdirSync(path.join(TARGET, 'usecases'))) {
     usecases.set(name.replace(/\.defs\.ts$/u, ''), parseDefinition(readFileSync(path.join(TARGET, 'usecases', name), 'utf8')));
   }
-  oneReadingPerCause(usecases);
   const answers = new Map<string, Record<string, unknown>>();
   for (const name of readdirSync(path.join(TARGET, 'endpoints'))) {
     const definition = parseDefinition(readFileSync(path.join(TARGET, 'endpoints', name), 'utf8'));
@@ -113,23 +111,6 @@ function targetAnswers(): Map<string, Record<string, unknown>> {
     }
   }
   return answers;
-}
-
-/** Convention 44. The target words one cause twice (two use cases); the first wording is kept here until the target has one. */
-function oneReadingPerCause(usecases: Map<string, Record<string, unknown>>): void {
-  const first = new Map<string, string>();
-  for (const usecase of usecases.values()) {
-    for (const key of ['checks', 'computes']) {
-      for (const item of (usecase[key] as Array<Record<string, unknown>> | undefined) ?? []) {
-        const interpretation = item.interpretation as { reading?: string; basedOn?: string[] } | undefined;
-        if (!interpretation) continue;
-        const cause = interpretationCause(typeof item.ruleId === 'string' ? item.ruleId : undefined, interpretation.basedOn ?? []);
-        const reading = first.get(cause) ?? interpretation.reading ?? '';
-        first.set(cause, reading);
-        interpretation.reading = reading;
-      }
-    }
-  }
 }
 
 function readyHost(): { files: Record<string, StoredFile> } {
@@ -291,10 +272,8 @@ test('d1_469 s3: /run writes the 15 target files and the report, and the second 
     assert.ok(file, name);
     assert.deepEqual(parseDefinition(file.content), expected);
   }
-  const expectedUsecases = new Map(readdirSync(usecaseDir).map(name => [name, parseDefinition(readFileSync(path.join(usecaseDir, name), 'utf8'))]));
-  oneReadingPerCause(expectedUsecases);
   for (const name of readdirSync(usecaseDir)) {
-    const expected = expectedUsecases.get(name);
+    const expected = parseDefinition(readFileSync(path.join(usecaseDir, name), 'utf8'));
     const file = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: name.replace(/\.defs\.ts$/u, ''), extension: '.defs.ts' })];
     assert.ok(file, name);
     assert.deepEqual(parseDefinition(file.content), expected);

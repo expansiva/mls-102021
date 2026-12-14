@@ -6,6 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { usecaseInterpretations } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
+
 const DOCS = fileURLToPath(new URL('../../docs/', import.meta.url));
 const TARGET = fileURLToPath(new URL('../../fixtures/manutencaoFrota/target/', import.meta.url));
 const MODULE_WORD = /manutencaoFrota|frota|veiculo|abastecimento|motorista/iu;
@@ -107,4 +109,18 @@ void test('d1_468 s4 r3: answerShape key paths match the target both ways', () =
       assert.ok(number >= 1 && number <= 41 && numbered.has(number), `${number} in ${line}`);
     }
   }
+});
+
+void test('d1_469 s4: the target words each ambiguity cause once (convention 44)', () => {
+  const wordings = new Map<string, Set<string>>();
+  for (const name of readdirSync(path.join(TARGET, 'usecases'))) {
+    const usecase = parseDefinition(readFileSync(path.join(TARGET, 'usecases', name), 'utf8'));
+    for (const entry of usecaseInterpretations(usecase)) {
+      const set = wordings.get(entry.cause) ?? new Set<string>();
+      set.add(entry.reading.trim());
+      wordings.set(entry.cause, set);
+    }
+  }
+  assert.ok(wordings.size > 0);
+  for (const [cause, set] of wordings) assert.equal(set.size, 1, `${cause} has ${set.size} wordings`);
 });
