@@ -126,6 +126,11 @@ test('fleet tdm adapter tests compile, skip without the database, and a second w
       assert.match(source, /CASCADE/);
       assert.match(source, /l1f2_%/);
       assert.match(source, /RUN_INTEGRATION_TESTS/);
+      // d1_473 s5a (planner): no silent catch around the schema drop, and a failed open() drops the schema before the pool closes.
+      assert.equal(/catch\s*\{\s*\/\*/u.test(source), false, name);
+      assert.match(source, /DROP SCHEMA ' \+ schema \+ ' failed:/u);
+      assert.match(source, /dropFailure\) throw dropFailure/u);
+      assert.ok(source.indexOf("DROP SCHEMA IF EXISTS") < source.indexOf('await pool.end();\n    pool = null;\n    throw new Error('), 'the schema is dropped before the pool closes in open()');
       assert.match(source, /L1F2_TEST_PG_URL/);
       assert.match(source, /search_path fell on public/);
       const names = [...source.matchAll(/^test\((.+),/gmu)].map(match => match[1] ?? '');

@@ -223,9 +223,16 @@ async function open(): Promise<void> {
     sqlTable = quoteIdent(resolved.tableName);
     repo = await createPostgresModuleDataRuntime(env, pool).getTable(REPOSITORY);
   } catch (error) {
+    // The schema may exist already: drop it before the pool closes, and say so when even that fails (never a silent leftover).
+    let leftover = '';
+    try {
+      await client.query('DROP SCHEMA IF EXISTS ' + quoteIdent(schema) + ' CASCADE');
+    } catch (dropError) {
+      leftover = ' (and DROP SCHEMA ' + schema + ' failed: ' + (dropError instanceof Error ? dropError.message : String(dropError)) + ')';
+    }
     await pool.end();
     pool = null;
-    throw error;
+    throw new Error((error instanceof Error ? error.message : String(error)) + leftover, { cause: error });
   } finally {
     client.release();
   }
@@ -242,11 +249,18 @@ test.after(async () => {
   resetProjectsConfigCache();
   resetResolvedTableDefinitionsCache();
   if (projectsDir) rmSync(projectsDir, { recursive: true, force: true });
+  let dropFailure: Error | null = null;
   if (pool && schema) {
-    try { await pool.query('DROP SCHEMA ' + quoteIdent(schema) + ' CASCADE'); } catch { /* the schema is already gone */ }
+    try {
+      await pool.query('DROP SCHEMA IF EXISTS ' + quoteIdent(schema) + ' CASCADE');
+    } catch (error) {
+      dropFailure = new Error('DROP SCHEMA ' + schema + ' failed: ' + (error instanceof Error ? error.message : String(error)), { cause: error });
+      console.error(dropFailure.message);
+    }
   }
   if (pool) await pool.end();
   pool = null;
+  if (dropFailure) throw dropFailure;
 });`;
 
 function repositoryName(entityId: string): string {
