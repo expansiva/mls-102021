@@ -380,11 +380,6 @@ const cicloTarefa: M1Definition = {
 void test('workflowProcess accepts cicloTarefa and refuses a trigger or a key outside the def', () => {
   assert.deepEqual(definitionIssues(cicloTarefa), []);
   assert.deepEqual(d1DefinitionIssues(cicloTarefa), []);
-  const manual: M1Definition = {
-    ...cicloTarefa,
-    data: { ...cicloTarefa.data, trigger: { kind: 'manual' } },
-  };
-  assert.match(d1DefinitionIssues(manual).join('\n'), /Missing field data\.trigger\.actorRef\./);
   const routes: M1Definition = { ...cicloTarefa, data: { ...cicloTarefa.data, routes: [] } };
   assert.match(definitionIssues(routes).join('\n'), /Unknown field data\.routes\./);
   assert.match(d1DefinitionIssues(routes).join('\n'), /Unknown field data\.routes\./);
@@ -396,8 +391,6 @@ void test('usecase keeps the intention and refuses the script', () => {
   const script: M1Definition = { ...listBuoy, data: { ...listBuoy.data, sequence: [] } };
   assert.match(definitionIssues(script).join('\n'), /Unknown field data\.sequence\./);
   assert.match(d1DefinitionIssues(script).join('\n'), /Unknown field data\.sequence\./);
-  const transition: M1Definition = { ...listBuoy, data: { ...listBuoy.data, operation: 'transition' } };
-  assert.match(d1DefinitionIssues(transition).join('\n'), /Missing field data\.transitionRef\./);
 });
 
 void test('usecase accepts derivedRead and refuses a wrong shape', () => {

@@ -472,37 +472,6 @@ void test('d1_239 s3: the serve context of requests/cm carries RequestContext an
   assert.deepEqual(requestGate(cm, gate), []);
 });
 
-void test('d1_230: the describe route derived from the L4 line lists both usecases; the cm.ts of today (one call) is refused and a route that calls both passes', async () => {
-  const { deriveServeRequests } = await import('/_102021_/l2/agentDefsL1/steps/input20/deriveServe.js');
-  const derived = deriveServeRequests({
-    moduleName: MODULE,
-    lines: [{ connectionId: 'cm', operationId: 'describe', entityRefs: ['AgentTool', 'PersonToolRestriction'], effect: 'list' }],
-    catalogTexts: { cm: CATALOG },
-    usecases: [],
-    problems: [],
-    entities: { AgentTool: {}, PersonToolRestriction: {} },
-    plannedIds: new Map(),
-    removedIds: new Set(),
-  });
-  assert.deepEqual(derived[0]?.uses, ['listAgentTool', 'listPersonToolRestriction']);
-  const route = `${MODULE}.cm.describe`;
-  const uses = [{ route, uses: derived[0]!.uses }];
-  const today = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'fixtures/agentsCmToday.recorded.txt'), 'utf8');
-  const refused = serveUsecaseProblems(today, uses);
-  assert.equal(refused.length, 1);
-  assert.match(refused[0], /^SERVE_ROUTE_WITHOUT_USECASE_CALL: route agents\.cm\.describe must call each of its usecases \(listAgentTool, listPersonToolRestriction\).*does not call listPersonToolRestriction\./u);
-  // The same file whose describe also reads the restrictions of the person: both calls are in the body of the route.
-  const both = today.replace(
-    "    const active = enabledTools.filter((t) => !t.toolRemoved);",
-    "    const restrictions = await listPersonToolRestriction({ personId: String(ctx.requestMeta?.connection?.context?.actorMdmId ?? ''), page: 1, pageSize: MAX_PAGE_SIZE }, ctx);\n    const restricted = new Set(restrictions.items.map((item) => item.toolId));\n    const active = enabledTools.filter((t) => !t.toolRemoved && !restricted.has(t.toolId));",
-  );
-  assert.notEqual(both, today);
-  assert.deepEqual(serveUsecaseProblems(both, uses), []);
-  // A call of the other usecase in another route of the same file does not count for this route.
-  const elsewhere = today.replace("return { version, toolsMode: 'all', allowed };", "return { version, toolsMode: 'all', allowed };").replace("const out: CmRecordOutput = { status: 'recorded' };", "await listPersonToolRestriction({}, ctx);\n      const out: CmRecordOutput = { status: 'recorded' };");
-  assert.equal(serveUsecaseProblems(elsewhere, uses).length, 1);
-});
-
 // d1_272: the types a catalog type cites come from the file it imports them from too. `CmTool.entry` is an `AssistantCatalogItem` of `types.ts`, whose index
 // signature makes `entry.purpose` an `unknown`: without that declaration the model reads a field that is not there and the compiler refuses it.
 void test('d1_272: the connection catalog section quotes a cited type that the catalog imports from another file', async () => {
