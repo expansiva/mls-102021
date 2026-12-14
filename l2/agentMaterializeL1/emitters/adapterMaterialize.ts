@@ -20,12 +20,16 @@ export const RUNTIME_SIGNATURE_FILES = {
   tdm: [
     'mls-102034/l1/server/layer_1_external/data/moduleDataRuntime.ts',
     'mls-102034/l1/server/layer_1_external/persistence/contracts.ts',
+    'mls-102034/l1/server/layer_2_controllers/contracts.ts',
   ],
   mdm: [
     'mls-102034/l1/mdm/layer_3_usecases/mdmFacade.ts',
     'mls-102034/l1/server/layer_2_controllers/contracts.ts',
   ],
 } as const;
+
+/** HTTP statuses the runtime passes to `AppError`. The constructor default is 400. */
+const APP_ERROR_STATUS = new Set([400, 401, 403, 404, 409, 422, 500, 501]);
 
 const WRITE_METHODS = new Set([
   'insert', 'upsert', 'update', 'delete',
@@ -137,6 +141,21 @@ export function checkAdapterMethod(source: string, fn: AdapterFunction, allowed:
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       problems.push('an import is not allowed in the method');
     }
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)) {
+      if (node.expression.text === 'Error') {
+        problems.push('new Error( is refused; throw new AppError(code, message, statusCode) as in the runtime extract (statusCode defaults to 400)');
+      }
+      if (node.expression.text === 'AppError') {
+        const args = node.arguments ?? [];
+        const code = args[0];
+        const status = args[2];
+        if (args.length < 2 || args.length > 4 || !code || !ts.isStringLiteralLike(code)) {
+          problems.push('new AppError( needs the extract signature: code, message, statusCode = 400, details?');
+        } else if (status && ts.isNumericLiteral(status) && !APP_ERROR_STATUS.has(Number(status.text))) {
+          problems.push(`new AppError( status ${status.text} is not an HTTP status`);
+        }
+      }
+    }
     if (!ts.isCallExpression(node)) return;
     const qualified = callName(node.expression);
     if (!qualified) return;
@@ -195,6 +214,7 @@ export function joinAdapter(
   const record = `${entity}Record`;
   const folder = `${adapter.moduleName}/layer_1_external/adapters`;
   const rendered = adapter.data.functions.map(fn => bodies.get(fn.function) ?? '');
+  const usesAppError = rendered.some(body => /\bAppError\b/u.test(body));
   const blob = `${adapter.data.functions.map(fn => methodHead(fn, record)).join(' ')} ${rendered.join(' ')}`;
   const foreign = [...new Set([...blob.matchAll(/\b([A-Z][A-Za-z0-9]*Record)\b/gu)].map(match => match[1]))]
     .filter(name => name !== record);
@@ -205,7 +225,7 @@ export function joinAdapter(
   ];
   if (adapter.data.binding.kind === 'table') {
     lines.push(`import type { ITableRepository } from '/_102034_/l1/server/layer_1_external/data/moduleDataRuntime.js';`);
-    lines.push(`import type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`);
+    lines.push(contextImport(usesAppError));
     lines.push(`import { tableDefinition } from '../persistence/${adapter.data.binding.artifactId}.js';`);
     lines.push('');
     lines.push(`export class ${entity}Adapter implements ${entity}Port {`);
@@ -213,7 +233,7 @@ export function joinAdapter(
     lines.push('');
     lines.push(`  constructor(private readonly repo: ITableRepository<${record}>, private readonly ctx: RequestContext) {}`);
   } else {
-    lines.push(`import type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`);
+    lines.push(contextImport(usesAppError));
     lines.push('');
     lines.push(`export class ${entity}Adapter implements ${entity}Port {`);
     lines.push(`  constructor(private readonly ctx: RequestContext) {}`);
@@ -238,12 +258,15 @@ function joinedLineCount(parts: readonly string[]): number {
 function extractTdm(sources: { rel: string; text: string }[]): RuntimeSignatures {
   const runtime = sources[0];
   const contracts = sources[1];
+  const controller = sources[2];
   const runtimeFile = parse(runtime.rel, runtime.text);
   const contractFile = parse(contracts.rel, contracts.text);
+  const controllerFile = parse(controller.rel, controller.text);
   const keep = new Set(['IFindManyInput', 'ITableRepository', 'IModuleDataRuntime', 'TableDefinition', 'TableColumnDefinition', 'TableIndexDefinition']);
   const chunks = [
     ...printedTypes(runtimeFile, keep),
     ...printedTypes(contractFile, keep),
+    appErrorText(controllerFile),
   ];
   const repo = runtimeFile.statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === 'ITableRepository');
   const allowed = repo && ts.isInterfaceDeclaration(repo)
@@ -283,9 +306,20 @@ function extractMdm(sources: { rel: string; text: string }[]): RuntimeSignatures
   return {
     family: 'mdm',
     files: RUNTIME_SIGNATURE_FILES.mdm,
-    text: [ctxText, ...inputs, ...classText].filter(Boolean).join('\n\n'),
+    text: [ctxText, appErrorText(contracts), ...inputs, ...classText].filter(Boolean).join('\n\n'),
     allowed,
   };
+}
+
+/** Value import only when a method names `AppError`. `strict` does not flag an unused import. */
+function contextImport(usesAppError: boolean): string {
+  const names = usesAppError ? 'AppError, type RequestContext' : 'type RequestContext';
+  return `import { ${names} } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`;
+}
+
+function appErrorText(file: ts.SourceFile): string {
+  const node = file.statements.find(item => ts.isClassDeclaration(item) && item.name?.text === 'AppError');
+  return node ? node.getText() : '';
 }
 
 function printedTypes(file: ts.SourceFile, names: Set<string> | null): string[] {

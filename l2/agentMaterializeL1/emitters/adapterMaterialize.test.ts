@@ -82,7 +82,7 @@ function handBody(fn: AdapterFunction, record: string): string {
   if (fn.capability === 'read.mdmRecord') {
     return `${head} {\n  await this.ctx.mdm.entity.get({ mdmId: veiculoId });\n  return null;\n}`;
   }
-  return `${head} {\n  throw new Error('unused');\n}`;
+  return `${head} {\n  throw new AppError('NOT_IMPLEMENTED', 'not implemented', 400);\n}`;
 }
 
 const readFn: AdapterFunction = {
@@ -138,6 +138,8 @@ test('runtime extracts name their files and the methods an adapter may call', ()
       }
       assert.equal(extract.allowed.includes('ctx.mdm.tag.findByTag'), false);
     }
+    assert.match(extract.text, /class AppError extends Error/u);
+    assert.match(extract.text, /statusCode = 400/u);
   }
 });
 
@@ -178,6 +180,51 @@ test('the method check accepts a matching body and refuses import, a foreign cal
     allowed,
   );
   assert.ok(other.some(item => item.includes('signature')), other.join('\n'));
+});
+
+test('d1_473 s4d2: new Error is refused and new AppError follows the extract', () => {
+  const allowed = extractRuntimeSignatures('tdm').allowed;
+  const refused = checkAdapterMethod(
+    "async read_byId(id: string): Promise<Row | null> {\n  throw new Error('NOT_FOUND');\n}",
+    readFn,
+    allowed,
+  );
+  assert.ok(refused.some(item => item.includes('new Error(')), refused.join('\n'));
+  assert.deepEqual(checkAdapterMethod(
+    "async read_byId(id: string): Promise<Row | null> {\n  throw new AppError('NOT_FOUND', 'record was not found', 404);\n}",
+    readFn,
+    allowed,
+  ), []);
+  const built = builtOf('Abastecimento');
+  const bodies = new Map(built.adapter.data.functions.map(fn => [fn.function, handBody(fn, 'AbastecimentoRecord')]));
+  const plain = joinAdapter(built.adapter, bodies, PROJECT);
+  assert.ok('source' in plain);
+  assert.equal(plain.source.includes('AppError'), false);
+  const named = built.adapter.data.functions[0];
+  bodies.set(named.function, `${methodHead(named, 'AbastecimentoRecord')} {\n  throw new AppError('NOT_FOUND', 'record was not found', 404);\n}`);
+  const joined = joinAdapter(built.adapter, bodies, PROJECT);
+  assert.ok('source' in joined);
+  assert.match(joined.source, /import \{ AppError, type RequestContext \} from '\/_102034_\/l1\/server\/layer_2_controllers\/contracts\.js';/u);
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-apperror-'));
+  try {
+    const portsDir = path.join(dir, 'layer_2_application/ports');
+    const tablesDir = path.join(dir, 'layer_1_external/persistence');
+    const adaptersDir = path.join(dir, 'layer_1_external/adapters');
+    mkdirSync(portsDir, { recursive: true });
+    mkdirSync(tablesDir, { recursive: true });
+    mkdirSync(adaptersDir, { recursive: true });
+    for (const port of ports()) writeFileSync(path.join(portsDir, `${port.artifactId}.ts`), emitPort(port, PROJECT));
+    for (const name of TABLES) {
+      const table = builtOf(name).table;
+      assert.ok(table);
+      writeFileSync(path.join(tablesDir, `${name}Table.ts`), emitTable(table, PROJECT).source);
+    }
+    writeFileSync(path.join(adaptersDir, `${built.adapter.artifactId}.ts`), joined.source);
+    const diagnostics = typecheckStrict(dir);
+    assert.equal(diagnostics, '', diagnostics);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('d1_473 s4c: adapter writes come from the record, and a write call is allowed by capability', () => {
