@@ -141,6 +141,7 @@ function checkUsecase(usecase: Record<string, unknown>, pack: RoutePackage, acce
     const at = aliases.filter(item => item.order < numberOr(write.order, 1000)).map(item => item.name);
     checkOriginTree(write.fields, base({ aliases: at }), errors, `${id}/fields`, true);
   }
+  checkWrittenReferences(writes, reads, pack, id, errors);
   for (const event of asArray(usecase.events).map(asRecord).filter((item): item is Record<string, unknown> => !!item)) {
     const eventId = String(event.eventId ?? '');
     const owner = typeof event.on === 'string' ? event.on.split('.')[0] : '';
@@ -310,6 +311,27 @@ function checkRulesCovered(endpoint: Record<string, unknown>, calls: Array<Recor
       return pack.catalog.find(item => item.id === nome)?.rules.includes(ruleId) ?? false;
     });
     if (!found) errors.push(`rulesCovered: "${ruleId}" is not a check, a filter of a read (for), a compute or a rulesCoveredByInput of ${named.join(' or ')}`);
+  }
+}
+
+/** Convention 45. An id of another record that the input carries and the use case writes has a read with `notFound` before the write. */
+function checkWrittenReferences(writes: Array<Record<string, unknown>>, reads: Array<Record<string, unknown>>, pack: RoutePackage, id: string, errors: string[]): void {
+  for (const write of writes) {
+    const entity = entityById(pack, String(write.entity ?? ''));
+    const fields = asRecord(write.fields);
+    if (!entity || !fields) continue;
+    for (const reference of entity.references) {
+      const origin = fields[reference.field];
+      if (typeof origin !== 'string' || !origin.trim().startsWith('input.')) continue;
+      const source = origin.trim();
+      const found = reads.some(read => {
+        if (read.entity !== reference.to || !asRecord(read.notFound)) return false;
+        if (numberOr(read.order, 0) >= numberOr(write.order, 1000)) return false;
+        const where = asRecord(read.where);
+        return typeof where?.id === 'string' && where.id.trim() === source;
+      });
+      if (!found) errors.push(`reference: ${id} writes ${String(write.entity)}.${reference.field} from ${source}, so it needs a read of ${reference.to} by id ${source} with notFound before the write (convention 45)`);
+    }
   }
 }
 

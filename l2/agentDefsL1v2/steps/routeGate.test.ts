@@ -326,3 +326,26 @@ void test('d1_469 s4: a cause has one reading in the module, the catalog wins (c
   const errors = checkRouteAnswer(pack, structuredClone(other.answer), other.project, inventory.grants);
   assert.ok(errors.some(error => error.includes(`${entry.cause} already has another reading in this module (convention 44); write exactly this reading: the catalog reading`)), errors.join(' | '));
 });
+
+void test('d1_469 s4: a stored reference needs a read with notFound before the write (convention 45)', () => {
+  const built = answers();
+  let tested = 0;
+  for (const item of built) {
+    for (const usecase of item.answer.usecases as Array<Record<string, unknown>>) {
+      const writes = asReadList(usecase.writes);
+      const reads = asReadList(usecase.reads);
+      const guarded = reads.find(read => read.notFound && typeof (read.where as Record<string, unknown> | undefined)?.id === 'string');
+      if (!writes.length || !guarded) continue;
+      const answer = structuredClone(item.answer);
+      const own = (answer.usecases as Array<Record<string, unknown>>).find(candidate => candidate.usecaseId === usecase.usecaseId);
+      if (!own) continue;
+      own.reads = asReadList(own.reads).filter(read => !(read.entity === guarded.entity && read.notFound));
+      const errors = checkRouteAnswer(buildRoutePackage(inventory, item.routeId), answer, item.project, inventory.grants);
+      assert.ok(errors.some(error => /\(convention 45\)/u.test(error)), `${item.routeId}: ${errors.join(' | ')}`);
+      tested += 1;
+      break;
+    }
+    if (tested) break;
+  }
+  assert.equal(tested, 1);
+});

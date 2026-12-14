@@ -73,6 +73,16 @@ export interface InventoryEntity {
   capabilities: InventoryCapability[];
   ruleIds: string[];
   events: InventoryEvent[];
+  /** Foreign keys of the entity (relationships with `mode: fk`, direction `to`). Convention 45. */
+  references: InventoryReference[];
+}
+
+export interface InventoryReference {
+  /** The field of this entity that holds the id. */
+  field: string;
+  /** The entity the id points to. */
+  to: string;
+  required: boolean;
 }
 
 export interface ModuleInventory {
@@ -261,7 +271,21 @@ function readEntity(value: unknown): InventoryEntity | null {
       .map(([name, description]) => ({ name, description })),
     ruleIds: asArray(root.rules).filter((item): item is string => typeof item === 'string'),
     events: [],
+    references: readReferences(asRecord(root.relationships)),
   };
+}
+
+function readReferences(relationships: Record<string, unknown> | null): InventoryReference[] {
+  const out: InventoryReference[] = [];
+  for (const raw of Object.values(relationships ?? {})) {
+    const row = asRecord(raw);
+    if (!row || row.mode !== 'fk' || row.direction !== 'to') continue;
+    const via = asString(row.via);
+    const field = via.includes('.') ? via.slice(via.lastIndexOf('.') + 1) : via;
+    const to = asString(row.to);
+    if (field && to) out.push({ field, to, required: row.required === true });
+  }
+  return out;
 }
 
 function walkFields(fields: Record<string, unknown> | null, prefix: string, out: InventoryField[]): void {

@@ -123,6 +123,7 @@ export function renderRoutePackage(pack: RoutePackage): string {
       lines.push(`- ${field.path}: ${field.type}${flags ? ` (${flags})` : ''}${field.description ? ` — ${field.description}` : ''}`);
     }
     lines.push(`rules: ${entity.ruleIds.join(', ')}`);
+    if (entity.references.length) lines.push(`references: ${entity.references.map(item => `${item.field} -> ${item.to}${item.required ? ' (required)' : ''}`).join(', ')}`);
     lines.push('events:');
     for (const event of entity.events) lines.push(`- ${event.eventId} on ${event.on}: ${event.description}`);
   }
