@@ -1,0 +1,219 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1v2/steps/routeGate.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { routeAnswerSchema } from '/_102021_/l2/agentDefsL1v2/helpers/defsTypes.js';
+import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1v2/steps/inventory.js';
+import { checkRouteAnswer } from '/_102021_/l2/agentDefsL1v2/steps/routeGate.js';
+import { buildRoutePackage } from '/_102021_/l2/agentDefsL1v2/steps/routePackage.js';
+
+const FIXTURE = fileURLToPath(new URL('../fixtures/manutencaoFrota/', import.meta.url));
+const INPUT = path.join(FIXTURE, 'input');
+const TARGET = path.join(FIXTURE, 'target');
+
+function readTree(dir: string, prefix: string): DefsFile[] {
+  const out: DefsFile[] = [];
+  for (const name of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, name.name);
+    const rel = `${prefix}${name.name}`;
+    if (name.isDirectory()) out.push(...readTree(full, `${rel}/`));
+    else if (name.name.endsWith('.defs.ts')) out.push({ path: rel, text: readFileSync(full, 'utf8') });
+  }
+  return out;
+}
+
+function parseDefinition(text: string): Record<string, unknown> {
+  const start = text.indexOf('= ');
+  const end = text.indexOf(' as const', start);
+  const value: unknown = JSON.parse(text.slice(start + 2, end));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('definition is not an object');
+  return value as Record<string, unknown>;
+}
+
+function loadDir(dir: string): Array<Record<string, unknown>> {
+  return readdirSync(dir).filter(name => name.endsWith('.defs.ts')).map(name => parseDefinition(readFileSync(path.join(dir, name), 'utf8')));
+}
+
+const inventory = inventoryFromFiles(readTree(INPUT, ''));
+const endpoints = loadDir(path.join(TARGET, 'endpoints'));
+const usecases = new Map(loadDir(path.join(TARGET, 'usecases')).map(item => [String(item.usecaseId), item]));
+
+interface Built { routeId: string; answer: Record<string, unknown>; project: number }
+
+function answers(): Built[] {
+  const out: Built[] = [];
+  for (const endpoint of endpoints) {
+    const contract = String(endpoint.contract ?? '');
+    const project = Number(/^_(\d+)_/u.exec(contract)?.[1]);
+    for (const route of (endpoint.routes as Array<Record<string, unknown>>)) {
+      const routeId = String(route.route);
+      const short = routeId.split('.').slice(1).join('.');
+      const calls = Array.isArray(route.calls) ? route.calls as Array<Record<string, unknown>> : [];
+      const used = calls.map(call => {
+        const nome = String((call.usecase as { nome?: string } | undefined)?.nome ?? '');
+        const def = usecases.get(nome);
+        if (!def) throw new Error(`missing use case ${nome}`);
+        return structuredClone(def);
+      });
+      const seen = new Set<string>();
+      out.push({
+        routeId: short,
+        project,
+        answer: {
+          route: routeId,
+          endpoint: structuredClone(route),
+          usecases: used.filter(item => {
+            const id = String(item.usecaseId);
+            if (seen.has(id)) return false;
+            seen.add(id);
+            return true;
+          }),
+          contractIssues: Array.isArray(route.gaps) ? structuredClone(route.gaps) : [],
+        },
+      });
+    }
+  }
+  return out;
+}
+
+void test('d1_468 s3: the schema file matches the gate schema', () => {
+  const file = JSON.parse(readFileSync(fileURLToPath(new URL('../schemas/routeAnswer.schema.json', import.meta.url)), 'utf8')) as unknown;
+  assert.deepEqual(file, routeAnswerSchema);
+});
+
+void test('d1_468 s3: the 15 target routes pass the gate', () => {
+  const built = answers();
+  assert.equal(built.length, 15);
+  const failures: string[] = [];
+  for (const item of built) {
+    const pack = buildRoutePackage(inventory, item.routeId);
+    const errors = checkRouteAnswer(pack, item.answer, item.project, inventory.grants);
+    if (errors.length) failures.push(`${item.answer.route}\n${errors.join('\n')}`);
+  }
+  assert.deepEqual(failures, []);
+});
+
+void test('d1_468 s3: one mutation per gate rule is refused with that rule in the message', () => {
+  const built = answers();
+  const byRoute = new Map(built.map(item => [String(item.answer.route), item]));
+  const load = byRoute.get('manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido');
+  const save = byRoute.get('manutencaoFrota.veiculo_atribuido.salvarAbastecimento');
+  const closed = byRoute.get('manutencaoFrota.cadastro_veiculos.listarVeiculosFrota');
+  if (!load || !save || !closed) throw new Error('fixture routes missing');
+
+  const cases: Array<{ name: string; item: Built; mutate: (answer: Record<string, unknown>) => void; message: RegExp }> = [
+    {
+      name: 'schema',
+      item: load,
+      mutate: answer => { delete answer.route; },
+      message: /^schema:/u,
+    },
+    {
+      name: 'ruleId',
+      item: load,
+      mutate: answer => { ((answer.usecases as Array<Record<string, unknown>>)[0].checks as Array<Record<string, unknown>>)[0].ruleId = 'noSuchRule'; },
+      message: /ruleId: "noSuchRule"/u,
+    },
+    {
+      name: 'capability',
+      item: load,
+      mutate: answer => { ((answer.usecases as Array<Record<string, unknown>>)[0].reads as Array<Record<string, unknown>>)[0].capability = 'noSuchCapability'; },
+      message: /capability:/u,
+    },
+    {
+      name: 'origin',
+      item: load,
+      mutate: answer => {
+        const call = ((answer.endpoint as Record<string, unknown>).calls as Array<Record<string, unknown>>)[0];
+        (call.args as Record<string, unknown>).veiculoId = 'input.noSuchField';
+      },
+      message: /origin: input\.noSuchField/u,
+    },
+    {
+      name: 'output',
+      item: load,
+      mutate: answer => { delete ((answer.endpoint as Record<string, unknown>).output as Record<string, unknown>)['veiculo.details.assetVehicle.plate']; },
+      message: /output: required contract field "veiculo\.details\.assetVehicle\.plate"/u,
+    },
+    {
+      name: 'arquivo',
+      item: load,
+      mutate: answer => {
+        const call = ((answer.endpoint as Record<string, unknown>).calls as Array<Record<string, unknown>>)[0];
+        ((call.usecase as Record<string, unknown>).arquivo) = 'wrong.defs.ts';
+      },
+      message: /arquivo:/u,
+    },
+    {
+      name: 'grant',
+      item: load,
+      mutate: answer => { ((answer.usecases as Array<Record<string, unknown>>)[0].authority as Array<Record<string, unknown>>)[0].grant = 'noSuchGrant'; },
+      message: /grant:/u,
+    },
+    {
+      name: 'unavailable',
+      item: closed,
+      mutate: answer => { ((answer.endpoint as Record<string, unknown>).unavailable as Record<string, unknown>).improve = 'ambiguity.notAGap'; },
+      message: /unavailable: improve must start with "l4Gap\."/u,
+    },
+    {
+      name: 'event',
+      item: save,
+      mutate: answer => { ((answer.usecases as Array<Record<string, unknown>>)[0].events as Array<Record<string, unknown>>)[0].eventId = 'noSuchEvent'; },
+      message: /event: "noSuchEvent"/u,
+    },
+  ];
+
+  for (const item of cases) {
+    const answer = structuredClone(item.item.answer);
+    item.mutate(answer);
+    const pack = buildRoutePackage(inventory, item.item.routeId);
+    const errors = checkRouteAnswer(pack, answer, item.item.project, inventory.grants);
+    assert.ok(errors.some(error => item.message.test(error)), `${item.name}: ${errors.join(' | ')}`);
+  }
+});
+
+void test('d1_468 s3: convention 41 refuses an undeclared item, a paging name used too early, and itemAs outside items[]', () => {
+  const built = answers();
+  const list = built.find(item => String(item.answer.route) === 'manutencaoFrota.inicio_gestor.resumoFrota');
+  if (!list) throw new Error('list route missing');
+  const usecase = (answer: Record<string, unknown>) => (answer.usecases as Array<Record<string, unknown>>).find(item => item.usecaseId === 'listarVeiculos');
+  const cases: Array<{ name: string; mutate: (answer: Record<string, unknown>) => void; message: RegExp }> = [
+    {
+      name: 'itemAs missing',
+      mutate: answer => {
+        const read = (usecase(answer)?.reads as Array<Record<string, unknown>>).find(item => item.itemAs === 'veiculo');
+        if (!read) throw new Error('itemAs read missing');
+        delete read.itemAs;
+      },
+      message: /"veiculo" is not declared as itemAs on a list read \(convention 41\)/u,
+    },
+    {
+      name: 'paging order',
+      mutate: answer => {
+        const paging = usecase(answer)?.paging as Record<string, unknown>;
+        paging.order = 5;
+      },
+      message: /"pagina" is a paging name and is only valid in a read with order greater than the paging \(convention 41\)/u,
+    },
+    {
+      name: 'itemAs outside items',
+      mutate: answer => {
+        const output = usecase(answer)?.output as Record<string, Record<string, unknown>>;
+        output.page.from = 'veiculo.id';
+      },
+      message: /"veiculo" is an itemAs name and is only valid on items\[\] output and items\[\] computes \(convention 41\)/u,
+    },
+  ];
+  for (const item of cases) {
+    const answer = structuredClone(list.answer);
+    item.mutate(answer);
+    const pack = buildRoutePackage(inventory, list.routeId);
+    const errors = checkRouteAnswer(pack, answer, list.project, inventory.grants);
+    assert.ok(errors.some(error => item.message.test(error)), `${item.name}: ${errors.join(' | ')}`);
+  }
+});
