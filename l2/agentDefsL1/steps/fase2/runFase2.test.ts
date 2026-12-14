@@ -163,7 +163,7 @@ test('d1_473 s1: /fase2 writes 3 tables and 5 adapters, copies the port function
     });
     const adapter = parseDefinition(host.files[fileKey({ project: PROJECT, level: 1, folder: adapterFolder, shortName: `${name}Adapter`, extension: '.defs.ts' })].content);
     assert.deepEqual(definitionIssues(adapter), [], name);
-    const data = adapter.data as { functions: Array<{ function: string; params: unknown; returns: string; writes?: string[]; calls?: unknown }>; family: string; binding: { kind: string } };
+    const data = adapter.data as { functions: Array<{ function: string; params: unknown; returns: string; writes?: string[]; missingFromL4?: string[]; missingFromCatalog?: string[]; calls?: unknown }>; family: string; binding: { kind: string } };
     assert.deepEqual(data.functions.map(fn => fn.function), expected.port.data.functions.map(fn => fn.function), name);
     for (let index = 0; index < data.functions.length; index += 1) {
       const got = data.functions[index];
@@ -171,6 +171,9 @@ test('d1_473 s1: /fase2 writes 3 tables and 5 adapters, copies the port function
       assert.deepEqual(got.params, want.params, `${name}.${got.function}`);
       assert.equal(got.returns, want.returns, `${name}.${got.function}`);
       assert.deepEqual(got.writes, want.writes, `${name}.${got.function}`);
+      // d1_473 s4: what the port says is missing is on the adapter entry too, so the model does not invent it.
+      assert.deepEqual(got.missingFromL4, want.missingFromL4, `${name}.${got.function}`);
+      assert.deepEqual(got.missingFromCatalog, want.missingFromCatalog, `${name}.${got.function}`);
       assert.equal('calls' in got, false, got.function);
     }
     if (TABLES.includes(name)) assert.equal(data.binding.kind, 'table', name);

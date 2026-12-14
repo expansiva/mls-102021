@@ -12,3 +12,5 @@ No import. No second method. No text around the method.
 A function that lists `writes` may set only those fields. A function that does not list `writes` does not insert, update, upsert or delete.
 
 The catalog sentence and the L4 description are support. They do not add a field, a call or a type.
+
+A function whose entry lists `missingFromCatalog` or `missingFromL4` names something the platform or the L4 does not have. You do not invent it and you do not call anything the extract does not list. The branch that needs the missing piece throws an explicit error: `throw new Error('<KEY>: <what is missing>');` with a short upper-case key and an English text. Example: an entry with `missingFromCatalog: ["removeRole"]` and a boolean `assign` does the role call the extract lists when `assign` is true, and for `assign` false throws `new Error('PLATFORM_NO_ROLE_REMOVAL: the platform has no role removal')`. An entry with `missingFromL4: ["searchFields"]` throws `new Error('L4_NO_SEARCH_FIELDS: the L4 does not carry the search fields')`.

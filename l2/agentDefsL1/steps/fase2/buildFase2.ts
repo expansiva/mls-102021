@@ -59,6 +59,9 @@ export interface AdapterFunction {
   params: PortParam[];
   returns: string;
   writes?: string[];
+  /** What the port function says the L4 / the catalog do not carry. The adapter does not invent it (d1_473 s4). */
+  missingFromL4?: string[];
+  missingFromCatalog?: string[];
   catalog: string;
 }
 
@@ -210,6 +213,8 @@ function adapterFunction(fn: PortFunction, family: 'tdm' | 'ddm' | 'mdm'): { ite
     catalog,
   };
   if (fn.writes) item.writes = fn.writes;
+  if (fn.missingFromL4?.length) item.missingFromL4 = [...fn.missingFromL4];
+  if (fn.missingFromCatalog?.length) item.missingFromCatalog = [...fn.missingFromCatalog];
   return { item, gap: catalog ? null : `catalog:${fn.function}` };
 }
 
