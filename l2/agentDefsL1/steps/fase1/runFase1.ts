@@ -103,13 +103,12 @@ async function writeFase1(project: number, moduleName: string): Promise<Fase1Rep
   const integration = await readIntegration(project, moduleName);
   const built: Array<{ port: L1PortDef; declared: number; genericSignatures: GenericSignature[] }> = [];
   const seen = new Set<string>();
-  const entityIds = ontology.map(file => file.entity.entityId).filter((id): id is string => typeof id === 'string' && id.length > 0);
   for (const file of ontology) {
     const assembled = assemblePort(moduleName, file.entity, integration, {
       project,
       sourceFile: `l4/${moduleName}/ontology/${file.shortName}.defs.ts`,
       sourceText: file.text,
-      entityIds,
+      entities: ontology.map(item => item.entity),
     });
     const port = assembled.port;
     const entityId = port.data.entityId;

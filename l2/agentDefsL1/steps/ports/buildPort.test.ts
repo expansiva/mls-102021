@@ -149,11 +149,10 @@ test('the eleven modules close declared = functions + reasons', () => {
     const ontology = path.join(L4, moduleName, 'ontology');
     const integration = readDef(path.join(L4, moduleName, 'integration.defs.ts'));
     const files = readdirSync(ontology).filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts');
-    for (const file of files) {
-      const entity = readDef(path.join(ontology, file));
-      if (!entity || typeof entity.entityId !== 'string') continue;
+    const moduleEntities = files.map(file => readDef(path.join(ontology, file))).filter((entity): entity is Record<string, unknown> => !!entity && typeof entity.entityId === 'string');
+    for (const entity of moduleEntities) {
       entities += 1;
-      const port = buildPort(moduleName, entity, integration);
+      const port = buildPort(moduleName, entity, integration, { entities: moduleEntities });
       const names = [
         ...port.data.functions.map(item => item.capability),
         ...port.data.notImplemented.map(item => item.capability),
@@ -257,8 +256,16 @@ function fixtureEntity(file: string): Record<string, unknown> {
   return JSON.parse(text.slice(start + 2, end)) as Record<string, unknown>;
 }
 
+function frotaEntities(): Record<string, unknown>[] {
+  const ontology = fileURLToPath(new URL('../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/', import.meta.url));
+  return readdirSync(ontology)
+    .filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts')
+    .map(name => fixtureEntity(name));
+}
+
 test('d1_472 s5c: the record keeps to, min and derived from the L4, and nothing else', () => {
-  const port = buildPort('manutencaoFrota', fixtureEntity('Abastecimento.defs.ts'));
+  const entities = frotaEntities();
+  const port = buildPort('manutencaoFrota', fixtureEntity('Abastecimento.defs.ts'), null, { entities });
   const byName = Object.fromEntries(port.data.record.fields.map(field => [field.name, field]));
   assert.deepEqual(byName.veiculoId.to, ['Veiculo']);
   assert.equal(byName['details.litros'].min, 0);
@@ -271,11 +278,8 @@ test('d1_472 s5c: the record keeps to, min and derived from the L4, and nothing 
 });
 
 test('d1_472 s5b: frota functions carry typed params and returns', () => {
-  const ontology = fileURLToPath(new URL('../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/', import.meta.url));
-  const files = readdirSync(ontology).filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts');
-  const entities = files.map(name => fixtureEntity(name));
-  const entityIds = entities.map(entity => entity.entityId).filter((id): id is string => typeof id === 'string');
-  const built = entities.map(entity => assemblePort('manutencaoFrota', entity, null, { entityIds }));
+  const entities = frotaEntities();
+  const built = entities.map(entity => assemblePort('manutencaoFrota', entity, null, { entities }));
   const ports = built.map(item => item.port);
   const gaps = ports.flatMap(port => port.data.functions
     .filter(fn => (fn.params.length === 0 && fn.capability !== 'register.self') || !fn.returns || /\bunknown\b/u.test(`${fn.returns} ${fn.params.map(param => param.type).join(' ')}`))
@@ -291,8 +295,8 @@ test('d1_472 s5b: frota functions carry typed params and returns', () => {
   ]);
   const abastecimento = ports.find(port => port.data.entityId === 'Abastecimento');
   const readMdm = abastecimento?.data.functions.find(fn => fn.function === 'read_mdmRecord');
-  assert.equal(readMdm?.params.find(param => param.name === 'field')?.type, '"veiculoId"');
-  assert.equal(readMdm?.returns, 'VeiculoRecord');
+  assert.deepEqual(readMdm?.params, [{ name: 'veiculoId', type: 'string' }]);
+  assert.equal(readMdm?.returns, 'VeiculoRecord | null');
   const ordem = ports.find(port => port.data.entityId === 'OrdemManutencao');
   const list = ordem?.data.functions.find(fn => fn.function === 'listByForeignKey');
   assert.equal(list?.params.find(param => param.name === 'field')?.type, '"veiculoId" | "planoManutencaoId"');
@@ -303,11 +307,13 @@ test('d1_472 s5b: frota functions carry typed params and returns', () => {
 test('d1_472 s5e: locate.byText says the L4 has no structured search fields', () => {
   const ontology = fileURLToPath(new URL('../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/', import.meta.url));
   const files = readdirSync(ontology).filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts');
+  const entities = frotaEntities();
   const built = files.map(name => {
     const sourceText = readFileSync(path.join(ontology, name), 'utf8');
     return assemblePort('manutencaoFrota', fixtureEntity(name), null, {
       sourceFile: `l4/manutencaoFrota/ontology/${name}`,
       sourceText,
+      entities,
     });
   });
   const marked = built.flatMap(item => item.port.data.functions.filter(fn => fn.missingFromL4).map(fn => `${item.port.data.entityId}.${fn.function}`));
@@ -340,6 +346,75 @@ test('d1_472 s5e: locate.byText says the L4 has no structured search fields', ()
   assert.equal(found?.missingFromL4, undefined);
   assert.equal(found?.params.find(param => param.name === 'fields')?.type, '"title" | "body"');
   assert.deepEqual(listed.genericSignatures, []);
+});
+
+test('d1_472 s6a: read.mdmRecord takes the mdm key value and returns null', () => {
+  const entities = frotaEntities();
+  const built = entities.map(entity => assemblePort('manutencaoFrota', entity, null, { entities }));
+  const read = (entityId: string) => {
+    const port = built.find(item => item.port.data.entityId === entityId);
+    return port?.port.data.functions.find(fn => fn.function === 'read_mdmRecord');
+  };
+  const abastecimento = read('Abastecimento');
+  assert.deepEqual(abastecimento?.params, [{ name: 'veiculoId', type: 'string' }]);
+  assert.equal(abastecimento?.returns, 'VeiculoRecord | null');
+  for (const entityId of ['OrdemManutencao', 'PlanoManutencao']) {
+    const fn = read(entityId);
+    assert.deepEqual(fn?.params, [{ name: 'veiculoId', type: 'string' }]);
+    assert.equal(fn?.returns, 'VeiculoRecord | null');
+    assert.equal(JSON.stringify(fn).includes('planoManutencaoId'), false);
+    assert.equal(JSON.stringify(fn).includes('PlanoManutencaoRecord'), false);
+  }
+  const two = assemblePort('sample', {
+    entityId: 'Nota',
+    capabilities: { 'read.mdmRecord': 'Reads both master records.' },
+    relationships: {
+      pessoa: { mode: 'fk', to: 'Pessoa', via: 'Nota.pessoaId', direction: 'to' },
+      veiculo: { mode: 'fk', to: 'Veiculo', via: 'Nota.veiculoId', direction: 'to' },
+      plano: { mode: 'fk', to: 'Plano', via: 'Nota.planoId', direction: 'to' },
+    },
+  }, null, {
+    entities: [
+      { entityId: 'Nota' },
+      { entityId: 'Pessoa', kind: 'role', source: '/_102034_/l4/ontology/mdm.defs.ts' },
+      { entityId: 'Veiculo', source: '/_102034_/l4/ontology/mdm.defs.ts' },
+      { entityId: 'Plano', class: 'event' },
+    ],
+  });
+  const both = two.port.data.functions.find(fn => fn.function === 'read_mdmRecord');
+  assert.deepEqual(both?.params, [
+    { name: 'field', type: '"pessoaId" | "veiculoId"' },
+    { name: 'value', type: 'string' },
+  ]);
+  assert.equal(both?.returns, 'PessoaRecord | VeiculoRecord | null');
+  const none = assemblePort('sample', {
+    entityId: 'Nota',
+    capabilities: { 'read.mdmRecord': 'No master record.' },
+    relationships: {
+      plano: { mode: 'fk', to: 'Plano', via: 'Nota.planoId', direction: 'to' },
+    },
+  }, null, {
+    entities: [
+      { entityId: 'Nota' },
+      { entityId: 'Plano', class: 'event' },
+    ],
+  });
+  const dropped = none.port.data.functions.find(fn => fn.function === 'read_mdmRecord');
+  assert.deepEqual(dropped?.params, []);
+  assert.equal(dropped?.returns, 'null');
+  assert.equal(dropped?.returns.includes('unknown'), false);
+  assert.deepEqual(dropped?.missingFromL4, ['the L4 declares read.mdmRecord and no fk reaches an mdm entity']);
+  assert.equal(none.genericSignatures[0]?.reason, 'the L4 declares read.mdmRecord and no fk reaches an mdm entity');
+  assert.throws(
+    () => assemblePort('sample', {
+      entityId: 'Nota',
+      capabilities: { 'read.mdmRecord': 'Missing target.' },
+      relationships: {
+        ghost: { mode: 'fk', to: 'Ghost', via: 'Nota.ghostId', direction: 'to' },
+      },
+    }, null, { entities: [{ entityId: 'Nota' }] }),
+    /cannot tell the family of Ghost/,
+  );
 });
 
 test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {

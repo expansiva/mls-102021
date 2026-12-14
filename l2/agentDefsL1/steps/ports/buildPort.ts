@@ -63,6 +63,7 @@ export interface GenericSignature {
 }
 
 const SEARCH_FIELDS_REASON = 'the L4 does not carry the search fields structured (only prose in the description)';
+const NO_MDM_FK_REASON = 'the L4 declares read.mdmRecord and no fk reaches an mdm entity';
 
 export interface PortGap {
   capability: string;
@@ -117,8 +118,8 @@ export interface PortBuildOptions {
   sourceFile?: string;
   /** Raw L4 source. Used only to name the line of a capability the report cites. */
   sourceText?: string;
-  /** Entity ids of this module. A foreign record type is `unknown` when its id is not here. */
-  entityIds?: readonly string[];
+  /** L4 entities of this module. `read.mdmRecord` reads each target's family from here. */
+  entities?: readonly Record<string, unknown>[];
 }
 
 export interface CatalogHit {
@@ -282,6 +283,10 @@ function editWrites(id: string, moduleName: string, entity: Record<string, unkno
 
 function genericGap(entityId: string, capability: string, missing: string, options: PortBuildOptions): GenericSignature {
   const gap: GenericSignature = { entityId, capability, missing };
+  if (capability === 'read.mdmRecord' && missing === 'mdmFk') {
+    gap.reason = NO_MDM_FK_REASON;
+    return gap;
+  }
   if (capability !== 'locate.byText' || missing !== 'searchFields') return gap;
   gap.reason = SEARCH_FIELDS_REASON;
   if (options.sourceFile) gap.file = options.sourceFile;
@@ -497,13 +502,23 @@ function seal(params: PortParam[], returns: string, missing: string | null): { p
   };
 }
 
+function familiesOf(entities: readonly Record<string, unknown>[] | undefined): Map<string, 'mdm' | 'ddm' | 'tdm'> | null {
+  if (!entities) return null;
+  const families = new Map<string, 'mdm' | 'ddm' | 'tdm'>();
+  for (const entity of entities) {
+    const id = typeof entity.entityId === 'string' ? entity.entityId : '';
+    if (id) families.set(id, familyOf(entity));
+  }
+  return families;
+}
+
 function signatureOf(
   id: string,
   entity: Record<string, unknown>,
   entityId: string,
   moduleName: string,
   family: 'mdm' | 'ddm' | 'tdm',
-  entityIds: ReadonlySet<string> | null,
+  families: Map<string, 'mdm' | 'ddm' | 'tdm'> | null,
 ): { params: PortParam[]; returns: string; missing: string | null } {
   const base = (family === 'mdm' ? mdmCapabilitySignatures[id] : undefined) ?? tableCapabilitySignatures[id];
   if (!base) return seal([], '', 'signature');
@@ -538,12 +553,27 @@ function signatureOf(
   }
   if (id === 'read.mdmRecord') {
     const links = fkTargets(entity, entityId);
-    if (links.length === 0) return seal(params, returns, 'fk');
-    setType('field', [...new Set(links.map(link => link.field))].map(field => JSON.stringify(field)).join(' | '));
-    const targets = [...new Set(links.map(link => link.to))];
-    const missingPort = entityIds ? targets.find(target => !entityIds.has(target)) : undefined;
-    if (missingPort) return seal(params, 'unknown', `port:${missingPort}`);
-    returns = targets.map(target => `${target}Record`).join(' | ');
+    const mdmLinks: Array<{ field: string; to: string }> = [];
+    for (const link of links) {
+      const targetFamily = families?.get(link.to);
+      if (!targetFamily) {
+        throw new Error(`agentDefsL1 cannot tell the family of ${link.to}: it is not an entity of this module`);
+      }
+      if (targetFamily === 'mdm') mdmLinks.push(link);
+    }
+    if (mdmLinks.length === 0) return { params: [], returns: 'null', missing: 'mdmFk' };
+    const fields = [...new Set(mdmLinks.map(link => link.field))];
+    const targets = [...new Set(mdmLinks.map(link => link.to))];
+    const record = `${targets.map(target => `${target}Record`).join(' | ')} | null`;
+    if (fields.length === 1) return { params: [{ name: fields[0], type: 'string' }], returns: record, missing: null };
+    return {
+      params: [
+        { name: 'field', type: fields.map(field => JSON.stringify(field)).join(' | ') },
+        { name: 'value', type: 'string' },
+      ],
+      returns: record,
+      missing: null,
+    };
   }
   if (id === 'edit.platformFields' || id === 'edit.moduleNamespace') {
     const writes = editWrites(id, moduleName, entity, CATALOGS.mdm.get(id)?.sentence ?? '');
@@ -589,8 +619,7 @@ export function assemblePort(
       notImplemented.push({ capability: id, reason });
       continue;
     }
-    const known = options.entityIds ? new Set(options.entityIds) : null;
-    const signature = signatureOf(id, entity, entityId, moduleName, family, known);
+    const signature = signatureOf(id, entity, entityId, moduleName, family, familiesOf(options.entities));
     if (signature.missing) genericSignatures.push(genericGap(entityId, id, signature.missing, options));
     const description = declared && typeof declared[id] === 'string' ? declared[id] as string : '';
     const fn: PortFunction = {
@@ -601,6 +630,7 @@ export function assemblePort(
       returns: signature.returns,
     };
     if (id === 'locate.byText' && signature.missing === 'searchFields') fn.missingFromL4 = ['searchFields'];
+    if (id === 'read.mdmRecord' && signature.missing === 'mdmFk') fn.missingFromL4 = [NO_MDM_FK_REASON];
     const writes = editWrites(id, moduleName, entity, found?.hit.sentence ?? '');
     if (writes) fn.writes = writes;
     functions.push(fn);

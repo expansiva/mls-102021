@@ -24,15 +24,23 @@ function parseDefs(text: string): Record<string, unknown> {
   return JSON.parse(text.slice(start + 2, end)) as Record<string, unknown>;
 }
 
+function fixtureEntities(): Record<string, unknown>[] {
+  return readdirSync(path.join(INPUT, 'ontology'))
+    .filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts')
+    .map(name => parseDefs(readFileSync(path.join(INPUT, 'ontology', name), 'utf8')));
+}
+
 function portsOfFixture(): L1PortDef[] {
   const integrationPath = path.join(INPUT, 'integration.defs.ts');
   const integration = parseDefs(readFileSync(integrationPath, 'utf8'));
+  const entities = fixtureEntities();
   return readdirSync(path.join(INPUT, 'ontology'))
     .filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts')
     .sort()
     .map(name => buildPort(MODULE, parseDefs(readFileSync(path.join(INPUT, 'ontology', name), 'utf8')), integration, {
       project: PROJECT,
       sourceFile: `l4/${MODULE}/ontology/${name}`,
+      entities,
     }));
 }
 
@@ -103,6 +111,13 @@ test('each fixture port compiles, names every function, and a second run writes 
     assert.ok(ordem);
     const ordemSource = files.get(`_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/OrdemManutencaoPort.ts`) ?? '';
     assert.match(ordemSource, /field: "veiculoId" \| "planoManutencaoId"/u);
+    assert.match(ordemSource, /read_mdmRecord\(veiculoId: string\): Promise<VeiculoRecord \| null>/u);
+    assert.equal(ordemSource.includes('PlanoManutencaoRecord'), false);
+    const abastecimento = files.get(`_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/AbastecimentoPort.ts`) ?? '';
+    const plano = files.get(`_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/PlanoManutencaoPort.ts`) ?? '';
+    assert.match(abastecimento, /import type \{ VeiculoRecord \} from '\.\/VeiculoPort\.js'/u);
+    assert.match(abastecimento, /read_mdmRecord\(veiculoId: string\): Promise<VeiculoRecord \| null>/u);
+    assert.match(plano, /read_mdmRecord\(veiculoId: string\): Promise<VeiculoRecord \| null>/u);
     assert.match(ordemSource, /limit\?: number/u);
     const searchNote = 'search columns are not structured in the L4';
     assert.equal(ordemSource.split(searchNote).length - 1, 1);
