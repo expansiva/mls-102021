@@ -29,6 +29,7 @@ export function compareToTargetReport(actual: RouteAnswer, target: RouteAnswer):
   const notes: TargetDiff[] = [];
   diffs.push(...unavailableDiff(actual.endpoint, target.endpoint));
   diffs.push(...outputDiff(actual.endpoint, target.endpoint));
+  diffs.push(...argsDiff(actual.endpoint, target.endpoint));
   const rules = contractRules(actual.endpoint, target.endpoint);
   const usecases = usecaseReport(scopeUsecases(actual, rules), scopeUsecases(target, rules));
   diffs.push(...usecases.diffs);
@@ -58,6 +59,26 @@ function outputDiff(actual: EndpointRoute, target: EndpointRoute): TargetDiff[] 
 /** The root of an array (`rows`) next to its leaves (`rows[].id`) says nothing the leaves do not say. */
 function leafOutputKeys(keys: string[]): string[] {
   return keys.filter(key => !keys.some(other => other.startsWith(`${key}[]`)));
+}
+
+/**
+ * Convention 46. What the calls pass to the use cases: the route input and session origins (`input.*`, `session.*`) that
+ * reach them, compared as a set. The use case field that receives each one, a literal, and the output of an earlier call
+ * are not compared: two use cases can name their inputs differently.
+ */
+function argsDiff(actual: EndpointRoute, target: EndpointRoute): TargetDiff[] {
+  const origins = (endpoint: EndpointRoute): string[] => {
+    const out: string[] = [];
+    const visit = (value: unknown) => {
+      if (typeof value === 'string') {
+        const origin = value.trim();
+        if (origin.startsWith('input.') || origin.startsWith('session.')) out.push(origin);
+      } else if (value && typeof value === 'object' && !('literal' in value)) Object.values(value).forEach(visit);
+    };
+    for (const call of endpoint.calls ?? []) visit(call.args ?? {});
+    return out;
+  };
+  return bagDiff(origins(actual), origins(target), origin => `args:${origin}`);
 }
 
 function usecaseReport(actual: UsecaseDef[], target: UsecaseDef[]): CompareReport {

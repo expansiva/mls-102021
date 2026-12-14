@@ -50,6 +50,10 @@ export function checkRouteAnswer(pack: RoutePackage, answer: unknown, project: n
     const def = byId.get(nome);
     if (def && def.usecaseId !== nome) errors.push(`arquivo: use case id "${String(def.usecaseId)}" does not match "${nome}"`);
     checkOriginTree(call.args, endpointCtx(callAliases.slice(0, index), routeInputPaths(pack)), errors, `calls/${index}/args`, true);
+    const required = def ? requiredInputs(def) : pack.catalog.find(item => item.id === nome)?.required ?? [];
+    for (const field of required) {
+      if (!argHasOrigin(call.args, field)) errors.push(`args: calls/${index} (${nome}) has no origin for the required input "${field}" (convention 46)`);
+    }
     if (typeof call.as === 'string' && call.as) callAliases.push(call.as);
     literals(call, errors, `calls/${index}`);
   });
@@ -312,6 +316,25 @@ function checkRulesCovered(endpoint: Record<string, unknown>, calls: Array<Recor
     });
     if (!found) errors.push(`rulesCovered: "${ruleId}" is not a check, a filter of a read (for), a compute or a rulesCoveredByInput of ${named.join(' or ')}`);
   }
+}
+
+/** Convention 46. The input fields a use case requires: each call needs an origin for every one. */
+export function requiredInputs(usecase: Record<string, unknown>): string[] {
+  const input = asRecord(usecase.input);
+  if (!input) return [];
+  return Object.entries(input).filter(([, field]) => asRecord(field)?.required === true).map(([name]) => name);
+}
+
+/** An origin for `a.b.c` is the key `a.b.c`, or `a` then `b` then `c` nested, ending in an origin. */
+function argHasOrigin(args: unknown, field: string): boolean {
+  const row = asRecord(args);
+  if (!row) return false;
+  const direct = row[field];
+  if (direct !== undefined && direct !== null && direct !== '') return true;
+  const dot = field.indexOf('.');
+  if (dot < 0) return false;
+  const nested = asRecord(row[field.slice(0, dot)]);
+  return !!nested && !('literal' in nested) && argHasOrigin(nested, field.slice(dot + 1));
 }
 
 /** Convention 45. An id of another record that the input carries and the use case writes has a read with `notFound` before the write. */

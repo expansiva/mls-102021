@@ -322,7 +322,7 @@ void test('d1_469 s4: a cause has one reading in the module, the catalog wins (c
   const [entry] = usecaseInterpretations(holder);
   const other = built.find(item => item !== first && (item.answer.usecases as Array<Record<string, unknown>>).some(usecase => usecase.usecaseId !== holder.usecaseId && usecaseInterpretations(usecase).some(known => known.cause === entry.cause)));
   if (!other) throw new Error('fixture has no second use case with the same cause');
-  const pack = buildRoutePackage(inventory, other.routeId, [{ id: String(holder.usecaseId), purpose: '', input: '', output: '', reads: '', writes: '', rules: [], interpretations: [{ cause: entry.cause, reading: 'the catalog reading' }] }]);
+  const pack = buildRoutePackage(inventory, other.routeId, [{ id: String(holder.usecaseId), purpose: '', input: '', output: '', reads: '', writes: '', required: [], rules: [], interpretations: [{ cause: entry.cause, reading: 'the catalog reading' }] }]);
   const errors = checkRouteAnswer(pack, structuredClone(other.answer), other.project, inventory.grants);
   assert.ok(errors.some(error => error.includes(`${entry.cause} already has another reading in this module (convention 44); write exactly this reading: the catalog reading`)), errors.join(' | '));
 });
@@ -348,4 +348,17 @@ void test('d1_469 s4: a stored reference needs a read with notFound before the w
     if (tested) break;
   }
   assert.equal(tested, 1);
+});
+
+void test('d1_469 s4: every required input has an origin in args (convention 46); the recorded round 2 route without args is refused', () => {
+  const recorded = JSON.parse(readFileSync(new URL('../fixtures/manutencaoFrota/recorded/r2_cadastrarPlano.json', import.meta.url), 'utf8')) as { answer: Record<string, unknown> };
+  const route = String(recorded.answer.route);
+  const errors = checkRouteAnswer(buildRoutePackage(inventory, route), recorded.answer, 102047, inventory.grants);
+  for (const field of ['veiculoId', 'details.periodicidade.tipo', 'details.periodicidade.intervalo']) {
+    assert.ok(errors.some(error => error.includes(`has no origin for the required input "${field}" (convention 46)`)), `${field}: ${errors.join(' | ')}`);
+  }
+  const built = answers();
+  const item = built.find(candidate => String(candidate.answer.route) === route);
+  if (!item) throw new Error('target route missing');
+  assert.deepEqual(checkRouteAnswer(buildRoutePackage(inventory, item.routeId), structuredClone(item.answer), item.project, inventory.grants).filter(error => error.includes('convention 46')), []);
 });

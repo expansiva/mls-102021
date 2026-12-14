@@ -18,6 +18,8 @@ export interface CatalogUsecase {
   output: string;
   reads: string;
   writes: string;
+  /** Required input fields (convention 46): every call of the use case needs an origin for each. */
+  required: string[];
   /** Rule ids the use case covers: a check, a filter of a read, a compute, or an input rule. */
   rules: string[];
   /** Convention 44: the reading of each `ambiguity.*` cause this use case already carries. */
@@ -133,6 +135,7 @@ export function renderRoutePackage(pack: RoutePackage): string {
     lines.push(`## ${item.id}`);
     lines.push(`purpose: ${item.purpose}`);
     lines.push(`input: ${item.input}`);
+    lines.push(`required input: ${item.required.join(', ')}`);
     lines.push(`output: ${item.output}`);
     lines.push(`reads: ${item.reads}`);
     lines.push(`writes: ${item.writes}`);

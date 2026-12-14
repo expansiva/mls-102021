@@ -183,3 +183,14 @@ void test('d1_469 s4: a route is compared on its contract rules and its want, an
   (own.reads[0] as unknown as { for: string[] }).for = [rule];
   assert.deepEqual(compareToTarget(asFilter, answer), [], 'a rule placed as the filter of a read counts as its check');
 });
+
+void test('d1_469 s4: the route input a call passes is compared (convention 46)', () => {
+  const built = answers();
+  const answer = built.find(item => item.endpoint.calls.some(call => Object.values(call.args ?? {}).some(value => typeof value === 'string' && value.startsWith('input.'))));
+  if (!answer) throw new Error('fixture has no call with a route input');
+  const bare = structuredClone(answer);
+  for (const call of bare.endpoint.calls) delete call.args;
+  const diffs = compareToTarget(bare, answer);
+  assert.ok(diffs.some(diff => diff.item.startsWith('args:input.')), diffs.map(diff => diff.item).join(', '));
+  assert.deepEqual(compareToTarget(answer, structuredClone(answer)), []);
+});
