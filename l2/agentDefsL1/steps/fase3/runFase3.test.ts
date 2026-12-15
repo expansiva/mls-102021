@@ -690,6 +690,11 @@ void test('fase3 with a route runs step 1 of that route only and stops before th
   const refused = await agent.beforePromptImplicit!(meta(), context(`@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.nothing`), `@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.nothing`);
   assert.match(JSON.stringify(refused), /Unknown route/);
   const opened = await agent.beforePromptImplicit!(meta(), context(`@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.load`), `@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.load`);
+  // The real host needs the opening message to carry the thread: without it the host answers 409 "Thread not found: undefined".
+  const message = opened.find(item => item.type === 'add-message-ai') as { request: { threadId?: string; taskTitle?: string; longTermMemory?: { command?: string } } };
+  assert.ok(message.request.threadId, 'the opening message carries threadId');
+  assert.match(message.request.taskTitle ?? '', /\/fase3/);
+  assert.equal(message.request.longTermMemory?.command, 'fase3');
   const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep; executionMode?: { args: string[] } };
   assert.deepEqual(fan.executionMode?.args, [`${MODULE}.rows.load`]);
   const state = await readState(PROJECT, MODULE);

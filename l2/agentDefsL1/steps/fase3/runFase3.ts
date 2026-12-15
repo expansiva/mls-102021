@@ -1056,8 +1056,18 @@ function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, moduleName
       agentName: agent.agentName,
       inputAI: [
         { type: 'system', content: 'agentDefsL1 deterministic bootstrap. The root LLM is skipped.' },
-        { type: 'human', content: `fase3 ${moduleName} project ${project}` },
+        { type: 'human', content: `${moduleName} /fase3` },
       ],
+      taskTitle: `defs ${moduleName} /fase3`,
+      threadId: context.message.threadId,
+      userMessage: context.message.content,
+      longTermMemory: {
+        taskName: 'agentDefsL1',
+        flowName: 'agentDefsL1',
+        moduleName,
+        project: String(project),
+        command: 'fase3',
+      },
     },
   } as mls.msg.AgentIntentAddMessageAI;
 }
