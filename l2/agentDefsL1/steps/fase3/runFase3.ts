@@ -1528,6 +1528,8 @@ async function finish(state: Fase3State, inventory: ModuleInventory, close = tru
   for (const [page, rows] of byPage) {
     const settled = (row: Fase3RouteRow) => row.status === 'accepted' || row.status === 'kept' || row.status === 'unavailable';
     if (rows.some(row => !settled(row))) continue;
+    // A route kept that step 4 has not closed again (a route with a gap is kept by its needs and closed by step 4) is not written as it is: its def on the disk is the closed one (d1_476 s4c).
+    if (rows.some(row => row.status === 'kept' && !row.ready)) continue;
     const routes = rows.map(row => toDef(inventory, row));
     const contract = `_${state.project}_/l2/${state.moduleName}/web/contracts/${page}.defs.ts`;
     const file = endpointFile(page, contract, routes);

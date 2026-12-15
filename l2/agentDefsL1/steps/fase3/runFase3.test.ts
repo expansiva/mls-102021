@@ -2297,3 +2297,19 @@ void test('d1_476 s4c: another revision and no copy of it, calls=0: no unit is c
     useRevisionReader(async () => 'rev-test');
   }
 });
+
+void test('d1_476 s4c: a round that stops before step 4 does not rewrite the def of a route with a gap (the one closed by step 4 stays on the disk)', async () => {
+  const round = await wholeRound(goodLoad, L4_GAP);
+  const endpoint = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/endpoints`, shortName: 'rows', extension: '.defs.ts' });
+  const closed = round.host.files[endpoint].content;
+  assert.match(closed, /MODULE_DEFINITION_MISSING/);
+  await asSavedBefore(round);
+  useRevisionReader(async () => 'revX');
+  try {
+    const command = `${round.command} calls=0`;
+    await round.agent.beforePromptImplicit!(meta(), context(command), command);
+    assert.equal(round.host.files[endpoint].content, closed, 'the def of the route with a gap is the one step 4 closed');
+  } finally {
+    useRevisionReader(async () => 'rev-test');
+  }
+});
