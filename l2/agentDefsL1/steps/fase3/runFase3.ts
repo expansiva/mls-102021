@@ -215,10 +215,13 @@ export function isFase3Command(value: string): boolean {
 export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const tokens = tokenize(userPrompt);
   if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1 <module> /fase3.');
-  // `routes=<id>,<id>` names the routes to redo (the others keep their saved answer); `dry` plans the round and sends nothing.
-  const bareOption = tokens[2] === 'dry' || tokens[2] === 'redecide' || tokens[2] === 'noimprove' || /^keep=\S+$/u.test(tokens[2] ?? '') || /^calls=\d+$/u.test(tokens[2] ?? '') || /^lost=\S+$/u.test(tokens[2] ?? '');
+  // `routes=<id>,<id>` names the routes to redo (the others keep their saved answer).
+  // `usecases=<id>,<id>` names the use cases to redo (step 1 and the decision do not run; the others stay, even when the conference of now would refuse them).
+  // `dry` plans the round and sends nothing.
+  const bareOption = tokens[2] === 'dry' || tokens[2] === 'redecide' || tokens[2] === 'noimprove' || /^keep=\S+$/u.test(tokens[2] ?? '') || /^calls=\d+$/u.test(tokens[2] ?? '') || /^lost=\S+$/u.test(tokens[2] ?? '') || /^routes=\S+$/u.test(tokens[2] ?? '') || /^usecases=\S+$/u.test(tokens[2] ?? '');
   const options = tokens.slice(bareOption ? 2 : 3);
   const namedArg = options.find(item => item.startsWith('routes='));
+  const usecasesArg = options.find(item => item.startsWith('usecases='));
   const dry = options.includes('dry');
   // `redecide` drops the saved decision: the decision is asked again even when every route is kept.
   const redecide = options.includes('redecide');
@@ -233,8 +236,9 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const keepArg = options.find(item => /^keep=\S+$/u.test(item));
   const keepNames = keepArg ? keepArg.slice('keep='.length).split(',').filter(Boolean) : [];
   const lostNames = lostArg ? lostArg.slice('lost='.length).split(',').filter(Boolean) : [];
-  const unknownOption = options.find(item => item !== 'dry' && item !== 'redecide' && item !== 'noimprove' && !/^keep=\S+$/u.test(item) && !item.startsWith('routes=') && !/^calls=\d+$/u.test(item) && !/^lost=\S+$/u.test(item));
-  if (unknownOption) return refusalIntents(agent, context, `Unexpected extra argument: ${unknownOption}.`);
+  const unknownOption = options.find(item => item !== 'dry' && item !== 'redecide' && item !== 'noimprove' && !/^keep=\S+$/u.test(item) && !item.startsWith('routes=') && !item.startsWith('usecases=') && !/^calls=\d+$/u.test(item) && !/^lost=\S+$/u.test(item));
+  if (unknownOption) return refusalIntents(agent, context, `Unexpected extra argument: ${unknownOption}. Options: dry, redecide, noimprove, keep=, routes=, usecases=, calls=, lost=.`);
+  if (namedArg && usecasesArg) return refusalIntents(agent, context, '`usecases=` and `routes=` name one step each: use one of them.');
   // A dry run writes nothing, and freeing a lost unit writes its file: the two do not go together.
   if (dry && lostArg) return refusalIntents(agent, context, '`dry` writes nothing and `lost=` frees a unit: use one of them.');
   const moduleName = tokens[0];
@@ -261,6 +265,8 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     const refused = await keepEarlierAnswers(project, moduleName, keepNames, previous);
     if (refused) return refusalIntents(agent, context, refused);
   }
+  // `usecases=` redoes only the named use cases. Step 1 and the decision do not run; a name that is not a use case of the decision stops the round before any call.
+  if (usecasesArg) return startNamedUsecases(agent, context, moduleName, project, previous, usecasesArg, dry, cap, noImprove, lost);
   if (replay) return replayRoutes(agent, context, inventory, previous, moduleName, project);
   if (only && !inventory.routes.some(item => item.routeId === only)) return refusalIntents(agent, context, `Unknown route: ${only}`);
   const named = new Set((namedArg ?? '').slice('routes='.length).split(',').filter(Boolean));
@@ -1843,6 +1849,92 @@ function dryPlan(
   ];
   const prompt = JSON.stringify({ moduleName, project });
   return [opened(agent, context, moduleName, project), addStep(context, closedStep(prompt, lines.join('\n')), true)];
+}
+
+/**
+ * `/fase3 usecases=<id>,<id>`: the named use cases are asked again (`extend`, `redo: target`). The others stay, even when the conference of now would refuse them.
+ * The routes and the decision stay (step 1 and the decision are not asked). `dry` lists only the named ones as SEND. `calls=` counts only these requests.
+ * A name that is not a use case of the saved decision stops the round, with the name, before any call.
+ */
+async function startNamedUsecases(
+  agent: IAgentMeta,
+  context: mls.msg.ExecutionContext,
+  moduleName: string,
+  project: number,
+  previous: Fase3State | null,
+  usecasesArg: string,
+  dry: boolean,
+  cap: number | undefined,
+  noImprove: boolean,
+  lost: readonly string[],
+): Promise<mls.msg.AgentIntent[]> {
+  const named = [...new Set(usecasesArg.slice('usecases='.length).split(',').filter(Boolean))];
+  if (!named.length) return refusalIntents(agent, context, 'usecases= names the use cases to redo.');
+  const known = new Set((previous?.decision?.decisions ?? []).map(item => item.usecase).filter(Boolean));
+  const missing = named.filter(name => !known.has(name));
+  if (missing.length) return refusalIntents(agent, context, `Unknown use case: ${missing.join(', ')}`);
+  const prompt = JSON.stringify({ moduleName, project });
+  if (dry) {
+    const lines = [
+      `dry ${moduleName}: no model is called and nothing is written`,
+      ...named.map(name => `SEND ${name} (extend, redo: target)`),
+      `use cases to send: ${named.length}`,
+      `model calls: ${named.length} expected, ${2 * named.length} at most (one repair each)`,
+    ];
+    return [opened(agent, context, moduleName, project), addStep(context, closedStep(prompt, lines.join('\n')), true)];
+  }
+  if (cap !== undefined && named.length > cap) {
+    const reason = `call cap reached: step 3 (${named.join(', ')}) needs ${named.length} model calls (cap ${cap}, round needs ${named.length})`;
+    const stopped: Fase3State = {
+      ...(previous ?? { generatedBy: 'agentDefsL1', moduleName, routes: [], project }),
+      taskId: context.task?.PK || '',
+      active: false,
+      limit: cap,
+      calls: 0,
+      cap,
+      stopped: reason,
+      lastStep: 0,
+      project,
+      moduleName,
+    };
+    await writeState(stopped);
+    return [opened(agent, context, moduleName, project), addStep(context, closedStep(prompt, reason), true)];
+  }
+  const l4Read = await readL4Revision(project, moduleName);
+  const knownRows = new Map((previous?.usecases ?? []).map(row => [row.name, row]));
+  const rows: Fase3UsecaseRow[] = [...known].map(name => named.includes(name)
+    ? { name, reason: 'extend', status: 'pending', attempts: 0, errors: [], redo: 'target' }
+    : { ...(knownRows.get(name) ?? { name, reason: 'kept', status: 'kept', attempts: 0, errors: [] }), reason: 'kept', status: 'kept', errors: [], redo: undefined });
+  const state: Fase3State = {
+    generatedBy: 'agentDefsL1',
+    moduleName,
+    taskId: context.task?.PK || '',
+    active: true,
+    limit: cap !== undefined ? cap : 2 * named.length,
+    calls: 0,
+    ...(cap !== undefined ? { cap } : {}),
+    ...(noImprove ? { noImprove: true } : {}),
+    ...(lost.length ? { lost: [...lost] } : {}),
+    ...(previous?.removed?.length ? { removed: previous.removed } : {}),
+    l4Revision: l4Read.revision,
+    ...(previous?.l4Revision ? { fromL4Revision: previous.l4Revision } : {}),
+    lastStep: 0,
+    project,
+    routes: (previous?.routes ?? []).map(row => ({ ...row, reason: 'kept' })),
+    ...(previous?.decision ? { decision: { ...previous.decision, carried: true } } : {}),
+    usecases: rows,
+  };
+  for (const name of named) {
+    const unit = await readUnit(project, moduleName, usecaseShort(name));
+    await writeUnit(project, moduleName, usecaseShort(name), { ...emptyUnit(), cost: unit?.cost ?? 0, ...(unit?.model ? { model: unit.model } : {}) });
+  }
+  await writeState(state);
+  const fan = addStep(context, usecaseFanoutStep(prompt, named.length), true);
+  return [
+    opened(agent, context, moduleName, project),
+    { ...fan, executionMode: { type: 'parallel', args: named, maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
+    addStep(context, usecaseJoinStep(prompt), true),
+  ];
 }
 
 /**

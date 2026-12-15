@@ -1516,6 +1516,92 @@ void test('fase3 routes= redoes the named routes only, and dry plans the round w
   assert.match(JSON.stringify(await agent.beforePromptImplicit!(meta(), context(unknown), unknown)), /Unknown route/);
 });
 
+void test('fase3 usecases= redoes the named use cases only, and refuses a name that is not in the decision', async () => {
+  const saved = {
+    generatedBy: 'agentDefsL1',
+    moduleName: MODULE,
+    taskId: 'old',
+    active: false,
+    limit: 8,
+    calls: 3,
+    lastStep: 1,
+    project: PROJECT,
+    routes: [
+      { routeId: `${MODULE}.rows.load`, page: 'rows', key: 'k', reason: 'new', status: 'accepted', attempts: 1, errors: [], modelCalls: 1 },
+      { routeId: `${MODULE}.rows.save`, page: 'rows', key: 'k2', reason: 'new', status: 'accepted', attempts: 1, errors: [], modelCalls: 1 },
+    ],
+    decision: {
+      status: 'accepted',
+      attempts: 1,
+      errors: [],
+      decisions: [
+        { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'caseA' },
+        { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'new', usecase: 'caseB' },
+        { endpoint: `${MODULE}.rows.load`, needId: 'other', kind: 'new', usecase: 'caseC' },
+      ],
+      samePurposePairs: [],
+    },
+    usecases: ['caseA', 'caseB', 'caseC'].map(name => ({ name, reason: 'new', status: 'accepted', attempts: 1, errors: [] })),
+  };
+  const seedRound = () => {
+    const host = installStudio();
+    seedModule(host.files);
+    seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'fase3', extension: '.json' }, `${JSON.stringify(saved)}\n`);
+    for (const name of ['caseA', 'caseB', 'caseC']) {
+      seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: `usecase-${name}`, extension: '.json' }, `${JSON.stringify({ attempts: 1, calls: 1, errors: [], status: 'accepted', cost: 0.1 })}\n`);
+    }
+    return host;
+  };
+  const agent = createAgent();
+  seedRound();
+  const before = JSON.stringify(await readState(PROJECT, MODULE));
+  const both = `@@agentDefsL1 ${MODULE} /fase3 routes=${MODULE}.rows.load usecases=caseA`;
+  assert.match(JSON.stringify(await agent.beforePromptImplicit!(meta(), context(both), both)), /use one of them/);
+  assert.equal(JSON.stringify(await readState(PROJECT, MODULE)), before);
+  const unknown = `@@agentDefsL1 ${MODULE} /fase3 usecases=caseA,missingCase`;
+  const unknownOut = await agent.beforePromptImplicit!(meta(), context(unknown), unknown);
+  assert.match(JSON.stringify(unknownOut), /Unknown use case: missingCase/);
+  assert.equal(unknownOut.some(item => (item as { step?: { progress?: unknown } }).step?.progress), false);
+  assert.equal(JSON.stringify(await readState(PROJECT, MODULE)), before);
+  const dryCommand = `@@agentDefsL1 ${MODULE} /fase3 usecases=caseA,caseB dry`;
+  const dryText = JSON.stringify(await agent.beforePromptImplicit!(meta(), context(dryCommand), dryCommand));
+  assert.match(dryText, /SEND caseA \(extend, redo: target\)/);
+  assert.match(dryText, /SEND caseB \(extend, redo: target\)/);
+  assert.doesNotMatch(dryText, /SEND caseC/);
+  assert.doesNotMatch(dryText, /rows\.(load|save)/);
+  assert.equal(JSON.stringify(await readState(PROJECT, MODULE)), before);
+  const capped = `@@agentDefsL1 ${MODULE} /fase3 usecases=caseA,caseB calls=1`;
+  assert.match(JSON.stringify(await agent.beforePromptImplicit!(meta(), context(capped), capped)), /call cap reached: step 3 \(caseA, caseB\)/);
+  // Without the option the round is the one of today: the routes are asked, and the accepted use cases are not forced.
+  seedRound();
+  const plain = `@@agentDefsL1 ${MODULE} /fase3`;
+  const plainOut = await agent.beforePromptImplicit!(meta(), context(plain), plain);
+  const plainFan = plainOut.find(item => (item as { step?: { progress?: unknown; planning?: { planId?: string } } }).step?.progress) as { executionMode?: { args: string[] }; step?: { planning?: { planId?: string } } };
+  assert.equal(plainFan.step?.planning?.planId, 'fase3-route');
+  assert.deepEqual(plainFan.executionMode?.args?.slice().sort(), [`${MODULE}.rows.load`, `${MODULE}.rows.save`]);
+  seedRound();
+  const command = `@@agentDefsL1 ${MODULE} /fase3 usecases=caseA,caseB`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const sent = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { executionMode?: { args: string[] }; step: mls.msg.AIAgentStep };
+  assert.deepEqual(sent.executionMode?.args, ['caseA', 'caseB']);
+  assert.equal(sent.step.planning?.planId, 'fase3-usecase');
+  assert.equal(opened.some(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-route'), false);
+  assert.equal(opened.some(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide'), false);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.usecases?.find(row => row.name === 'caseA')?.redo, 'target');
+  assert.equal(state?.usecases?.find(row => row.name === 'caseA')?.reason, 'extend');
+  assert.equal(state?.usecases?.find(row => row.name === 'caseC')?.status, 'kept');
+  assert.equal(state?.usecases?.find(row => row.name === 'caseC')?.redo, undefined);
+  assert.ok(state?.routes.every(row => row.reason === 'kept'));
+  assert.equal(state?.decision?.carried, true);
+  assert.equal(state?.limit, 4);
+  assert.equal(state?.calls, 0);
+  const asked = await agent.beforePromptStep!(meta(), context(''), sent.step, { ...sent.step, stepId: 4 }, 4, 'caseA');
+  assert.equal((asked[0] as { type: string }).type, 'prompt_ready');
+  const caseCUnit = JSON.parse((await (globalThis as { mls: { stor: { files: Record<string, { content: string }> } } }).mls.stor.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: 'usecase-caseC', extension: '.json' })].content)) as { calls: number };
+  assert.equal(caseCUnit.calls, 1);
+});
+
 void test('d1_474 s6c: a port function whose adapter only throws is marked with the error code and status, read from the accepted body', () => {
   const only = "async locate_byTag(tag: string): Promise<Row[]> {\n  throw new AppError('PLATFORM_NO_TAG_LOOKUP', 'the platform has no tag lookup', 501);\n}";
   assert.match(unavailableNote(only, []), /^UNAVAILABLE: always throws AppError PLATFORM_NO_TAG_LOOKUP 501/);
