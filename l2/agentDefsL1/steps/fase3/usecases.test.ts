@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
-import { WRITE_USECASE_PARAMETERS, checkUsecase, outputCollections, outputKeyFor, outputMiss, outputRoots, renderUsecasePackage, reviewUsecase, type UsecaseFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
+import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { WRITE_USECASE_PARAMETERS, checkUsecase, outputCollections, outputKeyFor, outputMiss, outputRoots, renderUsecasePackage, reviewUsecase, usecaseFacts, type UsecaseFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { acceptUsecase, useRealUsecaseCompiler, useUsecaseCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
@@ -303,6 +304,41 @@ void test('d1_477 s1kfb: a check may cite an L4 field whose description states t
   const platform = reviewUsecase('saveWidget', withField, body({ checks: [{ rule: 'rule-identity-never-in-namespace', when: 'the platform owns this', error: 422 }] }));
   assert.match(platform.errors.join('\n'), sentence);
   assert.deepEqual(reviewUsecase('saveWidget', withField, body({ checks: [{ rule: 'keep', when: 'the value is not positive', error: 422 }] })).errors, []);
+});
+
+void test('d1_477 s1kfc: a rule the entity lists with no text in rules.defs is not a rule of the module', () => {
+  const sentence = /cite a rule of the module, or the L4 field whose description states the requirement \(`<Entity>\.<path>`\); a platform rule is applied by the platform/u;
+  const shelf: ModuleInventory = {
+    moduleName: 'shelves',
+    routes: [],
+    actors: [],
+    grants: [],
+    rules: [
+      { ruleId: 'keep', text: 'Keep the code.', entities: ['Shelf'] },
+      { ruleId: 'rule-listed-without-text', text: '', entities: ['Shelf'] },
+    ],
+    entities: [{
+      entityId: 'Shelf',
+      title: 'Shelf',
+      description: '',
+      kind: 'record',
+      className: 'Shelf',
+      roleTag: '',
+      fields: [{ path: 'details.status', type: 'string', required: true, derived: false, description: 'Only an active shelf is used.' }],
+      capabilities: [],
+      ruleIds: ['keep', 'rule-listed-without-text'],
+      events: [],
+      references: [],
+    }],
+  };
+  const built = usecaseFacts(shelf, []);
+  assert.deepEqual(built.moduleRules, ['keep']);
+  assert.deepEqual([...built.rules].sort(), ['keep', 'rule-listed-without-text']);
+  const shelfFacts: UsecaseFacts = { ...facts(), rules: built.rules, moduleRules: built.moduleRules, fields: built.fields };
+  const cited = (rule: string) => reviewUsecase('saveWidget', shelfFacts, body({ checks: [{ rule, when: 'the requirement fails', error: 422 }] }));
+  assert.match(cited('rule-listed-without-text').errors.join('\n'), sentence);
+  assert.deepEqual(cited('keep').errors, []);
+  assert.deepEqual(cited('Shelf.details.status').errors, []);
 });
 
 void test('d1_477 s1f: a write that receives the version of the record needs a 409 with no rule and no grant, and the read of the record', () => {

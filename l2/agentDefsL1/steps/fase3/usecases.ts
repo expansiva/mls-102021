@@ -169,6 +169,8 @@ export interface UsecaseFacts {
   /** Fields the L4 marks `derived`, by entity: a write is checked by this attribute, never by a name. */
   derivedByEntity: Readonly<Record<string, readonly string[]>>;
   rules: readonly string[];
+  /** Rules `rules.defs.ts` of the module defines (non-empty text). A check cites one of these. A platform rule the entity only lists stays in `rules`. */
+  moduleRules?: readonly string[];
   /** The grants of `access.defs`, with the entities they cover: a 404 cites one. */
   grants: ReadonlyArray<{ grantId: string; entities: readonly string[] }>;
   /** Fields an `l1Derived` def explains as `computed` or `platform`: a compute of one that is not an output is refused. */
@@ -212,7 +214,7 @@ export function renderUsecasePackage(
   return sections.join('\n');
 }
 
-export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFunction[], derivedDefs: readonly DerivedDefText[] = []): Pick<UsecaseFacts, 'ports' | 'derived' | 'derivedByEntity' | 'rules' | 'grants' | 'explained' | 'fields'> {
+export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFunction[], derivedDefs: readonly DerivedDefText[] = []): Pick<UsecaseFacts, 'ports' | 'derived' | 'derivedByEntity' | 'rules' | 'moduleRules' | 'grants' | 'explained' | 'fields'> {
   const derived: string[] = [];
   const derivedByEntity: Record<string, string[]> = {};
   const rules = new Set<string>();
@@ -239,6 +241,7 @@ export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFun
     derived,
     derivedByEntity,
     rules: [...rules],
+    moduleRules: inventory.rules.filter(rule => rule.text.trim() !== '').map(rule => rule.ruleId),
     grants: inventory.grants.map(grant => ({ grantId: grant.grantId, entities: [...grant.entityRefs] })),
     explained,
     fields,
@@ -373,7 +376,7 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
     if (!ports.has(`${write.port}.${write.function}`)) errors.push(`write ${write.port}.${write.function} is not a port function`);
     for (const field of derivedFieldsWritten(write, facts.derivedByEntity)) errors.push(`derived ${field} of ${write.entity} is written`);
   }
-  const knownRules = new Set(facts.rules);
+  const knownRules = new Set(facts.moduleRules ?? facts.rules);
   const grantEntities = new Map(facts.grants.map(grant => [grant.grantId, grant.entities]));
   def.checks.forEach((check, index) => {
     const at = `check ${index + 1}`;
