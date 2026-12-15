@@ -14,6 +14,7 @@ import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { checkNeeds, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import { contractSliceLegacy, keptUsecases, readState, reportText, writeAssemblyDef } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
+import { needContent } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { buildDerivedDef, renderDerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 import { derivedSlice } from '/_102021_/l2/agentDefsL1/steps/derived/derivedSlice.js';
@@ -1953,6 +1954,73 @@ void test('d1_476 s2: the round records the L4 revision, and a route with a gap 
   assert.equal(run.state.l4Revision, 'rev2');
   assert.equal(run.state.fromL4Revision, 'rev1');
   assert.ok(Object.keys(run.state.routes[0].slice ?? {}).length > 0, 'the direct slice is recorded with the answer');
+});
+
+/** d1_477 s1g: the accepted save need receives the record version. The content hash counts `from`, so the basis is rewritten to the same need. */
+const VERSION_PARAM = { name: 'version', type: 'number', from: 'input.code' };
+
+function plantVersionOnAcceptedSave(host: Host, withConflict: boolean): void {
+  const state = JSON.parse(host.files[stateFileKey].content) as {
+    routes: Array<{ routeId: string; needs?: Array<{ needId: string; params: unknown[]; wants: string[]; writes: boolean; rules: string[]; computed?: Array<{ leaf: string; rules: string[]; from: string[] }> }> }>;
+    decision?: { basis?: Record<string, string> };
+  };
+  const save = state.routes.find(row => row.routeId.endsWith('.save'));
+  const need = save?.needs?.[0];
+  assert.ok(save && need, 'the accepted save need is on disk');
+  need.params = [...need.params, VERSION_PARAM];
+  if (state.decision?.basis) {
+    state.decision.basis[`${save.routeId}\n${need.needId}`] = needContent({
+      params: need.params as Array<{ name: string; type: string; from: string }>,
+      wants: need.wants,
+      writes: need.writes,
+      rules: need.rules,
+      paging: null,
+      computed: need.computed,
+    });
+  }
+  host.files[stateFileKey].content = `${JSON.stringify(state)}\n`;
+  const unitKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: 'usecase-saveWidget', extension: '.json' });
+  const unit = JSON.parse(host.files[unitKey].content) as { def?: { checks: unknown[]; input: Record<string, unknown>; serves: Array<{ args: Record<string, string> }> } };
+  assert.ok(unit.def, 'the accepted use case is on disk');
+  // The accepted def already receives the parameter. Only the 409 check is what the new rule adds.
+  unit.def.input = { ...unit.def.input, version: { type: 'number', required: true } };
+  unit.def.serves[0].args = { ...unit.def.serves[0].args, version: 'version' };
+  if (withConflict) unit.def.checks = [...unit.def.checks, { when: 'the version read is not the one received', error: 409 }];
+  host.files[unitKey].content = `${JSON.stringify(unit)}\n`;
+}
+
+const saveWithVersion = [{ ...goodSave[0], params: [...goodSave[0].params, VERSION_PARAM] }];
+
+void test('d1_477 s1g: a kept use case that writes and receives version, without a 409, is asked again', async () => {
+  const run = await l4Round({
+    sameRevision: true,
+    save: saveWithVersion,
+    mutate: host => {
+      touchNote(host);
+      plantVersionOnAcceptedSave(host, false);
+    },
+  });
+  const save = run.state.usecases?.find(row => row.name === 'saveWidget');
+  assert.match(save?.redo ?? '', /^no longer passes the conference:.*\b409\b/u, JSON.stringify(run.state.usecases?.map(row => [row.name, row.reason, row.redo])));
+  assert.equal(save?.reason, 'extend');
+  const fan = run.next.find(item => isPlan(item, 'fase3-usecase') && (item as { executionMode?: { args?: string[] } }).executionMode) as { executionMode?: { args?: string[] } } | undefined;
+  assert.ok(fan?.executionMode?.args?.includes('saveWidget'), JSON.stringify(run.next.map(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId)));
+});
+
+void test('d1_477 s1g: the same kept use case with a 409 and a read of the entity stays, with no call', async () => {
+  const run = await l4Round({
+    sameRevision: true,
+    save: saveWithVersion,
+    mutate: host => {
+      touchNote(host);
+      plantVersionOnAcceptedSave(host, true);
+    },
+  });
+  const save = run.state.usecases?.find(row => row.name === 'saveWidget');
+  assert.equal(save?.carried, true, JSON.stringify(save));
+  assert.equal(save?.redo, undefined);
+  assert.equal(run.next.some(item => isPlan(item, 'fase3-usecase')), false, 'the kept use case is not asked');
+  assert.equal(run.next.some(item => item.type === 'prompt_ready'), false);
 });
 
 void test('d1_476 s2: a use case kept that no longer passes the conference of now (a port function that left) is asked again as an extend', async () => {
