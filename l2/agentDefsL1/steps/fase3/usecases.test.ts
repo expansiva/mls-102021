@@ -235,3 +235,12 @@ void test('d1_474 s6k: a paged use case names its collection by the domain and k
   // Step 4 asks for the same cardinality: the record contract is not fed by the collection.
   assert.equal(outputKeyFor(paged, 'rows.id', {}, true), '');
 });
+
+void test('d1_474 s6l: a flat want is the last name of a field of the record, not of the collections it holds', () => {
+  const text = { type: 'string' };
+  const ficha = { 'veiculo.id': text, 'veiculo.plate': text, 'planos[].id': text, 'ordens[].id': text };
+  assert.equal(outputKeyFor(ficha, 'id', {}, true), 'veiculo.id');
+  assert.equal(outputKeyFor(ficha, 'plate', {}, true), 'veiculo.plate');
+  // Two fields of records with that name stay ambiguous.
+  assert.equal(outputKeyFor({ 'a.id': text, 'b.id': text }, 'id', {}, true), '');
+});

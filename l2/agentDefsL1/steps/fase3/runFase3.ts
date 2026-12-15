@@ -518,9 +518,11 @@ async function afterUsecase(
     const ports = await readPorts(project, moduleName);
     const needs = needsOf(state).filter(need => state.decision?.decisions.some(item => item.usecase === name && item.endpoint === need.endpoint && item.needId === need.needId));
     const priorServes = row.reason === 'extend' ? (await readUsecaseDef(project, moduleName, name))?.serves ?? [] : [];
-    const reviewed = reviewUsecase(name, { ...usecaseFacts(inventory, ports), needs, priorServes }, parseWriteUsecase(step.interaction && (step.interaction as { payload?: unknown }).payload));
+    const raw = parseWriteUsecase(step.interaction && (step.interaction as { payload?: unknown }).payload);
+    const reviewed = reviewUsecase(name, { ...usecaseFacts(inventory, ports), needs, priorServes }, raw);
     file.attempts += 1;
     if (reviewed.errors.length || !reviewed.def) {
+      file.answers = [...(file.answers ?? []), raw];
       file.errors = reviewed.errors.length ? reviewed.errors : ['use case was refused'];
       file.status = file.attempts >= 2 ? 'failed' : 'repair';
       file.def = undefined;
@@ -763,6 +765,8 @@ interface Fase3UnitFile {
   unavailable?: L1Unavailable;
   ready?: boolean;
   def?: L1UsecaseDef;
+  /** The answers the conference refused (a use case), kept to read what the model got wrong. */
+  answers?: unknown[];
 }
 
 function emptyUnit(): Fase3UnitFile {
@@ -801,6 +805,7 @@ async function readUnit(project: number, moduleName: string, shortName: string):
     ...(row.unavailable ? { unavailable: row.unavailable } : {}),
     ...(row.ready !== undefined ? { ready: row.ready } : {}),
     ...(row.def ? { def: row.def } : {}),
+    ...(Array.isArray(row.answers) ? { answers: row.answers } : {}),
   };
 }
 

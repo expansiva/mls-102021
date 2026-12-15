@@ -264,7 +264,8 @@ export function outputKeyFor(output: Readonly<Record<string, unknown>>, want: st
   if (found.length) return found[0] as string;
   // A flat want (`oficina`) is the last name of a key, when that name is the only one.
   if (!wanted.tail && !wanted.list) {
-    const named = keys.filter(key => (key.split('.').pop() ?? key) === want);
+    // Only the fields of the record count: `id` is also a field of every collection the record holds.
+    const named = keys.filter(key => !key.includes('[]') && (key.split('.').pop() ?? key) === want);
     if (named.length === 1) return named[0] as string;
   }
   // A flat key is a field of the one record, such as the envelope of a page (`page` feeds `items.page`), when that last name is the only one.

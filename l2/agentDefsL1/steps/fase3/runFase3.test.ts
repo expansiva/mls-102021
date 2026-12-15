@@ -528,6 +528,8 @@ void test('fase3 writes each accepted use case after the join, repairs one witho
   assert.match(JSON.stringify(first), /dropped serves/);
   const saveUnit = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: 'usecase-saveWidget', extension: '.json' })].content) as { status: string };
   assert.equal(saveUnit.status, 'repair');
+  // The refused answer stays in the unit, to read what the model got wrong.
+  assert.equal((saveUnit as { answers?: unknown[] }).answers?.length, 1);
   const fileKeySave = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'saveWidget', extension: '.defs.ts' });
   assert.match(host.files[fileKeySave].content, /rows.other/);
   const second = await agent.afterPromptStep!(meta(), context(''), parent(), { ...saveStep, stepId: 9, interaction: usecaseAnswer(dropped) } as mls.msg.AIAgentStep, 9);
