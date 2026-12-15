@@ -135,6 +135,7 @@ export function emitUsecaseFile(def: L1UsecaseDef, parts: UsecaseParts, project:
   const out = [
     `/// <mls fileReference="_${project}_/l1/${moduleName}/layer_2_application/usecases/${name}.ts" enhancement="_blank"/>`,
     '',
+    `import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`,
     `import type { Ports, SessionActor } from '/_${project}_/l1/${moduleName}/layer_1_external/assembly.js';`,
     '',
     usecaseTypesText(def),
