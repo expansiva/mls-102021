@@ -12,6 +12,7 @@ import { buildPort, type L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/
 import {
   acceptedFunctionPath,
   checkAdapterMethod,
+  derivedLeafNames,
   methodCheckContext,
   extractRuntimeSignatures,
   defHash,
@@ -85,7 +86,7 @@ function handBody(fn: AdapterFunction, record: string): string {
   }
   if (fn.capability === 'create') return `${head} {\n  return { ...record, id: '1', version: 1 };\n}`;
   if (fn.capability === 'read.mdmRecord') {
-    return `${head} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [veiculoId] });\n  const found = rows[0] ?? null;\n  if (!found || !(found.index.tags ?? []).includes('manutencaoFrota.Veiculo')) return null;\n  return this.fromMdmVeiculo(found);\n}`;
+    return `${head} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [veiculoId] });\n  const found = rows[0] ?? null;\n  if (!found || !this.hasRoleVeiculo(found)) return null;\n  return this.fromMdmVeiculo(found);\n}`;
   }
   return `${head} {\n  throw new AppError('NOT_IMPLEMENTED', 'not implemented', 400);\n}`;
 }
@@ -295,7 +296,7 @@ test('d1_473 s4c: adapter writes come from the record, and a write call is allow
   const editHead = methodHead(edit, 'VeiculoRecord');
   const editRole = methodCheckContext(veiculo.adapter, edit);
   const withKeys = checkAdapterMethod(
-    `${editHead} {\n  const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  if (!found || !(found.index.tags ?? []).includes('manutencaoFrota.Veiculo')) throw new AppError('NOT_FOUND', 'missing role', 404);\n  return this.ctx.mdm.entity.update({ mdmId, expectedVersion: 1, patch: this.toMdmPatch(patch) });\n}`,
+    `${editHead} {\n  const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  this.assertRole(found);\n  return this.ctx.mdm.entity.update({ mdmId, expectedVersion: 1, patch: this.toMdmPatch(patch) });\n}`,
     edit,
     allowedCalls('mdm'),
     'VeiculoRecord',
@@ -384,7 +385,7 @@ test('d1_473 s4d3: mdm identity, role filter, and register without a lookup key'
   assert.ok(unfiltered.some(item => item.includes('ctx.mdm.entity.get')), unfiltered.join('\n'));
   assert.ok(unfiltered.some(item => item.includes('as unknown as')), unfiltered.join('\n'));
   const filtered = checkAdapterMethod(
-    `${readHead} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [id] });\n  const found = rows[0] ?? null;\n  if (!found || !(found.index.tags ?? []).includes('manutencaoFrota.Veiculo')) return null;\n  return this.fromMdm(found);\n}`,
+    `${readHead} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [id] });\n  const found = rows[0] ?? null;\n  if (!found || !this.hasRole(found)) return null;\n  return this.fromMdm(found);\n}`,
     read,
     allowed,
     'VeiculoRecord',
@@ -393,7 +394,7 @@ test('d1_473 s4d3: mdm identity, role filter, and register without a lookup key'
   assert.deepEqual(filtered, [], filtered.join('\n'));
   // d1_473 s4d3: a body that reads nothing and only throws an AppError (the runtime has no such capability) has nothing to filter.
   const onlyThrows = checkAdapterMethod(
-    `${readHead} {\n  throw new AppError('PLATFORM_NO_TAG_LOOKUP', 'the facade does not expose a tag lookup', 400);\n}`,
+    `${readHead} {\n  throw new AppError('PLATFORM_NO_TAG_LOOKUP', 'the facade does not expose a tag lookup', 501);\n}`,
     read,
     allowed,
     'VeiculoRecord',
@@ -417,9 +418,9 @@ test('d1_473 s4j: an update of an existing record checks the role tag; locate.us
     'VeiculoRecord',
     editRole,
   );
-  assert.ok(untagged.some(item => item.includes('must check role tag manutencaoFrota.Veiculo')), untagged.join('\n'));
+  assert.ok(untagged.some(item => item.includes('must call this.assertRole')), untagged.join('\n'));
   const tagged = checkAdapterMethod(
-    `${editHead} {\n  const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  if (!found || !(found.index.tags ?? []).includes('manutencaoFrota.Veiculo')) throw new AppError('NOT_FOUND', 'missing role', 404);\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch) });\n}`,
+    `${editHead} {\n  const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  this.assertRole(found);\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch) });\n}`,
     edit,
     allowed,
     'VeiculoRecord',
@@ -474,9 +475,9 @@ test('d1_473 s4k: a write whose missing-tag branch returns the record is refused
     'VeiculoRecord',
     editRole,
   );
-  assert.ok(returned.some(item => item.includes('when the record does not carry role tag manutencaoFrota.Veiculo, throw AppError NOT_FOUND 404; do not return it')), returned.join('\n'));
+  assert.ok(returned.some(item => item.includes('must call this.assertRole')), returned.join('\n'));
   const thrown = checkAdapterMethod(
-    `${editHead} {\n  const current = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  if (!current || !(current.index.tags ?? []).includes('manutencaoFrota.Veiculo')) throw new AppError('NOT_FOUND', 'missing role', 404);\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch) });\n}`,
+    `${editHead} {\n  const current = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  this.assertRole(current);\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch) });\n}`,
     edit,
     allowed,
     'VeiculoRecord',
@@ -487,7 +488,7 @@ test('d1_473 s4k: a write whose missing-tag branch returns the record is refused
   assert.ok(read);
   const readHead = methodHead(read, 'VeiculoRecord');
   const readNull = checkAdapterMethod(
-    `${readHead} {\n  const current = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0] ?? null;\n  if (!current || !(current.index.tags ?? []).includes('manutencaoFrota.Veiculo')) return null;\n  return this.fromMdm(current);\n}`,
+    `${readHead} {\n  const current = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0] ?? null;\n  if (!current || !this.hasRole(current)) return null;\n  return this.fromMdm(current);\n}`,
     read,
     allowed,
     'VeiculoRecord',
@@ -742,11 +743,87 @@ test('d1_473 s4g: Motorista fromMdm coerces null to undefined and compiles', () 
       assert.ok(table);
       writeFileSync(path.join(tablesDir, `${name}Table.ts`), emitTable(table, PROJECT).source);
     }
+    assert.match(joined.source, /private hasRole\(read: MdmEntityReadResult\): boolean/u);
+    assert.match(joined.source, /private assertRole\(read: MdmEntityReadResult\): void/u);
+    assert.match(tdmJoined.source, /private hasRoleVeiculo\(read: MdmEntityReadResult\): boolean/u);
+    assert.match(tdmJoined.source, /private assertRoleVeiculo\(read: MdmEntityReadResult\): void/u);
     writeFileSync(path.join(adaptersDir, 'MotoristaAdapter.ts'), joined.source);
     writeFileSync(path.join(adaptersDir, 'AbastecimentoAdapter.ts'), tdmJoined.source);
     assert.equal(typecheckStrict(dir), '', typecheckStrict(dir));
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('d1_473 s4l: a derived field filled from the platform is required on every record return; tags.includes and PLATFORM_ 400 are refused; the 18 tdm bodies stay', () => {
+  assert.deepEqual(derivedLeafNames('"name": "details.manutencaoFrota.loginEmail",\n"derived": true\n"name": "id"'), ['loginEmail']);
+  const motorista = builtOf('Motorista');
+  const allowed = allowedCalls('mdm');
+  const read = motorista.adapter.data.functions.find(fn => fn.function === 'read_byId');
+  const users = motorista.adapter.data.functions.find(fn => fn.function === 'locate_users');
+  assert.ok(read && users);
+  const usersBody = [
+    `${methodHead(users, 'MotoristaRecord')} {`,
+    '  const page = await this.ctx.mdm.identity.listUsers({ name, status, roleTag, roleTagMode, pageSize, cursor });',
+    '  const records = await this.ctx.mdm.collection.getMany({ mdmIds: page.items.map(item => item.mdmId) });',
+    '  const items = await Promise.all(page.items.map(async item => {',
+    '    const record = records.find(row => row.mdmId === item.mdmId);',
+    '    if (!record) return null;',
+    '    const loginEmail = (await this.ctx.mdm.identity.getLoginEmail(item.mdmId)) ?? undefined;',
+    '    const translated = this.fromMdm(record);',
+    '    return { ...translated, details: { ...translated.details, manutencaoFrota: { ...translated.details.manutencaoFrota, loginEmail } } };',
+    '  }));',
+    '  return { items: items.filter(item => item !== null), nextCursor: page.nextCursor ?? undefined };',
+    '}',
+  ].join('\n');
+  const readBody = `${methodHead(read, 'MotoristaRecord')} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  const found = rows[0] ?? null;\n  if (!found || !this.hasRole(found)) return null;\n  return this.fromMdm(found);\n}`;
+  const missingDerived = checkAdapterMethod(readBody, read, allowed, 'MotoristaRecord', methodCheckContext(motorista.adapter, read), {
+    derivedFields: ['loginEmail'],
+    siblings: [{ name: 'locate_users', body: usersBody, returns: users.returns }],
+  });
+  assert.ok(missingDerived.some(item => item.includes('derived field loginEmail is filled by locate_users')), missingDerived.join('\n'));
+  const tagged = checkAdapterMethod(
+    `${methodHead(read, 'MotoristaRecord')} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  const found = rows[0] ?? null;\n  if (!found || !(found.index.tags ?? []).includes('manutencaoFrota.Motorista')) return null;\n  return this.fromMdm(found);\n}`,
+    read,
+    allowed,
+    'MotoristaRecord',
+    methodCheckContext(motorista.adapter, read),
+  );
+  assert.ok(tagged.some(item => item.includes('do not write tags.includes(')), tagged.join('\n'));
+  const platform = checkAdapterMethod(
+    `${methodHead(read, 'MotoristaRecord')} {\n  throw new AppError('PLATFORM_NO_TAG_LOOKUP', 'the platform has no tag lookup', 400);\n}`,
+    read,
+    allowed,
+    'MotoristaRecord',
+    methodCheckContext(motorista.adapter, read),
+  );
+  assert.ok(platform.some(item => item.includes('throws 501, not 400')), platform.join('\n'));
+  const kept = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/s4lTdmBodies.json', import.meta.url)), 'utf8')) as Array<{ entity: string; function: string; body: string }>;
+  assert.equal(kept.length, 18);
+  for (const entity of ['Abastecimento', 'OrdemManutencao', 'PlanoManutencao']) {
+    const built = builtOf(entity);
+    const mine = kept.filter(item => item.entity === entity);
+    const siblings = mine.map(item => {
+      const fn = built.adapter.data.functions.find(entry => entry.function === item.function);
+      assert.ok(fn, item.function);
+      return { name: item.function, body: item.body, returns: fn.returns };
+    });
+    const port = ports().find(item => item.data.entityId === entity);
+    assert.ok(port);
+    const derivedFields = derivedLeafNames(JSON.stringify(port));
+    for (const item of mine) {
+      const fn = built.adapter.data.functions.find(entry => entry.function === item.function);
+      assert.ok(fn);
+      const problems = checkAdapterMethod(
+        item.body,
+        fn,
+        allowedCalls('tdm'),
+        `${entity}Record`,
+        methodCheckContext(built.adapter, fn),
+        { derivedFields, siblings: siblings.filter(sibling => sibling.name !== item.function) },
+      );
+      assert.deepEqual(problems, [], `${entity}.${item.function}: ${problems.join(' | ')}`);
+    }
   }
 });
 

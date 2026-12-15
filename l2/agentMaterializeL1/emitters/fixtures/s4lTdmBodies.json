@@ -1,0 +1,92 @@
+[
+  {
+    "entity": "Abastecimento",
+    "function": "create",
+    "body": "async create(record: Omit<AbastecimentoRecord, \"id\" | \"version\">): Promise<AbastecimentoRecord> {\n  const row: AbastecimentoRecord = {\n    id: crypto.randomUUID(),\n    version: 1,\n    veiculoId: record.veiculoId,\n    data: record.data,\n    details: {\n      litros: record.details.litros,\n      valor: record.details.valor,\n      kmPainel: record.details.kmPainel,\n    },\n  };\n  await this.repo.insert({ record: row });\n  return row;\n}"
+  },
+  {
+    "entity": "Abastecimento",
+    "function": "read_byId",
+    "body": "async read_byId(id: string): Promise<AbastecimentoRecord | null> {\n  return this.repo.findOne({ where: { id } });\n}"
+  },
+  {
+    "entity": "Abastecimento",
+    "function": "locate_byColumn",
+    "body": "async locate_byColumn(where: { id?: string; veiculoId?: string; data?: string }, orderBy?: { field: \"id\" | \"veiculoId\" | \"data\"; direction: \"asc\" | \"desc\" }, limit?: number, offset?: number): Promise<{ items: AbastecimentoRecord[]; pageSize: number }> {\n  const pageSize = Math.min(limit ?? 20, 200);\n  const items = await this.repo.findMany({ where, orderBy, limit: pageSize, offset });\n  return { items, pageSize };\n}"
+  },
+  {
+    "entity": "Abastecimento",
+    "function": "listByForeignKey",
+    "body": "async listByForeignKey(field: \"veiculoId\", value: string): Promise<AbastecimentoRecord[]> {\n  return this.repo.findMany({ where: { [field]: value } });\n}"
+  },
+  {
+    "entity": "Abastecimento",
+    "function": "count",
+    "body": "async count(where: { id?: string; veiculoId?: string; data?: string }): Promise<number> {\n  return this.repo.count({ where });\n}"
+  },
+  {
+    "entity": "OrdemManutencao",
+    "function": "read_byId",
+    "body": "async read_byId(id: string): Promise<OrdemManutencaoRecord | null> {\n  return this.repo.findOne({ where: { id } });\n}"
+  },
+  {
+    "entity": "OrdemManutencao",
+    "function": "locate_byColumn",
+    "body": "async locate_byColumn(where: { id?: string; veiculoId?: string; planoManutencaoId?: string; motivo?: \"preventivaVencida\" | \"defeito\"; dataEntrada?: string; dataSaida?: string }, orderBy?: { field: \"id\" | \"veiculoId\" | \"planoManutencaoId\" | \"motivo\" | \"dataEntrada\" | \"dataSaida\"; direction: \"asc\" | \"desc\" }, limit?: number, offset?: number): Promise<{ items: OrdemManutencaoRecord[]; pageSize: number }> {\n  const pageSize = Math.min(limit ?? 20, 200);\n  const items = await this.repo.findMany({ where, orderBy, limit: pageSize, offset });\n  return { items, pageSize };\n}"
+  },
+  {
+    "entity": "OrdemManutencao",
+    "function": "locate_byText",
+    "body": "async locate_byText(text: string): Promise<OrdemManutencaoRecord[]> {\n  throw new AppError('L4_NO_SEARCH_FIELDS', 'the L4 does not carry the search fields', 400);\n}"
+  },
+  {
+    "entity": "OrdemManutencao",
+    "function": "count",
+    "body": "async count(where: { id?: string; veiculoId?: string; planoManutencaoId?: string; motivo?: \"preventivaVencida\" | \"defeito\"; dataEntrada?: string; dataSaida?: string }): Promise<number> {\n  return this.repo.count({ where });\n}"
+  },
+  {
+    "entity": "OrdemManutencao",
+    "function": "listByForeignKey",
+    "body": "async listByForeignKey(field: \"veiculoId\" | \"planoManutencaoId\", value: string): Promise<OrdemManutencaoRecord[]> {\n  return this.repo.findMany({ where: { [field]: value } });\n}"
+  },
+  {
+    "entity": "OrdemManutencao",
+    "function": "create",
+    "body": "async create(record: Omit<OrdemManutencaoRecord, \"id\" | \"version\">): Promise<OrdemManutencaoRecord> {\n  const created: OrdemManutencaoRecord = {\n    id: crypto.randomUUID(),\n    version: 1,\n    veiculoId: record.veiculoId,\n    planoManutencaoId: record.planoManutencaoId,\n    motivo: record.motivo,\n    dataEntrada: record.dataEntrada,\n    dataSaida: record.dataSaida,\n    details: {\n      oficina: record.details.oficina,\n      descricao: record.details.descricao,\n      custo: record.details.custo\n    }\n  };\n  await this.repo.insert({ record: created });\n  return created;\n}"
+  },
+  {
+    "entity": "OrdemManutencao",
+    "function": "update",
+    "body": "async update(where: { id?: string; veiculoId?: string; planoManutencaoId?: string; motivo?: \"preventivaVencida\" | \"defeito\"; dataEntrada?: string; dataSaida?: string }, patch: Partial<Omit<OrdemManutencaoRecord, \"id\" | \"version\">>): Promise<OrdemManutencaoRecord> {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'Maintenance order not found', 404);\n  }\n\n  await this.repo.update({ where, patch });\n  const updated = await this.repo.findOne({ where: { id: existing.id } });\n  if (!updated) {\n    throw new AppError('NOT_FOUND', 'Maintenance order not found after update', 404);\n  }\n  return updated;\n}"
+  },
+  {
+    "entity": "PlanoManutencao",
+    "function": "create",
+    "body": "async create(record: Omit<PlanoManutencaoRecord, \"id\" | \"version\">): Promise<PlanoManutencaoRecord> {\n  const row: PlanoManutencaoRecord = {\n    id: crypto.randomUUID(),\n    version: 1,\n    veiculoId: record.veiculoId,\n    details: {\n      periodicidade: {\n        tipo: record.details.periodicidade.tipo,\n        intervalo: record.details.periodicidade.intervalo,\n      },\n    },\n  };\n  await this.repo.insert({ record: row });\n  return row;\n}"
+  },
+  {
+    "entity": "PlanoManutencao",
+    "function": "read_byId",
+    "body": "async read_byId(id: string): Promise<PlanoManutencaoRecord | null> {\n  return await this.repo.findOne({ where: { id } });\n}"
+  },
+  {
+    "entity": "PlanoManutencao",
+    "function": "locate_byColumn",
+    "body": "async locate_byColumn(where: { id?: string; veiculoId?: string }, orderBy?: { field: \"id\" | \"veiculoId\"; direction: \"asc\" | \"desc\" }, limit?: number, offset?: number): Promise<{ items: PlanoManutencaoRecord[]; pageSize: number }> {\n  const pageSize = Math.min(limit ?? 20, 200);\n  const items = await this.repo.findMany({ where, orderBy, limit: pageSize, offset });\n  return { items, pageSize };\n}"
+  },
+  {
+    "entity": "PlanoManutencao",
+    "function": "listByForeignKey",
+    "body": "async listByForeignKey(field: \"veiculoId\", value: string): Promise<PlanoManutencaoRecord[]> {\n  return this.repo.findMany({ where: { [field]: value } });\n}"
+  },
+  {
+    "entity": "PlanoManutencao",
+    "function": "update",
+    "body": "async update(where: { id?: string; veiculoId?: string }, patch: Partial<Omit<PlanoManutencaoRecord, \"id\" | \"version\">>): Promise<PlanoManutencaoRecord> {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'Maintenance plan not found', 404);\n  }\n\n  await this.repo.update({ where, patch });\n  const updated = await this.repo.findOne({ where: { id: existing.id } });\n  if (!updated) {\n    throw new AppError('NOT_FOUND', 'Maintenance plan not found after update', 404);\n  }\n  return updated;\n}"
+  },
+  {
+    "entity": "PlanoManutencao",
+    "function": "delete",
+    "body": "async delete(where: { id?: string; veiculoId?: string }): Promise<void> {\n  await this.repo.delete({ where });\n}"
+  }
+]

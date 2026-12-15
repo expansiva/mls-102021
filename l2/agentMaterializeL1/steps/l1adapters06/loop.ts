@@ -17,7 +17,9 @@ import {
   acceptedFunctionPath,
   allowedCalls,
   checkAdapterMethod,
+  derivedLeafNames,
   methodCheckContext,
+  type AdapterMethodCheck,
   defHash,
   defSlice,
   extractRuntimeSignatures,
@@ -315,6 +317,20 @@ async function decideFunction(
   const saved = await readAccepted(project, moduleName, adapter.data.entityId, fn.function);
   const slice = sliceOf(units, adapter, fn);
   const decision = reuseDecision(saved, slice, targeted);
+  if (saved?.body && !decision.pending) {
+    const problems = checkAdapterMethod(
+      saved.body,
+      fn,
+      extractOf(familyOf(adapter) ?? 'tdm').allowed,
+      `${adapter.data.entityId}Record`,
+      methodCheckContext(adapter, fn),
+      await methodExtra(project, moduleName, adapter, fn),
+    );
+    if (problems.length > 0) {
+      const short = (problems[0] ?? '').replace(/[()]/gu, '').replace(/\s+/gu, ' ').trim().slice(0, 180);
+      return { saved, decision: { pending: true, reason: `redo: check (${short})`, stamp: false } };
+    }
+  }
   if (decision.stamp && saved) {
     const stamped: AcceptedFunction = { ...saved, defHash: defHash(slice), defSlice: slice };
     await writeText(acceptedInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify(stamped, null, 2)}\n`);
@@ -418,19 +434,43 @@ async function addCost(project: number, moduleName: string, cost: number): Promi
 }
 
 /** The translators the class already has, by name. The model cannot guess `fromMdmVeiculo`: it is named after the target entity. */
+function familyOf(adapter: L1AdapterDef): 'tdm' | 'mdm' | null {
+  return adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
+}
+
+/** Derived leaves and the other accepted bodies. Reads only. */
+async function methodExtra(project: number, moduleName: string, adapter: L1AdapterDef, fn: AdapterFunction): Promise<AdapterMethodCheck> {
+  const portText = await readOptional({ project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${adapter.data.entityId}Port`, extension: '.defs.ts' });
+  const siblings: { name: string; body: string; returns: string }[] = [];
+  for (const item of adapter.data.functions) {
+    if (item.function === fn.function) continue;
+    const saved = await readAccepted(project, moduleName, adapter.data.entityId, item.function);
+    if (saved?.body) siblings.push({ name: item.function, body: saved.body, returns: item.returns });
+  }
+  return { derivedFields: portText ? derivedLeafNames(portText) : [], siblings };
+}
+
 function translatorsText(adapter: L1AdapterDef): string {
-  const data = adapter.data as { entityId: string; family: string; mdmTargets?: Array<{ entityId: string }> };
+  const data = adapter.data as { entityId: string; family: string; roleTag?: string; mdmTargets?: Array<{ entityId: string; roleTag?: string }> };
   if (data.family === 'mdm') {
     return [
       'Translators of this class (call them; the runtime details are flat, the record is nested):',
       `- this.fromMdm(read: MdmEntityReadResult): ${data.entityId}Record`,
       `- this.toMdmDetails(input: ${data.entityId}Record): MdmEntityCreateDetails`,
       '- this.toMdmPatch(patch): the flat patch for entity.update',
+      '- this.hasRole(read: MdmEntityReadResult): boolean',
+      '- this.assertRole(read: MdmEntityReadResult): void',
     ].join('\n');
   }
   const targets = data.mdmTargets ?? [];
   if (!targets.length) return 'Translators of this class: none.';
-  return ['Translators of this class (call them; the runtime details are flat, the record is nested):', ...targets.map(target => `- this.fromMdm${target.entityId}(read: MdmEntityReadResult): ${target.entityId}Record`)].join('\n');
+  const lines = ['Translators of this class (call them; the runtime details are flat, the record is nested):'];
+  for (const target of targets) {
+    lines.push(`- this.fromMdm${target.entityId}(read: MdmEntityReadResult): ${target.entityId}Record`);
+    lines.push(`- this.hasRole${target.entityId}(read: MdmEntityReadResult): boolean`);
+    lines.push(`- this.assertRole${target.entityId}(read: MdmEntityReadResult): void`);
+  }
+  return lines.join('\n');
 }
 
 /** True when `arg` names a function of an adapter def. Translators (`fromMdm`, …) are not functions. */
@@ -509,6 +549,7 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
     extractOf(family).allowed,
     `${adapter.data.entityId}Record`,
     methodCheckContext(adapter, fn),
+    await methodExtra(project, moduleName, adapter, fn),
   );
   const hash = hashOf(fn, family);
   const prior = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hash);
@@ -686,6 +727,7 @@ async function needsRepair(project: number, moduleName: string, units: readonly 
   const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
   if (!family) return false;
   const { decision } = await decideFunction(project, moduleName, units, adapter, fn, false);
+  if (decision.reason.startsWith('redo: check')) return true;
   if (!decision.pending) return false;
   const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, family));
   return !!attempt && attempt.attempts > 0 && attempt.attempts < FAILURES_BEFORE_STOP && attempt.problems.length > 0;

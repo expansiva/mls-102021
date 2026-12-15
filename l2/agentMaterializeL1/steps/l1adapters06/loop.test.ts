@@ -10,6 +10,7 @@ import { pendingModelWork, pendingText } from '/_102021_/l2/agentMaterializeL1/h
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { allowedCalls } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
+import { writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1Adapters.js';
 import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterFn.js';
 import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterJoin.js';
@@ -722,7 +723,7 @@ test('d1_473 s4i: a changed mdm target role redoes only read_mdmRecord', async (
   data.mdmTargets = [{ entityId: 'Veiculo', roleTag: 'alpha.Veiculo', subtype: 'AssetVehicle', fieldMap: [], missingFromRuntime: [] }];
   add(files, ADAPTERS, 'BoxAdapter', '.defs.ts', render(definition, ADAPTERS));
   const folder = `${MODULE}/pipeline/agentMaterializeL1/adapters/Box`;
-  const readBody = 'async read_mdmRecord(id: string): Promise<BoxRecord | null> {\n  return this.repo.findOne({ where: { id } });\n}';
+  const readBody = 'async read_mdmRecord(id: string): Promise<BoxRecord | null> {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [id] });\n  const found = rows[0] ?? null;\n  if (!found || !this.hasRoleVeiculo(found)) return null;\n  return this.fromMdmVeiculo(found);\n}';
   add(files, folder, 'read_byId', '.json', JSON.stringify({ body: GOOD, inputHash: 'stale', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 }));
   add(files, folder, 'read_mdmRecord', '.json', JSON.stringify({ body: readBody, inputHash: 'stale', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 }));
   const phase = createPhase();
@@ -743,6 +744,25 @@ test('d1_473 s4i: a changed mdm target role redoes only read_mdmRecord', async (
   assert.ok(fan && fan.type === 'add-step');
   assert.deepEqual(fan.executionMode?.args, ['BoxAdapter.read_mdmRecord']);
   assert.match(second.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /BoxAdapter\.read_mdmRecord redo: def changed \(mdmTargets\)/);
+});
+
+test('d1_473 s4l: a kept body that fails the current check is redo: check, with no call and no write', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }]);
+  const folder = `${MODULE}/pipeline/agentMaterializeL1/adapters/Box`;
+  const body = 'async read_byId(id: string): Promise<BoxRecord | null> {\n  throw new AppError(\'PLATFORM_NO_TAG_LOOKUP\', \'gap\', 400);\n}';
+  const original = JSON.stringify({ body, inputHash: 'stale', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 });
+  await writeText({ project: PROJECT, level: 1, folder, shortName: 'read_byId', extension: '.json' }, original);
+  const phase = createPhase();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, run, 'l1adapters06-alpha'), 1);
+  const text = opened.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(text, /BoxAdapter\.read_byId redo: check \(AppError PLATFORM_NO_TAG_LOOKUP is a platform gap and throws 501, not 400\)/);
+  const saved = files[keyOf({ project: PROJECT, level: 1, folder, shortName: 'read_byId', extension: '.json' })].content;
+  assert.equal(saved, original);
+  const state = JSON.parse(files[keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/adapters`, shortName: 'run', extension: '.json' })].content) as { calls?: number };
+  assert.equal(state.calls ?? 0, 0);
 });
 
 void test('d1_473 s5a: the adapter test file is named with the double extension, never a dot in the short name (the real stor refuses it)', () => {

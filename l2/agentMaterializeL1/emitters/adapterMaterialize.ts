@@ -241,6 +241,37 @@ export function methodCheckContext(adapter: L1AdapterDef, fn: AdapterFunction): 
   };
 }
 
+/** Another function of the same adapter, used to require a derived field everywhere it is filled. */
+export interface DerivedSibling {
+  name: string;
+  body: string;
+  returns: string;
+}
+
+/** What the check needs besides the function entry. Both lists are optional. */
+export interface AdapterMethodCheck {
+  /** Leaf names the port or the table marks `derived` (`loginEmail`, not the full path). */
+  derivedFields?: readonly string[];
+  siblings?: readonly DerivedSibling[];
+}
+
+/** Leaf names of fields the port def marks `derived`. */
+export function derivedLeafNames(portDefText: string): string[] {
+  const names: string[] = [];
+  const pattern = /"name"\s*:\s*"([^"]+)"/gu;
+  const marks = [...portDefText.matchAll(pattern)];
+  for (let index = 0; index < marks.length; index += 1) {
+    const mark = marks[index];
+    if (!mark || mark.index === undefined) continue;
+    const next = marks[index + 1]?.index ?? portDefText.length;
+    const chunk = portDefText.slice(mark.index, next);
+    if (!/"derived"\s*:\s*true/u.test(chunk)) continue;
+    const leaf = (mark[1] ?? '').split('.').pop() ?? '';
+    if (leaf && !names.includes(leaf)) names.push(leaf);
+  }
+  return names;
+}
+
 /** Problems found in one model answer. Empty means the method can be joined. */
 export function checkAdapterMethod(
   source: string,
@@ -248,6 +279,7 @@ export function checkAdapterMethod(
   allowed: readonly string[],
   recordName = 'Row',
   role?: AdapterRole,
+  extra?: AdapterMethodCheck,
 ): string[] {
   const problems: string[] = [];
   const raw = ts.createSourceFile('method.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -307,6 +339,11 @@ export function checkAdapterMethod(
           problems.push('new AppError( needs the extract signature: code, message, statusCode = 400, details?');
         } else if (status && ts.isNumericLiteral(status) && !APP_ERROR_STATUS.has(Number(status.text))) {
           problems.push(`new AppError( status ${status.text} is not an HTTP status`);
+        } else if (ts.isStringLiteralLike(code) && code.text.startsWith('PLATFORM_')) {
+          const statusCode = status && ts.isNumericLiteral(status) ? Number(status.text) : 400;
+          if (statusCode !== 501) {
+            problems.push(`AppError ${code.text} is a platform gap and throws 501, not ${statusCode}`);
+          }
         }
       }
     }
@@ -369,7 +406,13 @@ export function checkAdapterMethod(
     const called = callName(node.expression);
     if (called && (called.startsWith('repo.') || called.startsWith('ctx.')) && !WRITE_METHODS.has(called.slice(called.lastIndexOf('.') + 1))) readsAnything = true;
   });
+  if (writesTagsIncludes(method)) {
+    const helper = role ? roleHelperNames(role).has[0] ?? 'hasRole' : 'hasRole';
+    const assertName = role ? roleHelperNames(role).assert[0] ?? 'assertRole' : 'assertRole';
+    problems.push(`do not write tags.includes(; call this.${helper} and return null on a read, or this.${assertName} before a write`);
+  }
   if (role) {
+    const helpers = roleHelperNames(role);
     const isMdmRead = readsAnything && (fn.capability === 'read.byId' || fn.capability === 'read.mdmRecord' || fn.capability.startsWith('locate.'));
     if (callerRoleParams.length > 0) {
       const missingParams = callerRoleParams.filter(name => !passedRoleParams.has(name));
@@ -379,15 +422,14 @@ export function checkAdapterMethod(
       if (mentionsRoleTags(source, role.roleTag)) {
         problems.push(`do not filter by the entity role tag ${role.roleTag}; the caller passes roleTag and roleTagMode`);
       }
-    } else if (isMdmRead && !filtersByRole && !mentionsRoleTags(source, role.roleTag)) {
-      problems.push(`the method does not filter by role tag ${role.roleTag}; MdmEntityReadResult exposes the role on details.tags and index.tags, and a record of another role returns null or stays out of the list`);
+    } else if (isMdmRead && !filtersByRole && !callsThis(method, helpers.has)) {
+      problems.push(`the method does not filter by role tag ${role.roleTag}; call this.${helpers.has[0] ?? 'hasRole'} and return null, or leave the record out of the list`);
     }
-    if (writesExisting && !tagBeforeExistingWrite(method.getText(), role.roleTag)) {
-      problems.push(`a write to an existing record must check role tag ${role.roleTag} before ctx.mdm.entity.update or ctx.mdm.entity.inactivate; attachRole adds the role and does not need that check`);
+    if (writesExisting && !helperBeforeWrite(method.getText(), helpers.assert)) {
+      problems.push(`a write to an existing record must call this.${helpers.assert[0] ?? 'assertRole'} before ctx.mdm.entity.update or ctx.mdm.entity.inactivate; it throws NOT_FOUND 404. attachRole adds the role and does not need that check`);
     }
-    if (writesExisting) {
-      const branch = missingTagBranchProblem(method, role.roleTag);
-      if (branch) problems.push(branch);
+    if (isMdmRead && usesGetMany && !callsThis(method, helpers.has)) {
+      problems.push(`call this.${helpers.has[0] ?? 'hasRole'} and return null when the record does not carry the role`);
     }
     if (isMdmRead && usesEntityGet) {
       problems.push('ctx.mdm.entity.get throws 404 when the record is missing; read with ctx.mdm.collection.getMany({ mdmIds: [id] }) and take the first item or null');
@@ -407,7 +449,107 @@ export function checkAdapterMethod(
       problems.push('pass the patch through this.toMdmPatch(patch); do not build the flat runtime object, or a group key, by hand');
     }
   }
+  const derived = extra?.derivedFields ?? [];
+  if (derived.length > 0 && returnsRecord(fn.returns)) {
+    const mine = new Set(filledDerivedLeaves(source, derived));
+    for (const sibling of extra?.siblings ?? []) {
+      if (sibling.name === fn.function || !returnsRecord(sibling.returns)) continue;
+      for (const leaf of filledDerivedLeaves(sibling.body, derived)) {
+        if (!mine.has(leaf)) {
+          problems.push(`derived field ${leaf} is filled by ${sibling.name} from a platform call; this function returns the record and must fill it the same way`);
+        }
+      }
+    }
+  }
   return problems;
+}
+
+function returnsRecord(returns: string): boolean {
+  return /\b(?:[A-Za-z0-9]+Record|Row)\b/u.test(returns);
+}
+
+/** `fromMdm` → `hasRole`; `fromMdmVeiculo` → `hasRoleVeiculo`. An mdm adapter has no suffix. */
+function roleHelperNames(role: AdapterRole): { has: string[]; assert: string[] } {
+  const readers = role.readers ?? (role.fromMdm ? [role.fromMdm] : ['fromMdm']);
+  return {
+    has: readers.map(name => name.replace(/^fromMdm/u, 'hasRole')),
+    assert: readers.map(name => name.replace(/^fromMdm/u, 'assertRole')),
+  };
+}
+
+function writesTagsIncludes(method: ts.MethodDeclaration): boolean {
+  let found = false;
+  visit(method, node => {
+    if (!ts.isCallExpression(node)) return;
+    const callee = node.expression;
+    if (!ts.isPropertyAccessExpression(callee) && !ts.isPropertyAccessChain(callee)) return;
+    if (callee.name.text !== 'includes') return;
+    const receiver = callee.expression.getText();
+    if (receiver === 'tags' || receiver.includes('tags')) found = true;
+  });
+  return found;
+}
+
+function callsThis(method: ts.MethodDeclaration, names: readonly string[]): boolean {
+  const wanted = new Set(names);
+  let found = false;
+  visit(method, node => {
+    if (!ts.isCallExpression(node)) return;
+    const own = thisCallName(node.expression);
+    if (own && wanted.has(own)) found = true;
+  });
+  return found;
+}
+
+function helperBeforeWrite(text: string, names: readonly string[]): boolean {
+  const writes = ['ctx.mdm.entity.update', 'ctx.mdm.entity.inactivate']
+    .map(name => text.indexOf(name))
+    .filter(index => index >= 0);
+  if (writes.length === 0) return true;
+  const calls = names.map(name => text.indexOf(`this.${name}`)).filter(index => index >= 0);
+  if (calls.length === 0) return false;
+  return Math.min(...calls) < Math.min(...writes);
+}
+
+/** A derived leaf assigned from a `ctx.*` call, including a shorthand whose const comes from that call. */
+function filledDerivedLeaves(source: string, leaves: readonly string[]): string[] {
+  const file = ts.createSourceFile('host.ts', `class Host {\n${source}\n}`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const host = file.statements.find(ts.isClassDeclaration) ?? null;
+  const method = host?.members.find(ts.isMethodDeclaration) ?? null;
+  if (!method) return [];
+  const inits = new Map<string, ts.Expression>();
+  visit(method, node => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) inits.set(node.name.text, node.initializer);
+  });
+  const leafSet = new Set(leaves);
+  const found = new Set<string>();
+  const fromCall = (expression: ts.Expression): boolean => {
+    if (ts.isIdentifier(expression)) {
+      const init = inits.get(expression.text);
+      return init ? containsCtxCall(init) : false;
+    }
+    return containsCtxCall(expression);
+  };
+  visit(method, node => {
+    if (ts.isShorthandPropertyAssignment(node) && leafSet.has(node.name.text)) {
+      const init = inits.get(node.name.text);
+      if (init && containsCtxCall(init)) found.add(node.name.text);
+    }
+    if (ts.isPropertyAssignment(node) && node.name && ts.isIdentifier(node.name) && leafSet.has(node.name.text) && fromCall(node.initializer)) {
+      found.add(node.name.text);
+    }
+  });
+  return [...found];
+}
+
+function containsCtxCall(node: ts.Node): boolean {
+  let found = false;
+  visit(node, child => {
+    if (!ts.isCallExpression(child)) return;
+    const name = callName(child.expression);
+    if (name?.startsWith('ctx.')) found = true;
+  });
+  return found;
 }
 
 function isMdmDoubleCast(node: ts.Node): boolean {
@@ -460,84 +602,6 @@ function objectArgNames(argument: ts.Expression | undefined): string[] {
     }
   }
   return names;
-}
-
-const MISSING_TAG_RULE = (roleTag: string) =>
-  `when the record does not carry role tag ${roleTag}, throw AppError NOT_FOUND 404; do not return it`;
-
-/** A write to an existing record: the branch that negates the role tag throws 404 and does not return the record. A read may return null. */
-function missingTagBranchProblem(method: ts.MethodDeclaration, roleTag: string): string | null {
-  const branches = missingTagBranches(method, roleTag);
-  if (branches.length === 0) return MISSING_TAG_RULE(roleTag);
-  for (const branch of branches) {
-    if (hasReturn(branch) || !throwsNotFound404(branch)) return MISSING_TAG_RULE(roleTag);
-  }
-  return null;
-}
-
-function missingTagBranches(method: ts.MethodDeclaration, roleTag: string): ts.Statement[] {
-  const found: ts.Statement[] = [];
-  visit(method, node => {
-    if (!ts.isIfStatement(node)) return;
-    if (!negatesRoleTag(node.expression, roleTag)) return;
-    found.push(node.thenStatement);
-  });
-  return found;
-}
-
-function negatesRoleTag(node: ts.Expression, roleTag: string): boolean {
-  const inner = ts.isParenthesizedExpression(node) ? node.expression : node;
-  if (ts.isPrefixUnaryExpression(inner) && inner.operator === ts.SyntaxKind.ExclamationToken) {
-    return callsIncludesRoleTag(inner.operand, roleTag);
-  }
-  if (ts.isBinaryExpression(inner) && (inner.operatorToken.kind === ts.SyntaxKind.BarBarToken || inner.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)) {
-    return negatesRoleTag(inner.left, roleTag) || negatesRoleTag(inner.right, roleTag);
-  }
-  return false;
-}
-
-/** `.tags.includes('role')`, `tags?.includes('role')`, or `(x.tags ?? []).includes('role')`. */
-function callsIncludesRoleTag(node: ts.Expression, roleTag: string): boolean {
-  const inner = ts.isParenthesizedExpression(node) ? node.expression : node;
-  if (!ts.isCallExpression(inner)) return false;
-  const callee = inner.expression;
-  if (!ts.isPropertyAccessExpression(callee) && !ts.isPropertyAccessChain(callee)) return false;
-  if (callee.name.text !== 'includes') return false;
-  const arg = inner.arguments[0];
-  if (!arg || !ts.isStringLiteralLike(arg) || arg.text !== roleTag) return false;
-  const receiver = callee.expression.getText();
-  return receiver === 'tags' || /\.tags\b/u.test(receiver);
-}
-
-function hasReturn(node: ts.Node): boolean {
-  let found = false;
-  visit(node, child => {
-    if (ts.isReturnStatement(child)) found = true;
-  });
-  return found;
-}
-
-function throwsNotFound404(node: ts.Node): boolean {
-  let found = false;
-  visit(node, child => {
-    if (!ts.isThrowStatement(child) || !child.expression || !ts.isNewExpression(child.expression)) return;
-    const made = child.expression;
-    if (!ts.isIdentifier(made.expression) || made.expression.text !== 'AppError') return;
-    const status = made.arguments?.[2];
-    if (status && ts.isNumericLiteral(status) && status.text === '404') found = true;
-  });
-  return found;
-}
-
-/** The role-tag literal has to appear before the first update or inactivate in the method text. */
-function tagBeforeExistingWrite(text: string, roleTag: string): boolean {
-  const writes = ['ctx.mdm.entity.update', 'ctx.mdm.entity.inactivate']
-    .map(name => text.indexOf(name))
-    .filter(index => index >= 0);
-  if (writes.length === 0) return true;
-  const tags = [`'${roleTag}'`, `"${roleTag}"`].map(name => text.indexOf(name)).filter(index => index >= 0);
-  if (tags.length === 0) return false;
-  return Math.min(...tags) < Math.min(...writes);
 }
 
 function mentionsRoleTags(source: string, roleTag: string): boolean {
@@ -707,15 +771,34 @@ function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, str
       emitFromMdm('fromMdm', adapter.data.entityId, adapter.data.fieldMap, ports.get(adapter.data.entityId) ?? '', adapter.data.subtype),
       emitToMdmDetails(adapter.data.entityId, adapter.data.subtype, adapter.data.fieldMap),
       emitToMdmPatch(adapter.data.entityId, adapter.data.fieldMap),
+      ...(adapter.data.roleTag ? [roleHelpers('', adapter.data.roleTag)] : []),
     ]
-    : (adapter.data.mdmTargets ?? []).map(target => emitFromMdm(
-      `fromMdm${target.entityId}`,
-      target.entityId,
-      target.fieldMap,
-      ports.get(target.entityId) ?? '',
-      target.subtype,
-    ));
+    : [
+      ...(adapter.data.mdmTargets ?? []).map(target => emitFromMdm(
+        `fromMdm${target.entityId}`,
+        target.entityId,
+        target.fieldMap,
+        ports.get(target.entityId) ?? '',
+        target.subtype,
+      )),
+      ...(adapter.data.mdmTargets ?? []).map(target => roleHelpers(target.entityId, target.roleTag)),
+    ];
   return methods.length > 0 ? [...methods, translatorHelpers()] : [];
+}
+
+/** One pair per adapter (mdm, no suffix) or per mdm target (`hasRoleVeiculo`). The model calls these; it does not write `tags.includes`. */
+function roleHelpers(suffix: string, roleTag: string): string {
+  const has = `hasRole${suffix}`;
+  const assertName = `assertRole${suffix}`;
+  return [
+    `private ${has}(read: MdmEntityReadResult): boolean {`,
+    '  const tags = [...(read.details.tags ?? []), ...(read.index.tags ?? [])];',
+    `  return tags.includes(${quote(roleTag)});`,
+    '}',
+    `private ${assertName}(read: MdmEntityReadResult): void {`,
+    `  if (!this.${has}(read)) throw new AppError('NOT_FOUND', 'the record does not carry the role tag', 404);`,
+    '}',
+  ].join('\n');
 }
 
 function translatorHelpers(): string {
