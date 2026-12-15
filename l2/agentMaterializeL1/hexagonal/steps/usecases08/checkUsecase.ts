@@ -8,6 +8,23 @@ import { BODY_MARK } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/useca
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
 
+function callArgs(inner: string): string[] {
+  const args: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < inner.length; index += 1) {
+    const ch = inner[index];
+    if (ch === '(' || ch === '{' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === '}' || ch === ']') depth -= 1;
+    else if (ch === ',' && depth === 0) {
+      args.push(inner.slice(start, index));
+      start = index + 1;
+    }
+  }
+  args.push(inner.slice(start));
+  return args;
+}
+
 /** The port calls a def allows: `<entity>.<function>` of its reads and writes. The events are `events.<eventId>`. */
 export function allowedCalls(def: L1UsecaseDef): { ports: string[]; events: string[] } {
   return {
@@ -44,6 +61,13 @@ export function checkUsecaseAnswer(def: L1UsecaseDef, answer: UsecaseAnswer, der
   const calledPorts = [...text.matchAll(/\bports\.([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(/gu)].map(match => `${match[1]}.${match[2]}`);
   for (const match of text.matchAll(/\bports\.[A-Za-z_]\w*\.locate_byRole\s*\(([^)]*)\)/gu)) {
     if ((match[1] ?? '').trim()) errors.push('locate_byRole() takes no argument; the adapter uses its own roleTag');
+  }
+  for (const match of text.matchAll(/\bports\.[A-Za-z_]\w*\.update\s*\(([^)]*)\)/gu)) {
+    const args = callArgs(match[1] ?? '');
+    const second = args[1]?.trim() ?? '';
+    if (args.length >= 2 && /^-?\d+(?:\.\d+)?$/u.test(second)) {
+      errors.push('a table update takes the version the caller read (input.version, or the version of the record this use case read), never a numeric literal');
+    }
   }
   const events = calledPorts.filter(call => call.startsWith('events.')).map(call => call.slice('events.'.length));
   const ports = calledPorts.filter(call => !call.startsWith('events.'));

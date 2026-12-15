@@ -54,7 +54,7 @@ function handBody(fn: AdapterFunction, record: string): string {
   }
   if (fn.capability === 'create') return `${head} {\n  const stored = { ...record, id: '00000000-0000-4000-8000-000000000040', version: 1 } as ${record};\n  await this.repo.insert({ record: stored });\n  return stored;\n}`;
   if (fn.capability === 'update') {
-    return `${head} {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.update({ where: { id }, patch: this.tablePatch(existing, patch) });\n  return { ...existing, ...patch, id } as ${record};\n}`;
+    return `${head} {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.update({ where: { id, version: expectedVersion }, patch: this.tablePatch(existing, patch) });\n  return { ...existing, ...patch, id } as ${record};\n}`;
   }
   if (fn.capability === 'delete') {
     return `${head} {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.delete({ where: { id } });\n}`;
@@ -125,6 +125,11 @@ test('ledger tdm adapter tests compile, skip without the database, and a second 
       assert.ok(source.indexOf("DROP SCHEMA IF EXISTS") < source.indexOf('await pool.end();\n    pool = null;\n    throw new Error('), 'the schema is dropped before the pool closes in open()');
       assert.match(source, /L1F2_TEST_PG_URL/);
       assert.match(source, /search_path fell on public/);
+      if (source.includes('changes only the patch')) {
+        assert.match(source, /a second write with the same version is 409/u);
+        assert.match(source, /statusCode === 409/u);
+        assert.match(source, /a missing id is 404/u);
+      }
       const names = [...source.matchAll(/^test\((.+),/gmu)].map(match => match[1] ?? '');
       titles.set(name, names);
       const moduleRoot = path.join(root, 'l1', MODULE);

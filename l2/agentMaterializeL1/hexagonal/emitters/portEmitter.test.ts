@@ -349,6 +349,7 @@ test('d1_479 s2: a table update and delete take id; locate and count keep where'
     record: {
       fields: {
         id: { type: 'uuid' },
+        version: { type: 'number', required: true },
         title: { type: 'string', required: true },
       },
     },
@@ -393,7 +394,7 @@ test('d1_479 s2: a table update and delete take id; locate and count keep where'
   assert.ok(update && deleted);
   const updateHead = methodHead(update, 'BinRecord');
   const deleteHead = methodHead(deleted, 'BinRecord');
-  const updateBody = `${updateHead} {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.update({ where: { id }, patch: this.tablePatch(existing, patch) });\n  return existing;\n}`;
+  const updateBody = `${updateHead} {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.update({ where: { id, version: expectedVersion }, patch: this.tablePatch(existing, patch) });\n  return existing;\n}`;
   const deleteBody = `${deleteHead} {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.delete({ where: { id } });\n}`;
   assert.deepEqual(checkAdapterMethod(updateBody, update, allowed, 'BinRecord'), []);
   assert.deepEqual(checkAdapterMethod(deleteBody, deleted, allowed, 'BinRecord'), []);

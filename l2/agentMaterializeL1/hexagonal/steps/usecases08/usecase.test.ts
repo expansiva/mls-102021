@@ -1,7 +1,10 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecase.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import type { L1PortDef, PortFunction } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
@@ -121,6 +124,21 @@ void test('d1_477 s2: the answer is read from the tool; a shape that is not the 
   assert.deepEqual(readUsecaseAnswer([{ type: 'flexible', result: { toolName: 'writeUsecase', arguments: JSON.stringify(GOOD) } }]), GOOD);
   assert.throws(() => readUsecaseAnswer({ arguments: { body: 'x' } }), /needs body, helpers and unexplained/u);
   assert.deepEqual(ANSWER_SCHEMA.required, ['body', 'helpers', 'unexplained']);
+});
+
+void test('d1_479 s8: a table update takes the version the caller read', () => {
+  const packed = usecasePackage({ def: DEF, project: PROJECT, moduleName: MODULE, ports: { Book: BOOK }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: { maxLoanDays: 'A loan lasts at most 14 days.' }, language: 'pt' });
+  assert.match(packed, /update\(id, expectedVersion, patch\)/u);
+  assert.match(packed, /input\.version/u);
+  const here = dirname(fileURLToPath(import.meta.url));
+  assert.match(readFileSync(join(here, 'prompt.md'), 'utf8'), /expectedVersion/u);
+  assert.match(readFileSync(join(here, '../l1adapters06/prompt.md'), 'utf8'), /version: expectedVersion/u);
+  assert.match(readFileSync(join(here, '../l1adapters06/loop.ts'), 'utf8'), /version: expectedVersion/u);
+  assert.deepEqual(checkUsecaseAnswer(DEF, GOOD), []);
+  const literal = GOOD.body.replace('ports.book.update(book.id, book.version,', 'ports.book.update(book.id, 3,');
+  assert.match(checkUsecaseAnswer(DEF, { ...GOOD, body: literal }).join('\n'), /never a numeric literal/u);
+  const fromInput = GOOD.body.replace('ports.book.update(book.id, book.version,', 'ports.book.update(book.id, input.version,');
+  assert.deepEqual(checkUsecaseAnswer(DEF, { ...GOOD, body: fromInput }), []);
 });
 
 void test('d1_477 s2: a body that does what the def says passes the conference', () => {
@@ -254,13 +272,13 @@ void test('d1_477 s1j: the emitted use case passes null to the port and does not
     'if (!row) return { id: input.id };',
     'const patch: { note?: string | null } = {};',
     'if (input.note !== undefined) patch.note = input.note;',
-    'const saved = await ports.shelf.update(row.id, 1, patch);',
+    'const saved = await ports.shelf.update(row.id, row.version, patch);',
     'return { id: saved.id };',
   ].join('\n');
   const assembly = [
     'export interface SessionActor { mdmId: string | null; organization: string; roles: readonly string[] }',
     'export interface ShelfPort {',
-    '  read_byId(id: string): Promise<{ id: string; note?: string } | null>;',
+    '  read_byId(id: string): Promise<{ id: string; version: number; note?: string } | null>;',
     '  update(id: string, expectedVersion: number, patch: { note?: string | null }): Promise<{ id: string }>;',
     '}',
     'export interface Ports { shelf: ShelfPort }',
@@ -277,7 +295,7 @@ void test('d1_477 s1j: the emitted use case passes null to the port and does not
   const written = files[`${moduleName}/layer_2_application/usecases/RetitleShelf.ts`] ?? '';
   assert.match(written, /note\?: string \| null/u);
   assert.match(written, /if \(input\.note !== undefined\) patch\.note = input\.note;/u);
-  assert.match(written, /ports\.shelf\.update\(row\.id, 1, patch\)/u);
+  assert.match(written, /ports\.shelf\.update\(row\.id, row\.version, patch\)/u);
   assert.doesNotMatch(written, /note: input\.note \?\? /u);
 });
 

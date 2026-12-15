@@ -607,7 +607,7 @@ function translatorsText(adapter: L1AdapterDef): string {
     lines.push(`- this.assertRole${target.entityId}(read: MdmEntityReadResult): void`);
   }
   if (adapter.data.binding.kind === 'table') {
-    lines.push(`- this.tablePatch(existing, patch): Partial<${data.entityId}Record>. A table update is update(id, patch) and a table delete is delete(id). Read with findOne({ where: { id } }) and write with where: { id }. A missing id throws AppError NOT_FOUND 404. Another key is a read (locate_byColumn or read_byId) and then this id. The update passes patch: this.tablePatch(existing, patch). existing is the row just read.`);
+    lines.push(`- this.tablePatch(existing, patch): Partial<${data.entityId}Record>. A table update is update(id, expectedVersion, patch) and a table delete is delete(id). Read with findOne({ where: { id } }) only for tablePatch and the 404. Write with this.repo.update({ where: { id, version: expectedVersion }, patch: this.tablePatch(existing, patch) }). The engine returns 409 when the version is not current. Never use the version of the row you read. A missing id throws AppError NOT_FOUND 404. repo.delete stays where: { id }. Another key is a read (locate_byColumn or read_byId) and then this id. existing is the row just read.`);
   }
   if (lines.length === 1) return 'Translators of this class: none.';
   return lines.join('\n');

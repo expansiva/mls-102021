@@ -178,11 +178,29 @@ test('the method check accepts a matching body and refuses import, a foreign cal
   );
   assert.ok(badWrite.some(item => item.includes('secret')), badWrite.join('\n'));
   const kept = checkAdapterMethod(
-    'async update(id: string, expectedVersion: number, patch: Partial<Row>): Promise<Row> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);\n  await this.repo.update({ where: { id }, patch: this.tablePatch(existing, patch) });\n  return patch as Row;\n}',
+    'async update(id: string, expectedVersion: number, patch: Partial<Row>): Promise<Row> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);\n  await this.repo.update({ where: { id, version: expectedVersion }, patch: this.tablePatch(existing, patch) });\n  return patch as Row;\n}',
     writing,
     allowed,
   );
   assert.deepEqual(kept, []);
+  const staleId = checkAdapterMethod(
+    'async update(id: string, expectedVersion: number, patch: Partial<Row>): Promise<Row> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);\n  await this.repo.update({ where: { id }, patch: this.tablePatch(existing, patch) });\n  return patch as Row;\n}',
+    writing,
+    allowed,
+  );
+  assert.ok(staleId.some(item => item.includes('version: expectedVersion')), staleId.join('\n'));
+  const readVersion = checkAdapterMethod(
+    'async update(id: string, expectedVersion: number, patch: Partial<Row>): Promise<Row> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);\n  await this.repo.update({ where: { id, version: existing.version }, patch: this.tablePatch(existing, patch) });\n  return patch as Row;\n}',
+    writing,
+    allowed,
+  );
+  assert.ok(readVersion.some(item => item.includes('row you read')), readVersion.join('\n'));
+  const literalVersion = checkAdapterMethod(
+    'async update(id: string, expectedVersion: number, patch: Partial<Row>): Promise<Row> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);\n  await this.repo.update({ where: { id, version: 3 }, patch: this.tablePatch(existing, patch) });\n  return patch as Row;\n}',
+    writing,
+    allowed,
+  );
+  assert.ok(literalVersion.some(item => item.includes('literal')), literalVersion.join('\n'));
   const barePatch = checkAdapterMethod(
     'async update(id: string, expectedVersion: number, patch: Partial<Row>): Promise<Row> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);\n  await this.repo.update({ where: { id }, patch });\n  return patch as Row;\n}',
     writing,
@@ -1148,7 +1166,7 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
     '  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);',
     '  if (patch.version !== undefined && existing.version !== patch.version) throw new AppError(\'CONCURRENCY_CONFLICT\', \'the version is stale\', 409);',
     '  const next = this.tablePatch(existing, patch);',
-    '  await this.repo.update({ where: { id }, patch: next });',
+    '  await this.repo.update({ where: { id, version: expectedVersion }, patch: next });',
     '  return { ...existing, ...next, version: existing.version };',
     '}',
   ].join('\n');

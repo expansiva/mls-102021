@@ -1316,13 +1316,21 @@ function writesById(fn: AdapterFunction): boolean {
     && !fn.params.some(param => param.name === 'where' || param.name === 'mdmId');
 }
 
-/** `repo.findOne` / `repo.update` / `repo.delete` may filter only by `{ where: { id } }`. */
+/** `repo.findOne` and `repo.delete` filter by `{ where: { id } }`. A table `repo.update` also filters by the caller's `expectedVersion`. */
 function repoWhereProblems(method: ts.MethodDeclaration): string[] {
+  const updateMethod = method.name?.getText() === 'update';
+  const versionName = method.parameters.map(param => param.name.getText()).find(name => name === 'expectedVersion') ?? 'expectedVersion';
   const problems: string[] = [];
   visit(method, node => {
     if (!ts.isCallExpression(node)) return;
     const qualified = callName(node.expression);
     if (qualified !== 'repo.findOne' && qualified !== 'repo.update' && qualified !== 'repo.delete') return;
+    if (updateMethod && qualified === 'repo.update') {
+      if (!whereSelectsIdAndCallerVersion(node.arguments[0], versionName)) {
+        problems.push(`call repo.update filters by { where: { id, version: ${versionName} } }. version is the parameter the caller passed. Do not use the version of the row you read and do not use a literal. The engine returns 409 when that version is not current`);
+      }
+      return;
+    }
     if (!whereSelectsId(node.arguments[0])) {
       problems.push(`call ${qualified} filters by id: { where: { id } }. A caller where, including {}, is not a filter`);
     }
@@ -1330,14 +1338,38 @@ function repoWhereProblems(method: ts.MethodDeclaration): string[] {
   return problems;
 }
 
-function whereSelectsId(argument: ts.Expression | undefined): boolean {
-  if (!argument || !ts.isObjectLiteralExpression(argument)) return false;
+function whereSelectsIdAndCallerVersion(argument: ts.Expression | undefined, versionName: string): boolean {
+  const where = whereObject(argument);
+  if (!where || where.properties.length !== 2) return false;
+  let idOk = false;
+  let versionOk = false;
+  for (const prop of where.properties) {
+    if (ts.isShorthandPropertyAssignment(prop)) {
+      if (prop.name.text === 'id') idOk = true;
+      else return false;
+      continue;
+    }
+    if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name)) return false;
+    if (prop.name.text === 'id' && isIdValue(prop.initializer)) idOk = true;
+    else if (prop.name.text === 'version' && ts.isIdentifier(prop.initializer) && prop.initializer.text === versionName) versionOk = true;
+    else return false;
+  }
+  return idOk && versionOk;
+}
+
+function whereObject(argument: ts.Expression | undefined): ts.ObjectLiteralExpression | null {
+  if (!argument || !ts.isObjectLiteralExpression(argument)) return null;
   const where = argument.properties.find(prop =>
     (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop))
     && ts.isIdentifier(prop.name) && prop.name.text === 'where');
-  if (!where || !ts.isPropertyAssignment(where) || !ts.isObjectLiteralExpression(where.initializer)) return false;
-  if (where.initializer.properties.length !== 1) return false;
-  const only = where.initializer.properties[0];
+  if (!where || !ts.isPropertyAssignment(where) || !ts.isObjectLiteralExpression(where.initializer)) return null;
+  return where.initializer;
+}
+
+function whereSelectsId(argument: ts.Expression | undefined): boolean {
+  const where = whereObject(argument);
+  if (!where || where.properties.length !== 1) return false;
+  const only = where.properties[0];
   if (!only) return false;
   if (ts.isShorthandPropertyAssignment(only)) return only.name.text === 'id';
   return ts.isPropertyAssignment(only)

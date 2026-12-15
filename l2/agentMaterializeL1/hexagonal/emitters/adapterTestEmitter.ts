@@ -401,17 +401,29 @@ function updateTest(title: string, fn: AdapterFunction, record: string, leaves: 
     .filter(leaf => leaf.name !== target && leaf.name !== 'id' && leaf.name !== 'version')
     .map(leaf => `  assert.deepEqual(readPath(found, ${JSON.stringify(leaf.name)}), readPath(input, ${JSON.stringify(leaf.name)}));`)
     .join('\n');
+  const patchText = `${JSON.stringify(patch)} as Partial<${record}>`;
   return `test(${JSON.stringify(`${title} changes only the patch`)}, { skip: !optedIn && skipReason }, async () => {
   const input = ${cast(record, row)};
   await insertSql(input as unknown as Record<string, unknown>);
-  await adapter.${fn.function}(input.id, input.version, ${JSON.stringify(patch)} as Partial<${record}>);
+  await adapter.${fn.function}(input.id, input.version, ${patchText});
   const rows = await selectWhere('id', input.id);
   assert.equal(rows.length, 1);
   const found = rows[0] ?? {};
   assert.equal(found.id, input.id);
-  assert.equal(Number(found.version), Number(input.version));
+  assert.equal(Number(found.version), Number(input.version) + 1);
   assert.deepEqual(readPath(found, ${JSON.stringify(target)}), ${JSON.stringify(changed)});
 ${unchanged}
+});
+
+test(${JSON.stringify(`${title} a second write with the same version is 409`)}, { skip: !optedIn && skipReason }, async () => {
+  const input = ${cast(record, row)};
+  await insertSql(input as unknown as Record<string, unknown>);
+  await adapter.${fn.function}(input.id, input.version, ${patchText});
+  await assert.rejects(() => adapter.${fn.function}(input.id, input.version, ${patchText}), (error: unknown) => error instanceof AppError && error.statusCode === 409);
+});
+
+test(${JSON.stringify(`${title} a missing id is 404`)}, { skip: !optedIn && skipReason }, async () => {
+  await assert.rejects(() => adapter.${fn.function}('00000000-0000-4000-8000-000000000099', 1, ${patchText}), (error: unknown) => error instanceof AppError && error.statusCode === 404);
 });`;
 }
 

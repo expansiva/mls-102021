@@ -60,10 +60,19 @@ export function usecasePackage(input: UsecasePackageInput): string {
   const events = def.events.map(event => ({ eventId: event.eventId, entity: input.events.find(item => item.eventId === event.eventId)?.entityId ?? '' }));
   const unbound = events.filter(event => !event.entity).map(event => event.eventId);
   if (unbound.length) throw new Error(`the event ${unbound.join(', ')} of ${def.usecaseId} is not an outbound event of the module`);
+  const tableUpdate = entities.some(entity => {
+    const port = input.ports[entity] as L1PortDef;
+    const used = [...def.reads, ...def.writes].some(item => item.entity === entity && item.function === 'update');
+    const fn = port.data.functions.find(item => item.function === 'update');
+    return used && fn?.params.some(param => param.name === 'expectedVersion');
+  });
+  const versionNote = tableUpdate
+    ? '\n\nA table update is update(id, expectedVersion, patch). Pass input.version when the need receives a version, otherwise the version of the record this use case read. Never a numeric literal. The engine returns 409 when that version is not current.'
+    : '';
   const parts = [
     section('Use case', `${def.usecaseId}: ${def.purpose}\ntransaction: ${def.transaction ?? '(none: it only reads)'}`),
     section('Head of the file (written by the code; you write the body)', `\`\`\`ts\n${head.trim()}\n\`\`\``),
-    section('Ports you may call', entities.map(entity => `## ports.${entity.charAt(0).toLowerCase()}${entity.slice(1)}\n\`\`\`ts\n${emitPortExcerpt(input.ports[entity] as L1PortDef, [...input.def.reads, ...input.def.writes].filter(item => item.entity === entity).map(item => item.function)).trim()}\n\`\`\``).join('\n\n')),
+    section('Ports you may call', `${entities.map(entity => `## ports.${entity.charAt(0).toLowerCase()}${entity.slice(1)}\n\`\`\`ts\n${emitPortExcerpt(input.ports[entity] as L1PortDef, [...input.def.reads, ...input.def.writes].filter(item => item.entity === entity).map(item => item.function)).trim()}\n\`\`\``).join('\n\n')}${versionNote}`),
     section('Reads', JSON.stringify(def.reads, null, 2)),
     section('Checks (refusals, in this order)', JSON.stringify(def.checks, null, 2)),
     section('Computes', JSON.stringify(def.computes, null, 2)),
