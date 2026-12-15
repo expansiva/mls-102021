@@ -1540,9 +1540,10 @@ function saveBody(): Record<string, unknown> {
 }
 
 /** A whole round with the answers given: step 1 for both routes, the decision, the use cases and step 4. */
-async function wholeRound(loadNeeds: unknown[] = goodLoad, loadGaps: unknown[] = [], extra = ''): Promise<{ host: { files: Record<string, StoredFile> }; agent: ReturnType<typeof createAgent>; command: string; decidePrompt: string; step4: mls.msg.AgentIntent[]; endpoints: mls.msg.AIAgentStep }> {
+async function wholeRound(loadNeeds: unknown[] = goodLoad, loadGaps: unknown[] = [], extra = '', prepare?: (host: { files: Record<string, StoredFile> }) => void): Promise<{ host: { files: Record<string, StoredFile> }; agent: ReturnType<typeof createAgent>; command: string; decidePrompt: string; step4: mls.msg.AgentIntent[]; endpoints: mls.msg.AIAgentStep }> {
   const host = installStudio();
   seedModule(host.files);
+  prepare?.(host);
   const agent = createAgent();
   const command = `@@agentDefsL1 ${MODULE} /fase3${extra}`;
   const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
@@ -1846,12 +1847,13 @@ interface L4Round {
 }
 
 /** A whole round on `rev1`, the L4 changed, and a round on `rev2` that asks every route again with the answers given. */
-async function l4Round(options: { mutate: (host: Host) => void; load?: unknown[]; save?: unknown[]; copy?: boolean; sameRevision?: boolean }): Promise<L4Round> {
+async function l4Round(options: { mutate: (host: Host) => void; load?: unknown[]; save?: unknown[]; copy?: boolean; sameRevision?: boolean; savedBefore?: boolean }): Promise<L4Round> {
   let revision = 'rev1';
   useRevisionReader(async () => revision);
   try {
     const round = await wholeRound();
     const before = (await readState(PROJECT, MODULE))!;
+    if (options.savedBefore) await asSavedBefore(round);
     if (options.copy !== false) seedCopy(round.host, 'rev1');
     options.mutate(round.host);
     if (!options.sameRevision) revision = 'rev2';
@@ -2309,6 +2311,71 @@ void test('d1_476 s4c: a round that stops before step 4 does not rewrite the def
     const command = `${round.command} calls=0`;
     await round.agent.beforePromptImplicit!(meta(), context(command), command);
     assert.equal(round.host.files[endpoint].content, closed, 'the def of the route with a gap is the one step 4 closed');
+  } finally {
+    useRevisionReader(async () => 'rev-test');
+  }
+});
+
+
+// ---- d1_476 s5: the notes of the round, the names of the L4 and the dry ----
+
+void test('d1_476 s5: the names of the L4 are the ones of the files the inventory reads: a name only in tobe/, or in another module with the same prefix, is missing', async () => {
+  const run = await wholeRound(goodLoad, L4_GAP, '', host => {
+    seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/tobe`, shortName: 'candidate', extension: '.defs.ts' }, 'export const definition = { "overdue": "a name only in the candidate" } as const;\n');
+    seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}Other`, shortName: 'rules', extension: '.defs.ts' }, 'export const definition = { "overdue": "a name of another module" } as const;\n');
+    seed(host.files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'improve', extension: '.defs.ts' }, 'export const improve = { "overdue": "a name only in the Improve" } as const;\n');
+  });
+  const load = (await readState(PROJECT, MODULE))!.routes.find(row => row.routeId.endsWith('.load'))!;
+  assert.equal(load.unavailable?.message, 'This route cannot answer: the module definition is missing overdue.');
+  void run;
+});
+
+void test('d1_476 s5: the notes say what the round could not tell, and what the phase 3 did not look at', async () => {
+  const run = await l4Round({
+    savedBefore: true,
+    copy: false,
+    mutate: host => {
+      touchNote(host);
+      // journeys and module.defs are not read by the phase 3: they changed between the copy and now.
+      seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/journeys`, shortName: 'workOnIt', extension: '.defs.ts' }, 'export const definition = { "step": "now" } as const;\n');
+    },
+  });
+  await finishUsecases(run);
+  const state = (await readState(PROJECT, MODULE))!;
+  assert.match((state.notes ?? []).join('\n'), /no copy of the L4 of rev1 and no slice recorded: 2 routes counted everything as changed/);
+  assert.match(reportText(state), /no copy of the L4 of rev1/);
+  // With the copy: the files outside the phase 3 that changed are listed, and the ones that did not are not.
+  const withCopy = await l4Round({
+    savedBefore: true,
+    mutate: host => {
+      seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/pipeline/releases/rev1/l4/journeys`, shortName: 'workOnIt', extension: '.defs.ts' }, 'export const definition = { "step": "before" } as const;\n');
+      seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/pipeline/releases/rev1/l4/journeys`, shortName: 'same', extension: '.defs.ts' }, 'export const definition = { "step": "same" } as const;\n');
+      seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/journeys`, shortName: 'workOnIt', extension: '.defs.ts' }, 'export const definition = { "step": "now" } as const;\n');
+      seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/journeys`, shortName: 'same', extension: '.defs.ts' }, 'export const definition = { "step": "same" } as const;\n');
+      touchNote(host);
+    },
+  });
+  // Nothing is asked again here: step 4 follows the decision.
+  assert.equal(withCopy.next.some(item => isPlan(item, 'fase3-usecase') && (item as { executionMode?: unknown }).executionMode !== undefined), false);
+  await withCopy.round.agent.beforePromptStep!(meta(), context(''), parent(), stepOf(withCopy.next, 'fase3-endpoints'), 70);
+  const notes = ((await readState(PROJECT, MODULE))!.notes ?? []).join('\n');
+  assert.match(notes, /not looked at by the phase 3 \(changed in the L4\): journeys\/workOnIt\.defs\.ts$/m);
+  assert.doesNotMatch(notes, /journeys\/same/);
+});
+
+void test('d1_476 s5: the dry says what the round would read of the L4: the revision, the copy, the direct slice of each route and what would happen to each use case', async () => {
+  const round = await wholeRound();
+  seedCopy(round.host, 'rev-test');
+  touchKeep(round.host);
+  useRevisionReader(async () => 'rev9');
+  try {
+    const dry = await round.agent.beforePromptImplicit!(meta(), context(`${round.command} dry`), `${round.command} dry`);
+    const text = JSON.stringify(dry).replaceAll('\\n', '\n');
+    assert.match(text, /L4 revision of now: rev9; the answers kept were given on: rev-test/);
+    assert.match(text, /copy of the L4 of rev-test: found/);
+    assert.match(text, /direct slice of alpha\.rows\.save: changed \(rule:keep\)/);
+    assert.match(text, /use case saveWidget: would be asked again \(extend\): direct slice changed: rule:keep/);
+    assert.equal(dry.some(item => item.type === 'prompt_ready'), false);
   } finally {
     useRevisionReader(async () => 'rev-test');
   }

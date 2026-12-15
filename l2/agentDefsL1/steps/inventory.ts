@@ -212,6 +212,47 @@ export async function readInventoryFromRelease(project: number, moduleName: stri
   return inventoryFromFiles(found);
 }
 
+/** The texts of the L4 that the inventory reads (the root and `ontology/` of the module), without the `improve.defs.ts`: the names the L4 has come from these, never from `tobe/`, `pool/`, `pipeline/` or another module. */
+export async function readL4Texts(project: number, moduleName: string): Promise<string[]> {
+  if (!/^[a-z][A-Za-z0-9]*$/u.test(moduleName)) throw new Error(`Invalid module name: ${moduleName}`);
+  const files = mls.stor.files as Record<string, StorFile | undefined>;
+  const texts: string[] = [];
+  for (const file of Object.values(files)) {
+    if (!file || Number(file.project) !== project || file.status === 'deleted') continue;
+    if (file.extension !== '.defs.ts' || !file.shortName || Number(file.level) !== 4) continue;
+    const folder = String(file.folder || '');
+    if (folder !== moduleName && folder !== `${moduleName}/ontology`) continue;
+    if (folder === moduleName && file.shortName === 'improve') continue;
+    const text = await readStorText(file, `l4/${folder}/${file.shortName}.defs.ts`);
+    if (text) texts.push(text);
+  }
+  return texts;
+}
+
+/**
+ * The files of the L4 that the phase 3 does not read (`module.defs.ts`, `workflows.defs.ts`, `journeys/`), by path, in the L4 of now or in the copy of a revision.
+ * A change in them refaz nothing, and the report says so. Null when the copy of that revision is not in the stor.
+ */
+export async function readOutsideTexts(project: number, moduleName: string, revision: string | null): Promise<Map<string, string> | null> {
+  if (revision !== null && !/^[A-Za-z0-9_-]+$/u.test(revision)) throw new Error(`Invalid revision: ${revision}`);
+  const files = mls.stor.files as Record<string, StorFile | undefined>;
+  const root = revision === null ? moduleName : `${moduleName}/pipeline/releases/${revision}/l4`;
+  const out = new Map<string, string>();
+  let any = false;
+  for (const file of Object.values(files)) {
+    if (!file || Number(file.project) !== project || file.status === 'deleted') continue;
+    if (file.extension !== '.defs.ts' || !file.shortName || Number(file.level) !== 4) continue;
+    const folder = String(file.folder || '');
+    if (folder !== root && folder !== `${root}/journeys` && folder !== `${root}/ontology`) continue;
+    any = true;
+    const outside = folder === `${root}/journeys` || (folder === root && (file.shortName === 'module' || file.shortName === 'workflows'));
+    if (!outside) continue;
+    const text = await readStorText(file, `l4/${folder}/${file.shortName}.defs.ts`);
+    out.set(`${folder === root ? '' : `${folder.slice(root.length + 1)}/`}${file.shortName}.defs.ts`, text);
+  }
+  return revision !== null && !any ? null : out;
+}
+
 export function findRoute(inventory: ModuleInventory, routeId: string): InventoryRoute {
   const matches = inventory.routes.filter(item => item.routeId === routeId || item.routeId === `${inventory.moduleName}.${routeId}`);
   if (matches.length !== 1) throw new Error(`Unknown route: ${routeId}`);

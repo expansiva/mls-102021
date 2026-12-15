@@ -2,14 +2,14 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
-import { findRoute, readInventoryFromRelease, readInventoryFromStor, type InventoryRoute, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { findRoute, readInventoryFromRelease, readInventoryFromStor, readL4Texts, readOutsideTexts, type InventoryRoute, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { legacyDefFiles } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION, type L1Authority, type L1Call, type L1EndpointDef, type L1NamedDef, type L1Need, type L1Unavailable, type L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { askUnit, inFlight, planWave, roundSettled, waitingReason, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { closeRoute } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
-import { l4NamesFrom, levelTexts, removeStaleDefs } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
+import { l4NamesFrom, removeStaleDefs } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
 import { readL4Revision, reportToImprove, type Fase3ImproveReport } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { contractShape, routeSliceInput, sliceChanges, sliceOf, unionInput, usecaseSliceInput, type Slice } from '/_102021_/l2/agentDefsL1/steps/fase3/l4Slice.js';
 import { derivedWarnings, settleLines } from '/_102021_/l2/agentDefsL1/steps/fase3/report.js';
@@ -264,12 +264,15 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     .filter(item => !only || item.routeId === only)
     .map(item => routeRow(item.routeId, item.pageId, routeReuseKey(contractSlice(item), l4Text), previous, Boolean(only) || named.has(item.routeId), { legacyKey: routeReuseKey(contractSliceLegacy(item), l4Text), shape: contractShape(item) }));
   const legacies = new Map(inventory.routes.map(item => [item.routeId, { legacyKey: routeReuseKey(contractSliceLegacy(item), l4Text), shape: contractShape(item) }]));
+  // d1_476: the L4 revision of this round, and the one the answers kept from the round before were given on.
+  const l4Now = await readL4Revision(project, moduleName);
+  const fromRevision = previous?.l4Revision ?? previous?.improve?.baseRevision ?? '';
   const sending = routes.filter(row => row.status === 'pending');
   // Step 3 of a run that resumes from a saved decision: one call per use case that is not a reuse.
   const toWrite = !only && !redecide && !sending.length && until !== 'decide' && previous?.decision?.status === 'accepted'
     ? new Set(previous.decision.decisions.filter(item => item.kind !== 'reuse').map(item => item.usecase)).size
     : 0;
-  if (dry) return dryPlan(agent, context, moduleName, project, routes, sending.length, until, redecide, toWrite);
+  if (dry) return dryPlan(agent, context, moduleName, project, routes, sending.length, until, redecide, toWrite, await dryDirectLines(project, moduleName, previous, routes, l4Now, fromRevision, legacies));
   // The cap is the agent's own limit: a round that needs more calls than the cap stops here, with the reason, before any prompt.
   if (cap !== undefined && !only) {
     const needed = await firstCallNeeded(project, moduleName, routes, previous, until, redecide);
@@ -280,9 +283,6 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
       return [opened(agent, context, moduleName, project), addStep(context, closedStep(JSON.stringify({ moduleName, project }), reason), true)];
     }
   }
-  // d1_476: the L4 revision of this round, and the one the answers kept from the round before were given on.
-  const l4Now = await readL4Revision(project, moduleName);
-  const fromRevision = previous?.l4Revision ?? previous?.improve?.baseRevision ?? '';
   const state: Fase3State = {
     generatedBy: 'agentDefsL1',
     moduleName,
@@ -898,7 +898,8 @@ async function runEndpoints(
     if (def) loaded.set(name, def);
   }
   // The gaps of the routes, grouped by what is missing (one per missing thing, whatever the route): each route names its group in the error it answers.
-  const names = l4NamesFrom(await levelTexts(project, 4, moduleName));
+  // The names of the L4 come from the files the inventory reads (the root without the Improve, and `ontology/`): a name only in `tobe/`, `pool/` or another module is not the L4's.
+  const names = l4NamesFrom(await readL4Texts(project, moduleName));
   // The family of each gap is read again from the contract of now (`l4Gap.` or `l2Contract.`): a state saved before the stamp knew the contract gets it here.
   for (const row of state.routes) {
     if ((row.status !== 'accepted' && row.status !== 'kept') || !row.gaps?.length) continue;
@@ -1023,6 +1024,8 @@ async function runEndpoints(
   await writeState(state);
   await writeCbCost(state);
   if (state.improve.why && !state.noImprove) failedNow = true;
+  state.notes = await roundNotes(state, inventory);
+  await writeState(state);
   const trace = [reportText(state), detail].filter(Boolean).join('\n');
   return [done(context, parentStep, step, hookSequential, failedNow ? 'failed' : 'completed', trace)];
 }
@@ -1694,6 +1697,7 @@ function dryPlan(
   until: 'needs' | 'decide' | undefined,
   redecide: boolean,
   toWrite: number,
+  direct: readonly string[] = [],
 ): mls.msg.AgentIntent[] {
   const lines = [
     `dry ${moduleName}${until ? ` until=${until}` : ''}: no model is called and nothing is written`,
@@ -1704,6 +1708,7 @@ function dryPlan(
     `round limit: ${2 * sending} calls; run with --max-steps ${2 * sending + 10}`,
     ...(redecide ? ['decision: asked again (1 call, 2 at most); run with --max-steps 12'] : []),
     ...(toWrite ? [`use cases to write: ${toWrite} (${toWrite} calls expected, ${2 * toWrite} at most); run with --max-steps ${2 * toWrite + 10}`] : []),
+    ...direct,
   ];
   const prompt = JSON.stringify({ moduleName, project });
   return [opened(agent, context, moduleName, project), addStep(context, closedStep(prompt, lines.join('\n')), true)];
@@ -1799,6 +1804,47 @@ async function keepEarlierAnswers(project: number, moduleName: string, names: re
   return null;
 }
 
+/**
+ * d1_476 s5, the `dry`: what the round would read of the L4 before it spends: the revision, the copy of before, the direct slice of each route it would ask (against the earlier answer)
+ * and of each use case (would it be asked again, and why). No model is called and nothing is written.
+ */
+async function dryDirectLines(project: number, moduleName: string, previous: Fase3State | null, routes: readonly Fase3RouteRow[], l4Now: string, fromRevision: string, legacies: ReadonlyMap<string, LegacyKey>): Promise<string[]> {
+  const lines = [`L4 revision of now: ${l4Now || '(unreadable)'}; the answers kept were given on: ${fromRevision || '(not recorded)'}`];
+  if (!previous) return lines;
+  const ctx: SettleContext = { before: new Map() };
+  const like: Fase3State = { ...previous, l4Revision: l4Now, fromL4Revision: fromRevision };
+  const same = Boolean(fromRevision) && fromRevision === l4Now;
+  const copy = same ? null : await inventoryBefore(like, ctx, fromRevision);
+  lines.push(same ? 'copy of the L4 of before: not needed (same revision)' : copy ? `copy of the L4 of ${fromRevision}: found` : `copy of the L4 of ${fromRevision || 'before'}: MISSING (everything counts as changed)`);
+  const now = await inventoryNow(like, ctx);
+  for (const row of routes.filter(item => item.status === 'pending')) {
+    const old = previous.routes.find(item => item.routeId === row.routeId && item.needs?.length);
+    if (!old?.needs) {
+      lines.push(`direct slice of ${row.routeId}: no earlier answer`);
+      continue;
+    }
+    const usecases = await usecasesOfRoute(like, row.routeId);
+    const input = routeSliceInput(now, row.routeId, old.needs, old.gaps ?? [], usecases);
+    let changes: string[];
+    if (same) changes = [];
+    else if (copy) changes = sliceChanges(sliceOf(copy, unionInput([routeSliceInput(copy, row.routeId, old.needs, old.gaps ?? [], usecases), input])), sliceOf(now, unionInput([routeSliceInput(copy, row.routeId, old.needs, old.gaps ?? [], usecases), input])));
+    else changes = sliceChanges(old.slice ?? null, sliceOf(now, input));
+    const found = now.routes.find(item => item.routeId === row.routeId);
+    const legacy = legacies.get(row.routeId);
+    const shape = old.shape ?? (legacy && old.key?.split(':')[0] === legacy.legacyKey.split(':')[0] ? legacy.shape : undefined);
+    if (found && shape && shape !== contractShape(found)) changes.push('contract:shape');
+    lines.push(`direct slice of ${row.routeId}: ${changes.length ? `changed (${changes.join(', ')})` : 'same'}`);
+  }
+  const names = [...new Set((previous.decision?.decisions ?? []).map(item => item.usecase).filter(Boolean))];
+  for (const name of names) {
+    const unit = await readUnit(project, moduleName, usecaseShort(name));
+    if (unit?.status !== 'accepted') continue;
+    const verdict = await usecaseRedoReason(like, name, unit, ctx);
+    lines.push(`use case ${name}: ${verdict.redo ? `would be asked again (extend): ${verdict.redo}` : 'kept'}`);
+  }
+  return lines;
+}
+
 /** A route kept with no slice or form recorded (an answer saved before they were): they are recorded now, from the L4 of now, which is the one it was kept on. */
 async function recordKeptRows(state: Fase3State): Promise<void> {
   const open = state.routes.filter(row => row.status === 'kept' && row.needs?.length && (!row.slice || !row.shape));
@@ -1811,6 +1857,37 @@ async function recordKeptRows(state: Fase3State): Promise<void> {
     if (!row.slice) row.slice = sliceOf(now, routeSliceInput(now, row.routeId, row.needs ?? [], row.gaps ?? [], await usecasesOfRoute(state, row.routeId)));
     row.l4Revision = state.l4Revision ?? '';
   }
+}
+
+/**
+ * d1_476 s5: what the report says about the round and not about one unit. What it could not tell (no copy of the L4 of before), what it kept with a warning (a use case that
+ * returns a derived field of an entity linked to one that changed), and what it did not look at (journeys, workflows, `module.defs`).
+ */
+async function roundNotes(state: Fase3State, inventory: ModuleInventory): Promise<string[]> {
+  const notes: string[] = [];
+  const from = state.fromL4Revision ?? '';
+  const missing = state.routes.filter(row => row.settle?.before === 'missing').length;
+  if (missing) notes.push(`no copy of the L4 of ${from || 'before'} and no slice recorded: ${missing} routes counted everything as changed`);
+  const changed = new Set<string>();
+  for (const row of state.routes) for (const name of row.settle?.directChanges ?? []) if (name.startsWith('entity:')) changed.add(name.slice('entity:'.length));
+  for (const row of state.usecases ?? []) for (const match of (row.redo ?? '').matchAll(/entity:([A-Za-z0-9_]+)/gu)) changed.add(match[1] ?? '');
+  const kept: Array<{ name: string; def: L1UsecaseDef }> = [];
+  for (const row of state.usecases ?? []) {
+    if (row.redo || row.status === 'pending') continue;
+    const def = row.def ?? await readUsecaseDef(state.project, state.moduleName, row.name);
+    if (def) kept.push({ name: row.name, def });
+  }
+  notes.push(...derivedWarnings(inventory, [...changed], kept));
+  if (from && state.l4Revision && from !== state.l4Revision) {
+    const before = await readOutsideTexts(state.project, state.moduleName, from);
+    if (!before) notes.push(`no copy of the L4 of ${from}: journeys, workflows and module.defs were not compared (the phase 3 does not read them)`);
+    else {
+      const now = (await readOutsideTexts(state.project, state.moduleName, null)) ?? new Map<string, string>();
+      const moved = [...new Set([...before.keys(), ...now.keys()])].filter(path => before.get(path) !== now.get(path)).sort();
+      if (moved.length) notes.push(`not looked at by the phase 3 (changed in the L4): ${moved.join(', ')}`);
+    }
+  }
+  return notes;
 }
 
 /** The earlier answer of a route, from the round before or from the unit (a round that did not settle it): kept in the unit while the model is asked again. */
