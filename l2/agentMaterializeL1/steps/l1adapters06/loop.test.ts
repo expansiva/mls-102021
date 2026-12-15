@@ -272,22 +272,32 @@ test('only, the call limit and the cost ceiling cut the fan-out', async () => {
   assert.doesNotMatch(dry, /BoxAdapter\.read_byId/);
 
   install([{ function: 'read_byId' }]);
-  const limited = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  // `calls: 1`: one call for the round. The first prompt goes; the repair would be the second and stops at the gate (the limit of the state).
+  const limited = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, calls: 1 });
   const limitOpen = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, limited, 'l1adapters06-alpha'), 2);
   const limitFan = limitOpen.find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
   assert.ok(limitFan && limitFan.type === 'add-step');
   const parent = limitFan.step as mls.msg.AIAgentStep;
   parent.stepId = 3;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const child = step(20 + attempt, 'BoxAdapter.read_byId', `fn-${attempt}`);
-    const before = await worker.beforePromptStep!(worker, ctx, parent, child, 10 + attempt, 'BoxAdapter.read_byId');
-    assert.equal(before.some(item => item.type === 'prompt_ready'), true);
-    child.interaction = { payload: [{ answer: BAD }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
-    await worker.afterPromptStep!(worker, ctx, parent, child, 30 + attempt);
-  }
+  const firstChild = step(20, 'BoxAdapter.read_byId', 'fn-0');
+  const firstBefore = await worker.beforePromptStep!(worker, ctx, parent, firstChild, 10, 'BoxAdapter.read_byId');
+  assert.equal(firstBefore.some(item => item.type === 'prompt_ready'), true);
+  // The answer is not read yet: the function is in flight and is not asked again (the host may start the next wave before the answer).
+  const waiting = await worker.beforePromptStep!(worker, ctx, parent, step(21, 'BoxAdapter.read_byId', 'fn-w'), 11, 'BoxAdapter.read_byId');
+  assert.equal(waiting.some(item => item.type === 'prompt_ready'), false);
+  assert.match(waiting.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /waiting for the answer of: BoxAdapter\.read_byId/);
+  firstChild.interaction = { payload: [{ answer: BAD }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+  await worker.afterPromptStep!(worker, ctx, parent, firstChild, 30);
   const blocked = await worker.beforePromptStep!(worker, ctx, parent, step(9, 'BoxAdapter.read_byId', 'fn'), 40, 'BoxAdapter.read_byId');
   assert.match(blocked.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /limit/);
   assert.equal(blocked.some(item => item.type === 'prompt_ready'), false);
+
+  // The cap of the round (`calls: 0`) is the agent's own limit: it stops before any prompt and says why.
+  install([{ function: 'read_byId' }]);
+  const none = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, calls: 0 });
+  const capped = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, none, 'l1adapters06-alpha'), 3);
+  assert.equal(capped.some(item => item.type === 'add-step' || item.type === 'prompt_ready'), false);
+  assert.match(capped.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /call cap reached: BoxAdapter\.read_byId needed a model call \(cap 0, round needs 1\)/);
 
   install([{ function: 'read_byId' }, { function: 'count' }]);
   const costRun = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, maxCost: 0.02 });
@@ -770,4 +780,44 @@ void test('d1_473 s5a: the adapter test file is named with the double extension,
   assert.match(source, /shortName: `\$\{adapter\.data\.entityId\}Adapter`, extension: '\.test\.ts'/u);
   assert.match(source, /shortName: `\$\{adapter\.data\.entityId\}AdapterMdmRecord`, extension: '\.test\.ts'/u);
   assert.equal(/shortName: `[^`]*\.test`/u.test(source), false);
+});
+
+test('d1_475 s3: a join that runs before the answers waits, in the first wave and in the repair wave, and asks nothing again', async () => {
+  useAdapterCompiler(async () => '');
+  install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const join = createJoin();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const phaseStep = step(4, run, 'l1adapters06-alpha');
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  const text = (items: mls.msg.AgentIntent[]): string => items.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  const child = step(9, 'BoxAdapter.read_byId', 'fn-1');
+  const sent = await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'BoxAdapter.read_byId');
+  assert.equal(sent.some(item => item.type === 'prompt_ready'), true);
+  // The host runs the join of the first wave before the answer is read: no repair wave, no compile, the round stays open.
+  const early = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, 'l1adapters06-join-alpha-1'), 3);
+  assert.equal(early.some(item => item.type === 'add-step'), false);
+  assert.match(text(early), /waiting for the answer of: BoxAdapter\.read_byId/);
+  // The answer is read (refused): the join schedules the repair of that function once.
+  child.interaction = { payload: [{ answer: BAD }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+  await worker.afterPromptStep!(worker, ctx, parent, child, 4);
+  const wave = await join.beforePromptStep!(join, ctx, phaseStep, step(11, run, 'l1adapters06-join-alpha-1'), 5);
+  const repair = wave.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+  assert.deepEqual((repair as { executionMode?: { args?: string[] } }).executionMode?.args, ['BoxAdapter.read_byId']);
+  // The repair prompt is sent; the join of that wave runs before its answer: it waits instead of opening a third wave.
+  const again = step(12, 'BoxAdapter.read_byId', 'fn-2');
+  assert.equal((await worker.beforePromptStep!(worker, ctx, parent, again, 6, 'BoxAdapter.read_byId')).some(item => item.type === 'prompt_ready'), true);
+  const waiting = await join.beforePromptStep!(join, ctx, phaseStep, step(13, run, 'l1adapters06-join-alpha-2'), 7);
+  assert.equal(waiting.some(item => item.type === 'add-step'), false);
+  assert.match(text(waiting), /waiting for the answer of: BoxAdapter\.read_byId/);
+  // A run that starts now does not reset the function nor ask it again.
+  const second = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 8);
+  assert.equal(second.some(item => item.type === 'add-step' || item.type === 'prompt_ready'), false);
+  assert.match(text(second), /waiting for the answer of: BoxAdapter\.read_byId/);
 });

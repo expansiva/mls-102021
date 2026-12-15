@@ -5,7 +5,8 @@ import { M12_L1ADAPTER_FN_AGENT_NAME, clip, errorText, parseM12StepInvocation } 
 import { m12PromptReady, m12ToolPayload, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
-import { ANSWER_SCHEMA, ANSWER_TOOL, acceptAnswer, gateCall, humanFor, isAdapterFunction, parseFunctionArg, promptText, readAnswer } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
+import { ANSWER_SCHEMA, ANSWER_TOOL, acceptAnswer, askFunction, countFunctionCall, gateCall, humanFor, isAdapterFunction, parseFunctionArg, promptText, readAnswer } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -32,8 +33,12 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const { selected } = await loadRun(parsed);
     const units = layerUnits(selected, 'l1adapters');
     if (!isAdapterFunction(units, arg)) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', `${arg} is not a function of this adapter`)];
+    // A function whose prompt is in flight (sent, answer not read) is not asked again, and one that used its calls is not asked at all (d1_475).
+    const asked = await askFunction(parsed.project, parsed.module, units, arg);
+    if (asked !== 'ask') return [updateM12Status(context, parentStep, step, hookSequential, 'completed', `No call for ${arg}: ${asked === 'waiting' ? waitingReason([arg]) : asked}`)];
     const gate = await gateCall(parsed.project, parsed.module, context.task?.PK || '', step.stepId);
     if (gate !== 'call') return [updateM12Status(context, parentStep, step, hookSequential, 'completed', `No call for ${arg}: ${gate}`)];
+    await countFunctionCall(parsed.project, parsed.module, units, arg);
     const human = await humanFor(parsed.project, parsed.module, units, arg);
     const ready = m12PromptReady(context, parentStep, { ...step, prompt: arg }, hookSequential, {
       system: promptText(),

@@ -5,7 +5,8 @@ import { M12_BUILD, M12_L1ADAPTER_FN_AGENT_NAME, M12_L1ADAPTER_JOIN_AGENT_NAME, 
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
-import { MAX_PARALLEL, emitTables, fanoutStep, functionWork, joinStep, openAdapterRun, planJoin } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
+import { MAX_PARALLEL, emitTables, fanoutStep, functionCounts, functionWork, joinStep, openAdapterRun, planJoin } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -41,6 +42,15 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
       const plan = await planJoin(parsed.project, parsed.module, units);
       if (!plan.repair.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([...lines, plan.report].join('\n'), 3000))];
       pending = plan.repair;
+    }
+    // A function with a prompt in flight (an earlier run of this round) is not reset and not asked again: it waits for its answer.
+    const flying = (await Promise.all(pending.map(arg => functionCounts(parsed.project, parsed.module, units, arg)))).filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts).map(item => item.name);
+    pending = pending.filter(arg => !flying.includes(arg));
+    if (flying.length && !pending.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([waitingReason(flying), ...lines].join('\n'), 3000))];
+    // `"calls": n` is the cap of the round: a round that needs more calls than the cap stops here with the reason, before any prompt (d1_475).
+    if (parsed.calls !== undefined && pending.length > parsed.calls) {
+      const reason = `call cap reached: ${pending[0]} needed a model call (cap ${parsed.calls}, round needs ${pending.length})`;
+      return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([reason, ...lines].join('\n'), 3000))];
     }
     await openAdapterRun(parsed, context.task?.PK || '', work.length);
     const prompt = runArgsJson(parsed);

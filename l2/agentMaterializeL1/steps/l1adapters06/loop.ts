@@ -47,6 +47,8 @@ import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.j
 export const MAX_PARALLEL = 10;
 export const PROGRESS_TITLE = '{{completed}}/{{total}} functions, failed {{failed}}';
 export const DEFAULT_MAX_COST = 5;
+import { askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+
 export const CALLS_PER_FUNCTION = 3;
 export const FAILURES_BEFORE_STOP = 2;
 /** Fan-out plus join, three times. The join of wave 3 does not open a fourth. */
@@ -388,7 +390,7 @@ export async function openAdapterRun(run: M12RunArgs, taskId: string, functions:
     moduleName: run.module,
     taskId,
     active: true,
-    limit: callLimitOf(functions),
+    limit: run.calls !== undefined ? run.calls : callLimitOf(functions),
     calls: 0,
     cost: 0,
     maxCost: run.maxCost ?? DEFAULT_MAX_COST,
@@ -400,6 +402,65 @@ export async function openAdapterRun(run: M12RunArgs, taskId: string, functions:
   await writeState(run.project, state);
   // A new run starts a new call log: the report names the calls of this run, not the history of the earlier ones.
   await writeCalls(run.project, run.module, []);
+}
+
+/** Prompts sent for one function and one input (d1_475): the child counts it before the prompt leaves, so a call in flight is visible. */
+interface CallsNote {
+  calls: number;
+  inputHash: string;
+}
+
+function callsInfo(project: number, moduleName: string, entityId: string, functionName: string): M12FileInfo {
+  return file(project, moduleName, `adapters/${entityId}/calls`, functionName, '.json');
+}
+
+function resolveFunction(units: readonly M12Unit[], arg: string): { adapter: L1AdapterDef; fn: AdapterFunction; family: 'tdm' | 'mdm' } | null {
+  const parsed = parseFunctionArg(arg);
+  const unit = parsed ? units.find(item => item.unitId === parsed.artifactId) : undefined;
+  const adapter = unit ? adapterDef(unit) : null;
+  const fn = adapter?.data.functions.find(item => item.function === parsed?.functionName);
+  const family = adapter?.data.family === 'tdm' || adapter?.data.family === 'mdm' ? adapter.data.family : null;
+  return adapter && fn && family ? { adapter, fn, family } : null;
+}
+
+/** `calls` prompts sent and `attempts` answers read for the function and its current input. `calls > attempts` is a call in flight. */
+export async function functionCounts(project: number, moduleName: string, units: readonly M12Unit[], arg: string): Promise<WaveUnit | null> {
+  const found = resolveFunction(units, arg);
+  if (!found) return null;
+  const hash = hashOf(found.fn, found.family);
+  const note = await readJson<CallsNote>(callsInfo(project, moduleName, found.adapter.data.entityId, found.fn.function));
+  const attempt = await readAttempt(project, moduleName, found.adapter.data.entityId, found.fn.function, hash);
+  return {
+    name: arg,
+    status: attempt && attempt.attempts > 0 && attempt.problems.length > 0 ? 'repair' : 'pending',
+    calls: note && note.inputHash === hash ? note.calls : 0,
+    attempts: attempt?.attempts ?? 0,
+  };
+}
+
+/** Counts the prompt that is about to leave. Only the child of that function writes its file. */
+export async function countFunctionCall(project: number, moduleName: string, units: readonly M12Unit[], arg: string): Promise<void> {
+  const found = resolveFunction(units, arg);
+  if (!found) return;
+  const hash = hashOf(found.fn, found.family);
+  const info = callsInfo(project, moduleName, found.adapter.data.entityId, found.fn.function);
+  const note = await readJson<CallsNote>(info);
+  const calls = (note && note.inputHash === hash ? note.calls : 0) + 1;
+  await writeText(info, `${JSON.stringify({ calls, inputHash: hash }, null, 2)}\n`);
+}
+
+/** The function is asked, or waits for the answer in flight, or has used its calls. */
+export async function askFunction(project: number, moduleName: string, units: readonly M12Unit[], arg: string): Promise<'ask' | 'waiting' | 'exhausted'> {
+  const counts = await functionCounts(project, moduleName, units, arg);
+  if (!counts) return 'ask';
+  const verdict = askUnit(counts);
+  return verdict.ask ? 'ask' : verdict.why;
+}
+
+/** The calls the round may still send: the `limit` of the state minus the calls sent. */
+export async function roundRoom(project: number, moduleName: string): Promise<number> {
+  const state = await readState(project, moduleName);
+  return state ? state.limit - state.calls : Number.MAX_SAFE_INTEGER;
 }
 
 export type CallGate = 'call' | 'limit' | 'cost' | 'idle';
