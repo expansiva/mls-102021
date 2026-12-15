@@ -167,24 +167,24 @@ test('the method check accepts a matching body and refuses import, a foreign cal
     ...readFn,
     capability: 'update',
     function: 'update',
-    params: [{ name: 'id', type: 'string' }, { name: 'patch', type: 'Partial<Row>' }],
+    params: [{ name: 'id', type: 'string' }, { name: 'expectedVersion', type: 'number' }, { name: 'patch', type: 'Partial<Row>' }],
     returns: 'Row',
     writes: ['data'],
   };
   const badWrite = checkAdapterMethod(
-    'async update(id: string, patch: Partial<Row>): Promise<Row> {\n  await this.repo.update({ where: { id }, patch: { secret: 1 } });\n  return patch as Row;\n}',
+    'async update(id: string, expectedVersion: number, patch: Partial<Row>): Promise<Row> {\n  await this.repo.update({ where: { id }, patch: { secret: 1 } });\n  return patch as Row;\n}',
     writing,
     allowed,
   );
   assert.ok(badWrite.some(item => item.includes('secret')), badWrite.join('\n'));
   const kept = checkAdapterMethod(
-    'async update(id: string, patch: Partial<Row>): Promise<Row> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);\n  await this.repo.update({ where: { id }, patch: this.tablePatch(existing, patch) });\n  return patch as Row;\n}',
+    'async update(id: string, expectedVersion: number, patch: Partial<Row>): Promise<Row> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);\n  await this.repo.update({ where: { id }, patch: this.tablePatch(existing, patch) });\n  return patch as Row;\n}',
     writing,
     allowed,
   );
   assert.deepEqual(kept, []);
   const barePatch = checkAdapterMethod(
-    'async update(id: string, patch: Partial<Row>): Promise<Row> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);\n  await this.repo.update({ where: { id }, patch });\n  return patch as Row;\n}',
+    'async update(id: string, expectedVersion: number, patch: Partial<Row>): Promise<Row> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);\n  await this.repo.update({ where: { id }, patch });\n  return patch as Row;\n}',
     writing,
     allowed,
   );
@@ -1111,6 +1111,7 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
     function: 'update',
     params: [
       { name: 'id', type: 'string' },
+      { name: 'expectedVersion', type: 'number' },
       { name: 'patch', type: '{ version?: number; status?: string | null; details?: { note?: string | null; code?: string | null; cadence?: { kind?: string | null; interval?: number | null } | null; tags?: string[] | null } }' },
     ],
     returns: record,
@@ -1171,7 +1172,7 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
     '  details: { note?: string | null; code?: string | null; cadence?: { kind?: string | null; interval?: number | null } | null; tags?: string[] | null };',
     '}',
     'export interface ShelfPort {',
-    '  update(id: string, patch: { version?: number; status?: string | null; details?: { note?: string | null; code?: string | null; cadence?: { kind?: string | null; interval?: number | null } | null; tags?: string[] | null } }): Promise<ShelfRecord>;',
+    '  update(id: string, expectedVersion: number, patch: { version?: number; status?: string | null; details?: { note?: string | null; code?: string | null; cadence?: { kind?: string | null; interval?: number | null } | null; tags?: string[] | null } }): Promise<ShelfRecord>;',
     '}',
     '',
   ].join('\n'));
@@ -1184,7 +1185,7 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
       findOne(input: { where: { id?: string } }): Promise<ShelfRecord | null>;
       update(input: { where: { id?: string }; patch: Partial<ShelfRecord> }): Promise<void>;
     }, ctx: undefined) => {
-      update(id: string, patch: { version?: number; status?: string | null; details?: { note?: string | null; code?: string | null; cadence?: { kind?: string | null; interval?: number | null } | null; tags?: string[] | null } }): Promise<ShelfRecord>;
+      update(id: string, expectedVersion: number, patch: { version?: number; status?: string | null; details?: { note?: string | null; code?: string | null; cadence?: { kind?: string | null; interval?: number | null } | null; tags?: string[] | null } }): Promise<ShelfRecord>;
       tablePatch(existing: ShelfRecord, patch: Partial<ShelfRecord>): Partial<ShelfRecord>;
     };
   };
@@ -1218,11 +1219,11 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
   assert.equal(flatNull.status, null);
   assert.equal(Object.values(flatNull).includes(undefined), false);
   await assert.rejects(
-    shelf.update('s1', { version: 1, details: { note: 'next' } }),
+    shelf.update('s1', 1, { version: 1, details: { note: 'next' } }),
     (error: unknown) => error instanceof AppError && error.statusCode === 409,
   );
   assert.equal(written, undefined);
-  await shelf.update('s1', { version: 3, details: { note: 'next' } });
+  await shelf.update('s1', 3, { version: 3, details: { note: 'next' } });
   assert.deepEqual(written?.details, { note: 'next', code: 'C1', cadence: { kind: 'span', interval: 7 }, tags: ['a', 'b'] });
   assert.equal(written && Object.values(written).includes(undefined), false);
   rmSync(dir, { recursive: true, force: true });

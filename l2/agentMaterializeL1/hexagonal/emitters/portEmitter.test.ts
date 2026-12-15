@@ -354,7 +354,7 @@ test('d1_479 s2: a table update and delete take id; locate and count keep where'
     },
   });
   const source = emitPort(port, 102099);
-  assert.match(source, /update\(id: string, patch:/u);
+  assert.match(source, /update\(id: string, expectedVersion: number, patch:/u);
   assert.match(source, /delete\(id: string\): Promise<void>/u);
   assert.equal(/update\(where/u.test(source), false);
   assert.equal(/delete\(where/u.test(source), false);

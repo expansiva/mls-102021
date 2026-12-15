@@ -10,9 +10,10 @@ import { fileURLToPath } from 'node:url';
 
 import { emitPort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 
+import { ddm } from '/_102034_/l4/ontology/ddm.defs.js';
 import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
-import { mdmCapabilitySignatures, tableCapabilitySignatures } from '/_102021_/l2/helpers/l1Defs/portSignatures.js';
-import { L1_PORT_ENVELOPE_KEYS, assemblePort, buildPort, functionName, refusePortFunctionNames, refuseSharedFunctionName, renderPort, tableCapabilityIds, writePort, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
+import { L1_PORT_ENVELOPE_KEYS, assemblePort, buildPort, catalogMethodParams, functionName, refusePortFunctionNames, refuseSharedFunctionName, renderPort, tableCapabilityIds, writePort, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 
 /** The eleven modules that already have an L1. agendaClinica stays out. */
 const MODULES = [
@@ -70,14 +71,34 @@ function readDef(file: string): Record<string, unknown> | null {
   }
 }
 
-test('the signature map covers every table id of the tdm and ddm catalogs', () => {
-  const tableIds = tableCapabilityIds();
-  for (const id of tableIds) assert.ok(tableCapabilitySignatures[id], id);
-  for (const id of Object.keys(tableCapabilitySignatures)) {
-    assert.equal(tableIds.includes(id) || id === 'read.mdmRecord', true, id);
+test('d1_479 s5: each catalog id exposes the catalog parameters, and boundBy role stays off the method', () => {
+  const catalogs = { mdm, tdm, ddm } as const;
+  for (const family of ['mdm', 'tdm', 'ddm'] as const) {
+    const signatures = catalogs[family].signatures;
+    if (family === 'mdm') {
+      assert.deepEqual(Object.keys(signatures).sort(), Object.keys(catalogs[family].capabilities).sort(), family);
+    } else {
+      for (const id of Object.keys(signatures)) assert.ok(id in catalogs[family].capabilities, `${family} ${id}`);
+      for (const [id, hit] of Object.entries(catalogs[family].capabilities)) {
+        if (hit.source === 'table' || id === 'read.mdmRecord') assert.ok(id in signatures, `${family} ${id}`);
+      }
+    }
+    for (const [id, signature] of Object.entries(signatures)) {
+      const exposed = catalogMethodParams(family, id);
+      assert.ok(exposed, id);
+      const expected = signature.params.filter(item => item.boundBy !== 'role').map(item => item.name);
+      assert.deepEqual(exposed.map(item => item.name), expected, `${family} ${id}`);
+      for (const param of exposed) assert.equal(param.boundBy, undefined, `${family} ${id} ${param.name}`);
+    }
+    assert.equal(catalogMethodParams(family, 'inventada'), null, family);
   }
-  const capabilities = (mdm as { capabilities?: Record<string, unknown> }).capabilities ?? {};
-  assert.deepEqual(Object.keys(mdmCapabilitySignatures).sort(), Object.keys(capabilities).sort());
+  assert.deepEqual(catalogMethodParams('mdm', 'locate.byTag'), []);
+  assert.deepEqual(catalogMethodParams('tdm', 'update')?.map(item => item.name), ['id', 'expectedVersion', 'patch']);
+  assert.equal(catalogMethodParams('mdm', 'delete')?.map(item => item.name).join(','), 'mdmId');
+  const tableIds = tableCapabilityIds();
+  for (const id of tableIds) {
+    assert.ok(catalogMethodParams('tdm', id) ?? catalogMethodParams('ddm', id), id);
+  }
 });
 
 test('one synthetic capability for each closed reason, and the account closes', () => {
@@ -651,9 +672,9 @@ test('d1_472 s6d: column locate returns the page envelope and user locate return
   assert.equal(users?.params.find(param => param.name === 'roleTagMode')?.type, '"with" | "without"');
   assert.equal(users?.params.find(param => param.name === 'status')?.type, '"Active" | "Inactive" | "Merged" | "Blocked" | "all"');
   assert.equal(users?.missingFromCatalog, undefined);
-  assert.equal(tableCapabilitySignatures['read.window']?.returns, 'Row[]');
-  assert.equal(tableCapabilitySignatures['locate.byText']?.returns, 'Row[]');
-  assert.equal(mdmCapabilitySignatures['locate.byName']?.returns, 'Row[]');
+  assert.equal(ddm.signatures['read.window'].returns, 'Row[]');
+  assert.equal(tdm.signatures['locate.byText'].returns, 'Row[]');
+  assert.equal(mdm.signatures['locate.byName'].returns, 'Row[]');
 });
 
 test('d1_472 s8: derived stays out of every write, a catalog field the record does not declare stays out, and a role with nothing to store assigns the tag', () => {

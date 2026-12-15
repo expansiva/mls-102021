@@ -7,8 +7,9 @@ import { ddm } from '/_102034_/l4/ontology/ddm.defs.js';
 import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
 
+import type { PortParam } from '/_102034_/l1/mdm/defs/ontologyTypes.js';
+
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
-import { MISSING_RUNTIME_TYPES, mdmCapabilitySignatures, tableCapabilitySignatures, type PortParam } from '/_102021_/l2/helpers/l1Defs/portSignatures.js';
 
 export type { PortParam };
 
@@ -174,6 +175,36 @@ const CATALOGS = {
   ddm: indexOf(ddm),
   mdm: indexOf(mdm),
 };
+
+const SIGNATURES = {
+  tdm: tdm.signatures,
+  ddm: ddm.signatures,
+  mdm: mdm.signatures,
+} as const;
+
+/**
+ * Parameters the port method takes for one catalog id.
+ * `null` when that family's catalog has no signature: the id is not invented.
+ * A parameter `boundBy: 'role'` stays off the method. The adapter uses its own role tag.
+ */
+function catalogSignature(family: 'mdm' | 'ddm' | 'tdm', id: string): { params: readonly PortParam[]; returns: string } | null {
+  const table = SIGNATURES[family] as Readonly<Record<string, { params: readonly PortParam[]; returns: string }>>;
+  return table[id] ?? null;
+}
+
+export function catalogMethodParams(family: 'mdm' | 'ddm' | 'tdm', id: string): PortParam[] | null {
+  const signature = catalogSignature(family, id);
+  if (!signature) return null;
+  const params: PortParam[] = [];
+  for (const item of signature.params) {
+    if (item.boundBy === 'role') continue;
+    const param: PortParam = { name: item.name, type: item.type };
+    if (item.optional) param.optional = true;
+    if (item.default !== undefined) param.default = item.default;
+    params.push(param);
+  }
+  return params;
+}
 
 /** Catalog sentence for one capability. Empty when the catalog has no sentence. */
 export function catalogSentence(id: string, family: 'mdm' | 'ddm' | 'tdm'): string {
@@ -822,11 +853,11 @@ function signatureOf(
   family: 'mdm' | 'ddm' | 'tdm',
   families: Map<string, 'mdm' | 'ddm' | 'tdm'> | null,
 ): { params: PortParam[]; returns: string; missing: string | null } {
-  const base = (family === 'mdm' ? mdmCapabilitySignatures[id] : undefined) ?? tableCapabilitySignatures[id];
-  if (!base) return seal([], '', 'signature');
-  const params = base.params.map(item => ({ ...item }));
+  const signature = catalogSignature(family, id);
+  if (!signature) return seal([], '', 'signature');
+  const params = catalogMethodParams(family, id) ?? [];
   applyWritableRecord(params, entity);
-  let returns = base.returns;
+  let returns = signature.returns;
   const setType = (name: string, type: string) => {
     const param = params.find(item => item.name === name);
     if (param) param.type = type;
@@ -955,7 +986,7 @@ export function assemblePort(
     if (id === 'edit.platformFields' && signature.missing === 'platformFields') fn.missingFromL4 = ['platformFields'];
     const writes = editWrites(id, moduleName, entity, found?.hit.sentence ?? '');
     if (writes) fn.writes = writes;
-    const missingCatalog = MISSING_RUNTIME_TYPES.filter(item => item.capability === id).map(item => item.param);
+    const missingCatalog: string[] = [];
     // The catalog names attachRole. It does not name a way to clear the role (`assign: false`).
     if (writes?.some(item => item.startsWith('roleTag:'))) missingCatalog.push('removeRole');
     if (missingCatalog.length > 0) fn.missingFromCatalog = missingCatalog;
