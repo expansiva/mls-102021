@@ -1,25 +1,9 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/join4.ts" enhancement="_blank"/>
 
-import type { L1Authority, L1Call, L1EndpointDef, L1Gap, L1Need, L1Unavailable, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import type { L1Authority, L1Call, L1EndpointDef, L1Gap, L1Need, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { ACTOR_INPUT, SESSION_ACTOR_ORIGIN, derivedFieldsWritten, isActorParam, outputKeyFor, outputMiss, outputMissKind } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
-import { isHeldLeaf } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
-
-/**
- * Convention 37, with the status the fase-3 spec fixes at 422. A gap stays in `l4Gap.`; an interpretation stays in `ambiguity.`;
- * a route the contract of the L2 and the use case cannot agree on stays in `l2Contract.` (it goes to the L2, not to the L4).
- */
-export function unavailableOf(missing: string, improve?: string): L1Unavailable {
-  const cause = improve && (improve.startsWith('l4Gap.') || improve.startsWith('ambiguity.') || improve.startsWith('l2Contract.')) ? improve : 'l4Gap.unplaced';
-  return {
-    code: 'ROUTE_UNAVAILABLE',
-    status: 422,
-    missing,
-    improve: cause,
-    convention: '37',
-  };
-}
 
 export interface CloseRouteInput {
   routeId: string;
@@ -98,8 +82,8 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
     for (const [inputName, field] of Object.entries(def.input)) {
       if (field.required && !Object.prototype.hasOwnProperty.call(args, inputName)) errors.push(`input ${inputName} has no argument`);
     }
-    // A leaf a gap holds is no part of the call (convention 37): the use case was never asked for it.
-    const asked = need.wants.filter(want => !isHeldLeaf(want, input.gaps));
+    // A route with a gap is never closed here (it answers `MODULE_DEFINITION_MISSING`), so every want is asked.
+    const asked = need.wants;
     const keys = new Map<string, string>();
     for (const want of asked) {
       // The output of the use case is named by the domain: the want is fed by the key that matches its tail, with the same cardinality.
@@ -144,8 +128,6 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
         }
       }
     }
-    // A held leaf has no origin: the route is partial there, and the gap says why.
-    if (!origin && isHeldLeaf(leaf, input.gaps)) continue;
     if (!origin) errors.push(`output ${leaf} has no origin`);
     // A collection leaf fed by a field of a record (`ficha.id` for `planos[].id`) is the wrong origin. A key that is the whole collection (`widgets`) is fine.
     else if (leaf.includes('[]') && originKey.includes('.') && !originKey.includes('[]')) errors.push(`output ${leaf} is a leaf of a collection and its origin ${origin} is a field of a record, not of a collection`);

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { L1Need, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { closeRoute, unavailableOf } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
+import { closeRoute } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
 
 const need = (patch: Partial<L1Need> = {}): L1Need => ({
   needId: 'save',
@@ -67,8 +67,6 @@ void test('fase3 step 4 fills the call from serves and closes ready', () => {
   assert.equal(reviewed.def?.output?.widget, 'save.widget');
   assert.equal(reviewed.def?.status, 'ready');
   assert.equal(reviewed.def?.authority.length, 1);
-  assert.equal(unavailableOf('missing port').improve, 'l4Gap.unplaced');
-  assert.equal(unavailableOf('missing port', 'l4Gap.total').status, 422);
 });
 
 void test('fase3 step 4 refuses a missing argument, a second writer, a derived write and a leaf without origin', () => {
@@ -86,21 +84,6 @@ void test('fase3 step 4 refuses a missing argument, a second writer, a derived w
   const query = close({ kind: 'qry', needs: [need({ writes: false })] });
   assert.equal(query.def?.authority.length, 0);
 });
-
-void test('fase3 step 4 leaves a leaf held by a gap without origin and does not ask the use case for it (convention 37)', () => {
-  const held = close({
-    needs: [need({ wants: ['widget', 'overdue'] })],
-    gaps: [{ what: 'the L4 has no overdue field', basedOn: ['overdue'], cause: 'l4Gap.overdue' }],
-    outputLeaves: ['widget', 'overdue'],
-  });
-  assert.deepEqual(held.errors, []);
-  assert.deepEqual(held.def?.calls[0]?.want, ['widget']);
-  assert.equal(held.def?.output?.widget, 'save.widget');
-  assert.equal(held.def?.output?.overdue, undefined);
-  // A leaf no gap holds still needs an origin.
-  assert.match(close({ outputLeaves: ['widget', 'other'] }).errors.join('\n'), /output other has no origin/);
-});
-
 
 void test('d1_474 s6i: step 4 gives every call the session actor, and refuses a parameter mapped to actor', () => {
   const withActor = usecase('saveWidget', { input: { code: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } } });
@@ -131,7 +114,6 @@ void test('d1_474 s6o: a cardinality difference is unfixable by step 1, any othe
   // A cardinality difference together with another error is still a return.
   const both = close({ needs: [need({ wants: ['widget.id', 'widget.name'] })], outputLeaves: ['widget.id', 'widget.name'], usecases: [withActor({ 'rows[].id': { type: 'string' } })] });
   assert.equal(both.unfixable, undefined);
-  assert.equal(unavailableOf('x', 'l2Contract.cardinality').improve, 'l2Contract.cardinality');
 });
 
 void test('d1_474 s6p: a leaf of a collection is fed by the collection, never by the field of the record with the same last name', () => {

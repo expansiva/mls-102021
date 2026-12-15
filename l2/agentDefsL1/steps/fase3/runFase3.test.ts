@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
+import { useImproveWriter, useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { checkNeeds, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
@@ -15,6 +16,11 @@ import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/step
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 
 const PROJECT = 102099;
+// The Improve store and the revision of the L4 belong to the platform: the tests give them (what is written is read back in the tests of the report).
+const improveWrites: Array<{ moduleName: string; cause?: string; baseRevision: string; priority?: string; proposedChange?: string }[]> = [];
+useRevisionReader(async () => 'rev-test');
+useImproveWriter(async (_project, _module, contributions) => { improveWrites.push([...contributions]); });
+
 const MODULE = 'alpha';
 
 interface StoredFile {
@@ -412,7 +418,8 @@ void test('fase3 decide runs after the join, sees the catalog, and skips a route
   assert.ok(decideFail);
   const refusedFile = failedHost.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/endpoints`, shortName: 'rows', extension: '.defs.ts' })];
   assert.match(refusedFile.content, /ROUTE_UNAVAILABLE/);
-  assert.match(refusedFile.content, /l4Gap\.unplaced/);
+  assert.match(refusedFile.content, /generator\.unfinished/);
+  assert.match(refusedFile.content, /"status": 501/);
   const readyFail = await agent.beforePromptStep!(meta(), context(''), parent(), decideFail.step, 6);
   const refusedPrompt = (readyFail[0] as { humanPrompt: string }).humanPrompt;
   assert.match(refusedPrompt, /List widgets/);
@@ -604,7 +611,7 @@ void test('fase3 a refused route stays unavailable and the decide sees only the 
   assert.doesNotMatch(human, /Drop this route/);
   const written = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/endpoints`, shortName: 'rows', extension: '.defs.ts' })];
   assert.match(written.content, /"status": "unavailable"/);
-  assert.match(written.content, /l4Gap\.unplaced/);
+  assert.match(written.content, /generator\.unfinished/);
 });
 
 void test('fase3 a host exception stops the round', async () => {
@@ -786,7 +793,7 @@ void test('fase3 report lists an interpretation and the unavailable line keeps i
   const state = await readState(PROJECT, MODULE);
   assert.equal(state?.routes[0].needs?.[0].interpretations[0].cause, 'ambiguity.rule.latest');
   assert.match(reportText(state!), /latest means the greatest panel value \(ambiguity\.rule\.latest\)/);
-  assert.equal(state?.routes[0].unavailable?.improve, 'ambiguity.rule.latest');
+  assert.equal(state?.routes[0].unavailable?.code, 'ROUTE_UNAVAILABLE');
 });
 
 void test('fase3 child steps have the real host shape: a clone of the fan-out step, the route id as the plain prompt and as args', async () => {
@@ -1502,3 +1509,212 @@ void test('fase3 a route is sent twice at most, even when a repair wave starts b
   assert.doesNotMatch(await send(7), /prompt_ready/);
 });
 
+
+// ---- d1_475 s5 and s6: a route with a gap answers an error; the decision holds for the other routes; the report goes to the Improve ----
+
+const L4_GAP = [{ what: 'the L4 has no overdue field', basedOn: ['widgets[].id', 'overdue'] }];
+const isPlan = (item: mls.msg.AgentIntent, planId: string): boolean => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === planId;
+const stepOf = (items: mls.msg.AgentIntent[], planId: string): mls.msg.AIAgentStep => (items.find(item => isPlan(item, planId)) as { step: mls.msg.AIAgentStep }).step;
+const stateFileKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'fase3', extension: '.json' });
+
+function listBody(): Record<string, unknown> {
+  return usecaseBody('listWidgets', [{ endpoint: `${MODULE}.rows.load`, needId: 'list', args: {} }], {
+    purpose: 'List widgets',
+    input: { actor: { type: 'string' } },
+    writes: [],
+    transaction: undefined,
+    authority: [{ actor: 'clerk', grant: 'manage', entity: 'Widget', access: 'read', disclosure: 'fullRecord', for: 'row' }],
+  });
+}
+
+function saveBody(): Record<string, unknown> {
+  return usecaseBody('saveWidget', [{ endpoint: `${MODULE}.rows.save`, needId: 'save', args: { code: 'code' } }], {
+    input: { code: { type: 'string', required: true }, actor: { type: 'string' } },
+    writes: [{ entity: 'Widget', store: 'table', operation: 'create', fields: ['code'], port: 'WidgetPort', function: 'loadById' }],
+    transaction: 'single',
+    authority: [{ actor: 'clerk', grant: 'manage', entity: 'Widget', access: 'write', disclosure: 'fullRecord', for: 'Widget' }],
+  });
+}
+
+/** A whole round with the answers given: step 1 for both routes, the decision, the use cases and step 4. */
+async function wholeRound(loadNeeds: unknown[] = goodLoad, loadGaps: unknown[] = [], extra = ''): Promise<{ host: { files: Record<string, StoredFile> }; agent: ReturnType<typeof createAgent>; command: string; decidePrompt: string; step4: mls.msg.AgentIntent[]; endpoints: mls.msg.AIAgentStep }> {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3${extra}`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = stepOf(opened, 'fase3-route');
+  const answers: Array<[string, unknown[], unknown[]]> = [[`${MODULE}.rows.save`, goodSave, []], [`${MODULE}.rows.load`, loadNeeds, loadGaps]];
+  for (const [routeId, needs, gaps] of answers) {
+    await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs, gaps) } as mls.msg.AIAgentStep, 2);
+  }
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), stepOf(opened, 'fase3-join'), 3);
+  const decide = stepOf(joined, 'fase3-decide');
+  const asked = await agent.beforePromptStep!(meta(), context(''), parent(), decide, 4);
+  const decidePrompt = String((asked[0] as { humanPrompt?: string }).humanPrompt ?? '');
+  const decisions = [
+    ...(loadGaps.length ? [] : [{ endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'listWidgets' }]),
+    { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'new', usecase: 'saveWidget' },
+  ];
+  const decided = await agent.afterPromptStep!(meta(), context(''), parent(), { ...decide, stepId: 5, interaction: decisionAnswer(decisions) } as mls.msg.AIAgentStep, 6);
+  const usecaseFan = stepOf(decided, 'fase3-usecase');
+  let id = 8;
+  for (const [name, body] of [['listWidgets', listBody()], ['saveWidget', saveBody()]] as const) {
+    if (name === 'listWidgets' && loadGaps.length) continue;
+    await agent.beforePromptStep!(meta(), context(''), usecaseFan, { stepId: id } as mls.msg.AIAgentStep, id, name);
+    await agent.afterPromptStep!(meta(), context(''), usecaseFan, { ...usecaseFan, stepId: id, prompt: name, interaction: usecaseAnswer(body) } as mls.msg.AIAgentStep, id);
+    id += 1;
+  }
+  const usecaseJoin = decided.find(item => (item as { step?: { prompt?: string } }).step?.prompt?.includes('"join":"usecases"')) as { step: mls.msg.AIAgentStep };
+  const closed = await agent.beforePromptStep!(meta(), context(''), parent(), usecaseJoin.step, 10);
+  const endpoints = stepOf(closed, 'fase3-endpoints');
+  const step4 = await agent.beforePromptStep!(meta(), context(''), parent(), endpoints, 11);
+  return { host, agent, command, decidePrompt, step4, endpoints };
+}
+
+function useCaseFile(host: { files: Record<string, StoredFile> }, name: string): StoredFile | undefined {
+  const found = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: name, extension: '.defs.ts' })];
+  return found && found.status !== 'deleted' ? found : undefined;
+}
+
+void test('d1_475 s6: a route with a gap of the L4 answers MODULE_DEFINITION_MISSING (501), asks nothing of the decide and has no use case', async () => {
+  for (const basedOn of [['widgets[].id', 'overdue'], ['overdue']]) {
+    const round = await wholeRound(goodLoad, [{ what: 'the L4 has no overdue field', basedOn }]);
+    // The gap route is no need of the decision: the decide package knows the save route only.
+    assert.doesNotMatch(round.decidePrompt, /List widgets/);
+    assert.match(round.decidePrompt, /Save the code/);
+    const state = await readState(PROJECT, MODULE);
+    const load = state!.routes.find(row => row.routeId.endsWith('.load'))!;
+    assert.equal(load.status, 'unavailable');
+    assert.equal(load.ready, false);
+    assert.equal(load.calls, undefined);
+    assert.equal(load.unavailable?.code, 'MODULE_DEFINITION_MISSING');
+    assert.equal(load.unavailable?.status, 501);
+    assert.equal(load.unavailable?.message, 'This route cannot answer: the module definition is missing overdue.');
+    assert.deepEqual(load.unavailable?.details.missing, [{ cause: 'l4Gap.overdue', what: 'the L4 has no overdue field' }]);
+    assert.equal(load.unavailable?.improve, 'l4Gap.overdue');
+    assert.equal(state!.routes.find(row => row.routeId.endsWith('.save'))?.ready, true);
+    // The route stays in the def, with the error; the use case of the gap route was never written.
+    assert.match(endpointText(round.host), /"code": "MODULE_DEFINITION_MISSING"/);
+    assert.match(endpointText(round.host), /"status": 501/);
+    assert.equal(useCaseFile(round.host, 'listWidgets'), undefined);
+    assert.ok(useCaseFile(round.host, 'saveWidget'));
+    assert.deepEqual(state!.usecases?.map(row => row.name), ['saveWidget']);
+  }
+});
+
+void test('d1_475 s6: a route that has only an interpretation is ready, and the reading goes to the Improve', async () => {
+  const reading = [{ ...goodLoad[0], interpretations: [{ reading: 'latest means the greatest panel value', basedOn: ['rule.latest'] }] }];
+  improveWrites.length = 0;
+  const round = await wholeRound(reading);
+  assert.equal((await readState(PROJECT, MODULE))?.routes.every(row => row.ready), true);
+  assert.match(endpointText(round.host), /"status": "ready"/);
+  const written = improveWrites.at(-1) ?? [];
+  assert.deepEqual(written.map(item => item.cause), ['ambiguity.rule.latest']);
+  assert.equal(written[0].baseRevision, 'rev-test');
+});
+
+void test('d1_475 s6: a use case that no route ready calls goes out of the module, one that a ready route calls stays, a file of someone else stays', async () => {
+  const round = await wholeRound();
+  const host = round.host;
+  (globalThis as unknown as { mls: { stor: { localStor: Record<string, unknown> } } }).mls.stor.localStor.deleteFile = async (file: StoredFile) => { file.status = 'deleted'; };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'handMade', extension: '.defs.ts' }, '{ "generatedBy": "outro" }');
+  assert.ok(useCaseFile(host, 'listWidgets') && useCaseFile(host, 'saveWidget'));
+  // The load route now has a gap: its use case is called by no route ready.
+  const state = JSON.parse(host.files[stateFileKey].content) as { routes: Array<{ routeId: string; status: string; ready?: boolean; gaps?: unknown[] }> };
+  const load = state.routes.find(row => row.routeId.endsWith('.load'))!;
+  (state as { active?: boolean }).active = true;
+  load.status = 'accepted';
+  load.ready = false;
+  load.gaps = [{ what: 'the L4 has no overdue field', basedOn: ['overdue'], cause: 'l4Gap.overdue' }];
+  host.files[stateFileKey].content = `${JSON.stringify(state)}\n`;
+  const again = await round.agent.beforePromptStep!(meta(), context(''), parent(), round.endpoints, 12);
+  assert.equal((again.find(item => item.type === 'update-status') as { status: string }).status, 'completed', JSON.stringify(again).slice(0, 600));
+  assert.equal(useCaseFile(host, 'listWidgets'), undefined);
+  assert.ok(useCaseFile(host, 'saveWidget'));
+  assert.ok(useCaseFile(host, 'handMade'));
+  const after = await readState(PROJECT, MODULE);
+  assert.deepEqual(after?.removed?.map(row => row.name), ['listWidgets']);
+  assert.match(reportText(after!), /removed use cases \(no route ready calls them\): listWidgets/);
+  // What was paid for it stays in the round.
+  assert.equal(after!.removed![0].cost, 0.15);
+});
+
+/** The module after a whole round, and a round that asks the load route again (`routes=`): its answer, the join, and the decide step. */
+async function secondRound(answerNeeds: unknown[], answerGaps: unknown[] = []): Promise<{ intents: mls.msg.AgentIntent[]; promptAsked: boolean; state: Fase3State | null }> {
+  const round = await wholeRound();
+  const command = `${round.command} calls=9 routes=${MODULE}.rows.load`;
+  const opened = await round.agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = stepOf(opened, 'fase3-route');
+  await round.agent.afterPromptStep!(meta(), context(''), parent(), { ...fan, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.load` }), interaction: answer(answerNeeds, answerGaps) } as mls.msg.AIAgentStep, 2);
+  const joined = await round.agent.beforePromptStep!(meta(), context(''), parent(), stepOf(opened, 'fase3-join'), 3);
+  const decide = stepOf(joined, 'fase3-decide');
+  const intents = await round.agent.beforePromptStep!(meta(), context(''), parent(), decide, 4);
+  return { intents, promptAsked: intents.some(item => item.type === 'prompt_ready'), state: await readState(PROJECT, MODULE) };
+}
+
+void test('d1_475 s6: the saved decision holds when the asked route comes back with a gap or with the same need, and is asked again when the need changed', async () => {
+  // A route asked again that comes back with a gap: nothing to decide, no use case, step 4 follows.
+  const gap = await secondRound(goodLoad, [{ what: 'the L4 has no overdue field', basedOn: ['overdue'] }]);
+  assert.equal(gap.promptAsked, false);
+  assert.equal(gap.intents.some(item => isPlan(item, 'fase3-usecase')), false, 'no use case is asked');
+  assert.equal(gap.intents.some(item => isPlan(item, 'fase3-endpoints')), true);
+  assert.equal(gap.state?.decision?.status, 'accepted');
+  // The same need: the decision holds, the use cases are settled, step 4 follows.
+  const same = await secondRound(goodLoad);
+  assert.equal(same.promptAsked, false);
+  assert.equal(same.intents.some(item => isPlan(item, 'fase3-usecase')), false);
+  assert.equal(same.intents.some(item => isPlan(item, 'fase3-endpoints')), true);
+  assert.match(JSON.stringify(same.intents), /decision kept/);
+  // Another need, no gap: the decision is asked again.
+  const other = await secondRound([{ ...goodLoad[0], purpose: 'List every widget with its code' }]);
+  assert.equal(other.promptAsked, true);
+  assert.equal(other.state?.decision, undefined);
+});
+
+void test('d1_475 s5: the report goes to the Improve with the group of the missing thing, priority must, the revision and a request; the filter on the names of the L4 does not apply', async () => {
+  improveWrites.length = 0;
+  // `code` is a field of the L4 and `overdue` is not: the group takes the name of the field, and the report is written all the same.
+  await wholeRound(goodLoad, [{ what: 'the L4 has no overdue field.', basedOn: ['code', 'overdue'] }]);
+  const written = improveWrites.at(-1) ?? [];
+  assert.equal(written.length, 1);
+  assert.equal(written[0].cause, 'l4Gap.code');
+  assert.equal(written[0].priority, 'must');
+  assert.equal(written[0].baseRevision, 'rev-test');
+  assert.equal(written[0].proposedChange, 'Change the module definition so that it states everything code needs to be applied. What is missing today: the L4 has no overdue field.');
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.improve?.written, true);
+  assert.match(reportText(state!), /improve: written on revision rev-test/);
+});
+
+void test('d1_475 s5: noimprove writes nothing and says what it would have written; an unreadable revision writes nothing and fails the step', async () => {
+  improveWrites.length = 0;
+  const skipped = await wholeRound(goodLoad, [{ what: 'the L4 has no overdue field', basedOn: ['overdue'] }], ' noimprove');
+  assert.equal(improveWrites.length, 0);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.noImprove, true);
+  assert.equal(state?.improve?.written, false);
+  assert.equal(state?.improve?.groups[0].cause, 'l4Gap.overdue');
+  assert.match(reportText(state!), /improve: NOT written \(the round asked not to write the Improve/);
+  assert.equal((skipped.step4.find(item => item.type === 'update-status') as { status: string }).status, 'completed');
+  // The revision cannot be read: nothing is written and the reason is the report, never a silence.
+  useRevisionReader(async () => { throw new Error('no snapshot'); });
+  try {
+    const broken = await wholeRound(goodLoad, [{ what: 'the L4 has no overdue field', basedOn: ['overdue'] }]);
+    assert.equal(improveWrites.length, 0);
+    assert.equal((broken.step4.find(item => item.type === 'update-status') as { status: string }).status, 'failed');
+    assert.match((await readState(PROJECT, MODULE))?.improve?.why ?? '', /current L4 revision could not be read: no snapshot/);
+  } finally {
+    useRevisionReader(async () => 'rev-test');
+  }
+});
+
+void test('d1_475 s5: dry and lost= are refused together, because freeing a unit writes', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3 dry lost=${MODULE}.rows.load`;
+  const out = await agent.beforePromptImplicit!(meta(), context(command), command);
+  assert.match(JSON.stringify(out), /`dry` writes nothing and `lost=` frees a unit/);
+  assert.equal(out.some(item => item.type === 'prompt_ready'), false);
+});

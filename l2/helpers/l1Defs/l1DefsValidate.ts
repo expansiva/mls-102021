@@ -189,9 +189,16 @@ function checkUnavailable(errors: string[], value: unknown, at: string): void {
     return;
   }
   stringField(errors, value.code, `${at} unavailable code`);
-  need(errors, typeof value.status === 'number', `${at} unavailable status must be a number`);
-  stringField(errors, value.missing, `${at} unavailable missing`);
+  need(errors, value.status === 501, `${at} unavailable status must be 501`);
+  stringField(errors, value.message, `${at} unavailable message`);
   stringField(errors, value.improve, `${at} unavailable improve`);
+  const details = isRecord(value.details) ? value.details : null;
+  need(errors, details !== null && Array.isArray(details.missing), `${at} unavailable details.missing must be a list`);
+  if (details && Array.isArray(details.missing)) {
+    for (const item of details.missing) {
+      need(errors, isRecord(item) && typeof item.cause === 'string' && typeof item.what === 'string', `${at} unavailable details.missing items need cause and what`);
+    }
+  }
 }
 
 /** English error list. Empty means the use-case def matches the fase-3 shape. */

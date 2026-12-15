@@ -40,7 +40,7 @@ function endpoint(status: 'needs' | 'ready' | 'unavailable' = 'needs'): L1Endpoi
       output: ready ? { rows: 'list.rows' } : undefined,
       authority,
       gaps: [],
-      unavailable: status === 'unavailable' ? { code: 'NO_SOURCE', status: 422, missing: 'source', improve: 'Declare the source.' } : undefined,
+      unavailable: status === 'unavailable' ? { code: 'MODULE_DEFINITION_MISSING', status: 501, message: 'This route cannot answer: the module definition is missing source.', details: { missing: [{ cause: 'l4Gap.source', what: 'there is no source' }] }, improve: 'l4Gap.source' } : undefined,
     }],
   };
 }

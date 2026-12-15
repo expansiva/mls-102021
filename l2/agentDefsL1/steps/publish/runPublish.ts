@@ -346,7 +346,7 @@ function ambiguityConflicts(routes: readonly PublishRoute[]): Array<{ cause: str
  * The endpoint and use case defs this agent wrote in an earlier generation and does not write now are removed. A file without
  * `generatedBy: agentDefsL1` is never touched.
  */
-async function removeStaleDefs(project: number, moduleName: string, written: ReadonlyArray<{ folder: string; shortName: string }>): Promise<string[]> {
+export async function removeStaleDefs(project: number, moduleName: string, written: ReadonlyArray<{ folder: string; shortName: string }>): Promise<string[]> {
   const folders = [`${moduleName}/layer_2_application/endpoints`, `${moduleName}/layer_2_application/usecases`];
   const keep = new Set(written.map(def => `${def.folder}/${def.shortName}`));
   const removed: string[] = [];
@@ -439,7 +439,7 @@ async function portTexts(project: number, moduleName: string): Promise<Map<strin
   return out;
 }
 
-async function levelTexts(project: number, level: number, moduleName: string): Promise<string[]> {
+export async function levelTexts(project: number, level: number, moduleName: string): Promise<string[]> {
   const texts: string[] = [];
   for (const file of Object.values(mls.stor.files as Record<string, StorFile | undefined>)) {
     if (!file || file.status === 'deleted' || file.project !== project || file.level !== level) continue;

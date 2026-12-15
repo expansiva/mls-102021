@@ -240,10 +240,15 @@ export interface L1Gap {
   cause: string;
 }
 
+/**
+ * The error a route answers while the module cannot (convention 37), in the shape of the platform error: `code`, `message`, `details`, status.
+ * `MODULE_DEFINITION_MISSING` says the module definition (the L4) lacks something; `ROUTE_UNAVAILABLE` says the generation of the route did not finish.
+ */
 export interface L1Unavailable {
-  code: string;
-  status: number;
-  missing: string;
+  code: 'MODULE_DEFINITION_MISSING' | 'ROUTE_UNAVAILABLE';
+  status: 501;
+  message: string;
+  details: { missing: Array<{ cause: string; what: string }>; generator?: string };
   improve: string;
   convention?: string;
 }

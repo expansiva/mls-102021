@@ -8,7 +8,10 @@ import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { legacyDefFiles } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION, type L1Authority, type L1Call, type L1EndpointDef, type L1NamedDef, type L1Need, type L1Unavailable, type L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { askUnit, inFlight, planWave, roundSettled, waitingReason, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
-import { closeRoute, unavailableOf } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
+import { closeRoute } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
+import { l4NamesFrom, levelTexts, removeStaleDefs } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
+import { reportToImprove, type Fase3ImproveReport } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
+import { gapFamily, generationUnfinishedOf, groupGaps, l4KindsOf, groupOf, missingDefinitionOf, type GapGroup4, type L4Kinds, type RouteGap } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
 import {
   WRITE_DECISION,
   decisionParameters,
@@ -113,6 +116,12 @@ export interface Fase3State {
   cap?: number;
   /** The wave a repair join schedules next, per kind of unit. Written only once a repair wave was scheduled. */
   waves?: { routes?: number; usecases?: number };
+  /** `/fase3 noimprove`: the round does not write the Improve; the report of the round carries what it would have written. */
+  noImprove?: boolean;
+  /** What step 4 reported to the Improve of the L4 (the groups of the missing things, the readings and why nothing was written, when it was not). */
+  improve?: Fase3ImproveReport;
+  /** Use cases of the module that no route `ready` calls any more, removed by the generator at step 4. */
+  removed?: Array<{ name: string; cost: number; calls: number }>;
   /** Units freed with `lost=`: the call of each stays counted as paid and its answer is not read. */
   lost?: string[];
   lastStep: number;
@@ -134,6 +143,8 @@ export interface Fase3Decision {
   samePurposePairs: PurposePair[];
   /** Step 2: the gaps of step 1 grouped by what is missing (one cause each). */
   gapGroups?: GapGroup[];
+  /** The needs the decision was made on: `endpoint\nneedId` → hash of the need. A later round keeps the decision while the needs of the routes without a gap are the same. */
+  basis?: Record<string, string>;
   model?: string;
   cost?: number;
 }
@@ -147,20 +158,24 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const tokens = tokenize(userPrompt);
   if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1 <module> /fase3.');
   // `routes=<id>,<id>` names the routes to redo (the others keep their saved answer); `dry` plans the round and sends nothing.
-  const bareOption = tokens[2] === 'dry' || tokens[2] === 'redecide' || /^calls=\d+$/u.test(tokens[2] ?? '') || /^lost=\S+$/u.test(tokens[2] ?? '');
+  const bareOption = tokens[2] === 'dry' || tokens[2] === 'redecide' || tokens[2] === 'noimprove' || /^calls=\d+$/u.test(tokens[2] ?? '') || /^lost=\S+$/u.test(tokens[2] ?? '');
   const options = tokens.slice(bareOption ? 2 : 3);
   const namedArg = options.find(item => item.startsWith('routes='));
   const dry = options.includes('dry');
   // `redecide` drops the saved decision: the decision is asked again even when every route is kept.
   const redecide = options.includes('redecide');
+  // `noimprove`: the round does not write the Improve of the L4; the report of the round says what it would have written.
+  const noImprove = options.includes('noimprove');
   // `calls=<n>` caps the model calls of the round (`calls=0`: none). The agent stops with the reason instead of asking the model.
   const capArg = options.find(item => /^calls=\d+$/u.test(item));
   const cap = capArg ? Number(capArg.slice('calls='.length)) : undefined;
   // `lost=<unit>,<unit>`: the task that held the answer of that unit's prompt is gone. Explicit, never automatic: the call stays counted as paid, the unit is freed to be asked once more.
   const lostArg = options.find(item => /^lost=\S+$/u.test(item));
   const lostNames = lostArg ? lostArg.slice('lost='.length).split(',').filter(Boolean) : [];
-  const unknownOption = options.find(item => item !== 'dry' && item !== 'redecide' && !item.startsWith('routes=') && !/^calls=\d+$/u.test(item) && !/^lost=\S+$/u.test(item));
+  const unknownOption = options.find(item => item !== 'dry' && item !== 'redecide' && item !== 'noimprove' && !item.startsWith('routes=') && !/^calls=\d+$/u.test(item) && !/^lost=\S+$/u.test(item));
   if (unknownOption) return refusalIntents(agent, context, `Unexpected extra argument: ${unknownOption}.`);
+  // A dry run writes nothing, and freeing a lost unit writes its file: the two do not go together.
+  if (dry && lostArg) return refusalIntents(agent, context, '`dry` writes nothing and `lost=` frees a unit: use one of them.');
   const moduleName = tokens[0];
   const replay = tokens[2] === 'replay';
   const stage = /^until=(needs|decide)$/u.exec(tokens[2] ?? '');
@@ -210,13 +225,15 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     limit: cap !== undefined ? cap : only ? 2 : named.size && until === 'needs' ? 2 * sending.length : 2 * routes.length + 2,
     calls: 0,
     ...(cap !== undefined ? { cap } : {}),
+    ...(noImprove ? { noImprove: true } : {}),
     ...(lost.length ? { lost } : {}),
+    ...(previous?.removed?.length ? { removed: previous.removed } : {}),
     lastStep: 0,
     project,
     ...(only ? { only } : {}),
     ...(until ? { until } : {}),
     routes,
-    decision: !only && !redecide && routes.every(row => row.status === 'kept') ? previous?.decision : undefined,
+    decision: only || redecide ? undefined : routes.every(row => row.status === 'kept') ? previous?.decision : carriedDecision(previous),
   };
   await writeState(state);
   // A new decision may name its use cases again: the units of the old one are not its answers.
@@ -352,16 +369,17 @@ export async function afterFase3(
     const found = findRoute(inventory, routeId);
     const ports = await readPorts(project, moduleName);
     const parsed = parseWriteNeeds(step.interaction && (step.interaction as { payload?: unknown }).payload);
-    const errors = checkNeeds(needsFacts(inventory, found, ports), parsed.needs, parsed.gaps);
+    const facts = needsFacts(inventory, found, ports);
+    const errors = checkNeeds(facts, parsed.needs, parsed.gaps);
     file.needs = parsed.needs;
-    file.gaps = parsed.gaps.map(stampGapCause);
+    file.gaps = parsed.gaps.map(gap => stampGapCause(gap, [...facts.inputLeaves, ...facts.outputLeaves]));
     file.attempts += 1;
     if (errors.length) {
       file.errors = errors;
       file.ready = false;
       if (file.attempts >= 2) {
         file.status = 'unavailable';
-        file.unavailable = unavailableOf(errors.join('; '), improveOfFile(file));
+        file.unavailable = generationUnfinishedOf(errors.join('; '));
       } else {
         file.status = 'repair';
       }
@@ -445,6 +463,24 @@ async function beforeDecide(
   const body = readBody(step.prompt || '');
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
+  const earlier = await readState(project, moduleName);
+  if (!earlier) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
+  // A saved decision holds while the needs of the routes without a gap are the ones it decided; with no such need there is nothing to decide (d1_475 s6).
+  // Neither asks the model: the use cases still open and step 4 follow from here.
+  const wanted = needsOf(earlier);
+  if (!wanted.length || decisionHolds(earlier, wanted)) {
+    if (earlier.decision?.status !== 'accepted') earlier.decision = decisionState('accepted', 0, [], [], [], null);
+    earlier.decision.basis = basisOf(earlier);
+    if (earlier.until === 'decide') earlier.active = false;
+    await writeState(earlier);
+    const next = await resumeSteps(context, earlier, step.prompt || '', true);
+    return [...(next ?? []), done(context, parentStep, step, hookSequential, 'completed', wanted.length ? `decision kept: the ${wanted.length} needs of the routes without a gap are the ones it decided (no model call)` : 'nothing to decide: no route without a gap has a need (no model call)')];
+  }
+  if (earlier.decision?.status === 'accepted') {
+    // The saved decision does not hold: it is asked again, from zero attempts.
+    earlier.decision = undefined;
+    await writeState(earlier);
+  }
   const capped = await capZeroReason(project, moduleName, 'step 2 (decide)');
   if (capped) return [done(context, parentStep, step, hookSequential, 'failed', capped)];
   const stopped = await countCall(project, moduleName, context.task?.PK || '', step.stepId);
@@ -496,7 +532,7 @@ async function afterDecide(
       }
       return [done(context, parentStep, step, hookSequential, 'failed', errors.join('; '))];
     }
-    state.decision = decisionState('accepted', attempts, [], parsed.decisions, parsed.samePurposePairs, call, parsed.gapGroups);
+    state.decision = { ...decisionState('accepted', attempts, [], parsed.decisions, parsed.samePurposePairs, call, parsed.gapGroups), basis: basisOf(state) };
     const report = decisionReport(parsed.decisions, parsed.samePurposePairs, state.decision.model, state.decision.cost, parsed.gapGroups);
     if (state.until === 'decide') {
       state.active = false;
@@ -721,9 +757,32 @@ async function runEndpoints(
     const def = row?.def ?? await readUsecaseDef(project, moduleName, name);
     if (def) loaded.set(name, def);
   }
+  // The gaps of the routes, grouped by what is missing (one per missing thing, whatever the route): each route names its group in the error it answers.
+  const names = l4NamesFrom(await levelTexts(project, 4, moduleName));
+  // The family of each gap is read again from the contract of now (`l4Gap.` or `l2Contract.`): a state saved before the stamp knew the contract gets it here.
+  for (const row of state.routes) {
+    if ((row.status !== 'accepted' && row.status !== 'kept') || !row.gaps?.length) continue;
+    const facts = needsFacts(inventory, findRoute(inventory, row.routeId), []);
+    row.gaps = row.gaps.map(gap => stampGapCause(gap, [...facts.inputLeaves, ...facts.outputLeaves]));
+  }
+  const groups = groupGaps(state.routes.filter(item => item.status === 'accepted' || item.status === 'kept').flatMap(item => (item.gaps ?? []).map(gap => ({ route: item.routeId, gap }))), l4KindsOf(inventory, names));
   let failedNow = false;
   for (const row of state.routes) {
     if (row.status !== 'accepted' && row.status !== 'kept') continue;
+    // A route with a gap (the L4 or the contract) is never closed: it answers the error that says what the definition lacks (d1_475 s6).
+    if (hasGap(row)) {
+      row.status = 'unavailable';
+      row.ready = false;
+      row.errors = [];
+      row.calls = undefined;
+      row.output = undefined;
+      row.authority = undefined;
+      row.unavailable = missingDefinitionOf((row.gaps ?? []).flatMap(gap => {
+        const group = groupOf(groups, row.routeId, gap);
+        return group ? [{ gap, group }] : [];
+      }), names);
+      continue;
+    }
     const found = findRoute(inventory, row.routeId);
     const kind = found.route.kind === 'cmd' ? 'cmd' : found.route.kind === 'qry' ? 'qry' : '';
     if (!kind) {
@@ -755,13 +814,14 @@ async function runEndpoints(
       if (reviewed.unfixable) {
         // The contract of the route and the use case disagree on the cardinality: step 1 cannot change that. Unavailable, for the L2.
         row.status = 'unavailable';
-        row.unavailable = unavailableOf(errors.join('; '), 'l2Contract.cardinality');
+        const group: GapGroup4 = { cause: 'l2Contract.cardinality', name: 'cardinality', family: 'l2Contract', items: [], routes: [row.routeId], whats: [] };
+        row.unavailable = missingDefinitionOf([{ gap: { what: errors.join('; '), basedOn: [], cause: group.cause }, group }], names);
         continue;
       }
       failedNow = true;
       if ((row.returns ?? 0) >= 1) {
         row.status = 'unavailable';
-        row.unavailable = unavailableOf(errors.join('; '), improveOf(row));
+        row.unavailable = generationUnfinishedOf(errors.join('; '));
       } else {
         row.returns = (row.returns ?? 0) + 1;
         row.status = 'repair';
@@ -791,13 +851,41 @@ async function runEndpoints(
     ];
   }
   await finish(state, inventory, true);
+  // A use case that no route `ready` calls any more goes out of the module (the mechanism of the `/publish`: only a def this agent wrote).
+  const keep = [...new Set(state.routes.map(row => row.page)), ...new Set(state.routes.filter(row => row.ready).flatMap(row => (row.calls ?? []).map(call => call.usecase?.name ?? '').filter(Boolean)))];
+  const stale = await removeStaleDefs(project, moduleName, [
+    ...keep.filter(name => state.routes.some(row => row.page === name)).map(name => ({ folder: `${moduleName}/layer_2_application/endpoints`, shortName: name })),
+    ...keep.filter(name => !state.routes.some(row => row.page === name)).map(name => ({ folder: `${moduleName}/layer_2_application/usecases`, shortName: name })),
+  ]);
+  const live = new Set(keep);
+  const removed = (state.removed ?? []).filter(row => !live.has(row.name));
+  for (const name of stale.map(item => item.split('/').pop() ?? item).filter(item => !state.routes.some(row => row.page === item))) {
+    if (removed.some(row => row.name === name)) continue;
+    const unit = await readUnit(project, moduleName, usecaseShort(name));
+    removed.push({ name, cost: unit?.cost ?? 0, calls: unit?.calls ?? 0 });
+  }
+  state.removed = removed;
+  recount(state);
+  // The report of the round goes to the Improve of the L4 (the groups of the missing things, the readings), unless the round asked not to.
+  state.improve = await reportToImprove({
+    project,
+    moduleName,
+    groups,
+    readings: state.routes.filter(row => row.status !== 'failed').map(row => ({ route: row.routeId, needs: row.needs ?? [] })),
+    names,
+    seenAt: new Date().toISOString(),
+    write: !state.noImprove,
+  });
+  await writeState(state);
+  await writeCbCost(state);
+  if (state.improve.why && !state.noImprove) failedNow = true;
   const trace = [reportText(state), detail].filter(Boolean).join('\n');
   return [done(context, parentStep, step, hookSequential, failedNow ? 'failed' : 'completed', trace)];
 }
 
 /** An extended def is written only when every need that calls it was accepted. */
 function callersCovered(state: Fase3State, row: Fase3UsecaseRow): boolean {
-  const calls = state.decision?.decisions.filter(item => item.usecase === row.name) ?? [];
+  const calls = liveDecisions(state).filter(item => item.usecase === row.name);
   if (!calls.length) return false;
   return calls.every(call => {
     const route = state.routes.find(item => item.routeId === call.endpoint);
@@ -809,10 +897,10 @@ function callersCovered(state: Fase3State, row: Fase3UsecaseRow): boolean {
  * Every route is settled and the saved state may hold work for a later step: a run with nothing to ask in step 1 resumes there.
  * The decision first; then the use cases still open; then step 4. Returns null when nothing is left (or `until=decide` already has its decision).
  */
-async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State, prompt: string): Promise<mls.msg.AgentIntent[] | null> {
+async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State, prompt: string, live = false): Promise<mls.msg.AgentIntent[] | null> {
   if (state.decision?.status !== 'accepted') {
     if (state.routes.some(row => row.status === 'failed' || row.status === 'pending')) return null;
-    return [addStep(context, standalone(decideStep(prompt)), true)];
+    return [addStep(context, standalone(decideStep(prompt)), !live)];
   }
   if (state.until === 'decide') return null;
   const pending: string[] = [];
@@ -835,10 +923,10 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
   }
   await writeState(state);
   if (pending.length) {
-    const fan = addStep(context, usecaseFanoutStep(prompt, pending.length), true);
+    const fan = addStep(context, usecaseFanoutStep(prompt, pending.length), !live);
     return [
       { ...fan, executionMode: { type: 'parallel', args: pending, maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
-      addStep(context, usecaseJoinStep(prompt), true),
+      addStep(context, usecaseJoinStep(prompt), !live),
     ];
   }
   if (waiting.length) {
@@ -846,7 +934,7 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
     state.stopped = waitingReason(waiting);
     state.active = false;
     await writeState(state);
-    return [addStep(context, closedStep(prompt, state.stopped), true)];
+    return [addStep(context, closedStep(prompt, state.stopped), !live)];
   }
   if (settled) {
     // Every unit is settled: join them here. A join step of its own would end the run, and the step it adds is refused (HTTP 409: the parent is completed; measured 15/12).
@@ -860,19 +948,19 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
       state.stopped = `accepted without artifact: ${round.withoutArtifact.join(', ')}`;
       state.active = false;
       await writeState(state);
-      return [addStep(context, closedStep(prompt, state.stopped), true)];
+      return [addStep(context, closedStep(prompt, state.stopped), !live)];
     }
     await writeState(state);
-    return [addStep(context, standalone(endpointsStep(prompt)), true)];
+    return [addStep(context, standalone(endpointsStep(prompt)), !live)];
   }
-  if (state.routes.some(row => (row.status === 'accepted' || row.status === 'kept') && !row.ready)) return [addStep(context, standalone(endpointsStep(prompt)), true)];
+  if (state.routes.some(row => (row.status === 'accepted' || row.status === 'kept') && !row.ready)) return [addStep(context, standalone(endpointsStep(prompt)), !live)];
   return null;
 }
 
 function openUsecases(state: Fase3State): string[] {
   const rows: Fase3UsecaseRow[] = [];
   const seen = new Set<string>();
-  for (const decision of state.decision?.decisions ?? []) {
+  for (const decision of liveDecisions(state)) {
     if (!decision.usecase || seen.has(decision.usecase)) continue;
     seen.add(decision.usecase);
     if (decision.kind === 'reuse') {
@@ -952,14 +1040,6 @@ async function writeUnit(project: number, moduleName: string, shortName: string,
   await writeText(unitInfo(project, moduleName, shortName), `${JSON.stringify(unit, null, 2)}\n`);
 }
 
-function improveOfFile(file: Fase3UnitFile): string | undefined {
-  for (const need of file.needs ?? []) {
-    const cause = need.interpretations?.find(item => item.cause.startsWith('ambiguity.'))?.cause;
-    if (cause) return cause;
-  }
-  return file.gaps?.[0]?.cause;
-}
-
 async function mergeRouteFiles(state: Fase3State): Promise<void> {
   for (const row of state.routes) {
     if (row.reason === 'kept') continue;
@@ -998,14 +1078,17 @@ function recount(state: Fase3State): void {
   const routes = state.routes.reduce((sum, row) => sum + (row.reason === 'kept' ? 0 : row.modelCalls ?? 0), 0);
   const decide = state.decision?.attempts ?? 0;
   const usecases = (state.usecases ?? []).reduce((sum, row) => sum + (row.reason === 'kept' ? 0 : row.modelCalls ?? 0), 0);
-  state.calls = routes + decide + usecases;
+  // What was paid for a use case that went out of the module stays in the round.
+  const removed = (state.removed ?? []).reduce((sum, row) => sum + row.calls, 0);
+  state.calls = routes + decide + usecases + removed;
 }
 
 function roundCost(state: Fase3State): number {
   const routes = state.routes.reduce((sum, row) => sum + (row.cost ?? 0), 0);
   const decide = state.decision?.cost ?? 0;
   const usecases = (state.usecases ?? []).reduce((sum, row) => sum + (row.cost ?? 0), 0);
-  return routes + decide + usecases;
+  const removed = (state.removed ?? []).reduce((sum, row) => sum + row.cost, 0);
+  return routes + decide + usecases + removed;
 }
 
 /** The units of a wave as the auxiliary sees them: `calls` prompts sent, `attempts` answers read. */
@@ -1022,7 +1105,7 @@ async function cutRoute(state: Fase3State, row: Fase3RouteRow, because = `FASE3_
   row.status = 'unavailable';
   row.errors = [message];
   row.ready = false;
-  row.unavailable = unavailableOf(message, improveOf(row));
+  row.unavailable = generationUnfinishedOf(message);
   row.attempts = Math.max(row.attempts, 2);
   state.stopped = message;
   await writeUnit(state.project, state.moduleName, routeShort(row.routeId), {
@@ -1087,10 +1170,46 @@ async function finish(state: Fase3State, inventory: ModuleInventory, close = tru
   await writeState(state);
 }
 
+/** A gap of the L4 or of the contract: the route answers `MODULE_DEFINITION_MISSING`. An interpretation (`ambiguity.`) is not a gap and does not drop the route. */
+function hasGap(row: Fase3RouteRow): boolean {
+  return (row.gaps ?? []).some(gap => gapFamily(gap) !== '');
+}
+
+/** The decisions of the routes without a gap: the others call no use case. */
+function liveDecisions(state: Fase3State): DecisionRow[] {
+  const gapped = new Set(state.routes.filter(hasGap).map(row => row.routeId));
+  return (state.decision?.decisions ?? []).filter(item => !gapped.has(item.endpoint));
+}
+
+/** The hash of what a decision was made on, per need. */
+function basisOf(state: Fase3State): Record<string, string> {
+  const basis: Record<string, string> = {};
+  for (const need of needsOf(state)) basis[`${need.endpoint}\n${need.needId}`] = needHash(need);
+  return basis;
+}
+
+function needHash(need: DecisionNeed): string {
+  return routeReuseKey(JSON.stringify({ purpose: need.purpose, params: need.params, wants: need.wants, writes: need.writes, rules: need.rules }), '');
+}
+
+/** The saved decision goes into a round where a route is asked again: it is kept while the needs of the routes without a gap are the ones it decided. */
+function carriedDecision(previous: Fase3State | null): Fase3Decision | undefined {
+  if (!previous?.decision || previous.decision.status !== 'accepted') return undefined;
+  return { ...previous.decision, basis: previous.decision.basis ?? basisOf(previous) };
+}
+
+function decisionHolds(state: Fase3State, needs: readonly DecisionNeed[]): boolean {
+  const decision = state.decision;
+  if (!decision || decision.status !== 'accepted' || !decision.basis) return false;
+  return needs.every(need => decision.basis?.[`${need.endpoint}\n${need.needId}`] === needHash(need)
+    && decision.decisions.some(item => item.endpoint === need.endpoint && item.needId === need.needId));
+}
+
 function needsOf(state: Fase3State): DecisionNeed[] {
   const needs: DecisionNeed[] = [];
   for (const row of state.routes) {
-    if (row.status !== 'accepted' && row.status !== 'kept') continue;
+    // A route with a gap answers `MODULE_DEFINITION_MISSING`: its needs go to no decision and to no use case (d1_475 s6).
+    if ((row.status !== 'accepted' && row.status !== 'kept') || hasGap(row)) continue;
     for (const need of row.needs ?? []) {
       needs.push({
         endpoint: row.routeId,
@@ -1118,7 +1237,7 @@ function reuseBasis(inventory: ModuleInventory, ports: readonly PortFunction[]):
 function gapsOf(state: Fase3State): DecisionGap[] {
   const gaps: DecisionGap[] = [];
   for (const row of state.routes) {
-    if (row.status !== 'accepted' && row.status !== 'kept') continue;
+    if ((row.status !== 'accepted' && row.status !== 'kept') || hasGap(row)) continue;
     for (const gap of row.gaps ?? []) gaps.push({ endpoint: row.routeId, what: gap.what, basedOn: [...gap.basedOn] });
   }
   return gaps;
@@ -1157,7 +1276,7 @@ function toDef(inventory: ModuleInventory, row: Fase3RouteRow): L1EndpointDef {
       calls: [],
       authority: [],
       gaps: row.gaps ?? [],
-      unavailable: row.unavailable ?? unavailableOf(row.errors.join('; ') || 'the route was refused', improveOf(row)),
+      unavailable: row.unavailable ?? generationUnfinishedOf(row.errors.join('; ') || 'the route was refused'),
     };
   }
   if (row.ready && row.calls && row.output) {
@@ -1239,7 +1358,7 @@ async function replayRoutes(
     if (!saved?.needs) {
       row.status = 'unavailable';
       row.errors = ['no saved answer to replay'];
-      row.unavailable = unavailableOf('no saved answer to replay');
+      row.unavailable = generationUnfinishedOf('no saved answer to replay');
     } else {
       // Answers saved before `paging` and `interpretations` were required carry neither: read them as not paged and with no reading.
       const needs = saved.needs.map(need => ({ ...need, interpretations: need.interpretations ?? [], paging: need.paging ?? null }));
@@ -1254,7 +1373,7 @@ async function replayRoutes(
       row.ready = false;
       if (errors.length) {
         row.status = 'unavailable';
-        row.unavailable = unavailableOf(errors.join('; '), improveOf(row));
+        row.unavailable = generationUnfinishedOf(errors.join('; '));
       } else {
         row.status = 'accepted';
       }
@@ -1289,20 +1408,11 @@ function routeRow(routeId: string, page: string, key: string, previous: Fase3Sta
   // A route that step 4 returned (`returns`) and whose answer was never read: step 4 is done again by code before step 1 is asked again.
   const returned = previous?.routes.find(row => row.routeId === routeId && row.status === 'repair' && (row.returns ?? 0) >= 1 && row.needs?.length);
   if (returned && returned.key === key && !named) return { ...returned, reason: 'kept', status: 'kept', errors: [] };
-  // A route unavailable for the contract of the L2 (not for the L4) is not a step 1 problem: step 4 is done again for it, and it stays unavailable while the contract does.
-  const contract = previous?.routes.find(row => row.routeId === routeId && row.status === 'unavailable' && row.unavailable?.improve.startsWith('l2Contract.') && row.needs?.length);
+  // A route unavailable for a gap (the L4 or the contract of the L2) is not a step 1 problem: step 4 is done again for it, and it stays unavailable while the contract and the L4 do.
+  const contract = previous?.routes.find(row => row.routeId === routeId && row.status === 'unavailable' && (row.unavailable?.code === 'MODULE_DEFINITION_MISSING' || row.unavailable?.improve.startsWith('l2Contract.')) && row.needs?.length);
   if (contract && contract.key === key && !named) return { ...contract, reason: 'kept', status: 'kept', errors: [], unavailable: undefined };
   const reason = named && prior && prior.key === key ? 'redo: target' : prior ? 'redo: package changed' : 'new';
   return { routeId, page, key, reason, status: 'pending', attempts: 0, errors: [] };
-}
-
-/** The Improve line of a route: an interpretation (`ambiguity.`) when the need declared one, otherwise the gap. */
-function improveOf(row: Fase3RouteRow): string | undefined {
-  for (const need of row.needs ?? []) {
-    const cause = need.interpretations?.find(item => item.cause.startsWith('ambiguity.'))?.cause;
-    if (cause) return cause;
-  }
-  return row.gaps?.[0]?.cause;
 }
 
 /** The first phase of the round that needs the model, and how many calls it needs; null when nothing does. */
@@ -1388,6 +1498,14 @@ export function reportText(state: Fase3State): string {
     lines.push(decisionReport(state.decision.decisions, state.decision.samePurposePairs, state.decision.model, state.decision.cost, state.decision.gapGroups ?? []));
   }
   if (state.usecases?.length) lines.push(usecaseReport(state.usecases));
+  if (state.improve) {
+    const improve = state.improve;
+    lines.push(improve.written ? `improve: written on revision ${improve.baseRevision}` : `improve: NOT written (${improve.why ?? 'nothing to report'})`);
+    for (const group of improve.groups) lines.push(`improve ${group.cause} (${group.routes.length} routes): ${group.proposedChange}`);
+    for (const reading of improve.readings) lines.push(`improve ${reading.cause} (${reading.routes.length} routes)`);
+    for (const item of improve.contract) lines.push(`for the L2 ${item.cause} (${item.routes.join(', ')}): ${item.what.join(' ')}`);
+  }
+  if (state.removed?.length) lines.push(`removed use cases (no route ready calls them): ${state.removed.map(row => row.name).join(', ')}`);
   if (state.lost?.length) lines.push(`lost: ${state.lost.join(', ')} (the call of each is counted as paid; its answer is not read)`);
   if (state.stopped) lines.push(state.stopped);
   lines.push(`round calls ${state.calls} cost ${roundCost(state)}`);
