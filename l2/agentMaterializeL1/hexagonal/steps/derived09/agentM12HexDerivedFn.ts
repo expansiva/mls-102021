@@ -1,10 +1,10 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerivedFn.ts" enhancement="_blank"/>
 
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import { clip, errorText, parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
+import { M12_HEX_DERIVED_FN_AGENT_NAME, clip, errorText, parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { m12PromptReady, m12ToolPayload, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { ANSWER_SCHEMA, ANSWER_TOOL, DERIVED_FN_AGENT_NAME, acceptDerived, askDerived, countDerivedCall, gateCall, humanFor, loadDerivedDefs } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/loopDerived.js';
+import { ANSWER_SCHEMA, ANSWER_TOOL, acceptDerived, askDerived, countDerivedCall, gateCall, humanFor, loadDerivedDefs } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/loopDerived.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 const PROMPT = `# The body of one derived fill
@@ -23,7 +23,7 @@ The package gives the def. Do what it says and nothing more:
 
 export function createAgent(): IAgentAsync {
   return {
-    agentName: DERIVED_FN_AGENT_NAME,
+    agentName: M12_HEX_DERIVED_FN_AGENT_NAME,
     agentProject: 102021,
     agentFolder: 'agentMaterializeL1/hexagonal/steps/derived09',
     agentDescription: 'Write the body of one derived fill. Never fails the fan-out and never adds a step.',

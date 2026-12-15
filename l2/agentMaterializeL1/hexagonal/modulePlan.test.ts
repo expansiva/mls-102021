@@ -40,6 +40,7 @@ function newModule(files: Record<string, FakeFile>): void {
   put(files, 'newMod/layer_2_application/endpoints', 'loans', '.defs.ts', plain('l1Endpoint', { page: 'loans', contract: 'x', routes: [] }));
   put(files, 'newMod/layer_2_application/usecases', 'LendBook', '.defs.ts', plain('l1Usecase', { usecaseId: 'LendBook' }));
   put(files, 'newMod/layer_1_external', 'assembly', '.defs.ts', plain('l1Assembly', { moduleName: 'newMod' }));
+  put(files, 'newMod/layer_2_application/derived', 'OrderDerived', '.defs.ts', plain('l1Derived', { entityId: 'Order', fields: [] }));
 }
 
 void test('d1_477 s3: the reader of the old path does not stumble on the endpoints, the use cases and the assembly of the new one: a module only of new defs has no unit and no problem', async () => {
@@ -58,7 +59,7 @@ void test('d1_477 s3: a module only of old defs reads as it always did (no probl
   assert.deepEqual(loaded.units.map(unit => unit.layer), ['external', 'adapter']);
 });
 
-void test('d1_477 s3: a def that is invalid is still a problem: only the three plain types of the new path are left to it', async () => {
+void test('d1_477 s3: a def that is invalid is still a problem: only the plain types of the new path are left to it', async () => {
   const files = install();
   newModule(files);
   put(files, 'newMod/layer_2_application/endpoints', 'broken', '.defs.ts', 'export const definition = { "artifactType": "other" } as const;\n');

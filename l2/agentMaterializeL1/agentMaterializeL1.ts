@@ -6,6 +6,9 @@ import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/agentM12Endp
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecases.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseFn.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseJoin.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerived.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerivedFn.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerivedJoin.js';
 import { M12_AGENT_NAME, M12_BUILD, M12_LAYERS, M12_HELP, buildM12PlannedSteps, isM12PhasePlanId, parseM12MessageInvocation, type M12Layer, type M12Request } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, m12Result, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { EMITTER_TARGET_FORMS, emitterTargetLayer, loadModuleUnits, registersModule, requestModules, selectUnits, selectedLayers, storEntries, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';

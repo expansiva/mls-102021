@@ -12,10 +12,6 @@ import { derivedPackage, readDerivedAnswer, type DerivedAnswer } from '/_102021_
 
 export { ANSWER_SCHEMA, ANSWER_TOOL } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/derivedPackage.js';
 
-/** Names live here until s2cb2 puts them next to the use-case agent names. */
-export const DERIVED_FN_AGENT_NAME = 'agentM12HexDerivedFn' as const;
-export const DERIVED_JOIN_AGENT_NAME = 'agentM12HexDerivedJoin' as const;
-
 export const MAX_PARALLEL = 10;
 export const MAX_WAVES = 3;
 /** The cost ceiling of a round, in USD, when the command gives none. */
@@ -79,6 +75,15 @@ const fresh = (hash: string): UnitFile => ({ defHash: hash, calls: 0, attempts: 
 export async function readUnit(io: EndpointsIo, moduleName: string, entityId: string, hash: string): Promise<UnitFile> {
   const saved = await readJson<UnitFile>(io, unitRef(moduleName, entityId));
   return saved && saved.defHash === hash ? saved : fresh(hash);
+}
+
+/** `force` or `only` asks again: the record of the entity starts over, unless a call is still in flight. */
+export async function resetDerivedRound(io: EndpointsIo, moduleName: string, entityId: string, reopen: boolean): Promise<void> {
+  const found = (await loadDerivedDefs(io, moduleName)).defs.get(entityId);
+  if (!found || !reopen) return;
+  const unit = await readUnit(io, moduleName, entityId, found.hash);
+  if (unit.calls > unit.attempts) return;
+  await writeJson(io, unitRef(moduleName, entityId), fresh(found.hash));
 }
 
 export function waveUnit(entityId: string, unit: UnitFile): WaveUnit {

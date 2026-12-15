@@ -5,7 +5,7 @@ import test from 'node:test';
 
 import { buildDerivedDef, type L1DerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 import { emitDerivedFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
-import { checkDerivedBody, writtenPaths } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/checkDerivedBody.js';
+import { checkDerivedBody, recordFieldPaths, writtenPaths } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/checkDerivedBody.js';
 import { ANSWER_SCHEMA, derivedPackage, readDerivedAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/derivedPackage.js';
 
 const PROJECT = 9004;
@@ -29,27 +29,20 @@ const counted = buildDerivedDef('Shelf', [
 ]);
 
 const TOTAL_BODY = [
-  'const out = [];',
-  'for (const record of records) {',
+  'for (let index = 0; index < next.length; index += 1) {',
+  '  const record = records[index];',
   '  const lines = await ports.line.listByOrder(record.id);',
   '  let total = 0;',
   '  for (const line of lines) total += line.details.amount;',
-  '  const next = { ...record, details: { ...record.details } };',
-  '  next.details.total = total;',
-  '  out.push(next);',
+  '  next[index].details.total = total;',
   '}',
-  'return out;',
 ].join('\n');
 
 const COUNT_BODY = [
-  'const out = [];',
-  'for (const record of records) {',
-  '  const bins = await ports.bin.listOpen(record.id);',
-  '  const next = { ...record, details: { ...record.details } };',
-  '  next.details.openCount = bins.length;',
-  '  out.push(next);',
+  'for (let index = 0; index < next.length; index += 1) {',
+  '  const bins = await ports.bin.listOpen(records[index].id);',
+  '  next[index].details.openCount = bins.length;',
   '}',
-  'return out;',
 ].join('\n');
 
 const answer = (body: string, unexplained: string[] = []) => ({ body, helpers: '', unexplained });
@@ -81,7 +74,7 @@ void test('d1_477 s2ca: a value with no account in the def is refused, and so is
   const bare = { ...total, fields: [{ field: 'details.score', answer: 'computed', rules: [], from: ['details.total'], how: '   ', list: 'One read.', ports: ['LinePort.listByOrder'] }] } as L1DerivedDef;
   assert.throws(() => derivedPackage({ def: bare, project: PROJECT, moduleName: MODULE, portSources: { Order: portOf('Order', 'read_byId'), Line: portOf('Line', 'listByOrder') }, rules: {} }), /the field details\.score of Order has no account in the def/u);
   assert.match(checkDerivedBody(total, answer(TOTAL_BODY, ['details.score'])).join('\n'), /unexplained: the field details\.score has no account in the def/u);
-  const wrotePlatform = TOTAL_BODY.replace('next.details.total = total;', 'next.details.total = total;\n  next.details.ownerEmail = lines[0].id;');
+  const wrotePlatform = TOTAL_BODY.replace('next[index].details.total = total;', 'next[index].details.total = total;\n  next[index].details.ownerEmail = lines[0].id;');
   assert.match(checkDerivedBody(total, answer(wrotePlatform)).join('\n'), /the field details\.ownerEmail is platform: the body does not write it/u);
 });
 
@@ -89,20 +82,17 @@ void test('d1_477 s2ca r1: a comparison is not a write; a platform field that is
   const sample = "if (item.status === 'open' && a.b == 1) { next.details.total = 1; } const f = (x) => x.y;";
   assert.deepEqual(writtenPaths(sample), ['details.total']);
   const compared = [
-    'const out = [];',
-    'for (const record of records) {',
+    'for (let index = 0; index < next.length; index += 1) {',
+    '  const record = records[index];',
     "  if (record.details.ownerEmail === 'open' && record.details.amount == 1 && record.details.openCount >= 0) {",
     '    const lines = await ports.line.listByOrder(record.id);',
-    '    const next = { ...record, details: { ...record.details } };',
-    '    next.details.total += lines.length;',
-    '    out.push(next);',
+    '    next[index].details.total += lines.length;',
     '  }',
     '}',
     'const read = (x) => x.details.ownerEmail;',
-    'return out;',
   ].join('\n');
   assert.deepEqual(checkDerivedBody(total, answer(compared)), []);
-  const wrotePlatform = compared.replace('next.details.total += lines.length;', 'next.details.ownerEmail = lines[0].id;\n    next.details.total = lines.length;');
+  const wrotePlatform = compared.replace('next[index].details.total += lines.length;', 'next[index].details.ownerEmail = lines[0].id;\n    next[index].details.total = lines.length;');
   assert.match(checkDerivedBody(total, answer(wrotePlatform)).join('\n'), /the field details\.ownerEmail is platform: the body does not write it/u);
 });
 
@@ -110,7 +100,7 @@ void test('d1_477 s2ca: a missing port or rule stops the package, and a mutated 
   const base = { def: total, project: PROJECT, moduleName: MODULE, portSources: { Order: portOf('Order', 'read_byId'), Line: portOf('Line', 'listByOrder') }, rules: { sumOfLines: 'x' } };
   assert.throws(() => derivedPackage({ ...base, portSources: { Order: portOf('Order', 'read_byId') } }), /the port of Line is not in the module/u);
   assert.throws(() => derivedPackage({ ...base, rules: {} }), /the rule sumOfLines cited by Order is not in the L4/u);
-  assert.match(checkDerivedBody(total, answer(TOTAL_BODY.replace('const next = { ...record, details: { ...record.details } };\n  next.details.total = total;', 'record.details.total = total;'))).join('\n'), /the input record is mutated/u);
+  assert.match(checkDerivedBody(total, answer(TOTAL_BODY.replace('next[index].details.total = total;', 'record.details.total = total;'))).join('\n'), /the input record is mutated/u);
   assert.match(checkDerivedBody(total, answer(`${TOTAL_BODY}\nawait ports.line.other(records[0].id);`)).join('\n'), /ports\.line\.other is not a port of the def/u);
   assert.match(checkDerivedBody(total, answer(TOTAL_BODY.replace('ports.line.listByOrder', 'ports.line.missing'))).join('\n'), /ports\.line\.listByOrder is in the def and the body never calls it/u);
   assert.match(checkDerivedBody(total, answer(`const x = ctx;\n${TOTAL_BODY}`)).join('\n'), /forbidden: ctx/u);
@@ -118,4 +108,51 @@ void test('d1_477 s2ca: a missing port or rule stops the package, and a mutated 
   assert.match(checkDerivedBody(total, answer(`${TOTAL_BODY}\nimport x from 'node:fs';`)).join('\n'), /forbidden: node:\*/u);
   assert.deepEqual(readDerivedAnswer([{ type: 'flexible', result: { toolName: 'writeDerived', arguments: JSON.stringify(answer(TOTAL_BODY)) } }]), answer(TOTAL_BODY));
   assert.deepEqual(ANSWER_SCHEMA.required, ['body', 'helpers', 'unexplained']);
+});
+
+function freezeDeep<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    for (const child of Object.values(value as object)) freezeDeep(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+void test('d1_477 s2ca r2: the code copies the records, a local accumulator is not a field, and a write on records is refused', async () => {
+  const reduced = [
+    'const acc = records.reduce((sum, record) => { sum.total += record.details.amount; return sum; }, { total: 0 });',
+    'for (let index = 0; index < next.length; index += 1) {',
+    '  const lines = await ports.line.listByOrder(records[index].id);',
+    '  next[index].details.total = acc.total + lines.length;',
+    '}',
+  ].join('\n');
+  assert.deepEqual(checkDerivedBody(total, answer(reduced)), []);
+  const wrotePlatform = reduced.replace('next[index].details.total = acc.total + lines.length;', 'next[index].details.ownerEmail = lines[0].id;');
+  assert.match(checkDerivedBody(total, answer(wrotePlatform)).join('\n'), /the field details\.ownerEmail is platform: the body does not write it/u);
+  const wroteRecords = reduced.replace('next[index].details.total = acc.total + lines.length;', 'records[index].details.total = acc.total;');
+  assert.match(checkDerivedBody(total, answer(wroteRecords)).join('\n'), /the input record is mutated/u);
+  const paths = recordFieldPaths(portOf('Order', 'read_byId'), 'Order');
+  assert.deepEqual(paths, ['details.amount', 'details.openCount', 'details.ownerEmail', 'details.total', 'id']);
+  const wroteId = `${reduced}\nnext[0].id = 'other';`;
+  assert.match(checkDerivedBody(total, answer(wroteId), paths).join('\n'), /the field id is not a computed field of the def/u);
+  assert.match(checkDerivedBody(total, answer(`${reduced}\nreturn next;`)).join('\n'), /the body returns: the code returns next/u);
+
+  const source = emitDerivedFile(total, { body: TOTAL_BODY, helpers: '' }, PROJECT, MODULE);
+  assert.match(source, /const next = structuredClone\(records\) as OrderRecord\[\];/u);
+  assert.match(source, /return next;/u);
+  const javascript = source
+    .replace(/^import .*$/gmu, '')
+    .replace(/^\/\/\/.*$/gmu, '')
+    .replace(/:\s*readonly OrderRecord\[\]/gu, '')
+    .replace(/:\s*\{ line: LinePort; \}/gu, '')
+    .replace(/:\s*Promise<OrderRecord\[\]>/gu, '')
+    .replace(/ as OrderRecord\[\]/gu, '');
+  const loaded = await import(`data:text/javascript,${encodeURIComponent(javascript)}`);
+  const input = freezeDeep([{ id: 'order-1', details: { amount: 1, total: 0, openCount: 0, ownerEmail: 'owner@ledger.test' } }]);
+  const before = JSON.stringify(input);
+  const filled = await loaded.fillOrderDerived(input, {
+    line: { listByOrder: async () => [{ id: 'line-1', details: { amount: 4, total: 0, openCount: 0, ownerEmail: '' } }] },
+  });
+  assert.equal(filled[0].details.total, 4);
+  assert.equal(JSON.stringify(input), before);
 });

@@ -1,15 +1,15 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerivedJoin.ts" enhancement="_blank"/>
 
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import { clip, errorText, parseM12StepInvocation, runArgsJson } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
+import { M12_HEX_DERIVED_FN_AGENT_NAME, M12_HEX_DERIVED_JOIN_AGENT_NAME, clip, errorText, parseM12StepInvocation, runArgsJson } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { planWave, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { DERIVED_FN_AGENT_NAME, DERIVED_JOIN_AGENT_NAME, MAX_PARALLEL, MAX_WAVES, derivedWork, fanoutStep, joinStep, repairList, roundRoom, unitCounts } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/loopDerived.js';
+import { MAX_PARALLEL, MAX_WAVES, derivedWork, fanoutStep, joinStep, repairList, roundRoom, unitCounts } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/loopDerived.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
   return {
-    agentName: DERIVED_JOIN_AGENT_NAME,
+    agentName: M12_HEX_DERIVED_JOIN_AGENT_NAME,
     agentProject: 102021,
     agentFolder: 'agentMaterializeL1/hexagonal/steps/derived09',
     agentDescription: 'Join the derived fills after the parallel calls and open a repair wave for the ones the conference or the compiler sent back',
@@ -39,8 +39,8 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const wave = current + 1;
     const prompt = runArgsJson(parsed);
     const fanId = `derived09-fns-${parsed.module}-${wave}`;
-    const fan = addM12Step(context, parentStep.stepId, fanoutStep(DERIVED_FN_AGENT_NAME, fanId, prompt, next.run.length));
-    const join = addM12Step(context, parentStep.stepId, joinStep(DERIVED_JOIN_AGENT_NAME, `derived09-join-${parsed.module}-${wave}`, fanId, prompt));
+    const fan = addM12Step(context, parentStep.stepId, fanoutStep(M12_HEX_DERIVED_FN_AGENT_NAME, fanId, prompt, next.run.length));
+    const join = addM12Step(context, parentStep.stepId, joinStep(M12_HEX_DERIVED_JOIN_AGENT_NAME, `derived09-join-${parsed.module}-${wave}`, fanId, prompt));
     return [
       { ...fan, executionMode: { type: 'parallel', args: next.run, maxParallel: MAX_PARALLEL } },
       join,

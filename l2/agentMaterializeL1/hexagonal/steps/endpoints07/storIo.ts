@@ -6,15 +6,20 @@ import { storEntries } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js
 import { infoOfRef, type M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 
-/** `<module>/layer_1_external/assembly.ts` is a file of the l1; `l4/<module>/access.defs.ts` is one of the l4. */
+const DOUBLE_EXTENSIONS = ['.defs.ts', '.test.ts', '.d.ts'];
+
+/** `<module>/layer_1_external/assembly.ts` is a file of the l1; `l4/<module>/access.defs.ts` is one of the l4. A pipeline `.json` keeps its extension. */
 export function infoOfModuleRef(project: number, ref: string): M12FileInfo {
   const level = ref.startsWith('l4/') ? 4 : 1;
   const path = level === 4 ? ref.slice('l4/'.length) : ref;
   const slash = path.lastIndexOf('/');
   const folder = slash < 0 ? '' : path.slice(0, slash);
   const name = path.slice(slash + 1);
-  const extension = name.endsWith('.defs.ts') ? '.defs.ts' : '.ts';
-  return { project, level, folder, shortName: name.slice(0, -extension.length), extension };
+  const doubled = DOUBLE_EXTENSIONS.find(item => name.endsWith(item));
+  const dot = doubled ? name.length - doubled.length : name.lastIndexOf('.');
+  const extension = dot <= 0 ? '.ts' : (doubled || name.slice(dot));
+  const shortName = dot <= 0 ? name : name.slice(0, dot);
+  return { project, level, folder, shortName, extension };
 }
 
 /** The stor of the Studio as the step sees it. */

@@ -50,7 +50,7 @@ export function derivedPackage(input: DerivedPackageInput): string {
     section('Record and ports you may call', ports),
     section('Computed fields (how, and how the list is read)', computed.length ? computed.map(field => `- ${field.field}\n  how: ${field.how}\n  list: ${field.list}`).join('\n') : '(none)'),
     section('Rules cited', rules.length ? rules.map(rule => `- ${rule}: ${input.rules[rule]}`).join('\n') : '(none)'),
-    section('What you return', 'The tool `writeDerived`: `body` (the statements of the function), `helpers` (functions, or an empty text) and `unexplained` (the fields the def does not account for, or an empty list). Set a computed field by assigning its full path on a new record (`next.<path> =`). A `platform` or `gap` field is not yours. Never assign on `record` or `records`.'),
+    section('What you return', 'The tool `writeDerived`: `body` (the statements of the function), `helpers` (functions, or an empty text) and `unexplained` (the fields the def does not account for, or an empty list). The code already copied the records into `next` and returns `next`. Set a computed field on that copy (`next[index].<path> =`). Do not `return`. A `platform` or `gap` field is not yours. Never assign on `record` or `records`.'),
   ];
   return parts.join('\n\n');
 }

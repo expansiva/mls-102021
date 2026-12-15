@@ -41,7 +41,8 @@ export interface DerivedParts {
 
 /**
  * d1_477 s2ca. The head of `<entity>Derived.ts`: the type imports of the record and of the ports the def cites, and
- * `fill<Entity>Derived(records, ports)`. The body and the helpers are the model's.
+ * `fill<Entity>Derived(records, ports)`. The code copies the records (`structuredClone`) and returns that copy.
+ * The body and the helpers are the model's; the body only writes on `next`.
  */
 export function emitDerivedFile(def: L1DerivedDef, parts: DerivedParts, project: number, moduleName: string): string {
   const entityId = def.entityId;
@@ -66,7 +67,9 @@ export function emitDerivedFile(def: L1DerivedDef, parts: DerivedParts, project:
     ...imports,
     '',
     `export async function ${derivedFunctionName(entityId)}(records: readonly ${entityId}Record[], ports: ${portsType}): Promise<${entityId}Record[]> {`,
+    `  const next = structuredClone(records) as ${entityId}Record[];`,
     indent(parts.body),
+    '  return next;',
     '}',
   ];
   if (parts.helpers.trim()) out.push('', parts.helpers.trim());

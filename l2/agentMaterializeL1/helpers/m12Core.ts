@@ -34,6 +34,9 @@ export const M12_ENDPOINTS_AGENT_NAME = 'agentM12Endpoints' as const;
 export const M12_HEX_USECASES_AGENT_NAME = 'agentM12HexUsecases' as const;
 export const M12_HEX_USECASE_FN_AGENT_NAME = 'agentM12HexUsecaseFn' as const;
 export const M12_HEX_USECASE_JOIN_AGENT_NAME = 'agentM12HexUsecaseJoin' as const;
+export const M12_HEX_DERIVED_AGENT_NAME = 'agentM12HexDerived' as const;
+export const M12_HEX_DERIVED_FN_AGENT_NAME = 'agentM12HexDerivedFn' as const;
+export const M12_HEX_DERIVED_JOIN_AGENT_NAME = 'agentM12HexDerivedJoin' as const;
 export const M12_L1ADAPTER_FN_AGENT_NAME = 'agentM12L1AdapterFn' as const;
 export const M12_L1ADAPTER_JOIN_AGENT_NAME = 'agentM12L1AdapterJoin' as const;
 

@@ -26,14 +26,10 @@ const shelf = buildDerivedDef('Shelf', [
 ]);
 
 const SHELF_BODY = [
-  'const out: ShelfRecord[] = [];',
-  'for (const record of records) {',
-  '  const bins = await ports.bin.listOpen(record.id);',
-  '  const next = { ...record, details: { ...record.details } };',
-  '  next.details.openCount = bins.length;',
-  '  out.push(next);',
+  'for (let index = 0; index < next.length; index += 1) {',
+  '  const bins = await ports.bin.listOpen(records[index].id);',
+  '  next[index].details.openCount = bins.length;',
   '}',
-  'return out;',
 ].join('\n');
 
 const answer = (body: string) => ({ body, helpers: '', unexplained: [] as string[] });
