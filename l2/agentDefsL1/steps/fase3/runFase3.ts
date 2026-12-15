@@ -76,6 +76,8 @@ export interface Fase3RouteRow {
   unavailable?: L1Unavailable;
   model?: string;
   cost?: number;
+  /** Model calls of this route, summed from its own file. Not the endpoint `calls` list. */
+  modelCalls?: number;
 }
 
 export interface Fase3UsecaseRow {
@@ -86,6 +88,8 @@ export interface Fase3UsecaseRow {
   errors: string[];
   model?: string;
   cost?: number;
+  /** Model calls of this use case, summed from its own file. */
+  modelCalls?: number;
   def?: L1UsecaseDef;
 }
 
@@ -161,6 +165,9 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     decision: !only && routes.every(row => row.status === 'kept') ? previous?.decision : undefined,
   };
   await writeState(state);
+  for (const row of routes) {
+    if (row.status === 'pending') await writeUnit(project, moduleName, routeShort(row.routeId), emptyUnit());
+  }
   const pending = routes.filter(row => row.status === 'pending').map(row => row.routeId);
   const prompt = JSON.stringify({ moduleName, project });
   if (!pending.length) {
@@ -202,15 +209,19 @@ export async function beforeFase3(
   if (!routeId) return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 fan-out queued')];
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
-  const stopped = await countCall(project, moduleName, context.task?.PK || '', step.stepId);
-  if (stopped) return [done(context, parentStep, step, hookSequential, 'failed', `FASE3_CALL_LIMIT: stopped after ${stopped.limit} calls`)];
+  const file = (await readUnit(project, moduleName, routeShort(routeId))) ?? emptyUnit();
+  // One call plus one repair. The child refuses before the prompt so a late wave cannot spend another call.
+  if (file.attempts >= 2) return [done(context, parentStep, step, hookSequential, 'completed', `${routeId}: repair exhausted`)];
+  const repair = (await readState(project, moduleName))?.routes.find(row => row.routeId === routeId);
+  const errors = file.status === 'repair' && file.errors.length ? file.errors : repair?.status === 'repair' ? repair.errors : [];
+  file.calls += 1;
+  await writeUnit(project, moduleName, routeShort(routeId), file);
   const inventory = await readInventoryFromStor(project, moduleName);
   const ports = await readPorts(project, moduleName);
   const l4Text = await readL4Text(project, moduleName);
   const human = renderNeedsPackage(inventory, routeId, l4Text, ports, await readHexagonal());
-  const repair = (await readState(project, moduleName))?.routes.find(row => row.routeId === routeId);
   const system = await readPrompt();
-  const extra = repair?.status === 'repair' && repair.errors.length ? `\n\nFix only these errors:\n${repair.errors.join('\n')}` : '';
+  const extra = errors.length ? `\n\nFix only these errors:\n${errors.join('\n')}` : '';
   // The host matches the prompt result to this hook by `args`: give back the argument it passed, not a new text.
   const childPrompt = (args || '').trim() || routeId;
   return [promptReady(context, parentStep, step, hookSequential, system, human + extra, childPrompt)];
@@ -239,14 +250,11 @@ export async function afterFase3(
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
   const routeId = String(body.routeId ?? body.arg ?? '');
-  const state = await readState(project, moduleName);
-  if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
-  const row = state.routes.find(item => item.routeId === routeId);
-  if (!row) return [done(context, parentStep, step, hookSequential, 'failed', `unknown route ${routeId}`)];
+  const file = (await readUnit(project, moduleName, routeShort(routeId))) ?? emptyUnit();
   const call = answeredCall(traceOf(step));
   if (call) {
-    row.model = call.model;
-    row.cost = call.cost;
+    file.model = call.model;
+    file.cost += call.cost;
   }
   try {
     const inventory = await readInventoryFromStor(project, moduleName);
@@ -254,32 +262,31 @@ export async function afterFase3(
     const ports = await readPorts(project, moduleName);
     const parsed = parseWriteNeeds(step.interaction && (step.interaction as { payload?: unknown }).payload);
     const errors = checkNeeds(needsFacts(inventory, found, ports), parsed.needs);
-    row.needs = parsed.needs;
-    row.gaps = parsed.gaps.map(stampGapCause);
-    row.attempts += 1;
+    file.needs = parsed.needs;
+    file.gaps = parsed.gaps.map(stampGapCause);
+    file.attempts += 1;
     if (errors.length) {
-      row.errors = errors;
-      row.ready = false;
-      if (row.attempts >= 2) {
-        row.status = 'unavailable';
-        row.unavailable = unavailableOf(errors.join('; '), improveOf(row));
+      file.errors = errors;
+      file.ready = false;
+      if (file.attempts >= 2) {
+        file.status = 'unavailable';
+        file.unavailable = unavailableOf(errors.join('; '), improveOfFile(file));
       } else {
-        row.status = 'repair';
+        file.status = 'repair';
       }
     } else {
-      row.status = 'accepted';
-      row.errors = [];
-      row.ready = false;
+      file.status = 'accepted';
+      file.errors = [];
+      file.ready = false;
     }
   } catch (error) {
-    row.attempts += 1;
-    row.errors = [error instanceof Error ? error.message : String(error)];
-    row.status = 'failed';
-    state.active = false;
+    file.attempts += 1;
+    file.errors = [error instanceof Error ? error.message : String(error)];
+    file.status = 'failed';
   }
-  await writeState(state);
-  const label = row.status === 'accepted' ? 'accepted' : row.errors.join('; ');
-  return [done(context, parentStep, step, hookSequential, row.status === 'failed' ? 'failed' : 'completed', `${routeId}: ${row.status} ${label}`)];
+  await writeUnit(project, moduleName, routeShort(routeId), file);
+  const label = file.status === 'accepted' ? 'accepted' : file.errors.join('; ');
+  return [done(context, parentStep, step, hookSequential, file.status === 'failed' ? 'failed' : 'completed', `${routeId}: ${file.status} ${label}`)];
 }
 
 async function runJoin(
@@ -293,15 +300,24 @@ async function runJoin(
   const moduleName = String(body.moduleName ?? '');
   const state = await readState(project, moduleName);
   if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
-  const repair = state.routes.filter(row => row.status === 'repair');
+  await mergeRouteFiles(state);
+  recount(state);
+  await writeCbCost(state);
+  const repair = state.routes.filter(row => row.status === 'repair' && row.attempts < 2);
   if (repair.length) {
-    const prompt = step.prompt || '';
-    const fan = addStep(context, fanoutStep(prompt, repair.length));
-    return [
-      { ...fan, executionMode: { type: 'parallel', args: repair.map(row => row.routeId), maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
-      addStep(context, joinStep(prompt)),
-      done(context, parentStep, step, hookSequential, 'completed', `repair: ${repair.map(row => row.routeId).join(', ')}`),
-    ];
+    const budget = fitBudget(state, repair);
+    for (const row of budget.cut) await cutRoute(state, row);
+    await writeState(state);
+    await writeCbCost(state);
+    if (budget.run.length) {
+      const prompt = step.prompt || '';
+      const fan = addStep(context, fanoutStep(prompt, budget.run.length));
+      return [
+        { ...fan, executionMode: { type: 'parallel', args: budget.run.map(row => row.routeId), maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
+        addStep(context, joinStep(prompt)),
+        done(context, parentStep, step, hookSequential, 'completed', `repair: ${budget.run.map(row => row.routeId).join(', ')}`),
+      ];
+    }
   }
   const inventory = await readInventoryFromStor(project, moduleName);
   const halted = state.routes.some(row => row.status === 'failed' || row.status === 'pending') || !state.active || state.only !== undefined || state.until === 'needs';
@@ -375,6 +391,7 @@ async function afterDecide(
       return [done(context, parentStep, step, hookSequential, 'completed', report)];
     }
     const pending = openUsecases(state);
+    for (const name of pending) await writeUnit(project, moduleName, usecaseShort(name), emptyUnit());
     await writeState(state);
     if (!pending.length) {
       return [
@@ -417,18 +434,22 @@ async function beforeUsecase(
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
   const name = String(body.usecase ?? body.arg ?? '');
-  const stopped = await countCall(project, moduleName, context.task?.PK || '', step.stepId);
-  if (stopped) return [done(context, parentStep, step, hookSequential, 'failed', `FASE3_CALL_LIMIT: stopped after ${stopped.limit} calls`)];
+  const file = (await readUnit(project, moduleName, usecaseShort(name))) ?? emptyUnit();
+  if (file.attempts >= 2) return [done(context, parentStep, step, hookSequential, 'completed', `${name}: repair exhausted`)];
   const state = await readState(project, moduleName);
   if (!state?.decision) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 decision is missing')];
   const row = state.usecases?.find(item => item.name === name);
   if (!row) return [done(context, parentStep, step, hookSequential, 'failed', `unknown use case ${name}`)];
+  file.calls += 1;
+  await writeUnit(project, moduleName, usecaseShort(name), file);
+  const errors = file.status === 'repair' && file.errors.length ? file.errors : row.status === 'repair' ? row.errors : [];
+  row.errors = errors;
   const inventory = await readInventoryFromStor(project, moduleName);
   const ports = await readPorts(project, moduleName);
   const needs = needsOf(state).filter(need => state.decision?.decisions.some(item => item.usecase === name && item.endpoint === need.endpoint && item.needId === need.needId));
   const current = row.reason === 'extend' ? await readUsecaseDef(project, moduleName, name) : null;
   const human = renderUsecasePackage(name, needs, await readL4Text(project, moduleName), ports, await readHexagonal(), current);
-  const extra = row.status === 'repair' && row.errors.length ? `\n\nFix only these errors:\n${row.errors.join('\n')}` : '';
+  const extra = row.errors.length ? `\n\nFix only these errors:\n${row.errors.join('\n')}` : '';
   const childPrompt = (args || '').trim() || name;
   const system = await readUsecasePrompt();
   return [promptReady(context, parentStep, step, hookSequential, system, human + extra, childPrompt, WRITE_USECASE, WRITE_USECASE_PARAMETERS)];
@@ -448,10 +469,11 @@ async function afterUsecase(
   if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
   const row = state.usecases?.find(item => item.name === name);
   if (!row) return [done(context, parentStep, step, hookSequential, 'failed', `unknown use case ${name}`)];
+  const file = (await readUnit(project, moduleName, usecaseShort(name))) ?? emptyUnit();
   const call = answeredCall(traceOf(step));
   if (call) {
-    row.model = call.model;
-    row.cost = call.cost;
+    file.model = call.model;
+    file.cost += call.cost;
   }
   try {
     const inventory = await readInventoryFromStor(project, moduleName);
@@ -459,25 +481,25 @@ async function afterUsecase(
     const needs = needsOf(state).filter(need => state.decision?.decisions.some(item => item.usecase === name && item.endpoint === need.endpoint && item.needId === need.needId));
     const priorServes = row.reason === 'extend' ? (await readUsecaseDef(project, moduleName, name))?.serves ?? [] : [];
     const reviewed = reviewUsecase(name, { ...usecaseFacts(inventory, ports), needs, priorServes }, parseWriteUsecase(step.interaction && (step.interaction as { payload?: unknown }).payload));
-    row.attempts += 1;
+    file.attempts += 1;
     if (reviewed.errors.length || !reviewed.def) {
-      row.errors = reviewed.errors.length ? reviewed.errors : ['use case was refused'];
-      row.status = row.attempts >= 2 ? 'failed' : 'repair';
-      row.def = undefined;
+      file.errors = reviewed.errors.length ? reviewed.errors : ['use case was refused'];
+      file.status = file.attempts >= 2 ? 'failed' : 'repair';
+      file.def = undefined;
     } else {
-      row.status = 'accepted';
-      row.errors = [];
-      row.def = reviewed.def;
+      file.status = 'accepted';
+      file.errors = [];
+      file.def = reviewed.def;
     }
   } catch (error) {
-    row.attempts += 1;
-    row.errors = [error instanceof Error ? error.message : String(error)];
-    row.status = row.attempts >= 2 ? 'failed' : 'repair';
-    row.def = undefined;
+    file.attempts += 1;
+    file.errors = [error instanceof Error ? error.message : String(error)];
+    file.status = file.attempts >= 2 ? 'failed' : 'repair';
+    file.def = undefined;
   }
-  await writeState(state);
-  const label = row.status === 'accepted' ? 'accepted' : row.errors.join('; ');
-  return [done(context, parentStep, step, hookSequential, row.status === 'failed' ? 'failed' : 'completed', `${name}: ${label}`)];
+  await writeUnit(project, moduleName, usecaseShort(name), file);
+  const label = file.status === 'accepted' ? 'accepted' : file.errors.join('; ');
+  return [done(context, parentStep, step, hookSequential, file.status === 'failed' ? 'failed' : 'completed', `${name}: ${label}`)];
 }
 
 async function runUsecaseJoin(
@@ -491,16 +513,26 @@ async function runUsecaseJoin(
   const moduleName = String(body.moduleName ?? '');
   const state = await readState(project, moduleName);
   if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
+  await mergeRouteFiles(state);
+  await mergeUsecaseFiles(state);
+  recount(state);
+  await writeCbCost(state);
   const rows = state.usecases ?? [];
-  const repair = rows.filter(row => row.status === 'repair');
+  const repair = rows.filter(row => row.status === 'repair' && row.attempts < 2);
   if (repair.length) {
-    const prompt = JSON.stringify({ moduleName, project });
-    const fan = addStep(context, usecaseFanoutStep(prompt, repair.length));
-    return [
-      { ...fan, executionMode: { type: 'parallel', args: repair.map(row => row.name), maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
-      addStep(context, usecaseJoinStep(prompt)),
-      done(context, parentStep, step, hookSequential, 'completed', `repair: ${repair.map(row => row.name).join(', ')}`),
-    ];
+    const budget = fitBudget(state, repair);
+    for (const row of budget.cut) await cutUsecase(state, row);
+    await writeState(state);
+    await writeCbCost(state);
+    if (budget.run.length) {
+      const prompt = JSON.stringify({ moduleName, project });
+      const fan = addStep(context, usecaseFanoutStep(prompt, budget.run.length));
+      return [
+        { ...fan, executionMode: { type: 'parallel', args: budget.run.map(row => row.name), maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
+        addStep(context, usecaseJoinStep(prompt)),
+        done(context, parentStep, step, hookSequential, 'completed', `repair: ${budget.run.map(row => row.name).join(', ')}`),
+      ];
+    }
   }
   for (const row of rows) {
     if (row.status !== 'accepted' || !row.def) continue;
@@ -511,8 +543,9 @@ async function runUsecaseJoin(
     );
   }
   await writeState(state);
+  const trace = [usecaseReport(rows), state.stopped].filter(Boolean).join('\n');
   return [
-    done(context, parentStep, step, hookSequential, 'completed', usecaseReport(rows)),
+    done(context, parentStep, step, hookSequential, 'completed', trace),
     addStep(context, endpointsStep(step.prompt || '')),
   ];
 }
@@ -631,6 +664,7 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
   }
   if (state.until === 'decide') return null;
   const pending = openUsecases(state);
+  for (const name of pending) await writeUnit(state.project, state.moduleName, usecaseShort(name), emptyUnit());
   await writeState(state);
   if (pending.length) {
     const fan = addStep(context, usecaseFanoutStep(prompt, pending.length), true);
@@ -660,6 +694,175 @@ function openUsecases(state: Fase3State): string[] {
   state.limit = 2 * state.routes.length + 2 + 2 * pending.length;
   state.active = pending.length > 0;
   return pending;
+}
+
+/** Per-route and per-use-case files. A fan-out child writes only its own file; the join is the only writer of fase3.json. */
+interface Fase3UnitFile {
+  attempts: number;
+  calls: number;
+  errors: string[];
+  status: string;
+  cost: number;
+  model?: string;
+  needs?: L1Need[];
+  gaps?: L1EndpointDef['gaps'];
+  unavailable?: L1Unavailable;
+  ready?: boolean;
+  def?: L1UsecaseDef;
+}
+
+function emptyUnit(): Fase3UnitFile {
+  return { attempts: 0, calls: 0, errors: [], status: 'pending', cost: 0 };
+}
+
+function routeShort(routeId: string): string {
+  return routeId.replaceAll('.', '--');
+}
+
+function usecaseShort(name: string): string {
+  return `usecase-${name.replaceAll('.', '--')}`;
+}
+
+function unitInfo(project: number, moduleName: string, shortName: string) {
+  return { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1/fase3`, shortName, extension: '.json' };
+}
+
+async function readUnit(project: number, moduleName: string, shortName: string): Promise<Fase3UnitFile | null> {
+  const file = mls.stor.files[mls.stor.getKeyToFile(unitInfo(project, moduleName, shortName))] as StorFile | undefined;
+  if (!file || file.status === 'deleted') return null;
+  const text = await readText(file);
+  if (!text) return null;
+  const parsed: unknown = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const row = parsed as Fase3UnitFile;
+  return {
+    attempts: typeof row.attempts === 'number' ? row.attempts : 0,
+    calls: typeof row.calls === 'number' ? row.calls : 0,
+    errors: Array.isArray(row.errors) ? row.errors : [],
+    status: typeof row.status === 'string' ? row.status : 'pending',
+    cost: typeof row.cost === 'number' ? row.cost : 0,
+    ...(row.model ? { model: row.model } : {}),
+    ...(row.needs ? { needs: row.needs } : {}),
+    ...(row.gaps ? { gaps: row.gaps } : {}),
+    ...(row.unavailable ? { unavailable: row.unavailable } : {}),
+    ...(row.ready !== undefined ? { ready: row.ready } : {}),
+    ...(row.def ? { def: row.def } : {}),
+  };
+}
+
+async function writeUnit(project: number, moduleName: string, shortName: string, unit: Fase3UnitFile): Promise<void> {
+  await writeText(unitInfo(project, moduleName, shortName), `${JSON.stringify(unit, null, 2)}\n`);
+}
+
+function improveOfFile(file: Fase3UnitFile): string | undefined {
+  for (const need of file.needs ?? []) {
+    const cause = need.interpretations?.find(item => item.cause.startsWith('ambiguity.'))?.cause;
+    if (cause) return cause;
+  }
+  return file.gaps?.[0]?.cause;
+}
+
+async function mergeRouteFiles(state: Fase3State): Promise<void> {
+  for (const row of state.routes) {
+    if (row.reason === 'kept') continue;
+    const file = await readUnit(state.project, state.moduleName, routeShort(row.routeId));
+    if (!file) continue;
+    row.attempts = file.attempts;
+    row.modelCalls = file.calls;
+    row.errors = file.errors;
+    if (file.status === 'accepted' || file.status === 'repair' || file.status === 'failed' || file.status === 'unavailable') row.status = file.status;
+    if (file.needs) row.needs = file.needs;
+    if (file.gaps) row.gaps = file.gaps;
+    if (file.model) row.model = file.model;
+    row.cost = file.cost;
+    if (file.unavailable) row.unavailable = file.unavailable;
+    if (file.ready !== undefined) row.ready = file.ready;
+  }
+}
+
+async function mergeUsecaseFiles(state: Fase3State): Promise<void> {
+  for (const row of state.usecases ?? []) {
+    if (row.reason === 'kept') continue;
+    const file = await readUnit(state.project, state.moduleName, usecaseShort(row.name));
+    if (!file) continue;
+    row.attempts = file.attempts;
+    row.modelCalls = file.calls;
+    row.errors = file.errors;
+    if (file.status === 'accepted' || file.status === 'repair' || file.status === 'failed') row.status = file.status;
+    if (file.model) row.model = file.model;
+    row.cost = file.cost;
+    if (file.status === 'accepted' && file.def) row.def = file.def;
+    if (file.status !== 'accepted') row.def = file.def;
+  }
+}
+
+function recount(state: Fase3State): void {
+  const routes = state.routes.reduce((sum, row) => sum + (row.reason === 'kept' ? 0 : row.modelCalls ?? 0), 0);
+  const decide = state.decision?.attempts ?? 0;
+  const usecases = (state.usecases ?? []).reduce((sum, row) => sum + (row.reason === 'kept' ? 0 : row.modelCalls ?? 0), 0);
+  state.calls = routes + decide + usecases;
+}
+
+function roundCost(state: Fase3State): number {
+  const routes = state.routes.reduce((sum, row) => sum + (row.cost ?? 0), 0);
+  const decide = state.decision?.cost ?? 0;
+  const usecases = (state.usecases ?? []).reduce((sum, row) => sum + (row.cost ?? 0), 0);
+  return routes + decide + usecases;
+}
+
+function fitBudget<T>(state: Fase3State, items: T[]): { run: T[]; cut: T[] } {
+  const room = state.limit - state.calls;
+  if (room >= items.length) return { run: items, cut: [] };
+  const fit = Math.max(0, room);
+  return { run: items.slice(0, fit), cut: items.slice(fit) };
+}
+
+async function cutRoute(state: Fase3State, row: Fase3RouteRow): Promise<void> {
+  const message = `FASE3_CALL_LIMIT: stopped after ${state.limit} calls`;
+  row.status = 'unavailable';
+  row.errors = [message];
+  row.ready = false;
+  row.unavailable = unavailableOf(message, improveOf(row));
+  row.attempts = Math.max(row.attempts, 2);
+  state.stopped = message;
+  await writeUnit(state.project, state.moduleName, routeShort(row.routeId), {
+    attempts: row.attempts,
+    calls: row.modelCalls ?? 0,
+    errors: row.errors,
+    status: row.status,
+    cost: row.cost ?? 0,
+    ...(row.model ? { model: row.model } : {}),
+    ...(row.needs ? { needs: row.needs } : {}),
+    ...(row.gaps ? { gaps: row.gaps } : {}),
+    unavailable: row.unavailable,
+    ready: false,
+  });
+}
+
+async function cutUsecase(state: Fase3State, row: Fase3UsecaseRow): Promise<void> {
+  const message = `FASE3_CALL_LIMIT: stopped after ${state.limit} calls`;
+  row.status = 'failed';
+  row.errors = [message];
+  row.attempts = Math.max(row.attempts, 2);
+  row.def = undefined;
+  state.stopped = message;
+  await writeUnit(state.project, state.moduleName, usecaseShort(row.name), {
+    attempts: row.attempts,
+    calls: row.modelCalls ?? 0,
+    errors: row.errors,
+    status: row.status,
+    cost: row.cost ?? 0,
+    ...(row.model ? { model: row.model } : {}),
+  });
+}
+
+/** The guard `--max-cost` reads this file. `cost` is the sum of the calls so far. */
+async function writeCbCost(state: Fase3State): Promise<void> {
+  const body = { fase3: { cost: roundCost(state), calls: state.calls } };
+  await writeText(
+    { project: state.project, level: 1, folder: `${state.moduleName}/pipeline/agentDefsL1`, shortName: 'cb-cost', extension: '.json' },
+    `${JSON.stringify(body, null, 2)}\n`,
+  );
 }
 
 async function finish(state: Fase3State, inventory: ModuleInventory, close = true): Promise<void> {
@@ -798,7 +1001,7 @@ async function countCall(project: number, moduleName: string, taskId: string, st
 
 export function reportText(state: Fase3State): string {
   const lines = state.routes.map(row => {
-    const call = row.model ? ` model ${row.model} cost ${row.cost ?? 0}` : '';
+    const call = row.model ? ` model ${row.model} cost ${row.cost ?? 0} calls ${row.modelCalls ?? 0}` : '';
     const closed = row.ready ? ' ready' : row.status === 'unavailable' ? ` unavailable ${row.unavailable?.improve ?? ''}` : '';
     const readings = (row.needs ?? []).flatMap(need => (need.interpretations ?? []).map(item => `${row.routeId} ${need.needId}: ${item.reading} (${item.cause})`));
     return [`${row.routeId}: ${row.reason}${call}${closed}`, ...readings].join('\n');
@@ -808,6 +1011,7 @@ export function reportText(state: Fase3State): string {
   }
   if (state.usecases?.length) lines.push(usecaseReport(state.usecases));
   if (state.stopped) lines.push(state.stopped);
+  lines.push(`round calls ${state.calls} cost ${roundCost(state)}`);
   return lines.join('\n');
 }
 

@@ -288,9 +288,9 @@ export function renderUsecase(def: L1UsecaseDef): string {
   return `export const definition = ${JSON.stringify(def, null, 2)} as const;\n`;
 }
 
-export function usecaseReport(rows: ReadonlyArray<{ name: string; reason: string; model?: string; cost?: number }>): string {
+export function usecaseReport(rows: ReadonlyArray<{ name: string; reason: string; model?: string; cost?: number; modelCalls?: number }>): string {
   return rows.map(row => {
-    const call = row.model ? ` model ${row.model} cost ${row.cost ?? 0}` : '';
+    const call = row.model ? ` model ${row.model} cost ${row.cost ?? 0} calls ${row.modelCalls ?? 0}` : '';
     return `${row.name}: ${row.reason}${call}`;
   }).join('\n');
 }
