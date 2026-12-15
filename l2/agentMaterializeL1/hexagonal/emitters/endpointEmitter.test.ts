@@ -378,3 +378,21 @@ void test('d1_477 s1: the generated files compile with strict, against the real 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+void test('d1_477 s3b: the assembly exports `entries` ({ grantId, actorRef }), the shape the platform reads to give the actors of the module to who is logged in; GRANTS is made from the same list, and importing the assembly runs nothing', async () => {
+  const { AppError } = await import('/_102034_/l1/server/layer_2_controllers/contracts.js');
+  const base = `/_${PROJECT}_/l1/${MODULE}`;
+  const modules: Record<string, Mod> = {
+    '/_102034_/l1/server/layer_2_controllers/contracts.js': { AppError },
+    '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js': { createMdmFacade: () => { throw new Error('ran'); } },
+    '/_102034_/l1/server/layer_1_external/cache/CacheRuntimeMemory.js': { CacheRuntimeMemory: class { constructor() { throw new Error('ran'); } } },
+    '/_102034_/l1/server/layer_1_external/events/publishModuleEvent.js': { publishModuleEvent: () => { throw new Error('ran'); } },
+    [`${base}/layer_1_external/adapters/OrderAdapter.js`]: { OrderAdapter: class { constructor() { throw new Error('ran'); } } },
+    [`${base}/layer_1_external/adapters/CustomerAdapter.js`]: { CustomerAdapter: class { constructor() { throw new Error('ran'); } } },
+    [`${base}/layer_1_external/persistence/OrderTable.js`]: { tableDefinition: { repositoryName: 'order' } },
+  };
+  const assembly = await load(assemblyText(), modules);
+  assert.deepEqual(assembly.entries, [{ grantId: 'placeOrders', actorRef: 'manager', scope: 'own' }, { grantId: 'readOrders', actorRef: 'clerk', scope: 'organization' }]);
+  assert.deepEqual(assembly.GRANTS, { placeOrders: { actor: 'manager', scope: 'own' }, readOrders: { actor: 'clerk', scope: 'organization' } });
+  assert.equal(assemblyText().match(/grantId: "readOrders"/gu)?.length, 1, 'the grants are written once');
+});

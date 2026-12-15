@@ -15,7 +15,7 @@ void test('d1_477 s3: the step writes the assembly and the page of the endpoints
   const run = await runEndpoints(io, PROJECT, MODULE);
   assert.equal(run.failed, false);
   assert.deepEqual(run.lines.filter(line => !line.startsWith('  note')), [`${ASSEMBLY}: written`, `${PAGE}: written`]);
-  assert.match(io.files[ASSEMBLY] ?? '', /export const GRANTS[\s\S]*"lend": \{ actor: "member", scope: "own" \}/u);
+  assert.match(io.files[ASSEMBLY] ?? '', /export const entries[\s\S]*\{ grantId: "lend", actorRef: "member", scope: "own" \}/u);
   assert.match(io.files[ASSEMBLY] ?? '', /bookLent\(payload: BookRecord\)/u);
   assert.match(io.files[ASSEMBLY] ?? '', /book: new BookAdapter\(await ctx\.data\.moduleData\.getTable<BookRecord>\(bookTable\.repositoryName\), ctx\)/u);
   assert.match(io.files[ASSEMBLY] ?? '', /member: new MemberAdapter\(ctx\)/u);

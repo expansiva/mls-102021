@@ -228,10 +228,11 @@ export function emitAssembly(input: AssemblyInput): string {
     if (entity.family === 'tdm') lines.push(`import { tableDefinition as ${portKeyOf(entity.entityId)}Table } from '${base}/layer_1_external/persistence/${entity.entityId}Table.js';`);
   }
   lines.push('', `export const MODULE = ${JSON.stringify(input.moduleName)};`, '');
-  lines.push('/** Grant of the access of the module: the actor that holds it and the scope of its data. */');
-  lines.push('export const GRANTS: Readonly<Record<string, { actor: string; scope: string }>> = {');
-  for (const grant of grants) lines.push(`  ${JSON.stringify(grant.grantId)}: { actor: ${JSON.stringify(grant.actorRef)}, scope: ${JSON.stringify(grant.scopeMode)} },`);
-  lines.push('};', '');
+  lines.push('/** The grants of the access of the module, one list: the actor that holds each and the scope of its data. The platform reads `entries` (grantId, actorRef) to give the actors of the module to who is logged in (alpha). */');
+  lines.push('export const entries: Array<{ grantId: string; actorRef: string; scope: string }> = [');
+  for (const grant of grants) lines.push(`  { grantId: ${JSON.stringify(grant.grantId)}, actorRef: ${JSON.stringify(grant.actorRef)}, scope: ${JSON.stringify(grant.scopeMode)} },`);
+  lines.push('];', '');
+  lines.push('export const GRANTS: Readonly<Record<string, { actor: string; scope: string }>> = Object.fromEntries(entries.map(item => [item.grantId, { actor: item.actorRef, scope: item.scope }]));', '');
   lines.push('/** One publisher for each event the module publishes. It queues the event in the transaction of the use case that calls it; a refusal of the platform is thrown, so the transaction rolls back. */');
   if (events.length) {
     lines.push('export interface Events {');
