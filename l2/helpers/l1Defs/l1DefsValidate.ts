@@ -260,7 +260,7 @@ function checkChecks(errors: string[], value: unknown): void {
     }
     stringField(errors, item.rule, `${at} rule`);
     stringField(errors, item.when, `${at} when`);
-    need(errors, item.error === 404 || item.error === 403, `${at} error must be 404 or 403`);
+    need(errors, item.error === 404 || item.error === 403 || item.error === 422, `${at} error must be 404, 403 or 422`);
   });
 }
 

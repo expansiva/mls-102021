@@ -40,7 +40,7 @@ function body(patch: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     usecaseId: 'saveWidget',
     purpose: 'Save the code',
-    input: { code: { type: 'string', required: true }, actor: { type: 'string', required: true } },
+    input: { code: { type: 'string', required: true } },
     output: { widget: { type: 'object' } },
     actor: { id: 'string' },
     reads: [{ as: 'row', entity: 'Widget', store: 'table', capability: 'load', port: 'WidgetPort', function: 'loadById' }],
@@ -68,7 +68,6 @@ void test('fase3 use case accepts a closed def and refuses each rule', () => {
     [body({ serves: [{ endpoint: 'rows.save', needId: 'save', args: {} }] }), /param code/],
     [body({ output: { other: { type: 'object' } } }), /want widget/],
     [withoutTransaction(), /transaction/],
-    [body({ input: { code: { type: 'string' } }, checks: [{ rule: 'keep', when: 'hidden', error: 404 }] }), /actor as an input/],
     [body({ checks: [{ rule: 'keep', when: 'session.actor is missing', error: 403 }] }), /session/],
   ];
   for (const [raw, pattern] of broken) {
@@ -139,4 +138,25 @@ void test('d1_474 s6g: a leaf one need holds is not held when another need serve
   // A leaf nobody asks for stays held.
   const still = reviewUsecase('saveWidget', both, body({ output: { widget: { type: 'object' }, 'items.items[].id': { type: 'string' }, overdue: { type: 'boolean' } }, serves: raw.serves }));
   assert.ok(still.errors.some(error => /output overdue is held/.test(error)), still.errors.join('\n'));
+});
+
+void test('d1_474 s6i: the actor is the code\'s, a parameter is never mapped to it, and a check may be 422', () => {
+  // A def without an actor gets the code's: the input and the def's own field.
+  const plain = reviewUsecase('saveWidget', facts(), body());
+  assert.deepEqual(plain.errors, []);
+  assert.deepEqual(plain.def?.input.actor, { type: 'SessionActor', required: true });
+  assert.deepEqual(plain.def?.actor, { from: 'input.actor' });
+  // What the model writes under `actor` is replaced, in the input and in the def.
+  const written = reviewUsecase('saveWidget', facts(), body({ input: { code: { type: 'string', required: true }, actor: { type: 'string', required: false } }, actor: { name: 'clerk', personEntity: 'Clerk' } }));
+  assert.deepEqual(written.def?.input.actor, { type: 'SessionActor', required: true });
+  assert.deepEqual(written.def?.actor, { from: 'input.actor' });
+  // A parameter mapped to `actor` is refused.
+  const mapped = reviewUsecase('saveWidget', facts(), body({ serves: [{ endpoint: 'rows.save', needId: 'save', args: { code: 'actor' } }] }));
+  assert.ok(mapped.errors.some(error => /serves code of save is mapped to actor/.test(error)), mapped.errors.join('\n'));
+  // 422 is a check error; a check that reads the actor from the session is still refused.
+  const value = reviewUsecase('saveWidget', facts(), body({ checks: [{ rule: 'keep', when: 'the value is not positive', error: 422 }] }));
+  assert.deepEqual(value.errors, []);
+  assert.equal(value.def?.checks[0].error, 422);
+  const session = reviewUsecase('saveWidget', facts(), body({ checks: [{ rule: 'keep', when: 'session.actor is not the owner', error: 422 }] }));
+  assert.ok(session.errors.some(error => /from the session/.test(error)), session.errors.join('\n'));
 });

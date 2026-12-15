@@ -101,3 +101,16 @@ void test('fase3 step 4 leaves a leaf held by a gap without origin and does not 
   assert.match(close({ outputLeaves: ['widget', 'other'] }).errors.join('\n'), /output other has no origin/);
 });
 
+
+void test('d1_474 s6i: step 4 gives every call the session actor, and refuses a parameter mapped to actor', () => {
+  const withActor = usecase('saveWidget', { input: { code: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } } });
+  const closed = close({ usecases: [withActor] });
+  assert.deepEqual(closed.errors, []);
+  assert.equal(closed.def?.calls[0].args.actor, 'session.actor');
+  assert.equal(closed.def?.calls[0].args.code, 'input.code');
+  // A use case without an actor input gets no actor argument.
+  assert.equal(close().def?.calls[0].args.actor, undefined);
+  // A parameter mapped to the actor input is refused: the model never feeds it.
+  const mapped = close({ usecases: [usecase('saveWidget', { input: { code: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, serves: [{ endpoint: 'alpha.rows.save', needId: 'save', args: { code: 'actor' } }] })] });
+  assert.match(mapped.errors.join('\n'), /serves code is mapped to actor/);
+});

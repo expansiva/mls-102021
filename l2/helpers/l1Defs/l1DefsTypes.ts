@@ -288,7 +288,8 @@ export interface L1Read {
 export interface L1Check {
   rule: string;
   when: string;
-  error: 404 | 403;
+  /** 404 or 403: a record (not visible, not allowed). 422: a rule of the L4 on the value of the input. */
+  error: 404 | 403 | 422;
 }
 
 export interface L1Compute {

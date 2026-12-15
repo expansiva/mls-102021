@@ -58,16 +58,22 @@ const writeSchema = {
   },
 } as const;
 
+/** The actor of a use case is the authenticated person the endpoint passes. The model never writes it. */
+export const ACTOR_INPUT = 'actor';
+export const SESSION_ACTOR_FIELD = { type: 'SessionActor', required: true } as const;
+export const SESSION_ACTOR_DEF = { from: 'input.actor' } as const;
+/** What step 4 puts in `args.actor` of every call: the session actor of the endpoint. */
+export const SESSION_ACTOR_ORIGIN = 'session.actor';
+
 export const WRITE_USECASE_PARAMETERS = {
   type: 'object',
   additionalProperties: false,
-  required: ['usecaseId', 'purpose', 'input', 'output', 'actor', 'reads', 'checks', 'computes', 'writes', 'events', 'authority', 'serves'],
+  required: ['usecaseId', 'purpose', 'input', 'output', 'reads', 'checks', 'computes', 'writes', 'events', 'authority', 'serves'],
   properties: {
     usecaseId: { type: 'string' },
     purpose: { type: 'string' },
     input: { type: 'object', additionalProperties: fieldSchema },
     output: { type: 'object', additionalProperties: fieldSchema },
-    actor: { type: 'object', additionalProperties: { type: 'string' } },
     reads: { type: 'array', items: readSchema },
     checks: {
       type: 'array',
@@ -78,7 +84,7 @@ export const WRITE_USECASE_PARAMETERS = {
         properties: {
           rule: { type: 'string' },
           when: { type: 'string' },
-          error: { type: 'number', enum: [404, 403] },
+          error: { type: 'number', enum: [404, 403, 422] },
         },
       },
     },
@@ -262,16 +268,16 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
   for (const check of def.checks) {
     if (!knownRules.has(check.rule)) errors.push(`rule ${check.rule} is not in the L4`);
   }
-  if (def.checks.some(check => check.error === 404 || check.error === 403)) {
-    if (!Object.prototype.hasOwnProperty.call(def.input, 'actor')) errors.push('record check must receive actor as an input argument');
-    const source = `${JSON.stringify(def.actor)} ${def.checks.map(check => check.when).join(' ')}`;
-    if (source.includes('session.')) errors.push('record check must not read the actor from the session');
-  }
+  // The actor is the code's (`SESSION_ACTOR`): a check never reads it from the session.
+  if (def.checks.some(check => check.when.includes('session.'))) errors.push('record check must not read the actor from the session');
   for (const need of facts.needs) {
     const hit = def.serves.find(item => item.endpoint === need.endpoint && item.needId === need.needId);
     if (!hit) {
       errors.push(`need ${need.endpoint} ${need.needId} has no serves`);
       continue;
+    }
+    for (const [paramName, inputName] of Object.entries(hit.args)) {
+      if (inputName === ACTOR_INPUT) errors.push(`serves ${paramName} of ${need.needId} is mapped to ${ACTOR_INPUT}: it is the actor the endpoint passes, never a parameter`);
     }
     for (const param of need.params) {
       const inputName = hit.args[param.name];
@@ -300,7 +306,7 @@ export function parseWriteUsecase(payload: unknown): Record<string, unknown> {
   if (typeof args === 'string') args = JSON.parse(args);
   const row = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {};
   if (root.type === 'flexible' && flexible?.toolName !== WRITE_USECASE) throw new Error(`expected tool ${WRITE_USECASE}`);
-  for (const key of ['usecaseId', 'purpose', 'input', 'output', 'actor', 'reads', 'checks', 'computes', 'writes', 'events', 'authority', 'serves']) {
+  for (const key of ['usecaseId', 'purpose', 'input', 'output', 'reads', 'checks', 'computes', 'writes', 'events', 'authority', 'serves']) {
     if (!Object.prototype.hasOwnProperty.call(row, key)) throw new Error(`writeUsecase requires ${key}`);
   }
   return row;
@@ -331,9 +337,10 @@ function stampUsecase(name: string, raw: Record<string, unknown>): L1UsecaseDef 
     generatedBy: 'agentDefsL1',
     usecaseId: name,
     purpose: typeof raw.purpose === 'string' ? raw.purpose : '',
-    input: asFields(raw.input),
+    // The actor is the code's: whatever the model wrote under `actor` is replaced.
+    input: { ...asFields(raw.input), [ACTOR_INPUT]: { ...SESSION_ACTOR_FIELD } },
     output: asFields(raw.output),
-    actor: asStringMap(raw.actor),
+    actor: { ...SESSION_ACTOR_DEF },
     reads: asReads(raw.reads),
     checks: asChecks(raw.checks),
     computes: asComputes(raw.computes),
@@ -395,7 +402,7 @@ function asChecks(value: unknown): L1Check[] {
   return value.filter(isRecord).map(row => ({
     rule: String(row.rule ?? ''),
     when: String(row.when ?? ''),
-    error: (row.error === 403 || row.error === 404 ? row.error : 0) as 404 | 403,
+    error: (row.error === 403 || row.error === 404 || row.error === 422 ? row.error : 0) as 404 | 403 | 422,
   }));
 }
 

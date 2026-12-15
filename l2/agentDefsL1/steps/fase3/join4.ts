@@ -3,7 +3,7 @@
 import type { L1Authority, L1Call, L1EndpointDef, L1Gap, L1Need, L1Unavailable, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { derivedFieldsWritten, outputCovers } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
+import { ACTOR_INPUT, SESSION_ACTOR_ORIGIN, derivedFieldsWritten, outputCovers } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
 import { isHeldLeaf } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 
 /** Convention 37, with the status the fase-3 spec fixes at 422. A gap stays in `l4Gap.`; an interpretation stays in `ambiguity.`. */
@@ -72,8 +72,14 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
         errors.push(`serves ${paramName} does not name an input`);
         continue;
       }
+      if (inputName === ACTOR_INPUT) {
+        errors.push(`serves ${paramName} is mapped to ${ACTOR_INPUT}: it is the actor the endpoint passes, never a parameter`);
+        continue;
+      }
       args[inputName] = param.from;
     }
+    // The actor of every use case is the session actor of the endpoint, not a parameter of the need.
+    if (Object.prototype.hasOwnProperty.call(def.input, ACTOR_INPUT)) args[ACTOR_INPUT] = SESSION_ACTOR_ORIGIN;
     for (const inputName of Object.keys(args)) {
       if (!Object.prototype.hasOwnProperty.call(def.input, inputName)) errors.push(`argument ${inputName} is not an input of ${name}`);
     }
