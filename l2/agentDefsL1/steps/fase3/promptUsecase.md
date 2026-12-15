@@ -11,3 +11,5 @@ A read or a write names a `port` and a `function` that exist on a port. A write 
 `serves` covers every need in the package. Each need parameter is a key of `args`, and the value is an `input` name. Every `wants` name is a key of `output`. A use case that writes has `transaction`.
 
 Do not write `artifactType`, `schemaVersion` or `generatedBy`. Do not write a file path.
+
+`held` is what the L4 does not give yet for a need. Do not compute it, do not return it and do not check it. A rule that a held gap cites applies only to the part the L4 gives.

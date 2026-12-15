@@ -86,6 +86,12 @@ export const WRITE_DECISION_PARAMETERS = {
   },
 } as const;
 
+/** What the L4 does not give yet: a gap of the route of a need. The use case does not compute it, return it or check it. */
+export interface HeldGap {
+  what: string;
+  basedOn: string[];
+}
+
 export interface DecisionNeed {
   endpoint: string;
   needId: string;
@@ -94,6 +100,24 @@ export interface DecisionNeed {
   wants: string[];
   writes: boolean;
   rules: string[];
+  /** The gaps of the route of this need (every need of a route carries the same list). */
+  held: HeldGap[];
+  /** The names the gaps of the route cite that this need does not ask for (`heldNames`): the step-3 check refuses them in the output and in the computes. */
+  heldLeaves: string[];
+}
+
+/** The line of a need in the packages of the decision and of a use case. */
+export function renderNeedLine(need: DecisionNeed): string {
+  return JSON.stringify({
+    endpoint: need.endpoint,
+    needId: need.needId,
+    purpose: need.purpose,
+    params: need.params,
+    wants: need.wants,
+    writes: need.writes,
+    rules: need.rules,
+    held: need.held,
+  });
 }
 
 export interface CatalogUsecase {
@@ -130,15 +154,7 @@ export function renderDecisionPackage(
   gaps: readonly DecisionGap[] = [],
 ): string {
   const needLines = needs.length
-    ? needs.map(need => JSON.stringify({
-      endpoint: need.endpoint,
-      needId: need.needId,
-      purpose: need.purpose,
-      params: need.params,
-      wants: need.wants,
-      writes: need.writes,
-      rules: need.rules,
-    })).join('\n')
+    ? needs.map(renderNeedLine).join('\n')
     : '(none)';
   const catalogLines = catalog.length
     ? catalog.map(item => JSON.stringify({

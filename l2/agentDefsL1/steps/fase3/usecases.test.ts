@@ -15,6 +15,8 @@ const need: DecisionNeed = {
   wants: ['widget'],
   writes: true,
   rules: ['keep'],
+  held: [],
+  heldLeaves: [],
 };
 
 function facts(prior: UsecaseFacts['priorServes'] = []): UsecaseFacts {
@@ -99,4 +101,26 @@ void test('d1_474 s1c: a derived field is refused by the L4 attribute, not by th
   // A write without fields is not a valid write.
   const none = reviewUsecase('saveWidget', facts(), body({ writes: [{ entity: 'Widget', store: 'table', operation: 'create', fields: [], port: 'WidgetPort', function: 'loadById' }] }));
   assert.ok(none.errors.some(error => error.includes('fields')), none.errors.join('\n'));
+});
+
+void test('d1_474 s6f: a leaf a gap holds is neither returned nor computed', () => {
+  const heldNeed: DecisionNeed = { ...need, held: [{ what: 'No next km in the L4.', basedOn: ['widget.overdue'] }], heldLeaves: ['widget.overdue'] };
+  const withHeld = { ...facts(), needs: [heldNeed] };
+  // The held leaf is not a want; asking for the whole record and the code is fine.
+  assert.deepEqual(reviewUsecase('saveWidget', withHeld, body()).errors, []);
+  const nested = reviewUsecase('saveWidget', withHeld, body({ output: { widget: { type: 'object' }, 'widget.overdue': { type: 'boolean' } } }));
+  assert.ok(nested.errors.some(error => /output widget.overdue is held by a gap of rows.save/.test(error)), nested.errors.join('\n'));
+  const bare = reviewUsecase('saveWidget', withHeld, body({ output: { widget: { type: 'object' }, overdue: { type: 'boolean' } } }));
+  assert.ok(bare.errors.some(error => /output overdue is held/.test(error)), bare.errors.join('\n'));
+  const computed = reviewUsecase('saveWidget', withHeld, body({ computes: [{ field: 'widget.overdue', formula: 'km > next' }] }));
+  assert.ok(computed.errors.some(error => /computes widget.overdue is held/.test(error)), computed.errors.join('\n'));
+  // A name that is only a prefix of the held leaf is not held.
+  const root = reviewUsecase('saveWidget', withHeld, body({ computes: [{ field: 'widget', formula: 'the record' }] }));
+  assert.equal(root.errors.some(error => /held/.test(error)), false, root.errors.join('\n'));
+});
+
+void test('d1_474 s6f: the held gaps of the need reach the use case package', () => {
+  const held = [{ what: 'No next km in the L4.', basedOn: ['widget.overdue'] }];
+  const text = renderUsecasePackage('saveWidget', [{ ...need, held }], 'l4', [], 'hexagonal architecture', null);
+  assert.match(text, /"held":\[\{"what":"No next km in the L4\."/);
 });

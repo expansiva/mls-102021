@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/usecases.ts" enhancement="_blank"/>
 
-import type { DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
+import { renderNeedLine, type DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
 import { PORT_HEADER, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { validateL1Usecase } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
@@ -157,15 +157,7 @@ export function renderUsecasePackage(
   current: L1UsecaseDef | null,
 ): string {
   const needLines = needs.length
-    ? needs.map(need => JSON.stringify({
-      endpoint: need.endpoint,
-      needId: need.needId,
-      purpose: need.purpose,
-      params: need.params,
-      wants: need.wants,
-      writes: need.writes,
-      rules: need.rules,
-    })).join('\n')
+    ? needs.map(renderNeedLine).join('\n')
     : '(none)';
   const portLines = ports.length
     ? ports.map(port => `${port.port}.${port.name} (${port.input}) -> ${port.output}: ${port.description}`).join('\n')
@@ -228,6 +220,27 @@ export function derivedFieldsWritten(write: { entity: string; fields: readonly s
 }
 
 /**
+ * A leaf a gap of the route holds is neither returned nor computed: the L4 does not give it (convention 37).
+ * Looks at the keys of `output` (a key may be a path, `rows[].id`) and at the `field` of every compute.
+ */
+function heldNamed(need: DecisionNeed, def: L1UsecaseDef): string[] {
+  const errors: string[] = [];
+  const paths = Object.keys(def.output);
+  for (const leaf of need.heldLeaves) {
+    const flat = leaf.replaceAll('[]', '');
+    const same = (path: string): boolean => {
+      const bare = path.replaceAll('[]', '');
+      return bare === flat || flat.endsWith(`.${bare}`) || bare.endsWith(`.${flat}`);
+    };
+    const out = paths.find(same);
+    if (out) errors.push(`output ${out} is held by a gap of ${need.endpoint}: the L4 does not give ${leaf}`);
+    const compute = def.computes.find(item => item.field !== undefined && same(item.field));
+    if (compute) errors.push(`computes ${compute.field} is held by a gap of ${need.endpoint}: the L4 does not give ${leaf}`);
+  }
+  return errors;
+}
+
+/**
  * The step-3 check. Does not choose a use case.
  * An extend must keep every `serves` of the def already on disk.
  */
@@ -264,6 +277,7 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
     for (const want of need.wants) {
       if (!outputCovers(def.output, want)) errors.push(`want ${want} is not in the output`);
     }
+    errors.push(...heldNamed(need, def));
   }
   for (const prior of facts.priorServes) {
     if (!def.serves.some(item => item.endpoint === prior.endpoint && item.needId === prior.needId)) {

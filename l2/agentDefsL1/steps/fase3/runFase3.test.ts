@@ -866,6 +866,14 @@ void test('fase3 until=needs stops after step 1, and a later run resumes at the 
   const onward = await agent.beforePromptImplicit!(meta(), context(third), third);
   const usecaseFan = onward.find(item => (item as { step?: { progress?: unknown; planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-usecase' && (item as { step?: { progress?: unknown } }).step?.progress) as { executionMode?: { args: string[] } };
   assert.deepEqual(usecaseFan.executionMode?.args.sort(), ['loadWidgets', 'saveWidget']);
+  // `redecide` drops the saved decision and asks again, with the routes kept; the dry says so and writes nothing.
+  const again = `@@agentDefsL1 ${MODULE} /fase3 until=decide redecide`;
+  const before = JSON.stringify(await readState(PROJECT, MODULE));
+  assert.match(JSON.stringify(await agent.beforePromptImplicit!(meta(), context(`${again} dry`), `${again} dry`)), /decision: asked again/);
+  assert.equal(JSON.stringify(await readState(PROJECT, MODULE)), before);
+  const redone = await agent.beforePromptImplicit!(meta(), context(again), again);
+  assert.ok(redone.some(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide'));
+  assert.equal((await readState(PROJECT, MODULE))?.decision, undefined);
 });
 
 // d1_474 s6 (host real, 15/12): the children of a fan-out run at the same time. Each used to read the whole fase3.json, change its own

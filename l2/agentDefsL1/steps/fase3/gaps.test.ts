@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { checkGapGroups, decisionParameters, gapCauses, gapName, parseWriteDecision, type DecisionGap } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
-import { checkNeeds, isHeldLeaf, unavailableNames, type NeedsFacts, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { checkNeeds, heldNames, isHeldLeaf, unavailableNames, type NeedsFacts, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import type { L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 const facts = (patch: Partial<NeedsFacts> = {}): NeedsFacts => ({
@@ -92,4 +92,14 @@ void test('fase3 decision tool: cause and routes are closed enums built from the
   const parsed = parseWriteDecision([{ type: 'flexible', result: { toolName: 'writeDecision', arguments: { decisions: [], samePurposePairs: [], gapGroups: [{ cause: 'x', routes: ['r'], what: 'w' }] } } }]);
   assert.deepEqual(parsed.gapGroups, [{ cause: 'x', routes: ['r'], what: 'w' }]);
   assert.throws(() => parseWriteDecision([{ type: 'flexible', result: { toolName: 'writeDecision', arguments: { decisions: [], samePurposePairs: [] } } }]), /gapGroups/);
+});
+
+void test('d1_474 s6f: the held names are what the gaps cite and the need does not ask for', () => {
+  const gaps = [
+    { basedOn: ['vehicles', 'input.page', 'items', 'hasMore'] },
+    { basedOn: ['vehicles.overdue', 'nextKm', 'a rule id'] },
+  ];
+  // `vehicles` is given by the L4 (the need wants `vehicles.id`); an input is not held.
+  assert.deepEqual(heldNames(['vehicles.id', 'vehicles[].km'], gaps), ['items', 'hasMore', 'vehicles.overdue', 'nextKm', 'a rule id']);
+  assert.deepEqual(heldNames(['vehicles.id'], []), []);
 });

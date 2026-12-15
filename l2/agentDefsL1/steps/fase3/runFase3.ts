@@ -27,6 +27,7 @@ import {
   WRITE_NEEDS_PARAMETERS,
   checkNeeds,
   isHeldLeaf,
+  heldNames,
   unavailableNote,
   endpointFile,
   needsFacts,
@@ -142,7 +143,9 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const options = tokens.slice(3);
   const namedArg = options.find(item => item.startsWith('routes='));
   const dry = options.includes('dry');
-  const unknownOption = options.find(item => item !== 'dry' && !item.startsWith('routes='));
+  // `redecide` drops the saved decision: the decision is asked again even when every route is kept.
+  const redecide = options.includes('redecide');
+  const unknownOption = options.find(item => item !== 'dry' && item !== 'redecide' && !item.startsWith('routes='));
   if (unknownOption) return refusalIntents(agent, context, `Unexpected extra argument: ${unknownOption}.`);
   const moduleName = tokens[0];
   const replay = tokens[2] === 'replay';
@@ -168,7 +171,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     .filter(item => !only || item.routeId === only)
     .map(item => routeRow(item.routeId, item.pageId, routeReuseKey(contractSlice(item), l4Text), previous, Boolean(only) || named.has(item.routeId)));
   const sending = routes.filter(row => row.status === 'pending');
-  if (dry) return dryPlan(agent, context, moduleName, project, routes, sending.length, until);
+  if (dry) return dryPlan(agent, context, moduleName, project, routes, sending.length, until, redecide);
   const state: Fase3State = {
     generatedBy: 'agentDefsL1',
     moduleName,
@@ -181,7 +184,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     ...(only ? { only } : {}),
     ...(until ? { until } : {}),
     routes,
-    decision: !only && routes.every(row => row.status === 'kept') ? previous?.decision : undefined,
+    decision: !only && !redecide && routes.every(row => row.status === 'kept') ? previous?.decision : undefined,
   };
   await writeState(state);
   for (const row of routes) {
@@ -923,6 +926,8 @@ function needsOf(state: Fase3State): DecisionNeed[] {
         wants: need.wants.filter(want => !isHeldLeaf(want, row.gaps ?? [])),
         writes: need.writes,
         rules: [...need.rules],
+        held: (row.gaps ?? []).map(gap => ({ what: gap.what, basedOn: [...gap.basedOn] })),
+        heldLeaves: heldNames(need.wants, row.gaps ?? []),
       });
     }
   }
@@ -1018,6 +1023,7 @@ function dryPlan(
   routes: readonly Fase3RouteRow[],
   sending: number,
   until: 'needs' | 'decide' | undefined,
+  redecide: boolean,
 ): mls.msg.AgentIntent[] {
   const lines = [
     `dry ${moduleName}${until ? ` until=${until}` : ''}: no model is called and nothing is written`,
@@ -1026,6 +1032,7 @@ function dryPlan(
     `model calls: ${sending} expected, ${2 * sending} at most (one repair each)`,
     `first wave: ${Math.min(sending, MAX_PARALLEL)} (max parallel ${MAX_PARALLEL})`,
     `round limit: ${2 * sending} calls; run with --max-steps ${2 * sending + 10}`,
+    ...(redecide ? ['decision: asked again (1 call, 2 at most); run with --max-steps 12'] : []),
   ];
   const prompt = JSON.stringify({ moduleName, project });
   return [opened(agent, context, moduleName, project), addStep(context, closedStep(prompt, lines.join('\n')), true)];

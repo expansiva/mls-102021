@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { checkDecision, type CatalogUsecase, type DecisionNeed, type DecisionRow, type PurposePair } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
+import { checkDecision, renderDecisionPackage, type CatalogUsecase, type DecisionNeed, type DecisionRow, type PurposePair } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
 
 const needs: DecisionNeed[] = [
-  { endpoint: 'alpha.rows.load', needId: 'list', purpose: 'List widgets', params: [], wants: ['widgets'], writes: false, rules: [], paging: null },
-  { endpoint: 'alpha.rows.save', needId: 'save', purpose: 'Save the code', params: [], wants: ['widget'], writes: true, rules: [], paging: null },
+  { endpoint: 'alpha.rows.load', needId: 'list', purpose: 'List widgets', params: [], wants: ['widgets'], writes: false, rules: [], held: [], heldLeaves: [], paging: null },
+  { endpoint: 'alpha.rows.save', needId: 'save', purpose: 'Save the code', params: [], wants: ['widget'], writes: true, rules: [], held: [], heldLeaves: [], paging: null },
 ];
 
 const catalog: CatalogUsecase[] = [
@@ -50,4 +50,13 @@ void test('fase3 decision refuses a missing, repeated, unknown or colliding answ
   assert.match(checkDecision(needs, catalog, colliding, []).join('\n'), /new loadWidgets already exists/);
   const quiet: PurposePair[] = [{ a: 'loadWidgets', b: 'notACase', decision: 'one', reason: 'same list' }];
   assert.match(checkDecision(needs, catalog, rows(), quiet).join('\n'), /pair cites unknown name notACase/);
+});
+
+void test('d1_474 s6f: the held gaps of a route go to its needs and to no other', () => {
+  const held = [{ what: 'The next preventive km is not in the L4.', basedOn: ['widgets.nextKm'] }];
+  const text = renderDecisionPackage([{ ...needs[0], held }, needs[1]], [], [], 'hexagonal', []);
+  const lines = text.split('\n').filter(line => line.startsWith('{"endpoint"'));
+  assert.equal(lines.length, 2);
+  assert.deepEqual(JSON.parse(lines[0]).held, held);
+  assert.deepEqual(JSON.parse(lines[1]).held, []);
 });

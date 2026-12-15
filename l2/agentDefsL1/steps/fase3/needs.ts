@@ -51,6 +51,25 @@ export function isHeldLeaf(leaf: string, gaps: ReadonlyArray<{ basedOn: readonly
   }));
 }
 
+/**
+ * What the gaps of a route hold back from its use cases: the names the gaps cite that the need does not ask for and that are not an input.
+ * The need never asks for a held leaf (step 1 refuses it), so `isHeldLeaf` over the wants finds none: this is what the use case could invent.
+ * A name a want covers (`rows` when the need wants `rows.id`) is given by the L4 and is not held.
+ */
+export function heldNames(wants: readonly string[], gaps: ReadonlyArray<{ basedOn: readonly string[] }>): string[] {
+  const flatWants = wants.map(want => want.replaceAll('[]', ''));
+  const names = new Set<string>();
+  for (const gap of gaps) {
+    for (const name of gap.basedOn) {
+      const bare = name.replaceAll('[]', '');
+      if (!bare || bare.startsWith('input.')) continue;
+      if (flatWants.some(want => want === bare || want.startsWith(`${bare}.`))) continue;
+      names.add(name);
+    }
+  }
+  return [...names];
+}
+
 export const WRITE_NEEDS = 'writeNeeds';
 
 export const WRITE_NEEDS_PARAMETERS = {
