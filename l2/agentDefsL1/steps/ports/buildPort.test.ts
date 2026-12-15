@@ -1,11 +1,14 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/ports/buildPort.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+import { emitPort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 
 import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { mdmCapabilitySignatures, tableCapabilitySignatures } from '/_102021_/l2/helpers/l1Defs/portSignatures.js';
@@ -436,7 +439,10 @@ test('d1_472 s6b: derived fields stay out of create and of the update patch', ()
   }
   for (const port of [plano, ordem]) {
     const update = port.data.functions.find(fn => fn.function === 'update');
-    assert.equal(update?.params.find(param => param.name === 'patch')?.type, `Partial<${omit}>`, port.artifactId);
+    const patch = update?.params.find(param => param.name === 'patch')?.type ?? '';
+    assert.equal(patch.startsWith('Partial<'), false, port.artifactId);
+    assert.equal(patch.includes('"id"'), false, port.artifactId);
+    assert.equal(patch.includes('version'), false, port.artifactId);
   }
   const synthetic = assemblePort('sample', {
     entityId: 'Nota',
@@ -453,7 +459,7 @@ test('d1_472 s6b: derived fields stay out of create and of the update patch', ()
   const created = synthetic.data.functions.find(fn => fn.function === 'create');
   assert.equal(created?.params[0]?.type, 'Omit<Row, "id" | "stamp">');
   const patched = synthetic.data.functions.find(fn => fn.function === 'update');
-  assert.equal(patched?.params.find(param => param.name === 'patch')?.type, 'Partial<Omit<Row, "id" | "stamp">>');
+  assert.equal(patched?.params.find(param => param.name === 'patch')?.type, '{ title?: string }');
 });
 
 test('d1_472 s1r2: the two edits of Veiculo write different fields', () => {
@@ -710,4 +716,59 @@ test('d1_472 s8: derived stays out of every write, a catalog field the record do
     }),
     /no roleTag/,
   );
+});
+
+test('d1_477 s1ia: an altering patch adds null only on optional leaves inside details', () => {
+  const fields = {
+    details: {
+      type: 'object',
+      required: true,
+      fields: {
+        note: { type: 'string' },
+        tag: { type: 'string' },
+        code: { type: 'string', required: true },
+        total: { type: 'number', derived: true },
+      },
+    },
+  };
+  const table = assemblePort('ledger', {
+    entityId: 'Entry',
+    class: 'table',
+    capabilities: { create: 'Creates an entry.', update: 'Patches an entry.' },
+    record: { fields },
+  }).port;
+  const patch = table.data.functions.find(fn => fn.function === 'update')?.params.find(param => param.name === 'patch')?.type;
+  assert.equal(patch, '{ details?: { note?: string | null; tag?: string | null; code?: string } }');
+  const created = table.data.functions.find(fn => fn.function === 'create')?.params[0]?.type ?? '';
+  assert.equal(created, 'Row & { details: Omit<Row["details"], "total"> }');
+  assert.equal(created.includes('| null'), false);
+
+  const role = assemblePort('ledger', {
+    entityId: 'Clerk',
+    kind: 'role',
+    capabilities: { 'edit.moduleNamespace': 'Changes the namespace.' },
+    record: { fields: { details: { type: 'object', fields: { ledger: { type: 'object', fields: fields.details.fields } } } } },
+  }).port;
+  const edit = role.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
+  assert.equal(
+    edit?.params.find(param => param.name === 'patch')?.type,
+    '{ details: { ledger?: { note?: string | null; tag?: string | null; code?: string } } }',
+  );
+  const recordSource = emitPort(table, 102099);
+  const recordBlock = recordSource.split('export interface EntryPort')[0] ?? '';
+  assert.match(recordBlock, /note\?: string;/u);
+  assert.equal(recordBlock.includes('| null'), false);
+  assert.match(recordSource, /note\?: string \| null/u);
+  const dir = mkdtempSync(path.join(tmpdir(), 's1ia-'));
+  try {
+    writeFileSync(path.join(dir, 'EntryPort.ts'), recordSource);
+    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'nodenext', moduleResolution: 'nodenext', skipLibCheck: true },
+      include: ['*.ts'],
+    }));
+    const tsc = fileURLToPath(new URL('../../../../../node_modules/typescript/bin/tsc', import.meta.url));
+    execFileSync(process.execPath, [tsc, '-p', dir], { stdio: 'pipe' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

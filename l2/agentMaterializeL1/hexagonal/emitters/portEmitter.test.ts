@@ -143,7 +143,11 @@ test('each fixture port compiles, names every function, and a second run writes 
     writeFileSync(path.join(dir, 'SamplePort.ts'), sample);
     assert.match(abastecimento, /create\(record: Omit<AbastecimentoRecord, "id" \| "version">\)/u);
     assert.match(plano, /create\(record: Omit<PlanoManutencaoRecord, "id" \| "version">\)/u);
-    assert.match(ordemSource, /update\(where: \{[^}]*\}, patch: Partial<Omit<OrdemManutencaoRecord, "id" \| "version">>\)/u);
+    assert.match(ordemSource, /custo\?: string \| null/u);
+    assert.equal(ordemSource.includes('Partial<Omit'), false);
+    const recordHead = ordemSource.slice(ordemSource.indexOf('export interface'), ordemSource.indexOf('\nexport interface', ordemSource.indexOf('export interface') + 1));
+    assert.match(recordHead, /custo\?: string;/u);
+    assert.equal(recordHead.includes('| null'), false);
     writeFileSync(path.join(dir, 'orderByString.ts'), [
       "import type { AbastecimentoPort } from './AbastecimentoPort.js';",
       'export function refuseStringOrder(port: AbastecimentoPort): void {',

@@ -568,26 +568,35 @@ function leafType(row: Record<string, unknown>, path: string): string {
   return type;
 }
 
+/** An optional stored leaf can be cleared. A required or derived leaf cannot. */
+function nullOnOptional(row: Record<string, unknown>, type: string): string {
+  if (row.required === true || row.derived === true) return type;
+  return `${type} | null`;
+}
+
 /** One TypeScript object. `leafOptional` makes every leaf optional (an edit patch). */
 function nestedObject(leaves: readonly PlatformLeaf[], leafOptional: boolean): string {
-  const root = new Map<string, { type: string | null; children: PlatformLeaf[] }>();
+  const root = new Map<string, { type: string | null; row: Record<string, unknown> | null; children: PlatformLeaf[] }>();
   for (const leaf of leaves) {
     const dot = leaf.path.indexOf('.');
     const head = dot < 0 ? leaf.path : leaf.path.slice(0, dot);
     const rest = dot < 0 ? '' : leaf.path.slice(dot + 1);
     let node = root.get(head);
     if (!node) {
-      node = { type: null, children: [] };
+      node = { type: null, row: null, children: [] };
       root.set(head, node);
     }
-    if (!rest) node.type = leafType(leaf.row, leaf.path);
-    else node.children.push({ path: rest, row: leaf.row });
+    if (!rest) {
+      node.type = leafType(leaf.row, leaf.path);
+      node.row = leaf.row;
+    } else node.children.push({ path: rest, row: leaf.row });
   }
   const parts: string[] = [];
   for (const [name, node] of root) {
     const type = node.children.length > 0 ? nestedObject(node.children, leafOptional) : node.type;
     if (!type) throw new Error(`agentDefsL1 cannot type the platform field ${name}`);
-    parts.push(`${prop(name)}${leafOptional ? '?' : ''}: ${type}`);
+    const shown = leafOptional && node.children.length === 0 && node.row ? nullOnOptional(node.row, type) : type;
+    parts.push(`${prop(name)}${leafOptional ? '?' : ''}: ${shown}`);
   }
   return `{ ${parts.join('; ')} }`;
 }
@@ -661,7 +670,7 @@ function namespacePatch(writes: readonly string[], moduleName: string, entity: R
     if (!row) return { type: '', missing: `namespace:${name}` };
     const type = tsOf(row);
     if (!type) return { type: '', missing: `type:${write}` };
-    parts.push(`${prop(name)}?: ${type}`);
+    parts.push(`${prop(name)}?: ${nullOnOptional(row, type)}`);
   }
   if (parts.length === 0) return { type: '', missing: 'namespaceFields' };
   return { type: `{ details: { ${prop(moduleName)}?: { ${parts.join('; ')} } } }`, missing: null };
@@ -718,18 +727,71 @@ function nestedDerivedOmit(paths: readonly string[]): string {
   return render(root, 'Row');
 }
 
+interface PatchNode {
+  type: string | null;
+  nullable: boolean;
+  children: Map<string, PatchNode>;
+}
+
+/** Patch of `update`: every leaf may be absent. Only an optional L4 leaf is `T | null`. Derived leaves stay out. */
+function updatePatchType(entity: Record<string, unknown>): string {
+  const root = new Map<string, PatchNode>();
+  let leaves = 0;
+  walkFields(record(record(entity.record)?.fields), '', (path, row) => {
+    if (row.derived === true) return;
+    if (row.type === 'object' && typeof row.of !== 'string') return;
+    const type = tsOf(row) ?? 'unknown';
+    leaves += 1;
+    const parts = path.split('.');
+    let map = root;
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index] ?? '';
+      let node = map.get(part);
+      if (!node) {
+        node = { type: null, nullable: false, children: new Map() };
+        map.set(part, node);
+      }
+      if (index === parts.length - 1) {
+        node.type = type;
+        node.nullable = row.required !== true;
+      } else {
+        map = node.children;
+      }
+    }
+  });
+  if (leaves === 0) return 'Record<string, never>';
+  const render = (nodes: Map<string, PatchNode>): string => {
+    const parts: string[] = [];
+    for (const [name, node] of nodes) {
+      const inner = node.children.size > 0 ? render(node.children) : node.type;
+      if (!inner) continue;
+      const typed = node.children.size > 0 || !node.nullable ? inner : `${inner} | null`;
+      parts.push(`${prop(name)}?: ${typed}`);
+    }
+    return `{ ${parts.join('; ')} }`;
+  };
+  return render(root);
+}
+
 function applyWritableRecord(params: PortParam[], entity: Record<string, unknown>): void {
-  const writesRecord = params.some(item => item.type === 'Row' || item.type === 'Partial<Row>');
-  if (!writesRecord) return;
-  const derived = derivedPaths(entity);
-  if (derived.top.length === 0 && derived.nested.length === 0) return;
-  let type = derived.top.length > 0
-    ? `Omit<Row, ${derived.top.map(name => JSON.stringify(name)).join(' | ')}>`
-    : 'Row';
-  if (derived.nested.length > 0) type = `${type} & ${nestedDerivedOmit(derived.nested)}`;
-  for (const item of params) {
-    if (item.type === 'Row') item.type = type;
-    else if (item.type === 'Partial<Row>') item.type = `Partial<${type}>`;
+  const writesRow = params.some(item => item.type === 'Row');
+  if (writesRow) {
+    const derived = derivedPaths(entity);
+    if (derived.top.length > 0 || derived.nested.length > 0) {
+      let type = derived.top.length > 0
+        ? `Omit<Row, ${derived.top.map(name => JSON.stringify(name)).join(' | ')}>`
+        : 'Row';
+      if (derived.nested.length > 0) type = `${type} & ${nestedDerivedOmit(derived.nested)}`;
+      for (const item of params) {
+        if (item.type === 'Row') item.type = type;
+      }
+    }
+  }
+  if (params.some(item => item.type === 'Partial<Row>')) {
+    const patch = updatePatchType(entity);
+    for (const item of params) {
+      if (item.type === 'Partial<Row>') item.type = patch;
+    }
   }
 }
 
