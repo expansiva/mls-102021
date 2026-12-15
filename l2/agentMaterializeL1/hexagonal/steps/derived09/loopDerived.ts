@@ -2,6 +2,7 @@
 
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { ATTEMPTS_PER_UNIT, askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import type { L1DerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
 import { emitDerivedFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
@@ -177,24 +178,32 @@ export async function countDerivedCall(io: EndpointsIo, moduleName: string, enti
 
 /** The facts the package and the compiler need: the port files the def cites and the text of the rules. */
 export async function moduleFacts(io: EndpointsIo, project: number, moduleName: string): Promise<{
-  portSources: Record<string, string>;
+  ports: Record<string, L1PortDef>;
+  /** `<Entity>Port.ts` text, for the record-field conference. The package does not read it. */
+  portTexts: Record<string, string>;
   rules: Record<string, string>;
   siblings: Array<{ rel: string; text: string }>;
   missing: string[];
 }> {
   const missing: string[] = [];
   const siblings: Array<{ rel: string; text: string }> = [];
-  const portSources: Record<string, string> = {};
+  const ports: Record<string, L1PortDef> = {};
+  const portTexts: Record<string, string> = {};
   for (const ref of (await io.list(`${moduleName}/layer_2_application/ports`)).filter(item => item.endsWith('Port.defs.ts'))) {
+    const entity = ref.split('/').pop()!.replace(/Port\.defs\.ts$/u, '');
+    const defText = await io.read(ref);
+    const parsed = defText === null ? null : parseDefsText(defText) as L1PortDef | null;
+    if (!parsed || parsed.artifactType !== 'l1Port') missing.push(ref);
+    else ports[entity] = parsed;
     const ts = ref.replace(/\.defs\.ts$/u, '.ts');
     const text = await io.read(ts);
     if (text === null) { missing.push(ts); continue; }
     siblings.push({ rel: ts.slice(`${moduleName}/`.length), text });
-    portSources[ref.split('/').pop()!.replace(/Port\.defs\.ts$/u, '')] = text;
+    portTexts[entity] = text;
   }
   const rules = ((parseDefsText((await io.read(`l4/${moduleName}/rules.defs.ts`)) ?? '') as { rules?: Record<string, string> } | null)?.rules ?? {});
   void project;
-  return { portSources, rules, siblings, missing };
+  return { ports, portTexts, rules, siblings, missing };
 }
 
 export const REPAIR_HEAD = 'Repair. The previous answer was refused:';
@@ -204,7 +213,7 @@ export async function humanFor(io: EndpointsIo, project: number, moduleName: str
   const found = (await loadDerivedDefs(io, moduleName)).defs.get(entityId);
   if (!found) throw new Error(`${entityId} is not a derived def of ${moduleName}`);
   const facts = await moduleFacts(io, project, moduleName);
-  const text = derivedPackage({ def: found.def, project, moduleName, portSources: facts.portSources, rules: facts.rules });
+  const text = derivedPackage({ def: found.def, project, moduleName, ports: facts.ports, rules: facts.rules });
   const unit = await readUnit(io, moduleName, entityId, found.hash);
   if (unit.status !== 'repair' || !unit.problems.length) return text;
   return `${text}\n\n# ${REPAIR_HEAD}\n${unit.problems.join('\n')}\n\n# The previous body\n\`\`\`ts\n${unit.body}\n\`\`\`\n\n# The previous helpers\n\`\`\`ts\n${unit.helpers}\n\`\`\``;
@@ -256,7 +265,7 @@ export async function acceptDerived(io: EndpointsIo, project: number, moduleName
   }
   const facts = await moduleFacts(io, project, moduleName);
   const portName = `${entityId}Port`;
-  const portText = facts.portSources[entityId];
+  const portText = facts.portTexts[entityId];
   // An empty field list turns the conference off. A missing port is the environment, not a bad answer: fail the unit, do not repair.
   const stopPort = async (why: string): Promise<AcceptResult> => {
     const problems = [`${portName}: ${why}`];

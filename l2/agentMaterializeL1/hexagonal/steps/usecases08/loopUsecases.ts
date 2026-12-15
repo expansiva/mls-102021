@@ -2,6 +2,7 @@
 
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { ATTEMPTS_PER_UNIT, askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
 import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
@@ -171,7 +172,7 @@ export async function resetUsecaseRound(io: EndpointsIo, moduleName: string, nam
 
 /** The facts of the module the package and the compiler need, read from its files. */
 export async function moduleFacts(io: EndpointsIo, project: number, moduleName: string): Promise<{
-  portSources: Record<string, string>;
+  ports: Record<string, L1PortDef>;
   events: Array<{ eventId: string; entityId: string }>;
   rules: Record<string, string>;
   /** L4 field descriptions, by `<Entity>.<path>`. */
@@ -183,7 +184,7 @@ export async function moduleFacts(io: EndpointsIo, project: number, moduleName: 
 }> {
   const missing: string[] = [];
   const siblings: Array<{ rel: string; text: string }> = [];
-  const portSources: Record<string, string> = {};
+  const ports: Record<string, L1PortDef> = {};
   const take = async (ref: string): Promise<string | null> => {
     const text = await io.read(ref);
     if (text === null) { missing.push(ref); return null; }
@@ -191,8 +192,12 @@ export async function moduleFacts(io: EndpointsIo, project: number, moduleName: 
     return text;
   };
   for (const ref of (await io.list(`${moduleName}/layer_2_application/ports`)).filter(item => item.endsWith('Port.defs.ts'))) {
-    const text = await take(ref.replace(/\.defs\.ts$/u, '.ts'));
-    if (text !== null) portSources[ref.split('/').pop()!.replace(/Port\.defs\.ts$/u, '')] = text;
+    const entity = ref.split('/').pop()!.replace(/Port\.defs\.ts$/u, '');
+    const defText = await io.read(ref);
+    const parsed = defText === null ? null : parseDefsText(defText) as L1PortDef | null;
+    if (!parsed || parsed.artifactType !== 'l1Port') missing.push(ref);
+    else ports[entity] = parsed;
+    await take(ref.replace(/\.defs\.ts$/u, '.ts'));
   }
   for (const ref of (await io.list(`${moduleName}/layer_1_external/adapters`)).filter(item => item.endsWith('Adapter.defs.ts'))) await take(ref.replace(/\.defs\.ts$/u, '.ts'));
   for (const ref of (await io.list(`${moduleName}/layer_1_external/persistence`)).filter(item => item.endsWith('Table.defs.ts'))) await take(ref.replace(/\.defs\.ts$/u, '.ts'));
@@ -210,7 +215,7 @@ export async function moduleFacts(io: EndpointsIo, project: number, moduleName: 
   const moduleDef = parseDefsText((await io.read(`l4/${moduleName}/module.defs.ts`)) ?? '') as { userLanguage?: unknown } | null;
   const userLanguage = typeof moduleDef?.userLanguage === 'string' ? moduleDef.userLanguage : undefined;
   void project;
-  return { portSources, events, rules, fields, userLanguage, siblings, missing };
+  return { ports, events, rules, fields, userLanguage, siblings, missing };
 }
 
 /** Descriptions of the fields of one L4 entity, keyed `<Entity>.<path>`. A field with no description is left out. */
@@ -234,7 +239,7 @@ export async function humanFor(io: EndpointsIo, project: number, moduleName: str
   const found = (await loadUsecaseDefs(io, moduleName)).defs.get(name);
   if (!found) throw new Error(`${name} is not a use case def of ${moduleName}`);
   const facts = await moduleFacts(io, project, moduleName);
-  const text = usecasePackage({ def: found.def, project, moduleName, portSources: facts.portSources, events: facts.events, rules: facts.rules, fields: facts.fields, userLanguage: facts.userLanguage });
+  const text = usecasePackage({ def: found.def, project, moduleName, ports: facts.ports, events: facts.events, rules: facts.rules, fields: facts.fields, userLanguage: facts.userLanguage });
   const unit = await readUnit(io, moduleName, name, found.hash);
   if (unit.status !== 'repair' || !unit.problems.length) return text;
   return `${text}\n\n# ${REPAIR_HEAD}\n${unit.problems.join('\n')}\n\n# The previous body\n\`\`\`ts\n${unit.body}\n\`\`\`\n\n# The previous helpers\n\`\`\`ts\n${unit.helpers}\n\`\`\``;

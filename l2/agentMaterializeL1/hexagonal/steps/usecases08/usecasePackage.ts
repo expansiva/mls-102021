@@ -1,50 +1,10 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.ts" enhancement="_blank"/>
 
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { emitPortExcerpt } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import { frameLanguage } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/unavailableMessage.js';
 import { emitUsecaseFile, type RefusalTexts } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
-
-/**
- * The text of a port reduced to what the def uses: the record, and the functions of the port the def reads or writes with their comments. The rest of the port is not the
- * model's business and costs tokens.
- */
-export function portSubset(source: string, entityId: string, functions: readonly string[]): string {
-  const start = source.indexOf(`export interface ${entityId}Port {`);
-  if (start < 0) return source;
-  const open = source.indexOf('{', start);
-  let depth = 0;
-  let close = -1;
-  for (let at = open; at < source.length; at += 1) {
-    if (source.startsWith('/*', at)) {
-      const end = source.indexOf('*/', at + 2);
-      at = end < 0 ? source.length - 1 : end + 1;
-      continue;
-    }
-    if (source[at] === '{') depth += 1;
-    if (source[at] === '}') { depth -= 1; if (depth === 0) { close = at; break; } }
-  }
-  if (close < 0) return source;
-  const members: string[] = [];
-  let current = '';
-  let level = 0;
-  const body = source.slice(open + 1, close);
-  for (let at = 0; at < body.length; at += 1) {
-    if (body.startsWith('/*', at)) {
-      const end = body.indexOf('*/', at + 2);
-      const stop = end < 0 ? body.length : end + 2;
-      current += body.slice(at, stop);
-      at = stop - 1;
-      continue;
-    }
-    const char = body[at] as string;
-    current += char;
-    if ('({[<'.includes(char)) level += 1;
-    if (')}]>'.includes(char) && !(char === '>' && current.endsWith('=>'))) level -= 1;
-    if (char === ';' && level <= 0) { members.push(current); current = ''; level = 0; }
-  }
-  const kept = members.filter(member => functions.some(name => new RegExp(`^\\s*(?:/\\*[\\s\\S]*?\\*/\\s*)?${name}\\s*[(<]`, 'u').test(member)));
-  return `${source.slice(0, open + 1)}${kept.join('')}\n}${source.slice(close + 1)}`;
-}
 
 export const BODY_MARK = '/* the body is yours */';
 
@@ -52,8 +12,8 @@ export interface UsecasePackageInput {
   def: L1UsecaseDef;
   project: number;
   moduleName: string;
-  /** `<Entity>Port.ts` by entity id: the signatures the body may call. */
-  portSources: Readonly<Record<string, string>>;
+  /** `l1Port` by entity id. The signatures come from `functions` and `record`, not from the `.ts` text. */
+  ports: Readonly<Record<string, L1PortDef>>;
   /** The events of the module, with the entity each one is bound to (they come in `ports.events`). */
   events: ReadonlyArray<{ eventId: string; entityId: string }>;
   /** The text of the rules of the L4, by id. */
@@ -92,7 +52,7 @@ export function usecasePackage(input: UsecasePackageInput): string {
   const texts = refusalTexts(input);
   const head = emitUsecaseFile(def, { body: BODY_MARK, helpers: '' }, input.project, input.moduleName, texts);
   const entities = portEntitiesOf(def);
-  const missingPorts = entities.filter(entity => !input.portSources[entity]);
+  const missingPorts = entities.filter(entity => !input.ports[entity]);
   if (missingPorts.length) throw new Error(`the port of ${missingPorts.join(', ')} is not in the module: ${def.usecaseId} cannot be written`);
   const rules = citedRulesOf(def).filter(rule => !texts.fields?.[rule]);
   const missingRules = rules.filter(rule => !input.rules[rule]);
@@ -103,7 +63,7 @@ export function usecasePackage(input: UsecasePackageInput): string {
   const parts = [
     section('Use case', `${def.usecaseId}: ${def.purpose}\ntransaction: ${def.transaction ?? '(none: it only reads)'}`),
     section('Head of the file (written by the code; you write the body)', `\`\`\`ts\n${head.trim()}\n\`\`\``),
-    section('Ports you may call', entities.map(entity => `## ports.${entity.charAt(0).toLowerCase()}${entity.slice(1)}\n\`\`\`ts\n${portSubset(input.portSources[entity] as string, entity, [...input.def.reads, ...input.def.writes].filter(item => item.entity === entity).map(item => item.function)).trim()}\n\`\`\``).join('\n\n')),
+    section('Ports you may call', entities.map(entity => `## ports.${entity.charAt(0).toLowerCase()}${entity.slice(1)}\n\`\`\`ts\n${emitPortExcerpt(input.ports[entity] as L1PortDef, [...input.def.reads, ...input.def.writes].filter(item => item.entity === entity).map(item => item.function)).trim()}\n\`\`\``).join('\n\n')),
     section('Reads', JSON.stringify(def.reads, null, 2)),
     section('Checks (refusals, in this order)', JSON.stringify(def.checks, null, 2)),
     section('Computes', JSON.stringify(def.computes, null, 2)),

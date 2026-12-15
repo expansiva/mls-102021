@@ -1,8 +1,9 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/derivedPackage.ts" enhancement="_blank"/>
 
 import type { L1DerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
+import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { emitDerivedFile, portCallsOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
-import { portSubset } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+import { emitPortExcerpt } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 
 export const BODY_MARK = '/* the body is yours */';
 
@@ -10,8 +11,8 @@ export interface DerivedPackageInput {
   def: L1DerivedDef;
   project: number;
   moduleName: string;
-  /** `<Entity>Port.ts` by entity id. The entity's own file carries the record. */
-  portSources: Readonly<Record<string, string>>;
+  /** `l1Port` by entity id. The signatures come from `functions` and `record`, not from the `.ts` text. */
+  ports: Readonly<Record<string, L1PortDef>>;
   /** The text of the rules of the L4, by id. */
   rules: Readonly<Record<string, string>>;
 }
@@ -31,7 +32,7 @@ export function derivedPackage(input: DerivedPackageInput): string {
   const { def } = input;
   const calls = portCallsOf(def);
   const entities = [...new Set([def.entityId, ...calls.map(call => call.entityId)])].sort();
-  const missingPorts = entities.filter(entity => !input.portSources[entity]);
+  const missingPorts = entities.filter(entity => !input.ports[entity]);
   if (missingPorts.length) throw new Error(`the port of ${missingPorts.join(', ')} is not in the module: ${def.entityId} cannot be written`);
   const withoutAccount = def.fields.filter(field => field.answer === 'computed' && !field.how?.trim()).map(field => field.field);
   if (withoutAccount.length) throw new Error(`the field ${withoutAccount.join(', ')} of ${def.entityId} has no account in the def`);
@@ -41,7 +42,7 @@ export function derivedPackage(input: DerivedPackageInput): string {
   const head = emitDerivedFile(def, { body: BODY_MARK, helpers: '' }, input.project, input.moduleName);
   const ports = entities.map(entity => {
     const functions = calls.filter(call => call.entityId === entity).map(call => call.fn);
-    return `## ${entity}\n\`\`\`ts\n${portSubset(input.portSources[entity] as string, entity, functions).trim()}\n\`\`\``;
+    return `## ${entity}\n\`\`\`ts\n${emitPortExcerpt(input.ports[entity] as L1PortDef, functions).trim()}\n\`\`\``;
   }).join('\n\n');
   const computed = def.fields.filter(field => field.answer === 'computed');
   const parts = [

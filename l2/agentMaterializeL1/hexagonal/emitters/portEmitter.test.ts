@@ -632,3 +632,18 @@ function cratePort(family: 'mdm' | 'tdm'): L1PortDef {
     },
   };
 }
+
+test('d1_479 s4: the JSDoc keeps the business phrase and drops the middle of exactly three parts', () => {
+  const port = cratePort('tdm');
+  const fn = port.data.functions[0] as { description: string };
+  const three = 'Lists crates · mdm.tag.findByTag on an index · for the yard clerk';
+  fn.description = three;
+  const source = emitPort(port, 102099);
+  assert.match(source, /Lists crates · for the yard clerk/u);
+  assert.equal(source.includes('mdm.tag.findByTag'), false);
+  assert.equal(fn.description, three);
+  fn.description = 'Lists crates · for the yard clerk';
+  assert.match(emitPort(port, 102099), /Lists crates · for the yard clerk/u);
+  fn.description = 'Lists crates for the yard clerk';
+  assert.match(emitPort(port, 102099), /Lists crates for the yard clerk/u);
+});

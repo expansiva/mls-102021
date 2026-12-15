@@ -18,6 +18,25 @@ const portOf = (entity: string, fn: string): string => [
   '',
 ].join('\n');
 
+const portDefOf = (entity: string, fn: string): string => `export const definition = ${JSON.stringify({
+  artifactType: 'l1Port',
+  artifactId: `${entity}Port`,
+  moduleName: MODULE,
+  data: {
+    entityId: entity,
+    family: 'tdm',
+    record: { fields: [
+      { name: 'id', type: 'string', required: true },
+      { name: 'details', type: 'object', required: true },
+      { name: 'details.amount', type: 'number', required: true },
+      { name: 'details.total', type: 'number', required: true },
+      { name: 'details.openCount', type: 'number', required: true },
+      { name: 'details.ownerEmail', type: 'string', required: true },
+    ] },
+    functions: [{ capability: fn, function: fn, description: `Calls ${fn}.`, params: [{ name: 'id', type: 'string' }], returns: 'Row[]' }],
+  },
+})} as const;\n`;
+
 const order = buildDerivedDef('Order', [
   { field: 'details.total', answer: 'computed', rules: ['sumOfLines'], from: ['Line.details.amount'], how: 'Sum the amount of the lines of the order.', list: 'One read of the lines of each order.', ports: ['LinePort.listByOrder'] },
 ]);
@@ -48,13 +67,13 @@ function seed(withOrderTs: boolean): Record<string, string> {
   const files: Record<string, string> = {
     [`${MODULE}/layer_2_application/derived/OrderDerived.defs.ts`]: renderDerivedDef(order),
     [`${MODULE}/layer_2_application/derived/ShelfDerived.defs.ts`]: renderDerivedDef(shelf),
-    [`${MODULE}/layer_2_application/ports/OrderPort.defs.ts`]: 'export const definition = {} as const;\n',
+    [`${MODULE}/layer_2_application/ports/OrderPort.defs.ts`]: portDefOf('Order', 'read_byId'),
     [`${MODULE}/layer_2_application/ports/OrderPort.ts`]: portOf('Order', 'read_byId'),
-    [`${MODULE}/layer_2_application/ports/LinePort.defs.ts`]: 'export const definition = {} as const;\n',
+    [`${MODULE}/layer_2_application/ports/LinePort.defs.ts`]: portDefOf('Line', 'listByOrder'),
     [`${MODULE}/layer_2_application/ports/LinePort.ts`]: portOf('Line', 'listByOrder'),
-    [`${MODULE}/layer_2_application/ports/ShelfPort.defs.ts`]: 'export const definition = {} as const;\n',
+    [`${MODULE}/layer_2_application/ports/ShelfPort.defs.ts`]: portDefOf('Shelf', 'read_byId'),
     [`${MODULE}/layer_2_application/ports/ShelfPort.ts`]: portOf('Shelf', 'read_byId'),
-    [`${MODULE}/layer_2_application/ports/BinPort.defs.ts`]: 'export const definition = {} as const;\n',
+    [`${MODULE}/layer_2_application/ports/BinPort.defs.ts`]: portDefOf('Bin', 'listOpen'),
     [`${MODULE}/layer_2_application/ports/BinPort.ts`]: portOf('Bin', 'listOpen'),
     [`l4/${MODULE}/rules.defs.ts`]: 'export const definition = { "rules": { "sumOfLines": "The total is the sum of the lines.", "countOpenBins": "An open bin counts." } } as const;\n',
   };

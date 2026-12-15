@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { L1PortDef, PortFunction } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { emitAssembly } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
@@ -39,6 +41,44 @@ const DEF = {
 } as unknown as L1UsecaseDef;
 
 const PORT = 'export interface BookRecord { id: string; version: number; status: string }\nexport interface BookPort {\n  read_byId(id: string): Promise<BookRecord | null>;\n  update(id: string, patch: Partial<BookRecord>): Promise<BookRecord>;\n}\n';
+
+function portDef(entityId: string, moduleName: string, functions: PortFunction[]): L1PortDef {
+  return {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Port',
+    artifactId: `${entityId}Port`,
+    moduleName,
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId,
+      family: 'tdm',
+      entityType: 'row',
+      source: `l4/${moduleName}/ontology/${entityId}.defs.ts`,
+      record: { fields: [
+        { name: 'id', type: 'string', required: true },
+        { name: 'version', type: 'number', required: true },
+        { name: 'status', type: 'string', required: true },
+      ] },
+      functions,
+      notImplemented: [],
+    },
+  };
+}
+
+const fnOf = (name: string, description: string, returns: string, patch = false): PortFunction => ({
+  capability: name,
+  function: name,
+  description,
+  params: patch ? [{ name: 'id', type: 'string' }, { name: 'patch', type: 'Partial<Row>' }] : [{ name: 'id', type: 'string' }],
+  returns,
+});
+
+const BOOK = portDef('Book', MODULE, [
+  fnOf('read_byId', 'Reads one book.', 'Row | null'),
+  fnOf('update', 'Changes a book.', 'Row', true),
+]);
 const GOOD = {
   body: [
     'const book = await ports.book.read_byId(input.bookId);',
@@ -53,7 +93,7 @@ const GOOD = {
 };
 
 void test('d1_477 s2: the package has the head the code writes, the ports it may call, the checks, the computes, the writes, the events and the text of the rules it cites', () => {
-  const text = usecasePackage({ def: DEF, project: PROJECT, moduleName: MODULE, portSources: { Book: PORT }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: { maxLoanDays: 'A loan lasts at most 14 days.' }, language: 'pt' });
+  const text = usecasePackage({ def: DEF, project: PROJECT, moduleName: MODULE, ports: { Book: BOOK }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: { maxLoanDays: 'A loan lasts at most 14 days.' }, language: 'pt' });
   assert.match(text, /# Head of the file[\s\S]*export interface LendBookInput \{\n  bookId: string;\n  days: number;\n  actor: SessionActor;\n\}/u);
   assert.match(text, /export async function lendBook\(input: LendBookInput, ports: Ports\): Promise<LendBookOutput> \{\n  \/\* the body is yours \*\/\n\}/u);
   assert.match(text, /## ports\.book\n```ts\nexport interface BookRecord/u);
@@ -69,8 +109,8 @@ void test('d1_477 s2: the package has the head the code writes, the ports it may
 });
 
 void test('d1_477 s2: a port, a rule or an event the def names and the module does not have stops the package with its name', () => {
-  const base = { def: DEF, project: PROJECT, moduleName: MODULE, portSources: { Book: PORT }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: { maxLoanDays: 'x' } };
-  assert.throws(() => usecasePackage({ ...base, portSources: {} }), /the port of Book is not in the module/u);
+  const base = { def: DEF, project: PROJECT, moduleName: MODULE, ports: { Book: BOOK }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: { maxLoanDays: 'x' } };
+  assert.throws(() => usecasePackage({ ...base, ports: {} }), /the port of Book is not in the module/u);
   assert.throws(() => usecasePackage({ ...base, rules: {} }), /the rule maxLoanDays cited by LendBook is not in the L4/u);
   assert.throws(() => usecasePackage({ ...base, events: [] }), /the event bookLent of LendBook is not an outbound event of the module/u);
 });
@@ -126,29 +166,23 @@ void test('d1_477 s2: the file joined by code compiles with strict against the p
   assert.match(compile(GOOD.body.replace('ports.book.update(', 'ports.book.upsert(')), /error TS2339/u);
 });
 
-void test('d1_477 s2: the port of the package has only the functions the def uses, with their comments, and the record', async () => {
-  const { portSubset } = await import('/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js');
-  const port = `${PORT.replace('  update(', '  /** Changes a book. */\n  update(')}export const unrelated = 1;\n`;
-  const subset = portSubset(port, 'Book', ['read_byId']);
-  assert.match(subset, /export interface BookRecord/u);
-  assert.match(subset, /read_byId\(id: string\): Promise<BookRecord \| null>;/u);
-  assert.doesNotMatch(subset, /update\(/u);
-  assert.doesNotMatch(subset, /Changes a book/u);
-  assert.match(portSubset(port, 'Book', ['read_byId', 'update']), /Changes a book[\s\S]*update\(/u);
+void test('d1_477 s2: the port of the package has only the functions the def uses, with their comments, and the record', () => {
+  const readOnly = { ...DEF, writes: [] } as L1UsecaseDef;
+  const text = usecasePackage({ def: readOnly, project: PROJECT, moduleName: MODULE, ports: { Book: BOOK }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: { maxLoanDays: 'x' }, language: 'en' });
+  assert.match(text, /export interface BookRecord/u);
+  assert.match(text, /read_byId\(id: string\): Promise<BookRecord \| null>;/u);
+  assert.doesNotMatch(text, /update\(/u);
+  const both = usecasePackage({ def: DEF, project: PROJECT, moduleName: MODULE, ports: { Book: BOOK }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: { maxLoanDays: 'x' }, language: 'en' });
+  assert.match(both, /Changes a book[\s\S]*update\(/u);
 });
 
-void test('d1_477 s7c: a block comment does not split or close a port member', async () => {
-  const { portSubset } = await import('/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js');
-  const note = (name: string): string => `  /** ${name}: a note; an open ( and a < and a } and a { stay in the comment. */\n`;
-  const member = (name: string): string => `${note(name)}  ${name}(id: string): Promise<ShelfRecord | null>;\n`;
-  const port = `export interface ShelfRecord { id: string }\nexport interface ShelfPort {\n${member('read_byId')}${member('list_open')}${member('update')}}\n`;
-  const one = portSubset(port, 'Shelf', ['list_open']);
-  assert.match(one, /a note; an open \( and a < and a \} and a \{ stay in the comment\. \*\/\n  list_open\(id: string\): Promise<ShelfRecord \| null>;/u);
-  assert.doesNotMatch(one, /read_byId\(/u);
-  assert.doesNotMatch(one, /update\(/u);
-  const three = portSubset(port, 'Shelf', ['read_byId', 'list_open', 'update']);
-  assert.deepEqual([...three.matchAll(/\b(read_byId|list_open|update)\(/gu)].map(hit => hit[1]), ['read_byId', 'list_open', 'update']);
-  assert.match(portSubset(port, 'Shelf', ['absent']), /export interface ShelfPort \{\n\}/u);
+void test('d1_479 s4: the package takes the asked function from the def; marks in the phrase do not cut it', () => {
+  const phrase = 'Lists open shelves; an open ( and a < and a } and a { stay in the phrase.';
+  const shelf = portDef('Shelf', MODULE, [
+    fnOf('read_byId', 'Reads one shelf.', 'Row | null'),
+    fnOf('list_open', phrase, 'Row | null'),
+    fnOf('update', 'Writes a shelf.', 'Row', true),
+  ]);
   const def = {
     ...DEF,
     usecaseId: 'ListOpenShelves',
@@ -158,9 +192,12 @@ void test('d1_477 s7c: a block comment does not split or close a port member', a
     checks: [],
     computes: [],
   } as L1UsecaseDef;
-  const packed = usecasePackage({ def, project: PROJECT, moduleName: MODULE, portSources: { Shelf: port }, events: [], rules: {} });
+  const packed = usecasePackage({ def, project: PROJECT, moduleName: MODULE, ports: { Shelf: shelf }, events: [], rules: {} });
   assert.match(packed, /# Ports you may call[\s\S]*list_open\(id: string\): Promise<ShelfRecord \| null>;/u);
+  assert.match(packed, /Lists open shelves; an open \( and a < and a \} and a \{ stay in the phrase\./u);
   assert.doesNotMatch(packed, /read_byId\(/u);
+  assert.doesNotMatch(packed, /update\(/u);
+  assert.equal(shelf.data.functions[1]?.description, phrase);
 });
 
 void test('d1_477 s2ccb r1: the loop repairs a body that reads a computed derived the def does not cite, and accepts the one that cites it', async () => {
@@ -352,7 +389,7 @@ void test('d1_477 s1f: a 409 is refused by one function with the code CONCURRENC
   const def = { ...DEF, computes: [], checks: [{ grant: 'browse', when: 'the book is not found', error: 404 }, { when: 'the version of the book read is not the version of the input', error: 409 }] } as unknown as L1UsecaseDef;
   const sentences = { en: 'Another person changed this record after it was opened. Reload it and try again.', pt: 'Outra pessoa alterou este registro depois que ele foi aberto. Recarregue e tente de novo.', es: 'Otra persona modificó este registro después de abrirlo. Recárguelo e inténtelo de nuevo.' } as const;
   for (const language of ['en', 'pt', 'es'] as const) {
-    const text = usecasePackage({ def, project: PROJECT, moduleName: MODULE, portSources: { Book: PORT }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: {}, language });
+    const text = usecasePackage({ def, project: PROJECT, moduleName: MODULE, ports: { Book: BOOK }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: {}, language });
     assert.match(text, new RegExp(`function refuseConcurrencyConflict\\(\\): never \\{\\n  throw new AppError\\("CONCURRENCY_CONFLICT", ${JSON.stringify(sentences[language]).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}, 409\\);`, 'u'));
   }
 });

@@ -47,6 +47,33 @@ export function emitPort(port: L1PortDef, project: number): string {
   return lines.join('\n');
 }
 
+/** The record and the named functions, built like `emitPort`. The package reads this, not the `.ts` text. */
+export function emitPortExcerpt(port: L1PortDef, functions: readonly string[]): string {
+  const recordName = `${port.data.entityId}Record`;
+  const wanted = new Set(functions);
+  const lines = [
+    ...foreignRecordImports(port, recordName),
+    `export interface ${recordName} {`,
+    ...renderFields(port.data.record.fields, '  ', port.data.family),
+    '}',
+    '',
+    `export interface ${port.artifactId} {`,
+  ];
+  for (const fn of port.data.functions) {
+    if (!wanted.has(fn.function)) continue;
+    lines.push(jsDoc(fn), `  ${methodLine(fn, recordName)}`);
+  }
+  lines.push('}', '');
+  return lines.join('\n');
+}
+
+/** Three parts split by ` · `: the first and the third. One or two parts stay whole. The def keeps the full sentence. */
+export function businessPhrase(description: string): string {
+  const parts = description.split(' · ');
+  if (parts.length === 3) return `${parts[0]} · ${parts[2]}`;
+  return description;
+}
+
 /** A dotted L4 path is one nested object. A parent with children is that object, not a scalar beside it. */
 interface TypeNode {
   optional: boolean;
@@ -134,7 +161,7 @@ function scalarType(field: PortField): string {
 }
 
 function jsDoc(fn: PortFunction): string {
-  const body = fn.description.replace(/\*\//gu, '* /');
+  const body = businessPhrase(fn.description).replace(/\*\//gu, '* /');
   const lines = body.split('\n');
   if (fn.missingFromL4?.includes('searchFields')) lines.push('search columns are not structured in the L4');
   if (fn.missingFromL4?.includes('platformFields')) lines.push('platform fields are not named in the L4');
