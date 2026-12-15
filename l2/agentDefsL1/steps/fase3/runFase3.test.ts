@@ -2427,3 +2427,53 @@ void test('d1_476 s6b: a round in two parts: the first part reports the notes, a
     useRevisionReader(async () => 'rev-test');
   }
 });
+
+void test('d1_476 s6b: a need that changed and got another needId: the decision of the old id goes out when the new one is decided', async () => {
+  const run = await l4Round({ mutate: touchNote, load: [{ ...goodLoad[0], needId: 'listTwo', rules: [] }] });
+  assert.ok(run.state.decision?.decisions.some(item => item.needId === 'list'), 'the old row is still there before the decision');
+  const decide = run.joined.find(item => isPlan(item, 'fase3-decide')) as { step: mls.msg.AIAgentStep };
+  await run.round.agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide.step,
+    stepId: 9,
+    interaction: decisionAnswer([{ endpoint: `${MODULE}.rows.load`, needId: 'listTwo', kind: 'extend', usecase: 'listWidgets' }]),
+  } as mls.msg.AIAgentStep, 10);
+  const rows = (await readState(PROJECT, MODULE))?.decision?.decisions ?? [];
+  assert.deepEqual(rows.map(item => `${item.endpoint.split('.').pop()}#${item.needId}`).sort(), ['load#listTwo', 'save#save']);
+});
+
+void test('d1_476 s6b: a use case that came back with the name of one that went out starts from zero, and what was paid for the old one is counted once', async () => {
+  const round = await wholeRound();
+  // The use case listWidgets went out of the module (no route ready called it): its unit is on the disk, accepted, and the round lists it as removed.
+  const state = JSON.parse(round.host.files[stateFileKey].content) as { removed?: Array<{ name: string; cost: number; calls: number }>; usecases?: Array<{ name: string }> };
+  state.removed = [{ name: 'listWidgets', cost: 0.15, calls: 1 }];
+  round.host.files[stateFileKey].content = `${JSON.stringify(state)}\n`;
+  const { decide } = await redecideRound(round);
+  await round.agent.beforePromptStep!(meta(), context(''), parent(), decide, 20);
+  await round.agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide,
+    stepId: 21,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'extend', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'reuse', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 22);
+  const after = (await readState(PROJECT, MODULE))!;
+  assert.equal(after.removed?.some(row => row.name === 'listWidgets') ?? false, false, 'it is not removed any more');
+  const unit = JSON.parse(round.host.files[unitKey('usecase-listWidgets')].content) as { status: string; cost: number; def?: unknown };
+  assert.equal(unit.status, 'pending', 'the old unit is not an answer');
+  assert.equal(unit.def, undefined);
+  assert.equal(unit.cost, 0.15, 'what was paid for the old one goes with the unit, once');
+});
+
+void test('d1_476 s6b: a unit that is reset to be asked keeps the cost already paid for it', async () => {
+  const round = await wholeRound();
+  const key = unitKey('usecase-listWidgets');
+  const unit = JSON.parse(round.host.files[key].content) as { status: string; cost: number; def?: unknown };
+  unit.status = 'pending';
+  unit.def = undefined;
+  unit.cost = 0.15;
+  round.host.files[key].content = `${JSON.stringify(unit)}\n`;
+  const opened = await round.agent.beforePromptImplicit!(meta(), context(round.command), round.command);
+  assert.equal(opened.some(item => (item as { executionMode?: unknown }).executionMode !== undefined), true, 'the use case is asked');
+  assert.equal((JSON.parse(round.host.files[key].content) as { cost: number }).cost, 0.15, 'the unit starts again with what was paid');
+});

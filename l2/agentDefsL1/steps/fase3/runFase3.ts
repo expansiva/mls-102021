@@ -640,14 +640,16 @@ async function afterDecide(
     // The rows of the needs asked again are replaced; the others stay as they were decided (d1_476 s3).
     const keep = partial && state.decision ? state.decision : null;
     const asked = new Set(partial?.keys ?? []);
-    const rows = keep ? [...keep.decisions.filter(item => !asked.has(`${item.endpoint}\n${item.needId}`)), ...parsed.decisions] : parsed.decisions;
+    // A row of a need that no route has any more (its content changed and the model gave it another `needId`) goes out with the rest.
+    const existing = new Set(state.routes.flatMap(row => (row.needs ?? []).map(need => `${row.routeId}\n${need.needId}`)));
+    const rows = keep ? [...keep.decisions.filter(item => !asked.has(`${item.endpoint}\n${item.needId}`) && existing.has(`${item.endpoint}\n${item.needId}`)), ...parsed.decisions] : parsed.decisions;
     const pairs = keep ? [...keep.samePurposePairs, ...parsed.samePurposePairs] : parsed.samePurposePairs;
     state.decision = { ...decisionState('accepted', attempts, [], rows, pairs, call, parsed.gapGroups), basis: basisOf(state), basisV: 2 };
     state.reopen = undefined;
     const report = decisionReport(parsed.decisions, parsed.samePurposePairs, state.decision.model, state.decision.cost, parsed.gapGroups);
     if (keep) {
       // The use cases of the needs asked again start from zero (they are `new` or `extend`); the others stay as they are, and the use cases follow like a resumed round.
-      for (const item of parsed.decisions) if (item.kind !== 'reuse' && item.usecase) await writeUnit(project, moduleName, usecaseShort(item.usecase), emptyUnit());
+      for (const item of parsed.decisions) if (item.kind !== 'reuse' && item.usecase) await writeUnit(project, moduleName, usecaseShort(item.usecase), freshUnit(state, item.usecase));
       await writeState(state);
       await writeCbCost(state);
       const next = await resumeSteps(context, state, step.prompt || '', true);
@@ -672,7 +674,7 @@ async function afterDecide(
         done(context, parentStep, step, hookSequential, 'completed', `${report}\n${reason}`),
       ];
     }
-    for (const name of pending) await writeUnit(project, moduleName, usecaseShort(name), emptyUnit());
+    for (const name of pending) await writeUnit(project, moduleName, usecaseShort(name), freshUnit(state, name));
     await writeState(state);
     await writeCbCost(state);
     if (!pending.length) {
@@ -1115,7 +1117,11 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
       continue;
     }
     pending.push(name);
-    if (!state.lost?.includes(name)) await writeUnit(state.project, state.moduleName, usecaseShort(name), emptyUnit());
+    // What was paid for the unit stays with it (a use case that came back, or one cut): paid is paid.
+    if (!state.lost?.includes(name)) {
+      const fresh = freshUnit(state, name);
+      await writeUnit(state.project, state.moduleName, usecaseShort(name), { ...fresh, cost: (unit?.cost ?? 0) + fresh.cost, ...(unit?.model ? { model: unit.model } : {}) });
+    }
   }
   await writeState(state);
   if (pending.length) {
@@ -1258,6 +1264,17 @@ interface Fase3UnitFile {
   served?: Record<string, string>;
   /** A use case: the form of the contract of each route it serves, as it was when the use case was accepted (d1_476 s4b). */
   shapes?: Record<string, string>;
+}
+
+/**
+ * The unit of a use case that starts again. A use case that went out of the module and comes back (a `new` with its old name) starts from zero: the old unit is not an answer.
+ * What was paid for it goes with it: the cost moves from the list of the removed to the new unit, so it is counted once.
+ */
+function freshUnit(state: Fase3State, name: string): Fase3UnitFile {
+  const gone = state.removed?.find(row => row.name === name);
+  if (!gone) return emptyUnit();
+  state.removed = (state.removed ?? []).filter(row => row.name !== name);
+  return { ...emptyUnit(), cost: gone.cost };
 }
 
 function emptyUnit(): Fase3UnitFile {
