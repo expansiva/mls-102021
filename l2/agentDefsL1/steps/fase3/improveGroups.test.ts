@@ -5,11 +5,12 @@ import test from 'node:test';
 
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION, type L1Gap } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { generationUnfinishedOf, groupGaps, groupOf, isContractName, missingDefinitionOf, proposedChangeOf } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
+import { generationUnfinishedOf, groupGaps, groupOf, isContractName, missingDefinitionOf, proposedChangeOf, readingCauseOf } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
 import { contributionsOf } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
+import { l4NamesFrom } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
 import { stampGapCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 
-const kinds = { names: new Set(['ruleA', 'fieldB', 'Plan.interval']), rules: new Set(['ruleA']), fields: new Set(['fieldB', 'Plan.interval']) };
+const kinds = { names: new Set(['ruleA', 'fieldB', 'Plan.interval']), rules: new Set(['ruleA']), fields: new Set(['fieldB', 'Plan.interval', 'Veiculo.details.plate', 'details.plate']), grants: new Set(['grantX']) };
 const gap = (what: string, basedOn: string[], cause = `l4Gap.${basedOn[0]}`): L1Gap => ({ what, basedOn, cause });
 
 void test('d1_475 s5: gaps that cite a common name are one group, and the name is the one most gaps cite', () => {
@@ -87,12 +88,20 @@ void test('d1_475 s6: a route the generator could not close answers ROUTE_UNAVAI
   assert.notDeepEqual(validateL1Endpoint({ artifactType: 'l1Endpoint', schemaVersion: L1_DEFS_SCHEMA_VERSION, generatedBy: 'agentDefsL1', page: 'a', contract: 'c', routes: [old] } as never), []);
 });
 
-void test('d1_475 s5: a gap that cites only names of the contract of the route is a gap of the contract, one that cites the L4 too is not', () => {
-  const leaves = ['veiculos[].id', 'veiculos[].plate'];
-  assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculos', 'input.page', 'items', 'hasMore'] }, leaves).cause, 'l2Contract.veiculos');
-  assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculos.plate', 'veiculoAlemKmProximaPreventiva'] }, leaves).cause, 'l4Gap.veiculos.plate');
-  assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculoAlemKmProximaPreventiva'] }, leaves).cause, 'l4Gap.veiculoAlemKmProximaPreventiva');
-  assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculos'] }).cause, 'l4Gap.veiculos', 'with no contract given the stamp is the old one');
+void test('d1_475 s6b: l2Contract only when every name is of the paging envelope or the root of the output and one is of the envelope; in doubt it is the L4', () => {
+  const leaves = ['veiculos[].id', 'veiculos[].preventivaVencida'];
+  // The gap of the cadastro today: the root, the input of the envelope and the envelope.
+  assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculos', 'input.page', 'input.pageSize', 'items', 'page', 'pageSize', 'hasMore'] }, leaves).cause, 'l2Contract.veiculos');
+  // A field the contract asks for and the L4 lacks: the leaf alone is a gap of the L4.
+  assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculos[].preventivaVencida'] }, leaves).cause, 'l4Gap.veiculos[].preventivaVencida');
+  assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculos.preventivaVencida'] }, leaves).cause, 'l4Gap.veiculos.preventivaVencida');
+  // A leaf together with the envelope is still the L4; so is a parameter that is not of the envelope.
+  assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculos[].preventivaVencida', 'hasMore'] }, leaves).cause, 'l4Gap.veiculos[].preventivaVencida');
+  assert.equal(stampGapCause({ what: 'x', basedOn: ['input.search', 'hasMore'] }, leaves).cause, 'l4Gap.input.search');
+  // The root alone has no envelope name: the L4. A name of the L4 with the envelope: the L4.
+  assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculos'] }, leaves).cause, 'l4Gap.veiculos');
+  assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculoAlemKmProximaPreventiva', 'page'] }, leaves).cause, 'l4Gap.veiculoAlemKmProximaPreventiva');
+  assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculos', 'page'] }).cause, 'l4Gap.veiculos', 'with no output leaf the root is not known');
   assert.equal(isContractName('input.page', []), true);
 });
 
@@ -102,13 +111,34 @@ void test('d1_475 s5: the suggestions are one per group of the L4 with priority 
     { route: 'm.a.one', gap: gap('contract', ['veiculos'], 'l2Contract.veiculos') },
   ], kinds);
   const list = contributionsOf('m', groups, [
-    { route: 'm.a.one', needs: [{ interpretations: [{ reading: 'latest wins', basedOn: ['r'], cause: 'ambiguity.r' }] }] },
-    { route: 'm.b.two', needs: [{ interpretations: [{ reading: 'latest wins', basedOn: ['r'], cause: 'ambiguity.r' }] }] },
-  ], kinds.names, 'rev-1', '2026-12-15T00:00:00.000Z');
+    { route: 'm.a.one', needs: [{ interpretations: [{ reading: 'latest wins', basedOn: ['SomePort.read', 'ruleA'], cause: 'ambiguity.SomePort.read' }] }] },
+    { route: 'm.b.two', needs: [{ interpretations: [{ reading: 'latest wins', basedOn: ['ruleA'], cause: 'ambiguity.ruleA' }, { reading: 'a port only', basedOn: ['SomePort.read'], cause: 'ambiguity.SomePort.read' }] }] },
+  ], kinds, 'rev-1', '2026-12-15T00:00:00.000Z');
   assert.deepEqual(list.map(item => [item.cause, item.priority ?? '-', item.classification, item.baseRevision]), [
     ['l4Gap.ruleA', 'must', 'moduleGap', 'rev-1'],
-    ['ambiguity.r', '-', 'unclassified', 'rev-1'],
+    ['ambiguity.ruleA', '-', 'unclassified', 'rev-1'],
   ]);
   assert.deepEqual(list[1].source?.evidenceRefs, ['m.a.one', 'm.b.two']);
   assert.equal(list[1].motivation, 'latest wins');
+  assert.equal(list.length, 2, 'the reading that cites only a port goes to no suggestion');
+});
+
+void test('d1_475 s6b: the cause of a reading in the Improve is the first name of its basedOn that the L4 has', () => {
+  // A port and then a field: the field. With or without the name of the entity.
+  assert.equal(readingCauseOf(['VeiculoPort.read_byId', 'details.plate'], kinds), 'ambiguity.details.plate');
+  assert.equal(readingCauseOf(['VeiculoPort.read_byId', 'Veiculo.details.plate'], kinds), 'ambiguity.Veiculo.details.plate');
+  // A session path and then a rule: the rule. The order is the one the model wrote.
+  assert.equal(readingCauseOf(['session.person.mdmId', 'ruleA', 'fieldB'], kinds), 'ambiguity.ruleA');
+  assert.equal(readingCauseOf(['fieldB', 'ruleA'], kinds), 'ambiguity.fieldB');
+  // A grant of the access is a name of the L4.
+  assert.equal(readingCauseOf(['MotoristaPort.locate_users', 'grantX'], kinds), 'ambiguity.grantX');
+  // Only a port, or only a session path: no cause, the reading stays in the report of the round.
+  assert.equal(readingCauseOf(['VeiculoPort.locate_byTag'], kinds), null);
+  assert.equal(readingCauseOf(['session.person.mdmId'], kinds), null);
+  assert.equal(readingCauseOf([], kinds), null);
+});
+
+void test('d1_475 s6b: the names of the L4 include the grants of the access', () => {
+  const names = l4NamesFrom(['export const definition = { "grants": [ { "grantId": "grantX", "actor": "a" } ] } as const;']);
+  assert.equal(names.has('grantX'), true);
 });

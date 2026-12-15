@@ -6,7 +6,7 @@ import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import type { InventoryEntity, InventoryRoute, ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { buildRoutePackage, renderRoutePackage, type RoutePackage } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { SESSION_PATHS } from '/_102021_/l2/agentDefsL1/steps/fase3/sessionPaths.js';
-import { isContractName } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
+import { isContractGap } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
 
 /**
  * A port function whose adapter only throws, or throws for part of its input, must not look like a function that works.
@@ -166,11 +166,11 @@ export interface NeedsFacts {
 }
 
 /** The model writes `what` and `basedOn`. The code stamps `cause`: the `l4Gap.` family the Improve report already uses, named by the first thing the model could not place. */
-export function stampGapCause(gap: { what: string; basedOn: string[] }, contractLeaves: readonly string[] = []): L1Gap {
+export function stampGapCause(gap: { what: string; basedOn: string[] }, outputLeaves: readonly string[] = []): L1Gap {
   const basis = gap.basedOn.filter(item => item.length > 0);
-  // A gap that cites only names of the contract of the route (its input and output leaves) and nothing of the L4 or of a port is a difference
-  // between the contract and the module: it goes to the L2 (`l2Contract.`), not to the Improve of the L4 (d1_475 s5).
-  const family = basis.length && contractLeaves.length && basis.every(name => isContractName(name, contractLeaves)) ? 'l2Contract' : 'l4Gap';
+  // A gap that cites only names of the contract (the paging envelope and the root of the output) is a difference between the contract and the module:
+  // it goes to the L2 (`l2Contract.`). A field the contract asks for and the L4 lacks is a gap of the L4, even when only the leaf is cited (d1_475 s6b).
+  const family = isContractGap(basis, outputLeaves) ? 'l2Contract' : 'l4Gap';
   return {
     what: gap.what,
     basedOn: basis,

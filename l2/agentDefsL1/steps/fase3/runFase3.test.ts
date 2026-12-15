@@ -1604,14 +1604,16 @@ void test('d1_475 s6: a route with a gap of the L4 answers MODULE_DEFINITION_MIS
 });
 
 void test('d1_475 s6: a route that has only an interpretation is ready, and the reading goes to the Improve', async () => {
-  const reading = [{ ...goodLoad[0], interpretations: [{ reading: 'latest means the greatest panel value', basedOn: ['rule.latest'] }] }];
+  const reading = [{ ...goodLoad[0], interpretations: [{ reading: 'latest means the greatest panel value', basedOn: ['SomePort.read', 'keep'] }] }];
   improveWrites.length = 0;
   const round = await wholeRound(reading);
   assert.equal((await readState(PROJECT, MODULE))?.routes.every(row => row.ready), true);
   assert.match(endpointText(round.host), /"status": "ready"/);
   const written = improveWrites.at(-1) ?? [];
-  assert.deepEqual(written.map(item => item.cause), ['ambiguity.rule.latest']);
+  // The cause in the Improve is the first name the L4 has (the rule); the one kept in the def stays the first the model wrote.
+  assert.deepEqual(written.map(item => item.cause), ['ambiguity.keep']);
   assert.equal(written[0].baseRevision, 'rev-test');
+  assert.equal((await readState(PROJECT, MODULE))?.routes.find(row => row.routeId.endsWith('.load'))?.needs?.[0].interpretations[0].cause, 'ambiguity.SomePort.read');
 });
 
 void test('d1_475 s6: a use case that no route ready calls goes out of the module, one that a ready route calls stays, a file of someone else stays', async () => {
@@ -1666,6 +1668,8 @@ void test('d1_475 s6: the saved decision holds when the asked route comes back w
   assert.equal(same.intents.some(item => isPlan(item, 'fase3-usecase')), false);
   assert.equal(same.intents.some(item => isPlan(item, 'fase3-endpoints')), true);
   assert.match(JSON.stringify(same.intents), /decision kept/);
+  // The calls of the decision of an earlier round are not this round's: the cap counts the round's own.
+  assert.equal(same.state?.calls, 0);
   // Another need, no gap: the decision is asked again.
   const other = await secondRound([{ ...goodLoad[0], purpose: 'List every widget with its code' }]);
   assert.equal(other.promptAsked, true);
@@ -1717,4 +1721,77 @@ void test('d1_475 s5: dry and lost= are refused together, because freeing a unit
   const out = await agent.beforePromptImplicit!(meta(), context(command), command);
   assert.match(JSON.stringify(out), /`dry` writes nothing and `lost=` frees a unit/);
   assert.equal(out.some(item => item.type === 'prompt_ready'), false);
+});
+
+void test('d1_475 s6b: the use case of a route the generator did not close stays; the one whose routes all answer MODULE_DEFINITION_MISSING goes', async () => {
+  const round = await wholeRound();
+  const host = round.host;
+  (globalThis as unknown as { mls: { stor: { localStor: Record<string, unknown> } } }).mls.stor.localStor.deleteFile = async (file: StoredFile) => { file.status = 'deleted'; };
+  const state = JSON.parse(host.files[stateFileKey].content) as { active?: boolean; routes: Array<{ routeId: string; status: string; ready?: boolean; gaps?: unknown[]; unavailable?: unknown; errors?: string[] }> };
+  state.active = true;
+  const load = state.routes.find(row => row.routeId.endsWith('.load'))!;
+  // The load route was cut by the call ceiling (temporary), and the save route has a gap of the L4.
+  load.status = 'unavailable';
+  load.ready = false;
+  load.unavailable = { code: 'ROUTE_UNAVAILABLE', status: 501, message: 'x', details: { missing: [], generator: 'FASE3_CALL_LIMIT' }, improve: 'generator.unfinished' };
+  const save = state.routes.find(row => row.routeId.endsWith('.save'))!;
+  save.status = 'accepted';
+  save.ready = false;
+  save.gaps = [{ what: 'the L4 has no overdue field', basedOn: ['overdue'], cause: 'l4Gap.overdue' }];
+  host.files[stateFileKey].content = `${JSON.stringify(state)}\n`;
+  await round.agent.beforePromptStep!(meta(), context(''), parent(), round.endpoints, 12);
+  assert.ok(useCaseFile(host, 'listWidgets'), 'the use case of the temporary route stays');
+  assert.equal(useCaseFile(host, 'saveWidget'), undefined, 'the use case whose route answers MODULE_DEFINITION_MISSING goes');
+  assert.deepEqual((await readState(PROJECT, MODULE))?.removed?.map(row => row.name), ['saveWidget']);
+});
+
+void test('d1_475 s6b: a route named to be redone whose old call was lost is freed by lost= with two calls of its own, and waits without it', async () => {
+  const round = await wholeRound();
+  const unitKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: `${MODULE}.rows.load`.replaceAll('.', '--'), extension: '.json' });
+  const unit = JSON.parse(round.host.files[unitKey].content) as { calls: number; attempts: number; cost: number };
+  // Two prompts left, one answer was read: the second is in flight, and no task will bring it.
+  unit.calls = 2;
+  unit.attempts = 1;
+  unit.cost = 0.4;
+  round.host.files[unitKey].content = `${JSON.stringify(unit)}\n`;
+  const waiting = await round.agent.beforePromptImplicit!(meta(), context(`${round.command} calls=2 routes=${MODULE}.rows.load`), `${round.command} calls=2 routes=${MODULE}.rows.load`);
+  assert.match(JSON.stringify(waiting), /waiting for the answer of: alpha\.rows\.load/);
+  assert.equal(waiting.some(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress !== undefined), false);
+  const command = `${round.command} calls=2 lost=${MODULE}.rows.load routes=${MODULE}.rows.load`;
+  const freed = await round.agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = freed.find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode) as { step: mls.msg.AIAgentStep; executionMode: { args: string[] } };
+  assert.deepEqual(fan.executionMode.args, [`${MODULE}.rows.load`]);
+  const fresh = JSON.parse(round.host.files[unitKey].content) as { calls: number; attempts: number; cost: number };
+  assert.deepEqual([fresh.calls, fresh.attempts, fresh.cost], [0, 0, 0.4], 'a budget of its own; what was paid stays in the cost');
+  const asked = await round.agent.beforePromptStep!(meta(), context(''), fan.step, { stepId: 20 } as mls.msg.AIAgentStep, 20, `${MODULE}.rows.load`);
+  assert.equal(asked.some(item => item.type === 'prompt_ready'), true);
+});
+
+void test('d1_475 s6b: a round whose decision asks for use cases beyond the cap stops with the reason, before any prompt of step 3', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3 calls=2`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = stepOf(opened, 'fase3-route');
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), stepOf(opened, 'fase3-join'), 3);
+  const decide = stepOf(joined, 'fase3-decide');
+  const asked = await agent.beforePromptStep!(meta(), context(''), parent(), decide, 4);
+  assert.equal(asked.some(item => item.type === 'prompt_ready'), true, 'the decide is the call of the cap');
+  const decided = await agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide,
+    stepId: 5,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'new', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 6);
+  assert.equal(decided.some(item => isPlan(item, 'fase3-usecase')), false, 'no use case is asked');
+  const state = await readState(PROJECT, MODULE);
+  assert.match(state?.stopped ?? '', /^call cap reached: step 3 \(listWidgets, saveWidget\) needs 2 model calls \(cap 2, the round has used 1\)/);
+  assert.equal(state?.active, false);
+  assert.equal(state?.decision?.status, 'accepted');
 });

@@ -182,7 +182,7 @@ export function l4NamesFrom(texts: readonly string[]): Set<string> {
   const names = new Set<string>();
   for (const text of texts) {
     for (const match of text.matchAll(/"([A-Za-z][A-Za-z0-9]*)"\s*:/gu)) names.add(match[1] ?? '');
-    for (const match of text.matchAll(/"(?:ruleId|entityId|capability|relationshipId|fieldId)"\s*:\s*"([^"]+)"/gu)) {
+    for (const match of text.matchAll(/"(?:ruleId|entityId|capability|relationshipId|fieldId|grantId)"\s*:\s*"([^"]+)"/gu)) {
       const value = match[1] ?? '';
       names.add(value);
       const leaf = value.split('.').pop();

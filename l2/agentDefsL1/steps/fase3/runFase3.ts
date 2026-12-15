@@ -100,6 +100,8 @@ export interface Fase3UsecaseRow {
   cost?: number;
   /** Model calls of this use case, summed from its own file. */
   modelCalls?: number;
+  /** Settled by an earlier round and kept by this one: its calls are not this round's (the cap counts the round's own). */
+  carried?: boolean;
   def?: L1UsecaseDef;
 }
 
@@ -145,6 +147,8 @@ export interface Fase3Decision {
   gapGroups?: GapGroup[];
   /** The needs the decision was made on: `endpoint\nneedId` → hash of the need. A later round keeps the decision while the needs of the routes without a gap are the same. */
   basis?: Record<string, string>;
+  /** The decision of an earlier round, kept by this one: its calls are not this round's (the cap counts the round's own). */
+  carried?: boolean;
   model?: string;
   cost?: number;
 }
@@ -233,7 +237,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     ...(only ? { only } : {}),
     ...(until ? { until } : {}),
     routes,
-    decision: only || redecide ? undefined : routes.every(row => row.status === 'kept') ? previous?.decision : carriedDecision(previous),
+    decision: only || redecide ? undefined : carriedDecision(previous, routes.every(row => row.status === 'kept')),
   };
   await writeState(state);
   // A new decision may name its use cases again: the units of the old one are not its answers.
@@ -248,7 +252,11 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
       waitingRoutes.push(row.routeId);
       continue;
     }
-    if (lost.includes(row.routeId)) continue;
+    if (lost.includes(row.routeId)) {
+      // A route named to be redone whose old call was lost: the redo is a round of its own, with its own two calls. What was paid stays in `cost` and `model`.
+      if (named.has(row.routeId) && unit) await writeUnit(project, moduleName, routeShort(row.routeId), { ...emptyUnit(), cost: unit.cost, ...(unit.model ? { model: unit.model } : {}) });
+      continue;
+    }
     // The answers of an earlier run of this same route key are read already (the host ran the join before them): they are kept, not asked again.
     if (row.reason === 'new' && unit && unit.key === row.key && unit.status !== 'pending' && unit.attempts > 0) {
       keptUnits += 1;
@@ -372,7 +380,7 @@ export async function afterFase3(
     const facts = needsFacts(inventory, found, ports);
     const errors = checkNeeds(facts, parsed.needs, parsed.gaps);
     file.needs = parsed.needs;
-    file.gaps = parsed.gaps.map(gap => stampGapCause(gap, [...facts.inputLeaves, ...facts.outputLeaves]));
+    file.gaps = parsed.gaps.map(gap => stampGapCause(gap, facts.outputLeaves));
     file.attempts += 1;
     if (errors.length) {
       file.errors = errors;
@@ -479,6 +487,7 @@ async function beforeDecide(
   if (earlier.decision?.status === 'accepted') {
     // The saved decision does not hold: it is asked again, from zero attempts.
     earlier.decision = undefined;
+    recount(earlier);
     await writeState(earlier);
   }
   const capped = await capZeroReason(project, moduleName, 'step 2 (decide)');
@@ -541,6 +550,18 @@ async function afterDecide(
       return [done(context, parentStep, step, hookSequential, 'completed', report)];
     }
     const pending = openUsecases(state);
+    // `calls=<n>` is the cap of the round: step 3 needs one call per use case and the round has used `state.calls`. A round that needs more stops here, with the reason, before any prompt.
+    if (state.cap !== undefined && pending.length > state.limit - state.calls) {
+      const reason = `call cap reached: step 3 (${pending.join(', ')}) needs ${pending.length} model calls (cap ${state.cap}, the round has used ${state.calls})`;
+      state.stopped = reason;
+      state.active = false;
+      await writeState(state);
+      await writeCbCost(state);
+      return [
+        addStep(context, closedStep(JSON.stringify({ moduleName, project }), reason)),
+        done(context, parentStep, step, hookSequential, 'completed', `${report}\n${reason}`),
+      ];
+    }
     for (const name of pending) await writeUnit(project, moduleName, usecaseShort(name), emptyUnit());
     await writeState(state);
     await writeCbCost(state);
@@ -763,9 +784,10 @@ async function runEndpoints(
   for (const row of state.routes) {
     if ((row.status !== 'accepted' && row.status !== 'kept') || !row.gaps?.length) continue;
     const facts = needsFacts(inventory, findRoute(inventory, row.routeId), []);
-    row.gaps = row.gaps.map(gap => stampGapCause(gap, [...facts.inputLeaves, ...facts.outputLeaves]));
+    row.gaps = row.gaps.map(gap => stampGapCause(gap, facts.outputLeaves));
   }
-  const groups = groupGaps(state.routes.filter(item => item.status === 'accepted' || item.status === 'kept').flatMap(item => (item.gaps ?? []).map(gap => ({ route: item.routeId, gap }))), l4KindsOf(inventory, names));
+  const kinds = l4KindsOf(inventory, names);
+  const groups = groupGaps(state.routes.filter(item => item.status === 'accepted' || item.status === 'kept').flatMap(item => (item.gaps ?? []).map(gap => ({ route: item.routeId, gap }))), kinds);
   let failedNow = false;
   for (const row of state.routes) {
     if (row.status !== 'accepted' && row.status !== 'kept') continue;
@@ -852,7 +874,10 @@ async function runEndpoints(
   }
   await finish(state, inventory, true);
   // A use case that no route `ready` calls any more goes out of the module (the mechanism of the `/publish`: only a def this agent wrote).
-  const keep = [...new Set(state.routes.map(row => row.page)), ...new Set(state.routes.filter(row => row.ready).flatMap(row => (row.calls ?? []).map(call => call.usecase?.name ?? '').filter(Boolean)))];
+  // Only a use case whose every route answers `MODULE_DEFINITION_MISSING` goes: a route the generator did not close (`ROUTE_UNAVAILABLE`) is temporary, and its use case would be paid again.
+  const definitionMissing = new Set(state.routes.filter(row => row.status === 'unavailable' && row.unavailable?.code === 'MODULE_DEFINITION_MISSING').map(row => row.routeId));
+  const stays = (state.decision?.decisions ?? []).filter(item => !definitionMissing.has(item.endpoint)).map(item => item.usecase);
+  const keep = [...new Set(state.routes.map(row => row.page)), ...new Set([...stays, ...state.routes.filter(row => row.ready).flatMap(row => (row.calls ?? []).map(call => call.usecase?.name ?? '').filter(Boolean))])];
   const stale = await removeStaleDefs(project, moduleName, [
     ...keep.filter(name => state.routes.some(row => row.page === name)).map(name => ({ folder: `${moduleName}/layer_2_application/endpoints`, shortName: name })),
     ...keep.filter(name => !state.routes.some(row => row.page === name)).map(name => ({ folder: `${moduleName}/layer_2_application/usecases`, shortName: name })),
@@ -872,7 +897,7 @@ async function runEndpoints(
     moduleName,
     groups,
     readings: state.routes.filter(row => row.status !== 'failed').map(row => ({ route: row.routeId, needs: row.needs ?? [] })),
-    names,
+    kinds,
     seenAt: new Date().toISOString(),
     write: !state.noImprove,
   });
@@ -912,6 +937,8 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
     const unit = await readUnit(state.project, state.moduleName, usecaseShort(name));
     if (unit?.status === 'accepted' || unit?.status === 'failed') {
       settled += 1;
+      const kept = state.usecases?.find(row => row.name === name);
+      if (kept) kept.carried = true;
       continue;
     }
     if (unit && inFlight(unit)) {
@@ -1076,11 +1103,17 @@ async function mergeUsecaseFiles(state: Fase3State): Promise<void> {
 
 function recount(state: Fase3State): void {
   const routes = state.routes.reduce((sum, row) => sum + (row.reason === 'kept' ? 0 : row.modelCalls ?? 0), 0);
-  const decide = state.decision?.attempts ?? 0;
-  const usecases = (state.usecases ?? []).reduce((sum, row) => sum + (row.reason === 'kept' ? 0 : row.modelCalls ?? 0), 0);
-  // What was paid for a use case that went out of the module stays in the round.
+  const decide = state.decision?.carried ? 0 : state.decision?.attempts ?? 0;
+  const usecases = (state.usecases ?? []).reduce((sum, row) => sum + (row.reason === 'kept' || row.carried ? 0 : row.modelCalls ?? 0), 0);
+  state.calls = routes + decide + usecases;
+}
+
+/** Every call paid for the module, kept and carried rows included, and the use cases that went out: the record of the money, not the cap of a round. */
+function paidCalls(state: Fase3State): number {
+  const routes = state.routes.reduce((sum, row) => sum + (row.modelCalls ?? 0), 0);
+  const usecases = (state.usecases ?? []).reduce((sum, row) => sum + (row.modelCalls ?? 0), 0);
   const removed = (state.removed ?? []).reduce((sum, row) => sum + row.calls, 0);
-  state.calls = routes + decide + usecases + removed;
+  return routes + (state.decision?.attempts ?? 0) + usecases + removed;
 }
 
 function roundCost(state: Fase3State): number {
@@ -1141,7 +1174,8 @@ async function cutUsecase(state: Fase3State, row: Fase3UsecaseRow, because = `FA
 
 /** The guard `--max-cost` reads this file. `cost` is the sum of the calls so far. */
 async function writeCbCost(state: Fase3State): Promise<void> {
-  const body = { fase3: { cost: roundCost(state), calls: state.calls } };
+  // The record of what was paid keeps the calls of the use cases that went out of the module; the cap of a round counts only its own (`state.calls`).
+  const body = { fase3: { cost: roundCost(state), calls: paidCalls(state) } };
   await writeText(
     { project: state.project, level: 1, folder: `${state.moduleName}/pipeline/agentDefsL1`, shortName: 'cb-cost', extension: '.json' },
     `${JSON.stringify(body, null, 2)}\n`,
@@ -1193,9 +1227,11 @@ function needHash(need: DecisionNeed): string {
 }
 
 /** The saved decision goes into a round where a route is asked again: it is kept while the needs of the routes without a gap are the ones it decided. */
-function carriedDecision(previous: Fase3State | null): Fase3Decision | undefined {
-  if (!previous?.decision || previous.decision.status !== 'accepted') return undefined;
-  return { ...previous.decision, basis: previous.decision.basis ?? basisOf(previous) };
+function carriedDecision(previous: Fase3State | null, everyRouteKept: boolean): Fase3Decision | undefined {
+  if (!previous?.decision) return undefined;
+  // With every route kept the decision goes on as it is (whatever its status); with a route asked again only an accepted one is kept.
+  if (previous.decision.status !== 'accepted') return everyRouteKept ? { ...previous.decision, carried: true } : undefined;
+  return { ...previous.decision, carried: true, basis: previous.decision.basis ?? basisOf(previous) };
 }
 
 function decisionHolds(state: Fase3State, needs: readonly DecisionNeed[]): boolean {
@@ -1503,6 +1539,7 @@ export function reportText(state: Fase3State): string {
     lines.push(improve.written ? `improve: written on revision ${improve.baseRevision}` : `improve: NOT written (${improve.why ?? 'nothing to report'})`);
     for (const group of improve.groups) lines.push(`improve ${group.cause} (${group.routes.length} routes): ${group.proposedChange}`);
     for (const reading of improve.readings) lines.push(`improve ${reading.cause} (${reading.routes.length} routes)`);
+    for (const reading of improve.readingsOutside) lines.push(`reading only in the report (cites nothing of the L4) ${reading.route}: ${reading.cause}`);
     for (const item of improve.contract) lines.push(`for the L2 ${item.cause} (${item.routes.join(', ')}): ${item.what.join(' ')}`);
   }
   if (state.removed?.length) lines.push(`removed use cases (no route ready calls them): ${state.removed.map(row => row.name).join(', ')}`);

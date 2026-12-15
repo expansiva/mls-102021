@@ -14,7 +14,10 @@ export interface L4Kinds {
   /** Every name the L4 has (`l4NamesFrom`). */
   names: ReadonlySet<string>;
   rules: ReadonlySet<string>;
+  /** The fields by path, by tail and with the name of the entity in front (`Veiculo.details.plate`). */
   fields: ReadonlySet<string>;
+  /** The grants of the `access.defs` (`grantId`). */
+  grants: ReadonlySet<string>;
 }
 
 /** One missing thing: the gaps that cite a common name (connected by shared names), in one family (`l4Gap.` or `l2Contract.`). */
@@ -33,15 +36,18 @@ export interface GapGroup4 {
 export function l4KindsOf(inventory: ModuleInventory, names: ReadonlySet<string>): L4Kinds {
   const rules = new Set<string>();
   const fields = new Set<string>();
+  const grants = new Set<string>();
   for (const rule of inventory.rules) rules.add(rule.ruleId);
+  for (const grant of inventory.grants) grants.add(grant.grantId);
   for (const entity of inventory.entities) {
     for (const ruleId of entity.ruleIds) rules.add(ruleId);
     for (const field of entity.fields) {
       fields.add(field.path);
+      fields.add(`${entity.entityId}.${field.path}`);
       fields.add(field.path.split('.').pop() ?? field.path);
     }
   }
-  return { names, rules, fields };
+  return { names, rules, fields, grants };
 }
 
 /** The paging envelope of the platform (convention 20): its names are the contract's, not the L4's. */
@@ -53,15 +59,26 @@ export function gapFamily(gap: L1Gap): 'l4Gap' | 'l2Contract' | '' {
   return gap.cause.startsWith('l4Gap.') ? 'l4Gap' : gap.cause.startsWith('l2Contract.') ? 'l2Contract' : '';
 }
 
-/** A name that is a leaf of the contract of the route (input or output), written as the contract writes it or as its tail. */
-export function isContractName(name: string, leaves: readonly string[]): boolean {
+/**
+ * A name of the contract that is no field of the L4: the paging envelope (with or without `input.`) or the root of the output (the container of its leaves).
+ * A leaf of a field, or a parameter that is not of the envelope, is a name the L4 must give: a gap that cites one is a gap of the L4.
+ */
+export function isContractName(name: string, outputLeaves: readonly string[]): boolean {
   const flat = bare(name).replace(/^input\./u, '');
   if (!flat) return false;
   if (PAGING_ENVELOPE.includes(flat)) return true;
-  return leaves.some(raw => {
-    const leaf = bare(raw);
-    return leaf === flat || leaf.startsWith(`${flat}.`) || leaf.endsWith(`.${flat}`);
+  return !name.startsWith('input.') && outputLeaves.some(raw => {
+    const parts = bare(raw).split('.');
+    return parts.length > 1 && parts[0] === flat;
   });
+}
+
+/** `l2Contract.` only when every name a gap cites is of the contract and at least one is of the paging envelope; in doubt it is the L4 (d1_475 s6b). */
+export function isContractGap(basedOn: readonly string[], outputLeaves: readonly string[]): boolean {
+  const names = basedOn.filter(item => item.length > 0);
+  return names.length > 0
+    && names.every(name => isContractName(name, outputLeaves))
+    && names.some(name => PAGING_ENVELOPE.includes(bare(name).replace(/^input\./u, '')));
 }
 
 /** Connected components of the gaps that cite a common name, per family; the name of each group is the name most gaps cite. */
@@ -149,4 +166,19 @@ export function generationUnfinishedOf(reason: string, improve = 'generator.unfi
     improve,
     convention: '37',
   };
+}
+
+/** A name the L4 has: a rule, a field (with or without the name of the entity) or a grant of the access. A port, a session path or free text is not. */
+export function existsInL4(name: string, kinds: L4Kinds): boolean {
+  const flat = bare(name);
+  return kinds.rules.has(flat) || kinds.fields.has(flat) || kinds.grants.has(flat);
+}
+
+/**
+ * The cause an interpretation takes in the report to the Improve: the first name of its `basedOn` that the L4 has, in the order the model wrote.
+ * A reading that cites nothing of the L4 has no cause there: it stays in the report of the round. The `cause` kept in the def does not change.
+ */
+export function readingCauseOf(basedOn: readonly string[], kinds: L4Kinds): string | null {
+  const name = basedOn.map(item => item.replace(/^ambiguity\./u, '')).find(item => item.length > 0 && existsInL4(item, kinds));
+  return name ? `ambiguity.${name}` : null;
 }

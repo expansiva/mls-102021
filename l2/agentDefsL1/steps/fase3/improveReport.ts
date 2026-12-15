@@ -4,7 +4,7 @@ import type { ImproveContribution } from '/_102035_/l2/solution/improve/types.js
 import { writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
 import { readCurrentL4ReleaseId } from '/_102035_/l2/solution/candidate/moduleRevision.js';
 import type { L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { oneLine, proposedChangeOf, type GapGroup4 } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
+import { oneLine, proposedChangeOf, readingCauseOf, type GapGroup4, type L4Kinds } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
 
 /** What the round reports to the Improve: one suggestion per missing thing (the L4 gaps) and one per reading (the interpretations). The contract gaps go to the L2. */
 export interface Fase3ImproveReport {
@@ -15,6 +15,8 @@ export interface Fase3ImproveReport {
   why?: string;
   groups: Array<{ cause: string; routes: string[]; proposedChange: string }>;
   readings: Array<{ cause: string; routes: string[] }>;
+  /** The readings that cite nothing of the L4: they stay in the report of the round and go to no suggestion. */
+  readingsOutside: Array<{ cause: string; route: string; reading: string }>;
   /** The contract gaps, for the L2 (they are not suggestions to the L4). */
   contract: Array<{ cause: string; routes: string[]; what: string[] }>;
 }
@@ -37,15 +39,40 @@ export function useRevisionReader(reader: ((project: number, moduleName: string)
   revisionReader = reader ?? readCurrentL4ReleaseId;
 }
 
+/** The readings of the round by the cause they take in the Improve (the first name the L4 has); the ones that cite nothing of the L4 are only in the report. */
+export function readingsByCause(readings: readonly ReadingRow[], kinds: L4Kinds): { improve: Map<string, { routes: Set<string>; texts: string[] }>; outside: Array<{ cause: string; route: string; reading: string }> } {
+  const improve = new Map<string, { routes: Set<string>; texts: string[] }>();
+  const outside: Array<{ cause: string; route: string; reading: string }> = [];
+  for (const row of readings) {
+    for (const need of row.needs) {
+      for (const item of need.interpretations ?? []) {
+        if (!item.cause.startsWith('ambiguity.')) continue;
+        const cause = readingCauseOf(item.basedOn, kinds);
+        const text = oneLine(item.reading);
+        if (!cause) {
+          outside.push({ cause: item.cause, route: row.route, reading: text });
+          continue;
+        }
+        const entry = improve.get(cause) ?? { routes: new Set<string>(), texts: [] };
+        entry.routes.add(row.route);
+        if (text && !entry.texts.includes(text)) entry.texts.push(text);
+        improve.set(cause, entry);
+      }
+    }
+  }
+  return { improve, outside };
+}
+
 /** One suggestion per group of the L4 (priority `must`: the gap is confirmed by code and the route answers an error because of it) and one per reading. */
 export function contributionsOf(
   moduleName: string,
   groups: readonly GapGroup4[],
   readings: readonly ReadingRow[],
-  names: ReadonlySet<string>,
+  kinds: L4Kinds,
   baseRevision: string,
   seenAt: string,
 ): ImproveContribution[] {
+  const names = kinds.names;
   const out: ImproveContribution[] = [];
   for (const group of groups.filter(item => item.family === 'l4Gap')) {
     out.push({
@@ -64,19 +91,7 @@ export function contributionsOf(
       source: { producer: 'agentDefsL1', layer: 'L1', code: group.cause, authorId: 'agentDefsL1', evidenceRefs: group.routes },
     });
   }
-  const byCause = new Map<string, { routes: Set<string>; texts: string[] }>();
-  for (const row of readings) {
-    for (const need of row.needs) {
-      for (const item of need.interpretations ?? []) {
-        if (!item.cause.startsWith('ambiguity.')) continue;
-        const entry = byCause.get(item.cause) ?? { routes: new Set<string>(), texts: [] };
-        entry.routes.add(row.route);
-        const text = oneLine(item.reading);
-        if (text && !entry.texts.includes(text)) entry.texts.push(text);
-        byCause.set(item.cause, entry);
-      }
-    }
-  }
+  const byCause = readingsByCause(readings, kinds).improve;
   for (const [cause, entry] of [...byCause.entries()].sort((left, right) => left[0].localeCompare(right[0]))) {
     const reading = entry.texts.join(' ');
     out.push({
@@ -106,7 +121,7 @@ export async function reportToImprove(input: {
   moduleName: string;
   groups: readonly GapGroup4[];
   readings: readonly ReadingRow[];
-  names: ReadonlySet<string>;
+  kinds: L4Kinds;
   seenAt: string;
   write: boolean;
 }): Promise<Fase3ImproveReport> {
@@ -114,8 +129,9 @@ export async function reportToImprove(input: {
   const report: Fase3ImproveReport = {
     baseRevision: '',
     written: false,
-    groups: l4.map(group => ({ cause: group.cause, routes: group.routes, proposedChange: proposedChangeOf(group, input.names) })),
+    groups: l4.map(group => ({ cause: group.cause, routes: group.routes, proposedChange: proposedChangeOf(group, input.kinds.names) })),
     readings: [],
+    readingsOutside: readingsByCause(input.readings, input.kinds).outside,
     contract: input.groups.filter(group => group.family === 'l2Contract').map(group => ({ cause: group.cause, routes: group.routes, what: group.whats })),
   };
   if (!input.write) {
@@ -128,7 +144,7 @@ export async function reportToImprove(input: {
     }
     if (input.write && !report.baseRevision && !report.why) report.why = 'the current L4 revision is empty';
   }
-  const contributions = contributionsOf(input.moduleName, input.groups, input.readings, input.names, report.baseRevision, input.seenAt);
+  const contributions = contributionsOf(input.moduleName, input.groups, input.readings, input.kinds, report.baseRevision, input.seenAt);
   report.readings = contributions.filter(item => (item.cause ?? '').startsWith('ambiguity.')).map(item => ({ cause: item.cause ?? '', routes: item.source?.evidenceRefs ?? [] }));
   if (!report.why && contributions.length) {
     try {
