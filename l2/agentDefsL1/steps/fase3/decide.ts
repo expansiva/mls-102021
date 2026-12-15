@@ -214,8 +214,8 @@ export function checkDecision(
   }
   const known = new Set<string>([...catalogNames, ...groups.keys()]);
   for (const pair of pairs) {
-    if (!known.has(pair.a)) errors.push(`pair cites unknown name ${pair.a}`);
-    if (!known.has(pair.b)) errors.push(`pair cites unknown name ${pair.b}`);
+    if (!known.has(pair.a)) errors.push(`pair cites unknown name ${pair.a}: a pair names two use cases (a catalog name or the usecase of a decision), not an endpoint or a need`);
+    if (!known.has(pair.b)) errors.push(`pair cites unknown name ${pair.b}: a pair names two use cases (a catalog name or the usecase of a decision), not an endpoint or a need`);
     if (!PAIR_DECISIONS.has(pair.decision)) errors.push(`pair ${pair.a} / ${pair.b} has no decision`);
     if (!pair.reason.trim()) errors.push(`pair ${pair.a} / ${pair.b} has no reason`);
   }

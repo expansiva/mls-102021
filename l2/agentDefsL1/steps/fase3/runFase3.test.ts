@@ -435,6 +435,10 @@ void test('fase3 decide repairs once and fails on the second answer', async () =
   const first = await agent.afterPromptStep!(meta(), context(''), parent(), { ...decide.step, stepId: 6, interaction: missing } as mls.msg.AIAgentStep, 6);
   assert.match(JSON.stringify(first), /repair/);
   assert.equal(first.some(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide'), true);
+  // A run resumed at the decide has no join to wait on: the repair step must not depend on one.
+  const repairStep = first.find(item => item.type === 'add-step') as { step: mls.msg.AIAgentStep };
+  assert.deepEqual(repairStep.step.planning?.dependsOn, []);
+  assert.equal(repairStep.step.status, 'waiting_human_input');
   const second = await agent.afterPromptStep!(meta(), context(''), parent(), { ...decide.step, stepId: 7, interaction: missing } as mls.msg.AIAgentStep, 7);
   assert.equal((second[0] as { status: string }).status, 'failed');
   assert.equal(second.some(item => item.type === 'add-step'), false);

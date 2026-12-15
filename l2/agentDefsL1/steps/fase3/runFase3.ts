@@ -398,7 +398,7 @@ async function afterDecide(
       await writeState(state);
       if (!failed) {
         return [
-          addStep(context, decideStep(step.prompt || '')),
+          addStep(context, standalone(decideStep(step.prompt || ''))),
           done(context, parentStep, step, hookSequential, 'completed', `repair: ${errors.join('; ')}`),
         ];
       }
@@ -436,7 +436,7 @@ async function afterDecide(
     await writeState(state);
     if (!failed) {
       return [
-        addStep(context, decideStep(step.prompt || '')),
+        addStep(context, standalone(decideStep(step.prompt || ''))),
         done(context, parentStep, step, hookSequential, 'completed', `repair: ${message}`),
       ];
     }
@@ -674,11 +674,6 @@ function callersCovered(state: Fase3State, row: Fase3UsecaseRow): boolean {
  * The decision first; then the use cases still open; then step 4. Returns null when nothing is left (or `until=decide` already has its decision).
  */
 async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State, prompt: string): Promise<mls.msg.AgentIntent[] | null> {
-  const standalone = (step: mls.msg.AIAgentStep): mls.msg.AIAgentStep => ({
-    ...step,
-    status: 'waiting_human_input',
-    planning: { ...(step.planning as NonNullable<mls.msg.AIAgentStep['planning']>), dependsOn: [] },
-  });
   if (state.decision?.status !== 'accepted') {
     if (state.routes.some(row => row.status === 'failed' || row.status === 'pending')) return null;
     return [addStep(context, standalone(decideStep(prompt)), true)];
@@ -1207,6 +1202,15 @@ function usecaseJoinStep(prompt: string): mls.msg.AIAgentStep {
     rags: [],
     planning: { planId: 'fase3-usecase', dependsOn: ['fase3-usecase'], executionMode: 'sequential', executionHost: 'client' },
   } as mls.msg.AIAgentStep;
+}
+
+/** A step with no dependency: a run that resumes at a later step has no earlier plan for it to wait on. */
+function standalone(step: mls.msg.AIAgentStep): mls.msg.AIAgentStep {
+  return {
+    ...step,
+    status: 'waiting_human_input',
+    planning: { ...(step.planning as NonNullable<mls.msg.AIAgentStep['planning']>), dependsOn: [] },
+  };
 }
 
 function decideStep(prompt: string): mls.msg.AIAgentStep {
