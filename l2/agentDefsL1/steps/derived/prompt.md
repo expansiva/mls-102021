@@ -1,4 +1,3 @@
-<!-- mls fileReference="_102021_/l2/agentDefsL1/steps/derived/prompt.md" enhancement="_blank" -->
 <!-- modelType: reasoning_high -->
 <!-- x-tool-strict: true -->
 You explain the derived fields of ONE entity. Answer only with the tool `writeDerived`.
