@@ -93,6 +93,11 @@ interface RunState {
   wave: number;
   /** Why each function was kept or redone on this run (d1_473 s4i). */
   functions?: FunctionReason[];
+  /**
+   * Args whose first pass this run recorded `kept: no def record` (d1_473 s4j).
+   * The next pass keeps that reason. The pass after that records `kept`.
+   */
+  stampNotice?: string[];
 }
 
 interface FunctionReason {
@@ -202,26 +207,39 @@ async function writeState(project: number, state: RunState): Promise<void> {
   await writeText(file(project, state.moduleName, 'adapters', 'run', '.json'), `${JSON.stringify(state, null, 2)}\n`);
 }
 
-/** The report and `run.json` name every function. A run that has not opened yet still gets the list. */
-async function recordFunctions(project: number, moduleName: string, functions: FunctionReason[]): Promise<void> {
+/**
+ * The report and `run.json` name every function. A run that has not opened yet still gets the list.
+ * A `kept: no def record` written on the previous pass is not replaced by `kept` on this one.
+ */
+async function recordFunctions(project: number, moduleName: string, functions: FunctionReason[]): Promise<FunctionReason[]> {
   const state = await readState(project, moduleName);
-  if (state) {
-    await writeState(project, { ...state, functions });
-    return;
-  }
-  await writeState(project, {
-    generatedBy: 'agentMaterializeL1',
-    moduleName,
-    taskId: '',
-    active: false,
-    limit: 0,
-    calls: 0,
-    cost: 0,
-    maxCost: 0,
-    stoppedBy: '',
-    wave: 0,
-    functions,
+  const notice = new Set(state?.stampNotice ?? []);
+  const prior = state?.functions ?? [];
+  const merged = functions.map(item => {
+    const old = prior.find(row => row.arg === item.arg);
+    if (notice.has(item.arg) && item.reason === 'kept' && old?.reason === 'kept: no def record') return old;
+    return item;
   });
+  const stampNotice = functions.filter(item => item.reason === 'kept: no def record').map(item => item.arg);
+  if (state) {
+    await writeState(project, { ...state, functions: merged, stampNotice });
+  } else {
+    await writeState(project, {
+      generatedBy: 'agentMaterializeL1',
+      moduleName,
+      taskId: '',
+      active: false,
+      limit: 0,
+      calls: 0,
+      cost: 0,
+      maxCost: 0,
+      stoppedBy: '',
+      wave: 0,
+      functions: merged,
+      stampNotice,
+    });
+  }
+  return merged;
 }
 
 async function readCalls(project: number, moduleName: string): Promise<ModelCallRow[]> {
@@ -321,12 +339,23 @@ export async function functionWork(project: number, moduleName: string, units: r
       }
       const { decision } = await decideFunction(project, moduleName, units, adapter, fn, arg === onlyFunction);
       const pending = !kept && decision.pending;
-      const reason = kept && decision.pending ? 'kept' : decision.reason;
+      const reason = kept && decision.pending ? fileKeptReason(decision.reason) : decision.reason;
       out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending, fileKept: kept, reason });
     }
   }
-  await recordFunctions(project, moduleName, out.map(item => ({ arg: item.arg, reason: item.reason })));
+  const recorded = await recordFunctions(project, moduleName, out.map(item => ({ arg: item.arg, reason: item.reason })));
+  for (const item of out) {
+    const row = recorded.find(reason => reason.arg === item.arg);
+    if (row) item.reason = row.reason;
+  }
   return out;
+}
+
+/** The `.ts` stays. The report still names the def change instead of a bare `kept`. */
+function fileKeptReason(decision: string): string {
+  const keys = /def changed \(([^)]*)\)/u.exec(decision);
+  if (keys) return `kept: file exists (def changed: ${keys[1]})`;
+  return `kept: file exists (${decision.replace(/^redo: /u, '')})`;
 }
 
 export async function pendingAdapterArgs(project: number, moduleName: string, units: readonly M12Unit[], onlyFunction?: string): Promise<string[]> {
@@ -349,6 +378,7 @@ export async function openAdapterRun(run: M12RunArgs, taskId: string, functions:
     stoppedBy: '',
     wave: 1,
     ...(prior?.functions ? { functions: prior.functions } : {}),
+    ...(prior?.stampNotice ? { stampNotice: prior.stampNotice } : {}),
   };
   await writeState(run.project, state);
   // A new run starts a new call log: the report names the calls of this run, not the history of the earlier ones.

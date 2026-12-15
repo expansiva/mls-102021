@@ -271,8 +271,11 @@ export function checkAdapterMethod(
   const groups = new Set(role?.groups ?? []);
   const readerNames = new Set(role?.readers ?? (role?.fromMdm ? [role.fromMdm] : []));
   const params = new Set(method.parameters.map(param => param.name.getText()));
+  const callerRoleParams = fn.params.filter(param => param.name === 'roleTag' || param.name === 'roleTagMode').map(param => param.name);
   let filtersByRole = false;
   let usesEntityGet = false;
+  let writesExisting = false;
+  const passedRoleParams = new Set<string>();
   let usesGetMany = false;
   let usesFromMdm = false;
   let usesToDetails = false;
@@ -333,6 +336,10 @@ export function checkAdapterMethod(
     if (qualified === 'ctx.mdm.collection.getMany') usesGetMany = true;
     if (qualified === 'ctx.mdm.entity.create') usesCreate = true;
     if (qualified === 'ctx.mdm.entity.update') usesUpdate = true;
+    if (qualified === 'ctx.mdm.entity.update' || qualified === 'ctx.mdm.entity.inactivate') writesExisting = true;
+    if (qualified.startsWith('ctx.mdm.')) {
+      for (const name of objectArgNames(node.arguments[0])) passedRoleParams.add(name);
+    }
     if (!qualified.startsWith('repo.') && !qualified.startsWith('ctx.')) return;
     if (!allowedSet.has(qualified)) {
       problems.push(`call ${qualified} is not in the runtime extract`);
@@ -364,8 +371,19 @@ export function checkAdapterMethod(
   });
   if (role) {
     const isMdmRead = readsAnything && (fn.capability === 'read.byId' || fn.capability === 'read.mdmRecord' || fn.capability.startsWith('locate.'));
-    if (isMdmRead && !filtersByRole && !mentionsRoleTags(source, role.roleTag)) {
+    if (callerRoleParams.length > 0) {
+      const missingParams = callerRoleParams.filter(name => !passedRoleParams.has(name));
+      if (readsAnything && missingParams.length > 0) {
+        problems.push(`pass ${missingParams.join(' and ')} through to the runtime; they are the caller's filter`);
+      }
+      if (mentionsRoleTags(source, role.roleTag)) {
+        problems.push(`do not filter by the entity role tag ${role.roleTag}; the caller passes roleTag and roleTagMode`);
+      }
+    } else if (isMdmRead && !filtersByRole && !mentionsRoleTags(source, role.roleTag)) {
       problems.push(`the method does not filter by role tag ${role.roleTag}; MdmEntityReadResult exposes the role on details.tags and index.tags, and a record of another role returns null or stays out of the list`);
+    }
+    if (writesExisting && !tagBeforeExistingWrite(method.getText(), role.roleTag)) {
+      problems.push(`a write to an existing record must check role tag ${role.roleTag} before ctx.mdm.entity.update or ctx.mdm.entity.inactivate; attachRole adds the role and does not need that check`);
     }
     if (isMdmRead && usesEntityGet) {
       problems.push('ctx.mdm.entity.get throws 404 when the record is missing; read with ctx.mdm.collection.getMany({ mdmIds: [id] }) and take the first item or null');
@@ -429,6 +447,28 @@ function refuseGroupLiteral(argument: ts.Expression | undefined, groups: Readonl
 }
 
 /** `listByType` already filters `tags` by `type`. A get must name the role tag and read `.tags`. */
+function objectArgNames(argument: ts.Expression | undefined): string[] {
+  if (!argument || !ts.isObjectLiteralExpression(argument)) return [];
+  const names: string[] = [];
+  for (const prop of argument.properties) {
+    if (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) {
+      names.push(prop.name.getText());
+    }
+  }
+  return names;
+}
+
+/** The role-tag literal has to appear before the first update or inactivate in the method text. */
+function tagBeforeExistingWrite(text: string, roleTag: string): boolean {
+  const writes = ['ctx.mdm.entity.update', 'ctx.mdm.entity.inactivate']
+    .map(name => text.indexOf(name))
+    .filter(index => index >= 0);
+  if (writes.length === 0) return true;
+  const tags = [`'${roleTag}'`, `"${roleTag}"`].map(name => text.indexOf(name)).filter(index => index >= 0);
+  if (tags.length === 0) return false;
+  return Math.min(...tags) < Math.min(...writes);
+}
+
 function mentionsRoleTags(source: string, roleTag: string): boolean {
   const named = source.includes(`'${roleTag}'`) || source.includes(`"${roleTag}"`);
   return named && /\.tags\b/u.test(source);
@@ -617,7 +657,7 @@ function translatorHelpers(): string {
     '  return value as { [key: string]: unknown };',
     '}',
     'private missing(key: string): never {',
-    '  throw new AppError(\'MDM_RECORD_SHAPE\', `the mdm record has no ${key}`, 400);',
+    '  throw new AppError(\'MDM_RECORD_SHAPE\', `the mdm record has no ${key}`, 500);',
     '}',
   ].join('\n');
 }

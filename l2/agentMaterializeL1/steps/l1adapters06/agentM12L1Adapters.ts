@@ -27,7 +27,14 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const tables = await emitTables(parsed.project, parsed.module, units);
     const work = await functionWork(parsed.project, parsed.module, units, parsed.onlyFunction);
     let pending = work.filter(item => item.pending).map(item => item.arg);
-    const lines = [`adapter calls: ${pending.length}`, ...tables, ...work.map(item => `${item.arg} ${item.reason}`), `build ${M12_BUILD}`];
+    const attention = work.filter(item => item.reason.startsWith('kept: file exists (def changed'));
+    const lines = [
+      ...(attention.length ? [`ATTENTION: ${attention.map(item => `${item.arg} ${item.reason}`).join('; ')}`] : []),
+      `adapter calls: ${pending.length}`,
+      ...tables,
+      ...work.map(item => `${item.arg} ${item.reason}`),
+      `build ${M12_BUILD}`,
+    ];
     if (!pending.length) {
       // d1_473 s4: every function has an accepted answer, but an adapter `.ts` can still be missing (it was removed, or the last
       // compile refused it). The join runs now, with no model call; a function the compiler sends back becomes a call.

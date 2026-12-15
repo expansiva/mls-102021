@@ -295,7 +295,7 @@ test('d1_473 s4c: adapter writes come from the record, and a write call is allow
   const editHead = methodHead(edit, 'VeiculoRecord');
   const editRole = methodCheckContext(veiculo.adapter, edit);
   const withKeys = checkAdapterMethod(
-    `${editHead} {\n  return this.ctx.mdm.entity.update({ mdmId, expectedVersion: 1, patch: this.toMdmPatch(patch) });\n}`,
+    `${editHead} {\n  const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  if (!found || !(found.index.tags ?? []).includes('manutencaoFrota.Veiculo')) throw new AppError('NOT_FOUND', 'missing role', 404);\n  return this.ctx.mdm.entity.update({ mdmId, expectedVersion: 1, patch: this.toMdmPatch(patch) });\n}`,
     edit,
     allowedCalls('mdm'),
     'VeiculoRecord',
@@ -400,6 +400,64 @@ test('d1_473 s4d3: mdm identity, role filter, and register without a lookup key'
     role,
   );
   assert.deepEqual(onlyThrows, [], onlyThrows.join('\n'));
+});
+
+test('d1_473 s4j: an update of an existing record checks the role tag; locate.users does not apply it', () => {
+  const veiculo = builtOf('Veiculo');
+  const motorista = builtOf('Motorista');
+  const allowed = allowedCalls('mdm');
+  const edit = veiculo.adapter.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
+  assert.ok(edit);
+  const editHead = methodHead(edit, 'VeiculoRecord');
+  const editRole = methodCheckContext(veiculo.adapter, edit);
+  const untagged = checkAdapterMethod(
+    `${editHead} {\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch) });\n}`,
+    edit,
+    allowed,
+    'VeiculoRecord',
+    editRole,
+  );
+  assert.ok(untagged.some(item => item.includes('must check role tag manutencaoFrota.Veiculo')), untagged.join('\n'));
+  const tagged = checkAdapterMethod(
+    `${editHead} {\n  const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  if (!found || !(found.index.tags ?? []).includes('manutencaoFrota.Veiculo')) throw new AppError('NOT_FOUND', 'missing role', 404);\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch) });\n}`,
+    edit,
+    allowed,
+    'VeiculoRecord',
+    editRole,
+  );
+  assert.deepEqual(tagged, [], tagged.join('\n'));
+  const attach = motorista.adapter.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
+  assert.ok(attach);
+  const attachHead = methodHead(attach, 'MotoristaRecord');
+  const attachRole = methodCheckContext(motorista.adapter, attach);
+  const added = checkAdapterMethod(
+    `${attachHead} {\n  await this.ctx.mdm.entity.attachRole({ mdmId, roleTag: 'manutencaoFrota.Motorista' });\n  return this.fromMdm((await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0]);\n}`,
+    attach,
+    allowed,
+    'MotoristaRecord',
+    attachRole,
+  );
+  assert.ok(!added.some(item => item.includes('must check role tag')), added.join('\n'));
+  const users = motorista.adapter.data.functions.find(fn => fn.function === 'locate_users');
+  assert.ok(users);
+  const usersHead = methodHead(users, 'MotoristaRecord');
+  const usersRole = methodCheckContext(motorista.adapter, users);
+  const filtered = checkAdapterMethod(
+    `${usersHead} {\n  const page = await this.ctx.mdm.identity.listUsers({ name, status, roleTag, roleTagMode, pageSize, cursor });\n  const items = (page.items ?? []).filter(item => (item.index.tags ?? []).includes('manutencaoFrota.Motorista')).map(item => this.fromMdm(item));\n  return { items };\n}`,
+    users,
+    allowed,
+    'MotoristaRecord',
+    usersRole,
+  );
+  assert.ok(filtered.some(item => item.includes('do not filter by the entity role tag manutencaoFrota.Motorista')), filtered.join('\n'));
+  const passed = checkAdapterMethod(
+    `${usersHead} {\n  const page = await this.ctx.mdm.identity.listUsers({ name, status, roleTag, roleTagMode, pageSize, cursor });\n  return { items: (page.items ?? []).map(item => this.fromMdm(item)) };\n}`,
+    users,
+    allowed,
+    'MotoristaRecord',
+    usersRole,
+  );
+  assert.deepEqual(passed, [], passed.join('\n'));
 });
 
 test('the join is stable, keeps port order, and refuses a missing function', () => {
@@ -530,6 +588,7 @@ test('d1_473 s4f1: the field map and the emitted translators', () => {
   assert.equal(second.source, first.source);
   assert.match(first.source, /private fromMdm\(read: MdmEntityReadResult\): VeiculoRecord/u);
   assert.match(first.source, /private toMdmDetails\(input: VeiculoRecord\): MdmEntityCreateDetails/u);
+  assert.match(first.source, /throw new AppError\('MDM_RECORD_SHAPE', `the mdm record has no \$\{key\}`, 500\)/u);
   assert.match(first.source, /subtype: 'AssetVehicle'/u);
   assert.match(first.source, /input\.details\?\.identification\?\.name/u);
   assert.match(first.source, /input\.details\?\.assetVehicle\?\.plate/u);
