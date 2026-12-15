@@ -73,6 +73,11 @@ export function isVersionParam(param: { name: string; from: string }): boolean {
 export function isActorParam(param: { from: string }): boolean {
   return param.from.startsWith('session.person.');
 }
+
+/** The contract type allows null (`T | null`). The use case input has to keep it: the endpoint refuses a null the type does not allow, with 400. */
+export function typeAllowsNull(type: string): boolean {
+  return type.split('|').some(part => part.trim() === 'null');
+}
 export const SESSION_ACTOR_FIELD = { type: 'SessionActor', required: true } as const;
 export const SESSION_ACTOR_DEF = { from: 'input.actor' } as const;
 /** What step 4 puts in `args.actor` of every call: the session actor of the endpoint. */
@@ -390,6 +395,12 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
       const inputName = hit.args[param.name];
       if (!inputName) errors.push(`param ${param.name} of ${need.needId} has no args`);
       else if (!Object.prototype.hasOwnProperty.call(def.input, inputName)) errors.push(`args ${param.name} does not name an input`);
+      else if (need.writes && param.from.startsWith('input.') && typeAllowsNull(param.type)) {
+        const field = def.input[inputName];
+        if (!field || !typeAllowsNull(field.type) || field.required === true) {
+          errors.push(`input ${inputName} of ${need.needId} drops | null: the contract type is ${param.type}; the endpoint would refuse null with 400`);
+        }
+      }
     }
     // A write that receives the version of the record it changes must refuse an old one, with the record read: else the version is received and ignored and one write erases the other.
     if (need.writes && need.params.some(isVersionParam) && def.writes.length) {

@@ -5,6 +5,8 @@ import test from 'node:test';
 
 import type { DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
 import { WRITE_USECASE_PARAMETERS, checkUsecase, outputCollections, outputKeyFor, outputMiss, outputRoots, renderUsecasePackage, reviewUsecase, type UsecaseFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
+import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
+import { acceptUsecase, useRealUsecaseCompiler, useUsecaseCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 const need: DecisionNeed = {
@@ -278,4 +280,79 @@ void test('d1_477 s1f: a write that receives the version of the record needs a 4
   const expected: DecisionNeed = { ...versioned, params: [{ name: 'expectedVersion', type: 'integer', from: 'input.expectedVersion' }, { name: 'code', type: 'string', from: 'input.code' }] };
   const viaExpected = versionedBody({ input: { code: { type: 'string', required: true }, expectedVersion: { type: 'integer', required: true } }, serves: [{ endpoint: 'rows.change', needId: 'change', args: { code: 'code', expectedVersion: 'expectedVersion' } }], checks: [{ grant: 'manage', when: 'x', error: 404 }] });
   assert.match(reviewUsecase('saveWidget', { ...facts(), needs: [expected] }, viaExpected).errors.join('\n'), /needs a check with error 409/u);
+});
+
+const clearable: DecisionNeed = {
+  ...need,
+  endpoint: 'rows.change',
+  needId: 'change',
+  params: [{ name: 'code', type: 'string', from: 'input.code' }, { name: 'x', type: 'string | null', from: 'input.x' }],
+};
+const clearableBody = (input: Record<string, unknown>): Record<string, unknown> => body({
+  input,
+  serves: [{ endpoint: 'rows.change', needId: 'change', args: { code: 'code', x: 'x' } }],
+});
+
+void test('d1_477 s1j: an optional update leaf whose contract type is T | null stays T | null; dropping it is refused', () => {
+  const kept = clearableBody({ code: { type: 'string', required: true }, x: { type: 'string | null' } });
+  assert.deepEqual(reviewUsecase('saveWidget', { ...facts(), needs: [clearable] }, kept).errors, []);
+  assert.equal(reviewUsecase('saveWidget', { ...facts(), needs: [clearable] }, kept).def?.input.x?.type, 'string | null');
+  const dropped = clearableBody({ code: { type: 'string', required: true }, x: { type: 'string' } });
+  assert.match(reviewUsecase('saveWidget', { ...facts(), needs: [clearable] }, dropped).errors.join('\n'), /input x of change drops \| null: the contract type is string \| null; the endpoint would refuse null with 400/u);
+  const required = clearableBody({ code: { type: 'string', required: true }, x: { type: 'string | null', required: true } });
+  assert.match(reviewUsecase('saveWidget', { ...facts(), needs: [clearable] }, required).errors.join('\n'), /drops \| null/u);
+  // a read does not clear a stored value: | null is not required of its input
+  const read: DecisionNeed = { ...clearable, writes: false };
+  assert.deepEqual(reviewUsecase('saveWidget', { ...facts(), needs: [read] }, dropped).errors, []);
+});
+
+void test('d1_477 s1j: the emitted use case passes null to the port and omits an absent leaf', async () => {
+  const moduleName = 'shelves';
+  const kept = clearableBody({ code: { type: 'string', required: true }, x: { type: 'string | null' } });
+  const def = reviewUsecase('saveWidget', { ...facts(), needs: [clearable] }, kept).def as L1UsecaseDef;
+  const renamed = { ...def, usecaseId: 'ChangeShelf' };
+  const bodyText = [
+    'const row = await ports.widget.loadById(input.code);',
+    'if (!row) refuseManage();',
+    'const patch = {};',
+    'if (input.x !== undefined) patch.x = input.x;',
+    'await ports.widget.loadById(patch);',
+    'return { widget: { id: row.id } };',
+  ].join('\n');
+  const files: Record<string, string> = {
+    [`${moduleName}/layer_2_application/usecases/ChangeShelf.defs.ts`]: `export const definition = ${JSON.stringify(renamed, null, 2)} as const;\n`,
+    [`${moduleName}/layer_1_external/assembly.ts`]: 'export {};\n',
+  };
+  const io = memoryIo(files);
+  const payload = [{ type: 'flexible', result: { toolName: 'writeUsecase', arguments: JSON.stringify({ body: bodyText, helpers: '', unexplained: [] }) } }];
+  useUsecaseCompiler(() => '');
+  try {
+    const accepted = await acceptUsecase(io, 9004, moduleName, 'ChangeShelf', payload, []);
+    assert.equal(accepted.outcome, 'accepted', accepted.problems.join('\n'));
+  } finally {
+    useRealUsecaseCompiler();
+  }
+  const written = files[`${moduleName}/layer_2_application/usecases/ChangeShelf.ts`] ?? '';
+  assert.match(written, /x\?: string \| null;/u);
+  assert.match(written, /if \(input\.x !== undefined\) patch\.x = input\.x;/u);
+  const calls: unknown[] = [];
+  const port = {
+    widget: {
+      loadById: async (arg: unknown) => {
+        calls.push(arg);
+        return { id: typeof arg === 'string' ? arg : 'row-1' };
+      },
+    },
+  };
+  const run = new Function('input', 'ports', 'refuseManage', `return (async () => {\n${bodyText}\n})();`) as (
+    input: { code: string; x?: string | null },
+    ports: typeof port,
+    refuseManage: () => never,
+  ) => Promise<unknown>;
+  const refuse = (): never => { throw new Error('refused'); };
+  await run({ code: 'a', x: null }, port, refuse);
+  await run({ code: 'a' }, port, refuse);
+  assert.deepEqual(calls[1], { x: null });
+  assert.deepEqual(calls[3], {});
+  assert.equal(Object.prototype.hasOwnProperty.call(calls[3], 'x'), false);
 });

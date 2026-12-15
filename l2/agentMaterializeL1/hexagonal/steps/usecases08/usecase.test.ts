@@ -157,6 +157,49 @@ void test('d1_477 s2ccb r1: the loop repairs a body that reads a computed derive
   }
 });
 
+void test('d1_477 s1j: the emitted use case passes null to the port and does not send a leaf the input did not bring', async () => {
+  const moduleName = 'shelf';
+  const def = {
+    artifactType: 'l1Usecase', schemaVersion: '2026-12-15-d1v3', generatedBy: 'agentDefsL1', usecaseId: 'RetitleShelf', purpose: 'Change the optional note of a shelf.',
+    input: { id: { type: 'string', required: true }, note: { type: 'string | null' }, actor: { type: 'SessionActor', required: true } },
+    output: { id: { type: 'string', required: true } },
+    actor: { from: 'input.actor' },
+    reads: [{ as: 'row', entity: 'Shelf', store: 'table', capability: 'read.byId', port: 'ShelfPort', function: 'read_byId' }],
+    checks: [], computes: [], writes: [{ entity: 'Shelf', store: 'table', operation: 'update', fields: ['note'], port: 'ShelfPort', function: 'update' }],
+    events: [], transaction: 'one', authority: [], serves: [],
+  };
+  const body = [
+    'const row = await ports.shelf.read_byId(input.id);',
+    'if (!row) return { id: input.id };',
+    'const patch: { note?: string | null } = {};',
+    'if (input.note !== undefined) patch.note = input.note;',
+    'const saved = await ports.shelf.update({ id: row.id }, patch);',
+    'return { id: saved.id };',
+  ].join('\n');
+  const assembly = [
+    'export interface SessionActor { mdmId: string | null; organization: string; roles: readonly string[] }',
+    'export interface ShelfPort {',
+    '  read_byId(id: string): Promise<{ id: string; note?: string } | null>;',
+    '  update(where: { id: string }, patch: { note?: string | null }): Promise<{ id: string }>;',
+    '}',
+    'export interface Ports { shelf: ShelfPort }',
+    '',
+  ].join('\n');
+  const files: Record<string, string> = {
+    [`${moduleName}/layer_2_application/usecases/RetitleShelf.defs.ts`]: `export const definition = ${JSON.stringify(def)} as const;\n`,
+    [`${moduleName}/layer_1_external/assembly.ts`]: assembly,
+  };
+  const io = memoryIo(files);
+  const payload = [{ type: 'flexible', result: { toolName: 'writeUsecase', arguments: JSON.stringify({ body, helpers: '', unexplained: [] }) } }];
+  const accepted = await acceptUsecase(io, 9005, moduleName, 'RetitleShelf', payload, []);
+  assert.equal(accepted.outcome, 'accepted', accepted.problems.join('\n'));
+  const written = files[`${moduleName}/layer_2_application/usecases/RetitleShelf.ts`] ?? '';
+  assert.match(written, /note\?: string \| null/u);
+  assert.match(written, /if \(input\.note !== undefined\) patch\.note = input\.note;/u);
+  assert.match(written, /ports\.shelf\.update\(\{ id: row\.id \}, patch\)/u);
+  assert.doesNotMatch(written, /note: input\.note \?\? /u);
+});
+
 void test('d1_477 s1f: a 409 is refused by one function with the code CONCURRENCY_CONFLICT and a fixed sentence in the language of the module; it cites no rule', () => {
   const def = { ...DEF, computes: [], checks: [{ grant: 'browse', when: 'the book is not found', error: 404 }, { when: 'the version of the book read is not the version of the input', error: 409 }] } as unknown as L1UsecaseDef;
   const sentences = { en: 'Another person changed this record after it was opened. Reload it and try again.', pt: 'Outra pessoa alterou este registro depois que ele foi aberto. Recarregue e tente de novo.', es: 'Otra persona modificó este registro después de abrirlo. Recárguelo e inténtelo de nuevo.' } as const;
