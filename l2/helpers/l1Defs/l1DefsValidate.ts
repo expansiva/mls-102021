@@ -141,6 +141,22 @@ function checkNeeds(errors: string[], needs: unknown, at: string): void {
         need(errors, Array.isArray(paging.leaves) && paging.leaves.length > 0 && paging.leaves.every(leaf => typeof leaf === 'string' && leaf.length > 0), `${label} paging leaves must be a non-empty array of output leaves`);
       }
     }
+    if (needItem.computed !== undefined) {
+      if (!Array.isArray(needItem.computed) || needItem.computed.length === 0) errors.push(`${label} computed must be a non-empty array when present`);
+      else {
+        needItem.computed.forEach((item, itemIndex) => {
+          const itemAt = `${label} computed ${itemIndex}`;
+          if (!isRecord(item)) {
+            errors.push(`${itemAt} must be an object`);
+            return;
+          }
+          stringField(errors, item.leaf, `${itemAt} leaf`);
+          stringField(errors, item.how, `${itemAt} how`);
+          stringArray(errors, item.rules, `${itemAt} rules`);
+          need(errors, Array.isArray(item.from) && item.from.length > 0 && item.from.every(name => typeof name === 'string' && name.length > 0), `${itemAt} from must be a non-empty array of strings`);
+        });
+      }
+    }
     if (!Array.isArray(needItem.interpretations)) errors.push(`${label} interpretations must be an array`);
     else {
       needItem.interpretations.forEach((item, itemIndex) => {

@@ -32,6 +32,15 @@ function cite(input: SliceInput, name: string, inventory: ModuleInventory): void
   if (inventory.entities.some(item => item.entityId === entity)) input.entities.add(entity);
 }
 
+/** A datum a calculation uses: the entity it names, or else every entity that has a field of that name (the L4 may be cited by the field alone). */
+function citeDatum(input: SliceInput, name: string, inventory: ModuleInventory): void {
+  cite(input, name, inventory);
+  const flat = bare(name);
+  for (const entity of inventory.entities) {
+    if (entity.fields.some(field => field.path === flat || field.path.endsWith(`.${flat}`) || flat.endsWith(`.${field.path}`))) input.entities.add(entity.entityId);
+  }
+}
+
 function addUsecase(input: SliceInput, def: L1UsecaseDef, inventory: ModuleInventory): void {
   for (const item of [...def.reads, ...def.writes]) input.entities.add(item.entity);
   for (const check of def.checks) {
@@ -61,6 +70,11 @@ export function routeSliceInput(
   for (const grant of route?.route.access.grants ?? []) input.grants.add(grant);
   for (const need of needs) {
     for (const rule of need.rules) input.rules.add(rule);
+    // d1_476 s7: the rules and the data a calculated value is worked out from are read directly: if one of them changes, the route is asked again.
+    for (const row of need.computed ?? []) {
+      for (const rule of row.rules) input.rules.add(rule);
+      for (const name of row.from) citeDatum(input, name, inventory);
+    }
     for (const reading of need.interpretations ?? []) for (const name of reading.basedOn) cite(input, name, inventory);
   }
   for (const gap of gaps) for (const name of gap.basedOn) cite(input, name, inventory);

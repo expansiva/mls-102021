@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/decide.ts" enhancement="_blank"/>
 
 import { PORT_HEADER, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
-import type { L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import type { L1Need, L1NeedComputed } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 export const WRITE_DECISION = 'writeDecision';
 
@@ -100,6 +100,8 @@ export interface DecisionNeed {
   wants: string[];
   writes: boolean;
   rules: string[];
+  /** Values of the output worked out from data of the L4 (d1_476 s7): the use case reads every `from` and writes the calculation in `computes`. Absent when the need has none. */
+  computed?: L1NeedComputed[];
   /** The gaps of the route of this need (every need of a route carries the same list). */
   held: HeldGap[];
   /** The names the gaps of the route cite that this need does not ask for (`heldNames`): the step-3 check refuses them in the output and in the computes. */
@@ -116,6 +118,7 @@ export function renderNeedLine(need: DecisionNeed): string {
     wants: need.wants,
     writes: need.writes,
     rules: need.rules,
+    ...(need.computed?.length ? { computed: need.computed } : {}),
     held: need.held,
   });
 }

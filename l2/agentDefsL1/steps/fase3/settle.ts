@@ -7,13 +7,15 @@ import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
  * d1_476: what the answer of a route says, apart from how it says it. The content of a need is its parameters (where they come from), the fields it wants,
  * the write, the rules and the paging; never the purpose, the name of a parameter, the readings or the `needId`, which the model varies on its own.
  */
-export function needContent(need: Pick<L1Need, 'params' | 'wants' | 'writes' | 'rules' | 'paging'>): string {
+export function needContent(need: Pick<L1Need, 'params' | 'wants' | 'writes' | 'rules' | 'paging' | 'computed'>): string {
   return packageHash(JSON.stringify({
     params: need.params.map(param => fromContent(param.from)).sort(),
     wants: [...need.wants].sort(),
     writes: need.writes,
     rules: [...need.rules].sort(),
     paging: need.paging ? { page: need.paging.page, pageSize: need.paging.pageSize, leaves: [...need.paging.leaves].sort() } : null,
+    // d1_476 s7: what a calculated value is worked out from is content; the words of `how` are not. Without any, the content is the one it always was.
+    ...(need.computed?.length ? { computed: need.computed.map(item => ({ leaf: item.leaf, rules: [...item.rules].sort(), from: [...item.from].sort() })).sort((a, b) => a.leaf.localeCompare(b.leaf)) } : {}),
   }));
 }
 
@@ -117,6 +119,15 @@ export function settleAnswer(input: SettleInput): SettleResult {
   };
 }
 
+/** What moved in the calculated values of a need: a leaf that came or went, or the rules or the data it is worked out from. Empty when nothing moved. */
+function computedMoved(old: L1Need, need: L1Need): string {
+  const rows = (item: L1Need): Map<string, string> => new Map((item.computed ?? []).map(row => [row.leaf, `${[...row.rules].sort().join('+')}<-${[...row.from].sort().join('+')}`]));
+  const before = rows(old);
+  const after = rows(need);
+  const moved = [...after.keys()].filter(leaf => before.get(leaf) !== after.get(leaf)).map(leaf => `${before.has(leaf) ? '~' : '+'}${leaf}`);
+  return [...moved, ...[...before.keys()].filter(leaf => !after.has(leaf)).map(leaf => `-${leaf}`)].join(' ');
+}
+
 /** What changed in the answer of a route, in words for the report: the needs that are new, gone or changed, and what moved in each. */
 export function describeChange(oldNeeds: readonly L1Need[], newNeeds: readonly L1Need[]): string[] {
   const lines: string[] = [];
@@ -137,6 +148,7 @@ export function describeChange(oldNeeds: readonly L1Need[], newNeeds: readonly L
     const parts = [
       list(old.wants, need.wants) && `wants ${list(old.wants, need.wants)}`,
       list(old.rules, need.rules) && `rules ${list(old.rules, need.rules)}`,
+      computedMoved(old, need) && `computed ${computedMoved(old, need)}`,
       old.writes !== need.writes ? `writes ${old.writes} -> ${need.writes}` : '',
       params && `params ${params}`,
       JSON.stringify(old.paging ?? null) !== JSON.stringify(need.paging ?? null) ? 'paging changed' : '',

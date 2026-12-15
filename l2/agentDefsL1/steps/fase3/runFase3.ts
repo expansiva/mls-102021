@@ -12,7 +12,7 @@ import { closeRoute } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
 import { l4NamesFrom, removeStaleDefs } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
 import { readL4Revision, reportToImprove, type Fase3ImproveReport } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { contractShape, routeSliceInput, sliceChanges, sliceOf, unionInput, usecaseSliceInput, type Slice } from '/_102021_/l2/agentDefsL1/steps/fase3/l4Slice.js';
-import { derivedWarnings, settleLines } from '/_102021_/l2/agentDefsL1/steps/fase3/report.js';
+import { computedLines, computedWarnings, derivedWarnings, settleLines } from '/_102021_/l2/agentDefsL1/steps/fase3/report.js';
 import { describeChange, needContent, settleAnswer, type SettleResult } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
 import { gapFamily, generationUnfinishedOf, groupGaps, l4KindsOf, groupOf, missingDefinitionOf, type GapGroup4, type L4Kinds, type RouteGap } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
 import {
@@ -1589,7 +1589,7 @@ function basisOf(state: Fase3State): Record<string, string> {
 
 // The hash of a need is its content (d1_476), never its purpose or its `needId`: the words of the model are not what the decision was made on.
 function needHash(need: DecisionNeed): string {
-  return needContent({ params: need.params, wants: need.wants, writes: need.writes, rules: need.rules, paging: null });
+  return needContent({ params: need.params, wants: need.wants, writes: need.writes, rules: need.rules, paging: null, computed: need.computed });
 }
 
 /** The saved decision goes into a round where a route is asked again: it is kept while the needs of the routes without a gap are the ones it decided. */
@@ -1619,9 +1619,10 @@ function needsOf(state: Fase3State): DecisionNeed[] {
         purpose: need.purpose,
         params: need.params,
         // A leaf a gap of the route names is held by the gap: it goes to no decision and to no use case (convention 37).
-        wants: need.wants.filter(want => !isHeldLeaf(want, row.gaps ?? [])),
+        wants: need.wants.filter(want => !isHeldLeaf(want, row.gaps ?? [], (need.computed ?? []).map(item => item.leaf))),
         writes: need.writes,
         rules: [...need.rules],
+        ...(need.computed?.length ? { computed: need.computed.map(item => ({ ...item, rules: [...item.rules], from: [...item.from] })) } : {}),
         held: (row.gaps ?? []).map(gap => ({ what: gap.what, basedOn: [...gap.basedOn] })),
         heldLeaves: heldNames(need.wants, row.gaps ?? []),
       });
@@ -1906,6 +1907,13 @@ async function roundNotes(state: Fase3State, inventory: ModuleInventory): Promis
     if (def) kept.push({ name: row.name, def });
   }
   notes.push(...derivedWarnings(inventory, [...changed], kept));
+  // d1_476 s7: a use case that serves a calculated value and does not write the calculation or read its data: a warning for the planner to read.
+  const served: Array<{ name: string; def: L1UsecaseDef }> = [];
+  for (const row of state.usecases ?? []) {
+    const def = row.def ?? await readUsecaseDef(state.project, state.moduleName, row.name);
+    if (def && row.status !== 'pending') served.push({ name: row.name, def });
+  }
+  notes.push(...computedWarnings(inventory, state.routes, served));
   if (from && state.l4Revision && from !== state.l4Revision) {
     const before = await readOutsideTexts(state.project, state.moduleName, from);
     if (!before) notes.push(`no copy of the L4 of ${from}: journeys, workflows and module.defs were not compared (the phase 3 does not read them)`);
@@ -2025,7 +2033,7 @@ export function reportText(state: Fase3State): string {
     const call = row.model ? ` model ${row.model} cost ${row.cost ?? 0} calls ${row.modelCalls ?? 0}` : '';
     const closed = row.ready ? ' ready' : row.status === 'unavailable' ? ` unavailable ${row.unavailable?.improve ?? ''}` : '';
     const readings = (row.needs ?? []).flatMap(need => (need.interpretations ?? []).map(item => `${row.routeId} ${need.needId}: ${item.reading} (${item.cause})`));
-    return [`${row.routeId}: ${row.reason}${call}${closed}`, ...(row.settle ? settleLines(row.settle) : []), ...readings].join('\n');
+    return [`${row.routeId}: ${row.reason}${call}${closed}`, ...(row.settle ? settleLines(row.settle) : []), ...readings, ...computedLines(`${row.routeId} calculated values`, row.needs ?? [])].join('\n');
   });
   if (state.decision?.status === 'accepted') {
     lines.push(decisionReport(state.decision.decisions, state.decision.samePurposePairs, state.decision.model, state.decision.cost, state.decision.gapGroups ?? []));

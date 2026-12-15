@@ -199,8 +199,24 @@ export interface L1Need {
   rules: string[];
   /** Required. Empty when the need adds no reading of its own. */
   interpretations: L1Interpretation[];
+  /**
+   * A value of the output the L4 has no field for, worked out from L4 data (d1_476 s7). Optional in the def and written only when not empty.
+   * `how` is the calculation in words, written by the model; the code never reads, judges or changes it.
+   */
+  computed?: L1NeedComputed[];
   /** Required: `null` when the output is not paged. `page` and `pageSize` come from `input.*`; `leaves` are output leaves of the paging envelope (the use case's `paging` owns them, the L4 does not). */
   paging: L1NeedPaging | null;
+}
+
+export interface L1NeedComputed {
+  /** The output leaf, as in `wants`. */
+  leaf: string;
+  /** The rules of the L4 that say how it is worked out. May be empty when a reading of the need says it. */
+  rules: string[];
+  /** Every datum the calculation uses: an L4 field or a name a port returns. */
+  from: string[];
+  /** The calculation in words. */
+  how: string;
 }
 
 export interface L1NeedPaging {

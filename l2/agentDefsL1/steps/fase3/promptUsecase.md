@@ -14,6 +14,8 @@ The actor is not yours to write: the code adds `input.actor` and the def's `acto
 
 `serves` covers every need in the package. Each need parameter is a key of `args`, and the value is an `input` name. Name `output` by the domain, in one collection or one record, not by endpoint: the endpoint's `wants` are fed by the matching tail of your keys (`options[].id` by `rows[].id`). Only when the use case returns two collections, each served need maps its endpoint collection in `serves[].output` (`{ "options[]": "rows[]" }`). A use case that writes has `transaction`.
 
+A need may carry `computed`: values of its output worked out from data of the L4. For each one, `reads` covers every datum named in `from`, the output returns the leaf, and `computes` has an entry with `field` the key of that leaf in your `output`, `rule` the rule ids it applies (when there are any) and `formula` the calculation in words, taken from `how` and complete enough for the code to be written from it. Do not use a datum that `from` does not name.
+
 Do not write `artifactType`, `schemaVersion` or `generatedBy`. Do not write a file path.
 
 `held` is what the L4 does not give yet for a need. Do not compute it, do not return it and do not check it. A rule that a held gap cites applies only to the part the L4 gives.

@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/needs.ts" enhancement="_blank"/>
 
-import { L1_DEFS_SCHEMA_VERSION, interpretationCause, type L1EndpointFile, type L1Gap, type L1Interpretation, type L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { L1_DEFS_SCHEMA_VERSION, interpretationCause, type L1EndpointFile, type L1Gap, type L1Interpretation, type L1Need, type L1NeedComputed } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import type { InventoryEntity, InventoryRoute, ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
@@ -44,11 +44,13 @@ export function unavailableNames(ports: readonly PortFunction[]): string[] {
  * A leaf the need asks for that a gap of the route also names is held by the gap: the L4 has no such field (convention 37).
  * It does not go to the decision, to a use case or to a call; step 4 leaves it without an origin and the route stays partial.
  */
-export function isHeldLeaf(leaf: string, gaps: ReadonlyArray<{ basedOn: readonly string[] }>): boolean {
+export function isHeldLeaf(leaf: string, gaps: ReadonlyArray<{ basedOn: readonly string[] }>, computed: readonly string[] = []): boolean {
   const flat = leaf.replaceAll('[]', '');
+  // A calculated value (d1_476 s7) is held only by a gap that names exactly it: a gap whose name merely ends like it (another leaf of the same route) does not hold it.
+  const worked = computed.some(item => item.replaceAll('[]', '') === flat);
   return gaps.some(gap => gap.basedOn.some(name => {
     const bare = name.replaceAll('[]', '');
-    return flat === bare || flat.endsWith(`.${bare}`) || bare.endsWith(`.${flat}`);
+    return flat === bare || (!worked && (flat.endsWith(`.${bare}`) || bare.endsWith(`.${flat}`)));
   }));
 }
 
@@ -83,7 +85,7 @@ export const WRITE_NEEDS_PARAMETERS = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['needId', 'purpose', 'params', 'wants', 'writes', 'rules', 'interpretations', 'paging'],
+        required: ['needId', 'purpose', 'params', 'wants', 'writes', 'rules', 'computed', 'interpretations', 'paging'],
         properties: {
           needId: { type: 'string' },
           purpose: { type: 'string' },
@@ -103,6 +105,20 @@ export const WRITE_NEEDS_PARAMETERS = {
           wants: { type: 'array', items: { type: 'string' } },
           writes: { type: 'boolean' },
           rules: { type: 'array', items: { type: 'string' } },
+          computed: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['leaf', 'rules', 'from', 'how'],
+              properties: {
+                leaf: { type: 'string' },
+                rules: { type: 'array', items: { type: 'string' } },
+                from: { type: 'array', items: { type: 'string' } },
+                how: { type: 'string' },
+              },
+            },
+          },
           paging: {
             anyOf: [
               { type: 'null' },
@@ -265,6 +281,12 @@ export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[], gaps: Re
     const parts = name.replaceAll('[]', '').split('.');
     return parts.some((_, index) => known.has(parts.slice(index).join('.')));
   };
+  // What a calculation uses is judged against the L4 and the ports alone: a gap that names a datum does not make it available.
+  const l4Known = new Set(facts.known);
+  const inL4 = (name: string): boolean => {
+    const parts = name.replaceAll('[]', '').split('.');
+    return parts.some((_, index) => l4Known.has(parts.slice(index).join('.')));
+  };
   const ids = new Set(needs.map(item => item.needId));
   const froms = needs.flatMap(item => item.params.map(param => param.from));
   const outputSet = new Set(facts.outputLeaves);
@@ -312,10 +334,45 @@ export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[], gaps: Re
         continue;
       }
       if (pagingLeaves.has(want)) continue;
-      if (!declared(want)) errors.push(`name ${want} is not in the L4 or a port; if the L4 has no such field, declare it in gaps`);
+      if (!declared(want) && !(need.computed ?? []).some(item => sameName(item.leaf, want))) {
+        errors.push(`name ${want} is not in the L4 or a port; if it is worked out from data of the L4, explain it in computed; if the L4 lacks the data, declare it in gaps`);
+      }
     }
+    errors.push(...checkComputed(need, inL4));
     for (const ruleId of need.rules) {
       if (!declared(ruleId)) errors.push(`name ${ruleId} is not in the L4 or a port`);
+    }
+  }
+  return errors;
+}
+
+/** The same name with or without the list marks, or one the tail of the other (`rows[].total` and `total`). */
+export function sameName(left: string, right: string): boolean {
+  const a = left.replaceAll('[]', '');
+  const b = right.replaceAll('[]', '');
+  return a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
+}
+
+/**
+ * d1_476 s7: a value of the output the L4 has no field for is accepted when the need says where it comes from. The model writes the calculation (`how`);
+ * the code only confirms that it is there and that what it cites exists: it never reads the words, picks a rule or completes a formula.
+ */
+function checkComputed(need: L1Need, inL4: (name: string) => boolean): string[] {
+  const errors: string[] = [];
+  for (const row of need.computed ?? []) {
+    const at = `computed ${row.leaf || '(no leaf)'}`;
+    if (!need.wants.some(want => want === row.leaf)) errors.push(`${at} is not in wants of the need: the leaf is asked in wants and explained in computed`);
+    if (!row.how.trim()) errors.push(`${at} has no how: write the calculation in words`);
+    if (!row.from.length) errors.push(`${at} has no from: name every datum the calculation uses`);
+    for (const name of row.from) {
+      if (sameName(name, row.leaf)) errors.push(`${at}: from ${name} is the value itself, not a datum it is worked out from`);
+      else if (!inL4(name)) errors.push(`${at}: ${name} is not in the L4: the value cannot be computed, declare the gap`);
+    }
+    for (const ruleId of row.rules) {
+      if (!inL4(ruleId)) errors.push(`name ${ruleId} is not in the L4 or a port`);
+    }
+    if (!row.rules.length && !need.interpretations.some(reading => reading.basedOn.some(name => sameName(name, row.leaf)))) {
+      errors.push(`${at} cites no rule and no reading names it: cite a rule of the L4 or add an interpretation that names the leaf`);
     }
   }
   return errors;
@@ -379,9 +436,23 @@ function readNeed(value: unknown, index: number): L1Need {
     wants: Array.isArray(row.wants) ? row.wants.filter((item): item is string => typeof item === 'string') : [],
     writes: row.writes === true,
     rules: Array.isArray(row.rules) ? row.rules.filter((item): item is string => typeof item === 'string') : [],
+    ...readComputed(row.computed, index),
     interpretations: readInterpretations(row.interpretations, index),
     paging: readPaging(row.paging, index),
   };
+}
+
+/** `computed` is optional in the def: absent or empty is read as empty and is not written. The text of `how` is the model's: kept as it came. */
+function readComputed(value: unknown, index: number): { computed?: L1NeedComputed[] } {
+  if (value === undefined || value === null) return {};
+  if (!Array.isArray(value)) throw new Error(`needs ${index} computed must be an array`);
+  const rows = value.map((item, itemIndex) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`needs ${index} computed ${itemIndex} must be an object`);
+    const row = item as Record<string, unknown>;
+    const names = (list: unknown): string[] => (Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : []);
+    return { leaf: String(row.leaf ?? ''), rules: names(row.rules), from: names(row.from), how: String(row.how ?? '') };
+  });
+  return rows.length ? { computed: rows } : {};
 }
 
 function readInterpretations(value: unknown, index: number): L1Interpretation[] {

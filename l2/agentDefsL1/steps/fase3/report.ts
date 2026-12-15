@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/report.ts" enhancement="_blank"/>
 
-import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import type { L1Interpretation, L1Need, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { sameName } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 
 /** How a route asked again was settled, in the words of the report (d1_476 s5). Kept in `fase3.json` as data (`RouteSettle`); this is how it reads. */
@@ -59,6 +60,48 @@ export function derivedWarnings(inventory: ModuleInventory, changedEntities: rea
         && related(inventory, owner, changed));
     }).map(item => item.name).sort();
     if (names.length) lines.push(`kept: returns a derived field, and ${changed} changed: ${names.join(', ')}`);
+  }
+  return lines;
+}
+
+/** One line for each calculated value of a route (d1_476 s7): the leaf, the rules or the reading that say how, the data it is worked out from and the calculation as the model wrote it. */
+export function computedLines(routeId: string, needs: readonly L1Need[]): string[] {
+  const lines: string[] = [];
+  for (const need of needs) {
+    for (const row of need.computed ?? []) {
+      const reading = (need.interpretations ?? []).find((item: L1Interpretation) => item.basedOn.some(name => sameName(name, row.leaf)));
+      const origin = row.rules.length ? `rules ${row.rules.join(', ')}` : `reading: ${reading?.reading ?? '(none)'}`;
+      lines.push(`  computed ${row.leaf} (${need.needId}): ${origin}; from ${row.from.join(', ')}; how: ${row.how}`);
+    }
+  }
+  return lines.length ? [`${routeId}:`, ...lines] : [];
+}
+
+/**
+ * A warning, never a refusal (nobody measured the failure yet): a use case that serves a need with a calculated value but has no `computes` entry for the leaf,
+ * or reads nothing of the entity a datum of the calculation belongs to. The code does not know the calculation; this only points where to read.
+ */
+export function computedWarnings(
+  inventory: ModuleInventory,
+  routes: ReadonlyArray<{ routeId: string; needs?: readonly L1Need[] }>,
+  usecases: ReadonlyArray<{ name: string; def: L1UsecaseDef }>,
+): string[] {
+  const lines: string[] = [];
+  for (const { name, def } of usecases) {
+    const entities = new Set([...def.reads, ...def.writes].map(item => item.entity));
+    for (const serve of def.serves) {
+      const route = routes.find(item => item.routeId === serve.endpoint);
+      const need = route?.needs?.find(item => item.needId === serve.needId);
+      for (const row of need?.computed ?? []) {
+        const at = `${name} serves ${serve.endpoint} ${serve.needId}`;
+        if (!(def.computes ?? []).some(item => item.field && sameName(item.field, row.leaf))) lines.push(`${at}: no computes entry for ${row.leaf}`);
+        for (const datum of row.from) {
+          const flat = datum.replaceAll('[]', '');
+          const owners = inventory.entities.filter(entity => entity.entityId === flat.split('.')[0] || entity.fields.some(field => field.path === flat || field.path.endsWith(`.${flat}`) || flat.endsWith(`.${field.path}`)));
+          if (owners.length && !owners.some(entity => entities.has(entity.entityId))) lines.push(`${at}: ${datum} (of ${owners.map(entity => entity.entityId).join(', ')}) is not covered by a read of the use case, for ${row.leaf}`);
+        }
+      }
+    }
   }
   return lines;
 }
