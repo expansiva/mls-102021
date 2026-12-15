@@ -2,6 +2,7 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
+import { buildAssemblyDef, checkAssemblyDef, renderAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
 import { findRoute, readInventoryFromRelease, readInventoryFromStor, readL4Texts, readOutsideTexts, type InventoryRoute, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
@@ -1565,8 +1566,30 @@ async function finish(state: Fase3State, inventory: ModuleInventory, close = tru
       renderEndpoint(file),
     );
   }
+  await writeAssemblyDef(state, inventory);
   if (close) state.active = false;
   await writeState(state);
+}
+
+/**
+ * d1_477 s1c: the def of the assembly of the module, by code: it points the adapter defs, the grants and the events (it repeats nothing of them). Written when the text changes,
+ * so a round that changes nothing leaves the file alone. A module with no adapter def (the phase 2 did not run) has no assembly.
+ */
+export async function writeAssemblyDef(state: Pick<Fase3State, 'project' | 'moduleName'>, inventory: ModuleInventory): Promise<void> {
+  const folder = `${state.moduleName}/layer_1_external/adapters`;
+  const adapterDefs = (Object.values(mls.stor.files) as unknown as StorFile[])
+    .filter(file => file && file.project === state.project && file.level === 1 && file.folder === folder && file.extension === '.defs.ts' && file.status !== 'deleted' && String(file.shortName).endsWith('Adapter'))
+    .map(file => `${folder}/${file.shortName}.defs.ts`);
+  if (!adapterDefs.length) return;
+  const facts = { adapterDefs, grantIds: inventory.grants.map(grant => grant.grantId), eventIds: inventory.entities.flatMap(entity => entity.events.map(event => event.eventId)) };
+  const def = buildAssemblyDef(state.moduleName, facts);
+  const errors = checkAssemblyDef(def, state.moduleName, facts);
+  if (errors.length) throw new Error(`the assembly def does not close: ${errors.join('; ')}`);
+  const info = { project: state.project, level: 1, folder: `${state.moduleName}/layer_1_external`, shortName: 'assembly', extension: '.defs.ts' };
+  const text = renderAssemblyDef(def);
+  const current = mls.stor.files[mls.stor.getKeyToFile(info)] as StorFile | undefined;
+  if (current && current.status !== 'deleted' && await readText(current) === text) return;
+  await writeText(info, text);
 }
 
 /** A gap of the L4 or of the contract: the route answers `MODULE_DEFINITION_MISSING`. An interpretation (`ambiguity.`) is not a gap and does not drop the route. */

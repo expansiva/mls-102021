@@ -2,7 +2,7 @@
 
 import type { L1Call, L1EndpointDef, L1EndpointFile, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { frameLanguage, unavailableMessage } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/unavailableMessage.js';
-import { parseType, unknownTypes, type LeafSpec } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
+import { parseType, unknownTypes, usecaseFunctionNameOf, type LeafSpec } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
 
 /**
  * d1_477 s1. The `.ts` of an endpoint def (one page, several routes), written by code. It checks the shape of the input and the actor and the grants of the route (what
@@ -19,13 +19,10 @@ export interface EndpointEmitInput {
   language: string | undefined;
 }
 
-const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
 const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const literal = (value: unknown): string => JSON.stringify(value);
 
-export function usecaseFunctionName(usecaseName: string): string {
-  return lowerFirst(usecaseName);
-}
+export const usecaseFunctionName = usecaseFunctionNameOf;
 
 /** `a.b.c` → `a`, `rows[].id` stays whole: the first segment of a dotted source, which names the call whose result it reads. */
 function headOf(source: string): string {

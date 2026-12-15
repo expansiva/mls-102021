@@ -20,7 +20,7 @@ export interface AssemblyInput {
   entities: readonly AssemblyEntity[];
   grants: readonly AssemblyGrant[];
   /** The events the module publishes (`outbound` of the integration of the L4, kind event): one publisher each, handed to the use case as a port. */
-  events?: readonly string[];
+  events?: ReadonlyArray<{ eventId: string; entityId: string }>;
 }
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
@@ -96,7 +96,7 @@ export function pick(value: unknown, path: string): unknown {
 }
 
 /** What the code checks of a leaf of the input: a primitive, a list of a spec, a closed union of literals or a whole object (its members are accepted). */
-export type LeafSpec = 'string' | 'number' | 'integer' | 'boolean' | 'object' | { list: LeafSpec } | { union: string[] };
+export type LeafSpec = 'string' | 'number' | 'integer' | 'decimal' | 'boolean' | 'object' | { list: LeafSpec } | { union: string[] };
 
 export interface InputShape {
   /** Every leaf path the route accepts. */
@@ -113,6 +113,7 @@ function matches(value: unknown, spec: LeafSpec): boolean {
   if (spec === 'string') return typeof value === 'string';
   if (spec === 'number') return typeof value === 'number' && Number.isFinite(value);
   if (spec === 'integer') return typeof value === 'number' && Number.isInteger(value);
+  if (spec === 'decimal') return typeof value === 'string' && /^-?[0-9]+(\.[0-9]+)?$/u.test(value);
   if (spec === 'boolean') return typeof value === 'boolean';
   if (spec === 'object') return value !== null && typeof value === 'object' && !Array.isArray(value);
   if ('list' in spec) return Array.isArray(value) && value.every(item => matches(item, spec.list));
@@ -211,7 +212,7 @@ export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (inpu
 export function emitAssembly(input: AssemblyInput): string {
   const entities = [...input.entities].sort((left, right) => left.entityId.localeCompare(right.entityId, 'en'));
   const grants = [...input.grants].sort((left, right) => left.grantId.localeCompare(right.grantId, 'en'));
-  const events = [...new Set(input.events ?? [])].sort((left, right) => left.localeCompare(right, 'en'));
+  const events = [...(input.events ?? [])].sort((left, right) => left.eventId.localeCompare(right.eventId, 'en'));
   const base = `/_${input.project}_/l1/${input.moduleName}`;
   const lines: string[] = [
     `/// <mls fileReference="_${input.project}_/l1/${input.moduleName}/layer_1_external/assembly.ts" enhancement="_blank"/>`,
@@ -222,7 +223,7 @@ export function emitAssembly(input: AssemblyInput): string {
     ...(events.length ? ["import { publishModuleEvent } from '/_102034_/l1/server/layer_1_external/events/publishModuleEvent.js';"] : []),
   ];
   for (const entity of entities) {
-    lines.push(`import type { ${entity.entityId}Port${entity.family === 'tdm' ? `, ${entity.entityId}Record` : ''} } from '${base}/layer_2_application/ports/${entity.entityId}Port.js';`);
+    lines.push(`import type { ${entity.entityId}Port, ${entity.entityId}Record } from '${base}/layer_2_application/ports/${entity.entityId}Port.js';`);
     lines.push(`import { ${entity.entityId}Adapter } from '${base}/layer_1_external/adapters/${entity.entityId}Adapter.js';`);
     if (entity.family === 'tdm') lines.push(`import { tableDefinition as ${portKeyOf(entity.entityId)}Table } from '${base}/layer_1_external/persistence/${entity.entityId}Table.js';`);
   }
@@ -234,16 +235,16 @@ export function emitAssembly(input: AssemblyInput): string {
   lines.push('/** One publisher for each event the module publishes. It queues the event in the transaction of the use case that calls it; a refusal of the platform is thrown, so the transaction rolls back. */');
   if (events.length) {
     lines.push('export interface Events {');
-    for (const event of events) lines.push(`  ${event}(payload: unknown): Promise<{ eventId: string }>;`);
+    for (const event of events) lines.push(`  ${event.eventId}(payload: ${event.entityId}Record): Promise<{ eventId: string }>;`);
     lines.push('}', '');
     lines.push('function eventsOf(ctx: RequestContext): Events {');
-    lines.push('  const publish = async (eventId: string, payload: unknown): Promise<{ eventId: string }> => {');
+    lines.push('  const publish = async (eventId: string, payload: object): Promise<{ eventId: string }> => {');
     lines.push('    const result = await publishModuleEvent({ module: MODULE, eventId }, payload, ctx);');
     lines.push("    if (!result.ok) throw new AppError(result.code, result.message, 500, { eventId });");
     lines.push('    return result.output;');
     lines.push('  };');
     lines.push('  return {');
-    for (const event of events) lines.push(`    ${event}: payload => publish(${JSON.stringify(event)}, payload),`);
+    for (const event of events) lines.push(`    ${event.eventId}: payload => publish(${JSON.stringify(event.eventId)}, payload),`);
     lines.push('  };', '}', '');
   } else {
     lines.push('export type Events = Record<string, never>;', '', 'function eventsOf(): Events {', '  return {};', '}', '');

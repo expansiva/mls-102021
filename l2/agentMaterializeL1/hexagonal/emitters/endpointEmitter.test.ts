@@ -11,7 +11,7 @@ import ts from 'typescript';
 
 import { emitAssembly } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { emitEndpoint, endpointTypeReport } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/endpointEmitter.js';
-import { emitUsecaseIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
+import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
 import { frameLanguage, unavailableMessage } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/unavailableMessage.js';
 import type { L1EndpointDef, L1EndpointFile, L1Need, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
@@ -37,8 +37,8 @@ const usecase = (usecaseId: string, input: Record<string, { type: string; requir
 const USECASES = new Map<string, L1UsecaseDef>([
   ['GetOrder', usecase('GetOrder', { orderId: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, false, { 'order.id': { type: 'string', required: true }, 'order.total': { type: 'number', required: true } })],
   ['ListOrders', usecase('ListOrders', { status: { type: "'open' | 'closed'" }, page: { type: 'integer', required: true }, actor: { type: 'SessionActor', required: true } }, false, { 'rows[].id': { type: 'string', required: true }, 'rows[].total': { type: 'number', required: true }, page: { type: 'integer', required: true } })],
-  ['PlaceOrder', usecase('PlaceOrder', { customerId: { type: 'string', required: true }, tags: { type: 'string[]' }, note: { type: 'string | null' }, actor: { type: 'SessionActor', required: true } }, true, { 'order.id': { type: 'string', required: true } })],
-  ['AuditOrder', usecase('AuditOrder', { orderId: { type: 'string', required: true }, owner: { type: 'string' }, extra: { type: 'Money' }, actor: { type: 'SessionActor', required: true } }, false, { ok: { type: 'boolean', required: true } })],
+  ['PlaceOrder', usecase('PlaceOrder', { customerId: { type: 'string', required: true }, tags: { type: 'string[]' }, note: { type: 'string | null' }, price: { type: 'Money' }, actor: { type: 'SessionActor', required: true } }, true, { 'order.id': { type: 'string', required: true } })],
+  ['AuditOrder', usecase('AuditOrder', { orderId: { type: 'string', required: true }, owner: { type: 'string' }, extra: { type: 'Currency' }, actor: { type: 'SessionActor', required: true } }, false, { ok: { type: 'boolean', required: true } })],
 ]);
 
 const call = (as: string, name: string, args: Record<string, string>, want: string[] = []) => ({ as, needId: as, usecase: { name, file: `${MODULE}/layer_2_application/usecases/${name}.defs.ts` }, args, want });
@@ -58,8 +58,8 @@ const FILE: L1EndpointFile = {
     }),
     // two use cases: the second reads a field of the first; the first writes
     route('placeOrder', {
-      kind: 'cmd', actors: ['clerk', 'manager'], needs: [need('place', ['input.customerId', 'input.tags', 'input.note']), need('audit', ['place.order.id'])],
-      calls: [call('place', 'PlaceOrder', { customerId: 'input.customerId', tags: 'input.tags', note: 'input.note', actor: 'session.actor' }), call('audit', 'AuditOrder', { orderId: 'place.order.id', owner: 'session.person.mdmId', actor: 'session.actor' })],
+      kind: 'cmd', actors: ['clerk', 'manager'], needs: [need('place', ['input.customerId', 'input.tags', 'input.note', 'input.price']), need('audit', ['place.order.id'])],
+      calls: [call('place', 'PlaceOrder', { customerId: 'input.customerId', tags: 'input.tags', note: 'input.note', price: 'input.price', actor: 'session.actor' }), call('audit', 'AuditOrder', { orderId: 'place.order.id', owner: 'session.person.mdmId', actor: 'session.actor' })],
       output: { 'order.id': 'place.order.id', 'audit.ok': 'audit.ok' }, authority: [{ actor: 'manager', grant: 'placeOrders', entity: 'Order', access: 'write', disclosure: 'fullRecord', for: 'order' }],
     }),
     route('refundOrder', {
@@ -75,7 +75,7 @@ const GRANTS = [
 ];
 const ENTITIES = [{ entityId: 'Order', family: 'tdm' as const }, { entityId: 'Customer', family: 'mdm' as const }];
 
-const assemblyText = (): string => emitAssembly({ moduleName: MODULE, project: PROJECT, entities: ENTITIES, grants: GRANTS, events: ['orderPlaced'] });
+const assemblyText = (): string => emitAssembly({ moduleName: MODULE, project: PROJECT, entities: ENTITIES, grants: GRANTS, events: [{ eventId: 'orderPlaced', entityId: 'Order' }] });
 const endpointText = (language: string | undefined = 'en'): string => emitEndpoint({ file: FILE, moduleName: MODULE, project: PROJECT, usecases: USECASES, language });
 
 // ---- a running copy of the generated text: the files are transpiled and run against stubs of what the platform gives
@@ -278,7 +278,7 @@ void test('d1_477 s1b: a leaf the contract declares as a whole object accepts it
   });
   assert.match(withObject, /types: \{"filter":"object"\}/u);
   const report = endpointTypeReport({ file: FILE, moduleName: MODULE, project: PROJECT, usecases: USECASES, language: 'en' });
-  assert.ok(report.includes('AuditOrder: input extra has the type "Money", emitted as unknown'), report.join('\n'));
+  assert.ok(report.includes('AuditOrder: input extra has the type "Currency", emitted as unknown'), report.join('\n'));
 });
 
 void test('d1_477 s1b: the publisher of an event is a port of the use case, and it publishes inside the transaction; a refusal of the platform is thrown', async () => {
@@ -293,14 +293,33 @@ void test('d1_477 s1b: the publisher of an event is a port of the use case, and 
   } finally { refuse.value = false; }
 });
 
-void test('d1_477 s1b: the types of a use case are written by code from its def: the input with the actor, the output from the paths of its keys', () => {
-  const io = emitUsecaseIo(USECASES.get('ListOrders')!, PROJECT, MODULE);
-  assert.match(io, /export interface ListOrdersInput \{\n  status\?: 'open' \| 'closed';\n  page: number;\n  actor: SessionActor;\n\}/u);
-  assert.match(io, /export type ListOrdersOutput = \{ rows: Array<\{ id: string; total: number \}>; page: number \};/u);
-  const placed = emitUsecaseIo(USECASES.get('PlaceOrder')!, PROJECT, MODULE);
+void test('d1_477 s1c: the file of a use case is joined by code: the head (imports, the two types, the signature) is the code\'s, the body and the helpers are the model\'s', () => {
+  const file = emitUsecaseFile(USECASES.get('ListOrders')!, { body: "const rows = [];\nreturn { rows, page: input.page };", helpers: 'function unused(): void {}' }, PROJECT, MODULE);
+  assert.match(file, /^\/\/\/ <mls fileReference="_9001_\/l1\/shop\/layer_2_application\/usecases\/ListOrders\.ts"/u);
+  assert.match(file, /export interface ListOrdersInput \{\n  status\?: 'open' \| 'closed';\n  page: number;\n  actor: SessionActor;\n\}/u);
+  assert.match(file, /export type ListOrdersOutput = \{ rows: Array<\{ id: string; total: number \}>; page: number \};/u);
+  assert.match(file, /export async function listOrders\(input: ListOrdersInput, ports: Ports\): Promise<ListOrdersOutput> \{\n  const rows = \[\];\n  return \{ rows, page: input\.page \};\n\}\n\nfunction unused\(\): void \{\}\n$/u);
+  const placed = emitUsecaseFile(USECASES.get('PlaceOrder')!, { body: 'return { order: { id: "x" } };', helpers: '' }, PROJECT, MODULE);
   assert.match(placed, /tags\?: Array<string>;/u);
   assert.match(placed, /note\?: string \| null;/u);
-  assert.match(emitUsecaseIo(USECASES.get('AuditOrder')!, PROJECT, MODULE), /extra\?: unknown;/u);
+  assert.match(placed, /price\?: string;/u, 'the money of the platform is a decimal text');
+  assert.match(emitUsecaseFile(USECASES.get('AuditOrder')!, { body: 'return { ok: true };', helpers: '' }, PROJECT, MODULE), /extra\?: unknown;/u);
+});
+
+void test('d1_477 s1c: an amount is the decimal text of the platform: a number, or a text that is not a decimal, is refused with 400', async () => {
+  const run = await build();
+  const place = (price: unknown) => refused(() => run.endpoint.placeOrder!(envelope({ customerId: 'k', price }, { verifiedAuthorities: [`${MODULE}:manager`] })));
+  assert.deepEqual(await place(12.5), { code: 'VALIDATION_ERROR', status: 400 });
+  assert.deepEqual(await place('12,50'), { code: 'VALIDATION_ERROR', status: 400 });
+  assert.deepEqual(await place('abc'), { code: 'VALIDATION_ERROR', status: 400 });
+  assert.deepEqual(run.calls, []);
+  for (const price of ['12.50', '0', '-3.1']) assert.equal((await run.endpoint.placeOrder!(envelope({ customerId: 'k', price }, { verifiedAuthorities: [`${MODULE}:manager`] }))).ok, true);
+});
+
+void test('d1_477 s1c: the payload of an event is the record of the entity of its `on`', () => {
+  const text = assemblyText();
+  assert.match(text, /orderPlaced\(payload: OrderRecord\): Promise<\{ eventId: string \}>;/u);
+  assert.match(text, /import type \{ CustomerPort, CustomerRecord \}/u);
 });
 
 void test('d1_477 s1: the generated files compile with strict, against the real contracts of the platform', () => {
@@ -327,8 +346,9 @@ void test('d1_477 s1: the generated files compile with strict, against the real 
     write(`l1/${MODULE}/layer_1_external/persistence/OrderTable.ts`, "export const tableDefinition = { repositoryName: 'order' } as const;\n");
     for (const [name, def] of USECASES) {
       const fn = name.charAt(0).toLowerCase() + name.slice(1);
-      write(`l1/${MODULE}/layer_2_application/usecases/${name}Io.ts`, emitUsecaseIo(def, PROJECT, MODULE));
-      write(`l1/${MODULE}/layer_2_application/usecases/${name}.ts`, `import type { Ports } from '../../layer_1_external/assembly.js';\nimport type { ${name}Input, ${name}Output } from './${name}Io.js';\nexport async function ${fn}(input: ${name}Input, ports: Ports): Promise<${name}Output> { void input; void ports; return ${name === 'AuditOrder' ? '{ ok: true }' : name === 'PlaceOrder' ? "{ order: { id: 'x' } }" : name === 'GetOrder' ? '{ order: { id: input.orderId, total: 1 } }' : '{ rows: [], page: input.page }'}; }\n`);
+      const body = name === 'AuditOrder' ? 'return { ok: true };' : name === 'PlaceOrder' ? "await ports.events.orderPlaced({ id: 'x', version: 1 });\nreturn { order: { id: 'x' } };" : name === 'GetOrder' ? 'return { order: { id: input.orderId, total: 1 } };' : 'return { rows: [], page: input.page };';
+      write(`l1/${MODULE}/layer_2_application/usecases/${name}.ts`, emitUsecaseFile(def, { body, helpers: '' }, PROJECT, MODULE));
+      void fn;
     }
     const config = {
       compilerOptions: {

@@ -13,7 +13,7 @@ import { useImproveWriter, useRevisionReader } from '/_102021_/l2/agentDefsL1/st
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { checkNeeds, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
-import { contractSliceLegacy, keptUsecases, readState, reportText } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
+import { contractSliceLegacy, keptUsecases, readState, reportText, writeAssemblyDef } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 
@@ -2489,4 +2489,25 @@ void test('d1_476 s6c: the note of the derived field lists only the use cases th
     row('Waiting', 'new', { status: 'pending', carried: true }),
   ]);
   assert.deepEqual(kept.map(item => item.name), ['KeptFromBefore', 'ReusedAsIs']);
+});
+
+void test('d1_477 s1c: step 4 writes the assembly def of the module, by pointing, only when its text changes; a module with no adapter def has none', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const inventory = await readInventoryFromStor(PROJECT, MODULE);
+  const assembly = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external`, shortName: 'assembly', extension: '.defs.ts' });
+  await writeAssemblyDef({ project: PROJECT, moduleName: MODULE }, inventory);
+  assert.equal(host.files[assembly], undefined, 'no adapter def, no assembly def');
+  for (const name of ['WidgetAdapter', 'NoteAdapter']) seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/adapters`, shortName: name, extension: '.defs.ts' }, 'export const definition = {} as const;\n');
+  await writeAssemblyDef({ project: PROJECT, moduleName: MODULE }, inventory);
+  const written = host.files[assembly]?.content ?? '';
+  const def = JSON.parse(written.slice(written.indexOf('= {') + 2, written.lastIndexOf(' as const'))) as Record<string, unknown>;
+  assert.equal(def.artifactType, 'l1Assembly');
+  assert.deepEqual(def.adapters, [`${MODULE}/layer_1_external/adapters/NoteAdapter.defs.ts`, `${MODULE}/layer_1_external/adapters/WidgetAdapter.defs.ts`]);
+  assert.deepEqual(def.grants, [...inventory.grants.map(grant => grant.grantId)].sort());
+  assert.equal(def.access, `l4/${MODULE}/access.defs.ts`);
+  // a second round changes nothing: the file is not written again
+  host.files[assembly]!.status = 'unchanged';
+  await writeAssemblyDef({ project: PROJECT, moduleName: MODULE }, inventory);
+  assert.equal(host.files[assembly]!.status, 'unchanged');
 });

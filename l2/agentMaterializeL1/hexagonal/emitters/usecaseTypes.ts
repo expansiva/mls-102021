@@ -1,9 +1,10 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.ts" enhancement="_blank"/>
 
 import type { L1Field, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { scalarForm } from '/_102021_/l2/helpers/l1Defs/scalarTypes.js';
 
 /** What the endpoint checks of a leaf (the same shape the generated `checkInput` reads). */
-export type LeafSpec = 'string' | 'number' | 'integer' | 'boolean' | 'object' | { list: LeafSpec } | { union: string[] };
+export type LeafSpec = 'string' | 'number' | 'integer' | 'decimal' | 'boolean' | 'object' | { list: LeafSpec } | { union: string[] };
 
 export interface ParsedType {
   /** The TypeScript the code emits for the field. */
@@ -58,6 +59,9 @@ export function parseType(raw: string): ParsedType {
   const text = parts[0] as string;
   const primitive = PRIMITIVES[text];
   if (primitive) return done(primitive.ts, primitive.spec, true);
+  // The scalars of the L4 vocabulary, by the names the contract declares (`Money`, `money`): the table of the platform says what each is. An amount is an exact decimal text.
+  const scalar = scalarForm(text.toLowerCase());
+  if (scalar) return done(scalar.ts, text.toLowerCase() === 'money' ? 'decimal' : scalar.ts === 'string' ? 'string' : scalar.ts === 'boolean' ? 'boolean' : text.toLowerCase() === 'integer' ? 'integer' : 'number', true);
   const list = /^(.*)\[\]$/su.exec(text) ?? /^Array<(.*)>$/su.exec(text);
   if (list) {
     const inner = parseType(list[1] as string);
@@ -102,27 +106,43 @@ export function unknownTypes(fields: Record<string, L1Field>): Array<{ path: str
   return Object.entries(fields).filter(([, field]) => field.type !== 'SessionActor' && !parseType(field.type).known).map(([path, field]) => ({ path, type: field.type }));
 }
 
-/**
- * The types of a use case, written by code from its def: `<Name>Input` (the `input` of the def, with the actor) and `<Name>Output` (the `output`, from the paths of its
- * keys). The model that writes the use case imports them and writes none: the function it writes has this signature or it does not compile.
- */
-export function emitUsecaseIo(def: L1UsecaseDef, project: number, moduleName: string): string {
+/** The types the code writes at the head of the file of a use case: the input with the actor and the output from the paths of its keys. */
+export function usecaseTypesText(def: L1UsecaseDef): string {
   const input = Object.entries(def.input).map(([name, field]) => {
     const type = field.type === 'SessionActor' ? 'SessionActor' : parseType(field.type).ts;
     return `  ${quoteKey(name)}${field.required ? '' : '?'}: ${type};`;
   });
   const output = treeOf(def.output);
   const outputText = output.children.size === 0 ? 'Record<string, never>' : renderNode(output);
-  return [
-    `/// <mls fileReference="_${project}_/l1/${moduleName}/layer_2_application/usecases/${def.usecaseId}Io.ts" enhancement="_blank"/>`,
+  return [`export interface ${def.usecaseId}Input {`, ...input, '}', '', `export type ${def.usecaseId}Output = ${outputText};`].join('\n');
+}
+
+export const usecaseFunctionNameOf = (usecaseId: string): string => usecaseId.charAt(0).toLowerCase() + usecaseId.slice(1);
+
+/** What the model gives back for a use case: the body of the function and the helpers it needs. Never a type, never the signature. */
+export interface UsecaseParts {
+  body: string;
+  helpers: string;
+}
+
+/**
+ * The `.ts` of a use case, joined by code (as the adapter is): the head (imports, the two types, the signature) is the code's; the body and the helpers are the model's. The
+ * function has the signature of the def or the file does not compile.
+ */
+export function emitUsecaseFile(def: L1UsecaseDef, parts: UsecaseParts, project: number, moduleName: string): string {
+  const name = def.usecaseId;
+  const indent = (text: string): string => text.trim().split('\n').map(line => (line.trim() ? `  ${line}` : '')).join('\n');
+  const out = [
+    `/// <mls fileReference="_${project}_/l1/${moduleName}/layer_2_application/usecases/${name}.ts" enhancement="_blank"/>`,
     '',
-    `import type { SessionActor } from '/_${project}_/l1/${moduleName}/layer_1_external/assembly.js';`,
+    `import type { Ports, SessionActor } from '/_${project}_/l1/${moduleName}/layer_1_external/assembly.js';`,
     '',
-    `export interface ${def.usecaseId}Input {`,
-    ...input,
+    usecaseTypesText(def),
+    '',
+    `export async function ${usecaseFunctionNameOf(name)}(input: ${name}Input, ports: Ports): Promise<${name}Output> {`,
+    indent(parts.body),
     '}',
-    '',
-    `export type ${def.usecaseId}Output = ${outputText};`,
-    '',
-  ].join('\n');
+  ];
+  if (parts.helpers.trim()) out.push('', parts.helpers.trim());
+  return `${out.join('\n')}\n`;
 }
