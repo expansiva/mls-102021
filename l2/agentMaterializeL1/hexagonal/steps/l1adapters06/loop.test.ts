@@ -20,7 +20,8 @@ import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/hexagon
 import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterJoin.js';
 import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { emitTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
-import { answeredTrace, MAX_PARALLEL, MAX_WAVES, PROGRESS_TITLE, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
+import { answeredTrace, MAX_PARALLEL, MAX_WAVES, PROGRESS_TITLE, adapterTestDryLines, planJoin, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
+import { emitMdmAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmAdapterTestEmitter.js';
 
 const PROJECT = 1;
 const MODULE = 'alpha';
@@ -1147,6 +1148,114 @@ test('d1_477 s4b r1: refresh only names adapters; a matching defHash still redoe
   assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'ShelfAdapter', extension: '.ts' })].content, 'export class ShelfAdapter {}\n');
   assert.notEqual(files[testKey].content, 'OLD\n');
   assert.match(files[testKey].content, /Box\.count/);
+});
+
+test('d1_479 s7f: refresh only rewrites the named mdm adapter test and the named mdm record test', async () => {
+  const files = install([{ function: 'read_byId' }]);
+  const port = (entity: string): string => `export const ${entity.toLowerCase()}Port = ${JSON.stringify({ data: { record: { fields: [{ name: 'id', type: 'string', required: true }] } } })} as const;\n`;
+  const crate = adapter([{ function: 'locate_byRole' }]);
+  crate.artifactId = 'CrateAdapter';
+  const crateData = crate.data as { entityId: string; family: string; binding: { kind: string }; roleTag: string };
+  crateData.entityId = 'Crate';
+  crateData.family = 'mdm';
+  crateData.binding = { kind: 'mdm' };
+  crateData.roleTag = 'alpha.Crate';
+  const bin = adapter([{ function: 'read_mdmRecord' }]);
+  bin.artifactId = 'BinAdapter';
+  const binData = bin.data as {
+    entityId: string; binding: { artifactId: string };
+    functions: { capability: string; function: string }[];
+    mdmTargets: { entityId: string; roleTag: string; subtype: string; fieldMap: []; missingFromRuntime: [] }[];
+  };
+  binData.entityId = 'Bin';
+  binData.binding.artifactId = 'BinTable';
+  binData.functions[0]!.capability = 'read.mdmRecord';
+  binData.mdmTargets = [{ entityId: 'Crate', roleTag: 'alpha.Crate', subtype: 'Asset', fieldMap: [], missingFromRuntime: [] }];
+  const binTable = table();
+  binTable.artifactId = 'BinTable';
+  const binTableData = binTable.data as { entityId: string; tableName: string };
+  binTableData.entityId = 'Bin';
+  binTableData.tableName = 'bin';
+  const shelf = adapter([{ function: 'read_byId' }]);
+  shelf.artifactId = 'ShelfAdapter';
+  const shelfData = shelf.data as { entityId: string; binding: { artifactId: string } };
+  shelfData.entityId = 'Shelf';
+  shelfData.binding.artifactId = 'ShelfTable';
+  const shelfTable = table();
+  shelfTable.artifactId = 'ShelfTable';
+  const shelfTableData = shelfTable.data as { entityId: string; tableName: string };
+  shelfTableData.entityId = 'Shelf';
+  shelfTableData.tableName = 'shelf';
+  add(files, ADAPTERS, 'CrateAdapter', '.defs.ts', render(crate, ADAPTERS));
+  add(files, ADAPTERS, 'BinAdapter', '.defs.ts', render(bin, ADAPTERS));
+  add(files, ADAPTERS, 'ShelfAdapter', '.defs.ts', render(shelf, ADAPTERS));
+  add(files, PERSIST, 'BinTable', '.defs.ts', render(binTable, PERSIST));
+  add(files, PERSIST, 'ShelfTable', '.defs.ts', render(shelfTable, PERSIST));
+  add(files, PORTS, 'CratePort', '.defs.ts', port('Crate'));
+  add(files, PORTS, 'BinPort', '.defs.ts', port('Bin'));
+  add(files, ADAPTERS, 'CrateAdapter', '.ts', 'export class CrateAdapter {}\n');
+  add(files, ADAPTERS, 'BinAdapter', '.ts', 'export class BinAdapter {}\n');
+  const crateTest = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'CrateAdapter', extension: '.test.ts' });
+  const binTest = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BinAdapter', extension: '.test.ts' });
+  const binRecord = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BinAdapterMdmRecord', extension: '.test.ts' });
+  add(files, ADAPTERS, 'CrateAdapter', '.test.ts', 'old locate_byTag\n');
+  add(files, ADAPTERS, 'BinAdapter', '.test.ts', 'old bin test\n');
+  add(files, ADAPTERS, 'BinAdapterMdmRecord', '.test.ts', 'old record\n');
+  const loaded = await loadRun({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const units = layerUnits(loaded.selected, 'l1adapters');
+  const shelfUnit = units.find(unit => unit.unitId === 'ShelfAdapter');
+  const shelfAdapter = shelfUnit?.definition as L1AdapterDef | undefined;
+  const shelfTableDef = units.find(unit => unit.definition.artifactType === 'l1Table' && unit.unitId === 'ShelfTable')?.definition as L1TableDef | undefined;
+  const shelfFn = shelfAdapter?.data.functions[0];
+  if (!shelfAdapter || !shelfTableDef || !shelfFn) throw new Error('shelf missing');
+  const slice = defSlice(shelfFn as AdapterFunction, shelfAdapter, shelfTableDef);
+  await writeText(
+    { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/adapters/Shelf`, shortName: 'read_byId', extension: '.json' },
+    `${JSON.stringify({ body: BAD, inputHash: 'older', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1, defHash: defHash(slice), defSlice: slice }, null, 2)}\n`,
+  );
+  const stateInfo = { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/adapters`, shortName: 'run', extension: '.json' };
+  const putState = async (refreshRedo: string[], active: boolean): Promise<void> => {
+    await writeText(stateInfo, `${JSON.stringify({
+      generatedBy: 'agentMaterializeL1', moduleName: MODULE, taskId: '', active, limit: 0, calls: 0, cost: 0, maxCost: 0, stoppedBy: '', wave: 0, functions: [], refreshRedo,
+    }, null, 2)}\n`);
+  };
+  await putState(['CrateAdapter.locate_byRole'], true);
+  const repair = await planJoin(PROJECT, MODULE, units);
+  assert.ok(repair.repair.includes('ShelfAdapter.read_byId'));
+  assert.match(files[crateTest].content, /locate_byRole/);
+  assert.doesNotMatch(files[crateTest].content, /locate_byTag/);
+  assert.equal(files[binRecord].content, 'old record\n');
+  assert.equal(files[binTest].content, 'old bin test\n');
+  const crateAdapter = units.find(unit => unit.unitId === 'CrateAdapter')?.definition as L1AdapterDef;
+  const same = emitMdmAdapterTest({ adapter: crateAdapter, fields: [{ name: 'id', type: 'string', required: true }], project: PROJECT }).source;
+  files[crateTest].content = same;
+  let crateWrites = 0;
+  const stor = (globalThis as { mls: typeof mls }).mls.stor;
+  const previous = stor.localStor.setContent.bind(stor.localStor);
+  stor.localStor.setContent = async (file, value) => {
+    if (file.shortName === 'CrateAdapter' && file.extension === '.test.ts') crateWrites += 1;
+    return previous(file, value);
+  };
+  await putState(['CrateAdapter.locate_byRole'], false);
+  await planJoin(PROJECT, MODULE, units);
+  assert.equal(crateWrites, 0);
+  assert.equal(files[crateTest].content, same);
+  await putState([], false);
+  const crateKept = files[crateTest].content;
+  await planJoin(PROJECT, MODULE, units);
+  assert.equal(files[crateTest].content, crateKept);
+  assert.equal(files[binRecord].content, 'old record\n');
+  const beforeDry = files[binRecord].content;
+  const dry = await adapterTestDryLines(PROJECT, MODULE, units, ['BinAdapter.read_mdmRecord']);
+  assert.ok(dry.some(line => line === 'BinAdapterMdmRecord.test.ts: would redo: named in only'));
+  assert.ok(dry.some(line => line === 'CrateAdapter.test.ts: kept'));
+  assert.equal(files[binRecord].content, beforeDry);
+  assert.equal(files[crateTest].content, crateKept);
+  await putState(['BinAdapter.read_mdmRecord'], false);
+  await planJoin(PROJECT, MODULE, units);
+  assert.match(files[binRecord].content, /read_mdmRecord/);
+  assert.equal(files[crateTest].content, crateKept);
+  assert.equal(files[binTest].content === 'old bin test\n', false);
 });
 
 test('d1_477 s1kbc: the adapter loop schedules one join when the last late answer arrives, and the normal order adds none', async () => {

@@ -890,7 +890,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
     const report = formatReport(moduleName, calls, [], state?.limit ?? 0, state?.stoppedBy ?? '', state?.functions ?? []);
     if (!mode.dry) {
       await emitTdmAdapterTests(project, moduleName, units, state?.refreshRedo ?? []);
-      await emitMdmAdapterTests(project, moduleName, units);
+      await emitMdmAdapterTests(project, moduleName, units, state?.refreshRedo ?? []);
     }
     return { repair, report, wrote: [], missing: [] };
   }
@@ -993,7 +993,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
   await writeText(file(project, moduleName, 'adapters', 'report', '.json'), `${JSON.stringify({ text: report }, null, 2)}\n`);
   if (!mode.dry) {
     await emitTdmAdapterTests(project, moduleName, units, state?.refreshRedo ?? []);
-    await emitMdmAdapterTests(project, moduleName, units);
+    await emitMdmAdapterTests(project, moduleName, units, state?.refreshRedo ?? []);
   }
   return { repair, report, wrote, missing };
 }
@@ -1015,7 +1015,48 @@ export async function adapterTestDryLines(project: number, moduleName: string, u
     const current = storExists(testInfo) ? await readOptional(testInfo) : null;
     lines.push(!source || source === current ? `${name}: kept` : `${name}: would redo: the def moved`);
   }
+  for (const unit of units) {
+    const adapter = adapterDef(unit);
+    if (!adapter) continue;
+    const mdm = adapter.data.family === 'mdm';
+    const record = adapter.data.family === 'tdm' && !!adapter.data.mdmTargets?.length
+      && adapter.data.functions.some(fn => fn.capability === 'read.mdmRecord');
+    if (!mdm && !record) continue;
+    const name = mdm ? `${adapter.data.entityId}Adapter.test.ts` : `${adapter.data.entityId}AdapterMdmRecord.test.ts`;
+    if (!namedInRefresh(adapter, refreshRedo)) {
+      lines.push(`${name}: kept`);
+      continue;
+    }
+    const port = await readPortDef(project, moduleName, adapter.data.entityId);
+    const source = port
+      ? (mdm
+        ? emitMdmAdapterTest({ adapter, fields: port.data.record.fields, project }).source
+        : emitMdmRecordAdapterTest({ adapter, fields: port.data.record.fields, project }).source)
+      : null;
+    const testInfo: M12FileInfo = {
+      project, level: 1, folder: `${adapter.moduleName}/layer_1_external/adapters`,
+      shortName: mdm ? `${adapter.data.entityId}Adapter` : `${adapter.data.entityId}AdapterMdmRecord`,
+      extension: '.test.ts',
+    };
+    const current = storExists(testInfo) ? await readOptional(testInfo) : null;
+    lines.push(!source || source === current ? `${name}: kept` : `${name}: would redo: named in only`);
+  }
   return lines;
+}
+
+function namedInRefresh(adapter: L1AdapterDef, refreshRedo: readonly string[]): boolean {
+  return adapter.data.functions.some(fn => refreshRedo.includes(functionArg(adapter.artifactId, fn.function)));
+}
+
+async function readPortDef(project: number, moduleName: string, entityId: string): Promise<L1PortDef | null> {
+  const portText = await readOptional({
+    project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${entityId}Port`, extension: '.defs.ts',
+  });
+  if (!portText) return null;
+  const start = portText.indexOf('= ');
+  const end = portText.indexOf(' as const', start);
+  if (start < 0 || end < 0) return null;
+  return JSON.parse(portText.slice(start + 2, end)) as L1PortDef;
 }
 
 function adapterTestInfo(project: number, adapter: L1AdapterDef): M12FileInfo {
@@ -1049,7 +1090,7 @@ async function emitTdmAdapterTests(project: number, moduleName: string, units: r
     const adapter = adapterDef(unit);
     if (!adapter || adapter.data.family !== 'tdm' || adapter.data.binding.kind !== 'table') continue;
     if (!storExists(unit.output)) continue;
-    const touched = adapter.data.functions.some(fn => refreshRedo.includes(functionArg(adapter.artifactId, fn.function)));
+    const touched = namedInRefresh(adapter, refreshRedo);
     const testInfo = adapterTestInfo(project, adapter);
     if (storExists(testInfo) && !touched) continue;
     const source = await tdmAdapterTestSource(project, moduleName, units, adapter);
@@ -1059,25 +1100,21 @@ async function emitTdmAdapterTests(project: number, moduleName: string, units: r
   }
 }
 
-/** After the join, an mdm adapter (and a tdm `read.mdmRecord`) that already has a `.ts` and no `.test.ts` gets one. */
-async function emitMdmAdapterTests(project: number, moduleName: string, units: readonly M12Unit[]): Promise<void> {
+/** After the join, an mdm adapter (and a tdm `read.mdmRecord`) that already has a `.ts` gets a test. An existing test is rewritten when `refresh` redid one of its functions and the text moved. */
+async function emitMdmAdapterTests(project: number, moduleName: string, units: readonly M12Unit[], refreshRedo: readonly string[]): Promise<void> {
   for (const unit of units) {
     const adapter = adapterDef(unit);
     if (!adapter || !storExists(unit.output)) continue;
-    const portText = await readOptional({
-      project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${adapter.data.entityId}Port`, extension: '.defs.ts',
-    });
-    if (!portText) continue;
-    const start = portText.indexOf('= ');
-    const end = portText.indexOf(' as const', start);
-    if (start < 0 || end < 0) continue;
-    const port = JSON.parse(portText.slice(start + 2, end)) as L1PortDef;
+    const port = await readPortDef(project, moduleName, adapter.data.entityId);
+    if (!port) continue;
+    const touched = namedInRefresh(adapter, refreshRedo);
     if (adapter.data.family === 'mdm') {
       const testInfo: M12FileInfo = {
         project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}Adapter`, extension: '.test.ts',
       };
-      if (storExists(testInfo)) continue;
+      if (storExists(testInfo) && !touched) continue;
       const source = emitMdmAdapterTest({ adapter, fields: port.data.record.fields, project }).source;
+      if (storExists(testInfo) && (await readOptional(testInfo)) === source) continue;
       await writeText(testInfo, source);
       continue;
     }
@@ -1086,8 +1123,9 @@ async function emitMdmAdapterTests(project: number, moduleName: string, units: r
     const testInfo: M12FileInfo = {
       project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}AdapterMdmRecord`, extension: '.test.ts',
     };
-    if (storExists(testInfo)) continue;
+    if (storExists(testInfo) && !touched) continue;
     const source = emitMdmRecordAdapterTest({ adapter, fields: port.data.record.fields, project }).source;
+    if (storExists(testInfo) && (await readOptional(testInfo)) === source) continue;
     await writeText(testInfo, source);
   }
 }
