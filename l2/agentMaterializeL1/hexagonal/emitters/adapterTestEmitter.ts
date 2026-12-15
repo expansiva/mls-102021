@@ -193,7 +193,7 @@ async function open(): Promise<void> {
     projectsDir = mkdtempSync(path.join(tmpdir(), 'l1f2-projects-'));
     const persistence = path.join(projectsDir, 'mls-' + PROJECT_ID, 'l1', MODULE_ID, 'layer_1_external', 'persistence');
     mkdirSync(persistence, { recursive: true });
-    const sourceDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'persistence');
+    const sourceDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'persistence');
     for (const name of readdirSync(sourceDir)) {
       if (!name.endsWith('Table.ts') || name.endsWith('.defs.ts') || name.includes('.test.')) continue;
       writeFileSync(path.join(persistence, name), readFileSync(path.join(sourceDir, name), 'utf8'));

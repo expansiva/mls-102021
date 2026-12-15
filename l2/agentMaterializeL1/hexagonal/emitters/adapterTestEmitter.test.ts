@@ -162,3 +162,11 @@ test('fleet tdm adapter tests compile, skip without the database, and a second w
   }
 });
 
+
+test('the path inside the emitted text is the one of the module, not the one of the generator: the generated test sits in layer_1_external/adapters and its tables in layer_1_external/persistence', () => {
+  const { built, port } = builtOf('PlanoManutencao');
+  assert.ok(built.table);
+  const source = emitAdapterTest({ adapter: built.adapter, table: built.table, fields: port.data.record.fields, project: PROJECT });
+  assert.match(source, /path\.dirname\(fileURLToPath\(import\.meta\.url\)\), '\.\.', 'persistence'\)/u);
+  assert.equal(source.includes("'..', '..', 'persistence'"), false, 'one level up from adapters/ is layer_1_external/, never two');
+});
