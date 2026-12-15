@@ -1904,6 +1904,206 @@ void test('d1_476 s2: the answer comes back the same and nothing the route uses 
   assert.equal(run.next.some(item => isPlan(item, 'fase3-usecase')), false);
 });
 
+const BAD_NEED = [{ needId: 'save', purpose: 'Drop this', params: [], wants: ['missing.field'], writes: false, rules: ['missing'], interpretations: [], paging: null }];
+
+function planIdOf(item: mls.msg.AgentIntent): string {
+  return (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId ?? '';
+}
+
+function unitStatus(host: { files: Record<string, StoredFile> }, shortName: string): string {
+  const key = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName, extension: '.json' });
+  return (JSON.parse(host.files[key].content) as { status: string }).status;
+}
+
+/** Step 1 of both routes refused, then the repair wave is sent and not yet read. */
+async function repairRoutesReady(): Promise<{ host: { files: Record<string, StoredFile> }; agent: ReturnType<typeof createAgent>; fan: mls.msg.AIAgentStep; repairJoin: mls.msg.AIAgentStep }> {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = (opened.find(item => planIdOf(item) === 'fase3-route' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep }).step;
+  const join = (opened.find(item => planIdOf(item) === 'fase3-join') as { step: mls.msg.AIAgentStep }).step;
+  let sent = 2;
+  for (const routeId of [`${MODULE}.rows.save`, `${MODULE}.rows.load`]) {
+    await agent.beforePromptStep!(meta(), context(''), fan, { stepId: sent } as mls.msg.AIAgentStep, sent, routeId);
+    await agent.afterPromptStep!(meta(), context(''), fan, { ...fan, stepId: sent, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(BAD_NEED) } as mls.msg.AIAgentStep, sent);
+    sent += 1;
+  }
+  const wave = await agent.beforePromptStep!(meta(), context(''), parent(), join, 3);
+  const repairFan = (wave.find(item => planIdOf(item) === 'fase3-route' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep }).step;
+  const repairJoin = (wave.find(item => planIdOf(item) === 'fase3-join') as { step: mls.msg.AIAgentStep }).step;
+  let id = 4;
+  for (const routeId of [`${MODULE}.rows.save`, `${MODULE}.rows.load`]) {
+    await agent.beforePromptStep!(meta(), context(''), repairFan, { stepId: id } as mls.msg.AIAgentStep, id, routeId);
+    id += 1;
+  }
+  return { host, agent, fan: repairFan, repairJoin };
+}
+
+async function readRepairAnswers(round: Awaited<ReturnType<typeof repairRoutesReady>>, needsFor: (routeId: string) => unknown[]): Promise<mls.msg.AgentIntent[]> {
+  let last: mls.msg.AgentIntent[] = [];
+  for (const routeId of [`${MODULE}.rows.save`, `${MODULE}.rows.load`]) {
+    last = await round.agent.afterPromptStep!(meta(), context(''), round.fan, { ...round.fan, stepId: 8, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needsFor(routeId)) } as mls.msg.AIAgentStep, 8);
+  }
+  return last;
+}
+
+void test('d1_477 s1kba: a repair join that runs before the two route answers still ends with those routes accepted, the same as the join that runs after', async () => {
+  const needsFor = (routeId: string) => routeId.endsWith('.save') ? goodSave : goodLoad;
+  const picture = async (host: { files: Record<string, StoredFile> }) => {
+    const state = await readState(PROJECT, MODULE);
+    const rows = Object.fromEntries(state!.routes.map(row => [row.routeId, row.status]));
+    const files = {
+      [`${MODULE}.rows.save`]: unitStatus(host, `${MODULE}.rows.save`.replaceAll('.', '--')),
+      [`${MODULE}.rows.load`]: unitStatus(host, `${MODULE}.rows.load`.replaceAll('.', '--')),
+    };
+    return { rows, files, joinWaited: state?.waves?.joinWaited ?? null };
+  };
+  const early = await repairRoutesReady();
+  const waited = await early.agent.beforePromptStep!(meta(), context(''), early.fan, early.repairJoin, 9);
+  assert.equal(waited.some(item => item.type === 'add-step'), false);
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, 2);
+  const late = await readRepairAnswers(early, needsFor);
+  const again = late.find(item => planIdOf(item) === 'fase3-join-again') as { step: mls.msg.AIAgentStep };
+  assert.ok(again, JSON.stringify(late).slice(0, 400));
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, undefined);
+  await early.agent.beforePromptStep!(meta(), context(''), early.fan, again.step, 10);
+  const left = await picture(early.host);
+
+  const normal = await repairRoutesReady();
+  const noAgain = await readRepairAnswers(normal, needsFor);
+  assert.equal(noAgain.some(item => planIdOf(item) === 'fase3-join-again'), false);
+  await normal.agent.beforePromptStep!(meta(), context(''), normal.fan, normal.repairJoin, 9);
+  const right = await picture(normal.host);
+  assert.deepEqual(left, right);
+  assert.deepEqual(left.rows, { [`${MODULE}.rows.save`]: 'accepted', [`${MODULE}.rows.load`]: 'accepted' });
+  assert.deepEqual(left.files, left.rows);
+});
+
+void test('d1_477 s1kba: a refused route answer that arrives after the join schedules the next wave', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = (opened.find(item => planIdOf(item) === 'fase3-route' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep }).step;
+  const join = (opened.find(item => planIdOf(item) === 'fase3-join') as { step: mls.msg.AIAgentStep }).step;
+  let id = 2;
+  for (const routeId of [`${MODULE}.rows.save`, `${MODULE}.rows.load`]) {
+    await agent.beforePromptStep!(meta(), context(''), fan, { stepId: id } as mls.msg.AIAgentStep, id, routeId);
+    id += 1;
+  }
+  const waiting = await agent.beforePromptStep!(meta(), context(''), fan, join, 6);
+  assert.equal(waiting.some(item => item.type === 'add-step'), false);
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, 1);
+  const first = await agent.afterPromptStep!(meta(), context(''), fan, { ...fan, stepId: 7, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer(BAD_NEED) } as mls.msg.AIAgentStep, 7);
+  assert.equal(first.some(item => item.type === 'add-step'), false, 'the other route is still in flight');
+  const second = await agent.afterPromptStep!(meta(), context(''), fan, { ...fan, stepId: 8, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.load` }), interaction: answer(goodLoad) } as mls.msg.AIAgentStep, 8);
+  const again = second.find(item => planIdOf(item) === 'fase3-join-again') as { step: mls.msg.AIAgentStep };
+  assert.ok(again);
+  const next = await agent.beforePromptStep!(meta(), context(''), fan, again.step, 9);
+  const fanOut = next.find(item => (item as { executionMode?: { args?: string[] } }).executionMode?.args) as { executionMode: { args: string[] } };
+  assert.deepEqual(fanOut.executionMode.args, [`${MODULE}.rows.save`]);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.routes.find(row => row.routeId.endsWith('.save'))?.status, 'repair');
+  assert.equal(state?.routes.find(row => row.routeId.endsWith('.load'))?.status, 'accepted');
+  assert.equal(unitStatus(host, `${MODULE}.rows.save`.replaceAll('.', '--')), 'repair');
+  assert.equal(state?.waves?.joinWaited, undefined);
+  void host;
+});
+
+async function usecasesSentToRepair(stopAtFlight = false): Promise<{ host: { files: Record<string, StoredFile> }; agent: ReturnType<typeof createAgent>; fan: mls.msg.AIAgentStep; repairJoin: mls.msg.AIAgentStep }> {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = (opened.find(item => planIdOf(item) === 'fase3-route' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep }).step;
+  const join = (opened.find(item => planIdOf(item) === 'fase3-join') as { step: mls.msg.AIAgentStep }).step;
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    await agent.afterPromptStep!(meta(), context(''), fan, { ...fan, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join, 3);
+  const decide = (joined.find(item => planIdOf(item) === 'fase3-decide') as { step: mls.msg.AIAgentStep }).step;
+  const decided = await agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide,
+    stepId: 5,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'new', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 6);
+  const usecaseFan = (decided.find(item => planIdOf(item) === 'fase3-usecase' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep }).step;
+  const usecaseJoin = (decided.find(item => (item as { step?: { prompt?: string } }).step?.prompt?.includes('"join":"usecases"')) as { step: mls.msg.AIAgentStep }).step;
+  for (const name of ['listWidgets', 'saveWidget']) await agent.beforePromptStep!(meta(), context(''), usecaseFan, { stepId: 8 } as mls.msg.AIAgentStep, 8, name);
+  if (stopAtFlight) return { host, agent, fan: usecaseFan, repairJoin: usecaseJoin };
+  for (const name of ['listWidgets', 'saveWidget']) {
+    await agent.afterPromptStep!(meta(), context(''), usecaseFan, { ...usecaseFan, stepId: 8, prompt: name, interaction: usecaseAnswer(usecaseBody(name, [])) } as mls.msg.AIAgentStep, 8);
+  }
+  const wave = await agent.beforePromptStep!(meta(), context(''), usecaseFan, usecaseJoin, 10);
+  const repairFan = (wave.find(item => planIdOf(item) === 'fase3-usecase' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep }).step;
+  const repairJoin = (wave.find(item => (item as { step?: { prompt?: string } }).step?.prompt?.includes('"join":"usecases"')) as { step: mls.msg.AIAgentStep }).step;
+  for (const name of ['listWidgets', 'saveWidget']) await agent.beforePromptStep!(meta(), context(''), repairFan, { stepId: 12 } as mls.msg.AIAgentStep, 12, name);
+  return { host, agent, fan: repairFan, repairJoin };
+}
+
+async function readUsecaseRepair(round: Awaited<ReturnType<typeof usecasesSentToRepair>>, bodyFor: (name: string) => Record<string, unknown>): Promise<mls.msg.AgentIntent[]> {
+  let last: mls.msg.AgentIntent[] = [];
+  for (const name of ['listWidgets', 'saveWidget']) {
+    last = await round.agent.afterPromptStep!(meta(), context(''), round.fan, { ...round.fan, stepId: 13, prompt: name, interaction: usecaseAnswer(bodyFor(name)) } as mls.msg.AIAgentStep, 13);
+  }
+  return last;
+}
+
+void test('d1_477 s1kba: a use-case repair join that runs before the two answers still ends accepted, the same as the join that runs after', async () => {
+  const bodyFor = (name: string) => name === 'listWidgets' ? listBody() : saveBody();
+  const picture = async (host: { files: Record<string, StoredFile> }) => {
+    const state = await readState(PROJECT, MODULE);
+    const rows = Object.fromEntries((state!.usecases ?? []).map(row => [row.name, row.status]));
+    const files = {
+      listWidgets: unitStatus(host, 'usecase-listWidgets'),
+      saveWidget: unitStatus(host, 'usecase-saveWidget'),
+    };
+    return { rows, files, joinWaited: state?.waves?.joinWaited ?? null };
+  };
+  const early = await usecasesSentToRepair();
+  const waited = await early.agent.beforePromptStep!(meta(), context(''), early.fan, early.repairJoin, 14);
+  assert.equal(waited.some(item => item.type === 'add-step'), false, JSON.stringify(waited).slice(0, 300));
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, 2);
+  const late = await readUsecaseRepair(early, bodyFor);
+  const again = late.find(item => planIdOf(item) === 'fase3-usecase-again') as { step: mls.msg.AIAgentStep };
+  assert.ok(again, JSON.stringify(late).slice(0, 400));
+  await early.agent.beforePromptStep!(meta(), context(''), early.fan, again.step, 15);
+  const left = await picture(early.host);
+
+  const normal = await usecasesSentToRepair();
+  const noAgain = await readUsecaseRepair(normal, bodyFor);
+  assert.equal(noAgain.some(item => planIdOf(item) === 'fase3-usecase-again'), false);
+  await normal.agent.beforePromptStep!(meta(), context(''), normal.fan, normal.repairJoin, 14);
+  const right = await picture(normal.host);
+  assert.deepEqual(left, right);
+  assert.deepEqual(left.rows, { listWidgets: 'accepted', saveWidget: 'accepted' });
+  assert.deepEqual(left.files, left.rows);
+});
+
+void test('d1_477 s1kba: a refused use-case answer that arrives after the join schedules the next wave', async () => {
+  const round = await usecasesSentToRepair(true);
+  await round.agent.beforePromptStep!(meta(), context(''), round.fan, round.repairJoin, 14);
+  const first = await round.agent.afterPromptStep!(meta(), context(''), round.fan, { ...round.fan, stepId: 15, prompt: 'saveWidget', interaction: usecaseAnswer(usecaseBody('saveWidget', [])) } as mls.msg.AIAgentStep, 15);
+  assert.equal(first.some(item => item.type === 'add-step'), false);
+  const second = await round.agent.afterPromptStep!(meta(), context(''), round.fan, { ...round.fan, stepId: 16, prompt: 'listWidgets', interaction: usecaseAnswer(listBody()) } as mls.msg.AIAgentStep, 16);
+  const again = second.find(item => planIdOf(item) === 'fase3-usecase-again') as { step: mls.msg.AIAgentStep };
+  assert.ok(again);
+  const next = await round.agent.beforePromptStep!(meta(), context(''), round.fan, again.step, 17);
+  const fanOut = next.find(item => (item as { executionMode?: { args?: string[] } }).executionMode?.args) as { executionMode: { args: string[] } };
+  assert.deepEqual(fanOut.executionMode.args, ['saveWidget']);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.usecases?.find(row => row.name === 'saveWidget')?.status, 'repair');
+  assert.equal(unitStatus(round.host, 'usecase-saveWidget'), 'repair');
+  assert.equal(state?.usecases?.find(row => row.name === 'listWidgets')?.status, 'accepted');
+});
+
 void test('d1_476 s2: the rule the route cites changed: the new answer enters, with the old needId where the content is the same, and the use cases that cite it are asked again', async () => {
   const run = await l4Round({ mutate: touchKeep, load: otherWords(goodLoad[0], 'listAgain'), save: otherWords(goodSave[0], 'saveAgain') });
   for (const row of run.state.routes) {

@@ -9,7 +9,7 @@ import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.j
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { legacyDefFiles } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION, type L1Authority, type L1Call, type L1EndpointDef, type L1NamedDef, type L1Need, type L1Unavailable, type L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { askUnit, inFlight, planWave, roundSettled, waitingReason, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import { askUnit, inFlight, planWave, roundSettled, waitingReason, wantsAgain, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { closeRoute } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
 import { l4NamesFrom, removeStaleDefs } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
 import { readL4Revision, reportToImprove, type Fase3ImproveReport } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
@@ -161,7 +161,8 @@ export interface Fase3State {
   /** `/fase3 calls=<n>`: the model calls this round may send. The `limit` is this number. */
   cap?: number;
   /** The wave a repair join schedules next, per kind of unit. Written only once a repair wave was scheduled. */
-  waves?: { routes?: number; usecases?: number };
+  /** `joinWaited`: the wave whose join returned `wait` (d1_477 s1kba). The last child to read an answer clears it and schedules that join again. */
+  waves?: { routes?: number; usecases?: number; joinWaited?: number };
   /** d1_476 s5: lines of the report that are about the round, not about a unit. */
   notes?: string[];
   /** `/fase3 noimprove`: the round does not write the Improve; the report of the round carries what it would have written. */
@@ -379,11 +380,11 @@ export async function beforeFase3(
   // The step that only reports (a dry, a stop, a waiting) must not run a join: its plan is its own (d1_475 s4; measured: the dry of 15/12 ran as a join and asked the decide).
   if (plan === 'fase3-closed') return [done(context, parentStep, step, hookSequential, 'completed', String(objectOrNull(step.prompt || '')?.kept ?? 'fase3 closed'))];
   if (plan === 'fase3-endpoints') return runEndpoints(context, parentStep, step, hookSequential);
-  if (plan === 'fase3-join') return runJoin(context, parentStep, step, hookSequential);
+  if (plan === 'fase3-join' || plan === 'fase3-join-again') return runJoin(context, parentStep, step, hookSequential);
   if (plan === 'fase3-decide') return beforeDecide(context, parentStep, step, hookSequential);
-  if (plan === 'fase3-usecase') {
+  if (plan === 'fase3-usecase' || plan === 'fase3-usecase-again') {
     // A child of a second wave reuses a finished child's step and its prompt is the plain use-case name, not JSON (measured 15/12: 2 of 12 children failed here).
-    if (String(objectOrNull(step.prompt || '')?.join ?? '') === 'usecases') return runUsecaseJoin(context, parentStep, step, hookSequential);
+    if (plan === 'fase3-usecase-again' || String(objectOrNull(step.prompt || '')?.join ?? '') === 'usecases') return runUsecaseJoin(context, parentStep, step, hookSequential);
     // The host runs each child as a clone of the fan-out step: it keeps `progress`, and `args` names the use case.
     return beforeUsecase(context, parentStep, step, hookSequential, args);
   }
@@ -479,7 +480,9 @@ export async function afterFase3(
   }
   await writeUnit(project, moduleName, routeShort(routeId), file);
   const label = file.status === 'accepted' ? 'accepted' : file.errors.join('; ');
-  return [done(context, parentStep, step, hookSequential, file.status === 'failed' ? 'failed' : 'completed', `${routeId}: ${file.status} ${label}`)];
+  const closed = done(context, parentStep, step, hookSequential, file.status === 'failed' ? 'failed' : 'completed', `${routeId}: ${file.status} ${label}`);
+  const again = await joinAgain(context, project, moduleName, state => state.waves?.routes ?? 1, liveRouteUnits, prompt => joinAgainStep(prompt), parentStep.prompt || '');
+  return again ? [again, closed] : [closed];
 }
 
 async function runJoin(
@@ -499,11 +502,13 @@ async function runJoin(
   const wave = state.waves?.routes ?? 1;
   const plan = planWave(routeUnits(state), { wave, room: state.limit - state.calls });
   if (plan.kind === 'wait') {
-    // A repair is in flight: the join leaves the round open and schedules nothing (the answer is read by the hook of its child).
+    // A repair is in flight: the join leaves the round open and schedules nothing. The mark lets the last child ask for this join again.
+    markWait(state, wave);
     await writeState(state);
     await writeCbCost(state);
     return [done(context, parentStep, step, hookSequential, 'completed', waitingReason(plan.waiting))];
   }
+  clearWait(state);
   if (plan.kind === 'ceiling') {
     for (const name of plan.open) {
       const row = state.routes.find(item => item.routeId === name);
@@ -812,7 +817,9 @@ async function afterUsecase(
   }
   await writeUnit(project, moduleName, usecaseShort(name), file);
   const label = file.status === 'accepted' ? 'accepted' : file.errors.join('; ');
-  return [done(context, parentStep, step, hookSequential, file.status === 'failed' ? 'failed' : 'completed', `${name}: ${label}`)];
+  const closed = done(context, parentStep, step, hookSequential, file.status === 'failed' ? 'failed' : 'completed', `${name}: ${label}`);
+  const again = await joinAgain(context, project, moduleName, state => state.waves?.usecases ?? 1, liveUsecaseUnits, prompt => usecaseJoinAgainStep(prompt), parentStep.prompt || '');
+  return again ? [again, closed] : [closed];
 }
 
 async function runUsecaseJoin(
@@ -835,6 +842,8 @@ async function runUsecaseJoin(
   // flight is not asked again, and the round is not closed while one is.
   const wave = state.waves?.usecases ?? 1;
   const plan = planWave(usecaseUnits(state), { wave, room: state.limit - state.calls });
+  if (plan.kind === 'wait') markWait(state, wave);
+  else clearWait(state);
   if (plan.kind === 'ceiling') {
     for (const name of plan.open) {
       const row = rows.find(item => item.name === name);
@@ -1492,6 +1501,55 @@ function roundCost(state: Fase3State): number {
   const usecases = (state.usecases ?? []).reduce((sum, row) => sum + (row.cost ?? 0), 0);
   const removed = (state.removed ?? []).reduce((sum, row) => sum + row.cost, 0);
   return routes + decide + usecases + removed;
+}
+
+function markWait(state: Fase3State, wave: number): void {
+  state.waves = { ...state.waves, joinWaited: wave };
+}
+
+function clearWait(state: Fase3State): void {
+  if (state.waves?.joinWaited === undefined) return;
+  const rest = { ...state.waves };
+  delete rest.joinWaited;
+  state.waves = rest;
+}
+
+/** Unit files, not the aggregate: the join that waited has not read these answers yet. */
+async function liveRouteUnits(state: Fase3State): Promise<WaveUnit[]> {
+  const units: WaveUnit[] = [];
+  for (const row of state.routes) {
+    const file = (await readUnit(state.project, state.moduleName, routeShort(row.routeId))) ?? emptyUnit();
+    units.push({ name: row.routeId, status: file.status, calls: file.calls, attempts: file.attempts });
+  }
+  return units;
+}
+
+async function liveUsecaseUnits(state: Fase3State): Promise<WaveUnit[]> {
+  const units: WaveUnit[] = [];
+  for (const row of state.usecases ?? []) {
+    const file = (await readUnit(state.project, state.moduleName, usecaseShort(row.name))) ?? emptyUnit();
+    units.push({ name: row.name, status: file.status, calls: file.calls, attempts: file.attempts });
+  }
+  return units;
+}
+
+/** The last reader of a wave whose join waited: clear the mark and schedule that join. Anyone else returns null. */
+async function joinAgain(
+  context: mls.msg.ExecutionContext,
+  project: number,
+  moduleName: string,
+  waveOf: (state: Fase3State) => number,
+  unitsOf: (state: Fase3State) => Promise<WaveUnit[]>,
+  stepOf: (prompt: string) => mls.msg.AIAgentStep,
+  prompt: string,
+): Promise<mls.msg.AgentIntent | null> {
+  const state = await readState(project, moduleName);
+  if (!state) return null;
+  const units = await unitsOf(state);
+  if (!wantsAgain(state.waves ?? {}, waveOf(state), units)) return null;
+  clearWait(state);
+  await writeState(state);
+  return addStep(context, stepOf(prompt || JSON.stringify({ moduleName, project })));
 }
 
 /** The units of a wave as the auxiliary sees them: `calls` prompts sent, `attempts` answers read. */
@@ -2203,6 +2261,21 @@ function joinStep(prompt: string): mls.msg.AIAgentStep {
     rags: [],
     planning: { planId: 'fase3-join', dependsOn: ['fase3-route'], executionMode: 'sequential', executionHost: 'client' },
   } as mls.msg.AIAgentStep;
+}
+
+/** The same join, asked by the last child after a join that already waited. No dependency: its fan-out is already finished. */
+function joinAgainStep(prompt: string): mls.msg.AIAgentStep {
+  const step = joinStep(prompt);
+  step.status = 'waiting_human_input';
+  step.planning = { ...step.planning, planId: 'fase3-join-again', dependsOn: [] };
+  return step;
+}
+
+function usecaseJoinAgainStep(prompt: string): mls.msg.AIAgentStep {
+  const step = usecaseJoinStep(prompt);
+  step.status = 'waiting_human_input';
+  step.planning = { ...step.planning, planId: 'fase3-usecase-again', dependsOn: [] };
+  return step;
 }
 
 function closedStep(prompt: string, trace: string): mls.msg.AIAgentStep {

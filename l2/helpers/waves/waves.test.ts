@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { ATTEMPTS_PER_UNIT, MAX_WAVES, askUnit, inFlight, planWave, roundSettled, waitingReason, type AskVerdict, type WavePlan, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import { ATTEMPTS_PER_UNIT, MAX_WAVES, askUnit, inFlight, planWave, roundSettled, waitingReason, wantsAgain, type AskVerdict, type WavePlan, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 
 const unit = (name: string, patch: Partial<WaveUnit> = {}): WaveUnit => ({ name, status: 'pending', calls: 0, attempts: 0, ...patch });
 
@@ -113,6 +113,15 @@ void test('d1_475 s1: the join plan: wait, repair with the budget, ceiling, sett
   assert.deepEqual(planWave([repair('a', 1)], { wave: 1, room: 0 }), { kind: 'repair', run: [], cut: ['a'], waiting: [] });
   // The first wave in flight: a unit still `pending` with a prompt sent and no answer read. The join waits (it used to see nothing to do and settle).
   assert.deepEqual(planWave([unit('a', { calls: 1, attempts: 0 }), unit('b', { status: 'accepted', calls: 1, attempts: 1 })], { wave: 1, room: 5 }), { kind: 'wait', waiting: ['a'] });
+});
+
+void test('d1_477 s1kba: wantsAgain is the last reader of the wave whose join waited', () => {
+  const flying = unit('a', { calls: 1, attempts: 0 });
+  const read = unit('a', { status: 'accepted', calls: 1, attempts: 1 });
+  assert.equal(wantsAgain({}, 1, [read]), false);
+  assert.equal(wantsAgain({ joinWaited: 1 }, 2, [read]), false);
+  assert.equal(wantsAgain({ joinWaited: 1 }, 1, [flying, read]), false);
+  assert.equal(wantsAgain({ joinWaited: 1 }, 1, [read, unit('b', { status: 'repair', calls: 1, attempts: 1 })]), true);
 });
 
 void test('d1_475 s1: the round is settled only with nothing in flight, nothing in repair and every accepted unit rendered', () => {

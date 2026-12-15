@@ -91,3 +91,16 @@ export function roundSettled(units: readonly WaveUnit[], rendered: (name: string
 export function waitingReason(units: readonly string[]): string {
   return `waiting for the answer of: ${units.join(', ')}`;
 }
+
+/** The wave whose join returned `wait`. Absent when that join has not waited. */
+export interface JoinRound {
+  joinWaited?: number;
+}
+
+/**
+ * The hook that just read an answer is the last reader, and the join of this wave already waited.
+ * The hook then clears the mark and schedules the join again. The join stays the only writer of the aggregate.
+ */
+export function wantsAgain(round: JoinRound, wave: number, units: readonly Pick<WaveUnit, 'calls' | 'attempts'>[]): boolean {
+  return round.joinWaited === wave && !units.some(unit => inFlight(unit));
+}
