@@ -12,7 +12,8 @@ import { closeRoute } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
 import { l4NamesFrom, levelTexts, removeStaleDefs } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
 import { readL4Revision, reportToImprove, type Fase3ImproveReport } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { contractShape, routeSliceInput, sliceChanges, sliceOf, unionInput, usecaseSliceInput, type Slice } from '/_102021_/l2/agentDefsL1/steps/fase3/l4Slice.js';
-import { needContent, settleAnswer, type SettleResult } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
+import { derivedWarnings, settleLines } from '/_102021_/l2/agentDefsL1/steps/fase3/report.js';
+import { describeChange, needContent, settleAnswer, type SettleResult } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
 import { gapFamily, generationUnfinishedOf, groupGaps, l4KindsOf, groupOf, missingDefinitionOf, type GapGroup4, type L4Kinds, type RouteGap } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
 import {
   WRITE_DECISION,
@@ -114,6 +115,8 @@ export interface RouteSettle {
   /** The form of the contract: `same`, `changed`, or `unknown` (no record: the first half of the old key decided). `text`: only the comment of the contract changed. */
   contract?: 'same' | 'changed' | 'unknown';
   contractText?: boolean;
+  /** What moved in the answer, by need, for the report. */
+  diff?: string[];
 }
 
 /** The earlier answer of a route, kept in its unit while a new one is asked (`keep=<route>` gives it back). */
@@ -157,6 +160,8 @@ export interface Fase3State {
   cap?: number;
   /** The wave a repair join schedules next, per kind of unit. Written only once a repair wave was scheduled. */
   waves?: { routes?: number; usecases?: number };
+  /** d1_476 s5: lines of the report that are about the round, not about a unit. */
+  notes?: string[];
   /** `/fase3 noimprove`: the round does not write the Improve; the report of the round carries what it would have written. */
   noImprove?: boolean;
   /** What step 4 reported to the Improve of the L4 (the groups of the missing things, the readings and why nothing was written, when it was not). */
@@ -1309,13 +1314,14 @@ async function settleRoute(state: Fase3State, row: Fase3RouteRow, file: Fase3Uni
   if (contract !== 'same') changes = [...changes, 'contract:shape'];
   const contractText = contract === 'same' && Boolean(prior.contractKey) && prior.contractKey !== newContractKey;
   const result: SettleResult = settleAnswer({ oldNeeds: prior.needs, oldGaps: prior.gaps, newNeeds: file.needs, newGaps: file.gaps ?? [], directChanges: changes });
+  const diff = describeChange(prior.needs, file.needs);
   file.needs = result.needs;
   file.gaps = result.gaps;
   file.slice = sliceOf(now, routeSliceInput(now, row.routeId, result.needs, result.gaps, usecases));
   file.shape = shape;
   file.l4Revision = state.l4Revision ?? '';
   file.settled = true;
-  file.settle = { keep: result.keep, contentSame: result.contentSame, hadGap: result.hadGap, directChanges: result.directChanges, withoutDirectCause: result.withoutDirectCause, changedNeeds: result.changedNeeds, before, contract, ...(contractText ? { contractText: true } : {}) };
+  file.settle = { keep: result.keep, contentSame: result.contentSame, hadGap: result.hadGap, directChanges: result.directChanges, withoutDirectCause: result.withoutDirectCause, changedNeeds: result.changedNeeds, before, contract, ...(contractText ? { contractText: true } : {}), ...(diff.length ? { diff } : {}) };
   await writeUnit(state.project, state.moduleName, routeShort(row.routeId), file);
 }
 
@@ -1828,12 +1834,14 @@ export function reportText(state: Fase3State): string {
     const call = row.model ? ` model ${row.model} cost ${row.cost ?? 0} calls ${row.modelCalls ?? 0}` : '';
     const closed = row.ready ? ' ready' : row.status === 'unavailable' ? ` unavailable ${row.unavailable?.improve ?? ''}` : '';
     const readings = (row.needs ?? []).flatMap(need => (need.interpretations ?? []).map(item => `${row.routeId} ${need.needId}: ${item.reading} (${item.cause})`));
-    return [`${row.routeId}: ${row.reason}${call}${closed}`, ...readings].join('\n');
+    return [`${row.routeId}: ${row.reason}${call}${closed}`, ...(row.settle ? settleLines(row.settle) : []), ...readings].join('\n');
   });
   if (state.decision?.status === 'accepted') {
     lines.push(decisionReport(state.decision.decisions, state.decision.samePurposePairs, state.decision.model, state.decision.cost, state.decision.gapGroups ?? []));
   }
   if (state.usecases?.length) lines.push(usecaseReport(state.usecases));
+  // d1_476 s5: what the round did not look at, what it kept with a warning, and what it could not tell.
+  for (const note of state.notes ?? []) lines.push(note);
   if (state.improve) {
     const improve = state.improve;
     lines.push(improve.written ? `improve: written on revision ${improve.baseRevision}` : `improve: NOT written (${improve.why ?? 'nothing to report'})`);

@@ -116,3 +116,33 @@ export function settleAnswer(input: SettleInput): SettleResult {
     changedNeeds: match.changed,
   };
 }
+
+/** What changed in the answer of a route, in words for the report: the needs that are new, gone or changed, and what moved in each. */
+export function describeChange(oldNeeds: readonly L1Need[], newNeeds: readonly L1Need[]): string[] {
+  const lines: string[] = [];
+  const list = (before: readonly string[], after: readonly string[]): string => {
+    const added = after.filter(item => !before.includes(item));
+    const removed = before.filter(item => !after.includes(item));
+    return [...(added.length ? [`+${added.join(',')}`] : []), ...(removed.length ? [`-${removed.join(',')}`] : [])].join(' ');
+  };
+  for (const needId of matchNeeds(oldNeeds, newNeeds).changed) {
+    const need = newNeeds.find(item => item.needId === needId);
+    if (!need) continue;
+    const old = oldNeeds.find(item => item.needId === needId);
+    if (!old) {
+      lines.push(`need ${needId} is new (wants ${need.wants.join(', ') || 'nothing'})`);
+      continue;
+    }
+    const params = list(old.params.map(param => param.from), need.params.map(param => param.from));
+    const parts = [
+      list(old.wants, need.wants) && `wants ${list(old.wants, need.wants)}`,
+      list(old.rules, need.rules) && `rules ${list(old.rules, need.rules)}`,
+      old.writes !== need.writes ? `writes ${old.writes} -> ${need.writes}` : '',
+      params && `params ${params}`,
+      JSON.stringify(old.paging ?? null) !== JSON.stringify(need.paging ?? null) ? 'paging changed' : '',
+    ].filter(Boolean);
+    lines.push(`need ${needId}: ${parts.join('; ') || 'changed'}`);
+  }
+  for (const needId of matchNeeds(newNeeds, oldNeeds).changed) if (!newNeeds.some(item => item.needId === needId)) lines.push(`need ${needId} is gone`);
+  return lines;
+}
