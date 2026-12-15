@@ -59,6 +59,7 @@ export function emitMdmAdapterTest(input: MdmAdapterTestEmitInput): MdmAdapterTe
     shortName: `${entity}Adapter.test.ts`,
     construct: `new ${entity}Adapter(ctx)`,
     extraImports: [`import { ${entity}Adapter } from './${entity}Adapter.js';`],
+    roleDetails: roleDetailsFor(input.adapter.data.fieldMap ?? []),
   }) + '\n' + HELPERS + '\n\n' + body + '\n';
   return { source, pending, testCount: countTests(source) };
 }
@@ -85,6 +86,7 @@ export function emitMdmRecordAdapterTest(input: MdmAdapterTestEmitInput): MdmAda
     shortName: `${entity}AdapterMdmRecord.test.ts`,
     construct: `new ${entity}Adapter(null as never, ctx)`,
     extraImports: [`import { ${entity}Adapter } from './${entity}Adapter.js';`],
+    roleDetails: roleDetailsFor(target?.fieldMap ?? []),
   }) + '\n' + HELPERS + '\n\n' + body + '\n';
   return { source, pending, testCount: countTests(source) };
 }
@@ -96,6 +98,8 @@ interface FileHeaderInput {
   shortName: string;
   construct: string;
   extraImports: string[];
+  /** Flat runtime keys the entity needs to be readable by the adapter translator (required fieldMap entries). */
+  roleDetails: string;
 }
 
 function fileHeader(input: FileHeaderInput): string {
@@ -122,6 +126,7 @@ function fileHeader(input: FileHeaderInput): string {
     `const NOW = '2026-12-15T12:00:00.000Z';`,
     `const TABLES = getMdmTableNames('development');`,
     `const ACTOR = 'l1f2@example.com';`,
+    `const ROLE_DETAILS: Record<string, string | number | boolean> = ${input.roleDetails};`,
     '',
     `let pool: Pool | null = null;`,
     `let schema = '';`,
@@ -291,7 +296,7 @@ async function sqlDocument(mdmId: string): Promise<Record<string, unknown> | und
 }
 
 async function sqlRoleTags(mdmId: string, roleTag: string): Promise<number> {
-  const found = await pool!.query('SELECT 1 FROM ' + quoteIdent(TABLES.tag) + ' WHERE ' + quoteIdent('entityId') + ' = $1 AND ' + quoteIdent('tag') + ' = $2', [mdmId, roleTag]);
+  const found = await pool!.query('SELECT 1 FROM ' + quoteIdent(TABLES.documentsEntitiesIndex) + ' WHERE ' + quoteIdent('mdmId') + ' = $1 AND $2 = ANY(' + quoteIdent('tags') + ')', [mdmId, roleTag]);
   return found.rows.length;
 }
 
@@ -321,7 +326,7 @@ async function seedBare(subtype: string, name: string): Promise<string> {
 }
 
 async function seedWithRole(subtype: string, roleTag: string, name: string, _login: boolean): Promise<string> {
-  const created = await ctx.mdm.entity.create({ details: { subtype, name, countryCode: 'BR' } });
+  const created = await ctx.mdm.entity.create({ details: { subtype, name, countryCode: 'BR', ...ROLE_DETAILS } as never });
   await ctx.mdm.entity.attachRole(created.mdmId, roleTag);
   return created.mdmId;
 }
@@ -508,6 +513,14 @@ function emptyNamespacePatch(moduleName: string, fn: AdapterFunction): string {
   const patch = fn.params.find(param => param.name === 'patch');
   if (patch?.type.includes(moduleName)) return `{ details: { ${JSON.stringify(moduleName)}: {} } }`;
   return '{ details: {} }';
+}
+
+/** The required `fieldMap` keys the runtime stores flat (`plate`, `year`), with a sample value of the declared type. `name`, `countryCode` and nested module paths are set elsewhere. */
+function roleDetailsFor(fieldMap: readonly MdmFieldMapEntry[]): string {
+  const entries = fieldMap
+    .filter(entry => entry.required && !entry.to.includes('.') && entry.to !== 'name' && entry.to !== 'countryCode')
+    .map(entry => `${JSON.stringify(entry.to)}: ${entry.type === 'number' ? '2020' : entry.type === 'boolean' ? 'true' : JSON.stringify(`sample-${entry.to}`)}`);
+  return `{ ${entries.join(', ')} }`;
 }
 
 function countTests(source: string): number {

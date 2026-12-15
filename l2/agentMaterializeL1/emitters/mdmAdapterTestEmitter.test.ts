@@ -118,6 +118,14 @@ test('fleet mdm adapter tests compile, skip without the database, and a second w
       assert.match(emitted.source, /DROP SCHEMA/);
       assert.match(emitted.source, /CASCADE/);
       assert.match(emitted.source, /l1f2_%/);
+      // d1_473 s5b: a seeded role row carries the required keys the translator reads, and the role is proved on the index tags (attachRole updates details.tags).
+      assert.match(emitted.source, /const ROLE_DETAILS: Record<string, string \| number \| boolean> = \{/u);
+      assert.match(emitted.source, /\$2 = ANY\(/u);
+      assert.equal(emitted.source.includes('TABLES.tag)'), false, name);
+      if (name === 'Veiculo') {
+        assert.match(emitted.source, /"plate": "sample-plate"/u);
+        assert.match(emitted.source, /"year": 2020/u);
+      }
       assert.match(emitted.source, /RUN_INTEGRATION_TESTS/);
       assert.match(emitted.source, /L1F2_TEST_PG_URL/);
       assert.match(emitted.source, /createRequestContext/);
