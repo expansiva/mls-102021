@@ -225,7 +225,8 @@ export async function beforeFase3(
   if (plan === 'fase3-join') return runJoin(context, parentStep, step, hookSequential);
   if (plan === 'fase3-decide') return beforeDecide(context, parentStep, step, hookSequential);
   if (plan === 'fase3-usecase') {
-    if (String(readBody(step.prompt || '').join ?? '') === 'usecases') return runUsecaseJoin(context, parentStep, step, hookSequential);
+    // A child of a second wave reuses a finished child's step and its prompt is the plain use-case name, not JSON (measured 15/12: 2 of 12 children failed here).
+    if (String(objectOrNull(step.prompt || '')?.join ?? '') === 'usecases') return runUsecaseJoin(context, parentStep, step, hookSequential);
     // The host runs each child as a clone of the fan-out step: it keeps `progress`, and `args` names the use case.
     return beforeUsecase(context, parentStep, step, hookSequential, args);
   }

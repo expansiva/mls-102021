@@ -980,7 +980,8 @@ void test('fase3 use-case children that run together keep every call, and the jo
     usecaseBody('listWidgets', [{ endpoint: `${MODULE}.rows.load`, needId: 'list', args: {} }]),
     usecaseBody('saveWidget', [{ endpoint: `${MODULE}.rows.save`, needId: 'save', args: { code: 'code' } }], { writes: [{ entity: 'Widget', store: 'table', operation: 'create', fields: ['code'], port: 'WidgetPort', function: 'loadById' }], transaction: 'single' }),
   ];
-  const ready = await Promise.all(names.map((name, index) => agent.beforePromptStep!(meta(), context(''), usecaseFan.step, { stepId: 8 + index } as mls.msg.AIAgentStep, 8, name)));
+  const ready = await Promise.all(names.map((name, index) => agent.beforePromptStep!(meta(), context(''), usecaseFan.step, { stepId: 8 + index, ...(index ? { prompt: name } : {}) } as mls.msg.AIAgentStep, 8, name)));
+  // The second child is a second-wave child: it reuses a finished step and its prompt is the plain use-case name (not JSON); it must still be prompted.
   assert.deepEqual(ready.map(items => (items[0] as { type: string }).type), ['prompt_ready', 'prompt_ready']);
   await Promise.all(names.map((name, index) => agent.afterPromptStep!(meta(), context(''), usecaseFan.step, { stepId: 8 + index, prompt: name, interaction: usecaseAnswer(bodies[index]) } as mls.msg.AIAgentStep, 9)));
   await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, usecaseJoin.step, 10);
