@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
-import { checkUsecase, outputCollections, outputKeyFor, outputMiss, renderUsecasePackage, reviewUsecase, type UsecaseFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
+import { checkUsecase, outputCollections, outputKeyFor, outputMiss, outputRoots, renderUsecasePackage, reviewUsecase, type UsecaseFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 const need: DecisionNeed = {
@@ -220,4 +220,18 @@ void test('d1_474 s6j: an output that names one root per endpoint is refused, a 
   assert.equal(asOne({ 'ficha.id': text, 'ficha.rows[].id': text }, ['ficha.id']), '');
   // The paging envelope of one endpoint and the record of another: three roots.
   assert.match(asOne({ 'items.page': text, 'items.items[].id': text, 'veiculos.id': text }, ['veiculos.id']), /output names 2 roots \(items.items\[\], veiculos\)/);
+});
+
+void test('d1_474 s6k: a paged use case names its collection by the domain and keeps the envelope as flat fields', () => {
+  const text = { type: 'string' };
+  const paged = { 'rows[].id': text, 'rows[].details.name': text, page: { type: 'number' }, pageSize: { type: 'number' }, hasMore: { type: 'boolean' } };
+  const wants = ['items.items[].id', 'items.items[].details.name', 'items.page', 'items.pageSize', 'items.hasMore'];
+  const asked = reviewUsecase('saveWidget', { ...facts(), needs: [{ ...need, wants }] }, body({ output: paged }));
+  assert.deepEqual(asked.errors, []);
+  // The envelope is no root: one collection, flat fields.
+  assert.deepEqual(outputRoots(paged), ['rows[]']);
+  assert.equal(outputKeyFor(paged, 'items.page', {}, true), 'page');
+  assert.equal(outputKeyFor(paged, 'items.items[].id', {}, true), 'rows[].id');
+  // Step 4 asks for the same cardinality: the record contract is not fed by the collection.
+  assert.equal(outputKeyFor(paged, 'rows.id', {}, true), '');
 });

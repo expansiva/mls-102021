@@ -267,6 +267,12 @@ export function outputKeyFor(output: Readonly<Record<string, unknown>>, want: st
     const named = keys.filter(key => (key.split('.').pop() ?? key) === want);
     if (named.length === 1) return named[0] as string;
   }
+  // A flat key is a field of the one record, such as the envelope of a page (`page` feeds `items.page`), when that last name is the only one.
+  if (!wanted.list && wanted.tail) {
+    const last = want.split('.').pop() ?? want;
+    const named = keys.filter(key => !key.includes('.') && !key.includes('[]') && key === last);
+    if (named.length === 1) return named[0] as string;
+  }
   // The whole record the want starts in (`rows` for `rows.id`).
   return Object.prototype.hasOwnProperty.call(output, want.replaceAll('[]', '').split('.')[0] ?? '') ? want.replaceAll('[]', '').split('.')[0] as string : '';
 }
