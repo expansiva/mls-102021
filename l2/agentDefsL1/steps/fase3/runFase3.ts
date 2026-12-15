@@ -224,8 +224,9 @@ export async function beforeFase3(
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
   const file = (await readUnit(project, moduleName, routeShort(routeId))) ?? emptyUnit();
-  // One call plus one repair. The child refuses before the prompt so a late wave cannot spend another call.
-  if (file.attempts >= 2) return [done(context, parentStep, step, hookSequential, 'completed', `${routeId}: repair exhausted`)];
+  // One call plus one repair. The child refuses before the prompt so a late wave cannot spend another call. It counts the calls sent, not the
+  // answers read: the host may run a repair wave's join before the answers of the wave are read (measured 15/12: 3 routes called 5 times).
+  if (file.attempts >= 2 || file.calls >= 2) return [done(context, parentStep, step, hookSequential, 'completed', `${routeId}: repair exhausted`)];
   const repair = (await readState(project, moduleName))?.routes.find(row => row.routeId === routeId);
   const errors = file.status === 'repair' && file.errors.length ? file.errors : repair?.status === 'repair' ? repair.errors : [];
   file.calls += 1;
@@ -449,7 +450,7 @@ async function beforeUsecase(
   const moduleName = String(body.moduleName ?? '');
   const name = String(body.usecase ?? body.arg ?? '');
   const file = (await readUnit(project, moduleName, usecaseShort(name))) ?? emptyUnit();
-  if (file.attempts >= 2) return [done(context, parentStep, step, hookSequential, 'completed', `${name}: repair exhausted`)];
+  if (file.attempts >= 2 || file.calls >= 2) return [done(context, parentStep, step, hookSequential, 'completed', `${name}: repair exhausted`)];
   const state = await readState(project, moduleName);
   if (!state?.decision) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 decision is missing')];
   const row = state.usecases?.find(item => item.name === name);

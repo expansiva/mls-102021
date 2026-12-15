@@ -1140,3 +1140,19 @@ void test('d1_474 s6c: the L4 of the package is the inventory render, with the a
   assert.doesNotMatch(text, /improve/iu);
 });
 
+void test('fase3 a route is sent twice at most, even when a repair wave starts before the answers of the last wave are read', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const routeId = `${MODULE}.rows.save`;
+  const send = async (stepId: number) => JSON.stringify(await agent.beforePromptStep!(meta(), context(''), fan.step, { stepId } as mls.msg.AIAgentStep, stepId, routeId));
+  assert.match(await send(3), /prompt_ready/);
+  assert.match(await send(4), /prompt_ready/);
+  // The third wave starts with no answer read yet: the child refuses before the model.
+  assert.doesNotMatch(await send(5), /prompt_ready/);
+  assert.doesNotMatch(await send(6), /prompt_ready/);
+});
+
