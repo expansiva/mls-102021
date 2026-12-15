@@ -10,20 +10,23 @@ import { L1_DEFS_SCHEMA_VERSION, type L1Authority, type L1Call, type L1EndpointD
 import { closeRoute, unavailableOf } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
 import {
   WRITE_DECISION,
-  WRITE_DECISION_PARAMETERS,
+  decisionParameters,
   checkDecision,
   decisionReport,
   parseWriteDecision,
   renderDecisionPackage,
   type CatalogUsecase,
+  type DecisionGap,
   type DecisionNeed,
   type DecisionRow,
+  type GapGroup,
   type PurposePair,
 } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
 import {
   WRITE_NEEDS,
   WRITE_NEEDS_PARAMETERS,
   checkNeeds,
+  isHeldLeaf,
   unavailableNote,
   endpointFile,
   needsFacts,
@@ -121,6 +124,8 @@ export interface Fase3Decision {
   errors: string[];
   decisions: DecisionRow[];
   samePurposePairs: PurposePair[];
+  /** Step 2: the gaps of step 1 grouped by what is missing (one cause each). */
+  gapGroups?: GapGroup[];
   model?: string;
   cost?: number;
 }
@@ -359,12 +364,13 @@ async function beforeDecide(
   if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
   const ports = await readPorts(project, moduleName);
   const catalog = await readCatalog(project, moduleName);
-  const human = renderDecisionPackage(needsOf(state), catalog, ports, await readHexagonal());
+  const gaps = gapsOf(state);
+  const human = renderDecisionPackage(needsOf(state), catalog, ports, await readHexagonal(), gaps);
   const repair = state.decision?.status === 'repair' && state.decision.errors.length
     ? `\n\nFix only these errors:\n${state.decision.errors.join('\n')}`
     : '';
   const system = await readDecidePrompt();
-  return [promptReady(context, parentStep, step, hookSequential, system, human + repair, step.prompt || '', WRITE_DECISION, WRITE_DECISION_PARAMETERS)];
+  return [promptReady(context, parentStep, step, hookSequential, system, human + repair, step.prompt || '', WRITE_DECISION, decisionParameters(gaps))];
 }
 
 async function afterDecide(
@@ -383,7 +389,7 @@ async function afterDecide(
   try {
     const catalog = await readCatalog(project, moduleName);
     const parsed = parseWriteDecision(step.interaction && (step.interaction as { payload?: unknown }).payload);
-    const errors = checkDecision(needsOf(state), catalog, parsed.decisions, parsed.samePurposePairs);
+    const errors = checkDecision(needsOf(state), catalog, parsed.decisions, parsed.samePurposePairs, gapsOf(state), parsed.gapGroups);
     const attempts = priorAttempts + 1;
     if (errors.length) {
       const failed = attempts >= 2;
@@ -398,8 +404,8 @@ async function afterDecide(
       }
       return [done(context, parentStep, step, hookSequential, 'failed', errors.join('; '))];
     }
-    state.decision = decisionState('accepted', attempts, [], parsed.decisions, parsed.samePurposePairs, call);
-    const report = decisionReport(parsed.decisions, parsed.samePurposePairs, state.decision.model, state.decision.cost);
+    state.decision = decisionState('accepted', attempts, [], parsed.decisions, parsed.samePurposePairs, call, parsed.gapGroups);
+    const report = decisionReport(parsed.decisions, parsed.samePurposePairs, state.decision.model, state.decision.cost, parsed.gapGroups);
     if (state.until === 'decide') {
       state.active = false;
       await writeState(state);
@@ -912,13 +918,24 @@ function needsOf(state: Fase3State): DecisionNeed[] {
         needId: need.needId,
         purpose: need.purpose,
         params: need.params,
-        wants: [...need.wants],
+        // A leaf a gap of the route names is held by the gap: it goes to no decision and to no use case (convention 37).
+        wants: need.wants.filter(want => !isHeldLeaf(want, row.gaps ?? [])),
         writes: need.writes,
         rules: [...need.rules],
       });
     }
   }
   return needs;
+}
+
+/** The gaps of step 1 that go to the decision, route by route. */
+function gapsOf(state: Fase3State): DecisionGap[] {
+  const gaps: DecisionGap[] = [];
+  for (const row of state.routes) {
+    if (row.status !== 'accepted' && row.status !== 'kept') continue;
+    for (const gap of row.gaps ?? []) gaps.push({ endpoint: row.routeId, what: gap.what, basedOn: [...gap.basedOn] });
+  }
+  return gaps;
 }
 
 function decisionState(
@@ -928,6 +945,7 @@ function decisionState(
   decisions: DecisionRow[],
   pairs: PurposePair[],
   call: { model: string; cost: number } | null,
+  gapGroups: GapGroup[] = [],
 ): Fase3Decision {
   return {
     status,
@@ -935,6 +953,7 @@ function decisionState(
     errors,
     decisions,
     samePurposePairs: pairs,
+    gapGroups,
     ...(call ? { model: call.model, cost: call.cost } : {}),
   };
 }
@@ -1116,7 +1135,7 @@ export function reportText(state: Fase3State): string {
     return [`${row.routeId}: ${row.reason}${call}${closed}`, ...readings].join('\n');
   });
   if (state.decision?.status === 'accepted') {
-    lines.push(decisionReport(state.decision.decisions, state.decision.samePurposePairs, state.decision.model, state.decision.cost));
+    lines.push(decisionReport(state.decision.decisions, state.decision.samePurposePairs, state.decision.model, state.decision.cost, state.decision.gapGroups ?? []));
   }
   if (state.usecases?.length) lines.push(usecaseReport(state.usecases));
   if (state.stopped) lines.push(state.stopped);

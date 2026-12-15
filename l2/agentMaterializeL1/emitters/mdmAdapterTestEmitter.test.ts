@@ -177,7 +177,8 @@ test('fleet mdm adapter tests compile, skip without the database, and a second w
     const errors = typecheck(root);
     assert.equal(errors, '', errors);
     assert.equal(pending.length, 0, pending.join('\n'));
-    assert.equal(titles.get('Veiculo')?.some(title => title.includes('PLATFORM_')), true);
+    // d1_474 s6e: the tag lookup is a proxy now, so Veiculo has no platform-gap test left.
+    assert.equal(titles.get('Veiculo')?.some(title => title.includes('PLATFORM_')), false);
     assert.equal(titles.get('Motorista')?.some(title => title.includes('PLATFORM_')), true);
     assert.equal(titles.get('Veiculo')?.length, 7);
     assert.equal(titles.get('Motorista')?.length, 3);
@@ -186,3 +187,16 @@ test('fleet mdm adapter tests compile, skip without the database, and a second w
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('d1_474 s6e: locate.byTag of a role adapter is proved by listing the role row by its tag, and the entry has no missing piece', () => {
+  const { built, port } = builtOf('Veiculo');
+  const byTag = built.adapter.data.functions.find(fn => fn.capability === 'locate.byTag');
+  assert.ok(byTag, 'Veiculo has locate.byTag');
+  assert.equal(byTag.missingFromCatalog, undefined);
+  assert.equal(byTag.missingFromL4, undefined);
+  const emitted = emitMdmAdapterTest({ adapter: built.adapter, fields: port.data.record.fields, project: PROJECT });
+  assert.match(emitted.source, /locate_byTag.*lists the row that carries the role by its tag/u);
+  assert.match(emitted.source, /adapter\.locate_byTag\("manutencaoFrota\.Veiculo"\)/u);
+  assert.equal(/locate_byTag[^\n]*skip: "[^"]*platform/u.test(emitted.source), false);
+});
+

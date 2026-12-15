@@ -360,6 +360,7 @@ function renderMdmTest(fn: AdapterFunction, ctx: RenderCtx): string {
   if (fn.capability.startsWith('register.')) return registerTest(title, fn, ctx);
   if (fn.capability === 'read.byId') return readByIdTest(title, fn, ctx);
   if (fn.capability === 'locate.byName') return locateByNameTest(title, fn, ctx);
+  if (fn.capability === 'locate.byTag') return locateByTagTest(title, fn, ctx);
   if (fn.capability === 'locate.users') return locateUsersTest(title, fn, ctx);
   if (fn.capability === 'edit.platformFields') return editPlatformTest(title, fn, ctx);
   if (fn.capability === 'edit.moduleNamespace') return editNamespaceTest(title, fn, ctx);
@@ -370,7 +371,7 @@ function renderMdmTest(fn: AdapterFunction, ctx: RenderCtx): string {
 
 function isPlatformOnly(fn: AdapterFunction): boolean {
   const gaps = [...(fn.missingFromL4 ?? []), ...(fn.missingFromCatalog ?? [])];
-  if (fn.capability === 'locate.byTag') return true;
+  // `locate.byTag` is a proxy of `listByType` in a role adapter (d1_474 s6e): only a gap the def names keeps it platform-only.
   if (fn.capability.startsWith('locate.') && gaps.some(item => /tag|findByTag/iu.test(item))) return true;
   return gaps.length > 0 && !['register.createOrAttach', 'read.byId', 'locate.byName', 'locate.users', 'edit.platformFields', 'edit.moduleNamespace', 'inactivate', 'read.mdmRecord'].includes(fn.capability);
 }
@@ -420,6 +421,17 @@ function locateByNameTest(title: string, fn: AdapterFunction, ctx: RenderCtx): s
   const found = await adapter.${fn.function}('listed-name');
   assert.equal(found.some((row: { id: string }) => row.id === withRole), true);
   assert.equal(found.length, 1);
+});`;
+}
+
+/** The row that carries the role is listed by its own role tag; a row without the role is not. The namespace is not passed. */
+function locateByTagTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
+  return `test(${JSON.stringify(`${title} lists the row that carries the role by its tag`)}, { skip: !optedIn && skipReason }, async () => {
+  const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'listed-tag', false);
+  const bare = await seedBare(${JSON.stringify(ctx.subtype)}, 'listed-tag-bare');
+  const found = await adapter.${fn.function}(${JSON.stringify(ctx.roleTag)});
+  assert.equal(found.some((row: { id: string }) => row.id === withRole), true);
+  assert.equal(found.some((row: { id: string }) => row.id === bare), false);
 });`;
 }
 

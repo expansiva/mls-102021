@@ -1,14 +1,58 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/decide.ts" enhancement="_blank"/>
 
-import { type PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { PORT_HEADER, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import type { L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 export const WRITE_DECISION = 'writeDecision';
 
+/** A gap of step 1, with the route it belongs to. A gap is named `<endpoint>#<n>` (n from 1, in the order of the route). */
+export interface DecisionGap {
+  endpoint: string;
+  what: string;
+  basedOn: string[];
+}
+
+/** One group of gaps: one cause, the routes it touches, and what is missing. The cause is one name the gaps of step 1 cite. */
+export interface GapGroup {
+  cause: string;
+  routes: string[];
+  what: string;
+}
+
+/** The causes the model may name: every name some gap of step 1 cites, in order. */
+export function gapCauses(gaps: readonly DecisionGap[]): string[] {
+  return [...new Set(gaps.flatMap(gap => gap.basedOn))].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+/** The tool schema of step 2. `cause` and `routes` are closed enums built from the gaps, so a group cannot name anything else. */
+export function decisionParameters(gaps: readonly DecisionGap[]): typeof WRITE_DECISION_PARAMETERS {
+  const causes = gapCauses(gaps);
+  const routes = [...new Set(gaps.map(gap => gap.endpoint))];
+  const groups = causes.length
+    ? {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['cause', 'routes', 'what'],
+        properties: {
+          cause: { type: 'string', enum: causes },
+          routes: { type: 'array', items: { type: 'string', enum: routes } },
+          what: { type: 'string' },
+        },
+      },
+    }
+    : { type: 'array', maxItems: 0, items: { type: 'string' } };
+  return {
+    ...WRITE_DECISION_PARAMETERS,
+    properties: { ...WRITE_DECISION_PARAMETERS.properties, gapGroups: groups },
+  } as unknown as typeof WRITE_DECISION_PARAMETERS;
+}
+
 export const WRITE_DECISION_PARAMETERS = {
   type: 'object',
   additionalProperties: false,
-  required: ['decisions', 'samePurposePairs'],
+  required: ['decisions', 'samePurposePairs', 'gapGroups'],
   properties: {
     decisions: {
       type: 'array',
@@ -24,6 +68,7 @@ export const WRITE_DECISION_PARAMETERS = {
         },
       },
     },
+    gapGroups: { type: 'array', items: { type: 'object' } },
     samePurposePairs: {
       type: 'array',
       items: {
@@ -82,6 +127,7 @@ export function renderDecisionPackage(
   catalog: readonly CatalogUsecase[],
   ports: readonly PortFunction[],
   hexagonal: string,
+  gaps: readonly DecisionGap[] = [],
 ): string {
   const needLines = needs.length
     ? needs.map(need => JSON.stringify({
@@ -109,9 +155,12 @@ export function renderDecisionPackage(
   return [
     '# Needs',
     needLines,
+    '# Gaps',
+    gapLines(gaps),
     '# Existing use cases',
     catalogLines,
     '# Port functions',
+    PORT_HEADER,
     portLines,
     '# Hexagonal',
     hexagonal.trim(),
@@ -127,6 +176,8 @@ export function checkDecision(
   catalog: readonly CatalogUsecase[],
   decisions: readonly DecisionRow[],
   pairs: readonly PurposePair[],
+  gaps: readonly DecisionGap[] = [],
+  gapGroups: readonly GapGroup[] = [],
 ): string[] {
   const errors: string[] = [];
   const expected = new Map<string, number>();
@@ -168,10 +219,45 @@ export function checkDecision(
     if (!PAIR_DECISIONS.has(pair.decision)) errors.push(`pair ${pair.a} / ${pair.b} has no decision`);
     if (!pair.reason.trim()) errors.push(`pair ${pair.a} / ${pair.b} has no reason`);
   }
+  errors.push(...checkGapGroups(gaps, gapGroups));
   return errors;
 }
 
-export function parseWriteDecision(payload: unknown): { decisions: DecisionRow[]; samePurposePairs: PurposePair[] } {
+/** `<endpoint>#<n>`: the name of a gap in the package and in the errors. */
+export function gapName(gaps: readonly DecisionGap[], index: number): string {
+  const gap = gaps[index];
+  const before = gaps.slice(0, index).filter(item => item.endpoint === gap?.endpoint).length;
+  return `${gap?.endpoint ?? ''}#${before + 1}`;
+}
+
+function gapLines(gaps: readonly DecisionGap[]): string {
+  if (!gaps.length) return '(none)';
+  return gaps.map((gap, index) => JSON.stringify({ gap: gapName(gaps, index), what: gap.what, basedOn: gap.basedOn })).join('\n');
+}
+
+/** Every gap falls in exactly one group: the group's cause is one of the names the gap cites, and the group names the gap's route. */
+export function checkGapGroups(gaps: readonly DecisionGap[], groups: readonly GapGroup[]): string[] {
+  const errors: string[] = [];
+  const causes = new Set(gapCauses(gaps));
+  const routes = new Set(gaps.map(gap => gap.endpoint));
+  groups.forEach((group, index) => {
+    if (!causes.has(group.cause)) errors.push(`gapGroups ${index + 1} cause ${group.cause} is not a name the gaps cite`);
+    if (!group.routes.length) errors.push(`gapGroups ${index + 1} has no routes`);
+    for (const route of group.routes) if (!routes.has(route)) errors.push(`gapGroups ${index + 1} names ${route}, which has no gap`);
+    if (!group.what.trim()) errors.push(`gapGroups ${index + 1} has no what`);
+  });
+  gaps.forEach((gap, index) => {
+    const hit = groups.filter(group => gap.basedOn.includes(group.cause) && group.routes.includes(gap.endpoint));
+    if (hit.length === 0) errors.push(`gap ${gapName(gaps, index)} is in no group`);
+    if (hit.length > 1) errors.push(`gap ${gapName(gaps, index)} is in more than one group (${hit.map(group => group.cause).join(', ')})`);
+  });
+  groups.forEach((group, index) => {
+    if (!gaps.some(gap => gap.basedOn.includes(group.cause) && group.routes.includes(gap.endpoint))) errors.push(`gapGroups ${index + 1} (${group.cause}) holds no gap`);
+  });
+  return errors;
+}
+
+export function parseWriteDecision(payload: unknown): { decisions: DecisionRow[]; samePurposePairs: PurposePair[]; gapGroups: GapGroup[] } {
   // The real host puts the tool call in `interaction.payload[0]`.
   const call = Array.isArray(payload) ? payload[0] : payload;
   const root = call && typeof call === 'object' ? call as Record<string, unknown> : {};
@@ -180,22 +266,26 @@ export function parseWriteDecision(payload: unknown): { decisions: DecisionRow[]
   if (typeof args === 'string') args = JSON.parse(args);
   const row = args && typeof args === 'object' ? args as Record<string, unknown> : {};
   if (root.type === 'flexible' && flexible?.toolName !== WRITE_DECISION) throw new Error(`expected tool ${WRITE_DECISION}`);
-  if (!Array.isArray(row.decisions) || !Array.isArray(row.samePurposePairs)) {
-    throw new Error('writeDecision requires decisions and samePurposePairs');
+  if (!Array.isArray(row.decisions) || !Array.isArray(row.samePurposePairs) || !Array.isArray(row.gapGroups)) {
+    throw new Error('writeDecision requires decisions, samePurposePairs and gapGroups');
   }
   return {
     decisions: row.decisions.map((item, index) => readDecision(item, index)),
     samePurposePairs: row.samePurposePairs.map((item, index) => readPair(item, index)),
+    gapGroups: row.gapGroups.map((item, index) => readGroup(item, index)),
   };
 }
 
-export function decisionReport(decisions: readonly DecisionRow[], pairs: readonly PurposePair[], model?: string, cost?: number): string {
+export function decisionReport(decisions: readonly DecisionRow[], pairs: readonly PurposePair[], model?: string, cost?: number, groups: readonly GapGroup[] = []): string {
   const lines = decisions.map(row => `${row.endpoint} ${row.needId}: ${row.kind === 'new' ? 'create' : row.kind} ${row.usecase}`);
   const pairLines = pairs.length
     ? pairs.map(pair => `pair ${pair.a} / ${pair.b}: ${pair.decision} — ${pair.reason}`)
     : ['pairs: none'];
+  const groupLines = groups.length
+    ? groups.map(group => `gap group ${group.cause} (${group.routes.join(', ')}): ${group.what}`)
+    : ['gap groups: none'];
   const call = model ? [`model ${model} cost ${cost ?? 0}`] : [];
-  return [...lines, ...pairLines, ...call].join('\n');
+  return [...lines, ...pairLines, ...groupLines, ...call].join('\n');
 }
 
 function readDecision(value: unknown, index: number): DecisionRow {
@@ -208,6 +298,16 @@ function readDecision(value: unknown, index: number): DecisionRow {
     needId: String(row.needId ?? ''),
     kind: kind as DecisionRow['kind'],
     usecase: String(row.usecase ?? ''),
+  };
+}
+
+function readGroup(value: unknown, index: number): GapGroup {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`gapGroups ${index} must be an object`);
+  const row = value as Record<string, unknown>;
+  return {
+    cause: String(row.cause ?? ''),
+    routes: Array.isArray(row.routes) ? row.routes.filter((item): item is string => typeof item === 'string') : [],
+    what: String(row.what ?? ''),
   };
 }
 

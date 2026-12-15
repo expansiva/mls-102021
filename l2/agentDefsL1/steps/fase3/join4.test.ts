@@ -86,3 +86,18 @@ void test('fase3 step 4 refuses a missing argument, a second writer, a derived w
   const query = close({ kind: 'qry', needs: [need({ writes: false })] });
   assert.equal(query.def?.authority.length, 0);
 });
+
+void test('fase3 step 4 leaves a leaf held by a gap without origin and does not ask the use case for it (convention 37)', () => {
+  const held = close({
+    needs: [need({ wants: ['widget', 'overdue'] })],
+    gaps: [{ what: 'the L4 has no overdue field', basedOn: ['overdue'], cause: 'l4Gap.overdue' }],
+    outputLeaves: ['widget', 'overdue'],
+  });
+  assert.deepEqual(held.errors, []);
+  assert.deepEqual(held.def?.calls[0]?.want, ['widget']);
+  assert.equal(held.def?.output?.widget, 'save.widget');
+  assert.equal(held.def?.output?.overdue, undefined);
+  // A leaf no gap holds still needs an origin.
+  assert.match(close({ outputLeaves: ['widget', 'other'] }).errors.join('\n'), /output other has no origin/);
+});
+

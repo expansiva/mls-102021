@@ -22,6 +22,35 @@ export function unavailableNote(body: string, missing: readonly string[]): strin
   return '';
 }
 
+/** The line under `# Port functions` in every package of fase 3: what a port returns. */
+export const PORT_HEADER = 'The Row of a port function is the whole record of the entity, with its derived fields. Whatever the Row carries is not missing.';
+
+/** Names a port function answers to when the note marks it UNAVAILABLE: `Port.name`, `name` and what the def says is missing. */
+export function unavailableNames(ports: readonly PortFunction[]): string[] {
+  const names = new Set<string>();
+  for (const port of ports) {
+    const at = port.description.indexOf('UNAVAILABLE');
+    if (at < 0) continue;
+    names.add(port.name);
+    names.add(`${port.port}.${port.name}`);
+    const missing = /\(missing: ([^)]*)\)/u.exec(port.description.slice(at));
+    for (const item of (missing?.[1] ?? '').split(',')) if (item.trim()) names.add(item.trim());
+  }
+  return [...names];
+}
+
+/**
+ * A leaf the need asks for that a gap of the route also names is held by the gap: the L4 has no such field (convention 37).
+ * It does not go to the decision, to a use case or to a call; step 4 leaves it without an origin and the route stays partial.
+ */
+export function isHeldLeaf(leaf: string, gaps: ReadonlyArray<{ basedOn: readonly string[] }>): boolean {
+  const flat = leaf.replaceAll('[]', '');
+  return gaps.some(gap => gap.basedOn.some(name => {
+    const bare = name.replaceAll('[]', '');
+    return flat === bare || flat.endsWith(`.${bare}`) || bare.endsWith(`.${flat}`);
+  }));
+}
+
 export const WRITE_NEEDS = 'writeNeeds';
 
 export const WRITE_NEEDS_PARAMETERS = {
@@ -112,6 +141,8 @@ export interface NeedsFacts {
   outputLeaves: string[];
   derived: string[];
   known: string[];
+  /** Port functions the package marks UNAVAILABLE (`unavailableNames`). A gap may cite them. */
+  unavailable: string[];
 }
 
 /** The model writes `what` and `basedOn`. The code stamps `cause`: the `l4Gap.` family the Improve report already uses, named by the first thing the model could not place. */
@@ -149,6 +180,7 @@ export function renderNeedsPackage(inventory: ModuleInventory, routeId: string, 
     '# L4 of the module',
     l4Text.trim(),
     '# Port functions',
+    PORT_HEADER,
     ports.length ? ports.map(port => `${port.port}.${port.name} (${port.input}) -> ${port.output}: ${port.description}`).join('\n') : '(none)',
     '# Session paths',
     SESSION_PATHS.join('\n'),
@@ -177,6 +209,7 @@ export function needsFacts(inventory: ModuleInventory, route: InventoryRoute, po
     outputLeaves: flattenLeaves(route.route.output, route.projections),
     derived,
     known: [...known],
+    unavailable: unavailableNames(ports),
   };
 }
 
@@ -192,6 +225,17 @@ function entityRole(entity: InventoryEntity & { roleTag?: string }): string {
 export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[], gaps: ReadonlyArray<{ basedOn: readonly string[] }> = []): string[] {
   const errors: string[] = [];
   const known = new Set(facts.known);
+  // A gap cites something that is missing: a name the L4 has no field for, or a port function the package marks UNAVAILABLE.
+  // A reading the L4 leaves open goes in `interpretations`, and what a port already returns is not a gap.
+  const unavailable = new Set(facts.unavailable ?? []);
+  const lacking = (name: string): boolean => {
+    if (unavailable.has(name)) return true;
+    const parts = name.replaceAll('[]', '').split('.');
+    return !parts.some((_, index) => known.has(parts.slice(index).join('.')));
+  };
+  gaps.forEach((gap, index) => {
+    if (!gap.basedOn.some(lacking)) errors.push(`gap ${index + 1} cites nothing that is missing (${gap.basedOn.join(', ') || 'basedOn is empty'}): a reading the L4 leaves open goes in interpretations; what a port already returns, or an L4 field, is not a gap`);
+  });
   for (const gap of gaps) for (const name of gap.basedOn) known.add(name);
   // The L4 names a field without the list marks: `rows[].details.plate` is checked as `rows.details.plate`, then by every dotted suffix.
   const declared = (name: string): boolean => {

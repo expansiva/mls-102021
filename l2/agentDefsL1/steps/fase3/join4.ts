@@ -4,6 +4,7 @@ import type { L1Authority, L1Call, L1EndpointDef, L1Gap, L1Need, L1Unavailable, 
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { derivedFieldsWritten, outputCovers } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
+import { isHeldLeaf } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 
 /** Convention 37, with the status the fase-3 spec fixes at 422. A gap stays in `l4Gap.`; an interpretation stays in `ambiguity.`. */
 export function unavailableOf(missing: string, improve?: string): L1Unavailable {
@@ -79,7 +80,9 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
     for (const [inputName, field] of Object.entries(def.input)) {
       if (field.required && !Object.prototype.hasOwnProperty.call(args, inputName)) errors.push(`input ${inputName} has no argument`);
     }
-    for (const want of need.wants) {
+    // A leaf a gap holds is no part of the call (convention 37): the use case was never asked for it.
+    const asked = need.wants.filter(want => !isHeldLeaf(want, input.gaps));
+    for (const want of asked) {
       if (!outputCovers(def.output, want)) errors.push(`want ${want} is not in the output of ${name}`);
     }
     if (def.writes.length) writers.add(def.usecaseId);
@@ -94,7 +97,7 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
       needId: need.needId,
       usecase: { name, file },
       args,
-      want: [...need.wants],
+      want: asked,
     });
   }
   if (input.kind === 'cmd' && writers.size > 1) errors.push('a command calls more than one use case that writes');
@@ -107,6 +110,8 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
         if (path && !origin) origin = `${call.as}.${path}`;
       }
     }
+    // A held leaf has no origin: the route is partial there, and the gap says why.
+    if (!origin && isHeldLeaf(leaf, input.gaps)) continue;
     if (!origin) errors.push(`output ${leaf} has no origin`);
     else output[leaf] = origin;
   }

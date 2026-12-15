@@ -333,12 +333,12 @@ const USECASE = `export const definition = {
 } as const;
 `;
 
-function decisionAnswer(decisions: unknown[], pairs: unknown[] = []): mls.msg.AIInteraction {
+function decisionAnswer(decisions: unknown[], pairs: unknown[] = [], gapGroups: unknown[] = []): mls.msg.AIInteraction {
   return {
     input: [],
     cost: 0.4,
     trace: ['provider: xai model: grok-reason alias: reasoning_high cost:$0.40 llmTime: 0:0:1'],
-    payload: [{ type: 'flexible', result: { toolName: 'writeDecision', arguments: { decisions, samePurposePairs: pairs } } }],
+    payload: [{ type: 'flexible', result: { toolName: 'writeDecision', arguments: { decisions, samePurposePairs: pairs, gapGroups } } }],
   } as mls.msg.AIInteraction;
 }
 
@@ -370,7 +370,7 @@ void test('fase3 decide runs after the join, sees the catalog, and skips a route
   assert.match(prompt.humanPrompt, /Hexagonal/);
   assert.equal(prompt.tools[0].function.name, 'writeDecision');
   assert.equal(prompt.tools[0].function.parameters.additionalProperties, false);
-  assert.deepEqual(prompt.tools[0].function.parameters.required, ['decisions', 'samePurposePairs']);
+  assert.deepEqual(prompt.tools[0].function.parameters.required, ['decisions', 'samePurposePairs', 'gapGroups']);
 
   const accepted = await agent.afterPromptStep!(meta(), context(''), parent(), {
     ...decide.step,
