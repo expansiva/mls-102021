@@ -157,7 +157,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     return refusalIntents(agent, context, `fase3 refuses defs without status: ${legacy.join(', ')}`);
   }
   const inventory = await readInventoryFromStor(project, moduleName);
-  const l4Text = renderL4Inventory(inventory);
+  const l4Text = reuseBasis(inventory, await readPorts(project, moduleName));
   const previous = await readState(project, moduleName);
   if (replay) return replayRoutes(agent, context, inventory, previous, moduleName, project);
   if (only && !inventory.routes.some(item => item.routeId === only)) return refusalIntents(agent, context, `Unknown route: ${only}`);
@@ -928,6 +928,11 @@ function needsOf(state: Fase3State): DecisionNeed[] {
   return needs;
 }
 
+/** What a route's saved answer depends on besides its contract: the L4 and the port functions the model saw (with their UNAVAILABLE marks). A prompt change is not a reason. */
+function reuseBasis(inventory: ModuleInventory, ports: readonly PortFunction[]): string {
+  return `${renderL4Inventory(inventory)}\n${ports.map(port => `${port.port}.${port.name}(${port.input})->${port.output}: ${port.description}`).join('\n')}`;
+}
+
 /** The gaps of step 1 that go to the decision, route by route. */
 function gapsOf(state: Fase3State): DecisionGap[] {
   const gaps: DecisionGap[] = [];
@@ -1040,7 +1045,7 @@ async function replayRoutes(
 ): Promise<mls.msg.AgentIntent[]> {
   if (!previous) return refusalIntents(agent, context, 'fase3 replay needs a saved fase3.json.');
   const ports = await readPorts(project, moduleName);
-  const l4Text = renderL4Inventory(inventory);
+  const l4Text = reuseBasis(inventory, ports);
   const routes: Fase3RouteRow[] = [];
   for (const item of inventory.routes) {
     const saved = previous.routes.find(row => row.routeId === item.routeId);
