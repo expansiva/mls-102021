@@ -1,7 +1,9 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerived.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { buildDerivedDef, renderDerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
@@ -91,6 +93,11 @@ function step(id: number, prompt: string, planId: string): mls.msg.AIAgentStep {
 
 const textOf = (items: mls.msg.AgentIntent[]): string => items.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
 
+test('the derived prompt file carries modelType', () => {
+  const source = readFileSync(fileURLToPath(new URL('./agentM12HexDerivedFn.ts', import.meta.url)), 'utf8');
+  assert.match(source, /const PROMPT = `<!-- modelType: code -->/);
+});
+
 async function dispatch(project: number, moduleName: string, order: 'answer-then-join' | 'join-then-answer'): Promise<void> {
   useRealDerivedCompiler();
   const files = install(project, moduleName);
@@ -121,7 +128,9 @@ async function dispatch(project: number, moduleName: string, order: 'answer-then
   parent.stepId = 8;
   const child = step(9, 'Shelf', 'fn-shelf');
   const before = await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'Shelf');
-  assert.equal(before.some(item => item.type === 'prompt_ready'), true, textOf(before));
+  const ready = before.find(item => item.type === 'prompt_ready');
+  assert.ok(ready && ready.type === 'prompt_ready', textOf(before));
+  assert.match(ready.systemPrompt, /<!-- modelType: code -->/);
 
   const answer = async (): Promise<void> => {
     child.interaction = { payload: [{ body: SHELF_BODY, helpers: '', unexplained: [] }], trace: [], cost: 0 } as mls.msg.AIAgentStep['interaction'];

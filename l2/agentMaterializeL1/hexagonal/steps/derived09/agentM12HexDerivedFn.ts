@@ -8,7 +8,9 @@ import { scheduleDerivedJoinAgain } from '/_102021_/l2/agentMaterializeL1/hexago
 import { ANSWER_SCHEMA, ANSWER_TOOL, acceptDerived, askDerived, countDerivedCall, gateCall, humanFor, loadDerivedDefs } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/loopDerived.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
-const PROMPT = `# The body of one derived fill
+const PROMPT = `<!-- modelType: code -->
+
+# The body of one derived fill
 
 You write the body of ONE function, through the tool \`writeDerived\`: \`body\` (the statements inside the function), \`helpers\` (functions the body calls, or an empty text) and \`unexplained\` (a list, empty when the def accounts for every computed field).
 
