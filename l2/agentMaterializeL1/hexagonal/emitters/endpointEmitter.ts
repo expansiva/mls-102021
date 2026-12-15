@@ -9,6 +9,12 @@ import { parseType, unknownTypes, usecaseFunctionNameOf, type LeafSpec } from '/
  * does not depend on data), builds the actor of the session, calls the use cases of the def with their `args` and builds the output from the `output` of the def.
  * It holds no business rule and no port. A route that is `unavailable` only answers the error of its def.
  */
+/** A derived field the record does not carry (`computed` of an `l1Derived`). A platform field is not here: the adapter already brings it. */
+export interface DerivedFieldRef {
+  entityId: string;
+  field: string;
+}
+
 export interface EndpointEmitInput {
   file: L1EndpointFile;
   moduleName: string;
@@ -17,6 +23,8 @@ export interface EndpointEmitInput {
   usecases: ReadonlyMap<string, L1UsecaseDef>;
   /** `userLanguage` of the module (`pt-BR`): the language of the message of a route that cannot answer. */
   language: string | undefined;
+  /** The computed derived fields of the module. Absent means the endpoint does not pass `fills` (the assembly fills nothing). */
+  derived?: readonly DerivedFieldRef[];
 }
 
 const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -65,6 +73,35 @@ function inputShape(route: L1EndpointDef, usecases: ReadonlyMap<string, L1Usecas
   return { allowed: [...allowed].sort(), required: [...required].sort(), types, nullable: [...nullable].sort(), unchecked };
 }
 
+/** Where a use case cites a field: the keys of the output, a compute (its field, its formula, its `from`) and the `when` of a check. */
+export function citedTexts(def: L1UsecaseDef): string[] {
+  const texts = Object.keys(def.output);
+  for (const compute of def.computes) {
+    if (compute.field) texts.push(compute.field);
+    if (compute.formula) texts.push(compute.formula);
+    const from = (compute as { from?: readonly string[] }).from;
+    if (from) texts.push(...from);
+  }
+  for (const check of def.checks) if (check.when) texts.push(check.when);
+  return texts;
+}
+
+export function mentionsField(text: string, field: string): boolean {
+  const escaped = field.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return new RegExp(`(?:^|[^A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`, 'u').test(text);
+}
+
+function citesField(texts: readonly string[], field: string): boolean {
+  return texts.some(text => mentionsField(text, field));
+}
+
+/** The entities whose derived a use case cites. The endpoint passes them as `fills`, so only those ports come back already filled. */
+export function fillsOf(def: L1UsecaseDef, derived: readonly DerivedFieldRef[] | undefined): string[] {
+  if (!derived?.length) return [];
+  const texts = citedTexts(def);
+  return [...new Set(derived.filter(item => citesField(texts, item.field)).map(item => item.entityId))].sort();
+}
+
 /** What the endpoint of a page does not check of the shape of the input (a type the code does not know), by route and path: for the report of the step. */
 export function endpointTypeReport(input: EndpointEmitInput): string[] {
   const lines: string[] = [];
@@ -108,7 +145,9 @@ function handlerOf(route: L1EndpointDef, input: EndpointEmitInput, handlerName: 
     const args = Object.entries(call.args).map(([name, source]) => `${literal(name)}: ${argExpression(source, route.calls.slice(0, index))}`);
     const runner = def.writes.length > 0 ? 'callWrite' : 'callRead';
     const fn = usecaseFunctionName(call.usecase.name);
-    lines.push(`  results[${literal(call.as)}] = await ${runner}(input.ctx, ${fn}, { ${args.join(', ')} } as Parameters<typeof ${fn}>[0]);`);
+    const fills = fillsOf(def, input.derived);
+    const fillArg = fills.length ? `, ${literal(fills)}` : '';
+    lines.push(`  results[${literal(call.as)}] = await ${runner}(input.ctx, ${fn}, { ${args.join(', ')} } as Parameters<typeof ${fn}>[0]${fillArg});`);
   });
   lines.push(`  const data = projectOutput(results, ${literal(route.output ?? {})}) as unknown as ${outputType};`);
   lines.push('  return { ok: true, data, error: null };', '}');

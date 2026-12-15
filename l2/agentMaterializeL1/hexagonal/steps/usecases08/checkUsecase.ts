@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.ts" enhancement="_blank"/>
 
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { citedTexts, mentionsField, type DerivedFieldRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/endpointEmitter.js';
 import { refusalsOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
 import type { UsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 import { BODY_MARK } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
@@ -29,7 +30,7 @@ const FORBIDDEN: ReadonlyArray<[RegExp, string]> = [
  * d1_477 s2. The conference of what the model wrote, by code, before the compiler: only the ports and the events the def names, every read and write of the def is done, every
  * refusal of a check is thrown with its status, nothing from the context. The words of the body are the model's; this only checks what the def fixes.
  */
-export function checkUsecaseAnswer(def: L1UsecaseDef, answer: UsecaseAnswer): string[] {
+export function checkUsecaseAnswer(def: L1UsecaseDef, answer: UsecaseAnswer, derived?: readonly DerivedFieldRef[]): string[] {
   const errors: string[] = [];
   const text = `${answer.body}\n${answer.helpers}`;
   if (!answer.body.trim()) errors.push('the body is empty');
@@ -51,5 +52,10 @@ export function checkUsecaseAnswer(def: L1UsecaseDef, answer: UsecaseAnswer): st
   // The refusals are written by the code in the head (one function for each check, with its code, its message and its status): the body only decides when to call them.
   if (/new AppError\(/u.test(text)) errors.push('the refusals are the head\'s: call refuse<Rule>() where the check says; the body does not build an AppError');
   for (const refusal of refusalsOf(def)) if (!new RegExp(`\\b${refusal.fn}\\s*\\(`, 'u').test(text)) errors.push(`${refusal.fn}() is a check of the def (${refusal.status}) and the body never calls it`);
+  // A derived field the record does not carry is filled only when this def cites it. A body that reads one the def does not cite would see it empty.
+  const cited = citedTexts(def);
+  for (const item of derived ?? []) {
+    if (mentionsField(text, item.field) && !cited.some(line => mentionsField(line, item.field))) errors.push(`${item.field} of ${item.entityId} is a derived field and this def does not cite it (output, computes, checks or from)`);
+  }
   return errors;
 }

@@ -9,8 +9,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-import { emitAssembly } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
+import { emitAssembly, type AssemblyDerived } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { emitEndpoint, endpointTypeReport } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/endpointEmitter.js';
+import { checkUsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.js';
 import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
 import { frameLanguage, unavailableMessage } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/unavailableMessage.js';
 import type { L1EndpointDef, L1EndpointFile, L1Need, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
@@ -407,4 +408,112 @@ void test('d1_477 s1f: a path under session.organization is read from the organi
   const audit = run.inputs.find(item => 'country' in item);
   assert.equal(audit?.country, 'BR', 'the country is the one of ctx.organization');
   assert.equal(audit?.owner, 'p-1', 'a path of the person is still read from the session');
+});
+
+void test('d1_477 s2ccb: a route that cites a derived field is filled; a body that uses one the def does not cite is refused', async () => {
+  const diner = 'diner';
+  const project = 9002;
+  const derived = [{ entityId: 'Bill', field: 'details.total' }];
+  const sum = usecase('SumBill', { actor: { type: 'SessionActor', required: true } }, false, { 'bill.details.total': { type: 'number', required: true } });
+  sum.reads = [{ as: 'bill', entity: 'Bill', store: 'table', capability: 'read.byId', port: 'BillPort', function: 'read_byId' }];
+  const count = usecase('CountOpen', { actor: { type: 'SessionActor', required: true } }, false, { open: { type: 'integer', required: true } });
+  count.reads = [{ as: 'open', entity: 'Bill', store: 'table', capability: 'count', port: 'BillPort', function: 'countOpen' }];
+  const quiet = { body: 'const n = await ports.bill.countOpen();\nreturn { open: n };', helpers: '', unexplained: [] };
+  const leaking = { body: 'const rows = await ports.bill.listOpen();\nreturn { open: rows[0].details.total };', helpers: '', unexplained: [] };
+  assert.deepEqual(checkUsecaseAnswer(sum, { body: 'const row = await ports.bill.read_byId("b1");\nreturn { bill: { details: { total: row.details.total } } };', helpers: '', unexplained: [] }, derived), []);
+  assert.match(checkUsecaseAnswer(count, leaking, derived).join('\n'), /details\.total of Bill is a derived field/u);
+  assert.deepEqual(checkUsecaseAnswer(count, quiet, derived), []);
+
+  const file: L1EndpointFile = {
+    artifactType: 'l1Endpoint', schemaVersion: '2026-12-15-d1v3', generatedBy: 'agentDefsL1', page: 'bills', contract: `_${project}_/l2/${diner}/web/contracts/bills.defs.ts`,
+    routes: [
+      route('sumBill', { route: `${diner}.bills.sumBill`, needs: [], calls: [call('one', 'SumBill', { actor: 'session.actor' })], output: { 'bill.details.total': 'one.bill.details.total' }, authority: [] }),
+      route('countOpen', { route: `${diner}.bills.countOpen`, needs: [], calls: [call('one', 'CountOpen', { actor: 'session.actor' })], output: { open: 'one.open' }, authority: [] }),
+    ],
+  };
+  const usecases = new Map<string, L1UsecaseDef>([['SumBill', sum], ['CountOpen', count]]);
+  const endpoint = emitEndpoint({ file, moduleName: diner, project, usecases, language: 'en', derived });
+  assert.match(endpoint, /await callRead\(input\.ctx, sumBill, \{ "actor": actor \} as Parameters<typeof sumBill>\[0\], \["Bill"\]\);/u);
+  assert.match(endpoint, /await callRead\(input\.ctx, countOpen, \{ "actor": actor \} as Parameters<typeof countOpen>\[0\]\);/u);
+  assert.doesNotMatch(endpoint, /countOpen, \{ "actor": actor \} as Parameters<typeof countOpen>\[0\], \["Bill"\]/u);
+
+  const billFns: AssemblyDerived = {
+    entityId: 'Bill', fields: ['details.total'], portEntities: ['BillItem'],
+    functions: [
+      { name: 'read_byId', params: [{ name: 'id', type: 'string' }], returns: 'Row | null', shape: 'one', nullable: true },
+      { name: 'listOpen', params: [], returns: 'Row[]', shape: 'list', nullable: false },
+      { name: 'countOpen', params: [], returns: 'number', shape: 'none', nullable: false },
+    ],
+  };
+  const assembly = emitAssembly({
+    moduleName: diner, project, grants: [{ grantId: 'seeBills', actorRef: 'server', scopeMode: 'organization' }],
+    entities: [{ entityId: 'Bill', family: 'tdm' }, { entityId: 'BillItem', family: 'tdm' }], derived: [billFns],
+  });
+  const base = `/_${project}_/l1/${diner}`;
+  const root = mkdtempSync(path.join(tmpdir(), 'l1-s2ccb-'));
+  const itemReads: string[] = [];
+  try {
+    const write = (relative: string, body: string): void => { mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); writeFileSync(path.join(root, relative), body); };
+    write(`l1/${diner}/layer_1_external/assembly.ts`, assembly);
+    write(`l1/${diner}/layer_2_application/endpoints/bills.ts`, endpoint);
+    write(`l2/${diner}/web/contracts/bills.defs.ts`, [
+      'export interface BillsContracts {',
+      `  '${diner}.bills.sumBill': { kind: 'qry'; input: Record<string, never>; output: { bill: { details: { total: number } } } };`,
+      `  '${diner}.bills.countOpen': { kind: 'qry'; input: Record<string, never>; output: { open: number } };`,
+      '}',
+    ].join('\n'));
+    write(`l1/${diner}/layer_2_application/ports/BillPort.ts`, 'export interface BillRecord { id: string; details: { total?: number } }\nexport interface BillPort { read_byId(id: string): Promise<BillRecord | null>; listOpen(): Promise<BillRecord[]>; countOpen(): Promise<number>; }\n');
+    write(`l1/${diner}/layer_2_application/ports/BillItemPort.ts`, 'export interface BillItemRecord { id: string; amount: number }\nexport interface BillItemPort { listByBill(ids: string): Promise<BillItemRecord[]>; }\n');
+    write(`l1/${diner}/layer_2_application/derived/BillDerived.ts`, "import type { BillRecord } from '../ports/BillPort.js';\nimport type { BillItemPort } from '../ports/BillItemPort.js';\nexport async function fillBillDerived(records: readonly BillRecord[], ports: { billItem: BillItemPort }): Promise<BillRecord[]> { const items = await ports.billItem.listByBill(records.map(record => record.id).join(',')); const total = items.reduce((sum, row) => sum + row.amount, 0); return records.map(record => ({ ...record, details: { total } })); }\n");
+    write(`l1/${diner}/layer_2_application/usecases/SumBill.ts`, "import type { Ports } from '../../layer_1_external/assembly.js';\nexport async function sumBill(_input: { actor: unknown }, ports: Ports): Promise<{ bill: { details: { total?: number } } }> { const row = await ports.bill.read_byId('b1'); return { bill: { details: { total: row?.details.total } } }; }\n");
+    write(`l1/${diner}/layer_2_application/usecases/CountOpen.ts`, "import type { Ports } from '../../layer_1_external/assembly.js';\nexport async function countOpen(_input: { actor: unknown }, ports: Ports): Promise<{ open: number }> { return { open: await ports.bill.countOpen() }; }\n");
+    write(`l1/${diner}/layer_1_external/adapters/BillAdapter.ts`, "import type { BillPort, BillRecord } from '../../layer_2_application/ports/BillPort.js';\nexport class BillAdapter implements BillPort { constructor(private readonly repo: unknown, private readonly ctx: unknown) {} async read_byId(id: string): Promise<BillRecord | null> { void this.repo; void this.ctx; return { id, details: {} }; } async listOpen(): Promise<BillRecord[]> { return []; } async countOpen(): Promise<number> { void this.repo; void this.ctx; return 2; } }\n");
+    write(`l1/${diner}/layer_1_external/adapters/BillItemAdapter.ts`, "import type { BillItemPort, BillItemRecord } from '../../layer_2_application/ports/BillItemPort.js';\nexport class BillItemAdapter implements BillItemPort { constructor(private readonly repo: unknown, private readonly ctx: unknown) {} async listByBill(ids: string): Promise<BillItemRecord[]> { void this.repo; void this.ctx; void ids; return [{ id: 'i1', amount: 4 }]; } }\n");
+    write(`l1/${diner}/layer_1_external/persistence/BillTable.ts`, "export const tableDefinition = { repositoryName: 'bill' } as const;\n");
+    write(`l1/${diner}/layer_1_external/persistence/BillItemTable.ts`, "export const tableDefinition = { repositoryName: 'billItem' } as const;\n");
+    const config = {
+      compilerOptions: {
+        strict: true, noEmit: true, target: 'ES2022', module: 'esnext', moduleResolution: 'bundler', skipLibCheck: true, esModuleInterop: true, baseUrl: MLS,
+        paths: { '/_102034_/*': ['mls-102034/*'], '/_102029_/*': ['mls-102029/*'], '/_102021_/*': ['mls-102021/*'], '/_102036_/*': ['mls-102036/*'], '/_102027_/*': ['mls-102027/*'], [`/_${project}_/*`]: [`${root}/*`] },
+        typeRoots: [path.join(MLS, 'node_modules/@types')], types: ['node'],
+      },
+      include: [path.join(root, 'l1', diner, '**/*.ts'), path.join(root, 'l2', '**/*.ts')],
+    };
+    writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify(config));
+    let errors = '';
+    try { execFileSync(process.execPath, [path.join(MLS, 'node_modules/typescript/bin/tsc'), '-p', path.join(root, 'tsconfig.json'), '--pretty', 'false'], { stdio: 'pipe' }); } catch (error) {
+      const failed = error as { stdout?: Buffer; stderr?: Buffer };
+      errors = `${failed.stdout?.toString() ?? ''}${failed.stderr?.toString() ?? ''}`;
+    }
+    assert.equal(errors, '', errors.slice(0, 3000));
+
+    const { AppError } = await import('/_102034_/l1/server/layer_2_controllers/contracts.js');
+    const modules: Record<string, Mod> = {
+      '/_102034_/l1/server/layer_2_controllers/contracts.js': { AppError },
+      '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js': { createMdmFacade: () => ({}) },
+      '/_102034_/l1/server/layer_1_external/cache/CacheRuntimeMemory.js': { CacheRuntimeMemory: class {} },
+      [`${base}/layer_1_external/persistence/BillTable.js`]: { tableDefinition: { repositoryName: 'bill' } },
+      [`${base}/layer_1_external/persistence/BillItemTable.js`]: { tableDefinition: { repositoryName: 'billItem' } },
+      [`${base}/layer_1_external/adapters/BillAdapter.js`]: { BillAdapter: class { constructor(public repo: unknown, public ctx: unknown) {} async read_byId(id: string) { return { id, details: {} }; } async listOpen() { return []; } async countOpen() { return 2; } } },
+      [`${base}/layer_1_external/adapters/BillItemAdapter.js`]: { BillItemAdapter: class { constructor(public repo: unknown, public ctx: unknown) {} async listByBill(ids: string) { itemReads.push(ids); return [{ id: 'i1', amount: 4 }]; } } },
+      [`${base}/layer_2_application/derived/BillDerived.js`]: { fillBillDerived: async (records: Array<{ id: string; details: { total?: number } }>, ports: { billItem: { listByBill(ids: string): Promise<Array<{ amount: number }>> } }) => { const items = await ports.billItem.listByBill(records.map(record => record.id).join(',')); const total = items.reduce((sum, row) => sum + row.amount, 0); return records.map(record => ({ ...record, details: { total } })); } },
+    };
+    const assemblyMod = await load(assembly, modules);
+    const usecaseMod = async (name: string, source: string): Promise<Mod> => load(source, { [`${base}/layer_1_external/assembly.js`]: assemblyMod });
+    modules[`${base}/layer_1_external/assembly.js`] = assemblyMod;
+    modules[`${base}/layer_2_application/usecases/SumBill.js`] = await usecaseMod('sum', "exports.sumBill = async (_input, ports) => { const row = await ports.bill.read_byId('b1'); return { bill: { details: { total: row && row.details.total } } }; };\n");
+    modules[`${base}/layer_2_application/usecases/CountOpen.js`] = await usecaseMod('count', 'exports.countOpen = async (_input, ports) => ({ open: await ports.bill.countOpen() });\n');
+    modules[`/_${project}_/l2/${diner}/web/contracts/bills.defs.js`] = {};
+    const endpointMod = await load(endpoint, modules);
+    const handlers = Object.fromEntries((endpointMod.routes as Array<{ key: string; handler: (envelope: unknown) => Promise<{ data: { bill?: { details: { total?: number } }; open?: number } }> }>).map(item => [item.key.split('.').pop() as string, item.handler]));
+    const ctx = { sessionContext: sessionOf({ person: { mdmId: 'p-1' }, activeCompanyId: 'c-1' }), data: { moduleData: { getTable: async () => ({}) }, runInTransaction: async (callback: (runtime: unknown) => Promise<unknown>) => callback({}) }, mdm: {} };
+    const request = { request: { routine: 'x', params: {}, meta: { source: 'http', verifiedAuthorities: [`${diner}:clerk`] } }, ctx };
+    const summed = await handlers.sumBill!(request);
+    assert.equal(summed.data.bill?.details.total, 4);
+    assert.deepEqual(itemReads, ['b1']);
+    itemReads.length = 0;
+    const counted = await handlers.countOpen!(request);
+    assert.equal(counted.data.open, 2);
+    assert.deepEqual(itemReads, []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
