@@ -6,6 +6,7 @@ import { m12PromptReady, m12ToolPayload, updateM12Status } from '/_102021_/l2/ag
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
+import { scheduleAdapterJoinAgain } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterJoin.js';
 import { ANSWER_SCHEMA, ANSWER_TOOL, acceptAnswer, askFunction, countFunctionCall, gateCall, humanFor, isAdapterFunction, parseFunctionArg, promptText, readAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
@@ -71,7 +72,9 @@ async function afterPromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCon
     }
     const result = await acceptAnswer(parsed.project, parsed.module, layerUnits(selected, 'l1adapters'), arg, source, trace, unusable);
     const text = result.problems.length ? result.problems.join('\n') : 'accepted';
-    return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${arg} ${result.outcome} (${result.attempts}): ${text}`), 'input')];
+    const again = await scheduleAdapterJoinAgain(context, parentStep, parsed.project, parsed.module);
+    const closed = updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${arg} ${result.outcome} (${result.attempts}): ${text}`), 'input');
+    return again ? [again, closed] : [closed];
   } catch (error) {
     return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(errorText(error)))];
   }

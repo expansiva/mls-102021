@@ -973,3 +973,68 @@ test('d1_475 s3b: a function in repair recorded before calls.json existed is see
   assert.equal(fanOf(waiting), undefined);
   assert.match(textOf(waiting), /waiting for the answer of: BoxAdapter\.read_byId/);
 });
+
+function runState(files: Record<string, FakeFile>): { joinWaited?: number } {
+  return JSON.parse(files[keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/adapters`, shortName: 'run', extension: '.json' })].content) as { joinWaited?: number };
+}
+
+function joinPlans(items: mls.msg.AgentIntent[]): string[] {
+  return items.filter(item => item.type === 'add-step').map(item => (item as { step?: mls.msg.AIAgentStep }).step?.planning?.planId ?? '');
+}
+
+/** Repair args the join opens after both answers were refused. */
+async function adapterRepair(order: 'late' | 'normal'): Promise<string[]> {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }, { function: 'list' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const join = createJoin();
+  const ctx = context();
+  const opened = await runPhase(phase, ctx);
+  const fan = fanOf(opened);
+  assert.ok(fan);
+  const parent = fan.step;
+  parent.stepId = 8;
+  const names = ['BoxAdapter.read_byId', 'BoxAdapter.list'];
+  const children = names.map((name, index) => step(20 + index, name, `fn-${index}`));
+  for (const [index, child] of children.entries()) {
+    const sent = await worker.beforePromptStep!(worker, ctx, parent, child, index, names[index]);
+    assert.equal(sent.some(item => item.type === 'prompt_ready'), true, textOf(sent));
+  }
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const phaseStep = step(4, run, 'l1adapters06-alpha');
+  const read = async (child: mls.msg.AIAgentStep, hook: number): Promise<mls.msg.AgentIntent[]> => {
+    child.interaction = { payload: [], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+    return worker.afterPromptStep!(worker, ctx, parent, child, hook);
+  };
+  if (order === 'late') {
+    const early = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, 'l1adapters06-join-alpha-1'), 3);
+    assert.equal(early.some(item => item.type === 'add-step'), false);
+    assert.equal(runState(files).joinWaited, 1);
+    const first = await read(children[0]!, 4);
+    assert.equal(first.some(item => item.type === 'add-step'), false);
+    assert.equal(runState(files).joinWaited, 1);
+    const second = await read(children[1]!, 5);
+    assert.deepEqual(joinPlans(second), ['l1adapters06-join-alpha-1-again']);
+    assert.equal(runState(files).joinWaited, undefined);
+    const again = second.find(item => item.type === 'add-step');
+    assert.ok(again && again.type === 'add-step');
+    const closed = await join.beforePromptStep!(join, ctx, phaseStep, again.step, 6);
+    const repair = closed.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+    return (repair as { executionMode?: { args?: string[] } }).executionMode?.args ?? [];
+  }
+  const beforeJoin = (await read(children[0]!, 4)).length + (await read(children[1]!, 5)).length;
+  assert.equal(beforeJoin, 2);
+  assert.equal(runState(files).joinWaited, undefined);
+  const closed = await join.beforePromptStep!(join, ctx, phaseStep, step(11, run, 'l1adapters06-join-alpha-1'), 6);
+  assert.equal(joinPlans(closed).length, 2);
+  const repair = closed.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+  return (repair as { executionMode?: { args?: string[] } }).executionMode?.args ?? [];
+}
+
+test('d1_477 s1kbc: the adapter loop schedules one join when the last late answer arrives, and the normal order adds none', async () => {
+  const late = await adapterRepair('late');
+  const normal = await adapterRepair('normal');
+  assert.deepEqual(late.sort(), ['BoxAdapter.list', 'BoxAdapter.read_byId']);
+  assert.deepEqual(normal.sort(), late.sort());
+});

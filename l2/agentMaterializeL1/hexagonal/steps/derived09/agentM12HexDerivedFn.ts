@@ -4,6 +4,7 @@ import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_HEX_DERIVED_FN_AGENT_NAME, clip, errorText, parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { m12PromptReady, m12ToolPayload, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
+import { scheduleDerivedJoinAgain } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerivedJoin.js';
 import { ANSWER_SCHEMA, ANSWER_TOOL, acceptDerived, askDerived, countDerivedCall, gateCall, humanFor, loadDerivedDefs } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/loopDerived.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
@@ -70,7 +71,9 @@ async function afterPromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCon
     try { payload = m12ToolPayload(step, ANSWER_TOOL); } catch (error) { unusable = errorText(error); }
     const result = await acceptDerived(storEndpointsIo(parsed.project), parsed.project, parsed.module, name, unusable ? { unusable } : payload, trace);
     const text = result.problems.length ? result.problems.join('\n') : 'accepted';
-    return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${name} ${result.outcome} (${result.attempts}): ${text}`), 'input')];
+    const again = await scheduleDerivedJoinAgain(context, parentStep, parsed.project, parsed.module);
+    const closed = updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${name} ${result.outcome} (${result.attempts}): ${text}`), 'input');
+    return again ? [again, closed] : [closed];
   } catch (error) {
     return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(errorText(error)))];
   }

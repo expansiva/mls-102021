@@ -3,9 +3,10 @@
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_HEX_USECASE_FN_AGENT_NAME, M12_HEX_USECASE_JOIN_AGENT_NAME, clip, errorText, parseM12StepInvocation, runArgsJson } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
-import { planWave, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
+import { readOptional, writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
+import { planWave, wantsAgain, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { MAX_PARALLEL, MAX_WAVES, fanoutStep, joinStep, repairList, roundRoom, unitCounts, usecaseWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
-import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
+import { infoOfModuleRef, storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -18,7 +19,40 @@ export function createAgent(): IAgentAsync {
   };
 }
 
-const waveNumber = (planId: string): number => { const match = /-(\d+)$/u.exec(planId); return match ? Number(match[1]) : 1; };
+const waveNumber = (planId: string): number => { const match = /-(\d+)(?:-again)?$/u.exec(planId); return match ? Number(match[1]) : 1; };
+const runRef = (moduleName: string): string => `${moduleName}/pipeline/agentMaterializeL1/usecases/_run.json`;
+
+async function readRun(project: number, moduleName: string): Promise<Record<string, unknown> | null> {
+  const text = await readOptional(infoOfModuleRef(project, runRef(moduleName)));
+  if (!text) return null;
+  try { return JSON.parse(text) as Record<string, unknown>; } catch { return null; }
+}
+
+async function writeRun(project: number, moduleName: string, state: Record<string, unknown>): Promise<void> {
+  await writeText(infoOfModuleRef(project, runRef(moduleName)), `${JSON.stringify(state, null, 2)}\n`);
+}
+
+/** The join returned `wait`: the last child of this wave clears the mark and schedules this join again. */
+async function markJoinWaited(project: number, moduleName: string, wave: number): Promise<void> {
+  const state = await readRun(project, moduleName);
+  if (!state) return;
+  await writeRun(project, moduleName, { ...state, joinWaited: wave });
+}
+
+/** One new join, and only from the child that reads the last answer still in flight. */
+export async function scheduleUsecaseJoinAgain(context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, project: number, moduleName: string): Promise<mls.msg.AgentIntent | null> {
+  const state = await readRun(project, moduleName);
+  if (!state || typeof state.joinWaited !== 'number') return null;
+  const wave = waveNumber(parentStep.planning?.planId || '');
+  const io = storEndpointsIo(project);
+  const units = (await Promise.all((await usecaseWork(io, moduleName, true)).map(item => unitCounts(io, moduleName, item.name)))).filter((item): item is NonNullable<typeof item> => item !== null);
+  if (!wantsAgain({ joinWaited: state.joinWaited }, wave, units)) return null;
+  const rest = { ...state };
+  delete rest.joinWaited;
+  await writeRun(project, moduleName, rest);
+  const prompt = parentStep.prompt || '';
+  return addM12Step(context, parentStep.stepId, joinStep(M12_HEX_USECASE_JOIN_AGENT_NAME, `usecases08-join-${moduleName}-${wave}-again`, '', prompt));
+}
 
 async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, hookSequential: number, args?: string): Promise<mls.msg.AgentIntent[]> {
   const parsed = parseM12StepInvocation(args || step.prompt || '', Number(mls.actualProject || 0));
@@ -28,13 +62,19 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const work = await usecaseWork(io, parsed.module, parsed.force === true, parsed.onlyFunction);
     // A use case still waiting for its first answer keeps the round open: the join does not close without it.
     const first = (await Promise.all(work.filter(item => item.pending).map(item => unitCounts(io, parsed.module, item.name)))).filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts);
-    if (first.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(waitingReason(first.map(item => item.name)), 3000))];
+    if (first.length) {
+      await markJoinWaited(parsed.project, parsed.module, waveNumber(step.planning?.planId || ''));
+      return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(waitingReason(first.map(item => item.name)), 3000))];
+    }
     const { repair, report } = await repairList(io, parsed.module);
     if (!repair.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(report, 3000))];
     const current = waveNumber(step.planning?.planId || '');
     const counts = (await Promise.all(repair.map(name => unitCounts(io, parsed.module, name)))).filter((item): item is NonNullable<typeof item> => item !== null);
     const next = planWave(counts, { wave: current, room: await roundRoom(io, parsed.module), maxWaves: MAX_WAVES });
-    if (next.kind === 'wait') return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${report}\n${waitingReason(next.waiting)}`, 3000))];
+    if (next.kind === 'wait') {
+      await markJoinWaited(parsed.project, parsed.module, current);
+      return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${report}\n${waitingReason(next.waiting)}`, 3000))];
+    }
     if (next.kind === 'ceiling') return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${report}\nWave ceiling ${MAX_WAVES}: stopped. Still open: ${next.open.join(', ')}.`, 3000))];
     if (next.kind === 'settled') return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(report, 3000))];
     const wave = current + 1;

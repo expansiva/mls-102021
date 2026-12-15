@@ -151,3 +151,64 @@ void test('d1_477 s2cb2: the step dispatches for real, answer then join', async 
 void test('d1_477 s2cb2: the step dispatches for real, join then answer', async () => {
   await dispatch(9013, 'pantry', 'join-then-answer');
 });
+
+void test('d1_477 s1kbc: the derived loop schedules one join when the last late answer arrives, and the normal order adds none', async () => {
+  const repairOf = async (project: number, moduleName: string, order: 'late' | 'normal'): Promise<string[]> => {
+    useRealDerivedCompiler();
+    const files = install(project, moduleName);
+    delete files[keyOf({ project, level: 1, folder: `${moduleName}/layer_2_application/derived`, shortName: 'OrderDerived', extension: '.ts' })];
+    const phase = createPhase();
+    const worker = createFn();
+    const join = createJoin();
+    const ctx = context();
+    const run = JSON.stringify({ project, module: moduleName, scope: moduleName, target: '', force: false });
+    const phaseStep = step(4, run, 'derived09-alpha');
+    const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+    const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+    assert.ok(fan && fan.type === 'add-step');
+    const parent = fan.step as mls.msg.AIAgentStep;
+    parent.stepId = 8;
+    const names = [...(fan.executionMode?.args ?? [])];
+    assert.deepEqual(names.sort(), ['Order', 'Shelf']);
+    const children = names.map((name, index) => step(20 + index, name, `fn-${index}`));
+    for (const [index, child] of children.entries()) {
+      const sent = await worker.beforePromptStep!(worker, ctx, parent, child, index, names[index]);
+      assert.equal(sent.some(item => item.type === 'prompt_ready'), true, textOf(sent));
+    }
+    const runKey = keyOf({ project, level: 1, folder: `${moduleName}/pipeline/agentMaterializeL1/derived`, shortName: '_run', extension: '.json' });
+    const mark = (): number | undefined => (JSON.parse(files[runKey].content) as { joinWaited?: number }).joinWaited;
+    const read = async (child: mls.msg.AIAgentStep, hook: number): Promise<mls.msg.AgentIntent[]> => {
+      child.interaction = { payload: [], trace: [], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+      return worker.afterPromptStep!(worker, ctx, parent, child, hook);
+    };
+    const plans = (items: mls.msg.AgentIntent[]): string[] => items.filter(item => item.type === 'add-step').map(item => (item as { step?: mls.msg.AIAgentStep }).step?.planning?.planId ?? '');
+    if (order === 'late') {
+      const early = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, `derived09-join-${moduleName}-1`), 3);
+      assert.equal(early.some(item => item.type === 'add-step'), false);
+      assert.equal(mark(), 1);
+      const first = await read(children[0]!, 4);
+      assert.deepEqual(plans(first), []);
+      assert.equal(mark(), 1);
+      const second = await read(children[1]!, 5);
+      assert.deepEqual(plans(second), [`derived09-join-${moduleName}-1-again`]);
+      assert.equal(mark(), undefined);
+      const again = second.find(item => item.type === 'add-step');
+      assert.ok(again && again.type === 'add-step');
+      const closed = await join.beforePromptStep!(join, ctx, phaseStep, again.step, 6);
+      const repair = closed.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+      return (repair as { executionMode?: { args?: string[] } } | undefined)?.executionMode?.args ?? [];
+    }
+    const first = await read(children[0]!, 4);
+    const second = await read(children[1]!, 5);
+    assert.deepEqual([...plans(first), ...plans(second)], []);
+    assert.equal(mark(), undefined);
+    const closed = await join.beforePromptStep!(join, ctx, phaseStep, step(11, run, `derived09-join-${moduleName}-1`), 6);
+    assert.equal(plans(closed).length, 2);
+    const repair = closed.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+    return (repair as { executionMode?: { args?: string[] } } | undefined)?.executionMode?.args ?? [];
+  };
+  const late = await repairOf(9021, 'ledger', 'late');
+  const normal = await repairOf(9022, 'pantry', 'normal');
+  assert.deepEqual([...late].sort(), ['Order', 'Shelf']);
+  assert.deepEqual([...normal].sort(), [...late].sort());
+});
