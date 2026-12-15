@@ -2,7 +2,7 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
-import { findRoute, readInventoryFromRelease, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { findRoute, readInventoryFromRelease, readInventoryFromStor, type InventoryRoute, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { legacyDefFiles } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
@@ -11,7 +11,7 @@ import { askUnit, inFlight, planWave, roundSettled, waitingReason, type WaveUnit
 import { closeRoute } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
 import { l4NamesFrom, levelTexts, removeStaleDefs } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
 import { readL4Revision, reportToImprove, type Fase3ImproveReport } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
-import { routeSliceInput, sliceChanges, sliceOf, usecaseSliceInput, type Slice } from '/_102021_/l2/agentDefsL1/steps/fase3/l4Slice.js';
+import { contractShape, routeSliceInput, sliceChanges, sliceOf, unionInput, usecaseSliceInput, type Slice } from '/_102021_/l2/agentDefsL1/steps/fase3/l4Slice.js';
 import { needContent, settleAnswer, type SettleResult } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
 import { gapFamily, generationUnfinishedOf, groupGaps, l4KindsOf, groupOf, missingDefinitionOf, type GapGroup4, type L4Kinds, type RouteGap } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
 import {
@@ -94,6 +94,8 @@ export interface Fase3RouteRow {
   /** d1_476: the direct slice of the L4 of the answer kept here, and the L4 revision it was given on. */
   slice?: Slice;
   l4Revision?: string;
+  /** The form of the contract the answer was given on (`contractShape`). */
+  shape?: string;
   /** How the answer of a route asked again was settled against the earlier one. */
   settle?: RouteSettle;
 }
@@ -109,6 +111,9 @@ export interface RouteSettle {
   before: 'recorded' | 'copy' | 'same L4' | 'missing';
   /** `keep=<route>` gave the earlier answer back. */
   explicit?: boolean;
+  /** The form of the contract: `same`, `changed`, or `unknown` (no record: the first half of the old key decided). `text`: only the comment of the contract changed. */
+  contract?: 'same' | 'changed' | 'unknown';
+  contractText?: boolean;
 }
 
 /** The earlier answer of a route, kept in its unit while a new one is asked (`keep=<route>` gives it back). */
@@ -117,6 +122,9 @@ export interface PriorAnswer {
   gaps: NonNullable<L1EndpointDef['gaps']>;
   slice?: Slice;
   revision: string;
+  /** The form of the contract of the earlier answer, and the contract half of its key (contract text and form). */
+  shape?: string;
+  contractKey?: string;
 }
 
 export interface Fase3UsecaseRow {
@@ -169,6 +177,8 @@ export interface Fase3State {
   /** d1_476: the L4 revision of this round (the answers kept or given now are on it), and the one the answers of the round before were on. */
   l4Revision?: string;
   fromL4Revision?: string;
+  /** d1_476 s3: the decision is asked again only for these needs (`endpoint\nneedId`); the others keep the decision they have. */
+  reopen?: { keys: string[]; attempts: number; errors: string[] };
 }
 
 export interface Fase3Decision {
@@ -536,8 +546,14 @@ async function beforeDecide(
     const next = await resumeSteps(context, earlier, step.prompt || '', true);
     return [...(next ?? []), done(context, parentStep, step, hookSequential, 'completed', wanted.length ? `decision kept: the ${wanted.length} needs of the routes without a gap are the ones it decided (no model call)` : 'nothing to decide: no route without a gap has a need (no model call)')];
   }
-  if (earlier.decision?.status === 'accepted') {
-    // The saved decision does not hold: it is asked again, from zero attempts.
+  const carried = earlier.decision?.status === 'accepted' && earlier.decision.basisV === 2 && earlier.decision.basis ? earlier.decision : undefined;
+  if (carried) {
+    // d1_476 s3: the decision is asked again only for the needs that are new or whose content changed; the others keep their decision.
+    const changed = wanted.filter(need => carried.basis?.[`${need.endpoint}\n${need.needId}`] !== needHash(need) || !carried.decisions.some(item => item.endpoint === need.endpoint && item.needId === need.needId));
+    earlier.reopen = { keys: changed.map(need => `${need.endpoint}\n${need.needId}`), attempts: earlier.reopen?.attempts ?? 0, errors: earlier.reopen?.errors ?? [] };
+    await writeState(earlier);
+  } else if (earlier.decision?.status === 'accepted') {
+    // A decision made before the content was the basis does not hold: it is asked again, from zero attempts.
     earlier.decision = undefined;
     recount(earlier);
     await writeState(earlier);
@@ -551,10 +567,11 @@ async function beforeDecide(
   const ports = await readPorts(project, moduleName);
   const catalog = await readCatalog(project, moduleName);
   const gaps = gapsOf(state);
-  const human = renderDecisionPackage(needsOf(state), catalog, ports, await readHexagonal(), gaps);
-  const repair = state.decision?.status === 'repair' && state.decision.errors.length
-    ? `\n\nFix only these errors:\n${state.decision.errors.join('\n')}`
-    : '';
+  // The needs the decision is asked for: all of them, or (d1_476 s3) only the new and changed ones; the use cases of the disk are the existing ones either way.
+  const asked = state.reopen ? needsOf(state).filter(need => state.reopen?.keys.includes(`${need.endpoint}\n${need.needId}`)) : needsOf(state);
+  const human = renderDecisionPackage(asked, catalog, ports, await readHexagonal(), gaps);
+  const errorsOf = state.reopen ? state.reopen.errors : state.decision?.status === 'repair' ? state.decision.errors : [];
+  const repair = errorsOf.length ? `\n\nFix only these errors:\n${errorsOf.join('\n')}` : '';
   const system = await readDecidePrompt();
   return [promptReady(context, parentStep, step, hookSequential, system, human + repair, step.prompt || '', WRITE_DECISION, decisionParameters(gaps))];
 }
@@ -571,17 +588,25 @@ async function afterDecide(
   const state = await readState(project, moduleName);
   if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
   const answered = answeredCall(traceOf(step));
-  const priorAttempts = state.decision?.attempts ?? 0;
+  const partial = state.reopen;
+  const priorAttempts = partial ? partial.attempts : state.decision?.attempts ?? 0;
   // The decision keeps the cost of all its calls, not of the last one only.
   const call = answered ? { ...answered, cost: answered.cost + (state.decision?.cost ?? 0) } : null;
   try {
     const catalog = await readCatalog(project, moduleName);
     const parsed = parseWriteDecision(step.interaction && (step.interaction as { payload?: unknown }).payload);
-    const errors = checkDecision(needsOf(state), catalog, parsed.decisions, parsed.samePurposePairs, gapsOf(state), parsed.gapGroups);
+    const errors = checkDecision(partial ? needsOf(state).filter(need => partial.keys.includes(`${need.endpoint}\n${need.needId}`)) : needsOf(state), catalog, parsed.decisions, parsed.samePurposePairs, gapsOf(state), parsed.gapGroups);
     const attempts = priorAttempts + 1;
     if (errors.length) {
       const failed = attempts >= 2;
-      state.decision = decisionState(failed ? 'failed' : 'repair', attempts, errors, [], [], call);
+      if (partial && !failed) {
+        // The decision of the other needs is kept: only the ones asked are repaired.
+        partial.attempts = attempts;
+        partial.errors = errors;
+      } else {
+        state.decision = decisionState(failed ? 'failed' : 'repair', attempts, errors, [], [], call);
+        state.reopen = undefined;
+      }
       if (failed) state.active = false;
       await writeState(state);
     await writeCbCost(state);
@@ -593,15 +618,29 @@ async function afterDecide(
       }
       return [done(context, parentStep, step, hookSequential, 'failed', errors.join('; '))];
     }
-    state.decision = { ...decisionState('accepted', attempts, [], parsed.decisions, parsed.samePurposePairs, call, parsed.gapGroups), basis: basisOf(state), basisV: 2 };
+    // The rows of the needs asked again are replaced; the others stay as they were decided (d1_476 s3).
+    const keep = partial && state.decision ? state.decision : null;
+    const asked = new Set(partial?.keys ?? []);
+    const rows = keep ? [...keep.decisions.filter(item => !asked.has(`${item.endpoint}\n${item.needId}`)), ...parsed.decisions] : parsed.decisions;
+    const pairs = keep ? [...keep.samePurposePairs, ...parsed.samePurposePairs] : parsed.samePurposePairs;
+    state.decision = { ...decisionState('accepted', attempts, [], rows, pairs, call, parsed.gapGroups), basis: basisOf(state), basisV: 2 };
+    state.reopen = undefined;
     const report = decisionReport(parsed.decisions, parsed.samePurposePairs, state.decision.model, state.decision.cost, parsed.gapGroups);
+    if (keep) {
+      // The use cases of the needs asked again start from zero (they are `new` or `extend`); the others stay as they are, and the use cases follow like a resumed round.
+      for (const item of parsed.decisions) if (item.kind !== 'reuse' && item.usecase) await writeUnit(project, moduleName, usecaseShort(item.usecase), emptyUnit());
+      await writeState(state);
+      await writeCbCost(state);
+      const next = await resumeSteps(context, state, step.prompt || '', true);
+      return [...(next ?? []), done(context, parentStep, step, hookSequential, 'completed', report)];
+    }
     if (state.until === 'decide') {
       state.active = false;
       await writeState(state);
     await writeCbCost(state);
       return [done(context, parentStep, step, hookSequential, 'completed', report)];
     }
-    const pending = openUsecases(state);
+    const pending = await openUsecases(state);
     // `calls=<n>` is the cap of the round: step 3 needs one call per use case and the round has used `state.calls`. A round that needs more stops here, with the reason, before any prompt.
     if (state.cap !== undefined && pending.length > state.limit - state.calls) {
       const reason = `call cap reached: step 3 (${pending.join(', ')}) needs ${pending.length} model calls (cap ${state.cap}, the round has used ${state.calls})`;
@@ -635,7 +674,13 @@ async function afterDecide(
     const attempts = priorAttempts + 1;
     const message = error instanceof Error ? error.message : String(error);
     const failed = attempts >= 2;
-    state.decision = decisionState(failed ? 'failed' : 'repair', attempts, [message], [], [], call);
+    if (partial && !failed) {
+      partial.attempts = attempts;
+      partial.errors = [message];
+    } else {
+      state.decision = decisionState(failed ? 'failed' : 'repair', attempts, [message], [], [], call);
+      state.reopen = undefined;
+    }
     if (failed) state.active = false;
     await writeState(state);
     await writeCbCost(state);
@@ -988,7 +1033,7 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
   const waiting: string[] = [];
   let settled = 0;
   const ctx: SettleContext = { before: new Map() };
-  for (const name of openUsecases(state)) {
+  for (const name of await openUsecases(state)) {
     // A unit that is settled (accepted, or failed after two answers) is kept: it was paid for and a failure is not asked a third time.
     // A unit with a prompt in flight is kept too: it is not reset and not asked again. Anything else starts again.
     const unit = await readUnit(state.project, state.moduleName, usecaseShort(name));
@@ -1072,6 +1117,11 @@ async function usecaseRedoReason(state: Fase3State, name: string, unit: Fase3Uni
     }
   }
   const changes = sliceChanges(beforeSlice, nowSlice);
+  // The form of the contract of a route it serves changed (d1_476 s2b): the route was asked again and its settling says so.
+  for (const serve of def.serves) {
+    const served = state.routes.find(item => item.routeId === serve.endpoint);
+    if (served?.settle?.directChanges.includes('contract:shape')) changes.push(`contract:${serve.endpoint}`);
+  }
   if (changes.length) return `direct slice changed: ${changes.join(', ')}`;
   const ports = await readPorts(state.project, state.moduleName);
   const needs = needsOf(state).filter(need => state.decision?.decisions.some(item => item.usecase === name && item.endpoint === need.endpoint && item.needId === need.needId));
@@ -1079,22 +1129,33 @@ async function usecaseRedoReason(state: Fase3State, name: string, unit: Fase3Uni
   return errors.length ? `no longer passes the conference: ${errors[0]}` : null;
 }
 
-function openUsecases(state: Fase3State): string[] {
-  const rows: Fase3UsecaseRow[] = [];
-  const seen = new Set<string>();
+/**
+ * The use cases of the decision. A `reuse` stays a reuse (no call) when the use case already serves the need (`serves` of its def names the endpoint and the `needId`);
+ * a `reuse` outside its `serves` is an `extend`, which is who writes the `serves` (d1_476 s4), keeping the ones it has.
+ */
+async function openUsecases(state: Fase3State): Promise<string[]> {
+  const byName = new Map<string, DecisionRow[]>();
   for (const decision of liveDecisions(state)) {
-    if (!decision.usecase || seen.has(decision.usecase)) continue;
-    seen.add(decision.usecase);
-    if (decision.kind === 'reuse') {
-      rows.push({ name: decision.usecase, reason: 'kept', status: 'kept', attempts: 0, errors: [] });
+    if (!decision.usecase) continue;
+    byName.set(decision.usecase, [...(byName.get(decision.usecase) ?? []), decision]);
+  }
+  const rows: Fase3UsecaseRow[] = [];
+  for (const [name, list] of byName) {
+    if (list.every(item => item.kind === 'reuse')) {
+      const def = await readUsecaseDef(state.project, state.moduleName, name);
+      const outside = list.filter(item => !def?.serves.some(serve => serve.endpoint === item.endpoint && serve.needId === item.needId));
+      rows.push(outside.length
+        ? { name, reason: 'extend', status: 'pending', attempts: 0, errors: [], redo: `reuse outside its serves: ${outside.map(item => `${item.endpoint} ${item.needId}`).join(', ')}` }
+        : { name, reason: 'kept', status: 'kept', attempts: 0, errors: [] });
     } else {
-      rows.push({ name: decision.usecase, reason: decision.kind, status: 'pending', attempts: 0, errors: [] });
+      rows.push({ name, reason: list.some(item => item.kind === 'extend') ? 'extend' : 'new', status: 'pending', attempts: 0, errors: [] });
     }
   }
   state.usecases = rows;
   const pending = rows.filter(row => row.status === 'pending').map(row => row.name);
   state.limit = state.cap !== undefined ? state.cap : 2 * state.routes.length + 2 + 2 * pending.length;
-  state.active = pending.length > 0;
+  // The round goes on to step 4 even when no use case is asked (every one is a reuse that closes): step 4 closes it.
+  state.active = true;
   return pending;
 }
 
@@ -1119,6 +1180,7 @@ interface Fase3UnitFile {
   prior?: PriorAnswer;
   slice?: Slice;
   l4Revision?: string;
+  shape?: string;
   settled?: boolean;
   settle?: RouteSettle;
   served?: Record<string, string>;
@@ -1165,6 +1227,7 @@ async function readUnit(project: number, moduleName: string, shortName: string):
     ...(row.prior ? { prior: row.prior } : {}),
     ...(row.slice ? { slice: row.slice } : {}),
     ...(typeof row.l4Revision === 'string' ? { l4Revision: row.l4Revision } : {}),
+    ...(typeof row.shape === 'string' ? { shape: row.shape } : {}),
     ...(row.settled ? { settled: true } : {}),
     ...(row.settle ? { settle: row.settle } : {}),
     ...(row.served ? { served: row.served } : {}),
@@ -1212,28 +1275,59 @@ async function settleRoute(state: Fase3State, row: Fase3RouteRow, file: Fase3Uni
   if (!prior || !file.needs) return;
   const now = await inventoryNow(state, ctx);
   const usecases = await usecasesOfRoute(state, row.routeId);
+  const answers = [{ needs: prior.needs, gaps: prior.gaps }, { needs: file.needs, gaps: file.gaps ?? [] }];
+  // One set of names: what the two answers cite, read in the L4 of before and in the one of now. The model cites other names at each answer, and that is no change of the L4:
+  // a name changed only when its hash is not the same in the two L4.
+  const names = (inventory: ModuleInventory) => answers.map(answer => routeSliceInput(inventory, row.routeId, answer.needs, answer.gaps, usecases));
   let before: RouteSettle['before'] = 'missing';
-  let beforeSlice: Slice | null = prior.slice ?? null;
-  if (beforeSlice) before = 'recorded';
-  else if (prior.revision && prior.revision === state.l4Revision) {
-    // The L4 is the one the earlier answer was given on: its slice is the one of the earlier answer read in the L4 of now.
-    beforeSlice = sliceOf(now, routeSliceInput(now, row.routeId, prior.needs, prior.gaps, usecases));
+  let changes: string[];
+  if (prior.revision && prior.revision === state.l4Revision) {
     before = 'same L4';
+    changes = [];
   } else {
     const copy = await inventoryBefore(state, ctx, prior.revision);
     if (copy) {
-      beforeSlice = sliceOf(copy, routeSliceInput(copy, row.routeId, prior.needs, prior.gaps, usecases));
+      // The copy has preference over the slice recorded: the recorded one has not the names that only the new answer cites.
+      const union = unionInput([...names(now), ...names(copy)]);
+      changes = sliceChanges(sliceOf(copy, union), sliceOf(now, union));
       before = 'copy';
+    } else if (prior.slice) {
+      // Only the slice recorded: a name it has no record of counts as changed.
+      changes = sliceChanges(prior.slice, sliceOf(now, unionInput(names(now))));
+      before = 'recorded';
+    } else {
+      changes = sliceChanges(null, {});
     }
   }
-  const nowSlice = sliceOf(now, routeSliceInput(now, row.routeId, file.needs, file.gaps ?? [], usecases));
-  const result: SettleResult = settleAnswer({ oldNeeds: prior.needs, oldGaps: prior.gaps, newNeeds: file.needs, newGaps: file.gaps ?? [], directChanges: sliceChanges(beforeSlice, nowSlice) });
+  // The form of the contract is direct too (d1_476 s2b); only its comment is not.
+  const found = now.routes.find(item => item.routeId === row.routeId);
+  const shape = found ? contractShape(found) : '';
+  const newContractKey = (row.key ?? '').split(':')[0] ?? '';
+  let contract: NonNullable<RouteSettle['contract']> = 'same';
+  if (prior.shape) contract = prior.shape === shape ? 'same' : 'changed';
+  else contract = prior.contractKey && prior.contractKey === newContractKey ? 'same' : 'unknown';
+  if (contract !== 'same') changes = [...changes, 'contract:shape'];
+  const contractText = contract === 'same' && Boolean(prior.contractKey) && prior.contractKey !== newContractKey;
+  const result: SettleResult = settleAnswer({ oldNeeds: prior.needs, oldGaps: prior.gaps, newNeeds: file.needs, newGaps: file.gaps ?? [], directChanges: changes });
   file.needs = result.needs;
   file.gaps = result.gaps;
-  file.slice = result.keep === 'prior' ? beforeSlice ?? nowSlice : nowSlice;
+  file.slice = sliceOf(now, routeSliceInput(now, row.routeId, result.needs, result.gaps, usecases));
+  file.shape = shape;
   file.l4Revision = state.l4Revision ?? '';
   file.settled = true;
-  file.settle = { keep: result.keep, contentSame: result.contentSame, hadGap: result.hadGap, directChanges: result.directChanges, withoutDirectCause: result.withoutDirectCause, changedNeeds: result.changedNeeds, before };
+  file.settle = { keep: result.keep, contentSame: result.contentSame, hadGap: result.hadGap, directChanges: result.directChanges, withoutDirectCause: result.withoutDirectCause, changedNeeds: result.changedNeeds, before, contract, ...(contractText ? { contractText: true } : {}) };
+  await writeUnit(state.project, state.moduleName, routeShort(row.routeId), file);
+}
+
+/** An answer with no earlier one to be settled against: the slice and the form of the contract it was given on are recorded, for the next round. */
+async function recordRoute(state: Fase3State, row: Fase3RouteRow, file: Fase3UnitFile, ctx: SettleContext): Promise<void> {
+  if (!file.needs) return;
+  const now = await inventoryNow(state, ctx);
+  const found = now.routes.find(item => item.routeId === row.routeId);
+  file.slice = sliceOf(now, routeSliceInput(now, row.routeId, file.needs, file.gaps ?? [], await usecasesOfRoute(state, row.routeId)));
+  file.shape = found ? contractShape(found) : '';
+  file.l4Revision = state.l4Revision ?? '';
+  file.settled = true;
   await writeUnit(state.project, state.moduleName, routeShort(row.routeId), file);
 }
 
@@ -1243,7 +1337,7 @@ async function mergeRouteFiles(state: Fase3State): Promise<void> {
     if (row.reason === 'kept') continue;
     const file = await readUnit(state.project, state.moduleName, routeShort(row.routeId));
     if (!file) continue;
-    if (file.status === 'accepted' && file.prior && !file.settled) await settleRoute(state, row, file, ctx);
+    if (file.status === 'accepted' && !file.settled) await (file.prior ? settleRoute(state, row, file, ctx) : recordRoute(state, row, file, ctx));
     row.attempts = file.attempts;
     row.modelCalls = file.calls;
     row.errors = file.errors;
@@ -1255,6 +1349,7 @@ async function mergeRouteFiles(state: Fase3State): Promise<void> {
     if (file.unavailable) row.unavailable = file.unavailable;
     if (file.ready !== undefined) row.ready = file.ready;
     if (file.slice) row.slice = file.slice;
+    if (file.shape) row.shape = file.shape;
     if (file.l4Revision) row.l4Revision = file.l4Revision;
     if (file.settle) row.settle = file.settle;
   }
@@ -1639,7 +1734,7 @@ async function keepEarlierAnswers(project: number, moduleName: string, names: re
 /** The earlier answer of a route, from the round before or from the unit (a round that did not settle it): kept in the unit while the model is asked again. */
 function priorFor(previous: Fase3State | null, routeId: string, fromRevision: string, unit: Fase3UnitFile | null): { prior?: PriorAnswer } {
   const row = previous?.routes.find(item => item.routeId === routeId && item.needs?.length);
-  if (row?.needs) return { prior: { needs: row.needs, gaps: row.gaps ?? [], ...(row.slice ? { slice: row.slice } : {}), revision: row.l4Revision ?? fromRevision } };
+  if (row?.needs) return { prior: { needs: row.needs, gaps: row.gaps ?? [], ...(row.slice ? { slice: row.slice } : {}), ...(row.shape ? { shape: row.shape } : {}), ...(row.key ? { contractKey: row.key.split(':')[0] } : {}), revision: row.l4Revision ?? fromRevision } };
   return unit?.prior ? { prior: unit.prior } : {};
 }
 
@@ -1956,12 +2051,14 @@ async function readPorts(project: number, moduleName: string): Promise<PortFunct
   return found;
 }
 
-function contractSlice(item: { route: { input: string; output: string; jsdoc?: { raw?: string }; rules: string[] } }): string {
+function contractSlice(item: InventoryRoute): string {
+  // The interfaces the route names are part of what it asks (d1_476 s2b): a type that changes, or a field that turns optional, changes the key.
   return JSON.stringify({
     input: item.route.input,
     output: item.route.output,
     jsdoc: item.route.jsdoc?.raw ?? '',
     rules: item.route.rules,
+    shape: contractShape(item),
   });
 }
 

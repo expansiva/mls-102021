@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/l4Slice.ts" enhancement="_blank"/>
 
 import type { L1Need, L1Gap, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import type { InventoryRoute, ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 
 /** The direct slice of the L4 of a route or a use case: one hash per name (`entity:X`, `rule:R`, `grant:G`, `event:E`). d1_476. */
@@ -117,4 +117,37 @@ export function sliceChanges(before: Slice | null, now: Slice): string[] {
   if (!before) return ['(no slice of the L4 of before)'];
   const names = new Set([...Object.keys(before), ...Object.keys(now)]);
   return [...names].filter(name => before[name] !== now[name]).sort();
+}
+
+/** The names of several inputs together: what any of them cites (d1_476 s2b: the answer of before and the answer of now are read as one set of names). */
+export function unionInput(inputs: readonly SliceInput[]): SliceInput {
+  const out = emptyInput();
+  for (const input of inputs) {
+    for (const name of input.entities) out.entities.add(name);
+    for (const name of input.rules) out.rules.add(name);
+    for (const name of input.grants) out.grants.add(name);
+    for (const name of input.events) out.events.add(name);
+  }
+  return out;
+}
+
+/** The interfaces a text names, and the ones those name in turn. */
+function referencedProjections(route: InventoryRoute): Array<{ name: string; body: string }> {
+  const byName = new Map(route.projections.map(item => [item.name, item.body]));
+  const found = new Map<string, string>();
+  const visit = (text: string): void => {
+    for (const word of text.match(/[A-Za-z_][A-Za-z0-9_]*/gu) ?? []) {
+      const body = byName.get(word);
+      if (body === undefined || found.has(word)) continue;
+      found.set(word, body);
+      visit(body);
+    }
+  };
+  visit(`${route.route.input} ${route.route.output}`);
+  return [...found.entries()].sort((left, right) => left[0].localeCompare(right[0])).map(([name, body]) => ({ name, body }));
+}
+
+/** The form of the contract of a route: kind, write, input, output and the interfaces they use; never the comment (JSDoc). */
+export function contractShape(route: InventoryRoute): string {
+  return hashOf({ kind: route.route.kind, writes: route.route.writes ?? '', input: route.route.input, output: route.route.output, interfaces: referencedProjections(route) });
 }

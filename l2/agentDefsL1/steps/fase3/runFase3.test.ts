@@ -398,10 +398,11 @@ void test('fase3 decide runs after the join, sees the catalog, and skips a route
   assert.equal(state?.decision?.status, 'accepted');
   assert.equal(state?.decision?.model, 'grok-reason');
   const fanOut = accepted.find(item => (item as { step?: { progress?: unknown; planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-usecase' && (item as { step?: { progress?: unknown } }).step?.progress) as { executionMode?: { args: string[]; maxParallel: number } };
-  assert.deepEqual(fanOut.executionMode?.args, ['saveWidget']);
+  // d1_476 s4: the use case of the catalog does not serve this need (its `serves` is empty), so the `reuse` is an `extend` and asks the model, which writes the `serves`.
+  assert.deepEqual(fanOut.executionMode?.args, ['loadWidgets', 'saveWidget']);
   assert.equal(fanOut.executionMode?.maxParallel, 10);
   assert.equal(state?.active, true);
-  assert.equal(state?.limit, 2 * 2 + 2 + 2 * 1);
+  assert.equal(state?.limit, 2 * 2 + 2 + 2 * 2);
 
   const failedHost = installStudio();
   seedModule(failedHost.files);
@@ -1676,7 +1677,9 @@ void test('d1_475 s6: the saved decision holds when the asked route comes back w
   // Another need, no gap (the rules it applies changed): the decision is asked again.
   const other = await secondRound([{ ...goodLoad[0], rules: [] }]);
   assert.equal(other.promptAsked, true);
-  assert.equal(other.state?.decision, undefined);
+  // d1_476 s3: only the need that changed is asked; the decision of the others stays.
+  assert.equal(other.state?.reopen?.keys.length, 1);
+  assert.equal(other.state?.decision?.status, 'accepted');
 });
 
 void test('d1_475 s5: the report goes to the Improve with the group of the missing thing, priority must, the revision and a request; the filter on the names of the L4 does not apply', async () => {
@@ -1915,13 +1918,23 @@ void test('d1_476 s2: the content changed and nothing direct did: the new answer
   assert.equal(run.state.routes.find(row => row.routeId.endsWith('.save'))?.settle?.keep, 'prior');
 });
 
-void test('d1_476 s1: the revision of the answers has no copy on the disk: everything counts as changed, and the row says so', async () => {
-  const run = await l4Round({ mutate: touchNote, copy: false });
-  for (const row of run.state.routes) {
-    assert.equal(row.settle?.before, 'missing');
-    assert.equal(row.settle?.keep, 'new');
-    assert.deepEqual(row.settle?.directChanges, ['(no slice of the L4 of before)']);
+void test('d1_476 s1: the revision of the answers has no copy on the disk: the slice recorded with the answer decides; a name it has no record of counts as changed', async () => {
+  // Nothing of the L4 that the routes use changed: the answers stay, with the slice recorded as the before.
+  const same = await l4Round({ mutate: touchNote, copy: false });
+  for (const row of same.state.routes) {
+    assert.equal(row.settle?.before, 'recorded');
+    assert.equal(row.settle?.keep, 'prior');
   }
+  // A rule they cite changed: the recorded hash is not the one of now.
+  const rule = await l4Round({ mutate: touchKeep, copy: false });
+  for (const row of rule.state.routes) {
+    assert.equal(row.settle?.before, 'recorded');
+    assert.deepEqual(row.settle?.directChanges, ['rule:keep']);
+    assert.equal(row.settle?.keep, 'new');
+  }
+  // A name that only the new answer cites has no record: it counts as changed.
+  const unseen = await l4Round({ mutate: touchNote, copy: false, load: [{ ...goodLoad[0], interpretations: [{ reading: 'r', basedOn: ['unused'] }] }] });
+  assert.deepEqual(unseen.state.routes.find(row => row.routeId.endsWith('.load'))?.settle?.directChanges, ['rule:unused']);
 });
 
 void test('d1_476 s2: the round records the L4 revision, and a route with a gap always receives the new answer', async () => {
@@ -1962,4 +1975,181 @@ void test('d1_476 s2: keep=<route> gives the earlier answer back, explicit and r
   assert.equal(out.some(item => item.type === 'prompt_ready'), false);
   const none = await run.round.agent.beforePromptImplicit!(meta(), context(`${run.round.command} keep=${MODULE}.rows.nothing`), `${run.round.command} keep=${MODULE}.rows.nothing`);
   assert.match(JSON.stringify(none), /no earlier answer of that route is kept/);
+});
+
+// ---- d1_476 s2b: the names the model cites are no change of the L4; the form of the contract is direct ----
+
+const contractKey = (): string => fileKey({ project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'rows', extension: '.defs.ts' });
+const editContract = (from: string, to: string) => (host: Host): void => {
+  assert.ok(host.files[contractKey()].content.includes(from), `the contract has ${from}`);
+  host.files[contractKey()].content = host.files[contractKey()].content.replace(from, to);
+};
+const touchUnused = (host: Host): void => {
+  const key = l4Key(MODULE, 'rules');
+  host.files[key].content = host.files[key].content.replace('A rule nobody cites', 'A rule that somebody will cite now');
+};
+const citesUnused = (need: Record<string, unknown>) => [{ ...need, interpretations: [{ reading: 'a reading that cites another name', basedOn: ['SomePort.read', 'unused'] }] }];
+
+void test('d1_476 s2b: the same content with readings that cite other names, and the same L4: the earlier answer stays', async () => {
+  const run = await l4Round({ mutate: touchNote, load: citesUnused(goodLoad[0]), save: citesUnused(goodSave[0]) });
+  for (const row of run.state.routes) {
+    assert.equal(row.settle?.before, 'copy');
+    assert.deepEqual(row.settle?.directChanges, [], `${row.routeId}: the name the model cites now is no change`);
+    assert.equal(row.settle?.keep, 'prior');
+    assert.deepEqual(row.needs, run.before.routes.find(item => item.routeId === row.routeId)?.needs);
+  }
+});
+
+void test('d1_476 s2b: a name that only the new answer cites and that changed in the L4: the new answer enters', async () => {
+  const run = await l4Round({ mutate: touchUnused, load: citesUnused(goodLoad[0]) });
+  const load = run.state.routes.find(row => row.routeId.endsWith('.load'))!;
+  assert.deepEqual(load.settle?.directChanges, ['rule:unused']);
+  assert.equal(load.settle?.keep, 'new');
+  // The save route does not cite it: it stays.
+  assert.equal(run.state.routes.find(row => row.routeId.endsWith('.save'))?.settle?.keep, 'prior');
+});
+
+void test('d1_476 s2b: the type of a parameter changes: the new answer enters and the use case that serves it is asked again', async () => {
+  const run = await l4Round({ mutate: editContract('input: { code: string };', 'input: { code: number };') });
+  const save = run.state.routes.find(row => row.routeId.endsWith('.save'))!;
+  assert.equal(save.settle?.contract, 'changed');
+  assert.deepEqual(save.settle?.directChanges, ['contract:shape']);
+  assert.equal(save.settle?.keep, 'new');
+  assert.equal(run.state.routes.find(row => row.routeId.endsWith('.load'))?.reason, 'kept', 'the other route has the same form and the same key: it is not even asked');
+  const saveWidget = run.state.usecases?.find(row => row.name === 'saveWidget');
+  assert.equal(saveWidget?.reason, 'extend');
+  assert.match(saveWidget?.redo ?? '', /contract:alpha\.rows\.save/);
+  const listWidgets = run.state.usecases?.find(row => row.name === 'listWidgets');
+  assert.equal(listWidgets?.redo, undefined, 'a use case of a route that did not change is not asked again');
+  assert.equal(listWidgets?.carried, true);
+});
+
+void test('d1_476 s2b: a field of the output turns optional (an interface of the contract): the routes that name it are new, and their use cases are asked again', async () => {
+  const run = await l4Round({ mutate: editContract('  id: string;\n}', '  id?: string;\n}') });
+  for (const row of run.state.routes) {
+    assert.equal(row.settle?.contract, 'changed', row.routeId);
+    assert.equal(row.settle?.keep, 'new');
+  }
+  assert.equal(run.state.usecases?.every(row => row.reason === 'extend'), true);
+});
+
+void test('d1_476 s2b: only the comment of the contract changed: the answer stays, and the row says the text of the contract changed', async () => {
+  const run = await l4Round({ mutate: editContract('Purpose: Save a widget.', 'Purpose: Save a widget, and say so.') });
+  const save = run.state.routes.find(row => row.routeId.endsWith('.save'))!;
+  assert.equal(save.settle?.contract, 'same');
+  assert.equal(save.settle?.contractText, true);
+  assert.deepEqual(save.settle?.directChanges, []);
+  assert.equal(save.settle?.keep, 'prior');
+  assert.equal(run.next.some(item => isPlan(item, 'fase3-usecase')), false);
+});
+
+// ---- d1_476 s3: the decision is asked only for the needs that are new or changed ----
+
+void test('d1_476 s3: a need changed: the package of the decision carries that need only, the use cases of the disk are the existing ones, and the decision of the others stays', async () => {
+  const run = await l4Round({ mutate: touchNote, load: [{ ...goodLoad[0], rules: [] }] });
+  const prompt = (run.next.find(item => item.type === 'prompt_ready') as { humanPrompt?: string } | undefined)?.humanPrompt ?? '';
+  assert.match(prompt, /List widgets/, 'the need that changed');
+  const needs = prompt.split('# Gaps')[0];
+  assert.doesNotMatch(needs, /"needId":"save"/, 'the need that did not change is not asked again');
+  assert.match(prompt, /listWidgets/);
+  assert.match(prompt, /saveWidget/, 'the use cases of the disk are in the package as the existing ones');
+  assert.equal(run.state.reopen?.keys.length, 1);
+  assert.equal(run.state.decision?.status, 'accepted');
+  const kept = run.state.decision?.decisions.find(item => item.endpoint.endsWith('.save'));
+  // The model answers for the one need: extend the use case that exists.
+  const decide = run.joined.find(item => isPlan(item, 'fase3-decide')) as { step: mls.msg.AIAgentStep };
+  const decided = await run.round.agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide.step,
+    stepId: 9,
+    interaction: decisionAnswer([{ endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'extend', usecase: 'listWidgets' }]),
+  } as mls.msg.AIAgentStep, 10);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.reopen, undefined);
+  assert.deepEqual(state?.decision?.decisions.find(item => item.endpoint.endsWith('.save')), kept, 'the decision of the need that did not change is the one it had');
+  assert.equal(state?.decision?.decisions.find(item => item.endpoint.endsWith('.load'))?.kind, 'extend');
+  // Only the use case of the need asked again is asked; the other stays.
+  const fan = decided.find(item => (item as { executionMode?: { args?: string[] } }).executionMode?.args) as { executionMode: { args: string[] } };
+  assert.deepEqual(fan.executionMode.args, ['listWidgets']);
+});
+
+void test('d1_476 s3: a need that is new, with use cases already on the disk: one need in the package', async () => {
+  const run = await l4Round({ mutate: touchNote, load: [{ ...goodLoad[0], needId: 'listTwo', rules: [] }, { ...goodLoad[0], needId: 'listOne' }] });
+  // The need that matches the old content takes the old id; the one with another content is asked.
+  const prompt = (run.next.find(item => item.type === 'prompt_ready') as { humanPrompt?: string } | undefined)?.humanPrompt ?? '';
+  assert.doesNotMatch(prompt.split('# Gaps')[0], /"needId":"save"/);
+  assert.ok(run.state.reopen && run.state.reopen.keys.length >= 1);
+});
+
+// ---- d1_476 s4: a reuse that closes ----
+
+function setServes(host: Host, name: string, serves: unknown[]): void {
+  const key = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: name, extension: '.defs.ts' });
+  const text = host.files[key].content;
+  const start = text.indexOf('= ') + 2;
+  const end = text.indexOf(' as const', start);
+  const def = JSON.parse(text.slice(start, end)) as Record<string, unknown>;
+  def.serves = serves;
+  host.files[key].content = `${text.slice(0, start)}${JSON.stringify(def, null, 2)}${text.slice(end)}`;
+}
+
+async function redecideRound(round: Awaited<ReturnType<typeof wholeRound>>): Promise<{ decide: mls.msg.AIAgentStep; intents: mls.msg.AgentIntent[] }> {
+  const command = `${round.command} redecide`;
+  const intents = await round.agent.beforePromptImplicit!(meta(), context(command), command);
+  const decide = stepOf(intents, 'fase3-decide');
+  return { decide, intents };
+}
+
+void test('d1_476 s4: a reuse of a use case that serves the need needs no call, and the routes close ready', async () => {
+  const round = await wholeRound();
+  const { decide } = await redecideRound(round);
+  const asked = await round.agent.beforePromptStep!(meta(), context(''), parent(), decide, 20);
+  assert.equal(asked.some(item => item.type === 'prompt_ready'), true);
+  const decided = await round.agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide,
+    stepId: 21,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'reuse', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'reuse', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 22);
+  assert.equal(decided.some(item => (item as { executionMode?: unknown }).executionMode), false, 'no use case is asked');
+  const endpoints = stepOf(decided, 'fase3-endpoints');
+  const closed = await round.agent.beforePromptStep!(meta(), context(''), parent(), endpoints, 23);
+  assert.equal((closed.find(item => item.type === 'update-status') as { status: string }).status, 'completed', JSON.stringify([(closed.find(item => item.type === 'update-status') as { traceMsg: string }).traceMsg.slice(0, 400), (await readState(PROJECT, MODULE))?.routes.map(r => r.errors)]));
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.routes.every(row => row.ready), true);
+  assert.equal(state?.usecases?.every(row => row.status === 'kept'), true);
+});
+
+void test('d1_476 s4: a reuse outside the serves of the use case becomes an extend: one call, the serves it had are kept, and the routes close ready', async () => {
+  const round = await wholeRound();
+  // The use case exists and serves another endpoint, not this need.
+  setServes(round.host, 'saveWidget', [{ endpoint: `${MODULE}.rows.other`, needId: 'old', args: { code: 'code' } }]);
+  const { decide } = await redecideRound(round);
+  await round.agent.beforePromptStep!(meta(), context(''), parent(), decide, 20);
+  const decided = await round.agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide,
+    stepId: 21,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'reuse', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'reuse', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 22);
+  const fan = decided.find(item => (item as { executionMode?: { args?: string[] } }).executionMode?.args) as { executionMode: { args: string[] }; step: mls.msg.AIAgentStep };
+  assert.deepEqual(fan.executionMode.args, ['saveWidget'], 'only the use case that does not serve the need is asked');
+  const row = (await readState(PROJECT, MODULE))?.usecases?.find(item => item.name === 'saveWidget');
+  assert.equal(row?.reason, 'extend');
+  assert.match(row?.redo ?? '', /reuse outside its serves/);
+  const asked = await round.agent.beforePromptStep!(meta(), context(''), parent(), fan.step, 24, 'saveWidget');
+  assert.equal(asked.some(item => item.type === 'prompt_ready'), true, 'one call');
+  await round.agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 24, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, usecase: 'saveWidget' }), interaction: usecaseAnswer({ ...saveBody(), serves: [...(saveBody().serves as unknown[]), { endpoint: `${MODULE}.rows.other`, needId: 'old', args: { code: 'code' } }] }) } as mls.msg.AIAgentStep, 25);
+  const usecaseJoin = decided.find(item => (item as { step?: { prompt?: string } }).step?.prompt?.includes('"join":"usecases"')) as { step: mls.msg.AIAgentStep };
+  const closed = await round.agent.beforePromptStep!(meta(), context(''), parent(), usecaseJoin.step, 26);
+  const endpoints = stepOf(closed, 'fase3-endpoints');
+  const ready = await round.agent.beforePromptStep!(meta(), context(''), parent(), endpoints, 27);
+  assert.equal((ready.find(item => item.type === 'update-status') as { status: string }).status, 'completed', JSON.stringify((await readState(PROJECT, MODULE))?.routes.map(r => [r.routeId, r.status, r.errors])));
+  assert.equal((await readState(PROJECT, MODULE))?.routes.every(r => r.ready), true);
+  const key = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'saveWidget', extension: '.defs.ts' });
+  assert.match(round.host.files[key].content, /alpha\.rows\.other/, 'the serves it had are kept');
+  assert.match(round.host.files[key].content, /alpha\.rows\.save/, 'and the one of this need is written');
 });
