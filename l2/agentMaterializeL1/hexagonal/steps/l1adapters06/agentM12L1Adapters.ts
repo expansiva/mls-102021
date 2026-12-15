@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1Adapters.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1Adapters.ts" enhancement="_blank"/>
 
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_BUILD, M12_L1ADAPTER_FN_AGENT_NAME, M12_L1ADAPTER_JOIN_AGENT_NAME, M12_L1ADAPTERS_AGENT_NAME, clip, errorText, parseM12StepInvocation, runArgsJson } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
@@ -6,13 +6,13 @@ import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/hel
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { MAX_PARALLEL, emitTables, fanoutStep, freeLostFunction, functionCounts, functionWork, joinStep, openAdapterRun, planJoin, resetFunctionRound } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { MAX_PARALLEL, emitTables, fanoutStep, freeLostFunction, functionCounts, functionWork, joinStep, openAdapterRun, planJoin, resetFunctionRound } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
   return {
     agentName: M12_L1ADAPTERS_AGENT_NAME,
     agentProject: 102021,
-    agentFolder: 'agentMaterializeL1/steps/l1adapters06',
+    agentFolder: 'agentMaterializeL1/hexagonal/steps/l1adapters06',
     agentDescription: 'Materialize l1 tables by code and one adapter method per model call',
     visibility: 'private',
     beforePromptStep,

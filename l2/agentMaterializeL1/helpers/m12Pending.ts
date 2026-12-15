@@ -22,7 +22,7 @@ import { ADAPTER_SPEC } from '/_102021_/l2/agentMaterializeL1/steps/adapter17/ag
 import { EXTERNAL_SPEC } from '/_102021_/l2/agentMaterializeL1/steps/external15/agentM12ExternalUnit.js';
 import type { M12ModelLayerSpec } from '/_102021_/l2/agentMaterializeL1/helpers/m12ModelUnits.js';
 import { storExists, writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
-import { pendingAdapterArgs } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { pendingAdapterArgs } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 
 const SPEC_OF_LAYER: Record<string, M12ModelLayerSpec> = { external: EXTERNAL_SPEC, adapter: ADAPTER_SPEC, usecases: USECASE_SPEC, workflows: WORKFLOW_SPEC, requests: REQUEST_SPEC };
 

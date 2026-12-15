@@ -27,13 +27,13 @@ import {
   RUNTIME_SIGNATURE_FILES,
   writesAllowedByCapability,
   type AcceptedFunction,
-} from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
-import { emitPort } from '/_102021_/l2/agentMaterializeL1/emitters/portEmitter.js';
-import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
-import { emitTable, materializeTableFile } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
+} from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
+import { emitPort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
+import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
+import { emitTable, materializeTableFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 
-const INPUT = fileURLToPath(new URL('../../agentDefsL1/fixtures/manutencaoFrota/input/l4/manutencaoFrota/', import.meta.url));
-const MLS = fileURLToPath(new URL('../../../../', import.meta.url));
+const INPUT = fileURLToPath(new URL('../../../agentDefsL1/fixtures/manutencaoFrota/input/l4/manutencaoFrota/', import.meta.url));
+const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
 const PROJECT = 102047;
 const MODULE = 'manutencaoFrota';
 const TABLES = ['Abastecimento', 'OrdemManutencao', 'PlanoManutencao'];

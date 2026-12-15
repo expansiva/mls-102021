@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/ports05/agentM12Ports.test.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/ports05/agentM12Ports.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -14,14 +14,14 @@ import { loadRun, runDeterministicLayer } from '/_102021_/l2/agentMaterializeL1/
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { readOptional, readUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { writeModuleReport } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
-import { createAgent } from '/_102021_/l2/agentMaterializeL1/steps/ports05/agentM12Ports.js';
+import { createAgent } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/ports05/agentM12Ports.js';
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 
 const PROJECT = 1;
 const MODULE = 'alpha';
 const PLAIN = 'beta';
 const FOLDER = `${MODULE}/layer_2_application/ports`;
-const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
+const MLS = fileURLToPath(new URL('../../../../../../', import.meta.url));
 
 interface FakeFile extends M12FileInfo {
   status: string;

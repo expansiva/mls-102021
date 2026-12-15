@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.ts" enhancement="_blank"/>
 
 /**
  * d1_473 s2a. Code side of the adapter materializer: runtime signatures, the check of one
@@ -12,9 +12,9 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 import type { AdapterFunction, L1AdapterDef, L1TableDef, MdmFieldMapEntry, TableColumn } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
-import { repositoryNameOf } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
+import { repositoryNameOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 
-const MLS = fileURLToPath(new URL('../../../../', import.meta.url));
+const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
 
 /** Files the extract reads. A missing file fails the test that lists these paths. */
 export const RUNTIME_SIGNATURE_FILES = {

@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/emitters/tableEmitter.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.ts" enhancement="_blank"/>
 
 /**
  * d1_473 s2a. Emits a runtime TableDefinition from an l1Table def. No model.

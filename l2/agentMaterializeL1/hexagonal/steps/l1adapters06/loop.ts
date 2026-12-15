@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.ts" enhancement="_blank"/>
 
 /**
  * d1_473 s2b. One model call per adapter function. The table and the join stay code.
@@ -32,11 +32,11 @@ import {
   type FunctionDefSlice,
   type JoinedMethod,
   type ReuseDecision,
-} from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
-import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
-import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/emitters/adapterTestEmitter.js';
-import { emitMdmAdapterTest, emitMdmRecordAdapterTest } from '/_102021_/l2/agentMaterializeL1/emitters/mdmAdapterTestEmitter.js';
-import { emitTable, shouldWriteTable } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
+} from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
+import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
+import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterTestEmitter.js';
+import { emitMdmAdapterTest, emitMdmRecordAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmAdapterTestEmitter.js';
+import { emitTable, shouldWriteTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import type { M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { readOptional, removeStorFile, sha256Text, storExists, writeText, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';

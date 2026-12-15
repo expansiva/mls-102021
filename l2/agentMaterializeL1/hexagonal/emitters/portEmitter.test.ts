@@ -11,12 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { buildPort, type L1PortDef, type PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { handlerFor } from '/_102021_/l2/agentMaterializeL1/emitters/registry.js';
-import { emitPort, materializePortFile, shouldWritePort } from '/_102021_/l2/agentMaterializeL1/emitters/portEmitter.js';
+import { emitPort, materializePortFile, shouldWritePort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 
-const INPUT = fileURLToPath(new URL('../../agentDefsL1/fixtures/manutencaoFrota/input/l4/manutencaoFrota/', import.meta.url));
+const INPUT = fileURLToPath(new URL('../../../agentDefsL1/fixtures/manutencaoFrota/input/l4/manutencaoFrota/', import.meta.url));
 const PROJECT = 102047;
 const MODULE = 'manutencaoFrota';
-const MLS = fileURLToPath(new URL('../../../../', import.meta.url));
+const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
 
 function parseDefs(text: string): Record<string, unknown> {
   const start = text.indexOf('= ');
@@ -45,7 +45,7 @@ function portsOfFixture(): L1PortDef[] {
 }
 
 test('d1_472 s5a: no port function carries a platform block, and the call map file is gone', () => {
-  const map = fileURLToPath(new URL(`../../helpers/l1Defs/${'mdm' + 'Port' + 'Map'}.ts`, import.meta.url));
+  const map = fileURLToPath(new URL(`../../../helpers/l1Defs/${'mdm' + 'Port' + 'Map'}.ts`, import.meta.url));
   assert.equal(existsSync(map), false);
   for (const port of portsOfFixture()) {
     for (const fn of port.data.functions) assert.equal('platform' in fn, false, `${port.artifactId}.${fn.function}`);

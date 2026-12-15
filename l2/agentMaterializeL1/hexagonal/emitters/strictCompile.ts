@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/emitters/strictCompile.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.ts" enhancement="_blank"/>
 
 /** d1_473 s2a. Typechecks one directory of emitted files with `tsc --strict`. Returns the compiler text. */
 
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const MLS = fileURLToPath(new URL('../../../../', import.meta.url));
+const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
 
 export function typecheckStrict(dir: string): string {
   const config = {

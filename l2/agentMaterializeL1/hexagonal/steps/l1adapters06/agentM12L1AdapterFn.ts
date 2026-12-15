@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterFn.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterFn.ts" enhancement="_blank"/>
 
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_L1ADAPTER_FN_AGENT_NAME, clip, errorText, parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
@@ -6,13 +6,13 @@ import { m12PromptReady, m12ToolPayload, updateM12Status } from '/_102021_/l2/ag
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { ANSWER_SCHEMA, ANSWER_TOOL, acceptAnswer, askFunction, countFunctionCall, gateCall, humanFor, isAdapterFunction, parseFunctionArg, promptText, readAnswer } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { ANSWER_SCHEMA, ANSWER_TOOL, acceptAnswer, askFunction, countFunctionCall, gateCall, humanFor, isAdapterFunction, parseFunctionArg, promptText, readAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
   return {
     agentName: M12_L1ADAPTER_FN_AGENT_NAME,
     agentProject: 102021,
-    agentFolder: 'agentMaterializeL1/steps/l1adapters06',
+    agentFolder: 'agentMaterializeL1/hexagonal/steps/l1adapters06',
     agentDescription: 'Write one adapter method. Never fails the fan-out and never adds a step.',
     visibility: 'private',
     beforePromptStep,

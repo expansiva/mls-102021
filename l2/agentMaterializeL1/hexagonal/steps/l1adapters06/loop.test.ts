@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.test.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -9,15 +9,15 @@ import { planModules, planReport } from '/_102021_/l2/agentMaterializeL1/agentMa
 import { pendingModelWork, pendingText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Pending.js';
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
-import { allowedCalls } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
+import { allowedCalls } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
 import { writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
-import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1Adapters.js';
-import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterFn.js';
-import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/agentM12L1AdapterJoin.js';
-import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
-import { emitTable } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
+import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1Adapters.js';
+import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterFn.js';
+import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterJoin.js';
+import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
+import { emitTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 import type { L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
-import { answeredTrace, MAX_PARALLEL, MAX_WAVES, PROGRESS_TITLE, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { answeredTrace, MAX_PARALLEL, MAX_WAVES, PROGRESS_TITLE, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 
 const PROJECT = 1;
 const MODULE = 'alpha';

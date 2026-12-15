@@ -10,13 +10,13 @@ import { fileURLToPath } from 'node:url';
 
 import { buildFase2 } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { buildPort } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
-import { joinAdapter, methodHead, type AdapterFunction } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
-import { emitAdapterTest, materializeAdapterTest } from '/_102021_/l2/agentMaterializeL1/emitters/adapterTestEmitter.js';
-import { emitPort } from '/_102021_/l2/agentMaterializeL1/emitters/portEmitter.js';
-import { emitTable } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
+import { joinAdapter, methodHead, type AdapterFunction } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
+import { emitAdapterTest, materializeAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterTestEmitter.js';
+import { emitPort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
+import { emitTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 
-const INPUT = fileURLToPath(new URL('../../agentDefsL1/fixtures/manutencaoFrota/input/l4/manutencaoFrota/', import.meta.url));
-const MLS = fileURLToPath(new URL('../../../../', import.meta.url));
+const INPUT = fileURLToPath(new URL('../../../agentDefsL1/fixtures/manutencaoFrota/input/l4/manutencaoFrota/', import.meta.url));
+const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
 const PROJECT = 102047;
 const MODULE = 'manutencaoFrota';
 const TABLES = ['Abastecimento', 'OrdemManutencao', 'PlanoManutencao'] as const;

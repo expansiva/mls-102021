@@ -1,4 +1,4 @@
-<!-- mls fileReference="_102021_/l2/agentMaterializeL1/steps/l1adapters06/prompt.md" enhancement="_blank" -->
+<!-- mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/prompt.md" enhancement="_blank" -->
 <!-- modelType: code -->
 
 # One method of an L1 adapter
