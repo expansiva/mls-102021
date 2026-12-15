@@ -7,6 +7,7 @@ import { buildAssemblyDef, renderAssemblyDef } from '/_102021_/l2/helpers/l1Defs
 import { buildDerivedDef, renderDerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 import { MODULE, PROJECT, libraryFiles, memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { runEndpoints } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
+import { acceptUsecase, useRealUsecaseCompiler, useUsecaseCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 
 const ASSEMBLY = `${MODULE}/layer_1_external/assembly.ts`;
 const PAGE = `${MODULE}/layer_2_application/endpoints/loans.ts`;
@@ -117,4 +118,46 @@ void test('d1_477 s2ccb r1: the step passes fills only on the route whose use ca
   assert.match(balance, /callRead\(input\.ctx, readBalance, \{[\s\S]*\} as Parameters<typeof readBalance>\[0\], \["Account"\]\)/u);
   assert.doesNotMatch(items, /\["Account"\]/u);
   assert.doesNotMatch(page, /ownerName|tax/u);
+});
+
+void test('d1_477 s2ccb r2: an unreadable l1Derived stops the endpoint step and the use case loop, naming the file, and writes neither .ts', async () => {
+  const accounts = 'accounts';
+  const project = 9004;
+  const defs = (value: unknown): string => `export const definition = ${JSON.stringify(value, null, 2)} as const;\n`;
+  const derivedRef = `${accounts}/layer_2_application/derived/AccountDerived.defs.ts`;
+  const adapters = [`${accounts}/layer_1_external/adapters/AccountAdapter.defs.ts`];
+  const pageRef = `${accounts}/layer_2_application/endpoints/statements.ts`;
+  const usecaseRef = `${accounts}/layer_2_application/usecases/ReadBalance.ts`;
+  const files: Record<string, string> = {
+    [`${accounts}/layer_2_application/endpoints/statements.defs.ts`]: defs({
+      artifactType: 'l1Endpoint', schemaVersion: '2026-12-15-d1v3', generatedBy: 'agentDefsL1', page: 'statements', contract: `_${project}_/l2/${accounts}/web/contracts/statements.defs.ts`,
+      routes: [],
+    }),
+    [`${accounts}/layer_2_application/usecases/ReadBalance.defs.ts`]: defs({
+      artifactType: 'l1Usecase', schemaVersion: '2026-12-15-d1v3', generatedBy: 'agentDefsL1', usecaseId: 'ReadBalance', purpose: 'ReadBalance',
+      input: { accountId: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } },
+      output: { 'account.id': { type: 'string', required: true } }, actor: { from: 'input.actor' },
+      reads: [], checks: [], computes: [], writes: [], events: [], authority: [], serves: [],
+    }),
+    [derivedRef]: 'not a def\n',
+    [`${accounts}/layer_1_external/assembly.defs.ts`]: renderAssemblyDef(buildAssemblyDef(accounts, { adapterDefs: adapters, grantIds: ['browse'], eventIds: [], derivedDefs: [derivedRef] })),
+    [adapters[0] as string]: defs({ data: { entityId: 'Account', family: 'tdm' } }),
+    [`l4/${accounts}/access.defs.ts`]: defs({ grants: [{ grantId: 'browse', actorRef: 'member', dataScope: { mode: 'organization' } }] }),
+    [`l4/${accounts}/integration.defs.ts`]: defs({ outbound: [] }),
+    [`l4/${accounts}/module.defs.ts`]: defs({ userLanguage: 'en' }),
+  };
+  const io = memoryIo(files);
+  const run = await runEndpoints(io, project, accounts);
+  assert.equal(run.failed, true);
+  assert.match(run.lines.join('\n'), new RegExp(derivedRef.replaceAll('/', '\\/'), 'u'));
+  assert.equal(io.files[pageRef], undefined);
+
+  const payload = [{ type: 'flexible', result: { toolName: 'writeUsecase', arguments: JSON.stringify({ body: 'return { account: { id: input.accountId } };', helpers: '', unexplained: [] }) } }];
+  useUsecaseCompiler(() => '');
+  try {
+    await assert.rejects(() => acceptUsecase(io, project, accounts, 'ReadBalance', payload, []), new RegExp(derivedRef.replaceAll('/', '\\/'), 'u'));
+  } finally {
+    useRealUsecaseCompiler();
+  }
+  assert.equal(io.files[usecaseRef], undefined);
 });

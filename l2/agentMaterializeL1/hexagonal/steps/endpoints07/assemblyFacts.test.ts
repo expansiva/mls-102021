@@ -5,7 +5,7 @@ import test from 'node:test';
 
 import { buildAssemblyDef, renderAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
 import { buildDerivedDef, renderDerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
-import { loadAssemblyInput, type ModuleReader } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
+import { derivedFieldRefs, loadAssemblyInput, type ModuleReader } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 
 // A library: books (in a table) and members (in the MDM), loans publish an event.
 const defs = (value: unknown): string => `export const definition = ${JSON.stringify(value, null, 2)} as const;\n`;
@@ -155,4 +155,23 @@ void test('d1_477 s1c: an event bound to an entity that has no adapter def, and 
   const lost = defs({ outbound: [{ id: 'bookLent', kind: 'event', event: 'bookLent', on: 'Loan.create' }] });
   assert.match((await loadAssemblyInput(reader({ 'l4/library/integration.defs.ts': lost }), 9002, 'library')).errors.join(), /event bookLent is bound to Loan, which has no adapter def/u);
   assert.match((await loadAssemblyInput(reader({ 'l4/library/access.defs.ts': null }), 9002, 'library')).errors.join('\n'), /access l4\/library\/access\.defs\.ts does not exist/u);
+});
+
+void test('d1_477 s2ccb r2: an unreadable l1Derived stops with the file name; a readable one is kept; a module with none gives nothing', async () => {
+  const folder = 'shelf/layer_2_application/derived';
+  const ref = `${folder}/OrderDerived.defs.ts`;
+  const reading = (text: string | null): ModuleReader => ({
+    read: async name => (name === ref ? text : null),
+    list: async name => (name === folder ? [ref] : []),
+  });
+  const readable = renderDerivedDef(buildDerivedDef('Order', [
+    { field: 'details.total', answer: 'computed', rules: [], from: ['Line.amount'], how: 'the sum of the lines', list: 'one read', ports: ['LinePort.listByOrder'] },
+    { field: 'ownerName', answer: 'platform', portFunction: 'ownerOf', basis: 'the owner' },
+  ]));
+  assert.deepEqual(await derivedFieldRefs(reading(readable), 'shelf'), [{ entityId: 'Order', field: 'details.total' }]);
+  for (const text of ['not a def', readable.replace('"artifactType": "l1Derived"', '"artifactType": "l1Usecase"'), readable.replace('"entityId": "Order"', '"entityId": ""')]) {
+    await assert.rejects(() => derivedFieldRefs(reading(text), 'shelf'), new RegExp(ref.replaceAll('/', '\\/'), 'u'));
+  }
+  const empty: ModuleReader = { read: async () => null, list: async () => [] };
+  assert.deepEqual(await derivedFieldRefs(empty, 'shelf'), []);
 });

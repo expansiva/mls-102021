@@ -28,12 +28,13 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 /**
  * d1_477 s2ccb r1. The computed derived fields of the module, read from its `l1Derived` defs.
  * A platform field and a gap stay out: the adapter already brings the first, and the second is not a value. A module with no such def gives an empty list.
+ * d1_477 s2ccb r2. A def that cannot be read (unreadable, no entity, or the wrong artifact) stops with the file name. Skipping it would emit the endpoint and accept the use case without the field.
  */
 export async function derivedFieldRefs(reader: ModuleReader, moduleName: string): Promise<DerivedFieldRef[]> {
   const refs: DerivedFieldRef[] = [];
   for (const ref of (await reader.list(`${moduleName}/layer_2_application/derived`)).filter(item => item.endsWith('Derived.defs.ts'))) {
     const def = parseDefsText((await reader.read(ref)) ?? '') as L1DerivedDef | null;
-    if (!def || def.artifactType !== 'l1Derived' || !def.entityId) continue;
+    if (!def || def.artifactType !== 'l1Derived' || !def.entityId) throw new Error(`derived def ${ref} could not be read`);
     for (const field of def.fields ?? []) {
       if (field.answer === 'computed' && field.field) refs.push({ entityId: def.entityId, field: field.field });
     }
