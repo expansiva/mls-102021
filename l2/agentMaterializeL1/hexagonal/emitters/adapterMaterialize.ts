@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { filledDerivedLeaves } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
 
 import type { AdapterFunction, L1AdapterDef, L1TableDef, MdmFieldMapEntry, TableColumn } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { repositoryNameOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
@@ -513,46 +514,6 @@ function helperBeforeWrite(text: string, names: readonly string[]): boolean {
   return Math.min(...calls) < Math.min(...writes);
 }
 
-/** A derived leaf assigned from a `ctx.*` call, including a shorthand whose const comes from that call. */
-function filledDerivedLeaves(source: string, leaves: readonly string[]): string[] {
-  const file = ts.createSourceFile('host.ts', `class Host {\n${source}\n}`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const host = file.statements.find(ts.isClassDeclaration) ?? null;
-  const method = host?.members.find(ts.isMethodDeclaration) ?? null;
-  if (!method) return [];
-  const inits = new Map<string, ts.Expression>();
-  visit(method, node => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) inits.set(node.name.text, node.initializer);
-  });
-  const leafSet = new Set(leaves);
-  const found = new Set<string>();
-  const fromCall = (expression: ts.Expression): boolean => {
-    if (ts.isIdentifier(expression)) {
-      const init = inits.get(expression.text);
-      return init ? containsCtxCall(init) : false;
-    }
-    return containsCtxCall(expression);
-  };
-  visit(method, node => {
-    if (ts.isShorthandPropertyAssignment(node) && leafSet.has(node.name.text)) {
-      const init = inits.get(node.name.text);
-      if (init && containsCtxCall(init)) found.add(node.name.text);
-    }
-    if (ts.isPropertyAssignment(node) && node.name && ts.isIdentifier(node.name) && leafSet.has(node.name.text) && fromCall(node.initializer)) {
-      found.add(node.name.text);
-    }
-  });
-  return [...found];
-}
-
-function containsCtxCall(node: ts.Node): boolean {
-  let found = false;
-  visit(node, child => {
-    if (!ts.isCallExpression(child)) return;
-    const name = callName(child.expression);
-    if (name?.startsWith('ctx.')) found = true;
-  });
-  return found;
-}
 
 function isMdmDoubleCast(node: ts.Node): boolean {
   if (!ts.isAsExpression(node) || node.type.getText() === 'unknown') return false;
