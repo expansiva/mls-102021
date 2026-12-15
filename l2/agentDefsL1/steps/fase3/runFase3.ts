@@ -1184,6 +1184,9 @@ function routeRow(routeId: string, page: string, key: string, previous: Fase3Sta
   // A route that step 4 returned (`returns`) and whose answer was never read: step 4 is done again by code before step 1 is asked again.
   const returned = previous?.routes.find(row => row.routeId === routeId && row.status === 'repair' && (row.returns ?? 0) >= 1 && row.needs?.length);
   if (returned && returned.key === key && !named) return { ...returned, reason: 'kept', status: 'kept', errors: [] };
+  // A route unavailable for the contract of the L2 (not for the L4) is not a step 1 problem: step 4 is done again for it, and it stays unavailable while the contract does.
+  const contract = previous?.routes.find(row => row.routeId === routeId && row.status === 'unavailable' && row.unavailable?.improve.startsWith('l2Contract.') && row.needs?.length);
+  if (contract && contract.key === key && !named) return { ...contract, reason: 'kept', status: 'kept', errors: [], unavailable: undefined };
   const reason = named && prior && prior.key === key ? 'redo: target' : prior ? 'redo: package changed' : 'new';
   return { routeId, page, key, reason, status: 'pending', attempts: 0, errors: [] };
 }

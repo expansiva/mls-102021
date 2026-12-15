@@ -128,18 +128,27 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
   if (input.kind === 'cmd' && writers.size > 1) errors.push('a command calls more than one use case that writes');
   const output: Record<string, string> = {};
   for (const leaf of input.outputLeaves) {
+    // The want that is written as the leaf feeds it first; a looser match (the tail, a whole object) only when none is.
     let origin = '';
-    for (const call of calls) {
-      for (const want of call.want) {
-        const path = wantPath(leaf, want);
-        // The origin names the key of the use case output that feeds the want, not the name the endpoint gives it.
-        const key = useKeys.get(call.needId)?.get(want);
-        if (path && !origin) origin = `${call.as}.${key && path === want ? key : path}`;
+    let originKey = '';
+    for (const exact of [true, false]) {
+      for (const call of calls) {
+        for (const want of call.want) {
+          if (origin || (leaf === want) !== exact) continue;
+          const path = wantPath(leaf, want);
+          if (!path) continue;
+          // The origin names the key of the use case output that feeds the want, not the name the endpoint gives it.
+          const key = useKeys.get(call.needId)?.get(want);
+          originKey = key && path === want ? key : path;
+          origin = `${call.as}.${originKey}`;
+        }
       }
     }
     // A held leaf has no origin: the route is partial there, and the gap says why.
     if (!origin && isHeldLeaf(leaf, input.gaps)) continue;
     if (!origin) errors.push(`output ${leaf} has no origin`);
+    // A collection leaf fed by a field of a record (`ficha.id` for `planos[].id`) is the wrong origin. A key that is the whole collection (`widgets`) is fine.
+    else if (leaf.includes('[]') && originKey.includes('.') && !originKey.includes('[]')) errors.push(`output ${leaf} is a leaf of a collection and its origin ${origin} is a field of a record, not of a collection`);
     else output[leaf] = origin;
   }
   const authority = mergeAuthority(input.kind, input.needs, calls, byName);
@@ -209,9 +218,12 @@ function wantPath(leaf: string, rawWant: string): string {
   // A want is the exact path of an output leaf now (`rows[].id`): it feeds that leaf as written.
   if (leaf === rawWant) return rawWant;
   const want = rawWant.replaceAll('[]', '');
-  if (leaf === want || leaf.endsWith(`.${want}`)) return want;
+  // A leaf of a collection is fed only by a want of a collection, and a leaf of a record by a want of a record: `id` is a field of the
+  // record and of every collection it holds, and a tail match must not take one for the other.
+  const sameShape = leaf.includes('[]') === rawWant.includes('[]');
+  if (sameShape && (leaf === want || leaf.endsWith(`.${want}`))) return want;
   if (leaf.startsWith(`${want}.`)) return leaf.slice(want.length + 1);
-  if (want.endsWith(`.${leaf}`)) return leaf;
+  if (sameShape && want.endsWith(`.${leaf}`)) return leaf;
   return '';
 }
 

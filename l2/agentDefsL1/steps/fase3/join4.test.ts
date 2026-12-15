@@ -133,3 +133,24 @@ void test('d1_474 s6o: a cardinality difference is unfixable by step 1, any othe
   assert.equal(both.unfixable, undefined);
   assert.equal(unavailableOf('x', 'l2Contract.cardinality').improve, 'l2Contract.cardinality');
 });
+
+void test('d1_474 s6p: a leaf of a collection is fed by the collection, never by the field of the record with the same last name', () => {
+  // The shape of the Ficha: a record with an id and two collections with an id, and the map of serves.
+  const text = { type: 'string' };
+  const output = { 'ficha.id': text, 'ficha.plate': text, 'ficha.planos[].id': text, 'ficha.ordens[].id': text };
+  const wants = ['id', 'plate', 'planos[].id', 'ordens[].id'];
+  const ficha = usecase('saveWidget', {
+    input: { code: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } },
+    output,
+    serves: [{ endpoint: 'alpha.rows.save', needId: 'save', args: { code: 'code' }, output: { 'planos[]': 'ficha.planos[]', 'ordens[]': 'ficha.ordens[]' } }],
+  });
+  const closed = close({ needs: [need({ wants })], outputLeaves: wants, usecases: [ficha] });
+  assert.deepEqual(closed.errors, []);
+  assert.equal(closed.def?.output['id'], 'save.ficha.id');
+  assert.equal(closed.def?.output['plate'], 'save.ficha.plate');
+  assert.equal(closed.def?.output['planos[].id'], 'save.ficha.planos[].id');
+  assert.equal(closed.def?.output['ordens[].id'], 'save.ficha.ordens[].id');
+  // A collection leaf whose only origin is a field of the record is refused, with the exact error.
+  const lone = close({ needs: [need({ wants: ['id'] })], outputLeaves: ['planos[].id'], usecases: [usecase('saveWidget', { input: { code: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, output: { 'ficha.id': text } })] });
+  assert.match(lone.errors.join('\n'), /output planos\[\]\.id has no origin/);
+});

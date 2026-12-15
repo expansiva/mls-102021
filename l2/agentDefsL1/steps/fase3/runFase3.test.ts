@@ -1147,6 +1147,16 @@ void test('fase3 calls=0 stops with the reason before any prompt, and a returned
   assert.equal(steps.some(item => item.step.planning?.planId === 'fase3-route'), false, 'the route is not sent to step 1 again');
   assert.equal(steps.some(item => item.step.planning?.planId === 'fase3-endpoints'), true);
   assert.equal((await readState(PROJECT, MODULE))?.stopped, undefined);
+  // A route unavailable for the contract of the L2 is not sent to step 1 either: step 4 is done again for it.
+  const again = JSON.parse(host.files[stateKey].content) as { routes: Array<{ routeId: string; status: string; returns?: number; unavailable?: unknown }> };
+  const lost = again.routes.find(row => row.routeId === `${MODULE}.rows.load`)!;
+  lost.status = 'unavailable';
+  lost.unavailable = { code: 'ROUTE_UNAVAILABLE', status: 422, missing: 'the cardinality differs', improve: 'l2Contract.cardinality', convention: '37' };
+  host.files[stateKey].content = `${JSON.stringify(again)}\n`;
+  const third = await agent.beforePromptImplicit!(meta(), context(capped), capped);
+  const thirdSteps = third.filter(item => item.type === 'add-step') as Array<{ step: mls.msg.AIAgentStep }>;
+  assert.equal(thirdSteps.some(item => item.step.planning?.planId === 'fase3-route'), false);
+  assert.equal(thirdSteps.some(item => item.step.planning?.planId === 'fase3-endpoints'), true);
 });
 
 // d1_474 s6 (real run, 15/12): the false negatives of the step 1 conference. Each case below refused a good answer in the real module.
