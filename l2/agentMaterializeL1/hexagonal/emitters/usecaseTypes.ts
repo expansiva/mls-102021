@@ -21,6 +21,8 @@ const PRIMITIVES: Readonly<Record<string, { ts: string; spec: LeafSpec }>> = {
   integer: { ts: 'number', spec: 'integer' },
   boolean: { ts: 'boolean', spec: 'boolean' },
   object: { ts: 'Record<string, unknown>', spec: 'object' },
+  // a reference to a record of another entity is its id, a text
+  record: { ts: 'string', spec: 'string' },
 };
 
 function splitTop(text: string, separator: string): string[] {
@@ -119,6 +121,38 @@ export function usecaseTypesText(def: L1UsecaseDef): string {
 
 export const usecaseFunctionNameOf = (usecaseId: string): string => usecaseId.charAt(0).toLowerCase() + usecaseId.slice(1);
 
+/** The sentence of a 404, fixed, in the language of the module: a record the actor may not see is told as if it did not exist. */
+const NOT_FOUND: Readonly<Record<'en' | 'pt' | 'es', string>> = { en: 'Not found.', pt: 'Não encontrado.', es: 'No encontrado.' };
+
+export interface Refusal {
+  /** The function the code writes in the head: the body calls it where the check says. */
+  fn: string;
+  code: string;
+  status: number;
+  /** The words of the def that say when. */
+  when: string;
+}
+
+const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** One refusal for each `check` of the def, named by its rule (or its grant, for a 404); two checks with the same name are numbered. */
+export function refusalsOf(def: L1UsecaseDef): Refusal[] {
+  const seen = new Map<string, number>();
+  return def.checks.map(check => {
+    const base = `refuse${upperFirst((check.error === 404 ? check.grant : check.rule) ?? 'Check')}`;
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    return { fn: count === 1 ? base : `${base}${count}`, code: check.error === 404 ? 'NOT_FOUND' : (check.rule ?? 'REFUSED'), status: check.error, when: check.when };
+  });
+}
+
+export interface RefusalTexts {
+  /** The text of the rules of the L4, by id: the message of a 403 or a 422 is the one of its rule. */
+  rules: Readonly<Record<string, string>>;
+  /** `en`, `pt` or `es`: the language of the module. */
+  language: 'en' | 'pt' | 'es';
+}
+
 /** What the model gives back for a use case: the body of the function and the helpers it needs. Never a type, never the signature. */
 export interface UsecaseParts {
   body: string;
@@ -129,9 +163,15 @@ export interface UsecaseParts {
  * The `.ts` of a use case, joined by code (as the adapter is): the head (imports, the two types, the signature) is the code's; the body and the helpers are the model's. The
  * function has the signature of the def or the file does not compile.
  */
-export function emitUsecaseFile(def: L1UsecaseDef, parts: UsecaseParts, project: number, moduleName: string): string {
+export function emitUsecaseFile(def: L1UsecaseDef, parts: UsecaseParts, project: number, moduleName: string, texts: RefusalTexts = { rules: {}, language: 'en' }): string {
   const name = def.usecaseId;
   const indent = (text: string): string => text.trim().split('\n').map(line => (line.trim() ? `  ${line}` : '')).join('\n');
+  const refusals = refusalsOf(def);
+  const checkRows = def.checks.map((check, index) => ({ check, refusal: refusals[index] as Refusal }));
+  const refusalText = checkRows.map(({ check, refusal }) => {
+    const message = check.error === 404 ? NOT_FOUND[texts.language] : (check.rule && texts.rules[check.rule]) || check.rule || 'Refused.';
+    return [`/** ${refusal.status}: ${refusal.when.replaceAll('*/', '* /').replace(/\s+/gu, ' ').trim()} */`, `function ${refusal.fn}(): never {`, `  throw new AppError(${JSON.stringify(refusal.code)}, ${JSON.stringify(message)}, ${refusal.status});`, '}'].join('\n');
+  });
   const out = [
     `/// <mls fileReference="_${project}_/l1/${moduleName}/layer_2_application/usecases/${name}.ts" enhancement="_blank"/>`,
     '',
@@ -140,6 +180,7 @@ export function emitUsecaseFile(def: L1UsecaseDef, parts: UsecaseParts, project:
     '',
     usecaseTypesText(def),
     '',
+    ...(refusalText.length ? [refusalText.join('\n\n'), ''] : []),
     `export async function ${usecaseFunctionNameOf(name)}(input: ${name}Input, ports: Ports): Promise<${name}Output> {`,
     indent(parts.body),
     '}',

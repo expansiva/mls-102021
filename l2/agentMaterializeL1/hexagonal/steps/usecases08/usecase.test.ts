@@ -1,0 +1,119 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecase.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { emitAssembly } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
+import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
+import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
+import { checkUsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.js';
+import { ANSWER_SCHEMA, citedRulesOf, portEntitiesOf, readUsecaseAnswer, usecasePackage } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+
+// A library: lend a book to a member (a table), publish that it was lent.
+const PROJECT = 9003;
+const MODULE = 'library';
+const DEF = {
+  artifactType: 'l1Usecase', schemaVersion: '2026-12-15-d1v3', generatedBy: 'agentDefsL1', usecaseId: 'LendBook', purpose: 'Lend a book to the member that asks.',
+  input: { bookId: { type: 'string', required: true }, days: { type: 'integer', required: true }, actor: { type: 'SessionActor', required: true } },
+  output: { 'book.id': { type: 'string', required: true }, 'book.dueIn': { type: 'integer', required: true } },
+  actor: { from: 'input.actor' },
+  reads: [{ as: 'book', entity: 'Book', store: 'table', capability: 'read.byId', port: 'BookPort', function: 'read_byId' }],
+  checks: [
+    { grant: 'browse', when: 'the book is not found', error: 404 },
+    { rule: 'maxLoanDays', when: 'input.days is above the maximum of the rule', error: 422 },
+  ],
+  computes: [{ field: 'book.dueIn', rule: 'maxLoanDays', formula: 'The days of the loan, as asked.' }],
+  writes: [{ entity: 'Book', store: 'table', operation: 'update', fields: ['status'], port: 'BookPort', function: 'update' }],
+  events: [{ eventId: 'bookLent', on: 'Book.update', payload: 'the book' }],
+  transaction: 'one',
+  authority: [{ actor: 'member', grant: 'lend', entity: 'Book', access: 'write', disclosure: 'fullRecord', for: 'book' }],
+  serves: [],
+} as unknown as L1UsecaseDef;
+
+const PORT = 'export interface BookRecord { id: string; version: number; status: string }\nexport interface BookPort {\n  read_byId(id: string): Promise<BookRecord | null>;\n  update(where: { id: string }, patch: Partial<BookRecord>): Promise<BookRecord>;\n}\n';
+const GOOD = {
+  body: [
+    'const book = await ports.book.read_byId(input.bookId);',
+    'if (!book) refuseBrowse();',
+    'if (input.days > 14) refuseMaxLoanDays();',
+    "const lent = await ports.book.update({ id: book.id }, { status: 'lent' });",
+    'await ports.events.bookLent(lent);',
+    'return { book: { id: lent.id, dueIn: input.days } };',
+  ].join('\n'),
+  helpers: '',
+  unexplained: [],
+};
+
+void test('d1_477 s2: the package has the head the code writes, the ports it may call, the checks, the computes, the writes, the events and the text of the rules it cites', () => {
+  const text = usecasePackage({ def: DEF, project: PROJECT, moduleName: MODULE, portSources: { Book: PORT }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: { maxLoanDays: 'A loan lasts at most 14 days.' }, language: 'pt' });
+  assert.match(text, /# Head of the file[\s\S]*export interface LendBookInput \{\n  bookId: string;\n  days: number;\n  actor: SessionActor;\n\}/u);
+  assert.match(text, /export async function lendBook\(input: LendBookInput, ports: Ports\): Promise<LendBookOutput> \{\n  \/\* the body is yours \*\/\n\}/u);
+  assert.match(text, /## ports\.book\n```ts\nexport interface BookRecord/u);
+  // the refusals are written by the code in the head: one function for each check, the message of a rule is its text, a 404 is the fixed sentence of the language
+  assert.match(text, /function refuseBrowse\(\): never \{\n  throw new AppError\("NOT_FOUND", "Não encontrado\.", 404\);/u);
+  assert.match(text, /function refuseMaxLoanDays\(\): never \{\n  throw new AppError\("maxLoanDays", "A loan lasts at most 14 days\.", 422\);/u);
+  assert.match(text, /# Rules cited\n- maxLoanDays: A loan lasts at most 14 days\./u);
+  assert.match(text, /- bookLent: the record of Book/u);
+  assert.match(text, /# Checks[\s\S]*"error": 404/u);
+  assert.match(text, /# Computes[\s\S]*The days of the loan, as asked\./u);
+  assert.deepEqual(portEntitiesOf(DEF), ['Book']);
+  assert.deepEqual(citedRulesOf(DEF), ['maxLoanDays']);
+});
+
+void test('d1_477 s2: a port, a rule or an event the def names and the module does not have stops the package with its name', () => {
+  const base = { def: DEF, project: PROJECT, moduleName: MODULE, portSources: { Book: PORT }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: { maxLoanDays: 'x' } };
+  assert.throws(() => usecasePackage({ ...base, portSources: {} }), /the port of Book is not in the module/u);
+  assert.throws(() => usecasePackage({ ...base, rules: {} }), /the rule maxLoanDays cited by LendBook is not in the L4/u);
+  assert.throws(() => usecasePackage({ ...base, events: [] }), /the event bookLent of LendBook is not an outbound event of the module/u);
+});
+
+void test('d1_477 s2: the answer is read from the tool; a shape that is not the one is not an answer', () => {
+  assert.deepEqual(readUsecaseAnswer([{ type: 'flexible', result: { toolName: 'writeUsecase', arguments: JSON.stringify(GOOD) } }]), GOOD);
+  assert.throws(() => readUsecaseAnswer({ arguments: { body: 'x' } }), /needs body, helpers and unexplained/u);
+  assert.deepEqual(ANSWER_SCHEMA.required, ['body', 'helpers', 'unexplained']);
+});
+
+void test('d1_477 s2: a body that does what the def says passes the conference', () => {
+  assert.deepEqual(checkUsecaseAnswer(DEF, GOOD), []);
+});
+
+void test('d1_477 s2: the conference refuses what the def does not allow, by name', () => {
+  const refuse = (patch: Partial<typeof GOOD>): string => checkUsecaseAnswer(DEF, { ...GOOD, ...patch }).join('\n');
+  assert.match(refuse({ body: GOOD.body.replace('ports.book.update', 'ports.book.delete') }), /ports\.book\.delete is not a read or a write of the def[\s\S]*ports\.book\.update is in the def and the body never calls it/u);
+  assert.match(refuse({ body: GOOD.body.replace('ports.events.bookLent(lent)', 'void lent') }), /ports\.events\.bookLent is in the def and the body never publishes it/u);
+  assert.match(refuse({ body: `${GOOD.body}\nawait ports.events.other(lent);` }), /ports\.events\.other is not an event of the def/u);
+  assert.match(refuse({ body: GOOD.body.replace('refuseMaxLoanDays();', 'void 0;') }), /refuseMaxLoanDays\(\) is a check of the def \(422\) and the body never calls it/u);
+  assert.match(refuse({ body: GOOD.body.replace('refuseBrowse()', "(() => { throw new AppError('X', 'x', 404); })()") }), /the refusals are the head's[\s\S]*refuseBrowse\(\) is a check of the def \(404\)/u);
+  assert.match(refuse({ body: `const x = ctx.mdm;\n${GOOD.body}` }), /forbidden: ctx/u);
+  assert.match(refuse({ body: `${GOOD.body}\nconst all = ports;` }), /`ports` is used only as ports\.<entity>\.<function>/u);
+  assert.match(refuse({ helpers: "import { x } from './x.js';" }), /the helpers has an import or an export/u);
+  assert.match(refuse({ body: '' }), /the body is empty/u);
+  assert.match(refuse({ body: `await ctx.data.runInTransaction(async () => 1);\n${GOOD.body}` }), /forbidden: a transaction/u);
+});
+
+void test('d1_477 s2: the file joined by code compiles with strict against the ports and the assembly; a body that breaks the signature does not', () => {
+  const assembly = emitAssembly({ moduleName: MODULE, project: PROJECT, entities: [{ entityId: 'Book', family: 'tdm' }], grants: [{ grantId: 'lend', actorRef: 'member', scopeMode: 'own' }], events: [{ eventId: 'bookLent', entityId: 'Book' }] });
+  const siblings = [
+    { rel: 'layer_1_external/assembly.ts', text: assembly },
+    { rel: 'layer_2_application/ports/BookPort.ts', text: PORT },
+    { rel: 'layer_1_external/adapters/BookAdapter.ts', text: `import type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';\nimport type { ITableRepository } from '/_102034_/l1/server/layer_1_external/data/moduleDataRuntime.js';\nimport type { BookPort, BookRecord } from '../../layer_2_application/ports/BookPort.js';\nexport class BookAdapter implements BookPort { constructor(private readonly repo: ITableRepository<BookRecord>, private readonly ctx: RequestContext) { void this.repo; void this.ctx; } async read_byId(): Promise<BookRecord | null> { return null; } async update(): Promise<BookRecord> { throw new Error('x'); } }\n` },
+    { rel: 'layer_1_external/persistence/BookTable.ts', text: "export const tableDefinition = { repositoryName: 'book' } as const;\n" },
+  ];
+  const compile = (body: string): string => compileUsecaseTree({ project: PROJECT, moduleName: MODULE, usecaseRel: 'layer_2_application/usecases/LendBook.ts', siblings, source: emitUsecaseFile(DEF, { body, helpers: '' }, PROJECT, MODULE) });
+  assert.equal(compile(GOOD.body), '');
+  // a field the output does not have, and a port function the port does not have: the compiler says it, for the file of the use case only
+  assert.match(compile(GOOD.body.replace('dueIn: input.days', 'due: input.days')), /LendBook\.ts\(\d+,\d+\): error TS/u);
+  assert.match(compile(GOOD.body.replace('ports.book.update(', 'ports.book.upsert(')), /error TS2339/u);
+});
+
+void test('d1_477 s2: the port of the package has only the functions the def uses, with their comments, and the record', async () => {
+  const { portSubset } = await import('/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js');
+  const port = `${PORT.replace('  update(', '  /** Changes a book. */\n  update(')}export const unrelated = 1;\n`;
+  const subset = portSubset(port, 'Book', ['read_byId']);
+  assert.match(subset, /export interface BookRecord/u);
+  assert.match(subset, /read_byId\(id: string\): Promise<BookRecord \| null>;/u);
+  assert.doesNotMatch(subset, /update\(/u);
+  assert.doesNotMatch(subset, /Changes a book/u);
+  assert.match(portSubset(port, 'Book', ['read_byId', 'update']), /Changes a book[\s\S]*update\(/u);
+});

@@ -5,16 +5,17 @@
 
 You write the body of ONE use case, through the tool, in `body` (the statements inside the function) and `helpers` (functions the body calls, or an empty text). Nothing else is yours.
 
-The code writes the head of the file: the imports, `<Name>Input`, `<Name>Output` and the signature `async function name(input: <Name>Input, ports: Ports): Promise<<Name>Output>`. Do not write the signature, a type of the input or of the output, an `import` or an `export`. `AppError` is already imported.
+The code writes the head of the file: the imports, `<Name>Input`, `<Name>Output` and the signature `async function name(input: <Name>Input, ports: Ports): Promise<<Name>Output>`. Do not write the signature, a type of the input or of the output, an `import` or an `export`. The refusals are already written in the head.
 
 The package gives the def of the use case. Do what the def says and nothing more:
 - `reads` and `writes` name the ports and the functions you may call: `ports.<entity>.<function>(...)`, entity with the first letter in lower case, with the signature the port text shows. No other port, no other function, no repository, no `ctx`, no session.
 - `events` are published with `ports.events.<eventId>(record)`, after the write they follow, with the record that was written. They are in the same transaction as the write: the code opened it; you never open one.
-- `checks` are refusals, in the order the def lists them. Each is `throw new AppError(code, message, status)` with the `error` of the check as the status (404, 403 or 422) and a code that names the cause. A 404 is a record the actor may not see: it is thrown as if the record did not exist. Read what a check needs before it is applied, never after a write.
+- `checks` are refusals, in the order the def lists them. The head has one function for each check, `refuse<Rule>()` (or `refuse<Grant>()` for a 404), that throws the refusal with its code, its message and its status: you only decide when to call it, with `refuse<Rule>()`, never with `new AppError`. Read what a check needs before it is applied, never after a write. A 404 is a record the actor may not see: it is told as if the record did not exist.
 - `computes` is how each value is worked out. Follow the `formula` in words, with the rule text of the package when `rule` is given. Do not invent another formula, a default, a limit or a threshold that the def and the rules do not give.
+- The scope of the organization of the actor is already applied by the port: a read or a write through it is of the organization of the session. Do not filter by organization.
 - `input.actor` is the person of the session: `mdmId` is `null` when there is none, `organization` and `roles` are text and a list. A record with no owner is not the actor's. Compare an owner with `input.actor.mdmId` only when it is not `null`.
 - The return has the shape of `<Name>Output`: every leaf of the `output` of the def, from what you read or wrote or computed.
 
 If the def does not explain how to get a value of the `output` (no read gives it, no `computes` says how), do not make it up: write the name of that field in `unexplained` and keep the body to what the def does explain. The use case then stops and the def is the one that gets fixed.
 
-Throw, do not return, a refusal. No `console`, no `process`, no `fetch`, no dates or randoms the def did not ask for, no `try` that hides an error. Text of messages in English.
+A refusal is called, not returned. No `console`, no `process`, no `fetch`, no dates or randoms the def did not ask for, no `try` that hides an error. Text of messages in English.
