@@ -12,7 +12,7 @@ import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { useImproveWriter, useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
-import { checkNeeds, DERIVED_NOT_A_READING, explainedDerived, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { checkNeeds, DERIVED_NOT_A_READING, PLATFORM_NOT_A_READING, explainedDerived, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import { contractSliceLegacy, keptUsecases, readDerivedDefTexts, readState, reportText, writeAssemblyDef } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { needContent } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
@@ -237,9 +237,11 @@ void test('d1_477 s1kd: a derived field explained as computed or platform is not
   const marked = renderNeedsPackage(inventory, `${MODULE}.rows.load`, l4, ports, hex, [{ name: 'WidgetDerived.defs.ts', text: defs }]);
   const line = (name: string) => marked.split('\n').find(item => item.startsWith(`- ${name}:`)) ?? '';
   assert.match(line('total'), new RegExp(DERIVED_NOT_A_READING, 'u'));
-  assert.match(line('badge'), new RegExp(DERIVED_NOT_A_READING, 'u'));
-  assert.equal(line('missing').includes(DERIVED_NOT_A_READING), false);
-  assert.equal(line('text').includes(DERIVED_NOT_A_READING), false);
+  assert.equal(line('total').includes(PLATFORM_NOT_A_READING), false);
+  assert.match(line('badge'), new RegExp(PLATFORM_NOT_A_READING, 'u'));
+  assert.equal(line('badge').includes(DERIVED_NOT_A_READING), false);
+  assert.equal(line('missing').includes(DERIVED_NOT_A_READING) || line('missing').includes(PLATFORM_NOT_A_READING), false);
+  assert.equal(line('text').includes(DERIVED_NOT_A_READING) || line('text').includes(PLATFORM_NOT_A_READING), false);
   assert.throws(() => explainedDerived([{ name: 'WidgetDerived.defs.ts', text: 'not a def' }]), /WidgetDerived\.defs\.ts/);
 });
 
