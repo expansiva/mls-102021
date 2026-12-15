@@ -356,9 +356,12 @@ export interface AdapterRunMode {
   dry?: boolean;
 }
 
-/** `refresh` of adapters names them. A name that is not an adapter of the module is the refusal. */
-export function refreshOnlyRefusal(units: readonly M12Unit[], onlyAdapters: readonly string[] | undefined): string | null {
-  if (!onlyAdapters?.length) return 'name the adapters to redo with only';
+/**
+ * `refresh` of adapters names them. A name that is not an adapter of the module is the refusal.
+ * `unitsOnly`: the request named derived entities or use cases and no adapter, so this step keeps every adapter.
+ */
+export function refreshOnlyRefusal(units: readonly M12Unit[], onlyAdapters: readonly string[] | undefined, unitsOnly = false): string | null {
+  if (!onlyAdapters?.length) return unitsOnly ? null : 'name the adapters to redo with only';
   const known = new Set<string>();
   for (const unit of units) {
     const adapter = adapterDef(unit);

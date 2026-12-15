@@ -4,7 +4,7 @@ import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_BUILD, M12_HEX_USECASES_AGENT_NAME, M12_HEX_USECASE_FN_AGENT_NAME, M12_HEX_USECASE_JOIN_AGENT_NAME, clip, errorText, parseM12StepInvocation, runArgsJson } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { ATTEMPTS_PER_UNIT, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { DEFAULT_MAX_COST, MAX_PARALLEL, fanoutStep, joinStep, moduleFacts, openRun, repairList, resetUsecaseRound, unitCounts, usecaseWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { DEFAULT_MAX_COST, MAX_PARALLEL, fanoutStep, joinStep, moduleFacts, openRun, repairList, resetUsecaseRound, unitCounts, usecaseWork, type NamedUnits } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
@@ -23,7 +23,8 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   if (parsed.kind === 'refusal') return [updateM12Status(context, parentStep, step, hookSequential, 'failed', parsed.diagnostic)];
   try {
     const io = storEndpointsIo(parsed.project);
-    const work = await usecaseWork(io, parsed.module, parsed.force === true, parsed.onlyFunction);
+    const pick: NamedUnits | undefined = parsed.onlyUnits?.length ? { onlyUnits: parsed.onlyUnits, reopenNamed: true, dry: parsed.dry === true } : undefined;
+    const work = await usecaseWork(io, parsed.module, parsed.force === true, parsed.onlyFunction, pick);
     let pending = work.filter(item => item.pending).map(item => item.name);
     const lines = [`use case calls: ${pending.length}`, ...work.map(item => `${item.name} ${item.reason}`), `call ceiling: ${parsed.calls ?? pending.length * ATTEMPTS_PER_UNIT}`];
     if (parsed.dry) {
@@ -43,7 +44,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     if (parsed.calls !== undefined && pending.length > parsed.calls) {
       return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([`call cap reached: ${pending[0]} needed a model call (cap ${parsed.calls}, round needs ${pending.length})`, ...lines].join('\n'), 3000))];
     }
-    for (const name of pending) await resetUsecaseRound(io, parsed.module, name, parsed.force === true || parsed.onlyFunction === name);
+    for (const name of pending) await resetUsecaseRound(io, parsed.module, name, parsed.force === true || parsed.onlyFunction === name || (parsed.onlyUnits ?? []).includes(name));
     await openRun(io, parsed.module, context.task?.PK || '', parsed.calls ?? pending.length * ATTEMPTS_PER_UNIT, parsed.maxCost ?? DEFAULT_MAX_COST);
     const prompt = runArgsJson(parsed);
     const fanId = `usecases08-fns-${parsed.module}-1`;

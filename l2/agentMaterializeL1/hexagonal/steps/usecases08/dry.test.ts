@@ -35,4 +35,12 @@ void test('d1_477 s4f: use case dry lists the cases and the files that are not t
   assert.match(text, /call ceiling: 4/u);
   assert.equal(opened.find(item => item.type === 'update-status')?.status, 'completed');
   assert.equal(JSON.stringify(files), before);
+  const named = JSON.stringify({ project, module: moduleName, scope: moduleName, target: '', force: false, refresh: true, dry: true, onlyUnits: ['CloseLoan'] });
+  const listed = await phase.beforePromptStep!(phase, ctx, step, { ...step, prompt: named }, 2);
+  const listedText = listed.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(listedText, /use case calls: 2/u);
+  assert.match(listedText, /CloseLoan would reopen: named in only/u);
+  assert.match(listedText, /OpenLoan pending/u);
+  assert.equal(listed.some(item => item.type === 'add-step'), false);
+  assert.equal(JSON.stringify(files), before);
 });

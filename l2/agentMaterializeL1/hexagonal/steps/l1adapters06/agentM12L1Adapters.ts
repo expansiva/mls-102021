@@ -27,7 +27,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const units = layerUnits(selected, 'l1adapters');
     const mode = { refresh: parsed.refresh === true, dry: parsed.dry === true, ...(parsed.onlyAdapters?.length ? { onlyAdapters: parsed.onlyAdapters } : {}) };
     if (mode.refresh) {
-      const refusal = refreshOnlyRefusal(units, parsed.onlyAdapters);
+      const refusal = refreshOnlyRefusal(units, parsed.onlyAdapters, Boolean(parsed.onlyUnits?.length));
       if (refusal) return [updateM12Status(context, parentStep, step, hookSequential, 'failed', refusal)];
     }
     const tables = mode.dry ? [] : await emitTables(parsed.project, parsed.module, units);

@@ -158,8 +158,10 @@ export interface M12Request {
   only?: string[];
   /** One adapter function, `EntityAdapter.function`. The l1adapters phase calls the model for that function only. */
   onlyFunction?: string;
-  /** Adapter artifact ids a `refresh` redoes whole (every function and the test). Absent on a refresh: the adapter phase refuses. */
+  /** Adapter artifact ids a `refresh` redoes whole (every function and the test). Absent on a refresh: the adapter phase refuses, unless `onlyUnits` names the units to reopen. */
   onlyAdapters?: string[];
+  /** Derived entity ids and use case ids a `refresh` reopens once (the first wave). The rest of the round stays as it is. */
+  onlyUnits?: string[];
   /** Cost ceiling in USD for the l1adapters phase. Absent means 5. */
   maxCost?: number;
   /** `"lost": "<Entity>Adapter.<function>"`: the answer of that function's prompt will never be read; the call stays counted and the function is freed to be asked again. */
@@ -204,7 +206,7 @@ export const M12_HELP = [
   'target on a model unit that has an output and a stamped receipt: unchanged = reused; only a dependency (or a file the unit imports, d1_353) moved = kept (it compiles against it) or repaired (the file on disk goes to the repair), on a scope run too; def or L4 moved, or no stamp = generated on a target (a scope run reuses it); a connection whose def only gained operations = repaired from the file on disk (d1_353 s2). One line per unit says which. A recipe whose fix is in the text of the generator needs "force": true, written in the recipe.',
   '{"target":"…","asserted":true}: for a model unit whose receipt has no `inputParts`, the operator asserts that its def and L4 did not move (the recipe proves it with git diff): it goes through keep/repair and answers `kept (asserted)` or `repaired (asserted)`. Not with "force".',
   'Optional "force": true regenerates reusable units from scratch and overwrites outputs this agent did not write.',
-  '{"scope":"<module>","refresh":true}: rewrites a port, a table, an assembly and an endpoint only when the text the def emits now differs from the file. With "dry": true it lists each file and writes nothing. Not with "target" or "force". Adapters: "only" names the adapters to redo, comma-separated ("BoxAdapter,ShelfAdapter"); without it the adapter phase refuses.',
+  '{"scope":"<module>","refresh":true}: rewrites a port, a table, an assembly and an endpoint only when the text the def emits now differs from the file. With "dry": true it lists each file and writes nothing. Not with "target" or "force". "only" is a comma-separated list: an adapter id (it ends in Adapter) is redone whole; any other name is a derived entity or a use case id, reopened once. Adapters with no adapter id in "only" stay, and with no "only" at all the adapter phase refuses.',
   'Order per module: ports05 (recipe, no model; writes a .ts only when the .defs.ts exists and the .ts does not) -> l1adapters06 (tables by code; one model call per adapter function, then a code join) -> domain10 -> persistence20 (recipes) -> seedRows25 (model, only tables the l4 says the module seed loads) -> usecases40 -> requests50 (model) -> usesFromCode (writes the def when the code calls more) -> controllers30 (recipe, imports the request service) -> tests60 (model) -> register70 -> finalize80. A unit whose dependency is not ready is blocked.',
   '{"scope":"<module>","only":"<Entity>Adapter.<function>"} calls the model for that one adapter function. "maxCost" is the USD ceiling of that phase (default 5). "calls" is the number of model calls that phase may send (0: none; default 3 per function). "lost" frees one adapter function whose answer was lost (the call stays counted). "dry" lists how many adapter calls the run would make and calls nothing.',
 ].join('\n');
@@ -262,8 +264,10 @@ export function parseM12MessageInvocation(value: string, project: number): M12Me
   }
   if (record.asserted !== undefined && (record.asserted !== true || !record.target || record.force === true)) return { kind: 'refusal', diagnostic: '"asserted": true goes with a "target" and without "force". Nothing was executed.' };
   if (record.dry !== undefined && (record.dry !== true || (!record.scope && !record.target))) return { kind: 'refusal', diagnostic: '"dry" belongs to "stamp", or to a "scope"/"target" run that only lists what it would generate. Nothing was executed.' };
-  const refreshAdapters = record.refresh === true && record.only !== undefined ? adapterNameList(record.only) : undefined;
-  if (record.refresh === true && record.only !== undefined && !refreshAdapters) return { kind: 'refusal', diagnostic: '"only" names the adapters to redo, comma-separated. Nothing was executed.' };
+  const refreshNames = record.refresh === true && record.only !== undefined ? adapterNameList(record.only) : undefined;
+  if (record.refresh === true && record.only !== undefined && !refreshNames) return { kind: 'refusal', diagnostic: '"only" names the adapters to redo, comma-separated. Nothing was executed.' };
+  const refreshAdapters = refreshNames?.filter(name => name.endsWith('Adapter'));
+  const refreshUnits = refreshNames?.filter(name => !name.endsWith('Adapter'));
   if (record.refresh !== true && record.only !== undefined && (typeof record.only !== 'string' || !/^[A-Za-z][A-Za-z0-9]*\.[A-Za-z_][A-Za-z0-9_]*$/u.test(record.only))) return { kind: 'refusal', diagnostic: '"only" is one adapter function, "<Entity>Adapter.<function>". Nothing was executed.' };
   if (record.maxCost !== undefined && (typeof record.maxCost !== 'number' || !Number.isFinite(record.maxCost) || record.maxCost < 0)) return { kind: 'refusal', diagnostic: '"maxCost" is a number of USD, zero or more. Nothing was executed.' };
   if (record.lost !== undefined && (typeof record.lost !== 'string' || !/^[A-Za-z][A-Za-z0-9]*\.[A-Za-z_][A-Za-z0-9_]*$/u.test(record.lost))) return { kind: 'refusal', diagnostic: '"lost" is one adapter function, "<Entity>Adapter.<function>". Nothing was executed.' };
@@ -273,7 +277,7 @@ export function parseM12MessageInvocation(value: string, project: number): M12Me
   if (record.refresh === true && (target || record.force === true)) return { kind: 'refusal', diagnostic: '"refresh" takes a "scope", not a "target" or "force". Nothing was executed.' };
   if (scope && target) return { kind: 'refusal', diagnostic: '"scope" and "target" cannot come together. Nothing was executed.' };
   if (!scopeOk(scope)) return { kind: 'refusal', diagnostic: `Invalid scope: ${scope}. Nothing was executed.` };
-  const extra = { ...(refreshAdapters ? { onlyAdapters: refreshAdapters } : {}), ...(record.refresh !== true && typeof record.only === 'string' ? { onlyFunction: record.only } : {}), ...(typeof record.maxCost === 'number' ? { maxCost: record.maxCost } : {}), ...(typeof record.calls === 'number' ? { calls: record.calls } : {}), ...(typeof record.lost === 'string' ? { lost: record.lost } : {}), ...(record.refresh === true ? { refresh: true } : {}), ...(record.refresh === true && record.dry === true ? { dry: true } : {}) };
+  const extra = { ...(refreshAdapters?.length ? { onlyAdapters: refreshAdapters } : {}), ...(refreshUnits?.length ? { onlyUnits: refreshUnits } : {}), ...(record.refresh !== true && typeof record.only === 'string' ? { onlyFunction: record.only } : {}), ...(typeof record.maxCost === 'number' ? { maxCost: record.maxCost } : {}), ...(typeof record.calls === 'number' ? { calls: record.calls } : {}), ...(typeof record.lost === 'string' ? { lost: record.lost } : {}), ...(record.refresh === true ? { refresh: true } : {}), ...(record.refresh === true && record.dry === true ? { dry: true } : {}) };
   if (record.dry === true) return { kind: 'pending', project, scope, target, force: record.force === true || Boolean(target), scratch: record.force === true, ...extra };
   return { kind: 'run', project, scope, target, force: record.force === true || Boolean(target), scratch: record.force === true, ...(record.asserted === true ? { asserted: true } : {}), ...extra };
 }
@@ -283,7 +287,7 @@ export function parseM12StepInvocation(value: string, currentProject: number): M
   try { parsed = JSON.parse(String(value || '{}')); } catch { return { kind: 'refusal', diagnostic: 'M12_ARGS_JSON' }; }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { kind: 'refusal', diagnostic: 'M12_ARGS_OBJECT' };
   const raw = parsed as Record<string, unknown>;
-  const allowed = new Set(['project', 'module', 'scope', 'target', 'force', 'scratch', 'asserted', 'only', 'onlyFunction', 'onlyAdapters', 'maxCost', 'calls', 'lost', 'refresh', 'dry']);
+  const allowed = new Set(['project', 'module', 'scope', 'target', 'force', 'scratch', 'asserted', 'only', 'onlyFunction', 'onlyAdapters', 'onlyUnits', 'maxCost', 'calls', 'lost', 'refresh', 'dry']);
   const unknown = Object.keys(raw).find(key => !allowed.has(key));
   if (unknown) return { kind: 'refusal', diagnostic: `M12_ARGS_UNKNOWN: ${unknown}` };
   const project = typeof raw.project === 'number' ? raw.project : Number.NaN;
@@ -307,11 +311,13 @@ export function parseM12StepInvocation(value: string, currentProject: number): M
   if (raw.refresh === true && (target || raw.force === true)) return { kind: 'refusal', diagnostic: 'M12_ARGS_REFRESH' };
   const onlyAdapters = Array.isArray(raw.onlyAdapters) && raw.onlyAdapters.every(item => typeof item === 'string') && raw.onlyAdapters.length ? raw.onlyAdapters as string[] : undefined;
   if (raw.onlyAdapters !== undefined && !onlyAdapters) return { kind: 'refusal', diagnostic: 'M12_ARGS_ONLY' };
-  return { kind: 'run', project, module: moduleName, scope, target, force: raw.force === true, ...(typeof raw.scratch === 'boolean' ? { scratch: raw.scratch } : {}), ...(raw.asserted === true ? { asserted: true } : {}), ...(Array.isArray(raw.only) && raw.only.every(item => typeof item === 'string') && raw.only.length ? { only: raw.only as string[] } : {}), ...(onlyFunction ? { onlyFunction } : {}), ...(onlyAdapters ? { onlyAdapters } : {}), ...(maxCost !== undefined ? { maxCost } : {}), ...(calls !== undefined ? { calls } : {}), ...(lost !== undefined ? { lost } : {}), ...(raw.refresh === true ? { refresh: true } : {}), ...(raw.dry === true ? { dry: true } : {}) };
+  const onlyUnits = Array.isArray(raw.onlyUnits) && raw.onlyUnits.every(item => typeof item === 'string' && /^[A-Za-z][A-Za-z0-9]*$/u.test(item)) && raw.onlyUnits.length ? raw.onlyUnits as string[] : undefined;
+  if (raw.onlyUnits !== undefined && !onlyUnits) return { kind: 'refusal', diagnostic: 'M12_ARGS_ONLY' };
+  return { kind: 'run', project, module: moduleName, scope, target, force: raw.force === true, ...(typeof raw.scratch === 'boolean' ? { scratch: raw.scratch } : {}), ...(raw.asserted === true ? { asserted: true } : {}), ...(Array.isArray(raw.only) && raw.only.every(item => typeof item === 'string') && raw.only.length ? { only: raw.only as string[] } : {}), ...(onlyFunction ? { onlyFunction } : {}), ...(onlyAdapters ? { onlyAdapters } : {}), ...(onlyUnits ? { onlyUnits } : {}), ...(maxCost !== undefined ? { maxCost } : {}), ...(calls !== undefined ? { calls } : {}), ...(lost !== undefined ? { lost } : {}), ...(raw.refresh === true ? { refresh: true } : {}), ...(raw.dry === true ? { dry: true } : {}) };
 }
 
 export function runArgsJson(args: M12RunArgs): string {
-  return JSON.stringify({ project: args.project, module: args.module, scope: args.scope, target: args.target, force: args.force, ...(args.scratch === undefined ? {} : { scratch: args.scratch }), ...(args.asserted ? { asserted: true } : {}), ...(args.only?.length ? { only: args.only } : {}), ...(args.onlyFunction ? { onlyFunction: args.onlyFunction } : {}), ...(args.onlyAdapters?.length ? { onlyAdapters: args.onlyAdapters } : {}), ...(args.maxCost !== undefined ? { maxCost: args.maxCost } : {}), ...(args.calls !== undefined ? { calls: args.calls } : {}), ...(args.lost !== undefined ? { lost: args.lost } : {}), ...(args.refresh ? { refresh: true } : {}), ...(args.dry ? { dry: true } : {}) });
+  return JSON.stringify({ project: args.project, module: args.module, scope: args.scope, target: args.target, force: args.force, ...(args.scratch === undefined ? {} : { scratch: args.scratch }), ...(args.asserted ? { asserted: true } : {}), ...(args.only?.length ? { only: args.only } : {}), ...(args.onlyFunction ? { onlyFunction: args.onlyFunction } : {}), ...(args.onlyAdapters?.length ? { onlyAdapters: args.onlyAdapters } : {}), ...(args.onlyUnits?.length ? { onlyUnits: args.onlyUnits } : {}), ...(args.maxCost !== undefined ? { maxCost: args.maxCost } : {}), ...(args.calls !== undefined ? { calls: args.calls } : {}), ...(args.lost !== undefined ? { lost: args.lost } : {}), ...(args.refresh ? { refresh: true } : {}), ...(args.dry ? { dry: true } : {}) });
 }
 
 export function phasePlanId(stepId: M12StepId, moduleName: string): string {
@@ -335,7 +341,7 @@ export function buildM12PlannedSteps(
   const steps: mls.msg.AIAgentStep[] = [];
   let previous = '';
   for (const item of modules) {
-    const args: M12RunArgs = { project, module: item.module, scope: request.scope, target: request.target, force: request.force, ...(request.scratch === undefined ? {} : { scratch: request.scratch }), ...(request.asserted ? { asserted: true } : {}), ...(request.onlyFunction ? { onlyFunction: request.onlyFunction } : {}), ...(request.onlyAdapters?.length ? { onlyAdapters: request.onlyAdapters } : {}), ...(request.maxCost !== undefined ? { maxCost: request.maxCost } : {}), ...(request.calls !== undefined ? { calls: request.calls } : {}), ...(request.lost !== undefined ? { lost: request.lost } : {}), ...(request.refresh ? { refresh: true } : {}), ...(request.dry ? { dry: true } : {}) };
+    const args: M12RunArgs = { project, module: item.module, scope: request.scope, target: request.target, force: request.force, ...(request.scratch === undefined ? {} : { scratch: request.scratch }), ...(request.asserted ? { asserted: true } : {}), ...(request.onlyFunction ? { onlyFunction: request.onlyFunction } : {}), ...(request.onlyAdapters?.length ? { onlyAdapters: request.onlyAdapters } : {}), ...(request.onlyUnits?.length ? { onlyUnits: request.onlyUnits } : {}), ...(request.maxCost !== undefined ? { maxCost: request.maxCost } : {}), ...(request.calls !== undefined ? { calls: request.calls } : {}), ...(request.lost !== undefined ? { lost: request.lost } : {}), ...(request.refresh ? { refresh: true } : {}), ...(request.dry ? { dry: true } : {}) };
     const stepIds: M12StepId[] = [
       ...M12_LAYERS.filter(layer => item.layers.includes(layer)).map(layer => LAYER_STEP[layer]),
       // d1_477 s4f: a dry plan lists the work and writes nothing. register70 and finalize80 write.

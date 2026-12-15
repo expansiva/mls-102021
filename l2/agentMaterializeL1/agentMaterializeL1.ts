@@ -11,7 +11,8 @@ import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDer
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerivedJoin.js';
 import { M12_AGENT_NAME, M12_BUILD, M12_LAYERS, M12_HELP, buildM12PlannedSteps, isM12PhasePlanId, parseM12MessageInvocation, type M12Layer, type M12Request } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, m12Result, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
-import { EMITTER_TARGET_FORMS, emitterTargetLayer, loadModuleUnits, registersModule, requestModules, selectUnits, selectedLayers, storEntries, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
+import { EMITTER_TARGET_FORMS, emitterTargetLayer, loadModuleUnits, registersModule, requestModules, selectUnits, selectedLayers, storEntries, type M12StorEntry, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
+import { readOptional } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { orphanOfTarget, type M12Orphan } from '/_102021_/l2/agentMaterializeL1/helpers/m12Orphans.js';
 import { stampScope } from '/_102021_/l2/agentMaterializeL1/helpers/m12Stamp.js';
 import { pendingModelWork, pendingScope, pendingText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Pending.js';
@@ -120,7 +121,29 @@ export async function planModules(project: number, request: M12Request): Promise
     modules.push({ module: moduleName, layers, register: registersModule(request, moduleName), units, problems: loaded.problems });
   }
   if (!modules.length) return { modules: [], refusal: `Nothing selected: ${request.target || request.scope || 'the project'} matches no l1 def${request.target ? ` or emitted unit. Accepted: ${EMITTER_TARGET_FORMS}` : ''}.` };
+  if (request.onlyUnits?.length) {
+    const known = new Set<string>();
+    for (const item of modules) for (const name of await unitNames(project, item.module, entries)) known.add(name);
+    const missing = request.onlyUnits.find(name => !known.has(name));
+    if (missing) return { modules: [], refusal: `only names a unit the module does not have: ${missing}` };
+  }
   return { modules, refusal: '' };
+}
+
+/** Derived entity ids and use case ids of one module, read from the defs. */
+async function unitNames(project: number, moduleName: string, entries: readonly M12StorEntry[]): Promise<Set<string>> {
+  const names = new Set<string>();
+  for (const file of entries) {
+    if (file.project !== project || file.level !== 1 || file.extension !== '.defs.ts' || file.status === 'deleted') continue;
+    const derived = file.folder === `${moduleName}/layer_2_application/derived` && file.shortName.endsWith('Derived');
+    const usecase = file.folder === `${moduleName}/layer_2_application/usecases`;
+    if (!derived && !usecase) continue;
+    const text = await readOptional({ project, level: 1, folder: file.folder, shortName: file.shortName, extension: file.extension });
+    const id = (derived ? /"entityId"\s*:\s*"([A-Za-z][A-Za-z0-9]*)"/u : /"usecaseId"\s*:\s*"([A-Za-z][A-Za-z0-9]*)"/u).exec(text ?? '');
+    if (id) names.add(id[1]);
+    else if (derived) names.add(file.shortName.slice(0, -'Derived'.length));
+  }
+  return names;
 }
 
 async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
@@ -143,7 +166,7 @@ async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.Executio
   if (invocation.kind === 'report') return statusOnly(await reportScope(invocation.project, invocation.scope));
   // d1_343: dry without refresh only lists the old path. d1_477 s4f: dry with refresh follows the hexagonal plan.
   if (invocation.kind === 'pending' && !invocation.refresh) return statusOnly(await pendingScope(invocation.project, invocation));
-  const request: M12Request = { scope: invocation.scope, target: invocation.target, force: invocation.force, ...(invocation.scratch === undefined ? {} : { scratch: invocation.scratch }), ...(invocation.asserted ? { asserted: true } : {}), ...(invocation.onlyFunction ? { onlyFunction: invocation.onlyFunction } : {}), ...(invocation.onlyAdapters?.length ? { onlyAdapters: invocation.onlyAdapters } : {}), ...(invocation.maxCost !== undefined ? { maxCost: invocation.maxCost } : {}), ...(invocation.calls !== undefined ? { calls: invocation.calls } : {}), ...(invocation.lost !== undefined ? { lost: invocation.lost } : {}), ...(invocation.refresh ? { refresh: true } : {}), ...(invocation.dry ? { dry: true } : {}) };
+  const request: M12Request = { scope: invocation.scope, target: invocation.target, force: invocation.force, ...(invocation.scratch === undefined ? {} : { scratch: invocation.scratch }), ...(invocation.asserted ? { asserted: true } : {}), ...(invocation.onlyFunction ? { onlyFunction: invocation.onlyFunction } : {}), ...(invocation.onlyAdapters?.length ? { onlyAdapters: invocation.onlyAdapters } : {}), ...(invocation.onlyUnits?.length ? { onlyUnits: invocation.onlyUnits } : {}), ...(invocation.maxCost !== undefined ? { maxCost: invocation.maxCost } : {}), ...(invocation.calls !== undefined ? { calls: invocation.calls } : {}), ...(invocation.lost !== undefined ? { lost: invocation.lost } : {}), ...(invocation.refresh ? { refresh: true } : {}), ...(invocation.dry ? { dry: true } : {}) };
   const plan = await planModules(invocation.project, request);
   if (plan.refusal) return statusOnly(plan.refusal);
   if (request.dry) {

@@ -87,8 +87,19 @@ export interface UsecaseWork {
   reason: string;
 }
 
-/** What the round has to ask, and why the rest is not asked. `force` asks again what exists, what failed and what stopped. */
-export async function usecaseWork(io: EndpointsIo, moduleName: string, force: boolean, only?: string): Promise<UsecaseWork[]> {
+/** `onlyUnits` reopens the named use cases on the first wave (`reopenNamed`). A later wave leaves them closed. */
+export interface NamedUnits {
+  onlyUnits?: readonly string[];
+  reopenNamed?: boolean;
+  dry?: boolean;
+}
+
+function namedOpen(name: string, only: string | undefined, pick?: NamedUnits): boolean {
+  return only === name || (pick?.reopenNamed === true && (pick.onlyUnits ?? []).includes(name));
+}
+
+/** What the round has to ask, and why the rest is not asked. `force` asks again what exists, what failed and what stopped. `onlyUnits` does the same for each named use case, on the first wave only. */
+export async function usecaseWork(io: EndpointsIo, moduleName: string, force: boolean, only?: string, pick?: NamedUnits): Promise<UsecaseWork[]> {
   const { defs } = await loadUsecaseDefs(io, moduleName);
   const rows: UsecaseWork[] = [];
   for (const [name, { hash }] of [...defs].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
@@ -96,12 +107,13 @@ export async function usecaseWork(io: EndpointsIo, moduleName: string, force: bo
     const unit = await readUnit(io, moduleName, name, hash);
     const recorded = await readJson<UnitFile>(io, unitRef(moduleName, name));
     const exists = (await io.read(usecaseFileRef(moduleName, name))) !== null;
-    if (exists && !force && only !== name) {
+    const open = namedOpen(name, only, pick);
+    if (exists && !force && !open) {
       const stale = recorded && recorded.defHash !== hash;
       rows.push({ name, pending: false, reason: stale ? `kept: file exists (def changed since it was written: ${usecaseFileRef(moduleName, name)} is old; ask for it to be redone)` : 'kept: file exists' });
-    } else if (unit.status === 'stopped' && !force && only !== name) rows.push({ name, pending: false, reason: `stopped: the def does not explain ${unit.unexplained.join(', ')}` });
-    else if (unit.status === 'failed' && !force && only !== name) rows.push({ name, pending: false, reason: 'failed: not asked again (force opens it)' });
-    else rows.push({ name, pending: true, reason: 'pending' });
+    } else if (unit.status === 'stopped' && !force && !open) rows.push({ name, pending: false, reason: `stopped: the def does not explain ${unit.unexplained.join(', ')}` });
+    else if (unit.status === 'failed' && !force && !open) rows.push({ name, pending: false, reason: 'failed: not asked again (force opens it)' });
+    else rows.push({ name, pending: true, reason: pick?.dry && (pick.onlyUnits ?? []).includes(name) ? 'would reopen: named in only' : 'pending' });
   }
   return rows;
 }

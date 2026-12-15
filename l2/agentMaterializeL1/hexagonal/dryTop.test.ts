@@ -123,6 +123,34 @@ void test('d1_477 s4f: a module without a derived def has no derived step', asyn
   assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'endpoints07-shelf', 'usecases08-shelf']);
 });
 
+void test('d1_477 s7e: refresh only splits adapters from units, and the plan carries onlyUnits to derived and use cases', async () => {
+  const { parseM12MessageInvocation } = await import('/_102021_/l2/agentMaterializeL1/helpers/m12Core.js');
+  const parsed = parseM12MessageInvocation('@@agentMaterializeL1 {"scope":"m","refresh":true,"only":"BinAdapter,Crate,CloseShelf"}', PROJECT);
+  assert.equal(parsed.kind, 'run');
+  if (parsed.kind === 'run') {
+    assert.deepEqual(parsed.onlyAdapters, ['BinAdapter']);
+    assert.deepEqual(parsed.onlyUnits, ['Crate', 'CloseShelf']);
+  }
+  assert.equal(parseM12MessageInvocation('@@agentMaterializeL1 {"scope":"m","only":"Crate"}', PROJECT).kind, 'refusal');
+  const files = install();
+  shelf(files, true);
+  const missing = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true, only: 'MissingUnit' })}`);
+  assert.match(JSON.stringify(missing), /only names a unit the module does not have: MissingUnit/u);
+  assert.equal(phaseIds(missing).length, 0);
+  const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true, dry: true, only: 'BinAdapter,Shelf,OpenBin' })}`);
+  const of = (planId: string): { onlyUnits?: string[]; onlyAdapters?: string[] } => {
+    const prompt = intents.flatMap(item => {
+      if (item.type !== 'add-step') return [];
+      const step = item.step as { planning?: { planId?: string }; prompt?: string };
+      return step.planning?.planId === planId ? [step.prompt ?? ''] : [];
+    })[0] ?? '{}';
+    return JSON.parse(prompt) as { onlyUnits?: string[]; onlyAdapters?: string[] };
+  };
+  assert.deepEqual(of('derived09-shelf').onlyUnits, ['Shelf', 'OpenBin']);
+  assert.deepEqual(of('usecases08-shelf').onlyUnits, ['Shelf', 'OpenBin']);
+  assert.deepEqual(of('l1adapters06-shelf').onlyAdapters, ['BinAdapter']);
+});
+
 void test('d1_477 s4f: a dry plan that leaves the hexagonal layers is refused before any step', async () => {
   const files = install();
   shelf(files, true);

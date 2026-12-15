@@ -96,12 +96,24 @@ export interface DerivedWork {
   reason: string;
 }
 
+/** `onlyUnits` reopens the named entities on the first wave (`reopenNamed`). A later wave leaves them closed. */
+export interface NamedUnits {
+  onlyUnits?: readonly string[];
+  reopenNamed?: boolean;
+  dry?: boolean;
+}
+
+function namedOpen(name: string, only: string | undefined, pick?: NamedUnits): boolean {
+  return only === name || (pick?.reopenNamed === true && (pick.onlyUnits ?? []).includes(name));
+}
+
 /**
  * What the round has to ask. A `<Entity>Derived.ts` that exists is not made again (Wagner, 25/10): no hash, date or receipt.
  * A def with no `computed` field is not asked: the assembly already fills `platform` and `gap`. `force` does not reopen it.
  * `force` asks again what exists, what failed and what stopped. `only` is the entity id (`onlyFunction`).
+ * `onlyUnits` does the same for each named entity, on the first wave only.
  */
-export async function derivedWork(io: EndpointsIo, moduleName: string, force: boolean, only?: string): Promise<DerivedWork[]> {
+export async function derivedWork(io: EndpointsIo, moduleName: string, force: boolean, only?: string, pick?: NamedUnits): Promise<DerivedWork[]> {
   const { defs } = await loadDerivedDefs(io, moduleName);
   const rows: DerivedWork[] = [];
   for (const [name, { def, hash }] of [...defs].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
@@ -112,10 +124,11 @@ export async function derivedWork(io: EndpointsIo, moduleName: string, force: bo
     }
     const unit = await readUnit(io, moduleName, name, hash);
     const exists = (await io.read(derivedFileRef(moduleName, name))) !== null;
-    if (exists && !force && only !== name) rows.push({ name, pending: false, reason: 'kept: file exists' });
-    else if (unit.status === 'stopped' && !force && only !== name) rows.push({ name, pending: false, reason: `stopped: the def does not explain ${unit.unexplained.join(', ')}` });
-    else if (unit.status === 'failed' && !force && only !== name) rows.push({ name, pending: false, reason: 'failed: not asked again (force opens it)' });
-    else rows.push({ name, pending: true, reason: 'pending' });
+    const open = namedOpen(name, only, pick);
+    if (exists && !force && !open) rows.push({ name, pending: false, reason: 'kept: file exists' });
+    else if (unit.status === 'stopped' && !force && !open) rows.push({ name, pending: false, reason: `stopped: the def does not explain ${unit.unexplained.join(', ')}` });
+    else if (unit.status === 'failed' && !force && !open) rows.push({ name, pending: false, reason: 'failed: not asked again (force opens it)' });
+    else rows.push({ name, pending: true, reason: pick?.dry && (pick.onlyUnits ?? []).includes(name) ? 'would reopen: named in only' : 'pending' });
   }
   return rows;
 }

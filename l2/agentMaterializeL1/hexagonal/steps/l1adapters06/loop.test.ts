@@ -1035,6 +1035,25 @@ async function adapterRepair(order: 'late' | 'normal'): Promise<string[]> {
   return (repair as { executionMode?: { args?: string[] } }).executionMode?.args ?? [];
 }
 
+test('d1_477 s7e: refresh that names only units keeps every adapter and does not refuse', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }]);
+  add(files, ADAPTERS, 'BoxAdapter', '.ts', 'export class BoxAdapter {}\n');
+  const phase = createPhase();
+  const ctx = context();
+  const unitsOnly = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true, onlyUnits: ['Crate'] });
+  const kept = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(8, unitsOnly, 'l1adapters06-alpha'), 1);
+  const text = kept.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.equal(kept.find(item => item.type === 'update-status')?.status, 'completed');
+  assert.equal(kept.some(item => item.type === 'add-step'), false);
+  assert.doesNotMatch(text, /name the adapters to redo with only/u);
+  assert.match(text, /adapter calls: 0/u);
+  const bare = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true });
+  const refused = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(9, bare, 'l1adapters06-alpha'), 2);
+  assert.match(refused.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /name the adapters to redo with only/u);
+  useRealAdapterCompiler();
+});
+
 test('d1_477 s4b r1: refresh only names adapters; a matching defHash still redoes them', async () => {
   const parsed = parseM12MessageInvocation('@@agentMaterializeL1 {"scope":"alpha","refresh":true,"only":"BoxAdapter,ShelfAdapter"}', PROJECT);
   assert.equal(parsed.kind, 'run');

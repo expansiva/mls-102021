@@ -39,4 +39,11 @@ void test('d1_477 s4f: derived dry lists the one computed def and writes nothing
   assert.match(text, /call ceiling: 2/u);
   assert.equal(opened.find(item => item.type === 'update-status')?.status, 'completed');
   assert.equal(JSON.stringify(files), before);
+  const named = JSON.stringify({ project, module: moduleName, scope: moduleName, target: '', force: false, refresh: true, dry: true, onlyUnits: ['Bin'] });
+  const listed = await phase.beforePromptStep!(phase, ctx, step, { ...step, prompt: named }, 2);
+  const listedText = listed.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(listedText, /derived calls: 1/u);
+  assert.match(listedText, /would reopen: named in only/u);
+  assert.equal(listed.some(item => item.type === 'add-step'), false);
+  assert.equal(JSON.stringify(files), before);
 });
