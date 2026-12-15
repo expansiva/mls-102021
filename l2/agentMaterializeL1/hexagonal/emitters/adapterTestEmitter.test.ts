@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -15,34 +15,26 @@ import { emitAdapterTest, materializeAdapterTest } from '/_102021_/l2/agentMater
 import { emitPort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import { emitTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 
-const INPUT = fileURLToPath(new URL('../../../agentDefsL1/fixtures/manutencaoFrota/input/l4/manutencaoFrota/', import.meta.url));
 const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
 const PROJECT = 102047;
-const MODULE = 'manutencaoFrota';
-const TABLES = ['Abastecimento', 'OrdemManutencao', 'PlanoManutencao'] as const;
-
-function parseDefs(text: string): Record<string, unknown> {
-  const start = text.indexOf('= ');
-  const end = text.indexOf(' as const', start);
-  return JSON.parse(text.slice(start + 2, end)) as Record<string, unknown>;
-}
-
-function entities(): Record<string, unknown>[] {
-  return readdirSync(path.join(INPUT, 'ontology'))
-    .filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts')
-    .map(name => parseDefs(readFileSync(path.join(INPUT, 'ontology', name), 'utf8')));
-}
+const FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/s4lTdmBodies.json', import.meta.url), 'utf8')) as {
+  moduleName: string;
+  entities: Record<string, unknown>[];
+};
+const MODULE = FIXTURE.moduleName;
+const ENTITIES = new Map(FIXTURE.entities.map(entity => [String(entity.entityId), entity]));
+const TABLES = [...ENTITIES.keys()];
 
 function builtOf(name: string) {
-  const integration = parseDefs(readFileSync(path.join(INPUT, 'integration.defs.ts'), 'utf8'));
-  const all = entities();
-  const entity = parseDefs(readFileSync(path.join(INPUT, 'ontology', `${name}.defs.ts`), 'utf8'));
-  const built = buildFase2(MODULE, entity, integration, {
+  const all = [...ENTITIES.values()];
+  const entity = ENTITIES.get(name);
+  if (!entity) throw new Error(`missing ${name}`);
+  const built = buildFase2(MODULE, entity, null, {
     project: PROJECT,
     sourceFile: `l4/${MODULE}/ontology/${name}.defs.ts`,
     entities: all,
   }, PROJECT);
-  const port = buildPort(MODULE, entity, integration, {
+  const port = buildPort(MODULE, entity, null, {
     project: PROJECT,
     sourceFile: `l4/${MODULE}/ontology/${name}`,
     entities: all,
@@ -65,9 +57,6 @@ function handBody(fn: AdapterFunction, record: string): string {
     return `${head} {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.update({ where, patch: this.tablePatch(existing, patch) });\n  return { ...patch, id: where.id ?? '' } as ${record};\n}`;
   }
   if (fn.capability === 'delete') return `${head} {\n  await this.repo.delete({ where });\n}`;
-  if (fn.capability === 'read.mdmRecord') {
-    return `${head} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [veiculoId] });\n  const found = rows[0] ?? null;\n  if (!found || !(found.index.tags ?? []).includes('${MODULE}.Veiculo')) return null;\n  return this.fromMdmVeiculo(found);\n}`;
-  }
   if (fn.missingFromL4?.length || fn.missingFromCatalog?.length) {
     return `${head} {\n  throw new AppError('L4_NO_SEARCH_FIELDS', 'the L4 names no search fields', 400);\n}`;
   }
@@ -102,7 +91,7 @@ function typecheck(dir: string): string {
   }
 }
 
-test('fleet tdm adapter tests compile, skip without the database, and a second write does nothing', () => {
+test('ledger tdm adapter tests compile, skip without the database, and a second write does nothing', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'l1-adapter-test-'));
   const files = new Map<string, string>();
   try {
@@ -128,7 +117,6 @@ test('fleet tdm adapter tests compile, skip without the database, and a second w
       assert.match(source, /CASCADE/);
       assert.match(source, /l1f2_%/);
       assert.match(source, /RUN_INTEGRATION_TESTS/);
-      // d1_473 s5a (planner): no silent catch around the schema drop, and a failed open() drops the schema before the pool closes.
       assert.equal(/catch\s*\{\s*\/\*/u.test(source), false, name);
       assert.match(source, /DROP SCHEMA ' \+ schema \+ ' failed:/u);
       assert.match(source, /dropFailure\) throw dropFailure/u);
@@ -146,27 +134,21 @@ test('fleet tdm adapter tests compile, skip without the database, and a second w
       writeFileSync(path.join(moduleRoot, 'layer_1_external/persistence', `${name}Table.ts`), emitTable(built.table, PROJECT).source);
       const bodies = new Map(built.adapter.data.functions.map(fn => [fn.function, handBody(fn, `${name}Record`)]));
       const ports = new Map<string, string>([[name, emitPort(port, PROJECT)]]);
-      const veiculo = builtOf('Veiculo').port;
-      if (built.adapter.data.functions.some(fn => fn.capability === 'read.mdmRecord')) {
-        ports.set('Veiculo', emitPort(veiculo, PROJECT));
-        writeFileSync(path.join(moduleRoot, 'layer_2_application/ports', 'VeiculoPort.ts'), emitPort(veiculo, PROJECT));
-      }
       const joined = joinAdapter(built.adapter, bodies, PROJECT, ports);
       assert.ok(!('missing' in joined), name);
       writeFileSync(path.join(moduleRoot, 'layer_1_external/adapters', `${name}Adapter.ts`), joined.source);
     }
     const errors = typecheck(root);
     assert.equal(errors, '', errors);
-    assert.equal(titles.get('OrdemManutencao')?.some(title => title.includes('L4_NO_SEARCH_FIELDS')), true);
-    assert.equal(titles.get('Abastecimento')?.some(title => title.includes('read_mdmRecord')), false);
+    assert.equal(titles.get('Ticket')?.some(title => title.includes('L4_NO_SEARCH_FIELDS')), true);
+    assert.equal(titles.get('Shelf')?.some(title => title.includes('read_mdmRecord')), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-
 test('the path inside the emitted text is the one of the module, not the one of the generator: the generated test sits in layer_1_external/adapters and its tables in layer_1_external/persistence', () => {
-  const { built, port } = builtOf('PlanoManutencao');
+  const { built, port } = builtOf('Shelf');
   assert.ok(built.table);
   const source = emitAdapterTest({ adapter: built.adapter, table: built.table, fields: port.data.record.fields, project: PROJECT });
   assert.match(source, /path\.dirname\(fileURLToPath\(import\.meta\.url\)\), '\.\.', 'persistence'\)/u);

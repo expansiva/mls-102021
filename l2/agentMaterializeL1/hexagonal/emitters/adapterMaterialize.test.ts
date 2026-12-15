@@ -764,7 +764,7 @@ test('d1_473 s4g: Motorista fromMdm coerces null to undefined and compiles', () 
   }
 });
 
-test('d1_473 s4l: a derived field filled from the platform is required on every record return; tags.includes and PLATFORM_ 400 are refused; the 18 tdm bodies stay', () => {
+test('d1_473 s4l: a derived field filled from the platform is required on every record return; tags.includes and PLATFORM_ 400 are refused; the ledger tdm bodies stay', () => {
   assert.deepEqual(derivedLeafNames('"name": "details.manutencaoFrota.loginEmail",\n"derived": true\n"name": "id"'), ['loginEmail']);
   const motorista = builtOf('Motorista');
   const allowed = allowedCalls('mdm');
@@ -816,18 +816,31 @@ test('d1_473 s4l: a derived field filled from the platform is required on every 
     methodCheckContext(motorista.adapter, read),
   );
   assert.ok(platform.some(item => item.includes('throws 501, not 400')), platform.join('\n'));
-  const kept = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/s4lTdmBodies.json', import.meta.url)), 'utf8')) as Array<{ entity: string; function: string; body: string }>;
-  assert.equal(kept.length, 18);
-  for (const entity of ['Abastecimento', 'OrdemManutencao', 'PlanoManutencao']) {
-    const built = builtOf(entity);
-    const mine = kept.filter(item => item.entity === entity);
+  const keptFile = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/s4lTdmBodies.json', import.meta.url)), 'utf8')) as {
+    moduleName: string;
+    entities: Record<string, unknown>[];
+    bodies: Array<{ entity: string; function: string; body: string }>;
+  };
+  const kept = keptFile.bodies;
+  assert.equal(kept.length, 13);
+  for (const entity of keptFile.entities) {
+    const name = String(entity.entityId);
+    const built = buildFase2(keptFile.moduleName, entity, null, {
+      project: PROJECT,
+      sourceFile: `l4/${keptFile.moduleName}/ontology/${name}.defs.ts`,
+      entities: keptFile.entities,
+    }, PROJECT);
+    const mine = kept.filter(item => item.entity === name);
     const siblings = mine.map(item => {
       const fn = built.adapter.data.functions.find(entry => entry.function === item.function);
       assert.ok(fn, item.function);
       return { name: item.function, body: item.body, returns: fn.returns };
     });
-    const port = ports().find(item => item.data.entityId === entity);
-    assert.ok(port);
+    const port = buildPort(keptFile.moduleName, entity, null, {
+      project: PROJECT,
+      sourceFile: `l4/${keptFile.moduleName}/ontology/${name}`,
+      entities: keptFile.entities,
+    });
     const derivedFields = derivedLeafNames(JSON.stringify(port));
     for (const item of mine) {
       const fn = built.adapter.data.functions.find(entry => entry.function === item.function);
@@ -836,11 +849,11 @@ test('d1_473 s4l: a derived field filled from the platform is required on every 
         item.body,
         fn,
         allowedCalls('tdm'),
-        `${entity}Record`,
+        `${name}Record`,
         methodCheckContext(built.adapter, fn),
         { derivedFields, siblings: siblings.filter(sibling => sibling.name !== item.function) },
       );
-      assert.deepEqual(problems, [], `${entity}.${item.function}: ${problems.join(' | ')}`);
+      assert.deepEqual(problems, [], `${name}.${item.function}: ${problems.join(' | ')}`);
     }
   }
 });
