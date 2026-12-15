@@ -13,6 +13,7 @@ const need = (patch: Partial<L1Need> = {}): L1Need => ({
   wants: ['widget'],
   writes: true,
   rules: ['keep'],
+  interpretations: [],
   ...patch,
 });
 

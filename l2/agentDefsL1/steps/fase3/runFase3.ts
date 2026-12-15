@@ -61,7 +61,7 @@ export interface Fase3RouteRow {
   routeId: string;
   page: string;
   key: string;
-  reason: 'new' | 'kept' | 'redo: package changed';
+  reason: 'new' | 'kept' | 'redo: package changed' | 'redo: target';
   status: 'pending' | 'accepted' | 'kept' | 'repair' | 'failed' | 'unavailable';
   attempts: number;
   /** How many times step 4 sent this route back to step 1. */
@@ -141,7 +141,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   if (only && !inventory.routes.some(item => item.routeId === only)) return refusalIntents(agent, context, `Unknown route: ${only}`);
   const routes = inventory.routes
     .filter(item => !only || item.routeId === only)
-    .map(item => routeRow(item.routeId, item.pageId, routeReuseKey(contractSlice(item), l4Text), previous));
+    .map(item => routeRow(item.routeId, item.pageId, routeReuseKey(contractSlice(item), l4Text), previous, Boolean(only)));
   const state: Fase3State = {
     generatedBy: 'agentDefsL1',
     moduleName,
@@ -245,13 +245,15 @@ export async function afterFase3(
     const ports = await readPorts(project, moduleName);
     const parsed = parseWriteNeeds(step.interaction && (step.interaction as { payload?: unknown }).payload);
     const errors = checkNeeds(needsFacts(inventory, found, ports), parsed.needs);
+    row.needs = parsed.needs;
+    row.gaps = parsed.gaps.map(stampGapCause);
     row.attempts += 1;
     if (errors.length) {
       row.errors = errors;
       row.ready = false;
       if (row.attempts >= 2) {
         row.status = 'unavailable';
-        row.unavailable = unavailableOf(errors.join('; '), row.gaps?.[0]?.cause);
+        row.unavailable = unavailableOf(errors.join('; '), improveOf(row));
       } else {
         row.status = 'repair';
       }
@@ -259,8 +261,6 @@ export async function afterFase3(
       row.status = 'accepted';
       row.errors = [];
       row.ready = false;
-      row.needs = parsed.needs;
-      row.gaps = parsed.gaps.map(stampGapCause);
     }
   } catch (error) {
     row.attempts += 1;
@@ -557,7 +557,7 @@ async function runEndpoints(
       failedNow = true;
       if ((row.returns ?? 0) >= 1) {
         row.status = 'unavailable';
-        row.unavailable = unavailableOf(errors.join('; '), row.gaps?.[0]?.cause);
+        row.unavailable = unavailableOf(errors.join('; '), improveOf(row));
       } else {
         row.returns = (row.returns ?? 0) + 1;
         row.status = 'repair';
@@ -692,7 +692,7 @@ function toDef(inventory: ModuleInventory, row: Fase3RouteRow): L1EndpointDef {
       calls: [],
       authority: [],
       gaps: row.gaps ?? [],
-      unavailable: row.unavailable ?? unavailableOf(row.errors.join('; ') || 'the route was refused'),
+      unavailable: row.unavailable ?? unavailableOf(row.errors.join('; ') || 'the route was refused', improveOf(row)),
     };
   }
   if (row.ready && row.calls && row.output) {
@@ -720,11 +720,20 @@ function toDef(inventory: ModuleInventory, row: Fase3RouteRow): L1EndpointDef {
   };
 }
 
-function routeRow(routeId: string, page: string, key: string, previous: Fase3State | null): Fase3RouteRow {
+function routeRow(routeId: string, page: string, key: string, previous: Fase3State | null, named: boolean): Fase3RouteRow {
   const prior = previous?.routes.find(row => row.routeId === routeId && row.status === 'accepted');
-  if (prior && prior.key === key) return { ...prior, reason: 'kept', status: 'kept', errors: [] };
-  const reason = prior ? 'redo: package changed' : 'new';
+  if (prior && prior.key === key && !named) return { ...prior, reason: 'kept', status: 'kept', errors: [] };
+  const reason = named && prior && prior.key === key ? 'redo: target' : prior ? 'redo: package changed' : 'new';
   return { routeId, page, key, reason, status: 'pending', attempts: 0, errors: [] };
+}
+
+/** The Improve line of a route: an interpretation (`ambiguity.`) when the need declared one, otherwise the gap. */
+function improveOf(row: Fase3RouteRow): string | undefined {
+  for (const need of row.needs ?? []) {
+    const cause = need.interpretations?.find(item => item.cause.startsWith('ambiguity.'))?.cause;
+    if (cause) return cause;
+  }
+  return row.gaps?.[0]?.cause;
 }
 
 async function countCall(project: number, moduleName: string, taskId: string, stepId: number): Promise<Fase3State | null> {
@@ -749,7 +758,8 @@ export function reportText(state: Fase3State): string {
   const lines = state.routes.map(row => {
     const call = row.model ? ` model ${row.model} cost ${row.cost ?? 0}` : '';
     const closed = row.ready ? ' ready' : row.status === 'unavailable' ? ` unavailable ${row.unavailable?.improve ?? ''}` : '';
-    return `${row.routeId}: ${row.reason}${call}${closed}`;
+    const readings = (row.needs ?? []).flatMap(need => (need.interpretations ?? []).map(item => `${row.routeId} ${need.needId}: ${item.reading} (${item.cause})`));
+    return [`${row.routeId}: ${row.reason}${call}${closed}`, ...readings].join('\n');
   });
   if (state.decision?.status === 'accepted') {
     lines.push(decisionReport(state.decision.decisions, state.decision.samePurposePairs, state.decision.model, state.decision.cost));

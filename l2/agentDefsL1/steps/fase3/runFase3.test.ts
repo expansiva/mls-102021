@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { checkNeeds, flattenLeaves, packageShowsNoCatalog, renderNeedsPackage, stampGapCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { checkNeeds, flattenLeaves, packageShowsNoCatalog, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import { readState, reportText } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
@@ -167,8 +167,8 @@ function answer(needs: unknown[], gaps: unknown[] = []): mls.msg.AIInteraction {
   } as mls.msg.AIInteraction;
 }
 
-const goodLoad = [{ needId: 'list', purpose: 'List widgets', params: [], wants: ['widgets'], writes: false, rules: ['keep'] }];
-const goodSave = [{ needId: 'save', purpose: 'Save the code', params: [{ name: 'code', type: 'string', from: 'input.code' }], wants: ['widget'], writes: true, rules: ['keep'] }];
+const goodLoad = [{ needId: 'list', purpose: 'List widgets', params: [], wants: ['widgets'], writes: false, rules: ['keep'], interpretations: [] }];
+const goodSave = [{ needId: 'save', purpose: 'Save the code', params: [{ name: 'code', type: 'string', from: 'input.code' }], wants: ['widget'], writes: true, rules: ['keep'], interpretations: [] }];
 
 void test('fase3 package has the whole L4 and no catalog', () => {
   const files: DefsFile[] = [
@@ -184,6 +184,8 @@ void test('fase3 package has the whole L4 and no catalog', () => {
   assert.match(text, /roleTag/);
   assert.match(text, /loadById/);
   assert.match(text, /Hexagonal/);
+  assert.match(text, /# Session paths/);
+  assert.match(text, /session\.person\.mdmId/);
 });
 
 void test('fase3 check accepts a closed need and refuses each rule', () => {
@@ -196,6 +198,12 @@ void test('fase3 check accepts a closed need and refuses each rule', () => {
   assert.match(checkNeeds(facts, [{ ...goodSave[0], params: [{ name: 'code', type: 'string', from: 'other.field' }] }] as never).join('\n'), /does not exist/);
   assert.equal(stampGapCause({ what: 'no port', basedOn: ['loadById'] }).cause, 'l4Gap.loadById');
   assert.equal(stampGapCause({ what: 'no port', basedOn: [] }).cause, 'l4Gap.unplaced');
+  const sessionFacts = { ...facts, inputLeaves: [] as string[] };
+  assert.match(checkNeeds(sessionFacts, [{ ...goodSave[0], params: [{ name: 'code', type: 'string', from: 'session.mdmId' }] }] as never).join('\n'), /session\.mdmId is not a session path/);
+  assert.match(checkNeeds(sessionFacts, [{ ...goodSave[0], params: [{ name: 'code', type: 'string', from: 'session.mdmId' }] }] as never).join('\n'), /session\.person\.mdmId/);
+  assert.deepEqual(checkNeeds(sessionFacts, [{ ...goodSave[0], params: [{ name: 'code', type: 'string', from: 'session.person.mdmId' }] }] as never), []);
+  assert.equal(stampInterpretationCause({ reading: 'latest by the panel field', basedOn: ['rule.latest'] }).cause, 'ambiguity.rule.latest');
+  assert.equal(stampInterpretationCause({ reading: 'no basis', basedOn: [] }).cause, 'ambiguity.unplaced');
 });
 
 void test('fase3 refuses a legacy endpoint and writes needs for the routes', async () => {
@@ -254,12 +262,12 @@ void test('fase3 repairs once and then fails, and a changed contract redoes one 
   const command = `@@agentDefsL1 ${MODULE} /fase3`;
   const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
   const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
-  const bad = { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'] }]) } as mls.msg.AIAgentStep;
+  const bad = { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }]) } as mls.msg.AIAgentStep;
   await agent.afterPromptStep!(meta(), context(''), parent(), bad, 2);
   const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
   const repaired = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 3);
   assert.match(JSON.stringify(repaired), /repair/);
-  const second = { ...fan.step, stepId: 4, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'] }]) } as mls.msg.AIAgentStep;
+  const second = { ...fan.step, stepId: 4, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }]) } as mls.msg.AIAgentStep;
   const failed = await agent.afterPromptStep!(meta(), context(''), parent(), second, 4);
   assert.equal((failed[0] as { status: string }).status, 'completed');
   assert.match((failed[0] as { traceMsg: string }).traceMsg, /unavailable/);
@@ -376,9 +384,9 @@ void test('fase3 decide runs after the join, sees the catalog, and skips a route
   const openedFail = await agent.beforePromptImplicit!(meta(), context(command), command);
   const fanFail = openedFail.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
   const joinFail = openedFail.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
-  const bad = await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'] }]) } as mls.msg.AIAgentStep, 2);
+  const bad = await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }]) } as mls.msg.AIAgentStep, 2);
   assert.match(JSON.stringify(bad), /repair|input code/);
-  const again = await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 3, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'] }]) } as mls.msg.AIAgentStep, 3);
+  const again = await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 3, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }]) } as mls.msg.AIAgentStep, 3);
   assert.match((again[0] as { traceMsg: string }).traceMsg, /unavailable/);
   await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 4, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.load` }), interaction: answer(goodLoad) } as mls.msg.AIAgentStep, 4);
   const blocked = await agent.beforePromptStep!(meta(), context(''), parent(), joinFail.step, 5);
@@ -547,7 +555,7 @@ void test('fase3 a refused route stays unavailable and the decide sees only the 
   const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
   const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
   const join = opened.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
-  const bad = [{ needId: 'save', purpose: 'Drop this route', params: [], wants: ['widget'], writes: false, rules: ['keep'] }];
+  const bad = [{ needId: 'save', purpose: 'Drop this route', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }];
   for (const [routeId, needs] of [[`${MODULE}.rows.note`, goodLoad], [`${MODULE}.rows.load`, goodLoad], [`${MODULE}.rows.save`, bad], [`${MODULE}.rows.save`, bad]] as const) {
     await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
   }
@@ -709,6 +717,32 @@ void test('fase3 with a route runs step 1 of that route only and stops before th
   assert.deepEqual(validateL1Endpoint(parsed), []);
   assert.equal(parsed.routes.length, 1);
   assert.equal(parsed.routes[0].status, 'needs');
+
+  const named = `@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.load`;
+  const redo = await agent.beforePromptImplicit!(meta(), context(named), named);
+  const again = redo.find(item => (item as { executionMode?: { args?: string[] } }).executionMode) as { executionMode: { args: string[] } };
+  assert.deepEqual(again.executionMode.args, [`${MODULE}.rows.load`]);
+  assert.equal((await readState(PROJECT, MODULE))?.routes[0].reason, 'redo: target');
+});
+
+void test('fase3 report lists an interpretation and the unavailable line keeps its cause', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.load`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const withReading = [{
+    ...goodLoad[0],
+    wants: [],
+    interpretations: [{ reading: 'latest means the greatest panel value', basedOn: ['rule.latest'] }],
+  }];
+  await agent.afterPromptStep!(meta(), context(''), fan.step, { stepId: 2, prompt: `${MODULE}.rows.load`, interaction: answer(withReading) } as mls.msg.AIAgentStep, 2);
+  await agent.afterPromptStep!(meta(), context(''), fan.step, { stepId: 3, prompt: `${MODULE}.rows.load`, interaction: answer(withReading) } as mls.msg.AIAgentStep, 3);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.routes[0].needs?.[0].interpretations[0].cause, 'ambiguity.rule.latest');
+  assert.match(reportText(state!), /latest means the greatest panel value \(ambiguity\.rule\.latest\)/);
+  assert.equal(state?.routes[0].unavailable?.improve, 'ambiguity.rule.latest');
 });
 
 void test('fase3 child steps have the real host shape: a clone of the fan-out step, the route id as the plain prompt and as args', async () => {
@@ -746,7 +780,7 @@ void test('fase3 flattens a nested output type into dotted leaves and accepts wa
   assert.deepEqual(flattenLeaves('{ rows: Vehicle[]; total: number | null }', projections).slice(-1), ['total']);
   assert.deepEqual(flattenLeaves('{ chain: Loop }', projections), ['chain.next']);
   const facts = { inputLeaves: [], outputLeaves: flattenLeaves('{ vehicle: Vehicle }', projections), derived: [], known: ['details.identification.name', 'details.assetVehicle.plate', 'details.assetVehicle.year', 'km'] };
-  const need = { needId: 'v', purpose: 'p', params: [], wants: ['details.identification.name', 'details.assetVehicle.plate', 'details.assetVehicle.year', 'km'], writes: false, rules: [] };
+  const need = { needId: 'v', purpose: 'p', params: [], wants: ['details.identification.name', 'details.assetVehicle.plate', 'details.assetVehicle.year', 'km'], writes: false, rules: [], interpretations: [] };
   assert.deepEqual(checkNeeds(facts, [need] as never), []);
   const short = { ...need, wants: ['details.identification.name'] };
   assert.ok(checkNeeds(facts, [short] as never).some(error => error.includes('vehicle.details.assetVehicle.plate is not in wants')));

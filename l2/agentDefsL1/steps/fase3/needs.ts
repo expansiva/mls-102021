@@ -1,10 +1,11 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/needs.ts" enhancement="_blank"/>
 
-import { L1_DEFS_SCHEMA_VERSION, type L1EndpointFile, type L1Gap, type L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { L1_DEFS_SCHEMA_VERSION, interpretationCause, type L1EndpointFile, type L1Gap, type L1Interpretation, type L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import type { InventoryEntity, InventoryRoute, ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { buildRoutePackage, renderRoutePackage, type RoutePackage } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
+import { SESSION_PATHS } from '/_102021_/l2/agentDefsL1/steps/fase3/sessionPaths.js';
 
 export const WRITE_NEEDS = 'writeNeeds';
 
@@ -18,7 +19,7 @@ export const WRITE_NEEDS_PARAMETERS = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['needId', 'purpose', 'params', 'wants', 'writes', 'rules'],
+        required: ['needId', 'purpose', 'params', 'wants', 'writes', 'rules', 'interpretations'],
         properties: {
           needId: { type: 'string' },
           purpose: { type: 'string' },
@@ -38,6 +39,18 @@ export const WRITE_NEEDS_PARAMETERS = {
           wants: { type: 'array', items: { type: 'string' } },
           writes: { type: 'boolean' },
           rules: { type: 'array', items: { type: 'string' } },
+          interpretations: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['reading', 'basedOn'],
+              properties: {
+                reading: { type: 'string' },
+                basedOn: { type: 'array', items: { type: 'string' } },
+              },
+            },
+          },
         },
       },
     },
@@ -81,6 +94,16 @@ export function stampGapCause(gap: { what: string; basedOn: string[] }): L1Gap {
   };
 }
 
+/** The model writes `reading` and `basedOn`. The code stamps `cause` in the `ambiguity.` family (`interpretationCause`). */
+export function stampInterpretationCause(row: { reading: string; basedOn: string[] }): L1Interpretation {
+  const basis = row.basedOn.filter(item => item.length > 0);
+  return {
+    reading: row.reading,
+    basedOn: basis,
+    cause: basis.length ? interpretationCause(undefined, basis) : 'ambiguity.unplaced',
+  };
+}
+
 export function routeReuseKey(contractText: string, l4Text: string): string {
   return `${packageHash(contractText)}:${packageHash(l4Text)}`;
 }
@@ -97,6 +120,8 @@ export function renderNeedsPackage(inventory: ModuleInventory, routeId: string, 
     l4Text.trim(),
     '# Port functions',
     ports.length ? ports.map(port => `${port.port}.${port.name} (${port.input}) -> ${port.output}: ${port.description}`).join('\n') : '(none)',
+    '# Session paths',
+    SESSION_PATHS.join('\n'),
     '# Hexagonal',
     hexagonal.trim(),
   ].join('\n');
@@ -147,6 +172,9 @@ export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[]): string[
       if (!known.has(param.name) && !known.has(param.name.split('.').pop() ?? param.name)) errors.push(`name ${param.name} is not in the L4 or a port`);
       if (need.writes && facts.derived.some(path => path === param.name || path.endsWith(`.${param.name}`))) {
         errors.push(`derived ${param.name} is a write parameter`);
+      }
+      if (param.from.startsWith('session.') && !SESSION_PATHS.includes(param.from as typeof SESSION_PATHS[number])) {
+        errors.push(`from ${param.from} is not a session path; allowed: ${SESSION_PATHS.join(', ')}`);
       }
       const needFrom = /^([A-Za-z_][\w]*)\.([A-Za-z_][\w.]*)$/u.exec(param.from);
       if (needFrom && !param.from.startsWith('input.') && !param.from.startsWith('session.')) {
@@ -211,7 +239,20 @@ function readNeed(value: unknown, index: number): L1Need {
     wants: Array.isArray(row.wants) ? row.wants.filter((item): item is string => typeof item === 'string') : [],
     writes: row.writes === true,
     rules: Array.isArray(row.rules) ? row.rules.filter((item): item is string => typeof item === 'string') : [],
+    interpretations: readInterpretations(row.interpretations, index),
   };
+}
+
+function readInterpretations(value: unknown, index: number): L1Interpretation[] {
+  if (!Array.isArray(value)) throw new Error(`needs ${index} interpretations must be an array`);
+  return value.map((item, itemIndex) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`needs ${index} interpretations ${itemIndex} must be an object`);
+    const row = item as Record<string, unknown>;
+    return stampInterpretationCause({
+      reading: String(row.reading ?? ''),
+      basedOn: Array.isArray(row.basedOn) ? row.basedOn.filter((name): name is string => typeof name === 'string') : [],
+    });
+  });
 }
 
 function readGap(value: unknown, index: number): { what: string; basedOn: string[] } {

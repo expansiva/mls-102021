@@ -28,6 +28,7 @@ function endpoint(status: 'needs' | 'ready' | 'unavailable' = 'needs'): L1Endpoi
         wants: ['rows'],
         writes: false,
         rules: ['rule.list'],
+        interpretations: [],
       }],
       calls: [{
         as: 'list',
@@ -63,6 +64,20 @@ function usecase(): L1UsecaseDef {
     serves: [{ endpoint: 'listItems', needId: 'load', args: { ownerId: 'ownerId' } }],
   };
 }
+
+void test('d1_474 s2b: interpretations may be empty and the field is required', () => {
+  const empty = endpoint();
+  assert.deepEqual(validateL1Endpoint(empty), []);
+  const missing = endpoint();
+  delete (missing.routes[0].needs[0] as { interpretations?: unknown }).interpretations;
+  const missingErrors = validateL1Endpoint(missing);
+  assert.ok(missingErrors.some(error => error.includes('interpretations')), missingErrors.join('; '));
+  const blank = endpoint();
+  blank.routes[0].needs[0].interpretations = [{ reading: '', basedOn: [], cause: '' }];
+  const blankErrors = validateL1Endpoint(blank);
+  assert.ok(blankErrors.some(error => error.includes('reading')), blankErrors.join('; '));
+  assert.ok(blankErrors.some(error => error.includes('basedOn')), blankErrors.join('; '));
+});
 
 void test('d1_474 s1: a needs endpoint and a use case of the new shape are valid', () => {
   assert.deepEqual(validateL1Endpoint(endpoint('needs')), []);

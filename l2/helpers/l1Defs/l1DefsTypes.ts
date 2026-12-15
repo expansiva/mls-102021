@@ -183,6 +183,13 @@ export interface L1EndpointDef {
   unavailable?: L1Unavailable;
 }
 
+/** A reading the L4 does not state. The model writes `reading` and `basedOn`. The code stamps `cause` with `interpretationCause`. */
+export interface L1Interpretation {
+  reading: string;
+  basedOn: string[];
+  cause: string;
+}
+
 export interface L1Need {
   needId: string;
   purpose: string;
@@ -190,6 +197,8 @@ export interface L1Need {
   wants: string[];
   writes: boolean;
   rules: string[];
+  /** Required. Empty when the need adds no reading of its own. */
+  interpretations: L1Interpretation[];
 }
 
 export interface L1NeedParam {

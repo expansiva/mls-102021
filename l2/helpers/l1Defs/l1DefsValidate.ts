@@ -130,6 +130,19 @@ function checkNeeds(errors: string[], needs: unknown, at: string): void {
     stringArray(errors, needItem.wants, `${label} wants`);
     need(errors, typeof needItem.writes === 'boolean', `${label} writes must be a boolean`);
     stringArray(errors, needItem.rules, `${label} rules`);
+    if (!Array.isArray(needItem.interpretations)) errors.push(`${label} interpretations must be an array`);
+    else {
+      needItem.interpretations.forEach((item, itemIndex) => {
+        const itemAt = `${label} interpretations ${itemIndex}`;
+        if (!isRecord(item)) {
+          errors.push(`${itemAt} must be an object`);
+          return;
+        }
+        stringField(errors, item.reading, `${itemAt} reading`);
+        need(errors, Array.isArray(item.basedOn) && item.basedOn.length > 0 && item.basedOn.every(name => typeof name === 'string' && name.length > 0), `${itemAt} basedOn must be a non-empty array of strings`);
+        stringField(errors, item.cause, `${itemAt} cause`);
+      });
+    }
   });
 }
 

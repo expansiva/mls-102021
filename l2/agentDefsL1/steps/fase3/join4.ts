@@ -5,9 +5,9 @@ import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.j
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { derivedFieldsWritten } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
 
-/** Convention 37, with the status the fase-3 spec fixes at 422. The cause stays in the `l4Gap.` family. */
+/** Convention 37, with the status the fase-3 spec fixes at 422. A gap stays in `l4Gap.`; an interpretation stays in `ambiguity.`. */
 export function unavailableOf(missing: string, improve?: string): L1Unavailable {
-  const cause = improve && improve.startsWith('l4Gap.') ? improve : 'l4Gap.unplaced';
+  const cause = improve && (improve.startsWith('l4Gap.') || improve.startsWith('ambiguity.')) ? improve : 'l4Gap.unplaced';
   return {
     code: 'ROUTE_UNAVAILABLE',
     status: 422,
