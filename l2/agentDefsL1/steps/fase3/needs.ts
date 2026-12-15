@@ -177,6 +177,8 @@ export interface NeedsFacts {
   outputLeaves: string[];
   derived: string[];
   known: string[];
+  /** The rule ids of the L4 (the entity rules and the module rules): what `computed.rules` may cite, and what `computed.from` may never name. */
+  rules: string[];
   /** Port functions the package marks UNAVAILABLE (`unavailableNames`). A gap may cite them. */
   unavailable: string[];
 }
@@ -243,11 +245,14 @@ export function needsFacts(inventory: ModuleInventory, route: InventoryRoute, po
   }
   for (const rule of inventory.rules) known.add(rule.ruleId);
   for (const port of ports) known.add(port.name);
+  const ruleIds = new Set<string>(inventory.rules.map(rule => rule.ruleId));
+  for (const entity of inventory.entities) for (const ruleId of entity.ruleIds) ruleIds.add(ruleId);
   return {
     inputLeaves: flattenLeaves(route.route.input, route.projections),
     outputLeaves: flattenLeaves(route.route.output, route.projections),
     derived,
     known: [...known],
+    rules: [...ruleIds],
     unavailable: unavailableNames(ports),
   };
 }
@@ -338,7 +343,7 @@ export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[], gaps: Re
         errors.push(`name ${want} is not in the L4 or a port; if it is worked out from data of the L4, explain it in computed; if the L4 lacks the data, declare it in gaps`);
       }
     }
-    errors.push(...checkComputed(need, inL4));
+    errors.push(...checkComputed(need, inL4, new Set(facts.rules)));
     for (const ruleId of need.rules) {
       if (!declared(ruleId)) errors.push(`name ${ruleId} is not in the L4 or a port`);
     }
@@ -357,7 +362,7 @@ export function sameName(left: string, right: string): boolean {
  * d1_476 s7: a value of the output the L4 has no field for is accepted when the need says where it comes from. The model writes the calculation (`how`);
  * the code only confirms that it is there and that what it cites exists: it never reads the words, picks a rule or completes a formula.
  */
-function checkComputed(need: L1Need, inL4: (name: string) => boolean): string[] {
+function checkComputed(need: L1Need, inL4: (name: string) => boolean, ruleIds: ReadonlySet<string>): string[] {
   const errors: string[] = [];
   for (const row of need.computed ?? []) {
     const at = `computed ${row.leaf || '(no leaf)'}`;
@@ -366,10 +371,13 @@ function checkComputed(need: L1Need, inL4: (name: string) => boolean): string[] 
     if (!row.from.length) errors.push(`${at} has no from: name every datum the calculation uses`);
     for (const name of row.from) {
       if (sameName(name, row.leaf)) errors.push(`${at}: from ${name} is the value itself, not a datum it is worked out from`);
+      // A rule says how; it is not what the calculation uses. Naming only the rule leaves the datum unsaid, and the datum is what may be missing.
+      else if (ruleIds.has(name)) errors.push(`${at}: ${name} is a rule, not a datum: name the data the rule uses`);
       else if (!inL4(name)) errors.push(`${at}: ${name} is not in the L4: the value cannot be computed, declare the gap`);
     }
     for (const ruleId of row.rules) {
       if (!inL4(ruleId)) errors.push(`name ${ruleId} is not in the L4 or a port`);
+      else if (!ruleIds.has(ruleId)) errors.push(`${at}: ${ruleId} is not a rule of the L4: cite a rule in rules and name the data in from`);
     }
     if (!row.rules.length && !need.interpretations.some(reading => reading.basedOn.some(name => sameName(name, row.leaf)))) {
       errors.push(`${at} cites no rule and no reading names it: cite a rule of the L4 or add an interpretation that names the leaf`);

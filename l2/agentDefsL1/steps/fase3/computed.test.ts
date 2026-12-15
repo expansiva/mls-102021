@@ -17,7 +17,8 @@ const facts = (patch: Partial<NeedsFacts> = {}): NeedsFacts => ({
   inputLeaves: ['orderId'],
   outputLeaves: ['order.id', 'order.total', 'order.lineCount'],
   derived: [],
-  known: ['Order', 'Line', 'id', 'details.amount', 'amount', 'details.quantity', 'quantity', 'totalOfLines', 'orderOfLine'],
+  known: ['Order', 'Line', 'id', 'details.amount', 'amount', 'details.quantity', 'quantity', 'totalOfLines', 'lateOrderRule', 'orderOfLine'],
+  rules: ['totalOfLines', 'lateOrderRule'],
   unavailable: [],
   ...patch,
 });
@@ -75,6 +76,20 @@ void test('d1_476 s7: a gap that names the missing datum does not make the datum
 
 void test('d1_476 s7: the value itself is no datum of its own calculation', () => {
   assert.match(check({ computed: [{ ...total, from: ['order.total'] }, count] }), /from order\.total is the value itself/);
+});
+
+void test('d1_476 s7b: a rule is no datum, and a datum is no rule', () => {
+  // only the rule named as the data: the datum the calculation needs is left unsaid
+  const ruleAsDatum = check({ computed: [{ ...total, from: ['lateOrderRule'] }, count] });
+  assert.match(ruleAsDatum, /lateOrderRule is a rule, not a datum: name the data the rule uses/);
+  // a field in the place of the rule
+  const datumAsRule = check({ computed: [{ ...total, rules: ['amount'] }, count] });
+  assert.match(datumAsRule, /amount is not a rule of the L4: cite a rule in rules and name the data in from/);
+  // an entity or a field as the datum, and a rule as the rule, still pass
+  assert.equal(check({ computed: [{ ...total, from: ['Line'] }, count] }), '');
+  assert.equal(check({ computed: [{ ...total, from: ['Line', 'details.amount'] }, count] }), '');
+  // a name that is nowhere keeps its own message
+  assert.match(check({ computed: [{ ...total, rules: ['noSuchRule'] }, count] }), /name noSuchRule is not in the L4 or a port/);
 });
 
 void test('d1_476 s7: without a rule, a reading of the need must name the leaf', () => {

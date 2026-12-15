@@ -12,6 +12,7 @@ const facts = (patch: Partial<NeedsFacts> = {}): NeedsFacts => ({
   outputLeaves: ['km', 'late'],
   derived: ['details.km'],
   known: ['Vehicle', 'details.km', 'km', 'locate_byName', 'locate_byTag', 'Vehicle.rule'],
+  rules: ['Vehicle.rule'],
   unavailable: ['locate_byTag', 'VehiclePort.locate_byTag'],
   ...patch,
 });
