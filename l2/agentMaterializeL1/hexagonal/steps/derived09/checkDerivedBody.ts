@@ -131,7 +131,7 @@ function collectFields(body: string, prefix: string): string[] {
  * d1_477 s2ca. The conference of the body, by code: only `ports.<entity>.<function>` cited in `ports`, every cited function is called,
  * only computed paths are written, a `platform` or `gap` field written is refused, and the input is not written.
  * An assignment counts only when its path is a field the def knows, or a field of the record when `recordPaths` brings them.
- * `recordPaths` comes from the port file the package shows. The loop passes `[]` until it reads that file.
+ * `recordPaths` are the leaves of `<Entity>Record` in the port file. The loop reads that file and passes them.
  */
 export function checkDerivedBody(def: L1DerivedDef, answer: DerivedAnswer, recordPaths: readonly string[] = []): string[] {
   const errors: string[] = [];

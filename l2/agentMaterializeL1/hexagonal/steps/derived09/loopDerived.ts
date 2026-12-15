@@ -7,7 +7,7 @@ import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/em
 import { emitDerivedFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
-import { checkDerivedBody } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/checkDerivedBody.js';
+import { checkDerivedBody, recordFieldPaths } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/checkDerivedBody.js';
 import { derivedPackage, readDerivedAnswer, type DerivedAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/derivedPackage.js';
 
 export { ANSWER_SCHEMA, ANSWER_TOOL } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/derivedPackage.js';
@@ -236,9 +236,9 @@ export async function acceptDerived(io: EndpointsIo, project: number, moduleName
     await writeJson(io, unitRef(moduleName, entityId), { ...base, status: 'stopped', problems, unexplained: answer.unexplained, body: answer.body, helpers: answer.helpers });
     return { outcome: 'stopped', attempts: base.attempts, problems };
   }
-  const conferred = checkDerivedBody(found.def, answer);
-  if (conferred.length) return refuse(conferred, answer);
   const facts = await moduleFacts(io, project, moduleName);
+  const conferred = checkDerivedBody(found.def, answer, recordFieldPaths(facts.portSources[entityId] ?? '', entityId));
+  if (conferred.length) return refuse(conferred, answer);
   if (facts.missing.length) return refuse([`the files of the module are not all in place: ${facts.missing.join(', ')}`], answer);
   const source = emitDerivedFile(found.def, answer, project, moduleName);
   const errors = compiler({ project, moduleName, derivedRel: `layer_2_application/derived/${entityId}Derived.ts`, source, siblings: facts.siblings });

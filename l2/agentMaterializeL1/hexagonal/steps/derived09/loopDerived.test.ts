@@ -100,3 +100,30 @@ void test('d1_477 s2cb1: an invalid answer is repaired with the exact error, and
   assert.equal(await io.read(derivedFileRef(MODULE, 'Order')), null);
   useRealDerivedCompiler();
 });
+
+void test('d1_477 s2ca r3: a write on a record field outside the def is repaired; a local accumulator is accepted', async () => {
+  useDerivedCompiler(() => '');
+  const wroteAmount = [
+    'for (let index = 0; index < next.length; index += 1) {',
+    '  const lines = await ports.line.listByOrder(records[index].id);',
+    '  let total = 0;',
+    '  for (const line of lines) total += line.details.amount;',
+    '  next[index].details.total = total;',
+    '  next[index].details.amount = total;',
+    '}',
+  ].join('\n');
+  const refused = await acceptDerived(memoryIo(seed(false)), PROJECT, MODULE, 'Order', answer(wroteAmount), []);
+  assert.equal(refused.outcome, 'repair');
+  assert.match(refused.problems.join('\n'), /the field details\.amount is not a computed field of the def/u);
+
+  const reduced = [
+    'const acc = records.reduce((sum, record) => { sum.total += record.details.amount; return sum; }, { total: 0 });',
+    'for (let index = 0; index < next.length; index += 1) {',
+    '  const lines = await ports.line.listByOrder(records[index].id);',
+    '  next[index].details.total = acc.total + lines.length;',
+    '}',
+  ].join('\n');
+  const accepted = await acceptDerived(memoryIo(seed(false)), PROJECT, MODULE, 'Order', answer(reduced), []);
+  assert.deepEqual(accepted, { outcome: 'accepted', attempts: 1, problems: [] });
+  useRealDerivedCompiler();
+});
