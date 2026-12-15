@@ -12,7 +12,7 @@ export function createAgent(): IAgentAsync {
     const parsed = parseM12StepInvocation(args || step.prompt || '', Number(mls.actualProject || 0));
     if (parsed.kind === 'refusal') return [updateM12Status(context, parentStep, step, hookSequential, 'failed', parsed.diagnostic)];
     try {
-      const run = await runEndpoints(storEndpointsIo(parsed.project), parsed.project, parsed.module, parsed.force === true);
+      const run = await runEndpoints(storEndpointsIo(parsed.project), parsed.project, parsed.module, parsed.force === true, { refresh: parsed.refresh === true, dry: parsed.dry === true });
       return [updateM12Status(context, parentStep, step, hookSequential, run.failed ? 'failed' : 'completed', clip([`build ${M12_BUILD}`, ...run.lines].join('\n'), 3000))];
     } catch (error) {
       return [updateM12Status(context, parentStep, step, hookSequential, 'failed', clip(errorText(error)))];

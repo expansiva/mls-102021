@@ -28,6 +28,39 @@ export function shouldWriteTable(presence: { defsExists: boolean; tsExists: bool
   return presence.defsExists && !presence.tsExists;
 }
 
+export interface PlaceMode {
+  /** Overwrite even when the text already matches. */
+  force?: boolean;
+  /** Rewrite only when the emitted text differs from the file. */
+  refresh?: boolean;
+  /** Name the file and do not write. */
+  dry?: boolean;
+}
+
+/**
+ * A file this agent emits by code. Without `refresh`, a file that exists stays (the same text is `kept`,
+ * another text is `STALE, kept`). With `refresh`, a different text is written. `dry` never writes.
+ */
+export function placeByCode(current: string | null, next: string, name: string, mode: PlaceMode = {}): { write: boolean; line: string } {
+  if (mode.dry) {
+    if (mode.refresh ? current !== next : current === null) return { write: false, line: `${name}: would redo: the def moved` };
+    if (current === next) return { write: false, line: `${name}: kept` };
+    return { write: false, line: `${name}: STALE, kept: the def gives another text than the file (ask for it to be redone)` };
+  }
+  if (current === null || mode.force) return { write: true, line: `${name}: written` };
+  if (current === next) return { write: false, line: `${name}: kept` };
+  if (mode.refresh) return { write: true, line: `${name}: written` };
+  return { write: false, line: `${name}: STALE, kept: the def gives another text than the file (ask for it to be redone)` };
+}
+
+/** Puts `source` on `tsPath` of `files` by `placeByCode`. Without `refresh` or `dry`, an existing file stays, as `materializeTableFile`. */
+export function placeTableText(files: Map<string, string>, tsPath: string, source: string, mode: PlaceMode = {}): string {
+  const current = files.has(tsPath) ? files.get(tsPath) ?? '' : null;
+  const decision = placeByCode(current, source, tsPath, mode);
+  if (decision.write) files.set(tsPath, source);
+  return decision.line;
+}
+
 /** Puts `source` at the `.ts` next to `defsPath` only when the defs exist and the ts does not. */
 export function materializeTableFile(files: Map<string, string>, defsPath: string, source: string): boolean {
   if (!defsPath.endsWith('.defs.ts')) return false;

@@ -15,6 +15,7 @@ import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Nam
 import { readOptional, readUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { writeModuleReport } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
 import { createAgent } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/ports05/agentM12Ports.js';
+import { runPortLayer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/ports05/runPorts.js';
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 
 const PROJECT = 1;
@@ -180,4 +181,25 @@ test('ports layer plans two units and zero model calls, writes once, and keeps a
   const hand = await readUnitStatus(PROJECT, MODULE, 'ports', 'OnePort');
   assert.equal(hand?.status, 'reused');
   assert.equal(await readOptional({ project: PROJECT, level: 1, folder: FOLDER, shortName: 'TwoPort', extension: '.ts' }) !== null, true);
+});
+
+test('d1_477 s4a: refresh rewrites the port whose text moved and keeps the other; dry lists and does not write', async () => {
+  const files = install();
+  const run = { project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false as const };
+  await runPortLayer(run);
+  const two = files[`${PROJECT}_1_${FOLDER}/TwoPort.ts`].content;
+  const oneDef = files[`${PROJECT}_1_${FOLDER}/OnePort.defs.ts`];
+  oneDef.content = oneDef.content.replace('Reads one row', 'Reads one shelf');
+  const listed = await runPortLayer({ ...run, refresh: true, dry: true });
+  assert.match(listed.join('\n'), /OnePort\.ts: would redo: the def moved/u);
+  assert.match(listed.join('\n'), /TwoPort\.ts: kept/u);
+  assert.equal(files[`${PROJECT}_1_${FOLDER}/OnePort.ts`].content.includes('Reads one shelf'), false);
+  const written = await runPortLayer({ ...run, refresh: true });
+  assert.match(written.join('\n'), /OnePort\.ts: written/u);
+  assert.match(written.join('\n'), /TwoPort\.ts: kept/u);
+  assert.match(files[`${PROJECT}_1_${FOLDER}/OnePort.ts`].content, /Reads one shelf/u);
+  assert.equal(files[`${PROJECT}_1_${FOLDER}/TwoPort.ts`].content, two);
+  const again = await runPortLayer({ ...run, refresh: true });
+  assert.match(again.join('\n'), /OnePort\.ts: kept/u);
+  assert.equal(files[`${PROJECT}_1_${FOLDER}/TwoPort.ts`].content, two);
 });
