@@ -28,6 +28,7 @@ function facts(prior: UsecaseFacts['priorServes'] = []): UsecaseFacts {
     derivedByEntity: { Widget: ['total'] },
     rules: ['keep'],
     grants: [{ grantId: 'manage', entities: ['Widget'] }],
+    explained: [],
     needs: [need],
     priorServes: prior,
   };
@@ -263,6 +264,33 @@ const versionedBody = (patch: Record<string, unknown> = {}): Record<string, unkn
   serves: [{ endpoint: 'rows.change', needId: 'change', args: { code: 'code', version: 'version' } }],
   checks: [{ grant: 'manage', when: 'the record is not visible to the actor argument', error: 404 }, { when: 'the version read is not the version received', error: 409 }],
   ...patch,
+});
+
+void test('d1_477 s1kfa: a check cites a rule of the module, a 409 needs the version, and a derived field is only projected', () => {
+  const platform = 'rule-foreign-namespace-refused';
+  const refusedRule = reviewUsecase('saveWidget', facts(), body({ checks: [{ rule: platform, when: 'the namespace is foreign', error: 422 }] }));
+  assert.match(refusedRule.errors.join('\n'), /check 1: the rule rule-foreign-namespace-refused is not a rule of this module \(rules\.defs\); cite a rule of the module, or drop the check: the platform applies its own rules/u);
+  assert.deepEqual(reviewUsecase('saveWidget', facts(), body({ checks: [{ rule: 'keep', when: 'the value is not positive', error: 422 }] })).errors, []);
+
+  const conflict = [{ when: 'the version read is not the version received', error: 409 }];
+  const createNeed: DecisionNeed = { ...need, endpoint: 'rows.create', needId: 'create', params: [{ name: 'code', type: 'string', from: 'input.code' }] };
+  const createBody = body({
+    serves: [{ endpoint: 'rows.create', needId: 'create', args: { code: 'code' } }],
+    checks: [{ grant: 'manage', when: 'the record is not visible to the actor argument', error: 404 }, ...conflict],
+  });
+  assert.match(reviewUsecase('saveWidget', { ...facts(), needs: [createNeed] }, createBody).errors.join('\n'), /a 409 is a version conflict and needs the version of the record in the input of the need; without it, drop the 409/u);
+  assert.deepEqual(reviewUsecase('saveWidget', versionedFacts(), versionedBody()).errors, []);
+
+  const explained = { ...facts(), explained: ['widget.score'] };
+  const offOutput = reviewUsecase('saveWidget', explained, body({ computes: [{ field: 'widget.score', formula: 'the count of the rows' }] }));
+  assert.match(offOutput.errors.join('\n'), /widget\.score is already computed by its derived def; drop the compute \(if it is an output, only project it\)/u);
+  const projected = reviewUsecase('saveWidget', explained, body({
+    output: { widget: { type: 'object' }, 'widget.score': { type: 'number' } },
+    computes: [{ field: 'widget.score', formula: 'the count of the rows' }],
+  }));
+  assert.equal(projected.errors.some(error => /already computed/.test(error)), false, projected.errors.join('\n'));
+  const other = reviewUsecase('saveWidget', explained, body({ computes: [{ field: 'widget.code', rule: 'keep', formula: 'the code of the record' }] }));
+  assert.equal(other.errors.some(error => /already computed/.test(error)), false, other.errors.join('\n'));
 });
 
 void test('d1_477 s1f: a write that receives the version of the record needs a 409 with no rule and no grant, and the read of the record', () => {

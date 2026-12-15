@@ -792,7 +792,7 @@ async function afterUsecase(
     const needs = needsOf(state).filter(need => state.decision?.decisions.some(item => item.usecase === name && item.endpoint === need.endpoint && item.needId === need.needId));
     const priorServes = row.reason === 'extend' ? (await readUsecaseDef(project, moduleName, name))?.serves ?? [] : [];
     const raw = parseWriteUsecase(step.interaction && (step.interaction as { payload?: unknown }).payload);
-    const reviewed = reviewUsecase(name, { ...usecaseFacts(inventory, ports), needs, priorServes }, raw);
+    const reviewed = reviewUsecase(name, { ...usecaseFacts(inventory, ports, await readDerivedDefTexts(project, moduleName)), needs, priorServes }, raw);
     file.attempts += 1;
     if (reviewed.errors.length || !reviewed.def) {
       file.answers = [...(file.answers ?? []), raw];
@@ -1209,7 +1209,7 @@ async function usecaseRedoReason(state: Fase3State, name: string, unit: Fase3Uni
   if (changes.length) return { redo: `direct slice changed: ${changes.join(', ')}`, record };
   const ports = await readPorts(state.project, state.moduleName);
   const needs = needsOf(state).filter(need => state.decision?.decisions.some(item => item.usecase === name && item.endpoint === need.endpoint && item.needId === need.needId));
-  const errors = checkUsecase({ ...usecaseFacts(now, ports), needs, priorServes: def.serves }, def);
+  const errors = checkUsecase({ ...usecaseFacts(now, ports, await readDerivedDefTexts(state.project, state.moduleName)), needs, priorServes: def.serves }, def);
   return { redo: errors.length ? `no longer passes the conference: ${errors[0]}` : null, record };
 }
 

@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/usecases.ts" enhancement="_blank"/>
 
 import { renderNeedLine, type DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
-import { PORT_HEADER, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { explainedDerived, PORT_HEADER, type DerivedDefText, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { validateL1Usecase } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import {
@@ -171,6 +171,8 @@ export interface UsecaseFacts {
   rules: readonly string[];
   /** The grants of `access.defs`, with the entities they cover: a 404 cites one. */
   grants: ReadonlyArray<{ grantId: string; entities: readonly string[] }>;
+  /** Fields an `l1Derived` def explains as `computed` or `platform`: a compute of one that is not an output is refused. */
+  explained: readonly string[];
   needs: readonly DecisionNeed[];
   priorServes: readonly L1Serves[];
 }
@@ -208,7 +210,7 @@ export function renderUsecasePackage(
   return sections.join('\n');
 }
 
-export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFunction[]): Pick<UsecaseFacts, 'ports' | 'derived' | 'derivedByEntity' | 'rules' | 'grants'> {
+export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFunction[], derivedDefs: readonly DerivedDefText[] = []): Pick<UsecaseFacts, 'ports' | 'derived' | 'derivedByEntity' | 'rules' | 'grants' | 'explained'> {
   const derived: string[] = [];
   const derivedByEntity: Record<string, string[]> = {};
   const rules = new Set<string>();
@@ -222,13 +224,25 @@ export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFun
     for (const ruleId of entity.ruleIds) rules.add(ruleId);
   }
   for (const rule of inventory.rules) rules.add(rule.ruleId);
+  const explained: string[] = [];
+  for (const fields of explainedDerived(derivedDefs).values()) {
+    for (const [field, answer] of fields) {
+      if (answer === 'computed' || answer === 'platform') explained.push(field);
+    }
+  }
   return {
     ports: ports.map(port => ({ port: port.port, function: port.name })),
     derived,
     derivedByEntity,
     rules: [...rules],
     grants: inventory.grants.map(grant => ({ grantId: grant.grantId, entities: [...grant.entityRefs] })),
+    explained,
   };
+}
+
+/** A path names a field when it is that field or one holds the other as a dotted tail. */
+function namesField(path: string, field: string): boolean {
+  return path === field || path.endsWith(`.${field}`) || field.endsWith(`.${path}`);
 }
 
 /** A path split in the root of the record or collection and the tail inside it: the root runs to the last `[]`, or is the first segment. */
@@ -358,6 +372,9 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
   const grantEntities = new Map(facts.grants.map(grant => [grant.grantId, grant.entities]));
   def.checks.forEach((check, index) => {
     const at = `check ${index + 1}`;
+    if (check.rule && !knownRules.has(check.rule)) {
+      errors.push(`${at}: the rule ${check.rule} is not a rule of this module (rules.defs); cite a rule of the module, or drop the check: the platform applies its own rules`);
+    }
     if (check.error === 404) {
       // The visibility of a record comes from the access: a 404 cites a grant, never a rule.
       if (check.rule) errors.push(`${at} is a 404 and cites rule ${check.rule}: a 404 cites a grant of the access (grant), not a rule`);
@@ -368,10 +385,19 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
       if (check.rule || check.grant) errors.push(`${at} is a 409 and cites ${check.rule ? `rule ${check.rule}` : `grant ${check.grant}`}: a version conflict cites no rule and no grant`);
     } else if (!check.rule) {
       errors.push(`${at} is a ${check.error} without a rule of the L4`);
-    } else if (!knownRules.has(check.rule)) {
-      errors.push(`rule ${check.rule} is not in the L4`);
     }
   });
+  const servedNeeds = facts.needs.filter(need => def.serves.some(item => item.endpoint === need.endpoint && item.needId === need.needId));
+  if (def.checks.some(check => check.error === 409) && !servedNeeds.some(need => need.params.some(isVersionParam))) {
+    errors.push('a 409 is a version conflict and needs the version of the record in the input of the need; without it, drop the 409');
+  }
+  for (const compute of def.computes) {
+    if (!compute.field) continue;
+    const hit = (facts.explained ?? []).find(field => namesField(compute.field ?? '', field));
+    if (!hit) continue;
+    const projected = Object.keys(def.output).some(key => namesField(key, hit) || namesField(key, compute.field ?? ''));
+    if (!projected) errors.push(`${compute.field} is already computed by its derived def; drop the compute (if it is an output, only project it)`);
+  }
   // A record read by id needs the 404 of its grant: the actor may not see what the access does not give.
   for (const read of def.reads) {
     if (read.capability !== 'read.byId') continue;
