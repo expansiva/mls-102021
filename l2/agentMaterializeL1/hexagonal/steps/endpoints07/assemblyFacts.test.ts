@@ -17,7 +17,7 @@ const INTEGRATION = defs({ outbound: [{ id: 'bookLent', kind: 'event', event: 'b
 
 function reader(patch: Record<string, string | null> = {}, list: string[] = ADAPTERS): ModuleReader {
   const files: Record<string, string | null> = {
-    'library/layer_1_external/assembly.defs.ts': renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: ADAPTERS, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'] })),
+    'library/layer_1_external/assembly.defs.ts': renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: ADAPTERS, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [] })),
     'l4/library/access.defs.ts': ACCESS,
     'l4/library/integration.defs.ts': INTEGRATION,
     [ADAPTERS[0] as string]: defs({ data: { entityId: 'Book', family: 'tdm' } }),
@@ -37,9 +37,9 @@ void test('d1_477 s1c: the materialization reads the assembly def and follows wh
 
 void test('d1_477 s1c: without the def, or with a def that points what does not exist, or that leaves out an item of the module, it stops and names it', async () => {
   assert.match((await loadAssemblyInput(reader({ 'library/layer_1_external/assembly.defs.ts': null }), 9002, 'library')).errors.join(), /assembly\.defs\.ts is absent/u);
-  const ghost = renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: [...ADAPTERS, 'library/layer_1_external/adapters/GhostAdapter.defs.ts'], grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'] }));
+  const ghost = renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: [...ADAPTERS, 'library/layer_1_external/adapters/GhostAdapter.defs.ts'], grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [] }));
   assert.match((await loadAssemblyInput(reader({ 'library/layer_1_external/assembly.defs.ts': ghost }), 9002, 'library')).errors.join('\n'), /GhostAdapter\.defs\.ts is pointed by the assembly and the module has none/u);
-  const short = renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: ADAPTERS, grantIds: ['browse'], eventIds: [] }));
+  const short = renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: ADAPTERS, grantIds: ['browse'], eventIds: [], derivedDefs: [] }));
   const errors = (await loadAssemblyInput(reader({ 'library/layer_1_external/assembly.defs.ts': short }), 9002, 'library')).errors.join('\n');
   assert.match(errors, /grant myLoans is in the module and the assembly does not point it/u);
   assert.match(errors, /event bookLent is in the module and the assembly does not point it/u);

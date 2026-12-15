@@ -1585,7 +1585,11 @@ export async function writeAssemblyDef(state: Pick<Fase3State, 'project' | 'modu
     .filter(file => file && file.project === state.project && file.level === 1 && file.folder === folder && file.extension === '.defs.ts' && file.status !== 'deleted' && String(file.shortName).endsWith('Adapter'))
     .map(file => `${folder}/${file.shortName}.defs.ts`);
   if (!adapterDefs.length) return;
-  const facts = { adapterDefs, grantIds: inventory.grants.map(grant => grant.grantId), eventIds: inventory.entities.flatMap(entity => entity.events.map(event => event.eventId)) };
+  const derivedFolder = `${state.moduleName}/layer_2_application/derived`;
+  const derivedDefs = (Object.values(mls.stor.files) as unknown as StorFile[])
+    .filter(file => file && file.project === state.project && file.level === 1 && file.folder === derivedFolder && file.extension === '.defs.ts' && file.status !== 'deleted' && String(file.shortName).endsWith('Derived'))
+    .map(file => `${derivedFolder}/${file.shortName}.defs.ts`);
+  const facts = { adapterDefs, grantIds: inventory.grants.map(grant => grant.grantId), eventIds: inventory.entities.flatMap(entity => entity.events.map(event => event.eventId)), derivedDefs };
   const def = buildAssemblyDef(state.moduleName, facts);
   const errors = checkAssemblyDef(def, state.moduleName, facts);
   if (errors.length) throw new Error(`the assembly def does not close: ${errors.join('; ')}`);

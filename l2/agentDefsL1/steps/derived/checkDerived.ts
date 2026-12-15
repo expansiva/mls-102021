@@ -6,8 +6,8 @@ import type { EntityDerived } from '/_102021_/l2/agentDefsL1/steps/derived/deriv
 
 export interface DerivedFacts {
   entity: EntityDerived;
-  /** The names of the L4 (fields with and without the entity, entities) that a calculation may use. Never a rule id. */
-  data: ReadonlySet<string>;
+  /** Every field of every entity of the module: where it is, and whether its record does not carry it (a derived field the module explains). A calculation may use these, never a rule id. */
+  fields: ReadonlyArray<{ entityId: string; path: string; notCarried: boolean }>;
   rules: ReadonlySet<string>;
   /** `<Port>.<function>` of every port of the module, and the functions of the port of this entity. */
   portFunctions: ReadonlySet<string>;
@@ -29,10 +29,21 @@ export interface DerivedCheck {
 }
 
 const tail = (path: string): string => path.split('.').pop() ?? path;
-const known = (names: ReadonlySet<string>, name: string): boolean => {
-  const parts = name.replaceAll('[]', '').split('.');
-  return parts.some((_, index) => names.has(parts.slice(index).join('.')));
-};
+
+type Field = DerivedFacts['fields'][number];
+
+/** The fields a name can be: `Entity.path` is that one; a bare path or a tail is every field of the module that ends so. An entity id alone is the entity. */
+function candidates(facts: DerivedFacts, name: string): { fields: Field[]; entity: boolean } {
+  const flat = name.replaceAll('[]', '');
+  const dot = flat.indexOf('.');
+  const head = dot < 0 ? flat : flat.slice(0, dot);
+  if (facts.fields.some(item => item.entityId === head)) {
+    if (dot < 0) return { fields: [], entity: true };
+    const rest = flat.slice(dot + 1);
+    return { fields: facts.fields.filter(item => item.entityId === head && (item.path === rest || item.path.endsWith(`.${rest}`))), entity: false };
+  }
+  return { fields: facts.fields.filter(item => item.path === flat || item.path.endsWith(`.${flat}`)), entity: false };
+}
 
 /**
  * d1_477 s1d. The conference of the answer of the model for ONE entity: each derived field the record does not carry has ONE of three answers. `computed` is checked as the d1_476 s7
@@ -59,9 +70,18 @@ export function checkDerivedAnswer(facts: DerivedFacts, answer: DerivedAnswer): 
         if (!facts.rules.has(rule)) errors.push(`${item.field}: ${rule} is not a rule of the L4`);
       }
       for (const name of item.from ?? []) {
-        if (facts.rules.has(name)) errors.push(`${item.field}: ${name} is a rule, not a datum: name the data the rule uses`);
-        else if (tail(name) === leaf || name === item.field) errors.push(`${item.field}: from ${name} is the value itself`);
-        else if (!known(facts.data, name)) errors.push(`${item.field}: ${name} is not in the L4: the value cannot be computed, declare the gap`);
+        if (facts.rules.has(name)) { errors.push(`${item.field}: ${name} is a rule, not a datum: name the data the rule uses`); continue; }
+        const found = candidates(facts, name);
+        if (!found.entity && found.fields.length === 0) { errors.push(`${item.field}: ${name} is not in the L4: the value cannot be computed, declare the gap`); continue; }
+        if (found.entity) continue;
+        // "The value itself" is the same entity and the same path: the same field of another entity (a total of the lines for the total of the order) is the commonest datum there is.
+        const own = found.fields.filter(entry => entry.entityId === facts.entity.entityId && entry.path === item.field);
+        const others = found.fields.filter(entry => !own.includes(entry));
+        if (own.length && !others.length) { errors.push(`${item.field}: from ${name} is the value itself, not a datum it is worked out from`); continue; }
+        if (own.length && others.length) { errors.push(`${item.field}: ${name} is the field itself and also a field of ${others.map(entry => entry.entityId).join(', ')}: name the one you mean with its entity, as <Entity>.<path>`); continue; }
+        // A derived field of ANOTHER entity that its record does not carry is empty when read as data: use the data it is worked out from. Of the same entity it is the same function.
+        const empty = others.filter(entry => entry.notCarried && entry.entityId !== facts.entity.entityId);
+        if (empty.length && empty.length === others.length) errors.push(`${item.field}: ${name} is a derived field of ${empty[0]?.entityId} that its record does not carry: use the data it is worked out from`);
       }
       for (const port of item.ports ?? []) if (!facts.portFunctions.has(port)) errors.push(`${item.field}: ${port} is not a function of a port of the module (write <Port>.<function>)`);
     } else if (item.answer === 'platform') {

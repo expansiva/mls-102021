@@ -1,6 +1,8 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/derived/runDerived.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
@@ -27,6 +29,10 @@ function install(): Record<string, Stored> {
   seed(1, `${MODULE}/layer_2_application/ports`, 'TabPort', '.defs.ts', port('Tab', 'read_byId'));
   seed(1, `${MODULE}/layer_2_application/ports`, 'TabItemPort', '.defs.ts', port('TabItem', 'listByForeignKey'));
   for (const name of ['prompt', 'promptDecide', 'promptUsecase', 'hexagonal']) seed(2, 'agentDefsL1/steps/fase3', name, '.md', '');
+  const prompt = blank({ project: 102021, level: 2, folder: 'agentDefsL1/steps/derived', shortName: 'prompt', extension: '.md' });
+  prompt.content = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
+  prompt.status = 'changed';
+  files[keyOf(prompt)] = prompt;
   return files;
 }
 
@@ -88,7 +94,7 @@ void test('d1_477 s1d: an accepted answer writes the derived def (one def, a nam
   assert.match(text, /"field": "total"/u);
   assert.doesNotMatch(JSON.stringify(await command(`${MODULE} /fase3 dry`)), /nobody explains/u);
   // the round is kept the next time: the def answers exactly what the record lacks
-  assert.match(JSON.stringify(await command(`${MODULE} /derived`)), /Tab: kept \(the def answers the fields the record lacks\)/u);
+  assert.match(JSON.stringify(await command(`${MODULE} /derived`)), /Tab: kept \(the def answers the fields the record lacks and the L4 under it is the same\)/u);
 });
 
 void test('d1_477 s1d: the answer that says "platform" for a field the adapter does not fill is refused and the repair asks for the account; a second refusal fails the unit', async () => {
@@ -125,4 +131,47 @@ void test('d1_477 s1d: a gap writes the def, and the field is no longer a name a
   const round = await ask(other, `${MODULE} /derived`);
   const stopped = await child(round.fan, 'Tab', answer([], ['total']));
   assert.match(stopped.map(item => item.traceMsg ?? '').join(), /Tab stopped: STOPPED Tab: total is recorded by the system at a moment/u);
+});
+
+void test('d1_477 s1e: the def records what it rests on: a rule or a datum that changes in the L4 asks the model again; the same L4 keeps it', async () => {
+  const files = install();
+  const { fan } = await ask(files, `${MODULE} /derived`);
+  await child(fan, 'Tab', answer([row({})]));
+  assert.match(files[DEF_KEY]?.content ?? '', /"slice": \{[\s\S]*"rule:totalIsSum"/u);
+  // the rule of the L4 changes: the names of the fields are the same, the def is asked again
+  const rules = Object.values(files).find(file => file.shortName === 'rules')!;
+  rules.content = rules.content.replace('The total of a tab is the sum of its items.', 'The total of a tab is the sum of its items, less the discount.');
+  const again = JSON.stringify(await command(`${MODULE} /derived dry`));
+  assert.match(again, /Tab: asks the model: total \(the L4 changed under it: rule:totalIsSum\)/u);
+  assert.match(JSON.stringify(await command(`${MODULE} /fase3 dry`)), /nobody explains[\s\S]*the L4 changed under it: rule:totalIsSum/u);
+});
+
+void test('d1_477 s1e: a derived def that does not read stops with the name of the file, in the inventory and in the round state', async () => {
+  const files = install();
+  const { fan } = await ask(files, `${MODULE} /derived`);
+  await child(fan, 'Tab', answer([row({})]));
+  files[DEF_KEY]!.content = 'export const definition = { not json } as const;\n';
+  await assert.rejects(() => readInventoryFromStor(PROJECT, MODULE), /restaurant\/layer_2_application\/derived\/TabDerived\.defs\.ts could not be read/u);
+  await assert.rejects(() => command(`${MODULE} /derived dry`), /could not be read/u);
+});
+
+void test('d1_477 s1e: the round that settles reports the missing capacity (read several ids) to the Improve as `should`, once, with the entities that read by a port', async () => {
+  const { useImproveWriter, useRevisionReader } = await import('/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js');
+  const written: Array<Array<Record<string, unknown>>> = [];
+  useImproveWriter(async (_project, _module, contributions) => { written.push(contributions as never); });
+  useRevisionReader(async () => 'rev-1');
+  try {
+    const files = install();
+    const { fan, join } = await ask(files, `${MODULE} /derived`);
+    await child(fan, 'Tab', answer([row({})]));
+    const out = await agent().beforePromptStep!(meta(), context(''), join.step, { ...join.step, stepId: 9 } as never, 9) as Array<Record<string, any>>;
+    void out;
+    assert.equal(written.length, 1);
+    assert.equal(written[0]?.[0]?.priority, 'should');
+    assert.equal(written[0]?.[0]?.cause, 'capacity.readByManyIds');
+    assert.deepEqual((written[0]?.[0]?.source as { evidenceRefs: string[] }).evidenceRefs, ['Tab']);
+  } finally {
+    useImproveWriter(null);
+    useRevisionReader(null);
+  }
 });

@@ -30,6 +30,9 @@ export interface L1DerivedDef {
   schemaVersion: typeof L1_DEFS_SCHEMA_VERSION;
   generatedBy: 'agentDefsL1';
   entityId: string;
+  /** The L4 revision the answers were given on, and the hash of what they rest on directly (the rules they cite, the fields they read, the field itself): a change of either asks again. */
+  l4Revision?: string;
+  slice?: Record<string, string>;
   fields: L1DerivedField[];
 }
 
@@ -41,9 +44,9 @@ export function derivedDefRef(moduleName: string, entityId: string): string {
   return `${derivedDefFolder(moduleName)}/${entityId}Derived.defs.ts`;
 }
 
-export function buildDerivedDef(entityId: string, fields: readonly L1DerivedField[]): L1DerivedDef {
+export function buildDerivedDef(entityId: string, fields: readonly L1DerivedField[], basis: { l4Revision?: string; slice?: Record<string, string> } = {}): L1DerivedDef {
   const ordered = [...fields].sort((left, right) => left.field.localeCompare(right.field, 'en'));
-  return { artifactType: 'l1Derived', schemaVersion: L1_DEFS_SCHEMA_VERSION, generatedBy: 'agentDefsL1', entityId, fields: ordered };
+  return { artifactType: 'l1Derived', schemaVersion: L1_DEFS_SCHEMA_VERSION, generatedBy: 'agentDefsL1', entityId, ...(basis.l4Revision ? { l4Revision: basis.l4Revision } : {}), ...(basis.slice ? { slice: basis.slice } : {}), fields: ordered };
 }
 
 export function renderDerivedDef(def: L1DerivedDef): string {

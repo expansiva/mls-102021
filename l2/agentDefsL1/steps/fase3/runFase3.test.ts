@@ -15,6 +15,8 @@ import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.j
 import { checkNeeds, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import { contractSliceLegacy, keptUsecases, readState, reportText, writeAssemblyDef } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { buildDerivedDef, renderDerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
+import { derivedSlice } from '/_102021_/l2/agentDefsL1/steps/derived/derivedSlice.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 
 const PROJECT = 102099;
@@ -151,8 +153,10 @@ function seedModule(files: Record<string, StoredFile>, contract = CONTRACT): voi
   seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Note', extension: '.defs.ts' }, OTHER);
   seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'rules', extension: '.defs.ts' }, 'export const definition = { "rules": { "keep": "Keep the code", "unused": "A rule nobody cites" } } as const;\n');
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'WidgetPort', extension: '.defs.ts' }, PORT);
-  // d1_477 s1d: the derived field of the entity (`total`) the record does not carry is explained by a derived def: without it the phase does not start.
-  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/derived`, shortName: 'WidgetDerived', extension: '.defs.ts' }, `export const definition = ${JSON.stringify({ artifactType: 'l1Derived', entityId: 'Widget', fields: [{ field: 'total', answer: 'computed', rules: [], from: ['code'], how: 'The total of the widget.', list: 'One read for each widget.', ports: ['WidgetPort.loadById'] }] })} as const;\n`);
+  // d1_477 s1d: the derived field of the entity (`total`) the record does not carry is explained by a derived def: without it the phase does not start. s1e: the def records what it rests on, so it is kept only while the L4 under it is the same.
+  const fields = [{ field: 'total', answer: 'computed' as const, rules: [], from: ['code'], how: 'The total of the widget.', list: 'One read for each widget.', ports: ['WidgetPort.loadById'] }];
+  const l4 = inventoryFromFiles(Object.values(files).filter(file => file.extension === '.defs.ts' && ((file.level === 4 && (file.folder === MODULE || file.folder === `${MODULE}/ontology`)) || (file.level === 2 && file.folder === `${MODULE}/web/contracts`))).map(file => ({ path: `l${file.level}/${file.folder}/${file.shortName}${file.extension}`, text: file.content })));
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/derived`, shortName: 'WidgetDerived', extension: '.defs.ts' }, renderDerivedDef(buildDerivedDef('Widget', fields, { slice: derivedSlice(l4, 'Widget', fields) })));
 }
 
 function meta(): IAgentMeta {

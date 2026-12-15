@@ -1,19 +1,27 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/derived/runDerived.ts" enhancement="_blank"/>
 
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { ATTEMPTS_PER_UNIT, MAX_WAVES, askUnit, planWave, waitingReason, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { buildDerivedDef, derivedDefFolder, renderDerivedDef, type L1DerivedField } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { addStep, done, readPorts, readText, writeText, type StorFile } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
+import { derivedSlice } from '/_102021_/l2/agentDefsL1/steps/derived/derivedSlice.js';
+import { readL4Revision, reportReadCapacity } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { missingDerived } from '/_102021_/l2/agentDefsL1/steps/derived/derivedState.js';
 import { checkDerivedAnswer, type DerivedFacts } from '/_102021_/l2/agentDefsL1/steps/derived/checkDerived.js';
 import { derivedOfEntity, entitiesNeedingDerived } from '/_102021_/l2/agentDefsL1/steps/derived/derivedFacts.js';
 import { DERIVED_SCHEMA, DERIVED_TOOL, derivedPackage, readDerivedAnswer } from '/_102021_/l2/agentDefsL1/steps/derived/derivedPackage.js';
 
-const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
+/** The text of the request is a file of the agent in the stor, as the one of the phase 3 (the agent runs in the browser: no `node:fs`). */
+async function readPromptText(): Promise<string> {
+  const info = { project: 102021, level: 2, folder: 'agentDefsL1/steps/derived', shortName: 'prompt', extension: '.md' };
+  const file = mls.stor.files[mls.stor.getKeyToFile(info)] as StorFile | undefined;
+  if (!file || file.status === 'deleted') throw new Error('derived text prompt.md is missing in agentDefsL1/steps/derived');
+  const text = await readText(file);
+  if (!text.includes('x-tool-strict')) throw new Error('derived text prompt.md does not contain x-tool-strict');
+  return text;
+}
 const MAX_PARALLEL = 10;
 
 export function isDerivedCommand(value: string): boolean {
@@ -50,7 +58,7 @@ function fileOf(info: { project: number; level: number; folder: string; shortNam
 async function readState(project: number, moduleName: string): Promise<DerivedState | null> {
   const file = fileOf(stateInfo(project, moduleName));
   if (!file) return null;
-  try { return JSON.parse(await readText(file)) as DerivedState; } catch { return null; }
+  try { return JSON.parse(await readText(file)) as DerivedState; } catch (error) { throw new Error(`${moduleName}/pipeline/agentDefsL1/derived.json could not be read: ${error instanceof Error ? error.message : String(error)}`); }
 }
 const writeState = (state: DerivedState): Promise<void> => writeText(stateInfo(state.project, state.moduleName), `${JSON.stringify(state, null, 2)}\n`);
 
@@ -100,13 +108,14 @@ export async function startDerived(agent: IAgentMeta, context: mls.msg.Execution
   const project = Number(mls.actualProject || 0);
   if (!Number.isInteger(project) || project <= 0) return refusalIntents(agent, context, 'No open project.');
   const inventory = await readInventoryFromStor(project, moduleName);
-  const need = entitiesNeedingDerived(inventory.entities).filter(item => !only || item.entityId === only);
+  const need = entitiesNeedingDerived(inventory.entities, inventory.moduleName).filter(item => !only || item.entityId === only);
   if (only && !need.length) return refusalIntents(agent, context, `${only} has no derived field that the record lacks.`);
   const lines: string[] = [];
   const pending: string[] = [];
   for (const item of need) {
-    const kept = !redo && !(await missingDerived(project, moduleName, inventory)).some(row => row.entityId === item.entityId);
-    lines.push(`${item.entityId}: ${kept ? 'kept (the def answers the fields the record lacks)' : `asks the model: ${item.notCarried.join(', ')}`}`);
+    const why = (await missingDerived(project, moduleName, inventory)).find(row => row.entityId === item.entityId)?.reason ?? '';
+    const kept = !redo && !why;
+    lines.push(`${item.entityId}: ${kept ? 'kept (the def answers the fields the record lacks and the L4 under it is the same)' : `asks the model: ${item.notCarried.join(', ')}${why ? ` (${why})` : ''}`}`);
     if (!kept) pending.push(item.entityId);
   }
   const prompt = JSON.stringify({ moduleName, project });
@@ -136,15 +145,14 @@ async function factsFor(project: number, moduleName: string, inventory: ModuleIn
   const ports = await readPorts(project, moduleName);
   const adapter = fileOf({ project, level: 1, folder: `${moduleName}/layer_1_external/adapters`, shortName: `${entityId}Adapter`, extension: '.ts' });
   const adapterSource = adapter ? await readText(adapter) : null;
-  const data = new Set<string>();
-  for (const item of inventory.entities) {
-    data.add(item.entityId);
-    for (const field of item.fields) { data.add(field.path); data.add(field.path.split('.').pop() ?? field.path); }
-  }
+  const fields = inventory.entities.flatMap(item => {
+    const derived = derivedOfEntity(item, inventory.moduleName);
+    return item.fields.map(field => ({ entityId: item.entityId, path: field.path, notCarried: derived.notCarried.includes(field.path) }));
+  });
   return {
     adapterSource,
     facts: {
-      entity: derivedOfEntity(entity), data, rules: new Set(inventory.rules.map(rule => rule.ruleId)),
+      entity: derivedOfEntity(entity, inventory.moduleName), fields, rules: new Set(inventory.rules.map(rule => rule.ruleId)),
       portFunctions: new Set(ports.map(item => `${item.port}.${item.name}`)),
       ownFunctions: new Set(ports.filter(item => item.port === `${entityId}Port`).map(item => item.name)),
       adapterSource,
@@ -177,11 +185,11 @@ export async function beforeDerived(context: mls.msg.ExecutionContext, parentSte
   const entity = inventory.entities.find(item => item.entityId === entityId);
   if (!entity) return [done(context, parentStep, step, hookSequential, 'completed', `${entityId} is not an entity of ${moduleName}`)];
   const { adapterSource } = await factsFor(project, moduleName, inventory, entityId);
-  let human = derivedPackage({ inventory, entity, derived: derivedOfEntity(entity), portLines: await portLines(project, moduleName), adapterSource });
+  let human = derivedPackage({ inventory, entity, derived: derivedOfEntity(entity, inventory.moduleName), portLines: await portLines(project, moduleName), adapterSource });
   if (record.status === 'repair' && record.problems.length) human += `\n\n# Repair. The previous answer was refused:\n${record.problems.join('\n')}`;
   return [{
     type: 'prompt_ready', args: entityId, messageId: context.message.orderAt, threadId: context.message.threadId, taskId: context.task?.PK || '', hookSequential, parentStepId: parentStep.stepId,
-    systemPrompt: PROMPT, humanPrompt: human,
+    systemPrompt: await readPromptText(), humanPrompt: human,
     tools: [{ type: 'function', function: { name: DERIVED_TOOL, description: 'Answer each derived field the record does not carry: computed, platform or gap.', parameters: DERIVED_SCHEMA } }],
     toolChoice: { type: 'function', function: { name: DERIVED_TOOL } },
   } as mls.msg.AgentIntentPromptReady];
@@ -214,7 +222,7 @@ export async function afterDerived(context: mls.msg.ExecutionContext, parentStep
       record.problems = check.errors;
       outcome = `${record.status}: ${check.errors.join('; ')}`;
     } else {
-      await writeText(defInfo(project, moduleName, entityId), renderDerivedDef(buildDerivedDef(entityId, answer.fields as L1DerivedField[])));
+      await writeText(defInfo(project, moduleName, entityId), renderDerivedDef(buildDerivedDef(entityId, answer.fields as L1DerivedField[], { l4Revision: await readL4Revision(project, moduleName), slice: derivedSlice(inventory, entityId, answer.fields) })));
       record.status = 'accepted';
       record.problems = [];
       record.pending = check.pending;
@@ -229,6 +237,19 @@ export async function afterDerived(context: mls.msg.ExecutionContext, parentStep
   return [done(context, parentStep, step, hookSequential, 'completed', `${entityId} ${outcome}`)];
 }
 
+/** The entities whose derived def computes a field with a call to a port (the lists that show it read once per row). */
+async function entitiesReadingPorts(project: number, moduleName: string, entityIds: readonly string[]): Promise<string[]> {
+  const found: string[] = [];
+  for (const entityId of entityIds) {
+    const file = mls.stor.files[mls.stor.getKeyToFile(defInfo(project, moduleName, entityId))] as StorFile | undefined;
+    if (!file || file.status === 'deleted') continue;
+    const text = await readText(file);
+    const def = JSON.parse(text.slice(text.indexOf('= {') + 2, text.lastIndexOf(' as const'))) as { fields?: L1DerivedField[] };
+    if ((def.fields ?? []).some(item => item.answer === 'computed' && (item.ports ?? []).length > 0)) found.push(entityId);
+  }
+  return found;
+}
+
 async function joinDerived(context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, hookSequential: number, project: number, moduleName: string): Promise<mls.msg.AgentIntent[]> {
   const state = await readState(project, moduleName);
   if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'derived state is missing')];
@@ -241,7 +262,9 @@ async function joinDerived(context: mls.msg.ExecutionContext, parentStep: mls.ms
   if (next.kind === 'ceiling') return [done(context, parentStep, step, hookSequential, 'completed', `${report}\nWave ceiling ${MAX_WAVES}: still open: ${next.open.join(', ')}`)];
   if (next.kind === 'settled') {
     await writeState({ ...state, active: false });
-    return [done(context, parentStep, step, hookSequential, 'completed', `${report}\ncalls ${state.calls}`)];
+    const reads = await entitiesReadingPorts(project, moduleName, Object.entries(state.entities).filter(([, record]) => record.status === 'accepted').map(([name]) => name));
+    const capacity = await reportReadCapacity({ project, moduleName, entities: reads, seenAt: new Date().toISOString() });
+    return [done(context, parentStep, step, hookSequential, 'completed', `${report}\ncalls ${state.calls}${reads.length ? `\nImprove (should): ${capacity.written ? 'read by several ids' : `not written: ${capacity.why}`}` : ''}`)];
   }
   const wave = current + 1;
   const prompt = JSON.stringify({ moduleName, project });

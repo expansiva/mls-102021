@@ -29,7 +29,7 @@ const usecase = (usecaseId: string, input: Record<string, unknown>, writes: bool
 });
 
 export function libraryFiles(): Record<string, string> {
-  const facts = { adapterDefs: ADAPTERS, grantIds: ['browse', 'lend'], eventIds: ['bookLent'] };
+  const facts = { adapterDefs: ADAPTERS, grantIds: ['browse', 'lend'], eventIds: ['bookLent'], derivedDefs: [] };
   return {
     [`${MODULE}/layer_2_application/endpoints/loans.defs.ts`]: defs(ENDPOINT),
     [`${MODULE}/layer_2_application/usecases/LendBook.defs.ts`]: defs(usecase('LendBook', { bookId: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, true)),

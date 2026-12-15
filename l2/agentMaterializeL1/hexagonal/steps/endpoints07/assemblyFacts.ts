@@ -47,6 +47,7 @@ export async function loadAssemblyInput(reader: ModuleReader, project: number, m
     adapterDefs: adapterRefs,
     grantIds: grantRows.map(item => text(item.grantId)).filter(Boolean),
     eventIds: outbound.map(item => text(item.event)).filter(Boolean),
+    derivedDefs: (await reader.list(`${moduleName}/layer_2_application/derived`)).filter(ref => ref.endsWith('Derived.defs.ts')),
   });
   if (!accessRef || (await reader.read(accessRef)) === null) errors.push(`access ${accessRef || '(none)'} does not exist`);
   if (!integrationRef || (await reader.read(integrationRef)) === null) errors.push(`integration ${integrationRef || '(none)'} does not exist`);

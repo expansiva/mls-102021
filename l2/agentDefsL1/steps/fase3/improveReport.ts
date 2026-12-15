@@ -165,3 +165,36 @@ export async function reportToImprove(input: {
   }
   return report;
 }
+
+/**
+ * d1_477 s1e. A capacity the ports do not have is a suggestion of its own (priority `should`): the lists that show a derived field read the other data one id at a time, once per row.
+ * `entities` are the ones whose derived def computes a field with a port call; nothing is written when there is none or when the revision cannot be read.
+ */
+export async function reportReadCapacity(input: { project: number; moduleName: string; entities: readonly string[]; seenAt: string }): Promise<{ written: boolean; why?: string }> {
+  if (!input.entities.length) return { written: false, why: 'no computed field reads another port' };
+  const baseRevision = await readL4Revision(input.project, input.moduleName);
+  if (!baseRevision) return { written: false, why: 'the current L4 revision could not be read' };
+  const cause = 'capacity.readByManyIds';
+  const entities = [...input.entities].sort();
+  const contribution: ImproveContribution = {
+    moduleName: input.moduleName,
+    seenAt: input.seenAt,
+    baseRevision,
+    requirement: cause,
+    target: cause,
+    cause,
+    title: cause,
+    motivation: `A list that shows a derived field reads the data it is worked out from once per row: no port reads several ids at once (${entities.join(', ')}).`,
+    priority: 'should',
+    proposedChange: 'Which port function should read several ids in one call, so a list costs one read and not one per row?',
+    verificationStatus: 'verified',
+    classification: 'unclassified',
+    source: { producer: 'agentDefsL1', layer: 'L1', code: cause, authorId: 'agentDefsL1', evidenceRefs: entities },
+  };
+  try {
+    await improveWriter(input.project, input.moduleName, [contribution]);
+    return { written: true };
+  } catch (error) {
+    return { written: false, why: `the Improve store refused the write: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}

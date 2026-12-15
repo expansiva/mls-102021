@@ -17,21 +17,24 @@ export interface EntityDerived {
  * (`kind` entity) and the namespace of the module in a role carry only what was written. What the code cannot tell is "does not carry": the model explains it or declares it filled.
  * A derived field that is a container of other derived fields is not a leaf: the leaves are.
  */
-export function derivedOfEntity(entity: InventoryEntity): EntityDerived {
+export function derivedOfEntity(entity: InventoryEntity, moduleName: string): EntityDerived {
   const derived = entity.fields.filter(field => field.derived);
   const leaves = derived.filter(field => !derived.some(other => other.path.startsWith(`${field.path}.`)));
   const carried: string[] = [];
   const notCarried: string[] = [];
   for (const field of leaves) {
-    const last = field.path.split('.').pop() ?? field.path;
+    const parts = field.path.split('.');
+    const last = parts[parts.length - 1] ?? field.path;
+    // The block of the module in a role (`details.<module>.…`) is the module's: a key of the platform catalog inside it is still the module's to explain. Only what is outside the block is the platform's.
+    const inModuleBlock = parts.length >= 3 && parts[1] === moduleName;
     if (field.path === 'id' || field.path === 'version') carried.push(field.path);
-    else if (entity.kind === 'role' && isMdmPlatformDetailKey(last)) carried.push(field.path);
+    else if (entity.kind === 'role' && !inModuleBlock && isMdmPlatformDetailKey(last)) carried.push(field.path);
     else notCarried.push(field.path);
   }
   return { entityId: entity.entityId, carried: carried.sort(), notCarried: notCarried.sort() };
 }
 
 /** The entities of the module that have a derived field the record does not carry: each one needs a derived def. */
-export function entitiesNeedingDerived(entities: readonly InventoryEntity[]): EntityDerived[] {
-  return entities.map(derivedOfEntity).filter(item => item.notCarried.length > 0).sort((left, right) => left.entityId.localeCompare(right.entityId, 'en'));
+export function entitiesNeedingDerived(entities: readonly InventoryEntity[], moduleName: string): EntityDerived[] {
+  return entities.map(entity => derivedOfEntity(entity, moduleName)).filter(item => item.notCarried.length > 0).sort((left, right) => left.entityId.localeCompare(right.entityId, 'en'));
 }

@@ -44,7 +44,7 @@ void test('d1_477 s3: a `.ts` that exists is not made again: the same text is ke
 
 void test('d1_477 s3: an assembly def that does not close stops the step and nothing is written', async () => {
   const files = libraryFiles();
-  files[`${MODULE}/layer_1_external/assembly.defs.ts`] = renderAssemblyDef(buildAssemblyDef(MODULE, { adapterDefs: [], grantIds: ['browse'], eventIds: [] }));
+  files[`${MODULE}/layer_1_external/assembly.defs.ts`] = renderAssemblyDef(buildAssemblyDef(MODULE, { adapterDefs: [], grantIds: ['browse'], eventIds: [], derivedDefs: [] }));
   const io = memoryIo(files);
   const run = await runEndpoints(io, PROJECT, MODULE);
   assert.equal(run.failed, true);

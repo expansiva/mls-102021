@@ -195,7 +195,10 @@ async function readDerivedGaps(project: number, moduleName: string): Promise<Arr
     try {
       const def = JSON.parse(text.slice(text.indexOf('= {') + 2, text.lastIndexOf(' as const'))) as { entityId?: string; fields?: Array<{ field?: string; answer?: string }> };
       for (const item of def.fields ?? []) if (item.answer === 'gap' && item.field && def.entityId) gaps.push({ entityId: def.entityId, field: item.field });
-    } catch { /* a def that does not read is the business of the conference of its own step */ }
+    } catch (error) {
+      // A derived def that does not read would lose its gap and the route would come out ready: the phase stops, with the name of the file.
+      throw new Error(`${folder}/${file.shortName}.defs.ts could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   return gaps.sort((left, right) => `${left.entityId}.${left.field}`.localeCompare(`${right.entityId}.${right.field}`, 'en'));
 }
