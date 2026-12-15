@@ -124,6 +124,15 @@ void test('d1_477 s1kba: wantsAgain is the last reader of the wave whose join wa
   assert.equal(wantsAgain({ joinWaited: 1 }, 1, [read, unit('b', { status: 'repair', calls: 1, attempts: 1 })]), true);
 });
 
+void test('d1_477 s1kba r1: the first of two late readers does not ask again, and a round without the mark never does', () => {
+  const round = { joinWaited: 1 };
+  const stillFlying = unit('a', { calls: 1, attempts: 0 });
+  const justRead = unit('b', { status: 'accepted', calls: 1, attempts: 1 });
+  assert.equal(wantsAgain(round, 1, [stillFlying, justRead]), false);
+  assert.equal(wantsAgain(round, 1, [justRead, unit('a', { status: 'repair', calls: 1, attempts: 1 })]), true);
+  assert.equal(wantsAgain({}, 1, [justRead, unit('a', { status: 'accepted', calls: 1, attempts: 1 })]), false);
+});
+
 void test('d1_475 s1: the round is settled only with nothing in flight, nothing in repair and every accepted unit rendered', () => {
   const accepted = unit('a', { status: 'accepted', calls: 1, attempts: 1 });
   assert.equal(roundSettled([accepted]).settled, true);

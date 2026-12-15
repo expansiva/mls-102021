@@ -2104,6 +2104,114 @@ void test('d1_477 s1kba: a refused use-case answer that arrives after the join s
   assert.equal(state?.usecases?.find(row => row.name === 'listWidgets')?.status, 'accepted');
 });
 
+function joinsNamed(intents: mls.msg.AgentIntent[], plan: string): number {
+  return intents.filter(item => planIdOf(item) === plan).length;
+}
+
+void test('d1_477 s1kba r1: two late route answers schedule one join; the first leaves the mark', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = (opened.find(item => planIdOf(item) === 'fase3-route' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep }).step;
+  const join = (opened.find(item => planIdOf(item) === 'fase3-join') as { step: mls.msg.AIAgentStep }).step;
+  let id = 2;
+  for (const routeId of [`${MODULE}.rows.save`, `${MODULE}.rows.load`]) {
+    await agent.beforePromptStep!(meta(), context(''), fan, { stepId: id } as mls.msg.AIAgentStep, id, routeId);
+    id += 1;
+  }
+  await agent.beforePromptStep!(meta(), context(''), fan, join, 6);
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, 1);
+  const first = await agent.afterPromptStep!(meta(), context(''), fan, { ...fan, stepId: 7, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer(BAD_NEED) } as mls.msg.AIAgentStep, 7);
+  assert.equal(joinsNamed(first, 'fase3-join-again'), 0);
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, 1);
+  const second = await agent.afterPromptStep!(meta(), context(''), fan, { ...fan, stepId: 8, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.load` }), interaction: answer(goodLoad) } as mls.msg.AIAgentStep, 8);
+  assert.equal(joinsNamed([...first, ...second], 'fase3-join-again'), 1);
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, undefined);
+  void host;
+});
+
+void test('d1_477 s1kba r1: two late use-case answers schedule one join; the first leaves the mark', async () => {
+  const round = await usecasesSentToRepair(true);
+  await round.agent.beforePromptStep!(meta(), context(''), round.fan, round.repairJoin, 14);
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, 1);
+  const first = await round.agent.afterPromptStep!(meta(), context(''), round.fan, { ...round.fan, stepId: 15, prompt: 'saveWidget', interaction: usecaseAnswer(usecaseBody('saveWidget', [])) } as mls.msg.AIAgentStep, 15);
+  assert.equal(joinsNamed(first, 'fase3-usecase-again'), 0);
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, 1);
+  const second = await round.agent.afterPromptStep!(meta(), context(''), round.fan, { ...round.fan, stepId: 16, prompt: 'listWidgets', interaction: usecaseAnswer(listBody()) } as mls.msg.AIAgentStep, 16);
+  assert.equal(joinsNamed([...first, ...second], 'fase3-usecase-again'), 1);
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, undefined);
+});
+
+/** The join that did not wait: one next step and the closed join. That count is the one from before the mark. */
+const JOIN_WITHOUT_MARK = 2;
+
+void test('d1_477 s1kba r1: route answers before the join keep the earlier intent counts and never write the mark', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = (opened.find(item => planIdOf(item) === 'fase3-route' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep }).step;
+  const join = (opened.find(item => planIdOf(item) === 'fase3-join') as { step: mls.msg.AIAgentStep }).step;
+  const children: mls.msg.AgentIntent[][] = [];
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    children.push(await agent.afterPromptStep!(meta(), context(''), fan, { ...fan, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2));
+  }
+  for (const child of children) {
+    assert.equal(child.length, 1);
+    assert.equal(child.some(item => item.type === 'add-step'), false);
+  }
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, undefined);
+  const joined = await agent.beforePromptStep!(meta(), context(''), fan, join, 4);
+  assert.equal(joined.length, JOIN_WITHOUT_MARK);
+  assert.equal(joinsNamed(joined, 'fase3-decide'), 1);
+  assert.equal(joinsNamed(joined, 'fase3-join-again'), 0);
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, undefined);
+  void host;
+});
+
+void test('d1_477 s1kba r1: use-case answers before the join keep the earlier intent counts and never write the mark', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = (opened.find(item => planIdOf(item) === 'fase3-route' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep }).step;
+  const join = (opened.find(item => planIdOf(item) === 'fase3-join') as { step: mls.msg.AIAgentStep }).step;
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    await agent.afterPromptStep!(meta(), context(''), fan, { ...fan, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join, 3);
+  const decide = (joined.find(item => planIdOf(item) === 'fase3-decide') as { step: mls.msg.AIAgentStep }).step;
+  const decided = await agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide,
+    stepId: 5,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'new', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 6);
+  const usecaseFan = (decided.find(item => planIdOf(item) === 'fase3-usecase' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep }).step;
+  const usecaseJoin = (decided.find(item => (item as { step?: { prompt?: string } }).step?.prompt?.includes('"join":"usecases"')) as { step: mls.msg.AIAgentStep }).step;
+  const children: mls.msg.AgentIntent[][] = [];
+  for (const name of ['listWidgets', 'saveWidget']) {
+    children.push(await agent.afterPromptStep!(meta(), context(''), usecaseFan, { ...usecaseFan, stepId: 8, prompt: name, interaction: usecaseAnswer(name === 'listWidgets' ? listBody() : saveBody()) } as mls.msg.AIAgentStep, 8));
+  }
+  for (const child of children) {
+    assert.equal(child.length, 1);
+    assert.equal(child.some(item => item.type === 'add-step'), false);
+  }
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, undefined);
+  const closed = await agent.beforePromptStep!(meta(), context(''), usecaseFan, usecaseJoin, 10);
+  assert.equal(closed.length, JOIN_WITHOUT_MARK);
+  assert.equal(joinsNamed(closed, 'fase3-endpoints'), 1);
+  assert.equal(joinsNamed(closed, 'fase3-usecase-again'), 0);
+  assert.equal((await readState(PROJECT, MODULE))?.waves?.joinWaited, undefined);
+  void host;
+});
+
 void test('d1_476 s2: the rule the route cites changed: the new answer enters, with the old needId where the content is the same, and the use cases that cite it are asked again', async () => {
   const run = await l4Round({ mutate: touchKeep, load: otherWords(goodLoad[0], 'listAgain'), save: otherWords(goodSave[0], 'saveAgain') });
   for (const row of run.state.routes) {
