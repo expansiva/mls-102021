@@ -155,3 +155,148 @@ export interface UsecaseCompute {
   formula?: string;
   interpretation?: Interpretation;
 }
+
+/** Fase 3 defs (d1_474). The materializer still reads the types above; these are the new shapes. */
+export const L1_DEFS_SCHEMA_VERSION = '2026-12-15-d1v3';
+
+export type L1EndpointStatus = 'needs' | 'ready' | 'unavailable';
+
+export interface L1EndpointFile {
+  artifactType: 'l1Endpoint';
+  schemaVersion: typeof L1_DEFS_SCHEMA_VERSION;
+  generatedBy: 'agentDefsL1';
+  page: string;
+  contract: string;
+  routes: L1EndpointDef[];
+}
+
+export interface L1EndpointDef {
+  route: string;
+  kind: 'qry' | 'cmd';
+  status: L1EndpointStatus;
+  actors: string[];
+  needs: L1Need[];
+  calls: L1Call[];
+  output?: Record<string, string>;
+  authority: L1Authority[];
+  gaps: L1Gap[];
+  unavailable?: L1Unavailable;
+}
+
+export interface L1Need {
+  needId: string;
+  purpose: string;
+  params: L1NeedParam[];
+  wants: string[];
+  writes: boolean;
+  rules: string[];
+}
+
+export interface L1NeedParam {
+  name: string;
+  type: string;
+  /** `input.<path>`, `session.<x>`, or `<needId>.<field>`. */
+  from: string;
+}
+
+export interface L1Call {
+  as: string;
+  needId: string;
+  usecase: { name: string; file: string } | null;
+  args: Record<string, string>;
+  want: string[];
+}
+
+export interface L1Authority {
+  actor: string;
+  grant: string;
+  entity: string;
+  access: string;
+  disclosure: string;
+  for: string;
+}
+
+export interface L1Gap {
+  what: string;
+}
+
+export interface L1Unavailable {
+  code: string;
+  status: number;
+  missing: string;
+  improve: string;
+  convention?: string;
+}
+
+export interface L1UsecaseDef {
+  artifactType: 'l1Usecase';
+  schemaVersion: typeof L1_DEFS_SCHEMA_VERSION;
+  generatedBy: 'agentDefsL1';
+  usecaseId: string;
+  purpose: string;
+  input: Record<string, L1Field>;
+  output: Record<string, L1Field>;
+  /** Passed in as an argument. Not read from the session. */
+  actor: Record<string, string>;
+  reads: L1Read[];
+  checks: L1Check[];
+  computes: L1Compute[];
+  writes: L1Write[];
+  events: L1Event[];
+  paging?: L1Paging;
+  transaction: string;
+  authority: L1Authority[];
+  serves: L1Serves[];
+}
+
+export interface L1Field {
+  type: string;
+  required?: boolean;
+}
+
+export interface L1Read {
+  as: string;
+  entity: string;
+  store: string;
+  capability: string;
+}
+
+export interface L1Check {
+  rule: string;
+  when: string;
+  error: 404 | 403;
+}
+
+export interface L1Compute {
+  field?: string;
+  rule?: string;
+  formula?: string;
+}
+
+export interface L1Write {
+  entity: string;
+  store: string;
+  operation: string;
+}
+
+export interface L1Event {
+  eventId: string;
+}
+
+export interface L1Paging {
+  order: number;
+  as: string;
+}
+
+/** Maps each need param name to a use-case input name. */
+export interface L1Serves {
+  endpoint: string;
+  needId: string;
+  args: Record<string, string>;
+}
+
+/** One def file the refusal scan looks at. `def` is the parsed artifact. */
+export interface L1NamedDef {
+  file: string;
+  def: unknown;
+}
