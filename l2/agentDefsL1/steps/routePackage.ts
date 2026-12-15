@@ -152,10 +152,12 @@ export function renderL4Lines(
   }
   out.push('# Rules');
   for (const rule of rules) out.push(`${rule.ruleId}: ${rule.text}`);
-  // What the platform says of the master records the module's roles are kept in (its own words, never ours): the module reads it where a value is not the contract's to bring.
+  // What the platform says of the master records the module's roles are kept in, and of login, in the catalog's own words: the module reads it where a value is not the contract's to bring.
   if (entities.some(entity => entity.kind === 'role')) {
     out.push('# Platform invariants');
     for (const line of mdmPlatformCatalog.invariants) out.push(`- ${line}`);
+    out.push('# identity.login');
+    out.push(JSON.stringify(mdmPlatformCatalog.identity.login, null, 2));
   }
   out.push('# Entities');
   for (const entity of entities) {

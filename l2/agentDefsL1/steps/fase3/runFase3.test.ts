@@ -11,8 +11,10 @@ import { readInventoryFromStor } from '/_102021_/l2/agentDefsL1/steps/inventory.
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { useImproveWriter, useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { mdmPlatformCatalog } from '/_102034_/l4/ontology/platform.defs.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { checkNeeds, DERIVED_NOT_A_READING, explainedDerived, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { renderUsecasePackage } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
 import { contractSliceLegacy, keptUsecases, readDerivedDefTexts, readState, reportText, writeAssemblyDef } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { needContent } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
@@ -3049,6 +3051,39 @@ void test('d1_477 s1f: the package shows the default of a field, and the invaria
   const input = { entities: new Set(['Widget']), rules: new Set<string>(), grants: new Set<string>(), events: new Set<string>() };
   assert.notEqual(sliceOf(role, input)['entity:Widget'], sliceOf(inventoryOf('role', 'YY'), input)['entity:Widget'], 'another default is another direct slice: the route is asked again');
   assert.equal(sliceOf(role, input)['entity:Widget'], sliceOf(inventoryOf('role', 'XX'), input)['entity:Widget']);
+});
+
+void test('d1_477 s1kl: a module with a role entity gets the platform login block, in the catalog\'s own words, beside the invariants; a module without one stays as it is', () => {
+  const login = JSON.stringify(mdmPlatformCatalog.identity.login, null, 2);
+  const filesOf = (kind: string): DefsFile[] => [
+    { path: `l2/${MODULE}/web/contracts/rows.defs.ts`, text: CONTRACT },
+    { path: `l4/${MODULE}/ontology/Widget.defs.ts`, text: ENTITY.replace('"kind": "record"', `"kind": "${kind}"`) },
+    { path: `l4/${MODULE}/rules.defs.ts`, text: 'export const definition = { "rules": [] } as const;\n' },
+  ];
+  const role = inventoryFromFiles(filesOf('role'));
+  const record = inventoryFromFiles(filesOf('record'));
+  const l4Role = renderL4Inventory(role);
+  const l4Record = renderL4Inventory(record);
+  const invariantsAt = l4Role.indexOf('# Platform invariants');
+  const loginAt = l4Role.indexOf('# identity.login');
+  const entitiesAt = l4Role.indexOf('# Entities');
+  assert.ok(invariantsAt >= 0 && loginAt > invariantsAt && entitiesAt > loginAt, 'login stays between the invariants and the entities');
+  assert.ok(l4Role.includes(login), 'the step-1 L4 carries the catalog block unchanged');
+  assert.equal(l4Record.includes('# identity.login'), false);
+  assert.equal(l4Record.includes(login), false);
+  const ports = [{ port: 'WidgetPort', name: 'loadById', input: 'id', output: 'Widget', description: 'load one' }];
+  const step1 = renderNeedsPackage(role, `${MODULE}.rows.load`, l4Role, ports, 'hexagonal note');
+  const step1Plain = renderNeedsPackage(record, `${MODULE}.rows.load`, l4Record, ports, 'hexagonal note');
+  assert.ok(step1.indexOf('# identity.login') > step1.indexOf('# Platform invariants'));
+  assert.ok(step1.indexOf('# Session paths') > step1.indexOf('# identity.login'));
+  assert.ok(step1.indexOf('# Hexagonal') > step1.indexOf('# Session paths'));
+  assert.equal(step1Plain.includes('# identity.login'), false);
+  const usecase = renderUsecasePackage('saveWidget', [], l4Role, ports, 'hexagonal note', null);
+  const usecasePlain = renderUsecasePackage('saveWidget', [], l4Record, ports, 'hexagonal note', null);
+  assert.ok(usecase.includes(login));
+  assert.ok(usecase.indexOf('# identity.login') > usecase.indexOf('# Platform invariants'));
+  assert.ok(usecase.indexOf('# Port functions') > usecase.indexOf('# identity.login'));
+  assert.equal(usecasePlain.includes('# identity.login'), false);
 });
 
 function fase3Status(items: mls.msg.AgentIntent[]): { status: string; traceMsg: string } {
