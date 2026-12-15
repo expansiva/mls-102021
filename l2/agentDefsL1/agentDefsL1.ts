@@ -14,7 +14,7 @@ export function createAgent(): IAgentAsync {
     agentName: 'agentDefsL1',
     agentProject: 102021,
     agentFolder: 'agentDefsL1',
-    agentDescription: 'L1 defs v2. /route runs one contract route. /run runs the module. /catalog defines the use-case catalog in one call. /publish writes defs from accepted routes and blind reads, with no model call. /fase1 writes ports. /fase2 writes table and adapter defs, with no model call. /fase3 writes endpoint needs, decides reuse, create or extend, then writes the use-case defs.',
+    agentDescription: 'L1 defs v2. /route runs one contract route. /run runs the module. /catalog defines the use-case catalog in one call. /publish writes defs from accepted routes and blind reads, with no model call. /fase1 writes ports. /fase2 writes table and adapter defs, with no model call. /fase3 writes endpoint needs, decides reuse, create or extend, writes the use-case defs, then closes each endpoint by code.',
     visibility: 'public',
     beforePromptImplicit,
     beforePromptStep,
@@ -41,7 +41,7 @@ async function beforePromptStep(
   hookSequential: number,
   args?: string,
 ): Promise<mls.msg.AgentIntent[]> {
-  if (step.planning?.planId === 'fase3-route' || step.planning?.planId === 'fase3-join' || step.planning?.planId === 'fase3-decide' || step.planning?.planId === 'fase3-usecase') {
+  if (step.planning?.planId === 'fase3-route' || step.planning?.planId === 'fase3-join' || step.planning?.planId === 'fase3-decide' || step.planning?.planId === 'fase3-usecase' || step.planning?.planId === 'fase3-endpoints') {
     return beforeFase3(context, parentStep, step, hookSequential, args);
   }
   if (step.planning?.planId === 'route' || step.planning?.planId === 'blind') {
@@ -68,7 +68,7 @@ async function afterPromptStep(
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
-  if (step.planning?.planId === 'fase3-route' || step.planning?.planId === 'fase3-join' || step.planning?.planId === 'fase3-decide' || step.planning?.planId === 'fase3-usecase') {
+  if (step.planning?.planId === 'fase3-route' || step.planning?.planId === 'fase3-join' || step.planning?.planId === 'fase3-decide' || step.planning?.planId === 'fase3-usecase' || step.planning?.planId === 'fase3-endpoints') {
     return afterFase3(context, parentStep, step, hookSequential);
   }
   if (step.planning?.planId === 'catalog') return finishCatalogAttempt(context, parentStep, step, hookSequential);

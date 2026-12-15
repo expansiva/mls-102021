@@ -1,0 +1,85 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/join4.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type { L1Need, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { closeRoute, unavailableOf } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
+
+const need = (patch: Partial<L1Need> = {}): L1Need => ({
+  needId: 'save',
+  purpose: 'Save the code',
+  params: [{ name: 'code', type: 'string', from: 'input.code' }],
+  wants: ['widget'],
+  writes: true,
+  rules: ['keep'],
+  ...patch,
+});
+
+function usecase(name: string, patch: Partial<L1UsecaseDef> = {}): L1UsecaseDef {
+  return {
+    artifactType: 'l1Usecase',
+    schemaVersion: '2026-12-15-d1v3',
+    generatedBy: 'agentDefsL1',
+    usecaseId: name,
+    purpose: 'Save the code',
+    input: { code: { type: 'string', required: true } },
+    output: { widget: { type: 'object' } },
+    actor: { id: 'string' },
+    reads: [{ as: 'row', entity: 'Widget', store: 'table', capability: 'load', port: 'WidgetPort', function: 'loadById' }],
+    checks: [],
+    computes: [],
+    writes: [{ entity: 'Widget', store: 'table', operation: 'create', port: 'WidgetPort', function: 'loadById' }],
+    events: [],
+    transaction: 'single',
+    authority: [{ actor: 'clerk', grant: 'manage', entity: 'Widget', access: 'write', disclosure: 'fullRecord', for: 'Widget' }],
+    serves: [{ endpoint: 'alpha.rows.save', needId: 'save', args: { code: 'code' } }],
+    ...patch,
+  };
+}
+
+function close(patch: Partial<Parameters<typeof closeRoute>[0]> = {}) {
+  return closeRoute({
+    routeId: 'alpha.rows.save',
+    kind: 'cmd',
+    actors: ['clerk'],
+    needs: [need()],
+    gaps: [],
+    outputLeaves: ['widget'],
+    derived: ['total'],
+    moduleName: 'alpha',
+    decided: new Map([['alpha.rows.save\nsave', 'saveWidget']]),
+    usecases: [usecase('saveWidget')],
+    ...patch,
+  });
+}
+
+void test('fase3 step 4 fills the call from serves and closes ready', () => {
+  const reviewed = close();
+  assert.deepEqual(reviewed.errors, []);
+  const call = reviewed.def?.calls[0];
+  assert.deepEqual(call?.usecase, { name: 'saveWidget', file: 'alpha/layer_2_application/usecases/saveWidget.defs.ts' });
+  assert.deepEqual(call?.args, { code: 'input.code' });
+  assert.deepEqual(call?.want, ['widget']);
+  assert.equal(reviewed.def?.output?.widget, 'save.widget');
+  assert.equal(reviewed.def?.status, 'ready');
+  assert.equal(reviewed.def?.authority.length, 1);
+  assert.equal(unavailableOf('missing port').improve, 'l4Gap.unplaced');
+  assert.equal(unavailableOf('missing port', 'l4Gap.total').status, 422);
+});
+
+void test('fase3 step 4 refuses a missing argument, a second writer, a derived write and a leaf without origin', () => {
+  assert.match(close({ usecases: [usecase('saveWidget', { input: { code: { type: 'string', required: true }, extra: { type: 'string', required: true } } })] }).errors.join('\n'), /input extra has no argument/);
+  assert.match(close({ usecases: [usecase('saveWidget', { output: { other: { type: 'object' } } })] }).errors.join('\n'), /want widget/);
+  const second = usecase('otherWrite', { serves: [{ endpoint: 'alpha.rows.save', needId: 'other', args: {} }], input: {}, writes: [{ entity: 'Note', store: 'table', operation: 'create', port: 'WidgetPort', function: 'loadById' }] });
+  const two = close({
+    needs: [need(), need({ needId: 'other', writes: true, wants: ['widget'] })],
+    decided: new Map([['alpha.rows.save\nsave', 'saveWidget'], ['alpha.rows.save\nother', 'otherWrite']]),
+    usecases: [usecase('saveWidget'), second],
+  });
+  assert.match(two.errors.join('\n'), /more than one use case that writes/);
+  assert.match(close({ usecases: [usecase('saveWidget', { writes: [{ entity: 'Widget', store: 'table', operation: 'total', port: 'WidgetPort', function: 'loadById' }] })] }).errors.join('\n'), /derived total is written/);
+  assert.match(close({ outputLeaves: ['missing'] }).errors.join('\n'), /output missing has no origin/);
+  const query = close({ kind: 'qry', needs: [need({ writes: false })] });
+  assert.equal(query.def?.authority.length, 0);
+});

@@ -5,7 +5,8 @@ import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.j
 import { findRoute, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { legacyDefFiles } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
-import { L1_DEFS_SCHEMA_VERSION, type L1EndpointDef, type L1NamedDef, type L1Need, type L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { L1_DEFS_SCHEMA_VERSION, type L1Authority, type L1Call, type L1EndpointDef, type L1NamedDef, type L1Need, type L1Unavailable, type L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { closeRoute, unavailableOf } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
 import {
   WRITE_DECISION,
   WRITE_DECISION_PARAMETERS,
@@ -61,11 +62,18 @@ export interface Fase3RouteRow {
   page: string;
   key: string;
   reason: 'new' | 'kept' | 'redo: package changed';
-  status: 'pending' | 'accepted' | 'kept' | 'repair' | 'failed';
+  status: 'pending' | 'accepted' | 'kept' | 'repair' | 'failed' | 'unavailable';
   attempts: number;
+  /** How many times step 4 sent this route back to step 1. */
+  returns?: number;
+  ready?: boolean;
   errors: string[];
   needs?: L1Need[];
   gaps?: L1EndpointDef['gaps'];
+  calls?: L1Call[];
+  output?: Record<string, string>;
+  authority?: L1Authority[];
+  unavailable?: L1Unavailable;
   model?: string;
   cost?: number;
 }
@@ -88,6 +96,8 @@ export interface Fase3State {
   active: boolean;
   limit: number;
   calls: number;
+  /** Set when the call limit stops the round. */
+  stopped?: string;
   lastStep: number;
   project: number;
   routes: Fase3RouteRow[];
@@ -161,6 +171,7 @@ export async function beforeFase3(
   args?: string,
 ): Promise<mls.msg.AgentIntent[]> {
   const plan = step.planning?.planId || '';
+  if (plan === 'fase3-endpoints') return runEndpoints(context, parentStep, step, hookSequential);
   if (plan === 'fase3-join') return runJoin(context, parentStep, step, hookSequential);
   if (plan === 'fase3-decide') return beforeDecide(context, parentStep, step, hookSequential);
   if (plan === 'fase3-usecase') {
@@ -226,21 +237,29 @@ export async function afterFase3(
     row.attempts += 1;
     if (errors.length) {
       row.errors = errors;
-      row.status = row.attempts >= 2 ? 'failed' : 'repair';
+      row.ready = false;
+      if (row.attempts >= 2) {
+        row.status = 'unavailable';
+        row.unavailable = unavailableOf(errors.join('; '), row.gaps?.[0]?.cause);
+      } else {
+        row.status = 'repair';
+      }
     } else {
       row.status = 'accepted';
       row.errors = [];
+      row.ready = false;
       row.needs = parsed.needs;
       row.gaps = parsed.gaps.map(stampGapCause);
     }
   } catch (error) {
     row.attempts += 1;
     row.errors = [error instanceof Error ? error.message : String(error)];
-    row.status = row.attempts >= 2 ? 'failed' : 'repair';
+    row.status = 'failed';
+    state.active = false;
   }
   await writeState(state);
   const label = row.status === 'accepted' ? 'accepted' : row.errors.join('; ');
-  return [done(context, parentStep, step, hookSequential, row.status === 'failed' ? 'failed' : 'completed', `${routeId}: ${label}`)];
+  return [done(context, parentStep, step, hookSequential, row.status === 'failed' ? 'failed' : 'completed', `${routeId}: ${row.status} ${label}`)];
 }
 
 async function runJoin(
@@ -265,9 +284,9 @@ async function runJoin(
     ];
   }
   const inventory = await readInventoryFromStor(project, moduleName);
-  const blocked = state.routes.some(row => row.status === 'failed' || row.status === 'pending');
-  await finish(state, inventory, blocked);
-  if (blocked) return [done(context, parentStep, step, hookSequential, 'completed', reportText(state))];
+  const halted = state.routes.some(row => row.status === 'failed' || row.status === 'pending') || !state.active;
+  await finish(state, inventory, halted);
+  if (halted) return [done(context, parentStep, step, hookSequential, state.routes.some(row => row.status === 'failed') ? 'failed' : 'completed', reportText(state))];
   return [
     addStep(context, decideStep(step.prompt || '')),
     done(context, parentStep, step, hookSequential, 'completed', reportText(state)),
@@ -332,7 +351,12 @@ async function afterDecide(
     const pending = openUsecases(state);
     await writeState(state);
     const report = decisionReport(parsed.decisions, parsed.samePurposePairs, state.decision.model, state.decision.cost);
-    if (!pending.length) return [done(context, parentStep, step, hookSequential, 'completed', report)];
+    if (!pending.length) {
+      return [
+        done(context, parentStep, step, hookSequential, 'completed', report),
+        addStep(context, endpointsStep(step.prompt || '')),
+      ];
+    }
     const prompt = step.prompt || '';
     const fan = addStep(context, usecaseFanoutStep(prompt, pending.length));
     return [
@@ -462,9 +486,98 @@ async function runUsecaseJoin(
       renderUsecase(row.def),
     );
   }
-  state.active = false;
   await writeState(state);
-  return [done(context, parentStep, step, hookSequential, 'completed', usecaseReport(rows))];
+  return [
+    done(context, parentStep, step, hookSequential, 'completed', usecaseReport(rows)),
+    addStep(context, endpointsStep(step.prompt || '')),
+  ];
+}
+
+/** Step 4, by code. A conference failure sends the route back to step 1 once; the second time it is unavailable. */
+async function runEndpoints(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+): Promise<mls.msg.AgentIntent[]> {
+  const body = readBody(step.prompt || '');
+  const project = Number(body.project);
+  const moduleName = String(body.moduleName ?? '');
+  const state = await readState(project, moduleName);
+  if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
+  const inventory = await readInventoryFromStor(project, moduleName);
+  const decided = new Map((state.decision?.decisions ?? []).map(row => [`${row.endpoint}\n${row.needId}`, row.usecase]));
+  const loaded = new Map<string, L1UsecaseDef>();
+  for (const name of new Set((state.decision?.decisions ?? []).map(row => row.usecase))) {
+    const row = state.usecases?.find(item => item.name === name);
+    const def = row?.def ?? await readUsecaseDef(project, moduleName, name);
+    if (def) loaded.set(name, def);
+  }
+  let failedNow = false;
+  for (const row of state.routes) {
+    if (row.status !== 'accepted' && row.status !== 'kept') continue;
+    const found = findRoute(inventory, row.routeId);
+    const kind = found.route.kind === 'cmd' ? 'cmd' : found.route.kind === 'qry' ? 'qry' : '';
+    if (!kind) {
+      row.errors = [`route kind ${found.route.kind} is not qry or cmd`];
+      row.ready = false;
+      row.status = 'failed';
+      state.active = false;
+      failedNow = true;
+      continue;
+    }
+    const facts = needsFacts(inventory, found, []);
+    const reviewed = closeRoute({
+      routeId: row.routeId,
+      kind,
+      actors: found.route.access.actors,
+      needs: row.needs ?? [],
+      gaps: row.gaps ?? [],
+      outputLeaves: facts.outputLeaves,
+      derived: facts.derived,
+      moduleName,
+      decided,
+      usecases: [...loaded.values()],
+    });
+    if (reviewed.errors.length || !reviewed.def) {
+      const errors = reviewed.errors.length ? reviewed.errors : ['step 4 did not close the route'];
+      row.errors = errors;
+      row.ready = false;
+      failedNow = true;
+      if ((row.returns ?? 0) >= 1) {
+        row.status = 'unavailable';
+        row.unavailable = unavailableOf(errors.join('; '), row.gaps?.[0]?.cause);
+      } else {
+        row.returns = (row.returns ?? 0) + 1;
+        row.status = 'repair';
+      }
+    } else {
+      row.status = 'accepted';
+      row.ready = true;
+      row.errors = [];
+      row.calls = reviewed.def.calls;
+      row.output = reviewed.def.output;
+      row.authority = reviewed.def.authority;
+    }
+  }
+  await writeState(state);
+  const detail = state.routes.filter(row => row.errors.length).map(row => `${row.routeId}: ${row.errors.join('; ')}`).join('\n');
+  if (state.routes.some(row => row.status === 'failed') || !state.active) {
+    return [done(context, parentStep, step, hookSequential, 'failed', detail || 'fase3 stopped')];
+  }
+  const back = state.routes.filter(row => row.status === 'repair');
+  if (back.length) {
+    const prompt = JSON.stringify({ moduleName, project });
+    const fan = addStep(context, fanoutStep(prompt, back.length));
+    return [
+      { ...fan, executionMode: { type: 'parallel', args: back.map(row => row.routeId), maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
+      addStep(context, joinStep(prompt)),
+      done(context, parentStep, step, hookSequential, 'failed', detail || 'step 4 returned the route to step 1'),
+    ];
+  }
+  await finish(state, inventory, true);
+  const trace = [reportText(state), detail].filter(Boolean).join('\n');
+  return [done(context, parentStep, step, hookSequential, failedNow ? 'failed' : 'completed', trace)];
 }
 
 /** An extended def is written only when every need that calls it was accepted. */
@@ -504,7 +617,8 @@ async function finish(state: Fase3State, inventory: ModuleInventory, close = tru
     byPage.set(row.page, list);
   }
   for (const [page, rows] of byPage) {
-    if (rows.some(row => row.status !== 'accepted' && row.status !== 'kept')) continue;
+    const settled = (row: Fase3RouteRow) => row.status === 'accepted' || row.status === 'kept' || row.status === 'unavailable';
+    if (rows.some(row => !settled(row))) continue;
     const routes = rows.map(row => toDef(inventory, row));
     const contract = `_${state.project}_/l2/${state.moduleName}/web/contracts/${page}.defs.ts`;
     const file = endpointFile(page, contract, routes);
@@ -557,6 +671,32 @@ function decisionState(
 function toDef(inventory: ModuleInventory, row: Fase3RouteRow): L1EndpointDef {
   const found = findRoute(inventory, row.routeId);
   const needs = row.needs ?? [];
+  if (row.status === 'unavailable') {
+    return {
+      route: row.routeId,
+      kind: found.route.kind,
+      status: 'unavailable',
+      actors: found.route.access.actors,
+      needs,
+      calls: [],
+      authority: [],
+      gaps: row.gaps ?? [],
+      unavailable: row.unavailable ?? unavailableOf(row.errors.join('; ') || 'the route was refused'),
+    };
+  }
+  if (row.ready && row.calls && row.output) {
+    return {
+      route: row.routeId,
+      kind: found.route.kind,
+      status: 'ready',
+      actors: found.route.access.actors,
+      needs,
+      calls: row.calls,
+      output: row.output,
+      authority: row.authority ?? [],
+      gaps: row.gaps ?? [],
+    };
+  }
   return {
     route: row.routeId,
     kind: found.route.kind,
@@ -589,6 +729,7 @@ async function countCall(project: number, moduleName: string, taskId: string, st
   }
   state.active = false;
   state.calls -= 1;
+  state.stopped = `FASE3_CALL_LIMIT: stopped after ${state.limit} calls`;
   await writeState(state);
   return state;
 }
@@ -596,8 +737,14 @@ async function countCall(project: number, moduleName: string, taskId: string, st
 export function reportText(state: Fase3State): string {
   const lines = state.routes.map(row => {
     const call = row.model ? ` model ${row.model} cost ${row.cost ?? 0}` : '';
-    return `${row.routeId}: ${row.reason}${call}`;
+    const closed = row.ready ? ' ready' : row.status === 'unavailable' ? ` unavailable ${row.unavailable?.improve ?? ''}` : '';
+    return `${row.routeId}: ${row.reason}${call}${closed}`;
   });
+  if (state.decision?.status === 'accepted') {
+    lines.push(decisionReport(state.decision.decisions, state.decision.samePurposePairs, state.decision.model, state.decision.cost));
+  }
+  if (state.usecases?.length) lines.push(usecaseReport(state.usecases));
+  if (state.stopped) lines.push(state.stopped);
   return lines.join('\n');
 }
 
@@ -674,6 +821,22 @@ function decideStep(prompt: string): mls.msg.AIAgentStep {
     prompt,
     rags: [],
     planning: { planId: 'fase3-decide', dependsOn: ['fase3-join'], executionMode: 'sequential', executionHost: 'client' },
+  } as mls.msg.AIAgentStep;
+}
+
+function endpointsStep(prompt: string): mls.msg.AIAgentStep {
+  const body = readBody(prompt);
+  return {
+    type: 'agent',
+    stepId: 0,
+    interaction: null,
+    stepTitle: 'fase3 endpoints',
+    status: 'waiting_dependency',
+    nextSteps: [],
+    agentName: 'agentDefsL1',
+    prompt: JSON.stringify({ moduleName: body.moduleName, project: body.project, join: 'endpoints' }),
+    rags: [],
+    planning: { planId: 'fase3-endpoints', dependsOn: ['fase3-usecase'], executionMode: 'sequential', executionHost: 'client' },
   } as mls.msg.AIAgentStep;
 }
 

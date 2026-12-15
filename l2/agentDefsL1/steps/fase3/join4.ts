@@ -1,0 +1,166 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/join4.ts" enhancement="_blank"/>
+
+import type { L1Authority, L1Call, L1EndpointDef, L1Gap, L1Need, L1Unavailable, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
+import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+
+/** Convention 37, with the status the fase-3 spec fixes at 422. The cause stays in the `l4Gap.` family. */
+export function unavailableOf(missing: string, improve?: string): L1Unavailable {
+  const cause = improve && improve.startsWith('l4Gap.') ? improve : 'l4Gap.unplaced';
+  return {
+    code: 'ROUTE_UNAVAILABLE',
+    status: 422,
+    missing,
+    improve: cause,
+    convention: '37',
+  };
+}
+
+export interface CloseRouteInput {
+  routeId: string;
+  kind: 'qry' | 'cmd';
+  actors: string[];
+  needs: readonly L1Need[];
+  gaps: readonly L1Gap[];
+  outputLeaves: readonly string[];
+  derived: readonly string[];
+  moduleName: string;
+  /** endpoint + needId → use-case name from the accepted decision. */
+  decided: ReadonlyMap<string, string>;
+  usecases: readonly L1UsecaseDef[];
+}
+
+export interface CloseRouteResult {
+  errors: string[];
+  def: L1EndpointDef | null;
+}
+
+/** Step 4, by code. Fills each call from the decision and the use case, then closes `needs` into `ready`. */
+export function closeRoute(input: CloseRouteInput): CloseRouteResult {
+  const errors: string[] = [];
+  const calls: L1Call[] = [];
+  const byName = new Map(input.usecases.map(def => [def.usecaseId, def]));
+  const writers = new Set<string>();
+  for (const need of input.needs) {
+    const name = input.decided.get(`${input.routeId}\n${need.needId}`);
+    if (!name) {
+      errors.push(`need ${need.needId} has no decision`);
+      continue;
+    }
+    const def = byName.get(name);
+    if (!def) {
+      errors.push(`use case ${name} is missing`);
+      continue;
+    }
+    const file = `${input.moduleName}/layer_2_application/usecases/${name}.defs.ts`;
+    const serves = def.serves.find(item => item.endpoint === input.routeId && item.needId === need.needId);
+    if (!serves) {
+      errors.push(`need ${need.needId} has no serves on ${name}`);
+      continue;
+    }
+    const args: Record<string, string> = {};
+    for (const [paramName, inputName] of Object.entries(serves.args)) {
+      const param = need.params.find(item => item.name === paramName);
+      if (!param) {
+        errors.push(`serves ${paramName} is not a parameter of ${need.needId}`);
+        continue;
+      }
+      if (typeof inputName !== 'string' || !inputName) {
+        errors.push(`serves ${paramName} does not name an input`);
+        continue;
+      }
+      args[inputName] = param.from;
+    }
+    for (const inputName of Object.keys(args)) {
+      if (!Object.prototype.hasOwnProperty.call(def.input, inputName)) errors.push(`argument ${inputName} is not an input of ${name}`);
+    }
+    for (const [inputName, field] of Object.entries(def.input)) {
+      if (field.required && !Object.prototype.hasOwnProperty.call(args, inputName)) errors.push(`input ${inputName} has no argument`);
+    }
+    for (const want of need.wants) {
+      if (!Object.prototype.hasOwnProperty.call(def.output, want)) errors.push(`want ${want} is not in the output of ${name}`);
+    }
+    if (def.writes.length) writers.add(def.usecaseId);
+    const writesRun = input.kind === 'cmd' || need.writes;
+    if (writesRun) {
+      for (const write of def.writes) {
+        const hit = input.derived.find(path => path === write.operation || path.endsWith(`.${write.operation}`) || write.operation.endsWith(`.${path.split('.').pop()}`));
+        if (hit) errors.push(`derived ${hit} is written`);
+      }
+    }
+    calls.push({
+      as: need.needId,
+      needId: need.needId,
+      usecase: { name, file },
+      args,
+      want: [...need.wants],
+    });
+  }
+  if (input.kind === 'cmd' && writers.size > 1) errors.push('a command calls more than one use case that writes');
+  const output: Record<string, string> = {};
+  for (const leaf of input.outputLeaves) {
+    const call = calls.find(item => item.want.some(want => want === leaf || want.endsWith(`.${leaf}`) || leaf.endsWith(`.${want}`)));
+    if (!call) errors.push(`output ${leaf} has no origin`);
+    else output[leaf] = `${call.as}.${leaf}`;
+  }
+  const authority = mergeAuthority(input.kind, input.needs, calls, byName);
+  if (errors.length) return { errors, def: null };
+  const def: L1EndpointDef = {
+    route: input.routeId,
+    kind: input.kind,
+    status: 'ready',
+    actors: [...input.actors],
+    needs: input.needs.map(need => ({ ...need, params: need.params.map(param => ({ ...param })), wants: [...need.wants], rules: [...need.rules] })),
+    calls,
+    output,
+    authority,
+    gaps: input.gaps.map(gap => ({ ...gap, basedOn: [...gap.basedOn] })),
+  };
+  const fileErrors = validateL1Endpoint({
+    artifactType: 'l1Endpoint',
+    schemaVersion: L1_DEFS_SCHEMA_VERSION,
+    generatedBy: 'agentDefsL1',
+    page: 'page',
+    contract: 'contract',
+    routes: [def],
+  });
+  if (fileErrors.length) return { errors: fileErrors, def: null };
+  return { errors: [], def };
+}
+
+/** Convention 34: grants of the reads and writes that run for this want. A query does not run writes. */
+function mergeAuthority(
+  kind: 'qry' | 'cmd',
+  needs: readonly L1Need[],
+  calls: readonly L1Call[],
+  byName: ReadonlyMap<string, L1UsecaseDef>,
+): L1Authority[] {
+  const seen = new Set<string>();
+  const out: L1Authority[] = [];
+  for (const call of calls) {
+    const def = call.usecase ? byName.get(call.usecase.name) : undefined;
+    if (!def) continue;
+    const need = needs.find(item => item.needId === call.needId);
+    const running = new Set<string>();
+    if (call.want.length) {
+      for (const read of def.reads) {
+        running.add(read.as);
+        running.add(read.entity);
+      }
+    }
+    const writesRun = kind === 'cmd' || need?.writes === true;
+    if (writesRun) {
+      for (const write of def.writes) running.add(write.entity);
+    }
+    for (const row of def.authority) {
+      if (row.access === 'write' && !writesRun) continue;
+      if (row.access === 'read' && !call.want.length) continue;
+      if (!running.has(row.for) && !running.has(row.entity) && !call.want.includes(row.for)) continue;
+      const key = [row.actor, row.grant, row.entity, row.access, row.disclosure, row.for].join('\0');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ ...row });
+    }
+  }
+  return out;
+}
