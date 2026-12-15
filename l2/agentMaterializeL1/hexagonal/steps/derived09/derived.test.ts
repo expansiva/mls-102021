@@ -1,0 +1,121 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/derived.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { buildDerivedDef, type L1DerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
+import { emitDerivedFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
+import { checkDerivedBody, writtenPaths } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/checkDerivedBody.js';
+import { ANSWER_SCHEMA, derivedPackage, readDerivedAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/derivedPackage.js';
+
+const PROJECT = 9004;
+const MODULE = 'ledger';
+
+const portOf = (entity: string, fn: string): string => [
+  `export interface ${entity}Record { id: string; details: { amount: number; total: number; openCount: number; ownerEmail: string } }`,
+  `export interface ${entity}Port {`,
+  `  ${fn}(id: string): Promise<${entity}Record[]>;`,
+  '}',
+  '',
+].join('\n');
+
+const total = buildDerivedDef('Order', [
+  { field: 'details.total', answer: 'computed', rules: ['sumOfLines'], from: ['Line.details.amount'], how: 'Sum the amount of the lines of the order.', list: 'One read of the lines of each order.', ports: ['LinePort.listByOrder'] },
+  { field: 'details.ownerEmail', answer: 'platform', portFunction: 'read_byId', basis: 'The platform keeps the address of the owner.' },
+]);
+
+const counted = buildDerivedDef('Shelf', [
+  { field: 'details.openCount', answer: 'computed', rules: ['countOpenBins'], from: ['Bin.details.amount'], how: 'Count the open bins of the shelf.', list: 'One read of the bins of each shelf.', ports: ['BinPort.listOpen'] },
+]);
+
+const TOTAL_BODY = [
+  'const out = [];',
+  'for (const record of records) {',
+  '  const lines = await ports.line.listByOrder(record.id);',
+  '  let total = 0;',
+  '  for (const line of lines) total += line.details.amount;',
+  '  const next = { ...record, details: { ...record.details } };',
+  '  next.details.total = total;',
+  '  out.push(next);',
+  '}',
+  'return out;',
+].join('\n');
+
+const COUNT_BODY = [
+  'const out = [];',
+  'for (const record of records) {',
+  '  const bins = await ports.bin.listOpen(record.id);',
+  '  const next = { ...record, details: { ...record.details } };',
+  '  next.details.openCount = bins.length;',
+  '  out.push(next);',
+  '}',
+  'return out;',
+].join('\n');
+
+const answer = (body: string, unexplained: string[] = []) => ({ body, helpers: '', unexplained });
+
+void test('d1_477 s2ca: a total of the items of another entity is packaged and accepted', () => {
+  const text = derivedPackage({ def: total, project: PROJECT, moduleName: MODULE, portSources: { Order: portOf('Order', 'read_byId'), Line: portOf('Line', 'listByOrder') }, rules: { sumOfLines: 'The total is the sum of the lines.' } });
+  assert.match(text, /export async function fillOrderDerived\(records: readonly OrderRecord\[\], ports: \{ line: LinePort; \}\)/u);
+  assert.match(text, /import type \{ OrderRecord \}/u);
+  assert.match(text, /import type \{ LinePort \}/u);
+  assert.match(text, /listByOrder\(id: string\)/u);
+  assert.doesNotMatch(text, /read_byId\(id: string\)/u);
+  assert.match(text, /how: Sum the amount of the lines of the order\./u);
+  assert.match(text, /list: One read of the lines of each order\./u);
+  assert.match(text, /sumOfLines: The total is the sum of the lines\./u);
+  assert.match(text, /writeDerived/u);
+  assert.deepEqual(checkDerivedBody(total, answer(TOTAL_BODY)), []);
+  const head = emitDerivedFile(total, { body: TOTAL_BODY, helpers: '' }, PROJECT, MODULE);
+  assert.match(head, /export async function fillOrderDerived/u);
+});
+
+void test('d1_477 s2ca: a count is packaged and accepted', () => {
+  const text = derivedPackage({ def: counted, project: PROJECT, moduleName: MODULE, portSources: { Shelf: portOf('Shelf', 'read_byId'), Bin: portOf('Bin', 'listOpen') }, rules: { countOpenBins: 'An open bin counts.' } });
+  assert.match(text, /fillShelfDerived\(records: readonly ShelfRecord\[\], ports: \{ bin: BinPort; \}\)/u);
+  assert.match(text, /how: Count the open bins of the shelf\./u);
+  assert.deepEqual(checkDerivedBody(counted, answer(COUNT_BODY)), []);
+});
+
+void test('d1_477 s2ca: a value with no account in the def is refused, and so is a body that writes a platform field', () => {
+  const bare = { ...total, fields: [{ field: 'details.score', answer: 'computed', rules: [], from: ['details.total'], how: '   ', list: 'One read.', ports: ['LinePort.listByOrder'] }] } as L1DerivedDef;
+  assert.throws(() => derivedPackage({ def: bare, project: PROJECT, moduleName: MODULE, portSources: { Order: portOf('Order', 'read_byId'), Line: portOf('Line', 'listByOrder') }, rules: {} }), /the field details\.score of Order has no account in the def/u);
+  assert.match(checkDerivedBody(total, answer(TOTAL_BODY, ['details.score'])).join('\n'), /unexplained: the field details\.score has no account in the def/u);
+  const wrotePlatform = TOTAL_BODY.replace('next.details.total = total;', 'next.details.total = total;\n  next.details.ownerEmail = lines[0].id;');
+  assert.match(checkDerivedBody(total, answer(wrotePlatform)).join('\n'), /the field details\.ownerEmail is platform: the body does not write it/u);
+});
+
+void test('d1_477 s2ca r1: a comparison is not a write; a platform field that is only read is accepted', () => {
+  const sample = "if (item.status === 'open' && a.b == 1) { next.details.total = 1; } const f = (x) => x.y;";
+  assert.deepEqual(writtenPaths(sample), ['details.total']);
+  const compared = [
+    'const out = [];',
+    'for (const record of records) {',
+    "  if (record.details.ownerEmail === 'open' && record.details.amount == 1 && record.details.openCount >= 0) {",
+    '    const lines = await ports.line.listByOrder(record.id);',
+    '    const next = { ...record, details: { ...record.details } };',
+    '    next.details.total += lines.length;',
+    '    out.push(next);',
+    '  }',
+    '}',
+    'const read = (x) => x.details.ownerEmail;',
+    'return out;',
+  ].join('\n');
+  assert.deepEqual(checkDerivedBody(total, answer(compared)), []);
+  const wrotePlatform = compared.replace('next.details.total += lines.length;', 'next.details.ownerEmail = lines[0].id;\n    next.details.total = lines.length;');
+  assert.match(checkDerivedBody(total, answer(wrotePlatform)).join('\n'), /the field details\.ownerEmail is platform: the body does not write it/u);
+});
+
+void test('d1_477 s2ca: a missing port or rule stops the package, and a mutated record or another port is refused', () => {
+  const base = { def: total, project: PROJECT, moduleName: MODULE, portSources: { Order: portOf('Order', 'read_byId'), Line: portOf('Line', 'listByOrder') }, rules: { sumOfLines: 'x' } };
+  assert.throws(() => derivedPackage({ ...base, portSources: { Order: portOf('Order', 'read_byId') } }), /the port of Line is not in the module/u);
+  assert.throws(() => derivedPackage({ ...base, rules: {} }), /the rule sumOfLines cited by Order is not in the L4/u);
+  assert.match(checkDerivedBody(total, answer(TOTAL_BODY.replace('const next = { ...record, details: { ...record.details } };\n  next.details.total = total;', 'record.details.total = total;'))).join('\n'), /the input record is mutated/u);
+  assert.match(checkDerivedBody(total, answer(`${TOTAL_BODY}\nawait ports.line.other(records[0].id);`)).join('\n'), /ports\.line\.other is not a port of the def/u);
+  assert.match(checkDerivedBody(total, answer(TOTAL_BODY.replace('ports.line.listByOrder', 'ports.line.missing'))).join('\n'), /ports\.line\.listByOrder is in the def and the body never calls it/u);
+  assert.match(checkDerivedBody(total, answer(`const x = ctx;\n${TOTAL_BODY}`)).join('\n'), /forbidden: ctx/u);
+  assert.match(checkDerivedBody(total, answer(`${TOTAL_BODY}\nfetch(record.id);`)).join('\n'), /forbidden: fetch/u);
+  assert.match(checkDerivedBody(total, answer(`${TOTAL_BODY}\nimport x from 'node:fs';`)).join('\n'), /forbidden: node:\*/u);
+  assert.deepEqual(readDerivedAnswer([{ type: 'flexible', result: { toolName: 'writeDerived', arguments: JSON.stringify(answer(TOTAL_BODY)) } }]), answer(TOTAL_BODY));
+  assert.deepEqual(ANSWER_SCHEMA.required, ['body', 'helpers', 'unexplained']);
+});
