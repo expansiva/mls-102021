@@ -313,6 +313,8 @@ export function checkAdapterMethod(
   let usesFromMdm = false;
   let usesToDetails = false;
   let usesToPatch = false;
+  let usesTablePatch = false;
+  let usesRepoUpdate = false;
   let usesCreate = false;
   let usesUpdate = false;
   visit(method, node => {
@@ -367,13 +369,15 @@ export function checkAdapterMethod(
     const own = thisCallName(node.expression);
     if (own && readerNames.has(own)) usesFromMdm = true;
     if (own === 'toMdmDetails') usesToDetails = true;
-    if (own === 'toMdmPatch') usesToPatch = true;
+    if (own === 'toMdmPatch' && passesReadRecord(node)) usesToPatch = true;
+    if (own === 'tablePatch' && passesReadRecord(node)) usesTablePatch = true;
     if (!qualified) return;
     if (role && qualified.startsWith('ctx.mdm.')) refuseGroupLiteral(node.arguments[0], groups, problems);
     if (qualified === 'ctx.mdm.entity.get') usesEntityGet = true;
     if (qualified === 'ctx.mdm.collection.getMany') usesGetMany = true;
     if (qualified === 'ctx.mdm.entity.create') usesCreate = true;
     if (qualified === 'ctx.mdm.entity.update') usesUpdate = true;
+    if (qualified === 'repo.update') usesRepoUpdate = true;
     if (qualified === 'ctx.mdm.entity.update' || qualified === 'ctx.mdm.entity.inactivate') writesExisting = true;
     if (qualified.startsWith('ctx.mdm.')) {
       for (const name of objectArgNames(node.arguments[0])) passedRoleParams.add(name);
@@ -448,8 +452,11 @@ export function checkAdapterMethod(
       problems.push('pass details through this.toMdmDetails(input); do not build the flat runtime object, or a group key, by hand');
     }
     if (usesUpdate && !usesToPatch) {
-      problems.push('pass the patch through this.toMdmPatch(patch); do not build the flat runtime object, or a group key, by hand');
+      problems.push('pass the patch through this.toMdmPatch(patch, read), where read is the record just read; do not build the flat runtime object, or a group key, by hand');
     }
+  }
+  if (fn.capability === 'update' && usesRepoUpdate && !usesTablePatch) {
+    problems.push('pass the patch through this.tablePatch(existing, patch), where existing is the record just read; a details leaf that is null is removed, an absent details leaf stays stored, and a top-level null is written as null');
   }
   const derived = extra?.derivedFields ?? [];
   // d1_473 s4l-b: the rule is about reads. A write returns what the runtime returned and is not asked for the derived field.
@@ -681,7 +688,9 @@ export function joinAdapter(
   if (adapter.data.binding.kind === 'table') {
     lines.push(`import type { ITableRepository } from '/_102034_/l1/server/layer_1_external/data/moduleDataRuntime.js';`);
     lines.push(contextImport(usesAppError));
-    if (translators.length > 0) lines.push(`import type { MdmEntityReadResult } from '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js';`);
+    if (translators.some(method => method.includes('MdmEntityReadResult'))) {
+      lines.push(`import type { MdmEntityReadResult } from '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js';`);
+    }
     lines.push(`import { tableDefinition } from '../persistence/${adapter.data.binding.artifactId}.js';`);
     lines.push('');
     lines.push(`export class ${entity}Adapter implements ${entity}Port {`);
@@ -708,6 +717,14 @@ export function joinAdapter(
     const startLine = joinedLineCount(lines) + 1;
     lines.push(body, '');
     methods.push({ name: fn.function, startLine, endLine: startLine + body.split('\n').length - 1 });
+  }
+  // After the model methods. A helper in front of them occupies the first method line, and a compile
+  // error there is reported as a translator defect, which stops the repair waves.
+  if (adapter.data.binding.kind === 'table') {
+    const body = indent(emitTablePatch(adapter.data.entityId));
+    const startLine = joinedLineCount(lines) + 1;
+    lines.push(body, '');
+    methods.push({ name: 'tablePatch', startLine, endLine: startLine + body.split('\n').length - 1 });
   }
   lines.push('}', '');
   return { source: lines.join('\n'), methods };
@@ -785,6 +802,7 @@ function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, str
       emitFromMdm('fromMdm', adapter.data.entityId, adapter.data.fieldMap, ports.get(adapter.data.entityId) ?? '', adapter.data.subtype),
       emitToMdmDetails(adapter.data.entityId, adapter.data.subtype, adapter.data.fieldMap),
       emitToMdmPatch(adapter.data.entityId, adapter.data.fieldMap),
+      emitPatchedBlock(),
       ...(adapter.data.roleTag ? [roleHelpers('', adapter.data.roleTag)] : []),
     ]
     : [
@@ -797,7 +815,8 @@ function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, str
       )),
       ...(adapter.data.mdmTargets ?? []).map(target => roleHelpers(target.entityId, target.roleTag)),
     ];
-  return methods.length > 0 ? [...methods, translatorHelpers()] : [];
+  if (methods.length > 0) methods.push(translatorHelpers());
+  return methods;
 }
 
 /** One pair per adapter (mdm, no suffix) or per mdm target (`hasRoleVeiculo`). The model calls these; it does not write `tags.includes`. */
@@ -1014,12 +1033,90 @@ function emitToMdmPatch(entity: string, entries: readonly MdmFieldMapEntry[]): s
   const groups = [...groupEntries(entries).keys()];
   const params = groups.map(group => `${group}?: Partial<${entity}Record['details']['${group}']>`).join('; ');
   const lines = [
-    `private toMdmPatch(patch: { ${params} }): Partial<MdmEntityCreateDetails> {`,
+    `private toMdmPatch(patch: { ${params} }, read: MdmEntityReadResult): Partial<MdmEntityCreateDetails> {`,
     '  return {',
   ];
-  for (const entry of entries) lines.push(...writeLeaf(entry, 'patch', '    ', true));
+  const blocks = new Map<string, MdmFieldMapEntry[]>();
+  for (const entry of entries) {
+    if (!entry.to.includes('.')) {
+      lines.push(...writeLeaf(entry, 'patch', '    ', true));
+      continue;
+    }
+    const [group] = splitTo(entry.to);
+    const list = blocks.get(group) ?? [];
+    list.push(entry);
+    blocks.set(group, list);
+  }
+  for (const [group, items] of blocks) {
+    lines.push(`    ...this.patchedBlock(read, ${quote(group)}, {`);
+    for (const entry of items) {
+      const access = optionalAccess('patch', entry.from);
+      const leaf = splitTo(entry.to)[1];
+      lines.push(`      ...(${access} !== undefined ? { ${leaf}: ${access} } : {}),`);
+    }
+    lines.push('    }),');
+  }
   lines.push('  };', '}');
   return lines.join('\n');
+}
+
+/** One block of this entity: stored leaves, then the leaves the patch brought. `null` drops the key; a missing leaf is not in `leaves`. */
+/** Table `update`: merge `details` with the row just read. Other columns pass through; `undefined` is omitted. */
+function emitTablePatch(entity: string): string {
+  const record = `${entity}Record`;
+  return [
+    `private tablePatch(existing: ${record}, patch: { [key: string]: unknown }): Partial<${record}> {`,
+    '  const source = patch as { [key: string]: unknown };',
+    '  const storedRecord = existing as unknown as { [key: string]: unknown };',
+    '  const next: { [key: string]: unknown } = {};',
+    '  for (const key of Object.keys(source)) {',
+    '    if (key === \'details\') continue;',
+    '    const value = source[key];',
+    '    if (value !== undefined) next[key] = value;',
+    '  }',
+    '  if (Object.prototype.hasOwnProperty.call(source, \'details\') && source.details !== undefined) {',
+    '    if (source.details === null) next.details = null;',
+    '    else {',
+    '      const stored = storedRecord.details && typeof storedRecord.details === \'object\' && !Array.isArray(storedRecord.details)',
+    '        ? { ...(storedRecord.details as { [key: string]: unknown }) }',
+    '        : {};',
+    '      const brought = source.details && typeof source.details === \'object\' && !Array.isArray(source.details)',
+    '        ? source.details as { [key: string]: unknown }',
+    '        : {};',
+    '      for (const key of Object.keys(brought)) {',
+    '        const value = brought[key];',
+    '        if (value === undefined) continue;',
+    '        if (value === null) delete stored[key];',
+    '        else stored[key] = value;',
+    '      }',
+    '      next.details = stored;',
+    '    }',
+    '  }',
+    '  // The joined patch is complete for repo.update. The port patch carries null, which Partial<Record> rejects; the cast is this boundary, not any.',
+    '  return next as Partial<' + record + '>;',
+    '}',
+  ].join('\n');
+}
+
+function emitPatchedBlock(): string {
+  return [
+    'private patchedBlock(read: MdmEntityReadResult, name: string, leaves: { [key: string]: unknown }): { [key: string]: unknown } {',
+    '  const keys = Object.keys(leaves);',
+    '  if (keys.length === 0) return {};',
+    '  const block = { ...this.mdmBlock(this.mdmKey(read.details, name)) };',
+    '  for (const key of keys) {',
+    '    const value = leaves[key];',
+    '    if (value === null) delete block[key];',
+    '    else block[key] = value;',
+    '  }',
+    '  return { [name]: block };',
+    '}',
+  ].join('\n');
+}
+
+function passesReadRecord(node: ts.CallExpression): boolean {
+  const second = node.arguments[1];
+  return node.arguments.length === 2 && !!second && ts.isIdentifier(second);
 }
 
 function writeLeaf(entry: MdmFieldMapEntry, root: string, pad: string, partial = false): string[] {

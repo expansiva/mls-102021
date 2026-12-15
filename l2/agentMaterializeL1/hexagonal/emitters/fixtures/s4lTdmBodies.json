@@ -57,7 +57,7 @@
   {
     "entity": "OrdemManutencao",
     "function": "update",
-    "body": "async update(where: { id?: string; veiculoId?: string; planoManutencaoId?: string; motivo?: \"preventivaVencida\" | \"defeito\"; dataEntrada?: string; dataSaida?: string }, patch: Partial<Omit<OrdemManutencaoRecord, \"id\" | \"version\">>): Promise<OrdemManutencaoRecord> {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'Maintenance order not found', 404);\n  }\n\n  await this.repo.update({ where, patch });\n  const updated = await this.repo.findOne({ where: { id: existing.id } });\n  if (!updated) {\n    throw new AppError('NOT_FOUND', 'Maintenance order not found after update', 404);\n  }\n  return updated;\n}"
+    "body": "async update(where: { id?: string; veiculoId?: string; planoManutencaoId?: string; motivo?: \"preventivaVencida\" | \"defeito\"; dataEntrada?: string; dataSaida?: string }, patch: { veiculoId?: string; planoManutencaoId?: string | null; motivo?: \"preventivaVencida\" | \"defeito\"; dataEntrada?: string; dataSaida?: string | null; details?: { oficina?: string; descricao?: string; custo?: string | null } }): Promise<OrdemManutencaoRecord> {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'Maintenance order not found', 404);\n  }\n\n  await this.repo.update({ where, patch: this.tablePatch(existing, patch) });\n  const updated = await this.repo.findOne({ where: { id: existing.id } });\n  if (!updated) {\n    throw new AppError('NOT_FOUND', 'Maintenance order not found after update', 404);\n  }\n  return updated;\n}"
   },
   {
     "entity": "PlanoManutencao",
@@ -82,7 +82,7 @@
   {
     "entity": "PlanoManutencao",
     "function": "update",
-    "body": "async update(where: { id?: string; veiculoId?: string }, patch: Partial<Omit<PlanoManutencaoRecord, \"id\" | \"version\">>): Promise<PlanoManutencaoRecord> {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'Maintenance plan not found', 404);\n  }\n\n  await this.repo.update({ where, patch });\n  const updated = await this.repo.findOne({ where: { id: existing.id } });\n  if (!updated) {\n    throw new AppError('NOT_FOUND', 'Maintenance plan not found after update', 404);\n  }\n  return updated;\n}"
+    "body": "async update(where: { id?: string; veiculoId?: string }, patch: { veiculoId?: string; details?: { periodicidade?: { tipo?: \"km\" | \"months\"; intervalo?: number } } }): Promise<PlanoManutencaoRecord> {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'Maintenance plan not found', 404);\n  }\n\n  await this.repo.update({ where, patch: this.tablePatch(existing, patch) });\n  const updated = await this.repo.findOne({ where: { id: existing.id } });\n  if (!updated) {\n    throw new AppError('NOT_FOUND', 'Maintenance plan not found after update', 404);\n  }\n  return updated;\n}"
   },
   {
     "entity": "PlanoManutencao",

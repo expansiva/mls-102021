@@ -5,9 +5,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { buildFase2, mdmFieldMap, type AdapterFunction } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
+import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
+import { createMemoryDataRuntime } from '/_102034_/l1/mdm/layer_1_external/data/memory/MdmDataRuntimeMemory.js';
+import { buildFase2, mdmFieldMap, type AdapterFunction, type L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { buildPort, type L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import {
   acceptedFunctionPath,
@@ -175,11 +178,17 @@ test('the method check accepts a matching body and refuses import, a foreign cal
   );
   assert.ok(badWrite.some(item => item.includes('secret')), badWrite.join('\n'));
   const kept = checkAdapterMethod(
-    'async update(where: Where, patch: Partial<Row>): Promise<Row> {\n  await this.repo.update({ where, patch: { data: 1 } });\n  return patch as Row;\n}',
+    'async update(where: Where, patch: Partial<Row>): Promise<Row> {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);\n  await this.repo.update({ where, patch: this.tablePatch(existing, patch) });\n  return patch as Row;\n}',
     writing,
     allowed,
   );
   assert.deepEqual(kept, []);
+  const barePatch = checkAdapterMethod(
+    'async update(where: Where, patch: Partial<Row>): Promise<Row> {\n  await this.repo.update({ where, patch });\n  return patch as Row;\n}',
+    writing,
+    allowed,
+  );
+  assert.ok(barePatch.some(item => item.includes('this.tablePatch(existing, patch)')), barePatch.join('\n'));
   const other = checkAdapterMethod(
     'async read_byId(id: number): Promise<Row | null> {\n  return null;\n}',
     readFn,
@@ -296,7 +305,7 @@ test('d1_473 s4c: adapter writes come from the record, and a write call is allow
   const editHead = methodHead(edit, 'VeiculoRecord');
   const editRole = methodCheckContext(veiculo.adapter, edit);
   const withKeys = checkAdapterMethod(
-    `${editHead} {\n  const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  this.assertRole(found);\n  return this.ctx.mdm.entity.update({ mdmId, expectedVersion: 1, patch: this.toMdmPatch(patch) });\n}`,
+    `${editHead} {\n  const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  this.assertRole(found);\n  return this.ctx.mdm.entity.update({ mdmId, expectedVersion: 1, patch: this.toMdmPatch(patch, found) });\n}`,
     edit,
     allowedCalls('mdm'),
     'VeiculoRecord',
@@ -420,7 +429,7 @@ test('d1_473 s4j: an update of an existing record checks the role tag; locate.us
   );
   assert.ok(untagged.some(item => item.includes('must call this.assertRole')), untagged.join('\n'));
   const tagged = checkAdapterMethod(
-    `${editHead} {\n  const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  this.assertRole(found);\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch) });\n}`,
+    `${editHead} {\n  const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  this.assertRole(found);\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch, found) });\n}`,
     edit,
     allowed,
     'VeiculoRecord',
@@ -477,7 +486,7 @@ test('d1_473 s4k: a write whose missing-tag branch returns the record is refused
   );
   assert.ok(returned.some(item => item.includes('must call this.assertRole')), returned.join('\n'));
   const thrown = checkAdapterMethod(
-    `${editHead} {\n  const current = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  this.assertRole(current);\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch) });\n}`,
+    `${editHead} {\n  const current = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  this.assertRole(current);\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch, current) });\n}`,
     edit,
     allowed,
     'VeiculoRecord',
@@ -880,5 +889,237 @@ test('d1_473 s4m: an optional parameter is not a present key of a ctx.mdm object
   ].join('\n');
   const calculatedProblems = checkAdapterMethod(calculated, users, allowedCalls('mdm'), 'MotoristaRecord', context);
   assert.ok(!calculatedProblems.some(item => item.includes('optional parameter')), calculatedProblems.join('\n'));
+});
+
+test('d1_477 s1ib: a module block merges with the stored record; another module stays out; 409 still fires', async () => {
+  const entity = 'CatalogItem';
+  const adapter: L1AdapterDef = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: `${entity}Adapter`,
+    moduleName: 'estoque',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: entity,
+      family: 'mdm',
+      source: 'l4/estoque/ontology/CatalogItem.defs.ts',
+      binding: { kind: 'mdm' },
+      roleTag: 'estoque.CatalogItem',
+      subtype: 'AssetGeneric',
+      functions: [{
+        capability: 'edit.platformFields',
+        function: 'edit_fields',
+        params: [],
+        returns: `${entity}Record`,
+        catalog: 'edit the catalog item',
+      }],
+      fieldMap: [
+        { from: 'identification.name', to: 'name', required: true, type: 'string' },
+        { from: 'identification.countryCode', to: 'countryCode', required: false, type: 'string' },
+        { from: 'catalog.note', to: 'catalog.note', required: false, type: 'string' },
+        { from: 'catalog.code', to: 'catalog.code', required: false, type: 'string' },
+      ],
+    },
+  };
+  const head = methodHead(adapter.data.functions[0], `${entity}Record`);
+  const oneArg = checkAdapterMethod(
+    `${head} {\n  const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  this.assertRole(found);\n  return this.ctx.mdm.entity.update({ mdmId, expectedVersion: 1, patch: this.toMdmPatch(patch) });\n}`,
+    adapter.data.functions[0],
+    allowedCalls('mdm'),
+    `${entity}Record`,
+    methodCheckContext(adapter, adapter.data.functions[0]),
+  );
+  assert.ok(oneArg.some(item => item.includes('this.toMdmPatch(patch, read)')), oneArg.join('\n'));
+  const bodies = new Map([['edit_fields', `${head} {\n  throw new AppError('NOT_IMPLEMENTED', 'not implemented', 400);\n}`]]);
+  const joined = joinAdapter(adapter, bodies, 102099);
+  assert.ok('source' in joined);
+  assert.match(joined.source, /toMdmPatch\(patch: \{[^}]*\}, read: MdmEntityReadResult\)/u);
+  assert.match(joined.source, /patchedBlock\(read, 'catalog'/u);
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-patch-'));
+  const portFile = path.join(dir, 'layer_2_application/ports/CatalogItemPort.ts');
+  const adapterFile = path.join(dir, 'layer_1_external/adapters/CatalogItemAdapter.ts');
+  mkdirSync(path.dirname(portFile), { recursive: true });
+  mkdirSync(path.dirname(adapterFile), { recursive: true });
+  writeFileSync(portFile, [
+    'export interface CatalogItemRecord {',
+    '  id: string;',
+    '  version: number;',
+    '  details: {',
+    '    identification: { name: string; countryCode?: string | null };',
+    '    catalog: { note?: string | null; code?: string | null };',
+    '  };',
+    '}',
+    'export interface CatalogItemPort {',
+    '  edit_fields(): Promise<CatalogItemRecord>;',
+    '}',
+    '',
+  ].join('\n'));
+  writeFileSync(adapterFile, joined.source);
+  assert.equal(typecheckStrict(dir), '');
+
+  const loaded = await import(pathToFileURL(adapterFile).href) as {
+    CatalogItemAdapter: new (ctx: unknown) => {
+      toMdmPatch(patch: {
+        identification?: { name?: string | null; countryCode?: string | null };
+        catalog?: { note?: string | null; code?: string | null };
+      }, read: { details: Record<string, unknown> }): Record<string, unknown>;
+    };
+  };
+  const translator = new loaded.CatalogItemAdapter(undefined);
+  const stored = {
+    subtype: 'AssetGeneric',
+    name: 'Bolt',
+    countryCode: 'BR',
+    catalog: { note: 'keep', code: 'C1', extra: 'stay' },
+    otherModule: { keep: 'untouched' },
+  };
+  const read = { details: stored };
+  const changed = translator.toMdmPatch({ catalog: { note: 'next' } }, read);
+  assert.deepEqual(changed.catalog, { note: 'next', code: 'C1', extra: 'stay' });
+  assert.equal('otherModule' in changed, false);
+  assert.equal('name' in changed, false);
+  const cleared = translator.toMdmPatch({ catalog: { note: null } }, read);
+  assert.deepEqual(cleared.catalog, { code: 'C1', extra: 'stay' });
+  const absent = translator.toMdmPatch({}, read);
+  assert.equal('catalog' in absent, false);
+  assert.deepEqual({ ...stored, ...absent }.otherModule, { keep: 'untouched' });
+  const flatNull = translator.toMdmPatch({ identification: { countryCode: null } }, read);
+  assert.equal(flatNull.countryCode, null);
+  assert.equal('catalog' in flatNull, false);
+
+  const data = createMemoryDataRuntime({ sandbox: true });
+  await data.mdmDocument.put({ record: { mdmId: 'item-1', version: 1, details: stored as never } });
+  await assert.rejects(
+    data.mdmDocument.put({
+      record: { mdmId: 'item-1', version: 2, details: { ...stored, ...changed } as never },
+      expectedVersion: 9,
+    }),
+    (error: unknown) => error instanceof AppError && error.statusCode === 409,
+  );
+  rmSync(dir, { recursive: true, force: true });
+});
+
+interface ShelfRecord {
+  id: string;
+  version: number;
+  status?: string | null;
+  details: { note?: string | null; code?: string | null };
+}
+
+test('d1_477 s1ic: a table update merges details with the stored row and omits undefined', async () => {
+  const entity = 'Shelf';
+  const record = `${entity}Record`;
+  const fn: AdapterFunction = {
+    capability: 'update',
+    function: 'update',
+    params: [
+      { name: 'where', type: '{ id?: string }' },
+      { name: 'patch', type: '{ version?: number; status?: string | null; details?: { note?: string | null; code?: string | null } }' },
+    ],
+    returns: record,
+    catalog: 'update the shelf',
+    writes: ['status', 'details'],
+  };
+  const adapter: L1AdapterDef = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: `${entity}Adapter`,
+    moduleName: 'ledger',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: entity,
+      family: 'tdm',
+      source: 'l4/ledger/ontology/Shelf.defs.ts',
+      binding: { kind: 'table', artifactId: `${entity}Table` },
+      functions: [fn],
+    },
+  };
+  const head = methodHead(fn, record);
+  const bare = checkAdapterMethod(
+    `${head} {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.update({ where, patch });\n  return existing;\n}`,
+    fn,
+    allowedCalls('tdm'),
+    record,
+  );
+  assert.ok(bare.some(item => item.includes('this.tablePatch(existing, patch)')), bare.join('\n'));
+  const body = [
+    `${head} {`,
+    '  const existing = await this.repo.findOne({ where });',
+    '  if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);',
+    '  if (patch.version !== undefined && existing.version !== patch.version) throw new AppError(\'CONCURRENCY_CONFLICT\', \'the version is stale\', 409);',
+    '  const next = this.tablePatch(existing, patch);',
+    '  await this.repo.update({ where, patch: next });',
+    '  return { ...existing, ...next, version: existing.version };',
+    '}',
+  ].join('\n');
+  assert.deepEqual(checkAdapterMethod(body, fn, allowedCalls('tdm'), record), []);
+  const joined = joinAdapter(adapter, new Map([['update', body]]), 102099);
+  assert.ok('source' in joined);
+  assert.match(joined.source, /tablePatch\(existing: ShelfRecord, patch: \{ \[key: string\]: unknown \}\): Partial<ShelfRecord>/u);
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-table-patch-'));
+  const portFile = path.join(dir, 'layer_2_application/ports/ShelfPort.ts');
+  const tableFile = path.join(dir, 'layer_1_external/persistence/ShelfTable.ts');
+  const adapterFile = path.join(dir, 'layer_1_external/adapters/ShelfAdapter.ts');
+  mkdirSync(path.dirname(portFile), { recursive: true });
+  mkdirSync(path.dirname(tableFile), { recursive: true });
+  mkdirSync(path.dirname(adapterFile), { recursive: true });
+  writeFileSync(portFile, [
+    'export interface ShelfRecord {',
+    '  id: string;',
+    '  version: number;',
+    '  status?: string | null;',
+    '  details: { note?: string | null; code?: string | null };',
+    '}',
+    'export interface ShelfPort {',
+    '  update(where: { id?: string }, patch: { version?: number; status?: string | null; details?: { note?: string | null; code?: string | null } }): Promise<ShelfRecord>;',
+    '}',
+    '',
+  ].join('\n'));
+  writeFileSync(tableFile, 'export const tableDefinition = { tableName: \'shelf\' };\n');
+  writeFileSync(adapterFile, joined.source);
+  assert.equal(typecheckStrict(dir), '');
+
+  const loaded = await import(pathToFileURL(adapterFile).href) as {
+    ShelfAdapter: new (repo: {
+      findOne(input: { where: { id?: string } }): Promise<ShelfRecord | null>;
+      update(input: { where: { id?: string }; patch: Partial<ShelfRecord> }): Promise<void>;
+    }, ctx: undefined) => {
+      update(where: { id?: string }, patch: { version?: number; status?: string | null; details?: { note?: string | null; code?: string | null } }): Promise<ShelfRecord>;
+      tablePatch(existing: ShelfRecord, patch: Partial<ShelfRecord>): Partial<ShelfRecord>;
+    };
+  };
+  const stored: ShelfRecord = { id: 's1', version: 3, status: 'open', details: { note: 'keep', code: 'C1' } };
+  let written: Partial<ShelfRecord> | undefined;
+  const repo = {
+    async findOne(): Promise<ShelfRecord | null> { return stored; },
+    async update(input: { patch: Partial<ShelfRecord> }): Promise<void> { written = input.patch; },
+  };
+  const shelf = new loaded.ShelfAdapter(repo, undefined);
+  const changed = shelf.tablePatch(stored, { details: { note: 'next' } });
+  assert.deepEqual(changed.details, { note: 'next', code: 'C1' });
+  assert.equal(JSON.stringify(changed).includes('undefined'), false);
+  const cleared = shelf.tablePatch(stored, { details: { note: null } });
+  assert.deepEqual(cleared.details, { code: 'C1' });
+  const absent = shelf.tablePatch(stored, { status: 'closed' });
+  assert.equal('details' in absent, false);
+  assert.equal(absent.status, 'closed');
+  const flatNull = shelf.tablePatch(stored, { status: null });
+  assert.equal(flatNull.status, null);
+  assert.equal(Object.values(flatNull).includes(undefined), false);
+  await assert.rejects(
+    shelf.update({ id: 's1' }, { version: 1, details: { note: 'next' } }),
+    (error: unknown) => error instanceof AppError && error.statusCode === 409,
+  );
+  assert.equal(written, undefined);
+  await shelf.update({ id: 's1' }, { version: 3, details: { note: 'next' } });
+  assert.deepEqual(written?.details, { note: 'next', code: 'C1' });
+  assert.equal(written && Object.values(written).includes(undefined), false);
+  rmSync(dir, { recursive: true, force: true });
 });
 

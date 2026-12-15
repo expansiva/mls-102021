@@ -555,19 +555,24 @@ function translatorsText(adapter: L1AdapterDef): string {
       'Translators of this class (call them; the runtime details are flat, the record is nested):',
       `- this.fromMdm(read: MdmEntityReadResult): ${data.entityId}Record`,
       `- this.toMdmDetails(input: ${data.entityId}Record): MdmEntityCreateDetails`,
-      '- this.toMdmPatch(patch): the flat patch for entity.update',
+      '- this.toMdmPatch(patch, read): the flat patch for entity.update; read is the record just read',
       '- this.hasRole(read: MdmEntityReadResult): boolean',
       '- this.assertRole(read: MdmEntityReadResult): void',
     ].join('\n');
   }
   const targets = data.mdmTargets ?? [];
-  if (!targets.length) return 'Translators of this class: none.';
-  const lines = ['Translators of this class (call them; the runtime details are flat, the record is nested):'];
+  const lines = targets.length > 0
+    ? ['Translators of this class (call them; the runtime details are flat, the record is nested):']
+    : ['Translators of this class:'];
   for (const target of targets) {
     lines.push(`- this.fromMdm${target.entityId}(read: MdmEntityReadResult): ${target.entityId}Record`);
     lines.push(`- this.hasRole${target.entityId}(read: MdmEntityReadResult): boolean`);
     lines.push(`- this.assertRole${target.entityId}(read: MdmEntityReadResult): void`);
   }
+  if (adapter.data.binding.kind === 'table') {
+    lines.push(`- this.tablePatch(existing, patch): Partial<${data.entityId}Record>. A table update passes patch: this.tablePatch(existing, patch) to repo.update. existing is the row just read.`);
+  }
+  if (lines.length === 1) return 'Translators of this class: none.';
   return lines.join('\n');
 }
 

@@ -61,7 +61,9 @@ function handBody(fn: AdapterFunction, record: string): string {
     return `${head} {\n  return this.repo.findMany({ where: { [field]: value } as Partial<${record}> });\n}`;
   }
   if (fn.capability === 'create') return `${head} {\n  const stored = { ...record, id: '00000000-0000-4000-8000-000000000040', version: 1 } as ${record};\n  await this.repo.insert({ record: stored });\n  return stored;\n}`;
-  if (fn.capability === 'update') return `${head} {\n  await this.repo.update({ where, patch });\n  return { ...patch, id: where.id ?? '' } as ${record};\n}`;
+  if (fn.capability === 'update') {
+    return `${head} {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.update({ where, patch: this.tablePatch(existing, patch) });\n  return { ...patch, id: where.id ?? '' } as ${record};\n}`;
+  }
   if (fn.capability === 'delete') return `${head} {\n  await this.repo.delete({ where });\n}`;
   if (fn.capability === 'read.mdmRecord') {
     return `${head} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [veiculoId] });\n  const found = rows[0] ?? null;\n  if (!found || !(found.index.tags ?? []).includes('${MODULE}.Veiculo')) return null;\n  return this.fromMdmVeiculo(found);\n}`;
