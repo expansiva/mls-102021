@@ -16,10 +16,10 @@ const FORBIDDEN: ReadonlyArray<[RegExp, string]> = [
 /** `=`, `+=`, `-=`, `||=`, `??=` and the other compound writes. `==`, `===`, `<=`, `>=`, `!=` and `=>` are not writes. */
 const ASSIGN = String.raw`(?:\?\?=|\|\|=|&&=|\*\*=|>>>=|>>=|<<=|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|=)(?![=>])`;
 
-/** Paths assigned as `.<path> =`, the way the package tells the model to set a field. */
+/** Paths assigned as `.<path> =`, the way the package tells the model to set a field. A `!` between segments (`a!.b = x`) is a non-null assertion and still counts as `a.b`. */
 export function writtenPaths(text: string): string[] {
-  const re = new RegExp(String.raw`\.((?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*)\s*${ASSIGN}`, 'gu');
-  return [...new Set([...text.matchAll(re)].map(match => match[1] as string))].sort();
+  const re = new RegExp(String.raw`\.((?:[A-Za-z_]\w*(?:!\s*)?\.)*[A-Za-z_]\w*)\s*${ASSIGN}`, 'gu');
+  return [...new Set([...text.matchAll(re)].map(match => (match[1] as string).replace(/!\s*/gu, '')))].sort();
 }
 
 /** A `return` that leaves the fill function. A `return` inside a nested function belongs to that function. */

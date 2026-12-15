@@ -78,6 +78,24 @@ void test('d1_477 s2ca: a value with no account in the def is refused, and so is
   assert.match(checkDerivedBody(total, answer(wrotePlatform)).join('\n'), /the field details\.ownerEmail is platform: the body does not write it/u);
 });
 
+void test('d1_477 s7d: a non-null assertion between segments is a write of the path, and a comparison is not', () => {
+  assert.deepEqual(writtenPaths('next[i].a!.b = x;'), ['a.b']);
+  assert.deepEqual(writtenPaths('next[i].a!.b!.c = x;'), ['a.b.c']);
+  assert.deepEqual(writtenPaths('if (x! == y || a!.b === c) { next[i].a.b = 1; }'), ['a.b']);
+  const crate = buildDerivedDef('Crate', [
+    { field: 'a.b', answer: 'computed', rules: ['markNote'], from: ['Bin.details.amount'], how: 'Copy the note onto the crate.', list: 'One read of the bins.', ports: ['BinPort.listOpen'] },
+    { field: 'a.c', answer: 'computed', rules: ['markNote'], from: ['Bin.details.amount'], how: 'Copy the other note.', list: 'The same read.', ports: ['BinPort.listOpen'] },
+  ]);
+  const body = [
+    'for (let i = 0; i < next.length; i += 1) {',
+    '  const bins = await ports.bin.listOpen(records[i].id);',
+    '  next[i].a!.b = bins.length;',
+    '}',
+  ].join('\n');
+  assert.deepEqual(checkDerivedBody(crate, answer(body)), ['the computed field a.c is never written']);
+  assert.deepEqual(checkDerivedBody({ ...crate, fields: crate.fields.filter(field => field.field === 'a.b') }, answer(body)), []);
+});
+
 void test('d1_477 s2ca r1: a comparison is not a write; a platform field that is only read is accepted', () => {
   const sample = "if (item.status === 'open' && a.b == 1) { next.details.total = 1; } const f = (x) => x.y;";
   assert.deepEqual(writtenPaths(sample), ['details.total']);
