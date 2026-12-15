@@ -212,11 +212,8 @@ export function routeReuseKey(contractText: string, l4Text: string): string {
   return `${packageHash(contractText)}:${packageHash(l4Text)}`;
 }
 
-/** Fixed note on a field an `l1Derived` def explains as `computed`. A `gap` stays a gap. */
+/** Fixed note on a field an `l1Derived` def explains as `computed`. `platform` and `gap` stay unmarked. */
 export const DERIVED_NOT_A_READING = 'computed by its derived def: not a reading of this route';
-
-/** Fixed note on a field an `l1Derived` def explains as `platform`. */
-export const PLATFORM_NOT_A_READING = 'brought with the record by the platform: not a reading of this route';
 
 /** One `l1Derived` file of the module, as text. `name` is the file name the stop quotes when the text cannot be read. */
 export interface DerivedDefText {
@@ -257,7 +254,7 @@ export function explainedDerived(defs: readonly DerivedDefText[]): Map<string, M
   return byEntity;
 }
 
-/** The L4 inventory with one note per derived answer: `computed` and `platform` each get their own fixed phrase. A `gap` stays a gap. No defs leaves the text as it is. */
+/** The L4 inventory with the fixed note only on a `computed` answer. `platform` and `gap` stay unmarked. No defs leaves the text as it is. */
 export function markDerivedNotRouteReading(l4Text: string, defs: readonly DerivedDefText[]): string {
   if (defs.length === 0) return l4Text;
   const byEntity = explainedDerived(defs);
@@ -270,7 +267,7 @@ export function markDerivedNotRouteReading(l4Text: string, defs: readonly Derive
     const answers = byEntity.get(entity);
     const match = answers ? /^- ([^:]+):/u.exec(line) : null;
     const answer = match ? answers?.get(match[1] ?? '') : undefined;
-    const note = answer === 'computed' ? DERIVED_NOT_A_READING : answer === 'platform' ? PLATFORM_NOT_A_READING : '';
+    const note = answer === 'computed' ? DERIVED_NOT_A_READING : '';
     if (!note || !line.includes('derived') || line.includes(note)) return line;
     return `${line} — ${note}`;
   }).join('\n');
