@@ -682,3 +682,28 @@ void test('fase3 runs the whole dispatch to ready, returns a route once, and sto
   assert.match(JSON.stringify(stopped), /FASE3_CALL_LIMIT/);
   assert.match((await readState(PROJECT, MODULE))?.stopped ?? '', new RegExp(`stopped after ${limited!.limit} calls`));
 });
+
+void test('fase3 with a route runs step 1 of that route only and stops before the decision', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const refused = await agent.beforePromptImplicit!(meta(), context(`@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.nothing`), `@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.nothing`);
+  assert.match(JSON.stringify(refused), /Unknown route/);
+  const opened = await agent.beforePromptImplicit!(meta(), context(`@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.load`), `@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.load`);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep; executionMode?: { args: string[] } };
+  assert.deepEqual(fan.executionMode?.args, [`${MODULE}.rows.load`]);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.only, `${MODULE}.rows.load`);
+  assert.equal(state?.limit, 2);
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  const child = { ...fan.step, stepId: 2, progress: undefined, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.load` }), interaction: answer(goodLoad) } as mls.msg.AIAgentStep;
+  await agent.afterPromptStep!(meta(), context(''), parent(), child, 2);
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 3);
+  assert.equal(joined.some(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide'), false);
+  const written = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/endpoints`, shortName: 'rows', extension: '.defs.ts' })];
+  const parsed = JSON.parse(written.content.slice(written.content.indexOf('= ') + 2, written.content.indexOf(' as const')));
+  assert.deepEqual(validateL1Endpoint(parsed), []);
+  assert.equal(parsed.routes.length, 1);
+  assert.equal(parsed.routes[0].status, 'needs');
+});
+

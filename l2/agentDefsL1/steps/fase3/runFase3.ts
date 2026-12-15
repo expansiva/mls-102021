@@ -100,6 +100,8 @@ export interface Fase3State {
   stopped?: string;
   lastStep: number;
   project: number;
+  /** `/fase3 <route>`: step 1 of this route only. No decision, no use cases, no step 4. */
+  only?: string;
   routes: Fase3RouteRow[];
   decision?: Fase3Decision;
   usecases?: Fase3UsecaseRow[];
@@ -123,8 +125,9 @@ export function isFase3Command(value: string): boolean {
 export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const tokens = tokenize(userPrompt);
   if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1 <module> /fase3.');
-  if (tokens.length > 2) return refusalIntents(agent, context, `Unexpected extra argument: ${tokens.slice(2).join(' ')}.`);
+  if (tokens.length > 3) return refusalIntents(agent, context, `Unexpected extra argument: ${tokens.slice(3).join(' ')}.`);
   const moduleName = tokens[0];
+  const only = tokens[2] ?? '';
   if (!/^[a-z][A-Za-z0-9]*$/u.test(moduleName)) return refusalIntents(agent, context, `Invalid module name: ${moduleName}`);
   const project = Number(mls.actualProject || 0);
   if (!Number.isInteger(project) || project <= 0) return refusalIntents(agent, context, 'No open project.');
@@ -135,18 +138,22 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const inventory = await readInventoryFromStor(project, moduleName);
   const l4Text = await readL4Text(project, moduleName);
   const previous = await readState(project, moduleName);
-  const routes = inventory.routes.map(item => routeRow(item.routeId, item.pageId, routeReuseKey(contractSlice(item), l4Text), previous));
+  if (only && !inventory.routes.some(item => item.routeId === only)) return refusalIntents(agent, context, `Unknown route: ${only}`);
+  const routes = inventory.routes
+    .filter(item => !only || item.routeId === only)
+    .map(item => routeRow(item.routeId, item.pageId, routeReuseKey(contractSlice(item), l4Text), previous));
   const state: Fase3State = {
     generatedBy: 'agentDefsL1',
     moduleName,
     taskId: context.task?.PK || '',
     active: true,
-    limit: 2 * routes.length + 2,
+    limit: only ? 2 : 2 * routes.length + 2,
     calls: 0,
     lastStep: 0,
     project,
+    ...(only ? { only } : {}),
     routes,
-    decision: routes.every(row => row.status === 'kept') ? previous?.decision : undefined,
+    decision: !only && routes.every(row => row.status === 'kept') ? previous?.decision : undefined,
   };
   await writeState(state);
   const pending = routes.filter(row => row.status === 'pending').map(row => row.routeId);
@@ -284,7 +291,7 @@ async function runJoin(
     ];
   }
   const inventory = await readInventoryFromStor(project, moduleName);
-  const halted = state.routes.some(row => row.status === 'failed' || row.status === 'pending') || !state.active;
+  const halted = state.routes.some(row => row.status === 'failed' || row.status === 'pending') || !state.active || state.only !== undefined;
   await finish(state, inventory, halted);
   if (halted) return [done(context, parentStep, step, hookSequential, state.routes.some(row => row.status === 'failed') ? 'failed' : 'completed', reportText(state))];
   return [
