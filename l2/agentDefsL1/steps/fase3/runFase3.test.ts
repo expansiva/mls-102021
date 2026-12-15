@@ -1070,3 +1070,41 @@ void test('fase3 the cause of an interpretation does not repeat the ambiguity pr
   const parsed = parseWriteNeeds(payload);
   assert.deepEqual(parsed.needs[0].interpretations.map(item => item.cause), ['ambiguity.someRule', 'ambiguity.plainRule']);
 });
+
+void test('fase3 routes= redoes the named routes only, and dry plans the round without a model or a write', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  // A first round saves both routes.
+  const first = `@@agentDefsL1 ${MODULE} /fase3 until=needs`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(first), first);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  const routes = [`${MODULE}.rows.save`, `${MODULE}.rows.load`];
+  const answers = [answer(goodSave), answer(goodLoad)];
+  for (const [index, routeId] of routes.entries()) {
+    await agent.beforePromptStep!(meta(), context(''), fan.step, { stepId: 3 + index } as mls.msg.AIAgentStep, 3 + index, routeId);
+    await agent.afterPromptStep!(meta(), context(''), fan.step, { stepId: 3 + index, prompt: routeId, interaction: answers[index] } as mls.msg.AIAgentStep, 5 + index);
+  }
+  await agent.beforePromptStep!(meta(), context(''), fan.step, join.step, 9);
+  const before = JSON.stringify(await readState(PROJECT, MODULE));
+  // The dry round names one route: it plans one call, keeps the other, and writes nothing.
+  const dryCommand = `@@agentDefsL1 ${MODULE} /fase3 until=needs routes=${MODULE}.rows.load dry`;
+  const dry = await agent.beforePromptImplicit!(meta(), context(dryCommand), dryCommand);
+  const text = JSON.stringify(dry);
+  assert.match(text, /SEND alpha\.rows\.load \(redo: target\)/);
+  assert.match(text, /keep alpha\.rows\.save \(kept\)/);
+  assert.match(text, /routes to send: 1 of 2/);
+  assert.match(text, /model calls: 1 expected, 2 at most/);
+  assert.match(text, /--max-steps 12/);
+  assert.equal(dry.some(item => (item as { step?: { progress?: unknown } }).step?.progress), false);
+  assert.equal(JSON.stringify(await readState(PROJECT, MODULE)), before);
+  // The same command without dry schedules exactly that route, with a limit of its own.
+  const real = await agent.beforePromptImplicit!(meta(), context(dryCommand.replace(' dry', '')), dryCommand.replace(' dry', ''));
+  const sent = real.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { executionMode?: { args: string[] } };
+  assert.deepEqual(sent.executionMode?.args, [`${MODULE}.rows.load`]);
+  assert.equal((await readState(PROJECT, MODULE))?.limit, 2);
+  const unknown = `@@agentDefsL1 ${MODULE} /fase3 until=needs routes=${MODULE}.rows.nothing dry`;
+  assert.match(JSON.stringify(await agent.beforePromptImplicit!(meta(), context(unknown), unknown)), /Unknown route/);
+});
+

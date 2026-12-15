@@ -131,7 +131,12 @@ export function isFase3Command(value: string): boolean {
 export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const tokens = tokenize(userPrompt);
   if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1 <module> /fase3.');
-  if (tokens.length > 3) return refusalIntents(agent, context, `Unexpected extra argument: ${tokens.slice(3).join(' ')}.`);
+  // `routes=<id>,<id>` names the routes to redo (the others keep their saved answer); `dry` plans the round and sends nothing.
+  const options = tokens.slice(3);
+  const namedArg = options.find(item => item.startsWith('routes='));
+  const dry = options.includes('dry');
+  const unknownOption = options.find(item => item !== 'dry' && !item.startsWith('routes='));
+  if (unknownOption) return refusalIntents(agent, context, `Unexpected extra argument: ${unknownOption}.`);
   const moduleName = tokens[0];
   const replay = tokens[2] === 'replay';
   const stage = /^until=(needs|decide)$/u.exec(tokens[2] ?? '');
@@ -149,15 +154,20 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const previous = await readState(project, moduleName);
   if (replay) return replayRoutes(agent, context, inventory, previous, moduleName, project);
   if (only && !inventory.routes.some(item => item.routeId === only)) return refusalIntents(agent, context, `Unknown route: ${only}`);
+  const named = new Set((namedArg ?? '').slice('routes='.length).split(',').filter(Boolean));
+  const missing = [...named].filter(id => !inventory.routes.some(item => item.routeId === id));
+  if (missing.length) return refusalIntents(agent, context, `Unknown route: ${missing.join(', ')}`);
   const routes = inventory.routes
     .filter(item => !only || item.routeId === only)
-    .map(item => routeRow(item.routeId, item.pageId, routeReuseKey(contractSlice(item), l4Text), previous, Boolean(only)));
+    .map(item => routeRow(item.routeId, item.pageId, routeReuseKey(contractSlice(item), l4Text), previous, Boolean(only) || named.has(item.routeId)));
+  const sending = routes.filter(row => row.status === 'pending');
+  if (dry) return dryPlan(agent, context, moduleName, project, routes, sending.length, until);
   const state: Fase3State = {
     generatedBy: 'agentDefsL1',
     moduleName,
     taskId: context.task?.PK || '',
     active: true,
-    limit: only ? 2 : 2 * routes.length + 2,
+    limit: only ? 2 : named.size && until === 'needs' ? 2 * sending.length : 2 * routes.length + 2,
     calls: 0,
     lastStep: 0,
     project,
@@ -965,6 +975,32 @@ function toDef(inventory: ModuleInventory, row: Fase3RouteRow): L1EndpointDef {
     authority: [],
     gaps: row.gaps ?? [],
   };
+}
+
+/**
+ * `/fase3 ... dry`: the plan of the round, from the saved state and the current contracts. Sends nothing, writes nothing.
+ * It names the routes the round would send, how many model calls that is (one each, one repair each at worst), the first wave and the
+ * `--max-steps` the paid run must use (two steps of overhead per wave plus the calls: `2 * routes + 10`).
+ */
+function dryPlan(
+  agent: IAgentMeta,
+  context: mls.msg.ExecutionContext,
+  moduleName: string,
+  project: number,
+  routes: readonly Fase3RouteRow[],
+  sending: number,
+  until: 'needs' | 'decide' | undefined,
+): mls.msg.AgentIntent[] {
+  const lines = [
+    `dry ${moduleName}${until ? ` until=${until}` : ''}: no model is called and nothing is written`,
+    ...routes.map(row => `${row.status === 'pending' ? 'SEND' : 'keep'} ${row.routeId} (${row.reason})`),
+    `routes to send: ${sending} of ${routes.length}`,
+    `model calls: ${sending} expected, ${2 * sending} at most (one repair each)`,
+    `first wave: ${Math.min(sending, MAX_PARALLEL)} (max parallel ${MAX_PARALLEL})`,
+    `round limit: ${2 * sending} calls; run with --max-steps ${2 * sending + 10}`,
+  ];
+  const prompt = JSON.stringify({ moduleName, project });
+  return [opened(agent, context, moduleName, project), addStep(context, closedStep(prompt, lines.join('\n')), true)];
 }
 
 /**
