@@ -2275,3 +2275,25 @@ void test('d1_476 s4b: the decision of the needs asked again fails twice: the de
   assert.deepEqual(state?.decision?.decisions.find(item => item.endpoint.endsWith('.save')), kept, 'the decision of the need that did not change is there');
   assert.match(state?.stopped ?? '', /decision refused for the needs asked again/);
 });
+
+// ---- d1_476 s4c: with a cap, the round counts what it would ask before it writes anything ----
+
+void test('d1_476 s4c: another revision and no copy of it, calls=0: no unit is changed, nothing is opened, and the reason lists the use cases it would ask again', async () => {
+  const round = await wholeRound();
+  // The state as an earlier version saved it (the Frota today): no slice, form or revision recorded with the use cases.
+  await asSavedBefore(round);
+  const units = Object.fromEntries(['listWidgets', 'saveWidget'].map(name => [name, round.host.files[unitKey(`usecase-${name}`)].content]));
+  useRevisionReader(async () => 'revX');
+  try {
+    const command = `${round.command} calls=0`;
+    const out = await round.agent.beforePromptImplicit!(meta(), context(command), command);
+    assert.equal(idle(out), true, planIds(out));
+    for (const [name, content] of Object.entries(units)) assert.equal(round.host.files[unitKey(`usecase-${name}`)].content, content, `${name}: the unit is as it was`);
+    const state = await readState(PROJECT, MODULE);
+    assert.match(state?.stopped ?? '', /call cap reached: step 3 \(listWidgets, saveWidget\) needs 2 model calls \(cap 0/);
+    assert.match(state?.stopped ?? '', /nothing was changed/);
+    assert.equal(state?.active, false);
+  } finally {
+    useRevisionReader(async () => 'rev-test');
+  }
+});

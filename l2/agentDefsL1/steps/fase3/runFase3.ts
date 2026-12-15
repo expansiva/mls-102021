@@ -1054,12 +1054,33 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
   const waiting: string[] = [];
   let settled = 0;
   const ctx: SettleContext = { before: new Map() };
-  for (const name of await openUsecases(state)) {
-    // A unit that is settled (accepted, or failed after two answers) is kept: it was paid for and a failure is not asked a third time.
-    // A unit with a prompt in flight is kept too: it is not reset and not asked again. Anything else starts again.
+  const names = await openUsecases(state);
+  // First, what the round would ask, read and counted before anything is written (d1_476 s4c): with a cap, a round that needs more stops here and changes nothing but `stopped`.
+  const verdicts = new Map<string, Awaited<ReturnType<typeof usecaseRedoReason>> | null>();
+  const units = new Map<string, Fase3UnitFile | null>();
+  const wouldAsk: string[] = [];
+  for (const name of names) {
     const unit = await readUnit(state.project, state.moduleName, usecaseShort(name));
+    units.set(name, unit);
     // d1_476: an accepted use case is asked again, as an `extend`, when its direct slice of the L4 changed or when it no longer passes the conference of now.
     const verdict = unit?.status === 'accepted' ? await usecaseRedoReason(state, name, unit, ctx) : null;
+    verdicts.set(name, verdict);
+    const settledUnit = unit?.status === 'accepted' || unit?.status === 'failed';
+    if ((unit && verdict?.redo) || (!settledUnit && !(unit && inFlight(unit)))) wouldAsk.push(name);
+  }
+  if (state.cap !== undefined && wouldAsk.length > state.limit - state.calls) {
+    const reason = `call cap reached: step 3 (${wouldAsk.join(', ')}) needs ${wouldAsk.length} model calls (cap ${state.cap}, the round has used ${state.calls}); nothing was changed`;
+    const stopped = (await readState(state.project, state.moduleName)) ?? state;
+    stopped.stopped = reason;
+    stopped.active = false;
+    await writeState(stopped);
+    return [addStep(context, closedStep(prompt, reason), !live)];
+  }
+  for (const name of names) {
+    // A unit that is settled (accepted, or failed after two answers) is kept: it was paid for and a failure is not asked a third time.
+    // A unit with a prompt in flight is kept too: it is not reset and not asked again. Anything else starts again.
+    const unit = units.get(name) ?? null;
+    const verdict = verdicts.get(name) ?? null;
     const redo = verdict?.redo ?? null;
     // A use case kept with no record of what it was made on (saved before the records): they are recorded now, so the next round compares.
     if (unit && verdict && !redo && (!unit.slice || !unit.shapes)) await writeUnit(state.project, state.moduleName, usecaseShort(name), { ...unit, ...verdict.record });
