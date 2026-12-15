@@ -1,0 +1,588 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/emitters/mdmAdapterTestEmitter.ts" enhancement="_blank"/>
+
+/**
+ * d1_473 s5b. One integration test per mdm adapter function, plus one file per tdm
+ * `read.mdmRecord`. No model. Proof is a SQL row in schema `l1f2_`. A capability this
+ * emitter cannot prove is `test.skip` and is listed in `pending`.
+ */
+
+import type { AdapterFunction, L1AdapterDef, MdmFieldMapEntry } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+
+export interface MdmAdapterTestEmitInput {
+  adapter: L1AdapterDef;
+  fields: readonly PortField[];
+  project: number;
+}
+
+export interface MdmAdapterTestEmit {
+  source: string;
+  pending: string[];
+  testCount: number;
+}
+
+export function shouldWriteAdapterTest(presence: { adapterTsExists: boolean; testTsExists: boolean }): boolean {
+  return presence.adapterTsExists && !presence.testTsExists;
+}
+
+export function materializeMdmAdapterTest(files: Map<string, string>, adapterTsPath: string, source: string): boolean {
+  if (!adapterTsPath.endsWith('.ts') || adapterTsPath.endsWith('.test.ts') || adapterTsPath.endsWith('.defs.ts')) return false;
+  const testPath = adapterTsPath.replace(/\.ts$/u, '.test.ts');
+  if (!shouldWriteAdapterTest({ adapterTsExists: files.has(adapterTsPath), testTsExists: files.has(testPath) })) return false;
+  files.set(testPath, source);
+  return true;
+}
+
+export function materializeMdmRecordAdapterTest(files: Map<string, string>, adapterTsPath: string, source: string): boolean {
+  if (!adapterTsPath.endsWith('.ts') || adapterTsPath.endsWith('.test.ts') || adapterTsPath.endsWith('.defs.ts')) return false;
+  const testPath = adapterTsPath.replace(/Adapter\.ts$/u, 'AdapterMdmRecord.test.ts');
+  if (!shouldWriteAdapterTest({ adapterTsExists: files.has(adapterTsPath), testTsExists: files.has(testPath) })) return false;
+  files.set(testPath, source);
+  return true;
+}
+
+export function emitMdmAdapterTest(input: MdmAdapterTestEmitInput): MdmAdapterTestEmit {
+  const entity = input.adapter.data.entityId;
+  const moduleName = input.adapter.moduleName;
+  const roleTag = input.adapter.data.roleTag ?? `${moduleName}.${entity}`;
+  const subtype = input.adapter.data.subtype ?? 'Person';
+  const pending: string[] = [];
+  const functions = input.adapter.data.functions.filter(fn => fn.capability !== 'read.mdmRecord');
+  const tests = functions.map(fn => renderMdmTest(fn, {
+    entity, moduleName, roleTag, subtype, fields: input.fields, fieldMap: input.adapter.data.fieldMap ?? [], pending,
+  }));
+  const body = tests.join('\n\n');
+  const source = fileHeader({
+    project: input.project,
+    moduleName,
+    entity,
+    shortName: `${entity}Adapter.test.ts`,
+    construct: `new ${entity}Adapter(ctx)`,
+    extraImports: [`import { ${entity}Adapter } from './${entity}Adapter.js';`],
+  }) + '\n' + HELPERS + '\n\n' + body + '\n';
+  return { source, pending, testCount: countTests(source) };
+}
+
+export function emitMdmRecordAdapterTest(input: MdmAdapterTestEmitInput): MdmAdapterTestEmit {
+  const entity = input.adapter.data.entityId;
+  const moduleName = input.adapter.moduleName;
+  const fn = input.adapter.data.functions.find(item => item.capability === 'read.mdmRecord');
+  const pending: string[] = [];
+  const target = input.adapter.data.mdmTargets?.[0];
+  const body = fn && target
+    ? renderMdmRecordTest(fn, {
+      entity,
+      roleTag: target.roleTag,
+      subtype: target.subtype,
+      pending,
+    })
+    : `test(${JSON.stringify(`${entity}.read_mdmRecord`)}, { skip: ${JSON.stringify('not measured: read.mdmRecord has no mdmTargets')} }, () => undefined);`;
+  if (!fn || !target) pending.push(`${entity}.read_mdmRecord: no mdmTargets`);
+  const source = fileHeader({
+    project: input.project,
+    moduleName,
+    entity,
+    shortName: `${entity}AdapterMdmRecord.test.ts`,
+    construct: `new ${entity}Adapter(null as never, ctx)`,
+    extraImports: [`import { ${entity}Adapter } from './${entity}Adapter.js';`],
+  }) + '\n' + HELPERS + '\n\n' + body + '\n';
+  return { source, pending, testCount: countTests(source) };
+}
+
+interface FileHeaderInput {
+  project: number;
+  moduleName: string;
+  entity: string;
+  shortName: string;
+  construct: string;
+  extraImports: string[];
+}
+
+function fileHeader(input: FileHeaderInput): string {
+  return [
+    `/// <mls fileReference="_${input.project}_/l1/${input.moduleName}/layer_1_external/adapters/${input.shortName}" enhancement="_blank"/>`,
+    `import assert from 'node:assert/strict';`,
+    `import { randomBytes } from 'node:crypto';`,
+    `import test from 'node:test';`,
+    `import { Pool } from 'pg';`,
+    `import type { AppEnv } from '/_102034_/l1/server/layer_1_external/config/env.js';`,
+    `import { buildCreateIndexSql, buildCreateTableSql } from '/_102034_/l1/server/layer_1_external/persistence/schemaBootstrap.js';`,
+    `import type { ResolvedTableDefinition } from '/_102034_/l1/server/layer_1_external/persistence/contracts.js';`,
+    `import { tableDefinitions } from '/_102034_/l1/mdm/persistence.js';`,
+    `import { getMdmTableNames } from '/_102034_/l1/mdm/tableNames.js';`,
+    `import { createPostgresDataRuntime } from '/_102034_/l1/mdm/layer_1_external/data/postgres/MdmDataRuntimePostgres.js';`,
+    `import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`,
+    `import { createRequestContext } from '/_102034_/l1/server/layer_2_controllers/execBff.js';`,
+    ...input.extraImports,
+    '',
+    `const MODULE_ID = ${JSON.stringify(input.moduleName)};`,
+    `const PROJECT_ID = ${JSON.stringify(String(input.project))};`,
+    `const optedIn = process.env.RUN_INTEGRATION_TESTS === 'true' && (process.env.L1F2_TEST_PG_URL ?? '') !== '';`,
+    `const skipReason = 'needs RUN_INTEGRATION_TESTS=true and L1F2_TEST_PG_URL';`,
+    `const NOW = '2026-12-15T12:00:00.000Z';`,
+    `const TABLES = getMdmTableNames('development');`,
+    `const ACTOR = 'l1f2@example.com';`,
+    '',
+    `let pool: Pool | null = null;`,
+    `let schema = '';`,
+    `let ctx: ReturnType<typeof createRequestContext>;`,
+    `let adapter: InstanceType<typeof ${input.entity}Adapter>;`,
+    '',
+    `const CONSTRUCT = () => ${input.construct};`,
+  ].join('\n');
+}
+
+const HELPERS = `function localTestUrl(): string {
+  const raw = process.env.L1F2_TEST_PG_URL ?? '';
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('L1F2_TEST_PG_URL must be a local collab_app_test URL');
+  }
+  const database = decodeURIComponent(url.pathname.replace(/^\\//u, ''));
+  if (!['localhost', '127.0.0.1', '::1'].includes(url.hostname) || database !== 'collab_app_test') {
+    throw new Error('L1F2_TEST_PG_URL must be a local collab_app_test URL');
+  }
+  return raw;
+}
+
+function quoteIdent(name: string): string {
+  return '"' + name.replace(/"/gu, '') + '"';
+}
+
+function appEnv(): AppEnv {
+  return {
+    appEnv: 'development',
+    runtimeMode: 'postgres',
+    writeBehindEnabled: false,
+    tickEnabled: false,
+    testsEnabled: true,
+    port: 0,
+    pgHost: '127.0.0.1',
+    pgPort: 5432,
+    pgDatabase: 'collab_app_test',
+    pgUser: 'test',
+    pgPassword: '',
+    logLevel: 'silent',
+    actorScope: [],
+    organizationCountryCode: 'US',
+    studioEnabled: false,
+    s3BucketPattern: '',
+    s3BucketTmpPattern: '',
+    attachmentMaxBytes: 1,
+    attachmentAllowedMime: [],
+    identityCacheTtlSeconds: 300,
+    dynamoTableMdm: 'mdm',
+    dynamoTableMdmRelationship: 'mdmRelationship',
+    dynamoTableMdmProspectRelationship: 'mdmProspectRelationship',
+    dynamoTableMdmAuditLog: 'mdmAuditLog',
+    dynamoTableMdmTag: 'mdmTag',
+    dynamoTableMdmComment: 'mdmComment',
+    dynamoTableMdmAttachment: 'mdmAttachment',
+    dynamoTableMdmNumberSequence: 'mdmNumberSequence',
+    awsRegion: 'us-east-1',
+    projectId: PROJECT_ID,
+  } as AppEnv;
+}
+
+function stamp(): string {
+  return new Date().toISOString().replace(/\\D/gu, '').slice(0, 14);
+}
+
+function schemaAge(name: string): number | null {
+  const match = /^l1f2_.+_(\\d{14})_[a-z0-9]+$/u.exec(name);
+  if (!match?.[1]) return null;
+  const digits = match[1];
+  const iso = digits.slice(0, 4) + '-' + digits.slice(4, 6) + '-' + digits.slice(6, 8) + 'T' + digits.slice(8, 10) + ':' + digits.slice(10, 12) + ':' + digits.slice(12, 14) + 'Z';
+  const parsed = Date.parse(iso);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function resolvedFor(): ResolvedTableDefinition[] {
+  return tableDefinitions.map(definition => ({
+    ...definition,
+    tableName: definition.tableNameByEnv?.development ?? definition.tableName,
+    projectId: PROJECT_ID,
+    repositoryName: definition.repositoryName ?? definition.tableName,
+    logicalTableName: definition.tableName,
+    dynamoResolvedTableName: null,
+  }));
+}
+
+async function dropOldSchemas(client: Pool): Promise<void> {
+  const found = await client.query<{ nspname: string }>("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'l1f2_%'");
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  for (const row of found.rows) {
+    const born = schemaAge(row.nspname);
+    if (born !== null && born < cutoff) await client.query('DROP SCHEMA ' + quoteIdent(row.nspname) + ' CASCADE');
+  }
+}
+
+async function open(): Promise<void> {
+  const url = new URL(localTestUrl());
+  schema = 'l1f2_' + MODULE_ID.toLowerCase() + '_' + stamp() + '_' + randomBytes(3).toString('hex');
+  url.searchParams.set('options', '-c search_path=' + schema);
+  pool = new Pool({ connectionString: url.toString(), max: 4 });
+  const client = await pool.connect();
+  try {
+    await dropOldSchemas(pool);
+    await client.query('CREATE SCHEMA ' + quoteIdent(schema));
+    await client.query('SET search_path TO ' + quoteIdent(schema));
+    const shown = await client.query<{ search_path: string }>('SHOW search_path');
+    const current = (shown.rows[0]?.search_path ?? '').split(',')[0]?.trim().replace(/"/gu, '') ?? '';
+    if (current === 'public' || current !== schema) throw new Error('search_path fell on public');
+    const resolved = resolvedFor();
+    if (resolved.length !== 16) throw new Error('expected 16 mdm tables, got ' + String(resolved.length));
+    for (const definition of resolved) {
+      await client.query(buildCreateTableSql(definition));
+      for (const sql of buildCreateIndexSql(definition)) await client.query(sql);
+    }
+    ctx = createRequestContext(createPostgresDataRuntime(appEnv(), pool), {
+      moduleId: MODULE_ID,
+      sessionContext: { project: { projectId: PROJECT_ID } },
+    });
+    ctx.clock = { nowIso: () => NOW };
+    ctx.requestMeta = { userId: ACTOR, source: 'message' };
+    adapter = CONSTRUCT();
+  } catch (error) {
+    let leftover = '';
+    try {
+      await client.query('DROP SCHEMA IF EXISTS ' + quoteIdent(schema) + ' CASCADE');
+    } catch (dropError) {
+      leftover = ' (and DROP SCHEMA ' + schema + ' failed: ' + (dropError instanceof Error ? dropError.message : String(dropError)) + ')';
+    }
+    await pool.end();
+    pool = null;
+    throw new Error((error instanceof Error ? error.message : String(error)) + leftover, { cause: error });
+  } finally {
+    client.release();
+  }
+}
+
+test.before(async () => {
+  if (!optedIn) return;
+  await open();
+});
+
+test.after(async () => {
+  let dropFailure: Error | null = null;
+  if (pool && schema) {
+    try {
+      await pool.query('DROP SCHEMA IF EXISTS ' + quoteIdent(schema) + ' CASCADE');
+    } catch (error) {
+      dropFailure = new Error('DROP SCHEMA ' + schema + ' failed: ' + (error instanceof Error ? error.message : String(error)), { cause: error });
+      console.error(dropFailure.message);
+    }
+  }
+  if (pool) await pool.end();
+  pool = null;
+  if (dropFailure) throw dropFailure;
+});
+
+async function sqlIndex(mdmId: string): Promise<Record<string, unknown> | undefined> {
+  const found = await pool!.query<Record<string, unknown>>('SELECT * FROM ' + quoteIdent(TABLES.documentsEntitiesIndex) + ' WHERE ' + quoteIdent('mdmId') + ' = $1', [mdmId]);
+  return found.rows[0];
+}
+
+async function sqlDocument(mdmId: string): Promise<Record<string, unknown> | undefined> {
+  const found = await pool!.query<Record<string, unknown>>('SELECT * FROM ' + quoteIdent(TABLES.documents) + ' WHERE ' + quoteIdent('mdmId') + ' = $1', [mdmId]);
+  return found.rows[0];
+}
+
+async function sqlRoleTags(mdmId: string, roleTag: string): Promise<number> {
+  const found = await pool!.query('SELECT 1 FROM ' + quoteIdent(TABLES.tag) + ' WHERE ' + quoteIdent('entityId') + ' = $1 AND ' + quoteIdent('tag') + ' = $2', [mdmId, roleTag]);
+  return found.rows.length;
+}
+
+async function seedLogin(mdmId: string, email: string): Promise<void> {
+  await ctx.data.mdmTag.insert({
+    record: {
+      id: mdmId + ':' + email,
+      entityType: 'MdmEntity',
+      entityId: mdmId,
+      tag: email,
+      namespace: 'login',
+      module: 'organization',
+      createdBy: 'test',
+      createdByType: 'system',
+      createdAt: NOW,
+    },
+  });
+}
+
+function isPlatformError(error: unknown): boolean {
+  return error instanceof AppError && error.code.startsWith('PLATFORM_') && error.statusCode === 501;
+}
+
+async function seedBare(subtype: string, name: string): Promise<string> {
+  const created = await ctx.mdm.entity.create({ details: { subtype, name, countryCode: 'BR' } });
+  return created.mdmId;
+}
+
+async function seedWithRole(subtype: string, roleTag: string, name: string, _login: boolean): Promise<string> {
+  const created = await ctx.mdm.entity.create({ details: { subtype, name, countryCode: 'BR' } });
+  await ctx.mdm.entity.attachRole(created.mdmId, roleTag);
+  return created.mdmId;
+}
+
+function readMapped(details: Record<string, unknown> | undefined, pathName: string): unknown {
+  if (!details) return undefined;
+  let current: unknown = details;
+  for (const part of pathName.split('.')) {
+    if (!current || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[part];
+  }
+  return current;
+}`;
+
+interface RenderCtx {
+  entity: string;
+  moduleName: string;
+  roleTag: string;
+  subtype: string;
+  fields: readonly PortField[];
+  fieldMap: readonly MdmFieldMapEntry[];
+  pending: string[];
+}
+
+function renderMdmTest(fn: AdapterFunction, ctx: RenderCtx): string {
+  const title = `${ctx.entity}.${fn.function}`;
+  if (isPlatformOnly(fn)) return platformTest(title, fn);
+  if (fn.capability.startsWith('register.')) return registerTest(title, fn, ctx);
+  if (fn.capability === 'read.byId') return readByIdTest(title, fn, ctx);
+  if (fn.capability === 'locate.byName') return locateByNameTest(title, fn, ctx);
+  if (fn.capability === 'locate.users') return locateUsersTest(title, fn, ctx);
+  if (fn.capability === 'edit.platformFields') return editPlatformTest(title, fn, ctx);
+  if (fn.capability === 'edit.moduleNamespace') return editNamespaceTest(title, fn, ctx);
+  if (fn.capability === 'inactivate') return inactivateTest(title, fn, ctx);
+  ctx.pending.push(`${title}: ${fn.capability}`);
+  return `test(${JSON.stringify(title)}, { skip: ${JSON.stringify(`not measured: ${fn.capability} is outside the mdm proof`)} }, () => undefined);`;
+}
+
+function isPlatformOnly(fn: AdapterFunction): boolean {
+  const gaps = [...(fn.missingFromL4 ?? []), ...(fn.missingFromCatalog ?? [])];
+  if (fn.capability === 'locate.byTag') return true;
+  if (fn.capability.startsWith('locate.') && gaps.some(item => /tag|findByTag/iu.test(item))) return true;
+  return gaps.length > 0 && !['register.createOrAttach', 'read.byId', 'locate.byName', 'locate.users', 'edit.platformFields', 'edit.moduleNamespace', 'inactivate', 'read.mdmRecord'].includes(fn.capability);
+}
+
+function hasRemoveRole(fn: AdapterFunction): boolean {
+  return (fn.missingFromCatalog ?? []).includes('removeRole') && fn.params.some(param => param.name === 'assign');
+}
+
+function platformTest(title: string, fn: AdapterFunction): string {
+  const args = fn.params.map(param => dummyArg(param.name, param.type)).join(', ');
+  return `test(${JSON.stringify(`${title} reports PLATFORM_ 501`)}, { skip: !optedIn && skipReason }, async () => {
+  await assert.rejects(() => adapter.${fn.function}(${args}), (error: unknown) => isPlatformError(error));
+});`;
+}
+
+function registerTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
+  const args = registerArgs(fn, ctx, 1);
+  return `test(${JSON.stringify(`${title} creates the index row and the role tag`)}, { skip: !optedIn && skipReason }, async () => {
+  const created = await adapter.${fn.function}(${args});
+  const id = created.id;
+  const index = await sqlIndex(id);
+  assert.ok(index);
+  assert.equal(index.subtype, ${JSON.stringify(ctx.subtype)});
+  assert.equal(await sqlRoleTags(id, ${JSON.stringify(ctx.roleTag)}), 1);
+  assert.equal(Number((await sqlDocument(id))?.version), 2);
+});`;
+}
+
+function readByIdTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
+  const login = hasLoginEmail(ctx.fields);
+  return `test(${JSON.stringify(`${title} returns the role row and null otherwise`)}, { skip: !optedIn && skipReason }, async () => {
+  const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'with-role', ${login ? 'true' : 'false'});
+  const withoutRole = await seedBare(${JSON.stringify(ctx.subtype)}, 'no-role');
+  ${login ? `await seedLogin(withRole, 'driver.one@example.com');` : ''}
+  const found = await adapter.${fn.function}(withRole);
+  assert.equal(found?.id, withRole);
+  ${login ? `assert.equal(readMapped(found as unknown as Record<string, unknown>, ${JSON.stringify(loginPath(ctx.fields))}), 'driver.one@example.com');` : ''}
+  assert.equal(await adapter.${fn.function}(withoutRole), null);
+  assert.equal(await adapter.${fn.function}('00000000-0000-4000-8000-000000009999'), null);
+});`;
+}
+
+function locateByNameTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
+  return `test(${JSON.stringify(`${title} lists the row that carries the role`)}, { skip: !optedIn && skipReason }, async () => {
+  const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'listed-name', false);
+  await seedBare(${JSON.stringify(ctx.subtype)}, 'listed-name');
+  const found = await adapter.${fn.function}('listed-name');
+  assert.equal(found.some((row: { id: string }) => row.id === withRole), true);
+  assert.equal(found.length, 1);
+});`;
+}
+
+function locateUsersTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
+  const login = hasLoginEmail(ctx.fields);
+  return `test(${JSON.stringify(`${title} lists the row that carries the role`)}, { skip: !optedIn && skipReason }, async () => {
+  const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'user-one', false);
+  await seedBare(${JSON.stringify(ctx.subtype)}, 'user-two');
+  ${login ? `await seedLogin(withRole, 'driver.one@example.com');` : ''}
+  const page = await adapter.${fn.function}(${statusAllArgs(fn)});
+  const ids = page.items.map((row: { id: string }) => row.id);
+  assert.equal(ids.includes(withRole), true);
+  ${login ? `const hit = page.items.find((row: { id: string }) => row.id === withRole);
+  assert.equal(readMapped(hit as unknown as Record<string, unknown>, ${JSON.stringify(loginPath(ctx.fields))}), 'driver.one@example.com');` : ''}
+});`;
+}
+
+function editPlatformTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
+  const write = (fn.writes ?? []).find(path => !path.startsWith('roleTag:')) ?? 'identification.name';
+  const mapped = ctx.fieldMap.find(entry => entry.from === write)?.to ?? write.split('.').pop() ?? 'name';
+  const patch = patchFromWrite(write, sampleFor(write, ctx.fields));
+  return `test(${JSON.stringify(`${title} writes the document and refuses a row without the role`)}, { skip: !optedIn && skipReason }, async () => {
+  const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'edit-me', false);
+  const before = Number((await sqlDocument(withRole))?.version ?? 0);
+  await adapter.${fn.function}(withRole, ${JSON.stringify(patch)});
+  const document = await sqlDocument(withRole);
+  assert.equal(Number(document?.version), before + 1);
+  const details = document?.details as Record<string, unknown>;
+  assert.deepEqual(readMapped(details, ${JSON.stringify(mapped)}), ${JSON.stringify(sampleFor(write, ctx.fields))});
+  const withoutRole = await seedBare(${JSON.stringify(ctx.subtype)}, 'edit-bare');
+  await assert.rejects(() => adapter.${fn.function}(withoutRole, ${JSON.stringify(patch)}), (error: unknown) => error instanceof AppError && error.code === 'NOT_FOUND' && error.statusCode === 404);
+});`;
+}
+
+function editNamespaceTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
+  if (hasRemoveRole(fn)) {
+    return `test(${JSON.stringify(`${title} assigns the role and reports PLATFORM_ on assign=false`)}, { skip: !optedIn && skipReason }, async () => {
+  const id = await seedBare(${JSON.stringify(ctx.subtype)}, 'assign-me');
+  await adapter.${fn.function}(id, true);
+  assert.equal(await sqlRoleTags(id, ${JSON.stringify(ctx.roleTag)}), 1);
+  await assert.rejects(() => adapter.${fn.function}(id, false), (error: unknown) => isPlatformError(error));
+});`;
+  }
+  const write = (fn.writes ?? []).find(path => path.includes('.') && !path.startsWith('roleTag:') && !path.startsWith('details[')) ?? 'details.module.field';
+  const mapped = ctx.fieldMap.find(entry => entry.from === write.replace(/^details\./u, '') || entry.from === write)?.to
+    ?? write.split('.').slice(-2).join('.');
+  const value = '00000000-0000-4000-8000-000000000077';
+  const inner = patchFromWrite(write.startsWith('details.') ? write.slice('details.'.length) : write, value);
+  const patch = { details: inner };
+  const emptyPatch = emptyNamespacePatch(ctx.moduleName, fn);
+  return `test(${JSON.stringify(`${title} writes the namespace, bumps an empty patch, and refuses a row without the role`)}, { skip: !optedIn && skipReason }, async () => {
+  const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'ns-me', false);
+  const before = Number((await sqlDocument(withRole))?.version ?? 0);
+  await adapter.${fn.function}(withRole, ${JSON.stringify(patch)});
+  const afterValue = await sqlDocument(withRole);
+  assert.equal(Number(afterValue?.version), before + 1);
+  assert.deepEqual(readMapped(afterValue?.details as Record<string, unknown>, ${JSON.stringify(mapped)}), ${JSON.stringify(value)});
+  await adapter.${fn.function}(withRole, ${emptyPatch});
+  assert.equal(Number((await sqlDocument(withRole))?.version), before + 2);
+  const withoutRole = await seedBare(${JSON.stringify(ctx.subtype)}, 'ns-bare');
+  await assert.rejects(() => adapter.${fn.function}(withoutRole, ${JSON.stringify(patch)}), (error: unknown) => error instanceof AppError && error.code === 'NOT_FOUND' && error.statusCode === 404);
+});`;
+}
+
+function inactivateTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
+  return `test(${JSON.stringify(`${title} sets status on the index and refuses a row without the role`)}, { skip: !optedIn && skipReason }, async () => {
+  const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'stop-me', false);
+  const before = Number((await sqlDocument(withRole))?.version ?? 0);
+  await adapter.${fn.function}(withRole);
+  const index = await sqlIndex(withRole);
+  assert.equal(index?.status, 'Inactive');
+  assert.equal(Number((await sqlDocument(withRole))?.version), before + 1);
+  const withoutRole = await seedBare(${JSON.stringify(ctx.subtype)}, 'stop-bare');
+  await assert.rejects(() => adapter.${fn.function}(withoutRole), (error: unknown) => error instanceof AppError && error.code === 'NOT_FOUND' && error.statusCode === 404);
+});`;
+}
+
+function renderMdmRecordTest(fn: AdapterFunction, input: { entity: string; roleTag: string; subtype: string; pending: string[] }): string {
+  const title = `${input.entity}.${fn.function}`;
+  const call = fn.params.length <= 1
+    ? `adapter.${fn.function}(ID)`
+    : `adapter.${fn.function}(${JSON.stringify(fn.params[0]?.name ?? 'field')}, ID)`;
+  return `test(${JSON.stringify(`${title} returns the role row and null otherwise`)}, { skip: !optedIn && skipReason }, async () => {
+  const withRole = await seedWithRole(${JSON.stringify(input.subtype)}, ${JSON.stringify(input.roleTag)}, 'mdm-row', false);
+  const withoutRole = await seedBare(${JSON.stringify(input.subtype)}, 'mdm-bare');
+  const found = await ${call.replace('ID', 'withRole')};
+  assert.equal(found?.id, withRole);
+  assert.equal(await ${call.replace('ID', 'withoutRole')}, null);
+  assert.equal(await ${call.replace('ID', "'00000000-0000-4000-8000-000000009999'")}, null);
+});`;
+}
+
+function emptyNamespacePatch(moduleName: string, fn: AdapterFunction): string {
+  const patch = fn.params.find(param => param.name === 'patch');
+  if (patch?.type.includes(moduleName)) return `{ details: { ${JSON.stringify(moduleName)}: {} } }`;
+  return '{ details: {} }';
+}
+
+function countTests(source: string): number {
+  return [...source.matchAll(/^test\(/gmu)].length;
+}
+
+/** A new person is Inactive, and the directory shows only Active by default: pass `status: 'all'` at the position of the `status` parameter. */
+function statusAllArgs(fn: AdapterFunction): string {
+  const index = fn.params.findIndex(param => param.name === 'status');
+  if (index < 0) return '';
+  return [...Array.from({ length: index }, () => 'undefined'), "'all'"].join(', ');
+}
+
+/** The dotted path of the derived login field in the record (`details.<namespace>.loginEmail`). */
+function loginPath(fields: readonly PortField[]): string {
+  const found = fields.find(field => (field.name.split('.').pop() ?? field.name) === 'loginEmail' && field.derived === true);
+  return found?.name ?? 'loginEmail';
+}
+
+function hasLoginEmail(fields: readonly PortField[]): boolean {
+  return fields.some(field => (field.name.split('.').pop() ?? field.name) === 'loginEmail' && field.derived === true);
+}
+
+function dummyArg(name: string, type: string): string {
+  if (name === 'tag' || type.includes('string')) return JSON.stringify('x');
+  if (name === 'namespace') return JSON.stringify('ns');
+  if (type.includes('number')) return '1';
+  if (type.includes('boolean')) return 'true';
+  return '{}';
+}
+
+function registerArgs(fn: AdapterFunction, ctx: RenderCtx, seed: number): string {
+  return fn.params.map(param => JSON.stringify(fillObject(param.type, param.name, ctx, seed))).join(', ');
+}
+
+function fillObject(type: string, name: string, ctx: RenderCtx, seed: number): unknown {
+  const fields = [...type.matchAll(/([A-Za-z_][A-Za-z0-9_]*)(\?)?:\s*(string|number|boolean)/gu)];
+  if (fields.length === 0) {
+    if (/string/u.test(type)) return name === 'countryCode' ? 'BR' : `${name}${seed}`;
+    if (/number/u.test(type)) return seed;
+    return {};
+  }
+  const value: Record<string, unknown> = {};
+  for (const match of fields) {
+    const field = match[1] ?? 'field';
+    const optional = match[2] === '?';
+    const kind = match[3];
+    if (optional) continue;
+    if (field === 'countryCode') value[field] = 'BR';
+    else if (kind === 'number') value[field] = 2018 + (seed % 8);
+    else if (kind === 'boolean') value[field] = true;
+    else value[field] = `${field}-${seed}`;
+  }
+  if (name === 'identification' && value.countryCode === undefined && /countryCode/u.test(type)) value.countryCode = 'BR';
+  void ctx;
+  return value;
+}
+
+function patchFromWrite(pathName: string, value: unknown): Record<string, unknown> {
+  const parts = pathName.replace(/^details\./u, '').split('.');
+  const root: Record<string, unknown> = {};
+  let current = root;
+  for (const part of parts.slice(0, -1)) {
+    const next: Record<string, unknown> = {};
+    current[part] = next;
+    current = next;
+  }
+  current[parts[parts.length - 1] ?? pathName] = value;
+  return root;
+}
+
+function sampleFor(pathName: string, fields: readonly PortField[]): unknown {
+  const leaf = fields.find(field => field.name === pathName || field.name.endsWith(`.${pathName.split('.').pop() ?? ''}`));
+  if (leaf?.type === 'number' || leaf?.type === 'integer') return 2020;
+  return 'changed-name';
+}
+
+

@@ -1,0 +1,177 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/emitters/mdmAdapterTestEmitter.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { buildFase2 } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { buildPort } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { joinAdapter, methodHead, type AdapterFunction } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
+import {
+  emitMdmAdapterTest,
+  emitMdmRecordAdapterTest,
+  materializeMdmAdapterTest,
+  materializeMdmRecordAdapterTest,
+} from '/_102021_/l2/agentMaterializeL1/emitters/mdmAdapterTestEmitter.js';
+import { emitPort } from '/_102021_/l2/agentMaterializeL1/emitters/portEmitter.js';
+import { emitTable } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
+
+const INPUT = fileURLToPath(new URL('../../agentDefsL1/fixtures/manutencaoFrota/input/l4/manutencaoFrota/', import.meta.url));
+const MLS = fileURLToPath(new URL('../../../../', import.meta.url));
+const PROJECT = 102047;
+const MODULE = 'manutencaoFrota';
+const MDM = ['Veiculo', 'Motorista'] as const;
+const TDM = ['Abastecimento', 'OrdemManutencao', 'PlanoManutencao'] as const;
+
+function parseDefs(text: string): Record<string, unknown> {
+  const start = text.indexOf('= ');
+  const end = text.indexOf(' as const', start);
+  return JSON.parse(text.slice(start + 2, end)) as Record<string, unknown>;
+}
+
+function entities(): Record<string, unknown>[] {
+  return readdirSync(path.join(INPUT, 'ontology'))
+    .filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts')
+    .map(name => parseDefs(readFileSync(path.join(INPUT, 'ontology', name), 'utf8')));
+}
+
+function builtOf(name: string) {
+  const integration = parseDefs(readFileSync(path.join(INPUT, 'integration.defs.ts'), 'utf8'));
+  const all = entities();
+  const entity = parseDefs(readFileSync(path.join(INPUT, 'ontology', `${name}.defs.ts`), 'utf8'));
+  const built = buildFase2(MODULE, entity, integration, {
+    project: PROJECT,
+    sourceFile: `l4/${MODULE}/ontology/${name}.defs.ts`,
+    entities: all,
+  }, PROJECT);
+  const port = buildPort(MODULE, entity, integration, {
+    project: PROJECT,
+    sourceFile: `l4/${MODULE}/ontology/${name}`,
+    entities: all,
+  });
+  return { built, port };
+}
+
+function handBody(fn: AdapterFunction, record: string): string {
+  const head = methodHead(fn, record);
+  return `${head} {\n  throw new AppError('NOT_IMPLEMENTED', 'not implemented', 400);\n}`;
+}
+
+function typecheck(dir: string): string {
+  const config = {
+    compilerOptions: {
+      strict: true,
+      noEmit: true,
+      target: 'ES2022',
+      module: 'esnext',
+      moduleResolution: 'bundler',
+      skipLibCheck: true,
+      esModuleInterop: true,
+      baseUrl: MLS,
+      paths: { '/_102034_/*': ['mls-102034/*'], '/_102029_/*': ['mls-102029/*'], '/_102021_/*': ['mls-102021/*'] },
+      typeRoots: [path.join(MLS, 'node_modules/@types')],
+      types: ['node'],
+    },
+    include: ['**/*.ts'],
+  };
+  writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify(config));
+  const tsc = path.join(MLS, 'node_modules/typescript/bin/tsc');
+  try {
+    execFileSync(process.execPath, [tsc, '-p', path.join(dir, 'tsconfig.json'), '--pretty', 'false'], { stdio: 'pipe' });
+    return '';
+  } catch (error) {
+    const failed = error as { stdout?: Buffer; stderr?: Buffer };
+    return `${failed.stdout?.toString() ?? ''}${failed.stderr?.toString() ?? ''}`;
+  }
+}
+
+function counts(source: string): string[] {
+  return [...source.matchAll(/^test\((.+),/gmu)].map(match => match[1] ?? '');
+}
+
+test('fleet mdm adapter tests compile, skip without the database, and a second write does nothing', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'l1-mdm-adapter-test-'));
+  const files = new Map<string, string>();
+  try {
+    const titles = new Map<string, string[]>();
+    const pending: string[] = [];
+    const moduleRoot = path.join(root, 'l1', MODULE);
+    mkdirSync(path.join(moduleRoot, 'layer_1_external/adapters'), { recursive: true });
+    mkdirSync(path.join(moduleRoot, 'layer_2_application/ports'), { recursive: true });
+    mkdirSync(path.join(moduleRoot, 'layer_1_external/persistence'), { recursive: true });
+
+    for (const name of MDM) {
+      const { built, port } = builtOf(name);
+      assert.equal(built.adapter.data.family, 'mdm');
+      const emitted = emitMdmAdapterTest({ adapter: built.adapter, fields: port.data.record.fields, project: PROJECT });
+      pending.push(...emitted.pending);
+      const adapterPath = `l1/${MODULE}/layer_1_external/adapters/${name}Adapter.ts`;
+      files.set(adapterPath, 'adapter');
+      assert.equal(materializeMdmAdapterTest(files, adapterPath, emitted.source), true);
+      assert.equal(materializeMdmAdapterTest(files, adapterPath, 'again'), false);
+      assert.match(emitted.source, /collab_app_test/);
+      assert.match(emitted.source, /l1f2_/);
+      assert.match(emitted.source, /DROP SCHEMA/);
+      assert.match(emitted.source, /CASCADE/);
+      assert.match(emitted.source, /l1f2_%/);
+      assert.match(emitted.source, /RUN_INTEGRATION_TESTS/);
+      assert.match(emitted.source, /L1F2_TEST_PG_URL/);
+      assert.match(emitted.source, /createRequestContext/);
+      assert.match(emitted.source, /createPostgresDataRuntime/);
+      assert.match(emitted.source, /tableDefinitions/);
+      assert.match(emitted.source, /resolved\.length !== 16/);
+      assert.equal(/catch\s*\{\s*\/\*/u.test(emitted.source), false, name);
+      assert.match(emitted.source, /DROP SCHEMA ' \+ schema \+ ' failed:/u);
+      titles.set(name, counts(emitted.source));
+      assert.equal(emitted.testCount, built.adapter.data.functions.length, name);
+      writeFileSync(path.join(moduleRoot, 'layer_1_external/adapters', `${name}Adapter.test.ts`), emitted.source);
+      writeFileSync(path.join(moduleRoot, 'layer_2_application/ports', `${name}Port.ts`), emitPort(port, PROJECT));
+      const bodies = new Map(built.adapter.data.functions.map(fn => [fn.function, handBody(fn, `${name}Record`)]));
+      const ports = new Map<string, string>([[name, emitPort(port, PROJECT)]]);
+      const joined = joinAdapter(built.adapter, bodies, PROJECT, ports);
+      assert.ok(!('missing' in joined), name);
+      writeFileSync(path.join(moduleRoot, 'layer_1_external/adapters', `${name}Adapter.ts`), joined.source);
+    }
+
+    for (const name of TDM) {
+      const { built, port } = builtOf(name);
+      assert.ok(built.adapter.data.mdmTargets?.length, name);
+      const emitted = emitMdmRecordAdapterTest({ adapter: built.adapter, fields: port.data.record.fields, project: PROJECT });
+      pending.push(...emitted.pending);
+      const adapterPath = `l1/${MODULE}/layer_1_external/adapters/${name}Adapter.ts`;
+      files.set(adapterPath, 'adapter');
+      assert.equal(materializeMdmRecordAdapterTest(files, adapterPath, emitted.source), true);
+      assert.equal(materializeMdmRecordAdapterTest(files, adapterPath, 'again'), false);
+      assert.match(emitted.source, /null as never/);
+      assert.equal(emitted.source.includes(`${name}Adapter.test.ts`), false, name);
+      titles.set(`${name}MdmRecord`, counts(emitted.source));
+      assert.equal(emitted.testCount, 1, name);
+      writeFileSync(path.join(moduleRoot, 'layer_1_external/adapters', `${name}AdapterMdmRecord.test.ts`), emitted.source);
+      writeFileSync(path.join(moduleRoot, 'layer_2_application/ports', `${name}Port.ts`), emitPort(port, PROJECT));
+      writeFileSync(path.join(moduleRoot, 'layer_1_external/persistence', `${name}Table.ts`), emitTable(built.table!, PROJECT).source);
+      const bodies = new Map(built.adapter.data.functions.map(fn => [fn.function, handBody(fn, `${name}Record`)]));
+      const ports = new Map<string, string>([[name, emitPort(port, PROJECT)]]);
+      const veiculo = builtOf('Veiculo').port;
+      ports.set('Veiculo', emitPort(veiculo, PROJECT));
+      writeFileSync(path.join(moduleRoot, 'layer_2_application/ports', 'VeiculoPort.ts'), emitPort(veiculo, PROJECT));
+      const joined = joinAdapter(built.adapter, bodies, PROJECT, ports);
+      assert.ok(!('missing' in joined), name);
+      writeFileSync(path.join(moduleRoot, 'layer_1_external/adapters', `${name}Adapter.ts`), joined.source);
+    }
+
+    const errors = typecheck(root);
+    assert.equal(errors, '', errors);
+    assert.equal(pending.length, 0, pending.join('\n'));
+    assert.equal(titles.get('Veiculo')?.some(title => title.includes('PLATFORM_')), true);
+    assert.equal(titles.get('Motorista')?.some(title => title.includes('PLATFORM_')), true);
+    assert.equal(titles.get('Veiculo')?.length, 7);
+    assert.equal(titles.get('Motorista')?.length, 3);
+    assert.equal(titles.get('AbastecimentoMdmRecord')?.length, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

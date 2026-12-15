@@ -35,6 +35,7 @@ import {
 } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
 import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
 import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/emitters/adapterTestEmitter.js';
+import { emitMdmAdapterTest, emitMdmRecordAdapterTest } from '/_102021_/l2/agentMaterializeL1/emitters/mdmAdapterTestEmitter.js';
 import { emitTable, shouldWriteTable } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
 import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import type { M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
@@ -749,6 +750,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
   if (repair.length) {
     const report = formatReport(moduleName, calls, [], state?.limit ?? 0, state?.stoppedBy ?? '', state?.functions ?? []);
     await emitTdmAdapterTests(project, moduleName, units);
+    await emitMdmAdapterTests(project, moduleName, units);
     return { repair, report, wrote: [], missing: [] };
   }
   const missing: string[] = [];
@@ -844,6 +846,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
   const report = formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy, state?.functions ?? []);
   await writeText(file(project, moduleName, 'adapters', 'report', '.json'), `${JSON.stringify({ text: report }, null, 2)}\n`);
   await emitTdmAdapterTests(project, moduleName, units);
+  await emitMdmAdapterTests(project, moduleName, units);
   return { repair, report, wrote, missing };
 }
 
@@ -872,6 +875,39 @@ async function emitTdmAdapterTests(project: number, moduleName: string, units: r
     if (start < 0 || end < 0) continue;
     const port = JSON.parse(portText.slice(start + 2, end)) as L1PortDef;
     const source = emitAdapterTest({ adapter, table, fields: port.data.record.fields, project });
+    await writeText(testInfo, source);
+  }
+}
+
+/** After the join, an mdm adapter (and a tdm `read.mdmRecord`) that already has a `.ts` and no `.test.ts` gets one. */
+async function emitMdmAdapterTests(project: number, moduleName: string, units: readonly M12Unit[]): Promise<void> {
+  for (const unit of units) {
+    const adapter = adapterDef(unit);
+    if (!adapter || !storExists(unit.output)) continue;
+    const portText = await readOptional({
+      project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${adapter.data.entityId}Port`, extension: '.defs.ts',
+    });
+    if (!portText) continue;
+    const start = portText.indexOf('= ');
+    const end = portText.indexOf(' as const', start);
+    if (start < 0 || end < 0) continue;
+    const port = JSON.parse(portText.slice(start + 2, end)) as L1PortDef;
+    if (adapter.data.family === 'mdm') {
+      const testInfo: M12FileInfo = {
+        project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}Adapter`, extension: '.test.ts',
+      };
+      if (storExists(testInfo)) continue;
+      const source = emitMdmAdapterTest({ adapter, fields: port.data.record.fields, project }).source;
+      await writeText(testInfo, source);
+      continue;
+    }
+    if (adapter.data.family !== 'tdm' || !adapter.data.mdmTargets?.length) continue;
+    if (!adapter.data.functions.some(fn => fn.capability === 'read.mdmRecord')) continue;
+    const testInfo: M12FileInfo = {
+      project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}AdapterMdmRecord`, extension: '.test.ts',
+    };
+    if (storExists(testInfo)) continue;
+    const source = emitMdmRecordAdapterTest({ adapter, fields: port.data.record.fields, project }).source;
     await writeText(testInfo, source);
   }
 }
