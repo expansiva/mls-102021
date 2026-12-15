@@ -173,7 +173,8 @@ function mergeAuthority(
 }
 
 /** The path inside the called record that feeds an output leaf: `want` is the leaf, the tail of the leaf, or a whole object that holds it. */
-function wantPath(leaf: string, want: string): string {
+function wantPath(leaf: string, rawWant: string): string {
+  const want = rawWant.replaceAll('[]', '');
   if (leaf === want || leaf.endsWith(`.${want}`)) return want;
   if (leaf.startsWith(`${want}.`)) return leaf.slice(want.length + 1);
   if (want.endsWith(`.${leaf}`)) return leaf;

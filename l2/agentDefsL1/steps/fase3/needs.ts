@@ -158,11 +158,17 @@ function entityRole(entity: InventoryEntity & { roleTag?: string }): string {
  * The conference of step 1. `gaps` are the model's own declarations (convention 37): a name or a leaf the L4 does not have passes only when a gap names it.
  * A parameter name is free: what is checked is its `from`.
  */
-export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[], gaps: ReadonlyArray<{ basedOn: readonly string[] }> = []): string[] {
+export function checkNeeds(facts: NeedsFacts, rawNeeds: readonly L1Need[], gaps: ReadonlyArray<{ basedOn: readonly string[] }> = []): string[] {
   const errors: string[] = [];
+  // The model writes a list item as `rows[].id`; the contract leaves are `rows.id`.
+  const needs = rawNeeds.map(need => ({ ...need, wants: need.wants.map(want => want.replaceAll('[]', '')) }));
   const known = new Set(facts.known);
   for (const gap of gaps) for (const name of gap.basedOn) known.add(name);
-  const declared = (name: string): boolean => known.has(name) || known.has(name.split('.').pop() ?? name);
+  // A want may be prefixed with the output key (`rows.details.plate`): any dotted suffix that is an L4 field or a port name is enough.
+  const declared = (name: string): boolean => {
+    const parts = name.split('.');
+    return parts.some((_, index) => known.has(parts.slice(index).join('.')));
+  };
   const ids = new Set(needs.map(item => item.needId));
   const froms = needs.flatMap(item => item.params.map(param => param.from));
   // Only scalar leaves of the input need a destination; a `from` that names a whole object above a leaf covers it.

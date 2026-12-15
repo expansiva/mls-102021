@@ -1033,3 +1033,9 @@ void test('fase3 replay runs the saved answers through the conference with no mo
   assert.equal(state?.calls, 0);
 });
 
+void test('fase3 conference: a list item written as rows[].id is the leaf rows.id', () => {
+  const facts = { inputLeaves: [], outputLeaves: ['rows.id', 'rows.details.plate'], derived: [], known: ['id', 'details.plate'] };
+  const need = { needId: 'n', purpose: 'p', params: [], wants: ['rows[].id', 'rows[].details.plate'], writes: false, rules: [], interpretations: [] };
+  assert.deepEqual(checkNeeds(facts, [need] as never), []);
+});
+
