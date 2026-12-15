@@ -2,6 +2,8 @@
 
 /** d1_477 s1. The assembly of a module (`layer_1_external/assembly.ts`), written by code, the same text for every module apart from its facts. No model writes it. */
 
+import { derivedFunctionName } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
+
 export interface AssemblyEntity {
   entityId: string;
   family: 'tdm' | 'ddm' | 'mdm';
@@ -14,6 +16,29 @@ export interface AssemblyGrant {
   scopeMode: string;
 }
 
+/** A function of the port, as the port def writes it. `Row` in `returns` and in the types is this entity's record. */
+export interface AssemblyPortFn {
+  name: string;
+  params: ReadonlyArray<{ name: string; type: string; optional?: boolean }>;
+  returns: string;
+  /** `one` is the record, `list` is the records, `page` is an object whose `items` is the list, `none` does not give the record back. */
+  shape: 'none' | 'one' | 'list' | 'page';
+  nullable: boolean;
+}
+
+/**
+ * d1_477 s2cca. One entity whose derived the record does not carry. The assembly fills the record a port returns, by `fill<Entity>Derived`,
+ * and only for the entities a use case cites (`fills`). The fill reads the ports without that wrap.
+ */
+export interface AssemblyDerived {
+  entityId: string;
+  /** The computed fields. A def with none is not filled. */
+  fields: readonly string[];
+  functions: readonly AssemblyPortFn[];
+  /** The entities `fill<Entity>Derived` receives, in the order of its port object. */
+  portEntities: readonly string[];
+}
+
 export interface AssemblyInput {
   moduleName: string;
   project: number;
@@ -21,6 +46,8 @@ export interface AssemblyInput {
   grants: readonly AssemblyGrant[];
   /** The events the module publishes (`outbound` of the integration of the L4, kind event): one publisher each, handed to the use case as a port. */
   events?: ReadonlyArray<{ eventId: string; entityId: string }>;
+  /** Present only when the module has a derived def with a computed field. Without it the assembly text is the one from before this step. */
+  derived?: readonly AssemblyDerived[];
 }
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
@@ -209,11 +236,75 @@ export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (inpu
 }
 `;
 
+const IDENT = /^[A-Za-z_$][\w$]*$/u;
+
+/** A derived that reads the derived of another entity cannot be filled: the fill reads the ports without the wrap, so that value would be empty. Stops with both names. */
+export function derivedDependencyStop(derived: readonly AssemblyDerived[]): string | null {
+  const computed = new Set(derived.filter(item => item.fields.length > 0).map(item => item.entityId));
+  for (const item of derived) {
+    if (!item.fields.length) continue;
+    for (const other of item.portEntities) {
+      if (other !== item.entityId && computed.has(other)) return `${item.entityId} depends on the derived of ${other}`;
+    }
+  }
+  return null;
+}
+
+const withFills = (runtime: string): string => runtime
+  .replace(
+    'export async function callRead<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput): Promise<TOutput> {\n  return run(input, await portsOf(ctx));\n}',
+    'export async function callRead<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput, fills?: readonly string[]): Promise<TOutput> {\n  return run(input, await portsOf(ctx, fills));\n}',
+  )
+  .replace(
+    'export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput): Promise<TOutput> {',
+    'export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput, fills?: readonly string[]): Promise<TOutput> {',
+  )
+  .replace('return run(input, await portsOf(tx));', 'return run(input, await portsOf(tx, fills));');
+
+function fnSignature(fn: AssemblyPortFn, entityId: string): string {
+  const params = fn.params.map(param => {
+    const name = IDENT.test(param.name) ? param.name : 'arg';
+    return `${name}${param.optional ? '?' : ''}: ${param.type.replace(/\bRow\b/gu, `${entityId}Record`)}`;
+  }).join(', ');
+  return `(${params}): Promise<${fn.returns.replace(/\bRow\b/gu, `${entityId}Record`)}>`;
+}
+
+function fnArgs(fn: AssemblyPortFn): string {
+  return fn.params.map(param => (IDENT.test(param.name) ? param.name : 'arg')).join(', ');
+}
+
+/** The port with the functions that give the record back passing through the fill. The fill receives the bare ports, so a fill never fills again. */
+function emitWrap(item: AssemblyDerived): string[] {
+  const key = portKeyOf(item.entityId);
+  const record = `${item.entityId}Record`;
+  const ports = item.portEntities.map(entityId => `${portKeyOf(entityId)}: bare.${portKeyOf(entityId)}`).join(', ');
+  const lines = [
+    `function wrap${item.entityId}(bare: Ports): ${item.entityId}Port {`,
+    `  const port = bare.${key};`,
+    `  const fill = (rows: ${record}[]): Promise<${record}[]> => ${derivedFunctionName(item.entityId)}(rows, { ${ports} });`,
+    '  return {',
+  ];
+  for (const fn of item.functions) {
+    const head = `    ${fn.name}: async ${fnSignature(fn, item.entityId)} =>`;
+    const args = fnArgs(fn);
+    if (fn.shape === 'list') lines.push(`${head} fill(await port.${fn.name}(${args})),`);
+    else if (fn.shape === 'page') lines.push(`${head} { const page = await port.${fn.name}(${args}); return { ...page, items: await fill(page.items) }; },`);
+    else if (fn.shape === 'one' && fn.nullable) lines.push(`${head} { const row = await port.${fn.name}(${args}); if (row == null) return row; const [one] = await fill([row]); return one ?? null; },`);
+    else if (fn.shape === 'one') lines.push(`${head} { const [one] = await fill([await port.${fn.name}(${args})]); return one as ${record}; },`);
+    else lines.push(`${head} port.${fn.name}(${args}),`);
+  }
+  lines.push('  };', '}', '');
+  return lines;
+}
+
 /** The assembly of a module. Everything the endpoints and the use cases share and no model writes. */
 export function emitAssembly(input: AssemblyInput): string {
   const entities = [...input.entities].sort((left, right) => left.entityId.localeCompare(right.entityId, 'en'));
   const grants = [...input.grants].sort((left, right) => left.grantId.localeCompare(right.grantId, 'en'));
   const events = [...(input.events ?? [])].sort((left, right) => left.eventId.localeCompare(right.eventId, 'en'));
+  const derived = [...(input.derived ?? [])].filter(item => item.fields.length > 0).sort((left, right) => left.entityId.localeCompare(right.entityId, 'en'));
+  const stop = derivedDependencyStop(derived);
+  if (stop) throw new Error(stop);
   const base = `/_${input.project}_/l1/${input.moduleName}`;
   const lines: string[] = [
     `/// <mls fileReference="_${input.project}_/l1/${input.moduleName}/layer_1_external/assembly.ts" enhancement="_blank"/>`,
@@ -227,6 +318,9 @@ export function emitAssembly(input: AssemblyInput): string {
     lines.push(`import type { ${entity.entityId}Port, ${entity.entityId}Record } from '${base}/layer_2_application/ports/${entity.entityId}Port.js';`);
     lines.push(`import { ${entity.entityId}Adapter } from '${base}/layer_1_external/adapters/${entity.entityId}Adapter.js';`);
     if (entity.family === 'tdm') lines.push(`import { tableDefinition as ${portKeyOf(entity.entityId)}Table } from '${base}/layer_1_external/persistence/${entity.entityId}Table.js';`);
+  }
+  for (const item of derived) {
+    lines.push(`import { ${derivedFunctionName(item.entityId)} } from '${base}/layer_2_application/derived/${item.entityId}Derived.js';`);
   }
   lines.push('', `export const MODULE = ${JSON.stringify(input.moduleName)};`, '');
   lines.push('/** The grants of the access of the module, one list: the actor that holds each and the scope of its data. The platform reads `entries` (grantId, actorRef) to give the actors of the module to who is logged in (alpha). */');
@@ -255,15 +349,32 @@ export function emitAssembly(input: AssemblyInput): string {
   lines.push('export interface Ports {');
   for (const entity of entities) lines.push(`  ${portKeyOf(entity.entityId)}: ${entity.entityId}Port;`);
   lines.push('  events: Events;', '}', '');
-  lines.push('async function portsOf(ctx: RequestContext): Promise<Ports> {');
+  const adapterLine = (entity: AssemblyEntity, key: string): string => (entity.family === 'tdm'
+    ? `    ${key}: new ${entity.entityId}Adapter(await ctx.data.moduleData.getTable<${entity.entityId}Record>(${key}Table.repositoryName), ctx),`
+    : `    ${key}: new ${entity.entityId}Adapter(ctx),`);
+  if (derived.length === 0) {
+    lines.push('async function portsOf(ctx: RequestContext): Promise<Ports> {');
+    lines.push('  return {');
+    for (const entity of entities) lines.push(adapterLine(entity, portKeyOf(entity.entityId)));
+    lines.push(`    events: eventsOf(${events.length ? 'ctx' : ''}),`);
+    lines.push('  };', '}');
+    return `${lines.join('\n')}\n${RUNTIME}`;
+  }
+  for (const item of derived) lines.push(...emitWrap(item));
+  lines.push('async function portsOf(ctx: RequestContext, fills?: readonly string[]): Promise<Ports> {');
+  lines.push('  const bare: Ports = {');
+  for (const entity of entities) lines.push(adapterLine(entity, portKeyOf(entity.entityId)));
+  lines.push(`    events: eventsOf(${events.length ? 'ctx' : ''}),`);
+  lines.push('  };');
   lines.push('  return {');
   for (const entity of entities) {
     const key = portKeyOf(entity.entityId);
-    lines.push(entity.family === 'tdm'
-      ? `    ${key}: new ${entity.entityId}Adapter(await ctx.data.moduleData.getTable<${entity.entityId}Record>(${key}Table.repositoryName), ctx),`
-      : `    ${key}: new ${entity.entityId}Adapter(ctx),`);
+    const wrapped = derived.some(item => item.entityId === entity.entityId);
+    lines.push(wrapped
+      ? `    ${key}: fills?.includes(${JSON.stringify(entity.entityId)}) ? wrap${entity.entityId}(bare) : bare.${key},`
+      : `    ${key}: bare.${key},`);
   }
-  lines.push(`    events: eventsOf(${events.length ? 'ctx' : ''}),`);
+  lines.push('    events: bare.events,');
   lines.push('  };', '}');
-  return `${lines.join('\n')}\n${RUNTIME}`;
+  return `${lines.join('\n')}\n${withFills(RUNTIME)}`;
 }

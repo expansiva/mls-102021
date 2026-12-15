@@ -1,0 +1,129 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+import { emitAssembly, type AssemblyDerived, type AssemblyInput } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
+
+// A diner: the total of a bill is the sum of its items. Another domain than the one the generator was first used on.
+const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
+const PROJECT = 9002;
+const MODULE = 'diner';
+
+const fn = (name: string, returns: string, params: AssemblyDerived['functions'][number]['params'] = [], shape: AssemblyDerived['functions'][number]['shape'] = 'none', nullable = false): AssemblyDerived['functions'][number] => ({ name, params, returns, shape, nullable });
+
+const bill = (portEntities: readonly string[]): AssemblyDerived => ({
+  entityId: 'Bill',
+  fields: ['details.total'],
+  portEntities,
+  functions: [
+    fn('read_byId', 'Row | null', [{ name: 'id', type: 'string' }], 'one', true),
+    fn('listOpen', 'Row[]', [], 'list'),
+    fn('countOpen', 'number'),
+  ],
+});
+
+const item = (): AssemblyDerived => ({
+  entityId: 'BillItem',
+  fields: ['details.share'],
+  portEntities: ['Bill'],
+  functions: [fn('listByBill', 'Row[]', [{ name: 'billId', type: 'string' }], 'list')],
+});
+
+const input = (derived?: readonly AssemblyDerived[]): AssemblyInput => ({
+  moduleName: MODULE, project: PROJECT,
+  entities: [{ entityId: 'Bill', family: 'tdm' }, { entityId: 'BillItem', family: 'tdm' }],
+  grants: [{ grantId: 'seeBills', actorRef: 'server', scopeMode: 'organization' }],
+  derived,
+});
+
+const plain = emitAssembly(input());
+
+void test('d1_477 s2cca: a module without a derived def emits the assembly text from before this step', () => {
+  assert.equal(emitAssembly(input()), plain);
+  assert.match(plain, /async function portsOf\(ctx: RequestContext\): Promise<Ports> \{\n  return \{/u);
+  assert.match(plain, /return run\(input, await portsOf\(ctx\)\);/u);
+  assert.match(plain, /return run\(input, await portsOf\(tx\)\);/u);
+  assert.doesNotMatch(plain, /fills|Derived/u);
+});
+
+void test('d1_477 s2cca: a derived that reads the derived of another entity stops, and names both', () => {
+  assert.throws(() => emitAssembly(input([bill(['BillItem']), item()])), /Bill depends on the derived of BillItem/u);
+});
+
+void test('d1_477 s2cca: the emitted assembly compiles in place and fills only the route that cites the derived', async () => {
+  const text = emitAssembly(input([bill(['BillItem'])]));
+  assert.match(text, /import \{ fillBillDerived \}/u);
+  assert.match(text, /fills\?\.includes\("Bill"\) \? wrapBill\(bare\) : bare\.bill/u);
+  assert.match(text, /fillBillDerived\(rows, \{ billItem: bare\.billItem \}\)/u);
+  assert.match(text, /return run\(input, await portsOf\(ctx, fills\)\);/u);
+
+  const root = mkdtempSync(path.join(tmpdir(), 'l1-assembly-'));
+  const base = `/_${PROJECT}_/l1/${MODULE}`;
+  const calls: string[] = [];
+  try {
+    const write = (relative: string, body: string): void => { mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); writeFileSync(path.join(root, relative), body); };
+    write(`l1/${MODULE}/layer_1_external/assembly.ts`, text);
+    write(`l1/${MODULE}/layer_2_application/ports/BillPort.ts`, 'export interface BillRecord { id: string; details: { total?: number } }\nexport interface BillPort { read_byId(id: string): Promise<BillRecord | null>; listOpen(): Promise<BillRecord[]>; countOpen(): Promise<number>; }\n');
+    write(`l1/${MODULE}/layer_2_application/ports/BillItemPort.ts`, 'export interface BillItemRecord { id: string; billId: string; amount: number }\nexport interface BillItemPort { listByBill(billId: string): Promise<BillItemRecord[]>; }\n');
+    write(`l1/${MODULE}/layer_2_application/derived/BillDerived.ts`, [
+      "import type { BillRecord } from '../ports/BillPort.js';",
+      "import type { BillItemPort } from '../ports/BillItemPort.js';",
+      'export async function fillBillDerived(records: readonly BillRecord[], ports: { billItem: BillItemPort }): Promise<BillRecord[]> {',
+      '  const items = await ports.billItem.listByBill(records.map(record => record.id).join(","));',
+      '  const total = items.reduce((sum, row) => sum + row.amount, 0);',
+      '  return records.map(record => ({ ...record, details: { total } }));',
+      '}',
+    ].join('\n'));
+    write(`l1/${MODULE}/layer_1_external/adapters/BillAdapter.ts`, "import type { BillPort, BillRecord } from '../../layer_2_application/ports/BillPort.js';\nexport class BillAdapter implements BillPort { constructor(private readonly repo: unknown, private readonly ctx: unknown) {} async read_byId(id: string): Promise<BillRecord | null> { void this.repo; void this.ctx; return { id, details: {} }; } async listOpen(): Promise<BillRecord[]> { return [{ id: 'b1', details: {} }]; } async countOpen(): Promise<number> { return 1; } }\n");
+    write(`l1/${MODULE}/layer_1_external/adapters/BillItemAdapter.ts`, "import type { BillItemPort, BillItemRecord } from '../../layer_2_application/ports/BillItemPort.js';\nexport class BillItemAdapter implements BillItemPort { constructor(private readonly repo: unknown, private readonly ctx: unknown) {} async listByBill(): Promise<BillItemRecord[]> { void this.repo; void this.ctx; return [{ id: 'i1', billId: 'b1', amount: 3 }, { id: 'i2', billId: 'b1', amount: 1 }]; } }\n");
+    write(`l1/${MODULE}/layer_1_external/persistence/BillTable.ts`, "export const tableDefinition = { repositoryName: 'bill' } as const;\n");
+    write(`l1/${MODULE}/layer_1_external/persistence/BillItemTable.ts`, "export const tableDefinition = { repositoryName: 'billItem' } as const;\n");
+    const config = {
+      compilerOptions: {
+        strict: true, noEmit: true, target: 'ES2022', module: 'esnext', moduleResolution: 'bundler', skipLibCheck: true, esModuleInterop: true, baseUrl: MLS,
+        paths: { '/_102034_/*': ['mls-102034/*'], '/_102029_/*': ['mls-102029/*'], '/_102021_/*': ['mls-102021/*'], '/_102036_/*': ['mls-102036/*'], '/_102027_/*': ['mls-102027/*'], [`/_${PROJECT}_/*`]: [`${root}/*`] },
+        typeRoots: [path.join(MLS, 'node_modules/@types')], types: ['node'],
+      },
+      include: [path.join(root, 'l1', MODULE, '**/*.ts')],
+    };
+    writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify(config));
+    let errors = '';
+    try { execFileSync(process.execPath, [path.join(MLS, 'node_modules/typescript/bin/tsc'), '-p', path.join(root, 'tsconfig.json'), '--pretty', 'false'], { stdio: 'pipe' }); } catch (error) {
+      const failed = error as { stdout?: Buffer; stderr?: Buffer };
+      errors = `${failed.stdout?.toString() ?? ''}${failed.stderr?.toString() ?? ''}`;
+    }
+    assert.equal(errors, '', errors.slice(0, 3000));
+
+    const { AppError } = await import('/_102034_/l1/server/layer_2_controllers/contracts.js');
+    const modules: Record<string, Record<string, unknown>> = {
+      '/_102034_/l1/server/layer_2_controllers/contracts.js': { AppError },
+      '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js': { createMdmFacade: () => ({}) },
+      '/_102034_/l1/server/layer_1_external/cache/CacheRuntimeMemory.js': { CacheRuntimeMemory: class {} },
+      [`${base}/layer_1_external/persistence/BillTable.js`]: { tableDefinition: { repositoryName: 'bill' } },
+      [`${base}/layer_1_external/persistence/BillItemTable.js`]: { tableDefinition: { repositoryName: 'billItem' } },
+      [`${base}/layer_1_external/adapters/BillAdapter.js`]: { BillAdapter: class { constructor(public repo: unknown, public ctx: unknown) {} async read_byId(id: string) { return { id, details: {} }; } async listOpen() { return [{ id: 'b1', details: {} }]; } async countOpen() { return 1; } } },
+      [`${base}/layer_1_external/adapters/BillItemAdapter.js`]: { BillItemAdapter: class { constructor(public repo: unknown, public ctx: unknown) {} async listByBill(ids: string) { calls.push(ids); return [{ id: 'i1', billId: 'b1', amount: 3 }, { id: 'i2', billId: 'b1', amount: 1 }]; } } },
+      [`${base}/layer_2_application/derived/BillDerived.js`]: { fillBillDerived: async (records: Array<{ id: string; details: { total?: number } }>, ports: { billItem: { listByBill(ids: string): Promise<Array<{ amount: number }>> } }) => { const items = await ports.billItem.listByBill(records.map(record => record.id).join(',')); const total = items.reduce((sum, row) => sum + row.amount, 0); return records.map(record => ({ ...record, details: { total } })); } },
+    };
+    const js = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    const exports: Record<string, unknown> = {};
+    const require = (id: string): Record<string, unknown> => { const found = modules[id]; if (!found) throw new Error(`no stub for ${id}`); return found; };
+    new Function('exports', 'require', js)(exports, require);
+    const callRead = exports.callRead as (ctx: unknown, run: (input: unknown, ports: { bill: { read_byId(id: string): Promise<{ details: { total?: number } }> } }) => Promise<unknown>, input: unknown, fills?: readonly string[]) => Promise<unknown>;
+    const ctx = { data: { moduleData: { getTable: async () => ({}) } } };
+    const cited = await callRead(ctx, async (_input, ports) => ports.bill.read_byId('b1'), {}, ['Bill']) as { details: { total?: number } };
+    assert.equal(cited.details.total, 4);
+    assert.deepEqual(calls, ['b1']);
+    calls.length = 0;
+    const plainRead = await callRead(ctx, async (_input, ports) => ports.bill.read_byId('b1'), {}) as { details: { total?: number } };
+    assert.equal(plainRead.details.total, undefined);
+    assert.deepEqual(calls, []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

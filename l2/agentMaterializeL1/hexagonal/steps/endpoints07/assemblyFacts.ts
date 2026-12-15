@@ -1,7 +1,10 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.ts" enhancement="_blank"/>
 
 import { assemblyDefRef, checkAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
-import type { AssemblyInput } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
+import type { AssemblyDerived, AssemblyInput, AssemblyPortFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
+import { derivedDependencyStop } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
+import { portCallsOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
+import type { L1DerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 
 /** What the step reads from the module: a file by its ref (`<module>/layer_1_external/assembly.defs.ts` or `l4/<module>/access.defs.ts`) and the defs of a folder. */
 export interface ModuleReader {
@@ -73,6 +76,32 @@ export async function loadAssemblyInput(reader: ModuleReader, project: number, m
     if (!event.entityId) errors.push(`event ${event.eventId} has no \`on\` in ${integrationRef}`);
     else if (!entities.some(entity => entity.entityId === event.entityId)) errors.push(`event ${event.eventId} is bound to ${event.entityId}, which has no adapter def`);
   }
+  const derived: AssemblyDerived[] = [];
+  for (const ref of (Array.isArray(row.derived) ? row.derived : []) as string[]) {
+    const def = parseDefsText((await reader.read(ref)) ?? '') as L1DerivedDef | null;
+    if (!def || def.artifactType !== 'l1Derived' || !def.entityId) { errors.push(`derived def ${ref} could not be read`); continue; }
+    if (!entities.some(entity => entity.entityId === def.entityId)) errors.push(`derived ${def.entityId} has no adapter def`);
+    const computed = (def.fields ?? []).filter(field => field.answer === 'computed').map(field => field.field);
+    let portEntities: string[] = [];
+    if (computed.length) {
+      try { portEntities = [...new Set(portCallsOf(def).map(call => call.entityId))].sort(); }
+      catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
+    }
+    const portRef = `${moduleName}/layer_2_application/ports/${def.entityId}Port.defs.ts`;
+    const port = record(record(parseDefsText((await reader.read(portRef)) ?? '')).data);
+    const functions = Array.isArray(port.functions) ? port.functions.map(record) : null;
+    if (!functions) { errors.push(`port def ${portRef} does not list its functions`); continue; }
+    const mapped: AssemblyPortFn[] = functions.map(fn => {
+      const returns = text(fn.returns);
+      const shape = /\{[^}]*\bRow\[\]/u.test(returns) ? 'page' : returns.includes('Row[]') ? 'list' : /\bRow\b/u.test(returns) ? 'one' : 'none';
+      const params = Array.isArray(fn.params) ? fn.params.map(record).map(param => ({ name: text(param.name), type: text(param.type) || 'unknown', ...(param.optional === true ? { optional: true } : {}) })) : [];
+      return { name: text(fn.function), params, returns: returns || 'unknown', shape, nullable: returns.includes('null') };
+    });
+    if (mapped.some(fn => !fn.name)) errors.push(`port def ${portRef} has a function without a name`);
+    derived.push({ entityId: def.entityId, fields: computed, functions: mapped, portEntities });
+  }
+  const dependency = derivedDependencyStop(derived);
+  if (dependency) errors.push(dependency);
   if (errors.length) return { input: null, errors };
-  return { input: { moduleName, project, entities, grants, events }, errors: [] };
+  return { input: { moduleName, project, entities, grants, events, ...(derived.some(item => item.fields.length > 0) ? { derived } : {}) }, errors: [] };
 }
