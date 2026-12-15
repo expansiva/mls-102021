@@ -122,6 +122,9 @@ test('fleet mdm adapter tests compile, skip without the database, and a second w
       assert.match(emitted.source, /const ROLE_DETAILS: Record<string, string \| number \| boolean> = \{/u);
       assert.match(emitted.source, /\$2 = ANY\(/u);
       assert.equal(emitted.source.includes('TABLES.tag)'), false, name);
+      // d1_473 s5b r2: the login index is unique per (namespace, tag, module): no fixed e-mail, one e-mail per seed made from the id.
+      assert.equal(/driver\.one@/u.test(emitted.source), false, name);
+      assert.match(emitted.source, /const email = label \+ '-' \+ mdmId \+ '@example\.com';/u);
       if (name === 'Veiculo') {
         assert.match(emitted.source, /"plate": "sample-plate"/u);
         assert.match(emitted.source, /"year": 2020/u);

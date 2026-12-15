@@ -300,7 +300,9 @@ async function sqlRoleTags(mdmId: string, roleTag: string): Promise<number> {
   return found.rows.length;
 }
 
-async function seedLogin(mdmId: string, email: string): Promise<void> {
+/** The login index is unique on (namespace, tag, module): every seed gets its own e-mail, made from the label and the id, and returns it. */
+async function seedLogin(mdmId: string, label: string): Promise<string> {
+  const email = label + '-' + mdmId + '@example.com';
   await ctx.data.mdmTag.insert({
     record: {
       id: mdmId + ':' + email,
@@ -314,6 +316,7 @@ async function seedLogin(mdmId: string, email: string): Promise<void> {
       createdAt: NOW,
     },
   });
+  return email;
 }
 
 function isPlatformError(error: unknown): boolean {
@@ -401,10 +404,10 @@ function readByIdTest(title: string, fn: AdapterFunction, ctx: RenderCtx): strin
   return `test(${JSON.stringify(`${title} returns the role row and null otherwise`)}, { skip: !optedIn && skipReason }, async () => {
   const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'with-role', ${login ? 'true' : 'false'});
   const withoutRole = await seedBare(${JSON.stringify(ctx.subtype)}, 'no-role');
-  ${login ? `await seedLogin(withRole, 'driver.one@example.com');` : ''}
+  ${login ? `const email = await seedLogin(withRole, 'driver');` : ''}
   const found = await adapter.${fn.function}(withRole);
   assert.equal(found?.id, withRole);
-  ${login ? `assert.equal(readMapped(found as unknown as Record<string, unknown>, ${JSON.stringify(loginPath(ctx.fields))}), 'driver.one@example.com');` : ''}
+  ${login ? `assert.equal(readMapped(found as unknown as Record<string, unknown>, ${JSON.stringify(loginPath(ctx.fields))}), email);` : ''}
   assert.equal(await adapter.${fn.function}(withoutRole), null);
   assert.equal(await adapter.${fn.function}('00000000-0000-4000-8000-000000009999'), null);
 });`;
@@ -425,12 +428,12 @@ function locateUsersTest(title: string, fn: AdapterFunction, ctx: RenderCtx): st
   return `test(${JSON.stringify(`${title} lists the row that carries the role`)}, { skip: !optedIn && skipReason }, async () => {
   const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'user-one', false);
   await seedBare(${JSON.stringify(ctx.subtype)}, 'user-two');
-  ${login ? `await seedLogin(withRole, 'driver.one@example.com');` : ''}
+  ${login ? `const email = await seedLogin(withRole, 'driver');` : ''}
   const page = await adapter.${fn.function}(${statusAllArgs(fn)});
   const ids = page.items.map((row: { id: string }) => row.id);
   assert.equal(ids.includes(withRole), true);
   ${login ? `const hit = page.items.find((row: { id: string }) => row.id === withRole);
-  assert.equal(readMapped(hit as unknown as Record<string, unknown>, ${JSON.stringify(loginPath(ctx.fields))}), 'driver.one@example.com');` : ''}
+  assert.equal(readMapped(hit as unknown as Record<string, unknown>, ${JSON.stringify(loginPath(ctx.fields))}), email);` : ''}
 });`;
 }
 
