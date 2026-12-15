@@ -102,6 +102,8 @@ export interface Fase3State {
   project: number;
   /** `/fase3 <route>`: step 1 of this route only. No decision, no use cases, no step 4. */
   only?: string;
+  /** `/fase3 until=needs|decide`: stop after step 1, or after the decision (step 2). A later run resumes from the saved state. */
+  until?: 'needs' | 'decide';
   routes: Fase3RouteRow[];
   decision?: Fase3Decision;
   usecases?: Fase3UsecaseRow[];
@@ -127,7 +129,9 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1 <module> /fase3.');
   if (tokens.length > 3) return refusalIntents(agent, context, `Unexpected extra argument: ${tokens.slice(3).join(' ')}.`);
   const moduleName = tokens[0];
-  const only = tokens[2] ?? '';
+  const stage = /^until=(needs|decide)$/u.exec(tokens[2] ?? '');
+  const until = stage ? (stage[1] as 'needs' | 'decide') : undefined;
+  const only = stage ? '' : tokens[2] ?? '';
   if (!/^[a-z][A-Za-z0-9]*$/u.test(moduleName)) return refusalIntents(agent, context, `Invalid module name: ${moduleName}`);
   const project = Number(mls.actualProject || 0);
   if (!Number.isInteger(project) || project <= 0) return refusalIntents(agent, context, 'No open project.');
@@ -152,6 +156,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     lastStep: 0,
     project,
     ...(only ? { only } : {}),
+    ...(until ? { until } : {}),
     routes,
     decision: !only && routes.every(row => row.status === 'kept') ? previous?.decision : undefined,
   };
@@ -160,6 +165,10 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const prompt = JSON.stringify({ moduleName, project });
   if (!pending.length) {
     await finish(state, inventory);
+    if (!only && until !== 'needs') {
+      const next = await resumeSteps(context, state, prompt);
+      if (next) return [opened(agent, context, moduleName, project), ...next];
+    }
     return [opened(agent, context, moduleName, project), addStep(context, closedStep(prompt, reportText(state)), true)];
   }
   const fan = addStep(context, fanoutStep(prompt, pending.length), true);
@@ -295,7 +304,7 @@ async function runJoin(
     ];
   }
   const inventory = await readInventoryFromStor(project, moduleName);
-  const halted = state.routes.some(row => row.status === 'failed' || row.status === 'pending') || !state.active || state.only !== undefined;
+  const halted = state.routes.some(row => row.status === 'failed' || row.status === 'pending') || !state.active || state.only !== undefined || state.until === 'needs';
   await finish(state, inventory, halted);
   if (halted) return [done(context, parentStep, step, hookSequential, state.routes.some(row => row.status === 'failed') ? 'failed' : 'completed', reportText(state))];
   return [
@@ -359,9 +368,14 @@ async function afterDecide(
       return [done(context, parentStep, step, hookSequential, 'failed', errors.join('; '))];
     }
     state.decision = decisionState('accepted', attempts, [], parsed.decisions, parsed.samePurposePairs, call);
+    const report = decisionReport(parsed.decisions, parsed.samePurposePairs, state.decision.model, state.decision.cost);
+    if (state.until === 'decide') {
+      state.active = false;
+      await writeState(state);
+      return [done(context, parentStep, step, hookSequential, 'completed', report)];
+    }
     const pending = openUsecases(state);
     await writeState(state);
-    const report = decisionReport(parsed.decisions, parsed.samePurposePairs, state.decision.model, state.decision.cost);
     if (!pending.length) {
       return [
         done(context, parentStep, step, hookSequential, 'completed', report),
@@ -601,6 +615,34 @@ function callersCovered(state: Fase3State, row: Fase3UsecaseRow): boolean {
   });
 }
 
+/**
+ * Every route is settled and the saved state may hold work for a later step: a run with nothing to ask in step 1 resumes there.
+ * The decision first; then the use cases still open; then step 4. Returns null when nothing is left (or `until=decide` already has its decision).
+ */
+async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State, prompt: string): Promise<mls.msg.AgentIntent[] | null> {
+  const standalone = (step: mls.msg.AIAgentStep): mls.msg.AIAgentStep => ({
+    ...step,
+    status: 'waiting_human_input',
+    planning: { ...(step.planning as NonNullable<mls.msg.AIAgentStep['planning']>), dependsOn: [] },
+  });
+  if (state.decision?.status !== 'accepted') {
+    if (state.routes.some(row => row.status === 'failed' || row.status === 'pending')) return null;
+    return [addStep(context, standalone(decideStep(prompt)), true)];
+  }
+  if (state.until === 'decide') return null;
+  const pending = openUsecases(state);
+  await writeState(state);
+  if (pending.length) {
+    const fan = addStep(context, usecaseFanoutStep(prompt, pending.length), true);
+    return [
+      { ...fan, executionMode: { type: 'parallel', args: pending, maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
+      addStep(context, usecaseJoinStep(prompt), true),
+    ];
+  }
+  if (state.routes.some(row => (row.status === 'accepted' || row.status === 'kept') && !row.ready)) return [addStep(context, standalone(endpointsStep(prompt)), true)];
+  return null;
+}
+
 function openUsecases(state: Fase3State): string[] {
   const rows: Fase3UsecaseRow[] = [];
   const seen = new Set<string>();
@@ -721,7 +763,7 @@ function toDef(inventory: ModuleInventory, row: Fase3RouteRow): L1EndpointDef {
 }
 
 function routeRow(routeId: string, page: string, key: string, previous: Fase3State | null, named: boolean): Fase3RouteRow {
-  const prior = previous?.routes.find(row => row.routeId === routeId && row.status === 'accepted');
+  const prior = previous?.routes.find(row => row.routeId === routeId && (row.status === 'accepted' || row.status === 'kept'));
   if (prior && prior.key === key && !named) return { ...prior, reason: 'kept', status: 'kept', errors: [] };
   const reason = named && prior && prior.key === key ? 'redo: target' : prior ? 'redo: package changed' : 'new';
   return { routeId, page, key, reason, status: 'pending', attempts: 0, errors: [] };

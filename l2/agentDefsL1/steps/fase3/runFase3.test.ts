@@ -786,3 +786,42 @@ void test('fase3 flattens a nested output type into dotted leaves and accepts wa
   assert.ok(checkNeeds(facts, [short] as never).some(error => error.includes('vehicle.details.assetVehicle.plate is not in wants')));
 });
 
+void test('fase3 until=needs stops after step 1, and a later run resumes at the decision, which stops with until=decide', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const first = `@@agentDefsL1 ${MODULE} /fase3 until=needs`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(first), first);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer(goodSave) } as mls.msg.AIAgentStep, 2);
+  await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 3, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.load` }), interaction: answer(goodLoad) } as mls.msg.AIAgentStep, 3);
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 4);
+  assert.equal(joined.some(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide'), false);
+  assert.equal((await readState(PROJECT, MODULE))?.until, 'needs');
+
+  // Every route is kept now: the next run asks nothing in step 1 and resumes at the decision, with no dependency on a join that is not there.
+  const second = `@@agentDefsL1 ${MODULE} /fase3 until=decide`;
+  const resumed = await agent.beforePromptImplicit!(meta(), context(second), second);
+  const decide = resumed.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide') as { step: mls.msg.AIAgentStep };
+  assert.ok(decide, JSON.stringify(resumed).slice(0, 300));
+  assert.deepEqual(decide.step.planning?.dependsOn, []);
+  const accepted = await agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide.step,
+    stepId: 5,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'loadWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'new', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 6);
+  assert.equal(accepted.some(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-usecase'), false);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.decision?.status, 'accepted');
+  assert.equal(state?.active, false);
+  // A run without until continues from the saved decision into step 3.
+  const third = `@@agentDefsL1 ${MODULE} /fase3`;
+  const onward = await agent.beforePromptImplicit!(meta(), context(third), third);
+  const usecaseFan = onward.find(item => (item as { step?: { progress?: unknown; planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-usecase' && (item as { step?: { progress?: unknown } }).step?.progress) as { executionMode?: { args: string[] } };
+  assert.deepEqual(usecaseFan.executionMode?.args.sort(), ['loadWidgets', 'saveWidget']);
+});
+
