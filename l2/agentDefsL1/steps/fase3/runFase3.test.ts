@@ -311,9 +311,10 @@ void test('fase3 stops when the call limit is already spent', async () => {
   assert.ok(state);
   const short = `${MODULE}.rows.save`.replaceAll('.', '--');
   const unitKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: short, extension: '.json' });
-  const unit = JSON.parse(host.files[unitKey].content) as { calls: number };
-  unit.calls = state.limit;
-  host.files[unitKey].content = `${JSON.stringify(unit)}\n`;
+  void unitKey;
+  // The budget of the round is spent: the repair of the refused route needs one more call and is cut.
+  const stateFile = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'fase3', extension: '.json' });
+  host.files[stateFile].content = `${JSON.stringify({ ...state, limit: 0 })}\n`;
   const stopped = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 3);
   assert.match(JSON.stringify(stopped), /FASE3_CALL_LIMIT/);
   assert.equal(stopped.some(item => (item as { executionMode?: { args?: string[] } }).executionMode?.args), false);
@@ -718,13 +719,16 @@ void test('fase3 runs the whole dispatch to ready, returns a route once, and sto
   const limited = await readState(PROJECT, MODULE);
   const saveKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: `${MODULE}.rows.save`.replaceAll('.', '--'), extension: '.json' });
   const saveUnit = JSON.parse(host.files[saveKey].content) as { calls: number; status: string; attempts: number };
-  saveUnit.calls = limited!.limit;
+  saveUnit.calls = 1;
   saveUnit.status = 'repair';
   saveUnit.attempts = 1;
   host.files[saveKey].content = `${JSON.stringify(saveUnit)}\n`;
+  // The budget of the round is spent (limit 0): the repair that needs one more call is cut.
+  const limitFile = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'fase3', extension: '.json' });
+  host.files[limitFile].content = `${JSON.stringify({ ...limited, limit: 0 })}\n`;
   const stopped = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 15);
   assert.match(JSON.stringify(stopped), /FASE3_CALL_LIMIT/);
-  assert.match((await readState(PROJECT, MODULE))?.stopped ?? '', new RegExp(`stopped after ${limited!.limit} calls`));
+  assert.match((await readState(PROJECT, MODULE))?.stopped ?? '', /stopped after 0 calls/);
   assert.equal((await readState(PROJECT, MODULE))?.routes.find(row => row.routeId.endsWith('.save'))?.status, 'unavailable');
 });
 
@@ -1037,12 +1041,14 @@ void test('fase3 a repair already sent is not asked again by the use-case join, 
   assert.equal((sent[0] as { type: string }).type, 'prompt_ready');
   const waiting = await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, usecaseJoin.step, 13);
   assert.equal(waiting.some(item => item.type === 'add-step'), false, JSON.stringify(waiting).slice(0, 400));
-  assert.match(JSON.stringify(waiting), /waiting for the repair answer of: saveWidget/);
+  assert.match(JSON.stringify(waiting), /waiting for the answer of: saveWidget/);
 
-  // The next run keeps the accepted use case (no call, unit untouched) and starts the other again.
+  // The next run keeps the accepted use case and the one with a call in flight: nothing is reset, nothing is asked, the round stays open with the reason.
   const again = await agent.beforePromptImplicit!(meta(), context(command), command);
-  const resumedFan = again.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { executionMode?: { args: string[] } };
-  assert.deepEqual(resumedFan.executionMode?.args, ['saveWidget']);
+  assert.equal(again.some(item => (item as { step?: { progress?: unknown } }).step?.progress !== undefined), false);
+  assert.match((await readState(PROJECT, MODULE))?.stopped ?? '', /waiting for the answer of: saveWidget/);
+  const flying = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: 'usecase-saveWidget', extension: '.json' })].content) as { calls: number; attempts: number };
+  assert.equal(flying.calls > flying.attempts, true, 'the unit in flight is not reset');
   const listUnit = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: 'usecase-listWidgets', extension: '.json' })].content) as { status: string };
   assert.equal(listUnit.status, 'accepted');
 });
@@ -1091,6 +1097,15 @@ void test('fase3 a resumed run with every use case settled joins them in place a
   assert.match(host.files[listKey]?.content ?? '', /listWidgets/);
   const state = await readState(PROJECT, MODULE);
   assert.equal(state?.usecases?.every(row => row.status === 'accepted'), true);
+  // An accepted use case whose artifact is not rendered is an error of the round: no step 4, and the reason is written (d1_475 s2).
+  const unitKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: 'usecase-listWidgets', extension: '.json' });
+  const unitBody = JSON.parse(host.files[unitKey].content) as Record<string, unknown>;
+  delete unitBody.def;
+  host.files[unitKey].content = `${JSON.stringify(unitBody)}\n`;
+  delete host.files[listKey];
+  const broken = await agent.beforePromptImplicit!(meta(), context(command), command);
+  assert.equal(broken.some(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-endpoints'), false);
+  assert.match((await readState(PROJECT, MODULE))?.stopped ?? '', /accepted without artifact: listWidgets/);
 });
 
 // d1_474 s6o (real run, 15/12): `calls=<n>` is the agent's own cap, and a route step 4 returned is redone by code before step 1 is asked again.
@@ -1334,9 +1349,14 @@ void test('fase3 a route is sent twice at most, even when a repair wave starts b
   const routeId = `${MODULE}.rows.save`;
   const send = async (stepId: number) => JSON.stringify(await agent.beforePromptStep!(meta(), context(''), fan.step, { stepId } as mls.msg.AIAgentStep, stepId, routeId));
   assert.match(await send(3), /prompt_ready/);
-  assert.match(await send(4), /prompt_ready/);
-  // The third wave starts with no answer read yet: the child refuses before the model.
-  assert.doesNotMatch(await send(5), /prompt_ready/);
-  assert.doesNotMatch(await send(6), /prompt_ready/);
+  // The second wave starts with no answer read yet: the child waits for the call in flight and does not prompt again.
+  const waiting = await send(4);
+  assert.doesNotMatch(waiting, /prompt_ready/);
+  assert.match(waiting, /waiting for the answer of/);
+  // The answer is read (refused): the repair is asked once; the next wave, before its answer, waits again.
+  const bad = [{ needId: 'save', purpose: 'Drop this', params: [], wants: ['widget.id'], writes: false, rules: ['keep'], interpretations: [], paging: null }];
+  await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 5, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(bad) } as mls.msg.AIAgentStep, 5);
+  assert.match(await send(6), /prompt_ready/);
+  assert.doesNotMatch(await send(7), /prompt_ready/);
 });
 

@@ -7,6 +7,7 @@ import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.j
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { legacyDefFiles } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION, type L1Authority, type L1Call, type L1EndpointDef, type L1NamedDef, type L1Need, type L1Unavailable, type L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { askUnit, inFlight, planWave, roundSettled, waitingReason, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { closeRoute, unavailableOf } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
 import {
   WRITE_DECISION,
@@ -110,6 +111,8 @@ export interface Fase3State {
   stopped?: string;
   /** `/fase3 calls=<n>`: the model calls this round may send. The `limit` is this number. */
   cap?: number;
+  /** The wave a repair join schedules next, per kind of unit. Written only once a repair wave was scheduled. */
+  waves?: { routes?: number; usecases?: number };
   lastStep: number;
   project: number;
   /** `/fase3 <route>`: step 1 of this route only. No decision, no use cases, no step 4. */
@@ -210,11 +213,26 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   await writeState(state);
   // A new decision may name its use cases again: the units of the old one are not its answers.
   if (redecide) for (const name of new Set((previous?.decision?.decisions ?? []).map(item => item.usecase))) await writeUnit(project, moduleName, usecaseShort(name), emptyUnit());
+  // A route whose prompt of an open round is still in flight keeps its unit: it is not reset and not asked again (its answer is not read here).
+  const waitingRoutes: string[] = [];
   for (const row of routes) {
-    if (row.status === 'pending') await writeUnit(project, moduleName, routeShort(row.routeId), emptyUnit());
+    if (row.status !== 'pending') continue;
+    const unit = await readUnit(project, moduleName, routeShort(row.routeId));
+    if (unit && inFlight(unit)) {
+      waitingRoutes.push(row.routeId);
+      continue;
+    }
+    await writeUnit(project, moduleName, routeShort(row.routeId), emptyUnit());
   }
-  const pending = routes.filter(row => row.status === 'pending').map(row => row.routeId);
+  const pending = routes.filter(row => row.status === 'pending' && !waitingRoutes.includes(row.routeId)).map(row => row.routeId);
   const prompt = JSON.stringify({ moduleName, project });
+  if (waitingRoutes.length && !pending.length) {
+    const reason = waitingReason(waitingRoutes);
+    state.stopped = reason;
+    state.active = false;
+    await writeState(state);
+    return [opened(agent, context, moduleName, project), addStep(context, closedStep(prompt, reason), true)];
+  }
   if (!pending.length) {
     await finish(state, inventory);
     if (!only && until !== 'needs') {
@@ -258,7 +276,8 @@ export async function beforeFase3(
   const file = (await readUnit(project, moduleName, routeShort(routeId))) ?? emptyUnit();
   // One call plus one repair. The child refuses before the prompt so a late wave cannot spend another call. It counts the calls sent, not the
   // answers read: the host may run a repair wave's join before the answers of the wave are read (measured 15/12: 3 routes called 5 times).
-  if (file.attempts >= 2 || file.calls >= 2) return [done(context, parentStep, step, hookSequential, 'completed', `${routeId}: repair exhausted`)];
+  const asked = askUnit(file);
+  if (!asked.ask) return [done(context, parentStep, step, hookSequential, 'completed', asked.why === 'waiting' ? `${routeId}: ${waitingReason([routeId])}` : `${routeId}: repair exhausted`)];
   const repair = (await readState(project, moduleName))?.routes.find(row => row.routeId === routeId);
   const errors = file.status === 'repair' && file.errors.length ? file.errors : repair?.status === 'repair' ? repair.errors : [];
   const cappedRoute = await capZeroReason(project, moduleName, `step 1 (${routeId})`);
@@ -352,19 +371,35 @@ async function runJoin(
   await mergeRouteFiles(state);
   recount(state);
   await writeCbCost(state);
-  const repair = state.routes.filter(row => row.status === 'repair' && row.attempts < 2);
-  if (repair.length) {
-    const budget = fitBudget(state, repair);
-    for (const row of budget.cut) await cutRoute(state, row);
+  const wave = state.waves?.routes ?? 1;
+  const plan = planWave(routeUnits(state), { wave, room: state.limit - state.calls });
+  if (plan.kind === 'wait') {
+    // A repair is in flight: the join leaves the round open and schedules nothing (the answer is read by the hook of its child).
     await writeState(state);
     await writeCbCost(state);
-    if (budget.run.length) {
+    return [done(context, parentStep, step, hookSequential, 'completed', waitingReason(plan.waiting))];
+  }
+  if (plan.kind === 'ceiling') {
+    for (const name of plan.open) {
+      const row = state.routes.find(item => item.routeId === name);
+      if (row) await cutRoute(state, row, `FASE3_WAVE_CEILING: stopped after ${wave} waves`);
+    }
+  }
+  if (plan.kind === 'repair') {
+    for (const name of plan.cut) {
+      const row = state.routes.find(item => item.routeId === name);
+      if (row) await cutRoute(state, row);
+    }
+    if (plan.run.length) state.waves = { ...state.waves, routes: wave + 1 };
+    await writeState(state);
+    await writeCbCost(state);
+    if (plan.run.length) {
       const prompt = step.prompt || '';
-      const fan = addStep(context, fanoutStep(prompt, budget.run.length));
+      const fan = addStep(context, fanoutStep(prompt, plan.run.length));
       return [
-        { ...fan, executionMode: { type: 'parallel', args: budget.run.map(row => row.routeId), maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
+        { ...fan, executionMode: { type: 'parallel', args: plan.run, maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
         addStep(context, joinStep(prompt)),
-        done(context, parentStep, step, hookSequential, 'completed', `repair: ${budget.run.map(row => row.routeId).join(', ')}`),
+        done(context, parentStep, step, hookSequential, 'completed', `repair: ${plan.run.join(', ')}`),
       ];
     }
   }
@@ -493,7 +528,8 @@ async function beforeUsecase(
   const moduleName = String(body.moduleName ?? '');
   const name = String(body.usecase ?? body.arg ?? '');
   const file = (await readUnit(project, moduleName, usecaseShort(name))) ?? emptyUnit();
-  if (file.attempts >= 2 || file.calls >= 2) return [done(context, parentStep, step, hookSequential, 'completed', `${name}: repair exhausted`)];
+  const askedUse = askUnit(file);
+  if (!askedUse.ask) return [done(context, parentStep, step, hookSequential, 'completed', askedUse.why === 'waiting' ? `${name}: ${waitingReason([name])}` : `${name}: repair exhausted`)];
   const state = await readState(project, moduleName);
   if (!state?.decision) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 decision is missing')];
   const row = state.usecases?.find(item => item.name === name);
@@ -580,35 +616,54 @@ async function runUsecaseJoin(
   recount(state);
   await writeCbCost(state);
   const rows = state.usecases ?? [];
-  // A repair already sent (two calls) whose answer is not read yet is not asked again: the host may run this join before it reads the answers (measured 15/12: three waves in a loop).
-  const repair = rows.filter(row => row.status === 'repair' && row.attempts < 2 && (row.modelCalls ?? 0) < 2);
-  const inFlight = rows.filter(row => row.status === 'repair' && row.attempts < 2 && (row.modelCalls ?? 0) >= 2);
-  if (repair.length) {
-    const budget = fitBudget(state, repair);
-    for (const row of budget.cut) await cutUsecase(state, row);
+  // The host may run this join before it reads the answers of the repair wave (measured 15/12: three waves in a loop): a unit with a call in
+  // flight is not asked again, and the round is not closed while one is.
+  const wave = state.waves?.usecases ?? 1;
+  const plan = planWave(usecaseUnits(state), { wave, room: state.limit - state.calls });
+  if (plan.kind === 'ceiling') {
+    for (const name of plan.open) {
+      const row = rows.find(item => item.name === name);
+      if (row) await cutUsecase(state, row, `FASE3_WAVE_CEILING: stopped after ${wave} waves`);
+    }
+  }
+  if (plan.kind === 'repair') {
+    for (const name of plan.cut) {
+      const row = rows.find(item => item.name === name);
+      if (row) await cutUsecase(state, row);
+    }
+    if (plan.run.length) state.waves = { ...state.waves, usecases: wave + 1 };
     await writeState(state);
     await writeCbCost(state);
-    if (budget.run.length) {
+    if (plan.run.length) {
       const prompt = JSON.stringify({ moduleName, project });
-      const fan = addStep(context, usecaseFanoutStep(prompt, budget.run.length));
+      const fan = addStep(context, usecaseFanoutStep(prompt, plan.run.length));
       return [
-        { ...fan, executionMode: { type: 'parallel', args: budget.run.map(row => row.name), maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
+        { ...fan, executionMode: { type: 'parallel', args: plan.run, maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
         addStep(context, usecaseJoinStep(prompt)),
-        done(context, parentStep, step, hookSequential, 'completed', `repair: ${budget.run.map(row => row.name).join(', ')}`),
+        done(context, parentStep, step, hookSequential, 'completed', `repair: ${plan.run.join(', ')}`),
       ];
     }
   }
   await writeUsecaseDefs(state);
   await writeState(state);
   const trace = [usecaseReport(rows), state.stopped].filter(Boolean).join('\n');
-  if (inFlight.length) {
+  const waiting = plan.kind === 'wait' || plan.kind === 'repair' || plan.kind === 'ceiling' ? plan.waiting : [];
+  if (waiting.length) {
     // Step 4 waits: the answers arrive in the unit files and the next run joins them without a call (`resumeSteps`).
-    return [done(context, parentStep, step, hookSequential, 'completed', `${trace}\nwaiting for the repair answer of: ${inFlight.map(row => row.name).join(', ')}`)];
+    return [done(context, parentStep, step, hookSequential, 'completed', `${trace}\n${waitingReason(waiting)}`)];
   }
   return [
     done(context, parentStep, step, hookSequential, 'completed', trace),
     addStep(context, endpointsStep(step.prompt || '')),
   ];
+}
+
+/** The `.defs.ts` of an accepted use case is in the stor. An `extend` whose callers are not all covered is not written on purpose. */
+function usecaseArtifactRendered(state: Fase3State, name: string): boolean {
+  const row = state.usecases?.find(item => item.name === name);
+  if (!row || (row.reason === 'extend' && !callersCovered(state, row))) return true;
+  const file = mls.stor.files[mls.stor.getKeyToFile({ project: state.project, level: 1, folder: `${state.moduleName}/layer_2_application/usecases`, shortName: name, extension: '.defs.ts' })] as StorFile | undefined;
+  return Boolean(file) && file?.status !== 'deleted';
 }
 
 async function writeUsecaseDefs(state: Fase3State): Promise<void> {
@@ -737,12 +792,18 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
   }
   if (state.until === 'decide') return null;
   const pending: string[] = [];
+  const waiting: string[] = [];
   let settled = 0;
   for (const name of openUsecases(state)) {
-    // A unit that is settled (accepted, or failed after two answers) is kept: it was paid for and a failure is not asked a third time. Anything else starts again.
+    // A unit that is settled (accepted, or failed after two answers) is kept: it was paid for and a failure is not asked a third time.
+    // A unit with a prompt in flight is kept too: it is not reset and not asked again. Anything else starts again.
     const unit = await readUnit(state.project, state.moduleName, usecaseShort(name));
     if (unit?.status === 'accepted' || unit?.status === 'failed') {
       settled += 1;
+      continue;
+    }
+    if (unit && inFlight(unit)) {
+      waiting.push(name);
       continue;
     }
     pending.push(name);
@@ -756,12 +817,27 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
       addStep(context, usecaseJoinStep(prompt), true),
     ];
   }
+  if (waiting.length) {
+    // The round is still open: nothing to ask, the answers are not read here, and step 4 is not scheduled.
+    state.stopped = waitingReason(waiting);
+    state.active = false;
+    await writeState(state);
+    return [addStep(context, closedStep(prompt, state.stopped), true)];
+  }
   if (settled) {
     // Every unit is settled: join them here. A join step of its own would end the run, and the step it adds is refused (HTTP 409: the parent is completed; measured 15/12).
     await mergeUsecaseFiles(state);
     recount(state);
     await writeCbCost(state);
     await writeUsecaseDefs(state);
+    // An accepted use case whose artifact is not rendered is an error of the round, not a valid state (d1_474: the commit with the Ficha in `repair`).
+    const round = roundSettled(usecaseUnits(state), name => usecaseArtifactRendered(state, name));
+    if (round.withoutArtifact.length) {
+      state.stopped = `accepted without artifact: ${round.withoutArtifact.join(', ')}`;
+      state.active = false;
+      await writeState(state);
+      return [addStep(context, closedStep(prompt, state.stopped), true)];
+    }
     await writeState(state);
     return [addStep(context, standalone(endpointsStep(prompt)), true)];
   }
@@ -912,8 +988,17 @@ function fitBudget<T>(state: Fase3State, items: T[]): { run: T[]; cut: T[] } {
   return { run: items.slice(0, fit), cut: items.slice(fit) };
 }
 
-async function cutRoute(state: Fase3State, row: Fase3RouteRow): Promise<void> {
-  const message = `FASE3_CALL_LIMIT: stopped after ${state.limit} calls`;
+/** The units of a wave as the auxiliary sees them: `calls` prompts sent, `attempts` answers read. */
+function routeUnits(state: Fase3State): WaveUnit[] {
+  return state.routes.map(row => ({ name: row.routeId, status: row.status, calls: row.modelCalls ?? 0, attempts: row.attempts }));
+}
+
+function usecaseUnits(state: Fase3State): WaveUnit[] {
+  return (state.usecases ?? []).map(row => ({ name: row.name, status: row.status, calls: row.modelCalls ?? 0, attempts: row.attempts }));
+}
+
+async function cutRoute(state: Fase3State, row: Fase3RouteRow, because = `FASE3_CALL_LIMIT: stopped after ${state.limit} calls`): Promise<void> {
+  const message = because;
   row.status = 'unavailable';
   row.errors = [message];
   row.ready = false;
@@ -934,8 +1019,8 @@ async function cutRoute(state: Fase3State, row: Fase3RouteRow): Promise<void> {
   });
 }
 
-async function cutUsecase(state: Fase3State, row: Fase3UsecaseRow): Promise<void> {
-  const message = `FASE3_CALL_LIMIT: stopped after ${state.limit} calls`;
+async function cutUsecase(state: Fase3State, row: Fase3UsecaseRow, because = `FASE3_CALL_LIMIT: stopped after ${state.limit} calls`): Promise<void> {
+  const message = because;
   row.status = 'failed';
   row.errors = [message];
   row.attempts = Math.max(row.attempts, 2);
