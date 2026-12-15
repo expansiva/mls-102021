@@ -1,0 +1,400 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/usecases.ts" enhancement="_blank"/>
+
+import type { DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
+import type { PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { validateL1Usecase } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
+import {
+  L1_DEFS_SCHEMA_VERSION,
+  type L1Check,
+  type L1Compute,
+  type L1Event,
+  type L1Field,
+  type L1Read,
+  type L1Serves,
+  type L1UsecaseDef,
+  type L1Write,
+  type L1Authority,
+  type L1Paging,
+} from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+
+export const WRITE_USECASE = 'writeUsecase';
+
+const fieldSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['type'],
+  properties: {
+    type: { type: 'string' },
+    required: { type: 'boolean' },
+  },
+} as const;
+
+const readSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['as', 'entity', 'store', 'capability', 'port', 'function'],
+  properties: {
+    as: { type: 'string' },
+    entity: { type: 'string' },
+    store: { type: 'string' },
+    capability: { type: 'string' },
+    port: { type: 'string' },
+    function: { type: 'string' },
+  },
+} as const;
+
+const writeSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['entity', 'store', 'operation', 'port', 'function'],
+  properties: {
+    entity: { type: 'string' },
+    store: { type: 'string' },
+    operation: { type: 'string' },
+    port: { type: 'string' },
+    function: { type: 'string' },
+  },
+} as const;
+
+export const WRITE_USECASE_PARAMETERS = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['usecaseId', 'purpose', 'input', 'output', 'actor', 'reads', 'checks', 'computes', 'writes', 'events', 'authority', 'serves'],
+  properties: {
+    usecaseId: { type: 'string' },
+    purpose: { type: 'string' },
+    input: { type: 'object', additionalProperties: fieldSchema },
+    output: { type: 'object', additionalProperties: fieldSchema },
+    actor: { type: 'object', additionalProperties: { type: 'string' } },
+    reads: { type: 'array', items: readSchema },
+    checks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['rule', 'when', 'error'],
+        properties: {
+          rule: { type: 'string' },
+          when: { type: 'string' },
+          error: { type: 'number', enum: [404, 403] },
+        },
+      },
+    },
+    computes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          field: { type: 'string' },
+          rule: { type: 'string' },
+          formula: { type: 'string' },
+        },
+      },
+    },
+    writes: { type: 'array', items: writeSchema },
+    events: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['eventId'],
+        properties: { eventId: { type: 'string' } },
+      },
+    },
+    transaction: { type: 'string' },
+    authority: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['actor', 'grant', 'entity', 'access', 'disclosure', 'for'],
+        properties: {
+          actor: { type: 'string' },
+          grant: { type: 'string' },
+          entity: { type: 'string' },
+          access: { type: 'string' },
+          disclosure: { type: 'string' },
+          for: { type: 'string' },
+        },
+      },
+    },
+    serves: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['endpoint', 'needId', 'args'],
+        properties: {
+          endpoint: { type: 'string' },
+          needId: { type: 'string' },
+          args: { type: 'object', additionalProperties: { type: 'string' } },
+        },
+      },
+    },
+  },
+} as const;
+
+export interface UsecaseFacts {
+  ports: ReadonlyArray<{ port: string; function: string }>;
+  derived: readonly string[];
+  rules: readonly string[];
+  needs: readonly DecisionNeed[];
+  priorServes: readonly L1Serves[];
+}
+
+/** Needs of one use case, the whole L4, the ports, the hexagonal note, and the current def when extending. */
+export function renderUsecasePackage(
+  name: string,
+  needs: readonly DecisionNeed[],
+  l4Text: string,
+  ports: readonly PortFunction[],
+  hexagonal: string,
+  current: L1UsecaseDef | null,
+): string {
+  const needLines = needs.length
+    ? needs.map(need => JSON.stringify({
+      endpoint: need.endpoint,
+      needId: need.needId,
+      purpose: need.purpose,
+      params: need.params,
+      wants: need.wants,
+      writes: need.writes,
+      rules: need.rules,
+    })).join('\n')
+    : '(none)';
+  const portLines = ports.length
+    ? ports.map(port => `${port.port}.${port.name} (${port.input}) -> ${port.output}: ${port.description}`).join('\n')
+    : '(none)';
+  const sections = [
+    `# Use case ${name}`,
+    '# Needs',
+    needLines,
+    '# L4 of the module',
+    l4Text.trim(),
+    '# Port functions',
+    portLines,
+    '# Hexagonal',
+    hexagonal.trim(),
+  ];
+  if (current) {
+    sections.push('# Current def', JSON.stringify(current));
+  }
+  return sections.join('\n');
+}
+
+export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFunction[]): Pick<UsecaseFacts, 'ports' | 'derived' | 'rules'> {
+  const derived: string[] = [];
+  const rules = new Set<string>();
+  for (const entity of inventory.entities) {
+    for (const field of entity.fields) {
+      if (field.derived) derived.push(field.path);
+    }
+    for (const ruleId of entity.ruleIds) rules.add(ruleId);
+  }
+  for (const rule of inventory.rules) rules.add(rule.ruleId);
+  return {
+    ports: ports.map(port => ({ port: port.port, function: port.name })),
+    derived,
+    rules: [...rules],
+  };
+}
+
+/**
+ * The step-3 check. Does not choose a use case.
+ * An extend must keep every `serves` of the def already on disk.
+ */
+export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
+  const errors: string[] = [];
+  const ports = new Set(facts.ports.map(item => `${item.port}.${item.function}`));
+  for (const read of def.reads) {
+    if (!ports.has(`${read.port}.${read.function}`)) errors.push(`read ${read.port}.${read.function} is not a port function`);
+  }
+  for (const write of def.writes) {
+    if (!ports.has(`${write.port}.${write.function}`)) errors.push(`write ${write.port}.${write.function} is not a port function`);
+    const leaf = write.operation.split('.').pop() ?? write.operation;
+    if (facts.derived.some(path => path === write.operation || path === leaf || path.endsWith(`.${leaf}`))) {
+      errors.push(`derived ${write.operation} is written`);
+    }
+  }
+  const knownRules = new Set(facts.rules);
+  for (const check of def.checks) {
+    if (!knownRules.has(check.rule)) errors.push(`rule ${check.rule} is not in the L4`);
+  }
+  if (def.checks.some(check => check.error === 404 || check.error === 403)) {
+    if (!Object.prototype.hasOwnProperty.call(def.input, 'actor')) errors.push('record check must receive actor as an input argument');
+    const source = `${JSON.stringify(def.actor)} ${def.checks.map(check => check.when).join(' ')}`;
+    if (source.includes('session.')) errors.push('record check must not read the actor from the session');
+  }
+  for (const need of facts.needs) {
+    const hit = def.serves.find(item => item.endpoint === need.endpoint && item.needId === need.needId);
+    if (!hit) {
+      errors.push(`need ${need.endpoint} ${need.needId} has no serves`);
+      continue;
+    }
+    for (const param of need.params) {
+      const inputName = hit.args[param.name];
+      if (!inputName) errors.push(`param ${param.name} of ${need.needId} has no args`);
+      else if (!Object.prototype.hasOwnProperty.call(def.input, inputName)) errors.push(`args ${param.name} does not name an input`);
+    }
+    for (const want of need.wants) {
+      if (!Object.prototype.hasOwnProperty.call(def.output, want)) errors.push(`want ${want} is not in the output`);
+    }
+  }
+  for (const prior of facts.priorServes) {
+    if (!def.serves.some(item => item.endpoint === prior.endpoint && item.needId === prior.needId)) {
+      errors.push(`extend dropped serves ${prior.endpoint} ${prior.needId}`);
+    }
+  }
+  return errors;
+}
+
+export function parseWriteUsecase(payload: unknown): Record<string, unknown> {
+  const root = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+  const flexible = root.result as { toolName?: unknown; arguments?: unknown } | undefined;
+  let args: unknown = root.type === 'flexible' ? flexible?.arguments : root.arguments ?? root;
+  if (typeof args === 'string') args = JSON.parse(args);
+  const row = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {};
+  if (root.type === 'flexible' && flexible?.toolName !== WRITE_USECASE) throw new Error(`expected tool ${WRITE_USECASE}`);
+  for (const key of ['usecaseId', 'purpose', 'input', 'output', 'actor', 'reads', 'checks', 'computes', 'writes', 'events', 'authority', 'serves']) {
+    if (!Object.prototype.hasOwnProperty.call(row, key)) throw new Error(`writeUsecase requires ${key}`);
+  }
+  return row;
+}
+
+/** Stamps the three fields the model does not write, then checks the shape and the step-3 rules. */
+export function reviewUsecase(name: string, facts: UsecaseFacts, raw: Record<string, unknown>): { errors: string[]; def: L1UsecaseDef | null } {
+  const def = stampUsecase(name, raw);
+  const errors = [...validateL1Usecase(def), ...checkUsecase(facts, def)];
+  return { errors, def: errors.length ? null : def };
+}
+
+export function renderUsecase(def: L1UsecaseDef): string {
+  return `export const definition = ${JSON.stringify(def, null, 2)} as const;\n`;
+}
+
+export function usecaseReport(rows: ReadonlyArray<{ name: string; reason: string; model?: string; cost?: number }>): string {
+  return rows.map(row => {
+    const call = row.model ? ` model ${row.model} cost ${row.cost ?? 0}` : '';
+    return `${row.name}: ${row.reason}${call}`;
+  }).join('\n');
+}
+
+function stampUsecase(name: string, raw: Record<string, unknown>): L1UsecaseDef {
+  return {
+    artifactType: 'l1Usecase',
+    schemaVersion: L1_DEFS_SCHEMA_VERSION,
+    generatedBy: 'agentDefsL1',
+    usecaseId: name,
+    purpose: typeof raw.purpose === 'string' ? raw.purpose : '',
+    input: asFields(raw.input),
+    output: asFields(raw.output),
+    actor: asStringMap(raw.actor),
+    reads: asReads(raw.reads),
+    checks: asChecks(raw.checks),
+    computes: asComputes(raw.computes),
+    writes: asWrites(raw.writes),
+    events: asEvents(raw.events),
+    ...(raw.paging !== undefined ? { paging: asPaging(raw.paging) } : {}),
+    ...(typeof raw.transaction === 'string' ? { transaction: raw.transaction } : {}),
+    authority: asAuthority(raw.authority),
+    serves: asServes(raw.serves),
+  };
+}
+
+function asFields(value: unknown): Record<string, L1Field> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out: Record<string, L1Field> = {};
+  for (const [key, field] of Object.entries(value as Record<string, unknown>)) {
+    if (!field || typeof field !== 'object' || Array.isArray(field)) continue;
+    const row = field as Record<string, unknown>;
+    out[key] = typeof row.required === 'boolean' ? { type: String(row.type ?? ''), required: row.required } : { type: String(row.type ?? '') };
+  }
+  return out;
+}
+
+function asStringMap(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof item === 'string') out[key] = item;
+  }
+  return out;
+}
+
+function asReads(value: unknown): L1Read[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map(row => ({
+    as: String(row.as ?? ''),
+    entity: String(row.entity ?? ''),
+    store: String(row.store ?? ''),
+    capability: String(row.capability ?? ''),
+    port: String(row.port ?? ''),
+    function: String(row.function ?? ''),
+  }));
+}
+
+function asWrites(value: unknown): L1Write[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map(row => ({
+    entity: String(row.entity ?? ''),
+    store: String(row.store ?? ''),
+    operation: String(row.operation ?? ''),
+    port: String(row.port ?? ''),
+    function: String(row.function ?? ''),
+  }));
+}
+
+function asChecks(value: unknown): L1Check[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map(row => ({
+    rule: String(row.rule ?? ''),
+    when: String(row.when ?? ''),
+    error: (row.error === 403 || row.error === 404 ? row.error : 0) as 404 | 403,
+  }));
+}
+
+function asComputes(value: unknown): L1Compute[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map(row => ({
+    ...(typeof row.field === 'string' ? { field: row.field } : {}),
+    ...(typeof row.rule === 'string' ? { rule: row.rule } : {}),
+    ...(typeof row.formula === 'string' ? { formula: row.formula } : {}),
+  }));
+}
+
+function asEvents(value: unknown): L1Event[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map(row => ({ eventId: String(row.eventId ?? '') }));
+}
+
+function asPaging(value: unknown): L1Paging {
+  const row = isRecord(value) ? value : {};
+  return { order: typeof row.order === 'number' ? row.order : 0, as: typeof row.as === 'string' ? row.as : '' };
+}
+
+function asAuthority(value: unknown): L1Authority[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map(row => ({
+    actor: String(row.actor ?? ''),
+    grant: String(row.grant ?? ''),
+    entity: String(row.entity ?? ''),
+    access: String(row.access ?? ''),
+    disclosure: String(row.disclosure ?? ''),
+    for: String(row.for ?? ''),
+  }));
+}
+
+function asServes(value: unknown): L1Serves[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map(row => ({
+    endpoint: String(row.endpoint ?? ''),
+    needId: String(row.needId ?? ''),
+    args: asStringMap(row.args),
+  }));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}

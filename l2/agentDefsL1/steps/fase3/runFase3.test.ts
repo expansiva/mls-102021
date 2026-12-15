@@ -53,7 +53,7 @@ function installStudio(): { files: Record<string, StoredFile> } {
       localStor: { setContent: async (file: StoredFile, value: { content?: string | null }) => { file.content = value.content || ''; return true; } },
     },
   };
-  for (const name of ['prompt', 'promptDecide', 'hexagonal']) {
+  for (const name of ['prompt', 'promptDecide', 'promptUsecase', 'hexagonal']) {
     const stored = blankFile({ project: 102021, level: 2, folder: 'agentDefsL1/steps/fase3', shortName: name, extension: '.md' });
     stored.content = readFileSync(fileURLToPath(new URL(`./${name}.md`, import.meta.url)), 'utf8');
     stored.status = 'changed';
@@ -363,7 +363,11 @@ void test('fase3 decide runs after the join, sees the catalog, and does not run 
   const state = await readState(PROJECT, MODULE);
   assert.equal(state?.decision?.status, 'accepted');
   assert.equal(state?.decision?.model, 'grok-reason');
-  assert.equal(state?.active, false);
+  const fanOut = accepted.find(item => (item as { step?: { progress?: unknown; planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-usecase' && (item as { step?: { progress?: unknown } }).step?.progress) as { executionMode?: { args: string[]; maxParallel: number } };
+  assert.deepEqual(fanOut.executionMode?.args, ['saveWidget']);
+  assert.equal(fanOut.executionMode?.maxParallel, 10);
+  assert.equal(state?.active, true);
+  assert.equal(state?.limit, 2 * 2 + 2 + 2 * 1);
 
   const failedHost = installStudio();
   seedModule(failedHost.files);
@@ -402,4 +406,111 @@ void test('fase3 decide repairs once and fails on the second answer', async () =
   const state = await readState(PROJECT, MODULE);
   assert.equal(state?.decision?.status, 'failed');
   assert.equal(state?.decision?.attempts, 2);
+});
+
+function usecaseAnswer(raw: Record<string, unknown>): mls.msg.AIInteraction {
+  return {
+    input: [],
+    cost: 0.15,
+    trace: ['provider: xai model: grok-reason alias: reasoning_high cost:$0.15 llmTime: 0:0:1'],
+    payload: { type: 'flexible', result: { toolName: 'writeUsecase', arguments: raw } },
+  } as mls.msg.AIInteraction;
+}
+
+function usecaseBody(name: string, serves: unknown[], patch: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    usecaseId: name,
+    purpose: 'Save the code',
+    input: { code: { type: 'string', required: true }, actor: { type: 'string', required: true } },
+    output: { widget: { type: 'object' }, widgets: { type: 'array' } },
+    actor: { id: 'string' },
+    reads: [{ as: 'row', entity: 'Widget', store: 'table', capability: 'load', port: 'WidgetPort', function: 'loadById' }],
+    checks: [{ rule: 'keep', when: 'the record is not visible to the actor argument', error: 404 }],
+    computes: [],
+    writes: [],
+    events: [],
+    authority: [],
+    serves,
+    ...patch,
+  };
+}
+
+void test('fase3 writes each accepted use case after the join, repairs one without stopping the other', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const current = `export const definition = ${JSON.stringify({
+    artifactType: 'l1Usecase',
+    schemaVersion: L1_DEFS_SCHEMA_VERSION,
+    generatedBy: 'agentDefsL1',
+    usecaseId: 'saveWidget',
+    purpose: 'Save a widget',
+    input: { code: { type: 'string' } },
+    output: { widget: { type: 'object' } },
+    serves: [{ endpoint: `${MODULE}.rows.other`, needId: 'prior', args: { code: 'code' } }],
+  })} as const;\n`;
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'saveWidget', extension: '.defs.ts' }, current);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, progress: undefined, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 3);
+  const decide = joined.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide') as { step: mls.msg.AIAgentStep };
+  const decided = await agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide.step,
+    stepId: 5,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'extend', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 6);
+  const usecaseFan = decided.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep; executionMode?: { args: string[] } };
+  assert.deepEqual(usecaseFan.executionMode?.args?.slice().sort(), ['listWidgets', 'saveWidget']);
+  const usecaseJoin = decided.find(item => (item as { step?: { prompt?: string } }).step?.prompt?.includes('"join":"usecases"')) as { step: mls.msg.AIAgentStep };
+
+  const saveStep = { ...usecaseFan.step, stepId: 8, progress: undefined, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, usecase: 'saveWidget' }) } as mls.msg.AIAgentStep;
+  const ready = await agent.beforePromptStep!(meta(), context(''), parent(), saveStep, 7, 'saveWidget');
+  const prompt = ready[0] as { humanPrompt: string; systemPrompt: string; tools: Array<{ function: { name: string; parameters: { additionalProperties: boolean; required: string[] } } }> };
+  assert.match(prompt.systemPrompt, /x-tool-strict/);
+  assert.match(prompt.humanPrompt, /Save the code/);
+  assert.match(prompt.humanPrompt, /Current def/);
+  assert.match(prompt.humanPrompt, /rows.other/);
+  assert.equal(prompt.tools[0].function.name, 'writeUsecase');
+  assert.equal(prompt.tools[0].function.parameters.additionalProperties, false);
+  assert.ok(prompt.tools[0].function.parameters.required.includes('serves'));
+
+  const dropped = usecaseBody('saveWidget', [{ endpoint: `${MODULE}.rows.save`, needId: 'save', args: { code: 'code' } }]);
+  const first = await agent.afterPromptStep!(meta(), context(''), parent(), { ...saveStep, interaction: usecaseAnswer(dropped) } as mls.msg.AIAgentStep, 8);
+  assert.match(JSON.stringify(first), /dropped serves/);
+  assert.equal((await readState(PROJECT, MODULE))?.usecases?.find(row => row.name === 'saveWidget')?.status, 'repair');
+  const fileKeySave = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'saveWidget', extension: '.defs.ts' });
+  assert.match(host.files[fileKeySave].content, /rows.other/);
+  const second = await agent.afterPromptStep!(meta(), context(''), parent(), { ...saveStep, stepId: 9, interaction: usecaseAnswer(dropped) } as mls.msg.AIAgentStep, 9);
+  assert.equal((second[0] as { status: string }).status, 'failed');
+
+  const listStep = { ...usecaseFan.step, stepId: 10, progress: undefined, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, usecase: 'listWidgets' }) } as mls.msg.AIAgentStep;
+  const listBody = usecaseBody('listWidgets', [{ endpoint: `${MODULE}.rows.load`, needId: 'list', args: {} }]);
+  const listed = await agent.afterPromptStep!(meta(), context(''), parent(), { ...listStep, interaction: usecaseAnswer(listBody) } as mls.msg.AIAgentStep, 10);
+  assert.match((listed[0] as { traceMsg: string }).traceMsg, /accepted/);
+  const listKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'listWidgets', extension: '.defs.ts' });
+  assert.equal(host.files[listKey], undefined);
+
+  const closed = await agent.beforePromptStep!(meta(), context(''), parent(), usecaseJoin.step, 11);
+  assert.match((closed[0] as { traceMsg: string }).traceMsg, /listWidgets: new model grok-reason cost 0.15/);
+  assert.match((closed[0] as { traceMsg: string }).traceMsg, /saveWidget: extend/);
+  assert.match(host.files[listKey].content, /listWidgets/);
+  assert.match(host.files[fileKeySave].content, /Save a widget/);
+  assert.match(host.files[fileKeySave].content, /rows.other/);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.active, false);
+  assert.equal(state?.usecases?.find(row => row.name === 'listWidgets')?.status, 'accepted');
+  assert.equal(state?.usecases?.find(row => row.name === 'saveWidget')?.status, 'failed');
+
+  state!.calls = state!.limit;
+  host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'fase3', extension: '.json' })].content = `${JSON.stringify({ ...state, active: true })}\n`;
+  const stopped = await agent.beforePromptStep!(meta(), context(''), parent(), listStep, 12, 'listWidgets');
+  assert.match(JSON.stringify(stopped), /FASE3_CALL_LIMIT/);
 });

@@ -1,0 +1,13 @@
+<!-- modelType: reasoning_high -->
+<!-- x-tool-strict: true -->
+You write one use-case def for the needs grouped under this name. Answer only with the tool `writeUsecase`.
+
+You receive those needs (each endpoint, its prose and its parameters), the L4 of the whole module, the port functions and the hexagonal note. When the use case already exists, you also receive its current def. Keep every `serves` entry of that def.
+
+`reads`, `checks`, `computes`, `writes`, `events`, `authority` and `serves` are required and may be empty. `paging` may be omitted.
+
+A read or a write names a `port` and a `function` that exist on a port. Do not write a derived field. A `checks` rule is a rule id from the L4. A check of a record (404 or 403) receives the actor as the input argument `actor`, never from the session.
+
+`serves` covers every need in the package. Each need parameter is a key of `args`, and the value is an `input` name. Every `wants` name is a key of `output`. A use case that writes has `transaction`.
+
+Do not write `artifactType`, `schemaVersion` or `generatedBy`. Do not write a file path.
