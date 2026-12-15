@@ -3,7 +3,7 @@
 import type { L1Authority, L1Call, L1EndpointDef, L1Gap, L1Need, L1Unavailable, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { derivedFieldsWritten } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
+import { derivedFieldsWritten, outputCovers } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
 
 /** Convention 37, with the status the fase-3 spec fixes at 422. A gap stays in `l4Gap.`; an interpretation stays in `ambiguity.`. */
 export function unavailableOf(missing: string, improve?: string): L1Unavailable {
@@ -80,7 +80,7 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
       if (field.required && !Object.prototype.hasOwnProperty.call(args, inputName)) errors.push(`input ${inputName} has no argument`);
     }
     for (const want of need.wants) {
-      if (!Object.prototype.hasOwnProperty.call(def.output, want)) errors.push(`want ${want} is not in the output of ${name}`);
+      if (!outputCovers(def.output, want)) errors.push(`want ${want} is not in the output of ${name}`);
     }
     if (def.writes.length) writers.add(def.usecaseId);
     const writesRun = input.kind === 'cmd' || need.writes;
@@ -174,6 +174,8 @@ function mergeAuthority(
 
 /** The path inside the called record that feeds an output leaf: `want` is the leaf, the tail of the leaf, or a whole object that holds it. */
 function wantPath(leaf: string, rawWant: string): string {
+  // A want is the exact path of an output leaf now (`rows[].id`): it feeds that leaf as written.
+  if (leaf === rawWant) return rawWant;
   const want = rawWant.replaceAll('[]', '');
   if (leaf === want || leaf.endsWith(`.${want}`)) return want;
   if (leaf.startsWith(`${want}.`)) return leaf.slice(want.length + 1);

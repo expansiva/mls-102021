@@ -19,7 +19,7 @@ export const WRITE_NEEDS_PARAMETERS = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['needId', 'purpose', 'params', 'wants', 'writes', 'rules', 'interpretations'],
+        required: ['needId', 'purpose', 'params', 'wants', 'writes', 'rules', 'interpretations', 'paging'],
         properties: {
           needId: { type: 'string' },
           purpose: { type: 'string' },
@@ -39,6 +39,21 @@ export const WRITE_NEEDS_PARAMETERS = {
           wants: { type: 'array', items: { type: 'string' } },
           writes: { type: 'boolean' },
           rules: { type: 'array', items: { type: 'string' } },
+          paging: {
+            anyOf: [
+              { type: 'null' },
+              {
+                type: 'object',
+                additionalProperties: false,
+                required: ['page', 'pageSize', 'leaves'],
+                properties: {
+                  page: { type: 'string' },
+                  pageSize: { type: 'string' },
+                  leaves: { type: 'array', items: { type: 'string' } },
+                },
+              },
+            ],
+          },
           interpretations: {
             type: 'array',
             items: {
@@ -100,7 +115,7 @@ export function stampInterpretationCause(row: { reading: string; basedOn: string
   return {
     reading: row.reading,
     basedOn: basis,
-    cause: basis.length ? interpretationCause(undefined, basis) : 'ambiguity.unplaced',
+    cause: basis.length ? interpretationCause(undefined, [basis[0]?.replace(/^ambiguity\./u, '') ?? '', ...basis.slice(1)]) : 'ambiguity.unplaced',
   };
 }
 
@@ -156,38 +171,40 @@ function entityRole(entity: InventoryEntity & { roleTag?: string }): string {
 
 /**
  * The conference of step 1. `gaps` are the model's own declarations (convention 37): a name or a leaf the L4 does not have passes only when a gap names it.
- * A parameter name is free: what is checked is its `from`.
+ * A parameter name is free: what is checked is its `from`. A want is the exact path of an output leaf, with `[]` after a list (`rows[].id`).
+ * The leaves of a paging envelope (`paging.leaves`) are the use case's, not the L4's.
  */
-export function checkNeeds(facts: NeedsFacts, rawNeeds: readonly L1Need[], gaps: ReadonlyArray<{ basedOn: readonly string[] }> = []): string[] {
+export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[], gaps: ReadonlyArray<{ basedOn: readonly string[] }> = []): string[] {
   const errors: string[] = [];
-  // The model writes a list item as `rows[].id`; the contract leaves are `rows.id`.
-  const needs = rawNeeds.map(need => ({ ...need, wants: need.wants.map(want => want.replaceAll('[]', '')) }));
   const known = new Set(facts.known);
   for (const gap of gaps) for (const name of gap.basedOn) known.add(name);
-  // A want may be prefixed with the output key (`rows.details.plate`): any dotted suffix that is an L4 field or a port name is enough.
+  // The L4 names a field without the list marks: `rows[].details.plate` is checked as `rows.details.plate`, then by every dotted suffix.
   const declared = (name: string): boolean => {
-    const parts = name.split('.');
+    const parts = name.replaceAll('[]', '').split('.');
     return parts.some((_, index) => known.has(parts.slice(index).join('.')));
   };
   const ids = new Set(needs.map(item => item.needId));
   const froms = needs.flatMap(item => item.params.map(param => param.from));
+  const outputSet = new Set(facts.outputLeaves);
+  const pagingLeaves = new Set(needs.flatMap(item => item.paging?.leaves ?? []));
+  const inputOk = (from: string): boolean => {
+    const path = from.slice('input.'.length);
+    return facts.inputLeaves.some(leaf => leaf === path || leaf.startsWith(`${path}.`));
+  };
   // Only scalar leaves of the input need a destination; a `from` that names a whole object above a leaf covers it.
   for (const leaf of facts.inputLeaves) {
     if (!froms.some(from => from === `input.${leaf}` || (from.startsWith('input.') && leaf.startsWith(`${from.slice('input.'.length)}.`)))) errors.push(`input ${leaf} has no params destination`);
   }
   const wants = new Set(needs.flatMap(item => item.wants));
   for (const leaf of facts.outputLeaves) {
-    if (wants.has(leaf) || [...wants].some(item => leaf.endsWith(`.${item}`) || leaf.startsWith(`${item}.`) || item.endsWith(`.${leaf}`))) continue;
+    if (wants.has(leaf) || pagingLeaves.has(leaf)) continue;
     // A leaf the L4 has no field for passes when a gap names it (convention 37).
-    if (gaps.some(gap => gap.basedOn.some(name => leaf === name || leaf.endsWith(`.${name}`) || name.endsWith(`.${leaf}`)))) continue;
+    if (gaps.some(gap => gap.basedOn.some(name => leaf === name || leaf.endsWith(`.${name}`)))) continue;
     errors.push(`output ${leaf} is not in wants`);
   }
   for (const need of needs) {
     for (const param of need.params) {
-      if (param.from.startsWith('input.')) {
-        const path = param.from.slice('input.'.length);
-        if (!facts.inputLeaves.some(leaf => leaf === path || leaf.startsWith(`${path}.`))) errors.push(`from ${param.from} is not an input of the route`);
-      }
+      if (param.from.startsWith('input.') && !inputOk(param.from)) errors.push(`from ${param.from} is not an input of the route`);
       if (need.writes && facts.derived.some(path => path === param.name || path.endsWith(`.${param.name}`))) {
         errors.push(`derived ${param.name} is a write parameter`);
       }
@@ -199,9 +216,20 @@ export function checkNeeds(facts: NeedsFacts, rawNeeds: readonly L1Need[], gaps:
         if (!ids.has(needFrom[1] ?? '')) errors.push(`from ${param.from} points at a need that does not exist`);
       }
     }
+    if (need.paging) {
+      for (const from of [need.paging.page, need.paging.pageSize]) {
+        if (!from.startsWith('input.') || !inputOk(from)) errors.push(`paging ${from} is not an input of the route`);
+      }
+      for (const leaf of need.paging.leaves) {
+        if (!outputSet.has(leaf)) errors.push(`paging leaf ${leaf} is not a leaf of the route output`);
+      }
+    }
     for (const want of need.wants) {
-      // A whole object above output leaves is a valid want. A leaf-like want must be an L4 field or a port name, or a gap must name it.
-      if (facts.outputLeaves.some(leaf => leaf.startsWith(`${want}.`))) continue;
+      if (!outputSet.has(want)) {
+        errors.push(`want ${want} is not the exact path of a leaf of the route output; write a list item as rows[].id`);
+        continue;
+      }
+      if (pagingLeaves.has(want)) continue;
       if (!declared(want)) errors.push(`name ${want} is not in the L4 or a port; if the L4 has no such field, declare it in gaps`);
     }
     for (const ruleId of need.rules) {
@@ -244,6 +272,17 @@ export function parseWriteNeeds(payload: unknown): { needs: L1Need[]; gaps: Arra
   return { needs, gaps };
 }
 
+function readPaging(value: unknown, index: number): L1Need['paging'] {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`needs ${index} paging must be null or an object`);
+  const row = value as Record<string, unknown>;
+  return {
+    page: String(row.page ?? ''),
+    pageSize: String(row.pageSize ?? ''),
+    leaves: Array.isArray(row.leaves) ? row.leaves.filter((item): item is string => typeof item === 'string') : [],
+  };
+}
+
 function readNeed(value: unknown, index: number): L1Need {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`needs ${index} must be an object`);
   const row = value as Record<string, unknown>;
@@ -259,6 +298,7 @@ function readNeed(value: unknown, index: number): L1Need {
     writes: row.writes === true,
     rules: Array.isArray(row.rules) ? row.rules.filter((item): item is string => typeof item === 'string') : [],
     interpretations: readInterpretations(row.interpretations, index),
+    paging: readPaging(row.paging, index),
   };
 }
 
@@ -301,8 +341,11 @@ function walkObject(text: string, prefix: string, byName: ReadonlyMap<string, st
     if (colon < 0) continue;
     const name = member.slice(0, colon).replace(/\?$/u, '').trim();
     if (!/^[A-Za-z_][\w]*$/u.test(name)) continue;
-    const type = member.slice(colon + 1).trim().replace(/(\s*\|\s*(null|undefined))+$/u, '').replace(/(\[\])+$/u, '').trim();
-    const path = prefix ? `${prefix}.${name}` : name;
+    const stripped = member.slice(colon + 1).trim().replace(/(\s*\|\s*(null|undefined))+$/u, '').trim();
+    const list = /(\[\])+$/u.test(stripped);
+    const type = stripped.replace(/(\[\])+$/u, '').trim();
+    // A list is written `rows[]`: the leaves of its item hang below `rows[]`, a list of scalars is the leaf `rows[]`.
+    const path = `${prefix ? `${prefix}.` : ''}${name}${list ? '[]' : ''}`;
     if (type.startsWith('{')) walkObject(type, path, byName, visiting, out);
     else if (byName.has(type) && !visiting.has(type)) walkObject(byName.get(type) ?? '', path, byName, new Set([...visiting, type]), out);
     else out.push(path);

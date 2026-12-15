@@ -993,8 +993,10 @@ async function replayRoutes(
       row.errors = ['no saved answer to replay'];
       row.unavailable = unavailableOf('no saved answer to replay');
     } else {
-      const errors = checkNeeds(needsFacts(inventory, item, ports), saved.needs, saved.gaps ?? []);
-      row.needs = saved.needs;
+      // Answers saved before `paging` and `interpretations` were required carry neither: read them as not paged and with no reading.
+      const needs = saved.needs.map(need => ({ ...need, interpretations: need.interpretations ?? [], paging: need.paging ?? null }));
+      const errors = checkNeeds(needsFacts(inventory, item, ports), needs, saved.gaps ?? []);
+      row.needs = needs;
       row.gaps = saved.gaps ?? [];
       row.attempts = saved.attempts;
       row.modelCalls = saved.modelCalls ?? 0;
@@ -1234,6 +1236,16 @@ async function readL4Text(project: number, moduleName: string): Promise<string> 
   return chunks.join('\n');
 }
 
+/** `name: type, name2?: type2` from the params of a port function (an array of `{ name, type, optional? }` or a text). */
+function portParams(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value)) return JSON.stringify(value ?? '');
+  return value.map(item => {
+    const row = item && typeof item === 'object' ? item as Record<string, unknown> : {};
+    return `${String(row.name ?? '')}${row.optional === true ? '?' : ''}: ${String(row.type ?? '')}`;
+  }).join(', ');
+}
+
 async function readPorts(project: number, moduleName: string): Promise<PortFunction[]> {
   const found: PortFunction[] = [];
   const folder = `${moduleName}/layer_2_application/ports`;
@@ -1242,9 +1254,10 @@ async function readPorts(project: number, moduleName: string): Promise<PortFunct
     if (Number(file.level) !== 1 || file.extension !== '.defs.ts' || String(file.folder || '') !== folder) continue;
     const text = await readText(file);
     const parsed = parseDefs(text);
-    const functions = parsed && Array.isArray((parsed as { functions?: unknown }).functions)
-      ? (parsed as { functions: unknown[] }).functions
-      : [];
+    // The real port def keeps its functions under `data.functions` (an `l1Port` artifact); a bare `{ functions }` is the older shape.
+    const root = parsed as { data?: { functions?: unknown }; functions?: unknown } | null;
+    const listed = Array.isArray(root?.data?.functions) ? root?.data?.functions : root?.functions;
+    const functions = Array.isArray(listed) ? listed : [];
     for (const item of functions) {
       if (!item || typeof item !== 'object') continue;
       const row = item as Record<string, unknown>;
@@ -1253,9 +1266,9 @@ async function readPorts(project: number, moduleName: string): Promise<PortFunct
       found.push({
         port: String(file.shortName),
         name,
-        input: typeof row.params === 'string' ? row.params : JSON.stringify(row.params ?? ''),
+        input: portParams(row.params),
         output: typeof row.returns === 'string' ? row.returns : '',
-        description: typeof row.description === 'string' ? row.description : '',
+        description: `${typeof row.capability === 'string' ? `[${row.capability}] ` : ''}${typeof row.description === 'string' ? row.description : ''}`.trim(),
       });
     }
   }

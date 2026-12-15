@@ -199,6 +199,14 @@ export interface L1Need {
   rules: string[];
   /** Required. Empty when the need adds no reading of its own. */
   interpretations: L1Interpretation[];
+  /** Required: `null` when the output is not paged. `page` and `pageSize` come from `input.*`; `leaves` are output leaves of the paging envelope (the use case's `paging` owns them, the L4 does not). */
+  paging: L1NeedPaging | null;
+}
+
+export interface L1NeedPaging {
+  page: string;
+  pageSize: string;
+  leaves: string[];
 }
 
 export interface L1NeedParam {

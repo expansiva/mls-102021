@@ -14,6 +14,7 @@ const need = (patch: Partial<L1Need> = {}): L1Need => ({
   writes: true,
   rules: ['keep'],
   interpretations: [],
+  paging: null,
   ...patch,
 });
 

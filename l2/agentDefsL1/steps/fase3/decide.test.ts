@@ -6,8 +6,8 @@ import test from 'node:test';
 import { checkDecision, type CatalogUsecase, type DecisionNeed, type DecisionRow, type PurposePair } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
 
 const needs: DecisionNeed[] = [
-  { endpoint: 'alpha.rows.load', needId: 'list', purpose: 'List widgets', params: [], wants: ['widgets'], writes: false, rules: [] },
-  { endpoint: 'alpha.rows.save', needId: 'save', purpose: 'Save the code', params: [], wants: ['widget'], writes: true, rules: [] },
+  { endpoint: 'alpha.rows.load', needId: 'list', purpose: 'List widgets', params: [], wants: ['widgets'], writes: false, rules: [], paging: null },
+  { endpoint: 'alpha.rows.save', needId: 'save', purpose: 'Save the code', params: [], wants: ['widget'], writes: true, rules: [], paging: null },
 ];
 
 const catalog: CatalogUsecase[] = [

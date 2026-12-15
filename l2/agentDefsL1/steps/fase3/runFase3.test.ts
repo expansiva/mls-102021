@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { checkNeeds, flattenLeaves, packageShowsNoCatalog, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { checkNeeds, flattenLeaves, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import { readState, reportText } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
@@ -114,7 +114,7 @@ const ENTITY = `export const definition = {
   "class": "Widget",
   "roleTag": "${MODULE}.Widget",
   "rules": ["keep"],
-  "record": { "fields": { "code": { "type": "string", "required": true }, "total": { "type": "number", "derived": true, "description": "derived" } } },
+  "record": { "fields": { "id": { "type": "string", "required": true }, "code": { "type": "string", "required": true }, "total": { "type": "number", "derived": true, "description": "derived" } } },
   "capabilities": {}
 } as const;
 `;
@@ -132,7 +132,8 @@ const OTHER = `export const definition = {
 } as const;
 `;
 
-const PORT = `export const definition = { "functions": [ { "function": "loadById", "description": "load one", "params": "id", "returns": "Widget" } ] } as const;
+// The real shape of a port def: an `l1Port` artifact with the functions under `data` and the params as an array (measured on the Frota; a bare `{ functions }` hid an empty package in the real run).
+const PORT = `export const definition = { "artifactType": "l1Port", "data": { "functions": [ { "function": "loadById", "capability": "read.byId", "description": "load one", "params": [ { "name": "id", "type": "string" } ], "returns": "Widget | null" } ] } } as const;
 `;
 
 function seedModule(files: Record<string, StoredFile>, contract = CONTRACT): void {
@@ -167,8 +168,8 @@ function answer(needs: unknown[], gaps: unknown[] = []): mls.msg.AIInteraction {
   } as mls.msg.AIInteraction;
 }
 
-const goodLoad = [{ needId: 'list', purpose: 'List widgets', params: [], wants: ['widgets'], writes: false, rules: ['keep'], interpretations: [] }];
-const goodSave = [{ needId: 'save', purpose: 'Save the code', params: [{ name: 'code', type: 'string', from: 'input.code' }], wants: ['widget'], writes: true, rules: ['keep'], interpretations: [] }];
+const goodLoad = [{ needId: 'list', purpose: 'List widgets', params: [], wants: ['widgets[].id'], writes: false, rules: ['keep'], interpretations: [], paging: null }];
+const goodSave = [{ needId: 'save', purpose: 'Save the code', params: [{ name: 'code', type: 'string', from: 'input.code' }], wants: ['widget.id'], writes: true, rules: ['keep'], interpretations: [], paging: null }];
 
 void test('fase3 package has the whole L4 and no catalog', () => {
   const files: DefsFile[] = [
@@ -189,10 +190,10 @@ void test('fase3 package has the whole L4 and no catalog', () => {
 });
 
 void test('fase3 check accepts a closed need and refuses each rule', () => {
-  const facts = { inputLeaves: ['code'], outputLeaves: ['widget'], derived: ['total'], known: ['code', 'widget', 'keep', 'loadById'] };
+  const facts = { inputLeaves: ['code'], outputLeaves: ['widget.id'], derived: ['total'], known: ['code', 'id', 'widget', 'keep', 'loadById'] };
   assert.deepEqual(checkNeeds(facts, goodSave as never), []);
   assert.match(checkNeeds(facts, [{ ...goodSave[0], params: [] }] as never).join('\n'), /input code/);
-  assert.match(checkNeeds(facts, [{ ...goodSave[0], wants: [] }] as never).join('\n'), /output widget/);
+  assert.match(checkNeeds(facts, [{ ...goodSave[0], wants: [] }] as never).join('\n'), /output widget\.id/);
   assert.match(checkNeeds(facts, [{ ...goodSave[0], params: [{ name: 'total', type: 'number', from: 'input.total' }], writes: true }] as never).join('\n'), /derived total/);
   assert.match(checkNeeds(facts, [{ ...goodSave[0], rules: ['missing'] }] as never).join('\n'), /missing/);
   assert.match(checkNeeds(facts, [{ ...goodSave[0], params: [{ name: 'code', type: 'string', from: 'other.field' }] }] as never).join('\n'), /does not exist/);
@@ -262,12 +263,12 @@ void test('fase3 repairs once and then fails, and a changed contract redoes one 
   const command = `@@agentDefsL1 ${MODULE} /fase3`;
   const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
   const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
-  const bad = { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }]) } as mls.msg.AIAgentStep;
+  const bad = { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget.id'], writes: false, rules: ['keep'], interpretations: [], paging: null }]) } as mls.msg.AIAgentStep;
   await agent.afterPromptStep!(meta(), context(''), parent(), bad, 2);
   const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
   const repaired = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 3);
   assert.match(JSON.stringify(repaired), /repair/);
-  const second = { ...fan.step, stepId: 4, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }]) } as mls.msg.AIAgentStep;
+  const second = { ...fan.step, stepId: 4, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget.id'], writes: false, rules: ['keep'], interpretations: [], paging: null }]) } as mls.msg.AIAgentStep;
   const failed = await agent.afterPromptStep!(meta(), context(''), parent(), second, 4);
   assert.equal((failed[0] as { status: string }).status, 'completed');
   assert.match((failed[0] as { traceMsg: string }).traceMsg, /unavailable/);
@@ -303,7 +304,7 @@ void test('fase3 stops when the call limit is already spent', async () => {
   const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
   const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
   const join = opened.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
-  const bad = [{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }];
+  const bad = [{ needId: 'save', purpose: 'Save', params: [], wants: ['widget.id'], writes: false, rules: ['keep'], interpretations: [], paging: null }];
   await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer(bad) } as mls.msg.AIAgentStep, 2);
   const state = await readState(PROJECT, MODULE);
   assert.ok(state);
@@ -399,9 +400,9 @@ void test('fase3 decide runs after the join, sees the catalog, and skips a route
   const openedFail = await agent.beforePromptImplicit!(meta(), context(command), command);
   const fanFail = openedFail.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
   const joinFail = openedFail.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
-  const bad = await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }]) } as mls.msg.AIAgentStep, 2);
+  const bad = await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget.id'], writes: false, rules: ['keep'], interpretations: [], paging: null }]) } as mls.msg.AIAgentStep, 2);
   assert.match(JSON.stringify(bad), /repair|input code/);
-  const again = await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 3, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }]) } as mls.msg.AIAgentStep, 3);
+  const again = await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 3, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget.id'], writes: false, rules: ['keep'], interpretations: [], paging: null }]) } as mls.msg.AIAgentStep, 3);
   assert.match((again[0] as { traceMsg: string }).traceMsg, /unavailable/);
   await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 4, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.load` }), interaction: answer(goodLoad) } as mls.msg.AIAgentStep, 4);
   const blocked = await agent.beforePromptStep!(meta(), context(''), parent(), joinFail.step, 5);
@@ -576,7 +577,7 @@ void test('fase3 a refused route stays unavailable and the decide sees only the 
   const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
   const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
   const join = opened.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
-  const bad = [{ needId: 'save', purpose: 'Drop this route', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }];
+  const bad = [{ needId: 'save', purpose: 'Drop this route', params: [], wants: ['widget.id'], writes: false, rules: ['keep'], interpretations: [], paging: null }];
   for (const [routeId, needs] of [[`${MODULE}.rows.note`, goodLoad], [`${MODULE}.rows.load`, goodLoad], [`${MODULE}.rows.save`, bad], [`${MODULE}.rows.save`, bad]] as const) {
     await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
   }
@@ -660,7 +661,7 @@ void test('fase3 runs the whole dispatch to ready, returns a route once, and sto
   const closed = await agent.beforePromptStep!(meta(), context(''), parent(), usecaseJoin.step, 10);
   const endpoints = closed.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-endpoints') as { step: mls.msg.AIAgentStep };
   const ready = await agent.beforePromptStep!(meta(), context(''), parent(), endpoints.step, 11);
-  assert.equal((ready[0] as { status: string }).status, 'completed');
+  assert.equal((ready[0] as { status: string }).status, 'completed', JSON.stringify((await readState(PROJECT, MODULE))?.routes.map(row => [row.routeId, row.status, row.errors])));
   assert.match(endpointText(host), /"status": "ready"/);
   assert.match(endpointText(host), /saveWidget\.defs\.ts/);
   assert.match(endpointText(host), /input\.code/);
@@ -786,6 +787,8 @@ void test('fase3 child steps have the real host shape: a clone of the fan-out st
   const ready = await agent.beforePromptStep!(meta(), context(''), fan.step, child, 3, routeId);
   assert.equal((ready[0] as { type: string }).type, 'prompt_ready', JSON.stringify(ready).slice(0, 300));
   assert.match((ready[0] as unknown as { humanPrompt: string }).humanPrompt, /rows\.load/);
+  // The package lists the port functions of the real port def (the real run sent none).
+  assert.match((ready[0] as unknown as { humanPrompt: string }).humanPrompt, /WidgetPort\.loadById \(id: string\) -> Widget \| null: \[read\.byId\] load one/);
   // The host matches the prompt result by `args`, so the prompt_ready carries the argument it passed; the after hook sees it as the prompt.
   assert.equal((ready[0] as unknown as { args: string }).args, routeId);
   const answered = { stepId: 3, prompt: routeId, interaction: answer(goodLoad) } as mls.msg.AIAgentStep;
@@ -796,7 +799,7 @@ void test('fase3 child steps have the real host shape: a clone of the fan-out st
   assert.ok(joined.length > 0);
 });
 
-void test('fase3 flattens a nested output type into dotted leaves and accepts wants relative to the record', () => {
+void test('fase3 flattens a nested output type into leaf paths with [] after a list and checks exact wants', () => {
   const projections = [
     { name: 'Vehicle', body: '{ details: { identification: { name: string }; assetVehicle: { plate: string; year: number } }; km?: number }' },
     { name: 'Loop', body: '{ next: Loop }' },
@@ -804,12 +807,15 @@ void test('fase3 flattens a nested output type into dotted leaves and accepts wa
   assert.deepEqual(flattenLeaves('{ vehicle: Vehicle }', projections), [
     'vehicle.details.identification.name', 'vehicle.details.assetVehicle.plate', 'vehicle.details.assetVehicle.year', 'vehicle.km',
   ]);
-  assert.deepEqual(flattenLeaves('{ rows: Vehicle[]; total: number | null }', projections).slice(-1), ['total']);
+  assert.deepEqual(flattenLeaves('{ rows: Vehicle[]; total: number | null; tags: string[] }', projections), [
+    'rows[].details.identification.name', 'rows[].details.assetVehicle.plate', 'rows[].details.assetVehicle.year', 'rows[].km', 'total', 'tags[]',
+  ]);
   assert.deepEqual(flattenLeaves('{ chain: Loop }', projections), ['chain.next']);
-  const facts = { inputLeaves: [], outputLeaves: flattenLeaves('{ vehicle: Vehicle }', projections), derived: [], known: ['details.identification.name', 'details.assetVehicle.plate', 'details.assetVehicle.year', 'km'] };
-  const need = { needId: 'v', purpose: 'p', params: [], wants: ['details.identification.name', 'details.assetVehicle.plate', 'details.assetVehicle.year', 'km'], writes: false, rules: [], interpretations: [] };
+  const leaves = flattenLeaves('{ vehicle: Vehicle }', projections);
+  const facts = { inputLeaves: [], outputLeaves: leaves, derived: [], known: ['details.identification.name', 'details.assetVehicle.plate', 'details.assetVehicle.year', 'km'] };
+  const need = { needId: 'v', purpose: 'p', params: [], wants: leaves, writes: false, rules: [], interpretations: [], paging: null };
   assert.deepEqual(checkNeeds(facts, [need] as never), []);
-  const short = { ...need, wants: ['details.identification.name'] };
+  const short = { ...need, wants: [leaves[0]] };
   assert.ok(checkNeeds(facts, [short] as never).some(error => error.includes('vehicle.details.assetVehicle.plate is not in wants')));
 });
 
@@ -906,7 +912,7 @@ void test('fase3 two repair waves never prompt a route more than twice, even whe
   const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
   let join = opened.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
   const routes = [`${MODULE}.rows.save`, `${MODULE}.rows.load`];
-  const bad = answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'], interpretations: [] }]);
+  const bad = answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget.id'], writes: false, rules: ['keep'], interpretations: [], paging: null }]);
   let prompts = 0;
   for (let wave = 0; wave < 3; wave += 1) {
     const ready = await Promise.all(routes.map((routeId, index) => agent.beforePromptStep!(meta(), context(''), fan.step, { stepId: 10 + wave * 10 + index } as mls.msg.AIAgentStep, 10 + wave, routeId)));
@@ -967,8 +973,8 @@ void test('fase3 use-case children that run together keep every call, and the jo
 
 // d1_474 s6 (real run, 15/12): the false negatives of the step 1 conference. Each case below refused a good answer in the real module.
 void test('fase3 conference: a parameter name is free, only its from is checked', () => {
-  const facts = { inputLeaves: ['code'], outputLeaves: ['widget'], derived: [], known: ['code', 'widget', 'loadById'] };
-  const need = { needId: 'n', purpose: 'p', params: [{ name: 'actorId', type: 'string', from: 'session.actorId' }, { name: 'busca', type: 'string', from: 'input.code' }], wants: ['widget'], writes: false, rules: [], interpretations: [] };
+  const facts = { inputLeaves: ['code'], outputLeaves: ['widget.id'], derived: [], known: ['code', 'id', 'widget', 'loadById'] };
+  const need = { needId: 'n', purpose: 'p', params: [{ name: 'actorId', type: 'string', from: 'session.actorId' }, { name: 'busca', type: 'string', from: 'input.code' }], wants: ['widget.id'], writes: false, rules: [], interpretations: [], paging: null };
   assert.deepEqual(checkNeeds(facts, [need] as never), []);
   const bogus = { ...need, params: [{ name: 'x', type: 'string', from: 'input.bogus' }] };
   assert.ok(checkNeeds({ ...facts, inputLeaves: [] }, [bogus] as never).some(error => error.includes('input.bogus is not an input of the route')));
@@ -976,7 +982,7 @@ void test('fase3 conference: a parameter name is free, only its from is checked'
 
 void test('fase3 conference: a nested input needs only its scalar leaves, and a whole object above a leaf covers it', () => {
   const facts = { inputLeaves: ['id', 'details.liters', 'details.price'], outputLeaves: ['ok'], derived: [], known: ['ok'] };
-  const base = { needId: 'n', purpose: 'p', wants: ['ok'], writes: true, rules: [], interpretations: [] };
+  const base = { needId: 'n', purpose: 'p', wants: ['ok'], writes: true, rules: [], interpretations: [], paging: null };
   const exact = { ...base, params: [{ name: 'id', type: 's', from: 'input.id' }, { name: 'liters', type: 's', from: 'input.details.liters' }, { name: 'price', type: 's', from: 'input.details.price' }] };
   assert.deepEqual(checkNeeds(facts, [exact] as never), []);
   const whole = { ...base, params: [{ name: 'id', type: 's', from: 'input.id' }, { name: 'details', type: 'o', from: 'input.details' }] };
@@ -985,17 +991,34 @@ void test('fase3 conference: a nested input needs only its scalar leaves, and a 
   assert.ok(checkNeeds(facts, [missing] as never).some(error => error.includes('input details.price has no params destination')));
 });
 
-void test('fase3 conference: wants of a list are relative to the item', () => {
-  const facts = { inputLeaves: [], outputLeaves: ['rows.id', 'rows.details.plate', 'page.items.id'], derived: [], known: ['id', 'details.plate'] };
-  const need = { needId: 'n', purpose: 'p', params: [], wants: ['id', 'details.plate'], writes: false, rules: [], interpretations: [] };
+void test('fase3 conference: a want is the exact path of an output leaf, with [] after a list', () => {
+  const facts = { inputLeaves: [], outputLeaves: ['rows[].id', 'rows[].details.plate', 'page.items[].id'], derived: [], known: ['id', 'details.plate'] };
+  const need = { needId: 'n', purpose: 'p', params: [], wants: ['rows[].id', 'rows[].details.plate', 'page.items[].id'], writes: false, rules: [], interpretations: [], paging: null };
   assert.deepEqual(checkNeeds(facts, [need] as never), []);
+  // The item-relative path (`id`), the dotted path without the list mark and the whole list are not output leaves.
+  for (const bad of ['id', 'rows.id', 'rows']) {
+    const errors = checkNeeds(facts, [{ ...need, wants: [bad] }] as never);
+    assert.ok(errors.some(error => error.includes(`want ${bad} is not the exact path`)), `${bad}: ${errors.join('\n')}`);
+  }
+});
+
+void test('fase3 conference: the paging envelope is the use case\'s, and page and pageSize come from the input', () => {
+  const facts = { inputLeaves: ['nome', 'page', 'pageSize'], outputLeaves: ['items.items[].id', 'items.page', 'items.pageSize', 'items.hasMore'], derived: [], known: ['id'] };
+  const base = { needId: 'n', purpose: 'p', params: [{ name: 'nome', type: 's', from: 'input.nome' }, { name: 'page', type: 'n', from: 'input.page' }, { name: 'pageSize', type: 'n', from: 'input.pageSize' }], wants: ['items.items[].id', 'items.page', 'items.pageSize', 'items.hasMore'], writes: false, rules: [], interpretations: [] };
+  const withoutPaging = checkNeeds(facts, [{ ...base, paging: null }] as never);
+  assert.ok(withoutPaging.some(error => error.includes('name items.page is not in the L4')), withoutPaging.join('\n'));
+  const paged = { ...base, paging: { page: 'input.page', pageSize: 'input.pageSize', leaves: ['items.page', 'items.pageSize', 'items.hasMore'] } };
+  assert.deepEqual(checkNeeds(facts, [paged] as never), []);
+  const loose = checkNeeds(facts, [{ ...paged, paging: { ...paged.paging, page: 'input.other', leaves: ['items.nope'] } }] as never);
+  assert.ok(loose.some(error => error.includes('paging input.other is not an input')), loose.join('\n'));
+  assert.ok(loose.some(error => error.includes('paging leaf items.nope is not a leaf')), loose.join('\n'));
 });
 
 void test('fase3 conference: a leaf the L4 has no field for passes only when a gap names it (convention 37)', () => {
   const facts = { inputLeaves: [], outputLeaves: ['vehicle.id', 'vehicle.alert'], derived: [], known: ['id'] };
-  const need = { needId: 'n', purpose: 'p', params: [], wants: ['id', 'alert'], writes: false, rules: [], interpretations: [] };
+  const need = { needId: 'n', purpose: 'p', params: [], wants: ['vehicle.id', 'vehicle.alert'], writes: false, rules: [], interpretations: [], paging: null };
   const refused = checkNeeds(facts, [need] as never);
-  assert.ok(refused.some(error => error.includes('name alert is not in the L4')), refused.join('\n'));
+  assert.ok(refused.some(error => error.includes('name vehicle.alert is not in the L4')), refused.join('\n'));
   assert.deepEqual(checkNeeds(facts, [need] as never, [{ basedOn: ['alert'] }]), []);
 });
 
@@ -1011,7 +1034,7 @@ void test('fase3 replay runs the saved answers through the conference with no mo
   const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
   const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
   const routes = [`${MODULE}.rows.save`, `${MODULE}.rows.load`];
-  const bad = [{ needId: 'save', purpose: 'p', params: [], wants: ['widget'], writes: true, rules: ['keep'], interpretations: [] }];
+  const bad = [{ needId: 'save', purpose: 'p', params: [], wants: ['widget.id'], writes: true, rules: ['keep'], interpretations: [], paging: null }];
   const answers = [answer(bad), answer(goodLoad)];
   for (const [index, routeId] of routes.entries()) {
     await agent.beforePromptStep!(meta(), context(''), fan.step, { stepId: 3 + index } as mls.msg.AIAgentStep, 3 + index, routeId);
@@ -1033,9 +1056,14 @@ void test('fase3 replay runs the saved answers through the conference with no mo
   assert.equal(state?.calls, 0);
 });
 
-void test('fase3 conference: a list item written as rows[].id is the leaf rows.id', () => {
-  const facts = { inputLeaves: [], outputLeaves: ['rows.id', 'rows.details.plate'], derived: [], known: ['id', 'details.plate'] };
-  const need = { needId: 'n', purpose: 'p', params: [], wants: ['rows[].id', 'rows[].details.plate'], writes: false, rules: [], interpretations: [] };
-  assert.deepEqual(checkNeeds(facts, [need] as never), []);
+void test('fase3 the cause of an interpretation does not repeat the ambiguity prefix the model already wrote', () => {
+  const payload = [{ type: 'flexible', result: { toolName: 'writeNeeds', arguments: {
+    needs: [{ needId: 'n', purpose: 'p', params: [], wants: [], writes: false, rules: [], paging: null, interpretations: [
+      { reading: 'r', basedOn: ['ambiguity.someRule', 'other'] },
+      { reading: 'r', basedOn: ['plainRule'] },
+    ] }],
+    gaps: [],
+  } } }];
+  const parsed = parseWriteNeeds(payload);
+  assert.deepEqual(parsed.needs[0].interpretations.map(item => item.cause), ['ambiguity.someRule', 'ambiguity.plainRule']);
 });
-

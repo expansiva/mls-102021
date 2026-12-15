@@ -8,7 +8,7 @@ import {
 const STATUSES = ['needs', 'ready', 'unavailable'] as const;
 const FROM_INPUT = /^input\.[A-Za-z_][\w.]*$/u;
 const FROM_SESSION = /^session\.[A-Za-z_][\w.]*$/u;
-const FROM_NEED = /^[A-Za-z_][\w]*\.[A-Za-z_][\w.]*$/u;
+const FROM_NEED = /^[A-Za-z_][\w]*\.[A-Za-z_][\w.[\]]*$/u;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -130,6 +130,16 @@ function checkNeeds(errors: string[], needs: unknown, at: string): void {
     stringArray(errors, needItem.wants, `${label} wants`);
     need(errors, typeof needItem.writes === 'boolean', `${label} writes must be a boolean`);
     stringArray(errors, needItem.rules, `${label} rules`);
+    if (needItem.paging === undefined) errors.push(`${label} paging is required (null when the output is not paged)`);
+    else if (needItem.paging !== null) {
+      const paging = needItem.paging;
+      if (!isRecord(paging)) errors.push(`${label} paging must be null or an object`);
+      else {
+        need(errors, typeof paging.page === 'string' && FROM_INPUT.test(paging.page), `${label} paging page must be input.<path>`);
+        need(errors, typeof paging.pageSize === 'string' && FROM_INPUT.test(paging.pageSize), `${label} paging pageSize must be input.<path>`);
+        need(errors, Array.isArray(paging.leaves) && paging.leaves.length > 0 && paging.leaves.every(leaf => typeof leaf === 'string' && leaf.length > 0), `${label} paging leaves must be a non-empty array of output leaves`);
+      }
+    }
     if (!Array.isArray(needItem.interpretations)) errors.push(`${label} interpretations must be an array`);
     else {
       needItem.interpretations.forEach((item, itemIndex) => {

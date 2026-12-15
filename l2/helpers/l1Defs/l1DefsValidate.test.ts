@@ -28,7 +28,7 @@ function endpoint(status: 'needs' | 'ready' | 'unavailable' = 'needs'): L1Endpoi
         wants: ['rows'],
         writes: false,
         rules: ['rule.list'],
-        interpretations: [],
+        interpretations: [], paging: null,
       }],
       calls: [{
         as: 'list',
@@ -163,3 +163,19 @@ void test('d1_474 s1b: a gap carries basedOn and the stamped cause; reads and wr
   assert.ok(validateL1Usecase(noWriteFunction).some(error => error.includes('writes 0 port')));
   assert.deepEqual(validateL1Usecase(usecase()), [], 'a read-only use case has no transaction');
 });
+
+void test('d1_474 s6b: paging is required on a need, null or with page, pageSize and leaves', () => {
+  const base = endpoint('needs');
+  const noPaging = endpoint('needs');
+  delete (noPaging.routes[0].needs[0] as unknown as Record<string, unknown>).paging;
+  assert.ok(validateL1Endpoint(noPaging).some(error => error.includes('paging is required')));
+  const paged = endpoint('needs');
+  paged.routes[0].needs[0].paging = { page: 'input.page', pageSize: 'input.pageSize', leaves: ['page', 'hasMore'] };
+  assert.deepEqual(validateL1Endpoint(paged), []);
+  const loose = endpoint('needs');
+  loose.routes[0].needs[0].paging = { page: 'session.x', pageSize: 'input.pageSize', leaves: [] };
+  const errors = validateL1Endpoint(loose);
+  assert.ok(errors.some(error => error.includes('paging page must be input')) && errors.some(error => error.includes('paging leaves must be')), errors.join('\n'));
+  assert.deepEqual(validateL1Endpoint(base), []);
+});
+

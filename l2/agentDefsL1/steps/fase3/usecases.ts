@@ -209,6 +209,16 @@ export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFun
   };
 }
 
+/**
+ * A want is the exact path of a leaf of the endpoint output (`rows[].id`). The use case output names the record it returns
+ * (`rows`), so a want is covered by an output key that is the want itself or its first segment.
+ */
+export function outputCovers(output: Readonly<Record<string, unknown>>, want: string): boolean {
+  if (Object.prototype.hasOwnProperty.call(output, want)) return true;
+  const root = want.replaceAll('[]', '').split('.')[0] ?? '';
+  return Object.prototype.hasOwnProperty.call(output, root);
+}
+
 /** The fields a write stores that the L4 marks `derived` on that entity (matched by path or by the last name of the path). */
 export function derivedFieldsWritten(write: { entity: string; fields: readonly string[] }, derivedByEntity: Readonly<Record<string, readonly string[]>>): string[] {
   const derived = derivedByEntity[write.entity] ?? [];
@@ -251,7 +261,7 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
       else if (!Object.prototype.hasOwnProperty.call(def.input, inputName)) errors.push(`args ${param.name} does not name an input`);
     }
     for (const want of need.wants) {
-      if (!Object.prototype.hasOwnProperty.call(def.output, want)) errors.push(`want ${want} is not in the output`);
+      if (!outputCovers(def.output, want)) errors.push(`want ${want} is not in the output`);
     }
   }
   for (const prior of facts.priorServes) {
