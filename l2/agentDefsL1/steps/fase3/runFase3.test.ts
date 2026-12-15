@@ -384,10 +384,10 @@ void test('fase3 decide runs after the join, sees the catalog, and skips a route
       [{ a: 'loadWidgets', b: 'saveWidget', decision: 'two', reason: 'Save takes a code.' }],
     ),
   } as mls.msg.AIAgentStep, 6);
-  assert.match((accepted[0] as { traceMsg: string }).traceMsg, /reuse loadWidgets/);
-  assert.match((accepted[0] as { traceMsg: string }).traceMsg, /extend saveWidget/);
-  assert.match((accepted[0] as { traceMsg: string }).traceMsg, /pair loadWidgets \/ saveWidget: two/);
-  assert.match((accepted[0] as { traceMsg: string }).traceMsg, /cost 0.4/);
+  assert.match((accepted.find(item => item.type === 'update-status') as { traceMsg: string }).traceMsg, /reuse loadWidgets/);
+  assert.match((accepted.find(item => item.type === 'update-status') as { traceMsg: string }).traceMsg, /extend saveWidget/);
+  assert.match((accepted.find(item => item.type === 'update-status') as { traceMsg: string }).traceMsg, /pair loadWidgets \/ saveWidget: two/);
+  assert.match((accepted.find(item => item.type === 'update-status') as { traceMsg: string }).traceMsg, /cost 0.4/);
   const state = await readState(PROJECT, MODULE);
   assert.equal(state?.decision?.status, 'accepted');
   assert.equal(state?.decision?.model, 'grok-reason');
@@ -544,8 +544,8 @@ void test('fase3 writes each accepted use case after the join, repairs one witho
   assert.equal(host.files[listKey], undefined);
 
   const closed = await agent.beforePromptStep!(meta(), context(''), parent(), usecaseJoin.step, 11);
-  assert.match((closed[0] as { traceMsg: string }).traceMsg, /listWidgets: new model grok-reason cost 0.15/);
-  assert.match((closed[0] as { traceMsg: string }).traceMsg, /saveWidget: extend/);
+  assert.match((closed.find(item => item.type === 'update-status') as { traceMsg: string }).traceMsg, /listWidgets: new model grok-reason cost 0.15/);
+  assert.match((closed.find(item => item.type === 'update-status') as { traceMsg: string }).traceMsg, /saveWidget: extend/);
   assert.match(host.files[listKey].content, /listWidgets/);
   assert.match(host.files[fileKeySave].content, /Save a widget/);
   assert.match(host.files[fileKeySave].content, /rows.other/);
@@ -1258,6 +1258,62 @@ void test('fase3 a run after answers read without a join keeps those routes and 
   assert.equal(state?.routes.every(row => row.status === 'accepted'), true);
   const unit = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: `${MODULE}.rows.save`.replaceAll('.', '--'), extension: '.json' })].content) as { calls: number; attempts: number };
   assert.deepEqual({ calls: unit.calls, attempts: unit.attempts }, { calls: 1, attempts: 1 }, 'the unit was not reset');
+});
+
+// d1_475 s4 (measured 15/12, task 20261215090031): the step that carries a dry was a `fase3-join` step; the host ran it as a join, and with the
+// state left `active` by a cut task the join added the decide, a paid call, for a command that said dry.
+void test('fase3 the step of a dry only reports: run by the host it adds no step, even with the state active', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 3);
+  // The state of a cut task: active, with every route accepted and no decision yet.
+  const stateKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'fase3', extension: '.json' });
+  host.files[stateKey].content = `${JSON.stringify({ ...JSON.parse(host.files[stateKey].content), active: true, decision: undefined })}\n`;
+  const dry = `${command} dry`;
+  const intents = await agent.beforePromptImplicit!(meta(), context(dry), dry);
+  const closed = intents.find(item => item.type === 'add-step') as { step: mls.msg.AIAgentStep };
+  assert.equal(closed.step.planning?.planId, 'fase3-closed');
+  const ran = await agent.beforePromptStep!(meta(), context(''), parent(), { ...closed.step, stepId: 2 } as mls.msg.AIAgentStep, 2);
+  assert.equal(ran.some(item => item.type === 'add-step'), false, JSON.stringify(ran).slice(0, 300));
+  assert.match(JSON.stringify(ran), /dry alpha/);
+  assert.equal(JSON.parse(host.files[stateKey].content).decision, undefined, 'the state is not touched');
+});
+
+// d1_475 s4 (measured 15/12, the 409 of p14, p16, p21): the host refuses a step under a root that is already complete, and the root completes when
+// the step that closes is the last open one. A step that adds steps adds them BEFORE it closes itself.
+void test('fase3 a step that adds steps adds them before it closes itself', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 3);
+  const lastAdd = (items: mls.msg.AgentIntent[]): number => Math.max(...items.map((item, index) => (item.type === 'add-step' || (item as { executionMode?: unknown }).executionMode ? index : -1)));
+  const firstClose = (items: mls.msg.AgentIntent[]): number => items.findIndex(item => item.type === 'update-status');
+  assert.ok(lastAdd(joined) < firstClose(joined), 'the join adds the decide before it closes');
+  const decide = joined.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide') as { step: mls.msg.AIAgentStep };
+  const decided = await agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide.step,
+    stepId: 5,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'new', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 6);
+  assert.ok(lastAdd(decided) < firstClose(decided), 'the decision adds the use-case fan-out before it closes');
 });
 
 // d1_474 s6 (real run, 15/12): the false negatives of the step 1 conference. Each case below refused a good answer in the real module.

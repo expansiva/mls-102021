@@ -277,6 +277,8 @@ export async function beforeFase3(
   args?: string,
 ): Promise<mls.msg.AgentIntent[]> {
   const plan = step.planning?.planId || parentStep.planning?.planId || '';
+  // The step that only reports (a dry, a stop, a waiting) must not run a join: its plan is its own (d1_475 s4; measured: the dry of 15/12 ran as a join and asked the decide).
+  if (plan === 'fase3-closed') return [done(context, parentStep, step, hookSequential, 'completed', String(objectOrNull(step.prompt || '')?.kept ?? 'fase3 closed'))];
   if (plan === 'fase3-endpoints') return runEndpoints(context, parentStep, step, hookSequential);
   if (plan === 'fase3-join') return runJoin(context, parentStep, step, hookSequential);
   if (plan === 'fase3-decide') return beforeDecide(context, parentStep, step, hookSequential);
@@ -507,17 +509,18 @@ async function afterDecide(
     await writeState(state);
     await writeCbCost(state);
     if (!pending.length) {
+      // A step is added BEFORE the step that adds it is closed: when the closing makes the root complete, the host refuses a step under it (HTTP 409, measured 15/12).
       return [
-        done(context, parentStep, step, hookSequential, 'completed', report),
         addStep(context, endpointsStep(step.prompt || '')),
+        done(context, parentStep, step, hookSequential, 'completed', report),
       ];
     }
     const prompt = step.prompt || '';
     const fan = addStep(context, usecaseFanoutStep(prompt, pending.length));
     return [
-      done(context, parentStep, step, hookSequential, 'completed', report),
       { ...fan, executionMode: { type: 'parallel', args: pending, maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
       addStep(context, usecaseJoinStep(prompt)),
+      done(context, parentStep, step, hookSequential, 'completed', report),
     ];
   } catch (error) {
     const attempts = priorAttempts + 1;
@@ -674,8 +677,8 @@ async function runUsecaseJoin(
     return [done(context, parentStep, step, hookSequential, 'completed', `${trace}\n${waitingReason(waiting)}`)];
   }
   return [
-    done(context, parentStep, step, hookSequential, 'completed', trace),
     addStep(context, endpointsStep(step.prompt || '')),
+    done(context, parentStep, step, hookSequential, 'completed', trace),
   ];
 }
 
@@ -1518,7 +1521,7 @@ function closedStep(prompt: string, trace: string): mls.msg.AIAgentStep {
     agentName: 'agentDefsL1',
     prompt: JSON.stringify({ ...JSON.parse(prompt), kept: trace }),
     rags: [],
-    planning: { planId: 'fase3-join', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+    planning: { planId: 'fase3-closed', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
   } as mls.msg.AIAgentStep;
 }
 
