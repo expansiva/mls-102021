@@ -2,7 +2,7 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
-import { ATTEMPTS_PER_UNIT, MAX_WAVES, askUnit, planWave, waitingReason, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import { ATTEMPTS_PER_UNIT, MAX_WAVES, askUnit, planWave, waitingReason, wantsAgain, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { buildDerivedDef, derivedDefFolder, renderDerivedDef, type L1DerivedField } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { addStep, done, readPorts, readText, writeText, type StorFile } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
@@ -32,7 +32,10 @@ interface EntityRecord {
   calls: number;
   attempts: number;
   status: 'pending' | 'repair' | 'accepted' | 'failed' | 'stopped';
+  /** The latest refusal, shown to the next repair call. */
   problems: string[];
+  /** Every refused answer of this entity, one entry per attempt. A later accept does not drop them. */
+  refusals?: Array<{ attempt: number; problems: string[] }>;
   pending: string[];
   cost: number;
 }
@@ -45,6 +48,8 @@ interface DerivedState {
   limit: number;
   calls: number;
   entities: Record<string, EntityRecord>;
+  /** `joinWaited`: the wave whose join returned `wait`. The last child to read an answer clears it and schedules that join again. */
+  waves?: { joinWaited?: number };
 }
 
 const stateInfo = (project: number, moduleName: string) => ({ project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'derived', extension: '.json' });
@@ -84,7 +89,7 @@ const fanoutStep = (prompt: string, planId: string, total: number): mls.msg.AIAg
 
 const joinStep = (prompt: string, planId: string, dependsOn: string): mls.msg.AIAgentStep => ({
   type: 'agent', stepId: 0, interaction: null, stepTitle: 'derived join', status: 'waiting_dependency', nextSteps: [], agentName: 'agentDefsL1', prompt, rags: [],
-  planning: { planId, dependsOn: [dependsOn], executionMode: 'sequential', executionHost: 'client' },
+  planning: { planId, dependsOn: dependsOn ? [dependsOn] : [], executionMode: 'sequential', executionHost: 'client' },
 }) as mls.msg.AIAgentStep;
 
 const closed = (prompt: string, trace: string): mls.msg.AIAgentStep => ({
@@ -127,7 +132,9 @@ export async function startDerived(agent: IAgentMeta, context: mls.msg.Execution
   const prompt = JSON.stringify({ moduleName, project });
   if (dry || !pending.length || (cap !== undefined && pending.length > cap)) {
     const reason = !pending.length ? 'nothing to ask' : dry ? `dry: ${pending.length} call(s), nothing sent` : `call cap reached (cap ${cap}, round needs ${pending.length})`;
-    return [opened(agent, context, moduleName, project), addStep(context, closed(prompt, [reason, ...lines].join('\n')), true)];
+    // A round left active (the join of a repair wave was not routed) still closes here, and the capacity note is written once.
+    const idle = !dry && !pending.length ? await closeIdleRound(project, moduleName) : '';
+    return [opened(agent, context, moduleName, project), addStep(context, closed(prompt, [reason, ...lines].join('\n') + idle), true)];
   }
   // An empty revision is an environment failure: stop before any model call, as a failed step (not "kept"). A later read that comes back empty fails the entity (afterDerived), it does not repair.
   const l4Read = await readL4Revision(project, moduleName);
@@ -177,7 +184,8 @@ export async function beforeDerived(context: mls.msg.ExecutionContext, parentSte
   const body = JSON.parse(parentStep.prompt || step.prompt || '{}') as { moduleName?: string; project?: number };
   const moduleName = String(body.moduleName ?? '');
   const project = Number(body.project);
-  if (plan === 'derived-join') return joinDerived(context, parentStep, step, hookSequential, project, moduleName);
+  const joinWave = derivedJoinWave(plan);
+  if (joinWave !== null) return joinDerived(context, parentStep, step, hookSequential, project, moduleName, joinWave);
   const entityId = (args || step.prompt || '').trim();
   const state = await readState(project, moduleName);
   const record = state?.entities[entityId];
@@ -231,13 +239,13 @@ export async function afterDerived(context: mls.msg.ExecutionContext, parentStep
     if (check.errors.length) {
       const stopped = check.errors.some(line => line.startsWith('STOPPED'));
       record.status = stopped ? 'stopped' : record.attempts >= ATTEMPTS_PER_UNIT ? 'failed' : 'repair';
-      record.problems = check.errors;
+      noteRefusal(record, check.errors);
       outcome = `${record.status}: ${check.errors.join('; ')}`;
     } else {
       const l4Read = await readL4Revision(project, moduleName);
       if (!l4Read.revision) {
         record.status = 'failed';
-        record.problems = [l4Read.reason];
+        noteRefusal(record, [l4Read.reason]);
         outcome = `failed: ${l4Read.reason}`;
       } else {
         await writeText(defInfo(project, moduleName, entityId), renderDerivedDef(buildDerivedDef(entityId, answer.fields as L1DerivedField[], { l4Revision: l4Read.revision, slice: derivedSlice(inventory, entityId, answer.fields) })));
@@ -249,11 +257,47 @@ export async function afterDerived(context: mls.msg.ExecutionContext, parentStep
     }
   } catch (error) {
     record.status = record.attempts >= ATTEMPTS_PER_UNIT ? 'failed' : 'repair';
-    record.problems = [`no usable answer: ${error instanceof Error ? error.message : String(error)}`];
+    noteRefusal(record, [`no usable answer: ${error instanceof Error ? error.message : String(error)}`]);
     outcome = `${record.status}: ${record.problems[0]}`;
   }
   await writeState(state);
-  return [done(context, parentStep, step, hookSequential, 'completed', `${entityId} ${outcome}`)];
+  const again = await joinAgain(context, project, moduleName);
+  const closed = done(context, parentStep, step, hookSequential, 'completed', `${entityId} ${outcome}`);
+  return again ? [again, closed] : [closed];
+}
+
+/** `derived-join`, `derived-join-<wave>` and the same ids with `-again`. Anything else is a child. */
+function derivedJoinWave(plan: string): number | null {
+  const match = /^derived-join(?:-(\d+))?(?:-again)?$/u.exec(plan);
+  if (!match) return null;
+  return match[1] ? Number(match[1]) : 1;
+}
+
+function noteRefusal(record: EntityRecord, problems: string[]): void {
+  record.problems = problems;
+  record.refusals = [...(record.refusals ?? []), { attempt: record.attempts, problems }];
+}
+
+function clearWait(state: DerivedState): void {
+  if (state.waves?.joinWaited === undefined) return;
+  const rest = { ...state.waves };
+  delete rest.joinWaited;
+  state.waves = rest;
+}
+
+/** The last reader of a wave whose join waited: clear the mark and schedule that join. Anyone else returns null. */
+async function joinAgain(context: mls.msg.ExecutionContext, project: number, moduleName: string): Promise<mls.msg.AgentIntent | null> {
+  const state = await readState(project, moduleName);
+  if (!state?.active) return null;
+  const wave = state.waves?.joinWaited;
+  if (wave === undefined) return null;
+  const units = Object.entries(state.entities).map(([name, record]) => unitOf(name, record));
+  if (!wantsAgain(state.waves ?? {}, wave, units)) return null;
+  clearWait(state);
+  await writeState(state);
+  const prompt = JSON.stringify({ moduleName, project });
+  const planId = wave === 1 ? 'derived-join-again' : `derived-join-${wave}-again`;
+  return addStep(context, joinStep(prompt, planId, ''));
 }
 
 /** The entities whose derived def computes a field with a call to a port (the lists that show it read once per row). */
@@ -269,25 +313,56 @@ async function entitiesReadingPorts(project: number, moduleName: string, entityI
   return found;
 }
 
-async function joinDerived(context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, hookSequential: number, project: number, moduleName: string): Promise<mls.msg.AgentIntent[]> {
+function entityReport(name: string, record: EntityRecord): string {
+  const current = record.problems.length && record.status !== 'accepted' ? `\n    ${record.problems.join('\n    ')}` : '';
+  const past = (record.refusals ?? []).map(item => `attempt ${item.attempt}: ${item.problems.join('; ')}`).join('\n    ');
+  const pending = record.pending.length ? `\n    pending: ${record.pending.join('; ')}` : '';
+  return `${name}: ${record.status} (calls ${record.calls}, answers ${record.attempts}, cost ${record.cost.toFixed(4)})${current}${past ? `\n    ${past}` : ''}${pending}`;
+}
+
+/** A `/derived` with nothing left to ask still closes a round that stayed `active`, and writes the capacity note once. */
+async function closeIdleRound(project: number, moduleName: string): Promise<string> {
+  const state = await readState(project, moduleName);
+  if (!state?.active) return '';
+  if (Object.values(state.entities).some(record => record.status !== 'accepted')) return '';
+  clearWait(state);
+  state.active = false;
+  await writeState(state);
+  return capacityLine(project, moduleName, state);
+}
+
+async function capacityLine(project: number, moduleName: string, state: DerivedState): Promise<string> {
+  const reads = await entitiesReadingPorts(project, moduleName, Object.entries(state.entities).filter(([, record]) => record.status === 'accepted').map(([name]) => name));
+  if (!reads.length) return '';
+  const capacity = await reportReadCapacity({ project, moduleName, entities: reads, seenAt: new Date().toISOString() });
+  return `\nImprove (should): ${capacity.written ? 'read by several ids' : `not written: ${capacity.why}`}`;
+}
+
+async function joinDerived(context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, hookSequential: number, project: number, moduleName: string, current: number): Promise<mls.msg.AgentIntent[]> {
   const state = await readState(project, moduleName);
   if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'derived state is missing')];
   const units = Object.entries(state.entities).map(([name, record]) => unitOf(name, record));
-  const report = Object.entries(state.entities).map(([name, record]) => `${name}: ${record.status} (calls ${record.calls}, answers ${record.attempts}, cost ${record.cost.toFixed(4)})${record.problems.length && record.status !== 'accepted' ? `\n    ${record.problems.join('\n    ')}` : ''}${record.pending.length ? `\n    pending: ${record.pending.join('; ')}` : ''}`).join('\n');
-  const waveMatch = /-(\d+)$/u.exec(step.planning?.planId || '');
-  const current = waveMatch ? Number(waveMatch[1]) : 1;
+  const report = Object.entries(state.entities).map(([name, record]) => entityReport(name, record)).join('\n');
   const next = planWave(units, { wave: current, room: state.limit - state.calls, maxWaves: MAX_WAVES });
-  if (next.kind === 'wait') return [done(context, parentStep, step, hookSequential, 'completed', `${report}\n${waitingReason(next.waiting)}`)];
-  if (next.kind === 'ceiling') return [done(context, parentStep, step, hookSequential, 'completed', `${report}\nWave ceiling ${MAX_WAVES}: still open: ${next.open.join(', ')}`)];
+  if (next.kind === 'wait') {
+    state.waves = { ...state.waves, joinWaited: current };
+    await writeState(state);
+    return [done(context, parentStep, step, hookSequential, 'completed', `${report}\n${waitingReason(next.waiting)}`)];
+  }
+  clearWait(state);
+  if (next.kind === 'ceiling') {
+    await writeState(state);
+    return [done(context, parentStep, step, hookSequential, 'completed', `${report}\nWave ceiling ${MAX_WAVES}: still open: ${next.open.join(', ')}`)];
+  }
   if (next.kind === 'settled') {
-    await writeState({ ...state, active: false });
-    const reads = await entitiesReadingPorts(project, moduleName, Object.entries(state.entities).filter(([, record]) => record.status === 'accepted').map(([name]) => name));
-    const capacity = await reportReadCapacity({ project, moduleName, entities: reads, seenAt: new Date().toISOString() });
-    return [done(context, parentStep, step, hookSequential, 'completed', `${report}\ncalls ${state.calls}${reads.length ? `\nImprove (should): ${capacity.written ? 'read by several ids' : `not written: ${capacity.why}`}` : ''}`)];
+    state.active = false;
+    await writeState(state);
+    return [done(context, parentStep, step, hookSequential, 'completed', `${report}\ncalls ${state.calls}${await capacityLine(project, moduleName, state)}`)];
   }
   const wave = current + 1;
   const prompt = JSON.stringify({ moduleName, project });
   const fanId = `derived-entity-${wave}`;
+  await writeState(state);
   return [
     { ...addStep(context, fanoutStep(prompt, fanId, next.run.length), false), parentStepId: parentStep.stepId, executionMode: { type: 'parallel', args: next.run, maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
     { ...addStep(context, joinStep(prompt, `derived-join-${wave}`, fanId), false), parentStepId: parentStep.stepId } as mls.msg.AgentIntent,

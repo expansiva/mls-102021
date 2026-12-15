@@ -228,6 +228,150 @@ void test('d1_477 s1h r1: an empty L4 revision stops /derived before any model c
   }
 });
 
+const STATE_KEY = keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'derived', extension: '.json' });
+
+function seedEntity(files: Record<string, Stored>, id: string, field: string, description: string): void {
+  const content = `export const definition = ${JSON.stringify({ entityId: id, title: id, description: `A ${id}`, kind: 'record', class: id, roleTag: `${MODULE}.${id}`, rules: [], record: { fields: { id: { type: 'string', required: true }, [field]: { type: 'money', derived: true, description } } }, capabilities: {} })} as const;\n`;
+  const file: Stored = { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: id, extension: '.defs.ts', status: 'changed', content, getValueInfo: async () => ({ content: file.content }), getContent: async () => file.content };
+  files[keyOf(file)] = file;
+}
+
+function putDerivedDef(files: Record<string, Stored>, entityId: string): void {
+  const content = `export const definition = ${JSON.stringify({ fields: [{ answer: 'computed', ports: ['TabItemPort.listByForeignKey'] }] })} as const\n`;
+  const file: Stored = { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/derived`, shortName: `${entityId}Derived`, extension: '.defs.ts', status: 'changed', content, getValueInfo: async () => ({ content: file.content }), getContent: async () => file.content };
+  files[keyOf(file)] = file;
+}
+
+void test('d1_477 s1kbb: a join named derived-join-2 or derived-join-3 closes the round and writes the capacity note', async () => {
+  const { useImproveWriter } = await import('/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js');
+  const written: unknown[] = [];
+  useImproveWriter(async (_project, _module, contributions) => { written.push(contributions); });
+  try {
+    for (const planId of ['derived-join-2', 'derived-join-3']) {
+      written.length = 0;
+      const files = install();
+      putDerivedDef(files, 'Tab');
+      putDerivedDef(files, 'Bill');
+      const state = {
+        project: PROJECT, moduleName: MODULE, taskId: 'task-1', active: true, limit: 4, calls: 2,
+        entities: {
+          Tab: { calls: 1, attempts: 1, status: 'accepted', problems: [], pending: [], cost: 0 },
+          Bill: { calls: 1, attempts: 1, status: 'accepted', problems: [], pending: [], cost: 0 },
+        },
+      };
+      const stored: Stored = { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'derived', extension: '.json', status: 'changed', content: `${JSON.stringify(state, null, 2)}\n`, getValueInfo: async () => ({ content: stored.content }), getContent: async () => stored.content };
+      files[keyOf(stored)] = stored;
+      const step = { stepId: 20, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT }), planning: { planId } };
+      const out = await agent().beforePromptStep!(meta(), context(''), step, step as never, 20) as Array<Record<string, any>>;
+      const trace = JSON.stringify(out);
+      assert.doesNotMatch(trace, /No call for/u);
+      assert.match(trace, /Improve \(should\): read by several ids/u);
+      assert.equal(JSON.parse(files[STATE_KEY]!.content).active, false);
+      assert.equal(written.length, 1);
+    }
+  } finally {
+    useImproveWriter(null);
+  }
+});
+
+void test('d1_477 s1kbb: the join that waits and the last child agree in both host orders, and two late answers schedule one join', async () => {
+  const { useImproveWriter } = await import('/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js');
+  const written: unknown[][] = [];
+  useImproveWriter(async (_project, _module, contributions) => { written.push(contributions as never); });
+  try {
+    const files = install();
+    seedEntity(files, 'Bill', 'due', 'What is due.');
+    const due = row({ field: 'due', how: 'The amount due.' });
+    const { fan, join } = await ask(files, `${MODULE} /derived`);
+    assert.deepEqual([...(fan.executionMode.args as string[])].sort(), ['Bill', 'Tab']);
+    await child(fan, 'Tab', answer([row({})]));
+    await child(fan, 'Bill', answer([due]));
+    const normal = await agent().beforePromptStep!(meta(), context(''), join.step, { ...join.step, stepId: 9 } as never, 9) as Array<Record<string, any>>;
+    assert.equal(normal.some(item => item.type === 'add-step'), false);
+    const normalState = JSON.parse(files[STATE_KEY]!.content);
+    assert.equal(normalState.active, false);
+    assert.equal(normalState.waves?.joinWaited, undefined);
+    assert.equal(written.length, 1);
+
+    written.length = 0;
+    const lateFiles = install();
+    seedEntity(lateFiles, 'Bill', 'due', 'What is due.');
+    const late = await ask(lateFiles, `${MODULE} /derived`);
+    const send = (entityId: string, stepId: number) => agent().beforePromptStep!(meta(), context(''), late.fan.step, { ...late.fan.step, stepId } as never, stepId, entityId);
+    await send('Tab', 5);
+    await send('Bill', 6);
+    const early = await agent().beforePromptStep!(meta(), context(''), late.join.step, { ...late.join.step, stepId: 8 } as never, 8) as Array<Record<string, any>>;
+    assert.match(JSON.stringify(early), /waiting for the answer of:/u);
+    assert.equal(early.some(item => item.type === 'add-step'), false);
+    assert.equal(JSON.parse(lateFiles[STATE_KEY]!.content).waves.joinWaited, 1);
+    const read = async (entityId: string, stepId: number, rows: unknown[]) => {
+      const step = { ...late.fan.step, stepId, prompt: entityId, ...answer(rows) };
+      return agent().afterPromptStep!(meta(), context(''), late.fan.step, step as never, stepId) as Promise<Array<Record<string, any>>>;
+    };
+    const first = await read('Tab', 5, [row({})]);
+    assert.equal(first.filter(item => item.type === 'add-step').length, 0);
+    assert.equal(JSON.parse(lateFiles[STATE_KEY]!.content).waves.joinWaited, 1);
+    const second = await read('Bill', 6, [due]);
+    const scheduled = second.filter(item => item.type === 'add-step');
+    assert.equal(scheduled.length, 1);
+    assert.equal(scheduled[0]?.step.planning.planId, 'derived-join-again');
+    assert.equal(JSON.parse(lateFiles[STATE_KEY]!.content).waves?.joinWaited, undefined);
+    const again = await agent().beforePromptStep!(meta(), context(''), scheduled[0]!.step, { ...scheduled[0]!.step, stepId: 11 } as never, 11) as Array<Record<string, any>>;
+    assert.equal(again.some(item => item.type === 'add-step'), false);
+    const lateState = JSON.parse(lateFiles[STATE_KEY]!.content);
+    assert.equal(lateState.active, false);
+    assert.equal(lateState.entities.Tab.status, normalState.entities.Tab.status);
+    assert.equal(lateState.entities.Bill.status, normalState.entities.Bill.status);
+    assert.equal(written.length, 1);
+  } finally {
+    useImproveWriter(null);
+  }
+});
+
+void test('d1_477 s1kbb: a round left active with nothing to ask closes and writes the capacity note once', async () => {
+  const { useImproveWriter } = await import('/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js');
+  const written: unknown[] = [];
+  useImproveWriter(async (_project, _module, contributions) => { written.push(contributions); });
+  try {
+    const files = install();
+    const { fan } = await ask(files, `${MODULE} /derived`);
+    await child(fan, 'Tab', answer([row({})]));
+    assert.equal(JSON.parse(files[STATE_KEY]!.content).active, true);
+    const first = await command(`${MODULE} /derived`);
+    assert.equal(first.some(item => item.executionMode?.type === 'parallel'), false);
+    assert.match(JSON.stringify(first), /nothing to ask[\s\S]*Tab: kept/u);
+    assert.match(JSON.stringify(first), /Improve \(should\): read by several ids/u);
+    assert.equal(JSON.parse(files[STATE_KEY]!.content).active, false);
+    assert.equal(written.length, 1);
+    await command(`${MODULE} /derived`);
+    assert.equal(written.length, 1);
+    assert.equal(JSON.parse(files[STATE_KEY]!.content).active, false);
+  } finally {
+    useImproveWriter(null);
+  }
+});
+
+void test('d1_477 s1kbb: a refusal stays in the state after the next answer is accepted, and the join report shows it', async () => {
+  const files = install();
+  files[keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/adapters`, shortName: 'TabAdapter', extension: '.ts' })] = { project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/adapters`, shortName: 'TabAdapter', extension: '.ts', status: 'changed', content: 'export class TabAdapter { async read_byId(id: string) { return { id }; } }', getValueInfo: async () => ({ content: '' }), getContent: async () => '' };
+  const { fan, join } = await ask(files, `${MODULE} /derived`);
+  const lie = answer([row({ answer: 'platform', rules: [], from: [], how: '', list: '', ports: [], portFunction: 'read_byId', basis: 'The platform keeps it.' })]);
+  await child(fan, 'Tab', lie);
+  const wave = await agent().beforePromptStep!(meta(), context(''), join.step, { ...join.step, stepId: 9 } as never, 9) as Array<Record<string, any>>;
+  const repairFan = wave.find(item => item.type === 'add-step' && item.step.planning.planId === 'derived-entity-2');
+  await child(repairFan!, 'Tab', answer([row({})]), 12);
+  const state = JSON.parse(files[STATE_KEY]!.content);
+  assert.equal(state.entities.Tab.status, 'accepted');
+  assert.equal(state.entities.Tab.attempts, 2);
+  assert.equal(state.entities.Tab.refusals.length, 1);
+  assert.equal(state.entities.Tab.refusals[0].attempt, 1);
+  assert.match(state.entities.Tab.refusals[0].problems.join('\n'), /the adapter does not fill total/u);
+  const repairJoin = wave.find(item => item.type === 'add-step' && item.step.planning.planId === 'derived-join-2');
+  const report = JSON.stringify(await agent().beforePromptStep!(meta(), context(''), repairJoin!.step, { ...repairJoin!.step, stepId: 14 } as never, 14));
+  assert.match(report, /attempt 1: .*the adapter does not fill total/u);
+  assert.equal(JSON.parse(files[STATE_KEY]!.content).active, false);
+});
+
 void test('d1_477 s1e: the round that settles reports the missing capacity (read several ids) to the Improve as `should`, once, with the entities that read by a port', async () => {
   const { useImproveWriter, useRevisionReader } = await import('/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js');
   const written: Array<Array<Record<string, unknown>>> = [];
