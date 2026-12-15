@@ -232,8 +232,8 @@ function typeLeaves(text: string, route: InventoryRoute): string[] {
 }
 
 /**
- * The scalar leaves of an output type as dotted paths: `{ veiculo: Veiculo }` with `Veiculo` a contract interface becomes
- * `veiculo.details.plate`, … . A named interface and an inline object are followed; a name that is not an interface is a leaf.
+ * The scalar leaves of an output type as dotted paths: `{ item: Item }` with `Item` a contract interface becomes
+ * `item.details.code`, … . A named interface and an inline object are followed; a name that is not an interface is a leaf.
  */
 export function flattenLeaves(text: string, projections: ReadonlyArray<{ name: string; body: string }>): string[] {
   const byName = new Map(projections.map(item => [item.name, item.body]));
