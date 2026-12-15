@@ -98,13 +98,18 @@ export interface DerivedWork {
 
 /**
  * What the round has to ask. A `<Entity>Derived.ts` that exists is not made again (Wagner, 25/10): no hash, date or receipt.
+ * A def with no `computed` field is not asked: the assembly already fills `platform` and `gap`. `force` does not reopen it.
  * `force` asks again what exists, what failed and what stopped. `only` is the entity id (`onlyFunction`).
  */
 export async function derivedWork(io: EndpointsIo, moduleName: string, force: boolean, only?: string): Promise<DerivedWork[]> {
   const { defs } = await loadDerivedDefs(io, moduleName);
   const rows: DerivedWork[] = [];
-  for (const [name, { hash }] of [...defs].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
+  for (const [name, { def, hash }] of [...defs].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
     if (only && only !== name) continue;
+    if (!def.fields.some(field => field.answer === 'computed')) {
+      rows.push({ name, pending: false, reason: 'kept: no computed field' });
+      continue;
+    }
     const unit = await readUnit(io, moduleName, name, hash);
     const exists = (await io.read(derivedFileRef(moduleName, name))) !== null;
     if (exists && !force && only !== name) rows.push({ name, pending: false, reason: 'kept: file exists' });

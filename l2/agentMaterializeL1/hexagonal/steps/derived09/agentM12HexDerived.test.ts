@@ -94,6 +94,11 @@ const textOf = (items: mls.msg.AgentIntent[]): string => items.map(item => item.
 async function dispatch(project: number, moduleName: string, order: 'answer-then-join' | 'join-then-answer'): Promise<void> {
   useRealDerivedCompiler();
   const files = install(project, moduleName);
+  const member = buildDerivedDef('Member', [
+    { field: 'details.ownerEmail', answer: 'platform', portFunction: 'readOwner', basis: 'The owner email comes from the person record.' },
+    { field: 'details.rank', answer: 'gap', gap: { what: 'the rank is not defined', basedOn: ['rank rule'] } },
+  ]);
+  add(files, project, 1, `${moduleName}/layer_2_application/derived`, 'MemberDerived', '.defs.ts', renderDerivedDef(member));
   const phase = createPhase();
   const worker = createFn();
   const join = createJoin();
@@ -108,7 +113,9 @@ async function dispatch(project: number, moduleName: string, order: 'answer-then
   const listed = textOf(opened);
   assert.match(listed, new RegExp(`${moduleName}/layer_2_application/derived/OrderDerived.ts kept: file exists`));
   assert.match(listed, new RegExp(`${moduleName}/layer_2_application/derived/ShelfDerived.ts pending`));
+  assert.match(listed, /MemberDerived\.ts kept: no computed field/);
   assert.match(listed, /derived calls: 1/);
+  assert.equal((fan.executionMode?.args ?? []).includes('Member'), false);
 
   const parent = fan.step as mls.msg.AIAgentStep;
   parent.stepId = 8;
@@ -136,6 +143,7 @@ async function dispatch(project: number, moduleName: string, order: 'answer-then
   const written = files[keyOf({ project, level: 1, folder: `${moduleName}/layer_2_application/derived`, shortName: 'ShelfDerived', extension: '.ts' })];
   assert.match(written?.content ?? '', /export async function fillShelfDerived/);
   assert.equal(files[keyOf({ project, level: 1, folder: `${moduleName}/layer_2_application/derived`, shortName: 'OrderDerived', extension: '.ts' })].content, 'export const already = true;\n');
+  assert.equal(files[keyOf({ project, level: 1, folder: `${moduleName}/layer_2_application/derived`, shortName: 'MemberDerived', extension: '.ts' })], undefined);
 
   const again = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 12);
   assert.equal(again.some(item => item.type === 'add-step'), false);
@@ -143,6 +151,46 @@ async function dispatch(project: number, moduleName: string, order: 'answer-then
   assert.match(textOf(again), new RegExp(derivedFileRef(moduleName, 'Order').replace(/[.]/g, '\\.')));
   assert.match(textOf(again), new RegExp(derivedFileRef(moduleName, 'Shelf').replace(/[.]/g, '\\.')));
 }
+
+function memberOnly(project: number, moduleName: string): Record<string, FakeFile> {
+  const files: Record<string, FakeFile> = {};
+  const member = buildDerivedDef('Member', [
+    { field: 'details.ownerEmail', answer: 'platform', portFunction: 'readOwner', basis: 'The owner email comes from the person record.' },
+    { field: 'details.rank', answer: 'gap', gap: { what: 'the rank is not defined', basedOn: ['rank rule'] } },
+  ]);
+  add(files, project, 1, `${moduleName}/layer_2_application/derived`, 'MemberDerived', '.defs.ts', renderDerivedDef(member));
+  (globalThis as { mls: unknown }).mls = {
+    actualProject: project,
+    stor: {
+      files,
+      getKeyToFile: keyOf,
+      addOrUpdateFile: async (info: M12FileInfo & { source?: string }) => {
+        const existing = files[keyOf(info)];
+        if (existing) return existing;
+        add(files, info.project, info.level, info.folder, info.shortName, info.extension, info.source ?? '');
+        return files[keyOf(info)];
+      },
+      localStor: { setContent: async (file: FakeFile, value: { content?: string | null }) => { file.content = value.content ?? ''; return true; } },
+      server: { loadProjectInfoIfNeeded: async () => undefined },
+    },
+  };
+  return files;
+}
+
+void test('d1_477 s4e: a module whose derived defs have no computed field completes with zero calls', async () => {
+  const project = 9016;
+  const moduleName = 'archive';
+  const files = memberOnly(project, moduleName);
+  const phase = createPhase();
+  const ctx = context();
+  const run = JSON.stringify({ project, module: moduleName, scope: moduleName, target: '', force: true });
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, run, 'derived09-none'), 1);
+  assert.equal(opened.some(item => item.type === 'add-step'), false);
+  assert.equal(opened.some(item => item.type === 'update-status' && item.status === 'completed'), true);
+  assert.match(textOf(opened), /derived calls: 0/);
+  assert.match(textOf(opened), /kept: no computed field/);
+  assert.equal([...Object.keys(files)].some(key => key.endsWith('MemberDerived.ts')), false);
+});
 
 void test('d1_477 s2cb2: the step dispatches for real, answer then join', async () => {
   await dispatch(9012, 'ledger', 'answer-then-join');

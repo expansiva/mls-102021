@@ -136,6 +136,25 @@ const ORDER_BODY = [
   '}',
 ].join('\n');
 
+void test('d1_477 s4e: a derived def with only platform and gap is not asked, even with force', async () => {
+  const files = seed(false);
+  delete files[`${MODULE}/layer_2_application/derived/ShelfDerived.defs.ts`];
+  const member = buildDerivedDef('Member', [
+    { field: 'details.ownerEmail', answer: 'platform', portFunction: 'readOwner', basis: 'The owner email comes from the person record.' },
+    { field: 'details.rank', answer: 'gap', gap: { what: 'the rank is not defined', basedOn: ['rank rule'] } },
+  ]);
+  files[`${MODULE}/layer_2_application/derived/MemberDerived.defs.ts`] = renderDerivedDef(member);
+  const io = memoryIo(files);
+  const work = await derivedWork(io, MODULE, false);
+  assert.deepEqual(work.map(item => [item.name, item.pending, item.reason]), [
+    ['Member', false, 'kept: no computed field'],
+    ['Order', true, 'pending'],
+  ]);
+  assert.equal((await derivedWork(io, MODULE, true)).filter(item => item.pending).length, 1);
+  assert.deepEqual(await derivedWork(io, MODULE, true, 'Member'), [{ name: 'Member', pending: false, reason: 'kept: no computed field' }]);
+  assert.equal(await io.read(derivedFileRef(MODULE, 'Member')), null);
+});
+
 void test('d1_477 s2ca r4: a missing port or a port without record fields fails the unit and names the port', async () => {
   useDerivedCompiler(() => { throw new Error('the compiler must not run'); });
   const missing = seed(false);
