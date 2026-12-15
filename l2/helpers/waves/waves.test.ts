@@ -3,9 +3,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { ATTEMPTS_PER_UNIT, MAX_WAVES, askUnit, inFlight, planWave, roundSettled, waitingReason, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import { ATTEMPTS_PER_UNIT, MAX_WAVES, askUnit, inFlight, planWave, roundSettled, waitingReason, type AskVerdict, type WavePlan, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 
 const unit = (name: string, patch: Partial<WaveUnit> = {}): WaveUnit => ({ name, status: 'pending', calls: 0, attempts: 0, ...patch });
+
+/** The behavior before d1_475: the join and the child look at the answers read only. It is here to show the defect, not to be used. */
+function askNaive(unit: Pick<WaveUnit, 'attempts'>): AskVerdict {
+  return unit.attempts >= ATTEMPTS_PER_UNIT ? { ask: false, why: 'exhausted' } : { ask: true };
+}
+
+function planNaive(units: readonly WaveUnit[]): WavePlan {
+  const open = units.filter(unit => unit.status === 'repair' && unit.attempts < ATTEMPTS_PER_UNIT);
+  return open.length ? { kind: 'repair', run: open.map(unit => unit.name), cut: [], waiting: [] } : { kind: 'settled' };
+}
 
 interface Run {
   sent: Record<string, number>;
@@ -26,7 +36,7 @@ function simulate(guard: boolean): Run {
   let repairAnswer: 'accepted' = 'accepted';
   const child = (name: string): void => {
     const row = units.get(name)!;
-    if (!askUnit(row, guard).ask) return;
+    if (!(guard ? askUnit(row) : askNaive(row)).ask) return;
     row.calls += 1;
     run.sent[name] = (run.sent[name] ?? 0) + 1;
   };
@@ -38,7 +48,7 @@ function simulate(guard: boolean): Run {
     row.status = answer === 'accepted' ? 'accepted' : row.attempts >= ATTEMPTS_PER_UNIT ? 'failed' : 'repair';
   };
   const join = (wave: number): 'close' | 'wave' | 'wait' => {
-    const plan = planWave([...units.values()], { wave, room: 99, guard });
+    const plan = guard ? planWave([...units.values()], { wave, room: 99 }) : planNaive([...units.values()]);
     if (plan.kind === 'repair') {
       run.waves = wave + 1;
       for (const name of plan.run) child(name);
@@ -101,6 +111,8 @@ void test('d1_475 s1: the join plan: wait, repair with the budget, ceiling, sett
   assert.deepEqual(planWave([repair('a', 1), repair('b', 1), repair('c', 2)], { wave: 1, room: 1 }), { kind: 'repair', run: ['a'], cut: ['b'], waiting: ['c'] });
   assert.deepEqual(planWave([repair('a', 1)], { wave: MAX_WAVES, room: 5 }), { kind: 'ceiling', open: ['a'], waiting: [] });
   assert.deepEqual(planWave([repair('a', 1)], { wave: 1, room: 0 }), { kind: 'repair', run: [], cut: ['a'], waiting: [] });
+  // The first wave in flight: a unit still `pending` with a prompt sent and no answer read. The join waits (it used to see nothing to do and settle).
+  assert.deepEqual(planWave([unit('a', { calls: 1, attempts: 0 }), unit('b', { status: 'accepted', calls: 1, attempts: 1 })], { wave: 1, room: 5 }), { kind: 'wait', waiting: ['a'] });
 });
 
 void test('d1_475 s1: the round is settled only with nothing in flight, nothing in repair and every accepted unit rendered', () => {

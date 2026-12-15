@@ -113,6 +113,8 @@ export interface Fase3State {
   cap?: number;
   /** The wave a repair join schedules next, per kind of unit. Written only once a repair wave was scheduled. */
   waves?: { routes?: number; usecases?: number };
+  /** Units freed with `lost=`: the call of each stays counted as paid and its answer is not read. */
+  lost?: string[];
   lastStep: number;
   project: number;
   /** `/fase3 <route>`: step 1 of this route only. No decision, no use cases, no step 4. */
@@ -145,7 +147,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const tokens = tokenize(userPrompt);
   if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1 <module> /fase3.');
   // `routes=<id>,<id>` names the routes to redo (the others keep their saved answer); `dry` plans the round and sends nothing.
-  const bareOption = tokens[2] === 'dry' || tokens[2] === 'redecide' || /^calls=\d+$/u.test(tokens[2] ?? '');
+  const bareOption = tokens[2] === 'dry' || tokens[2] === 'redecide' || /^calls=\d+$/u.test(tokens[2] ?? '') || /^lost=\S+$/u.test(tokens[2] ?? '');
   const options = tokens.slice(bareOption ? 2 : 3);
   const namedArg = options.find(item => item.startsWith('routes='));
   const dry = options.includes('dry');
@@ -154,7 +156,10 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   // `calls=<n>` caps the model calls of the round (`calls=0`: none). The agent stops with the reason instead of asking the model.
   const capArg = options.find(item => /^calls=\d+$/u.test(item));
   const cap = capArg ? Number(capArg.slice('calls='.length)) : undefined;
-  const unknownOption = options.find(item => item !== 'dry' && item !== 'redecide' && !item.startsWith('routes=') && !/^calls=\d+$/u.test(item));
+  // `lost=<unit>,<unit>`: the task that held the answer of that unit's prompt is gone. Explicit, never automatic: the call stays counted as paid, the unit is freed to be asked once more.
+  const lostArg = options.find(item => /^lost=\S+$/u.test(item));
+  const lostNames = lostArg ? lostArg.slice('lost='.length).split(',').filter(Boolean) : [];
+  const unknownOption = options.find(item => item !== 'dry' && item !== 'redecide' && !item.startsWith('routes=') && !/^calls=\d+$/u.test(item) && !/^lost=\S+$/u.test(item));
   if (unknownOption) return refusalIntents(agent, context, `Unexpected extra argument: ${unknownOption}.`);
   const moduleName = tokens[0];
   const replay = tokens[2] === 'replay';
@@ -171,6 +176,8 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const inventory = await readInventoryFromStor(project, moduleName);
   const l4Text = reuseBasis(inventory, await readPorts(project, moduleName));
   const previous = await readState(project, moduleName);
+  const lost = await freeLostUnits(project, moduleName, lostNames, inventory, previous);
+  if (typeof lost === 'string') return refusalIntents(agent, context, lost);
   if (replay) return replayRoutes(agent, context, inventory, previous, moduleName, project);
   if (only && !inventory.routes.some(item => item.routeId === only)) return refusalIntents(agent, context, `Unknown route: ${only}`);
   const named = new Set((namedArg ?? '').slice('routes='.length).split(',').filter(Boolean));
@@ -203,6 +210,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     limit: cap !== undefined ? cap : only ? 2 : named.size && until === 'needs' ? 2 * sending.length : 2 * routes.length + 2,
     calls: 0,
     ...(cap !== undefined ? { cap } : {}),
+    ...(lost.length ? { lost } : {}),
     lastStep: 0,
     project,
     ...(only ? { only } : {}),
@@ -215,6 +223,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   if (redecide) for (const name of new Set((previous?.decision?.decisions ?? []).map(item => item.usecase))) await writeUnit(project, moduleName, usecaseShort(name), emptyUnit());
   // A route whose prompt of an open round is still in flight keeps its unit: it is not reset and not asked again (its answer is not read here).
   const waitingRoutes: string[] = [];
+  let keptUnits = 0;
   for (const row of routes) {
     if (row.status !== 'pending') continue;
     const unit = await readUnit(project, moduleName, routeShort(row.routeId));
@@ -222,9 +231,20 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
       waitingRoutes.push(row.routeId);
       continue;
     }
+    if (lost.includes(row.routeId)) continue;
+    // The answers of an earlier run of this same route key are read already (the host ran the join before them): they are kept, not asked again.
+    if (row.reason === 'new' && unit && unit.key === row.key && unit.status !== 'pending' && unit.attempts > 0) {
+      keptUnits += 1;
+      continue;
+    }
     await writeUnit(project, moduleName, routeShort(row.routeId), emptyUnit());
   }
-  const pending = routes.filter(row => row.status === 'pending' && !waitingRoutes.includes(row.routeId)).map(row => row.routeId);
+  if (keptUnits) {
+    await mergeRouteFiles(state);
+    recount(state);
+    await writeState(state);
+  }
+  const pending = routes.filter(row => (row.status === 'pending' || (row.status === 'repair' && row.attempts < 2 && !waitingRoutes.includes(row.routeId))) && !waitingRoutes.includes(row.routeId)).map(row => row.routeId);
   const prompt = JSON.stringify({ moduleName, project });
   if (waitingRoutes.length && !pending.length) {
     const reason = waitingReason(waitingRoutes);
@@ -283,6 +303,7 @@ export async function beforeFase3(
   const cappedRoute = await capZeroReason(project, moduleName, `step 1 (${routeId})`);
   if (cappedRoute) return [done(context, parentStep, step, hookSequential, 'failed', cappedRoute)];
   file.calls += 1;
+  if (repair?.key) file.key = repair.key;
   await writeUnit(project, moduleName, routeShort(routeId), file);
   const inventory = await readInventoryFromStor(project, moduleName);
   const ports = await readPorts(project, moduleName);
@@ -807,7 +828,7 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
       continue;
     }
     pending.push(name);
-    await writeUnit(state.project, state.moduleName, usecaseShort(name), emptyUnit());
+    if (!state.lost?.includes(name)) await writeUnit(state.project, state.moduleName, usecaseShort(name), emptyUnit());
   }
   await writeState(state);
   if (pending.length) {
@@ -879,6 +900,8 @@ interface Fase3UnitFile {
   def?: L1UsecaseDef;
   /** The answers the conference refused (a use case), kept to read what the model got wrong. */
   answers?: unknown[];
+  /** The route key the prompts of this unit were sent for (d1_475): a later run keeps the answers read for the same key instead of asking again. */
+  key?: string;
 }
 
 function emptyUnit(): Fase3UnitFile {
@@ -918,6 +941,7 @@ async function readUnit(project: number, moduleName: string, shortName: string):
     ...(row.ready !== undefined ? { ready: row.ready } : {}),
     ...(row.def ? { def: row.def } : {}),
     ...(Array.isArray(row.answers) ? { answers: row.answers } : {}),
+    ...(typeof row.key === 'string' ? { key: row.key } : {}),
   };
 }
 
@@ -979,13 +1003,6 @@ function roundCost(state: Fase3State): number {
   const decide = state.decision?.cost ?? 0;
   const usecases = (state.usecases ?? []).reduce((sum, row) => sum + (row.cost ?? 0), 0);
   return routes + decide + usecases;
-}
-
-function fitBudget<T>(state: Fase3State, items: T[]): { run: T[]; cut: T[] } {
-  const room = state.limit - state.calls;
-  if (room >= items.length) return { run: items, cut: [] };
-  const fit = Math.max(0, room);
-  return { run: items.slice(0, fit), cut: items.slice(fit) };
 }
 
 /** The units of a wave as the auxiliary sees them: `calls` prompts sent, `attempts` answers read. */
@@ -1307,6 +1324,32 @@ async function firstCallNeeded(
   return open.length ? { what: `step 3 (${open[0]})`, count: open.length } : null;
 }
 
+/**
+ * `/fase3 lost=<unit>`: the answer of that unit's prompt will never be read (the task that held it is gone). The call stays counted, the lost
+ * answer takes one attempt, and the unit is asked again within the `limit` if it has an attempt left. Returns the names freed, or the refusal.
+ */
+async function freeLostUnits(project: number, moduleName: string, names: readonly string[], inventory: ModuleInventory, previous: Fase3State | null): Promise<string[] | string> {
+  const freed: string[] = [];
+  for (const name of names) {
+    const isRoute = inventory.routes.some(item => item.routeId === name);
+    const isUsecase = (previous?.decision?.decisions ?? []).some(item => item.usecase === name);
+    if (!isRoute && !isUsecase) return `lost=${name} is neither a route nor a use case of ${moduleName}.`;
+    const short = isRoute ? routeShort(name) : usecaseShort(name);
+    const unit = await readUnit(project, moduleName, short);
+    if (!unit || !inFlight(unit)) return `lost=${name}: no call in flight (calls ${unit?.calls ?? 0}, answers read ${unit?.attempts ?? 0}).`;
+    const attempts = unit.calls;
+    const exhausted = attempts >= 2;
+    await writeUnit(project, moduleName, short, {
+      ...unit,
+      attempts,
+      status: exhausted ? (isRoute ? 'unavailable' : 'failed') : 'repair',
+      errors: ['the answer of the previous call was lost; answer again'],
+    });
+    freed.push(name);
+  }
+  return freed;
+}
+
 /** With `calls=0` no hook sends a prompt, whatever step asked: the reason goes to the step result. */
 async function capZeroReason(project: number, moduleName: string, what: string): Promise<string | null> {
   const state = await readState(project, moduleName);
@@ -1342,6 +1385,7 @@ export function reportText(state: Fase3State): string {
     lines.push(decisionReport(state.decision.decisions, state.decision.samePurposePairs, state.decision.model, state.decision.cost, state.decision.gapGroups ?? []));
   }
   if (state.usecases?.length) lines.push(usecaseReport(state.usecases));
+  if (state.lost?.length) lines.push(`lost: ${state.lost.join(', ')} (the call of each is counted as paid; its answer is not read)`);
   if (state.stopped) lines.push(state.stopped);
   lines.push(`round calls ${state.calls} cost ${roundCost(state)}`);
   return lines.join('\n');

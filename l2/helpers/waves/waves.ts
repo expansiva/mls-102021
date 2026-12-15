@@ -32,14 +32,10 @@ export function inFlight(unit: Pick<WaveUnit, 'calls' | 'attempts'>): boolean {
 
 export type AskVerdict = { ask: true } | { ask: false; why: 'waiting' | 'exhausted' };
 
-/**
- * What a fan-out child does before it sends a prompt. `guard: false` keeps the old behavior (it looks at the answers read only) and exists
- * so the test can show the defect.
- */
-export function askUnit(unit: Pick<WaveUnit, 'calls' | 'attempts'>, guard = true): AskVerdict {
-  if (guard && inFlight(unit)) return { ask: false, why: 'waiting' };
-  if (unit.attempts >= ATTEMPTS_PER_UNIT) return { ask: false, why: 'exhausted' };
-  if (guard && unit.calls >= ATTEMPTS_PER_UNIT) return { ask: false, why: 'exhausted' };
+/** What a fan-out child does before it sends a prompt: a unit with a call in flight waits, one that used its calls is not asked. */
+export function askUnit(unit: Pick<WaveUnit, 'calls' | 'attempts'>): AskVerdict {
+  if (inFlight(unit)) return { ask: false, why: 'waiting' };
+  if (unit.attempts >= ATTEMPTS_PER_UNIT || unit.calls >= ATTEMPTS_PER_UNIT) return { ask: false, why: 'exhausted' };
   return { ask: true };
 }
 
@@ -59,17 +55,16 @@ export interface WaveOptions {
   /** Calls the round may still send (the `limit` of the state minus the calls so far). */
   room: number;
   maxWaves?: number;
-  /** `false` reproduces the defect: a unit in flight is asked again. */
-  guard?: boolean;
 }
 
-/** What the join does. Never asks a unit in flight; never closes while one is in flight. */
+/**
+ * What the join does. Never asks a unit in flight; never closes while one is.
+ * A call in flight is a count (`calls > attempts`) in any status: the first wave of a unit that is still `pending` is in flight too.
+ */
 export function planWave(units: readonly WaveUnit[], options: WaveOptions): WavePlan {
-  const guard = options.guard !== false;
   const maxWaves = options.maxWaves ?? MAX_WAVES;
-  const open = units.filter(unit => unit.status === 'repair' && unit.attempts < ATTEMPTS_PER_UNIT);
-  const waiting = guard ? open.filter(unit => inFlight(unit)).map(unit => unit.name) : [];
-  const ask = guard ? open.filter(unit => !inFlight(unit)) : open;
+  const waiting = units.filter(unit => (unit.status === 'pending' || unit.status === 'repair') && inFlight(unit)).map(unit => unit.name);
+  const ask = units.filter(unit => unit.status === 'repair' && unit.attempts < ATTEMPTS_PER_UNIT && !inFlight(unit));
   if (!ask.length) return waiting.length ? { kind: 'wait', waiting } : { kind: 'settled' };
   if (options.wave >= maxWaves) return { kind: 'ceiling', open: ask.map(unit => unit.name), waiting };
   const fit = Math.max(0, options.room);

@@ -1174,6 +1174,92 @@ void test('fase3 calls=0 stops with the reason before any prompt, and a returned
   assert.equal(thirdSteps.some(item => item.step.planning?.planId === 'fase3-endpoints'), true);
 });
 
+// d1_475 s2b: the join of the FIRST wave may run before the answers are read too, and a lost answer must be freed by an explicit option.
+void test('fase3 a join that runs before the answers of the first wave waits (routes and use cases) and lost= frees a unit explicitly', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  const routes = [`${MODULE}.rows.save`, `${MODULE}.rows.load`];
+  let id = 2;
+  for (const routeId of routes) await agent.beforePromptStep!(meta(), context(''), fan.step, { stepId: id++ } as mls.msg.AIAgentStep, id, routeId);
+  // The host runs the join BEFORE it delivers the answers: nothing to decide yet.
+  const early = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 4);
+  assert.equal(early.some(item => item.type === 'add-step'), false, JSON.stringify(early).slice(0, 300));
+  assert.match(JSON.stringify(early), /waiting for the answer of: /);
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 5);
+  const decide = joined.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide') as { step: mls.msg.AIAgentStep };
+  assert.ok(decide, 'with the answers read the join goes to the decision');
+  const decided = await agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide.step,
+    stepId: 6,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'new', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 7);
+  const usecaseFan = decided.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const usecaseJoin = decided.find(item => (item as { step?: { prompt?: string } }).step?.prompt?.includes('"join":"usecases"')) as { step: mls.msg.AIAgentStep };
+  for (const name of ['listWidgets', 'saveWidget']) await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, { stepId: 20 } as mls.msg.AIAgentStep, 20, name);
+  // The join of the use cases before their answers: step 4 is not scheduled.
+  const earlyUse = await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, usecaseJoin.step, 22);
+  assert.equal(earlyUse.some(item => item.type === 'add-step'), false, JSON.stringify(earlyUse).slice(0, 300));
+  assert.match(JSON.stringify(earlyUse), /waiting for the answer of: /);
+
+  // The task that held the answer of saveWidget is gone. A run without `lost=` does not ask it again; `lost=` frees it, explicitly.
+  const stuck = await agent.beforePromptImplicit!(meta(), context(command), command);
+  assert.equal(stuck.some(item => (item as { step?: { progress?: unknown } }).step?.progress !== undefined), false);
+  const refused = `${command} lost=${MODULE}.rows.nothing`;
+  assert.match(JSON.stringify(await agent.beforePromptImplicit!(meta(), context(refused), refused)), /neither a route nor a use case/);
+  const freed = `${command} lost=saveWidget`;
+  const again = await agent.beforePromptImplicit!(meta(), context(freed), freed);
+  const stateAfter = await readState(PROJECT, MODULE);
+  assert.deepEqual(stateAfter?.lost, ['saveWidget']);
+  const unitKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: 'usecase-saveWidget', extension: '.json' });
+  const unit = JSON.parse(host.files[unitKey].content) as { calls: number; attempts: number; status: string };
+  assert.deepEqual({ calls: unit.calls, attempts: unit.attempts, status: unit.status }, { calls: 1, attempts: 1, status: 'repair' });
+  const refan = again.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { executionMode?: { args: string[] } } | undefined;
+  assert.ok(refan, 'the freed unit goes to a new fan-out');
+  assert.ok(refan?.executionMode?.args.includes('saveWidget'));
+  const prompted = await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, { stepId: 30 } as mls.msg.AIAgentStep, 30, 'saveWidget');
+  assert.equal((prompted[0] as { type: string }).type, 'prompt_ready');
+  assert.match(reportText(stateAfter!), /lost: saveWidget \(the call of each is counted as paid/);
+});
+
+// d1_475 s2b (measured by the from-scratch replay, order B): the join ran before the answers, the answers were read afterwards, and every later
+// run reset the routes and asked them again: 120 calls in 8 runs, never converging.
+void test('fase3 a run after answers read without a join keeps those routes and goes to the decision', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  const routes: Array<[string, typeof goodSave]> = [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad as never]];
+  let id = 2;
+  for (const [routeId] of routes) await agent.beforePromptStep!(meta(), context(''), fan.step, { stepId: id++ } as mls.msg.AIAgentStep, id, routeId);
+  await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 4);
+  for (const [routeId, needs] of routes) {
+    await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  // The next run: no route goes back to step 1, the state has them accepted, and the decision is next.
+  const again = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const added = again.filter(item => item.type === 'add-step') as Array<{ step: mls.msg.AIAgentStep }>;
+  assert.equal(added.some(item => item.step.planning?.planId === 'fase3-route'), false, JSON.stringify(again).slice(0, 300));
+  assert.equal(added.some(item => item.step.planning?.planId === 'fase3-decide'), true);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.routes.every(row => row.status === 'accepted'), true);
+  const unit = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: `${MODULE}.rows.save`.replaceAll('.', '--'), extension: '.json' })].content) as { calls: number; attempts: number };
+  assert.deepEqual({ calls: unit.calls, attempts: unit.attempts }, { calls: 1, attempts: 1 }, 'the unit was not reset');
+});
+
 // d1_474 s6 (real run, 15/12): the false negatives of the step 1 conference. Each case below refused a good answer in the real module.
 void test('fase3 conference: a parameter name is free, only its from is checked', () => {
   const facts = { inputLeaves: ['code'], outputLeaves: ['widget.id'], derived: [], known: ['code', 'id', 'widget', 'loadById'] };
