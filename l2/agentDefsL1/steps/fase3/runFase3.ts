@@ -1887,6 +1887,11 @@ async function recordKeptRows(state: Fase3State): Promise<void> {
  * d1_476 s5: what the report says about the round and not about one unit. What it could not tell (no copy of the L4 of before), what it kept with a warning (a use case that
  * returns a derived field of an entity linked to one that changed), and what it did not look at (journeys, workflows, `module.defs`).
  */
+/** The use cases of the round that were not asked: kept from an earlier round, or reused. One made or extended in this round is not "kept". */
+export function keptUsecases<T extends { reason: string; redo?: string; carried?: boolean; status: string }>(rows: readonly T[]): T[] {
+  return rows.filter(row => !row.redo && row.status !== 'pending' && (row.carried === true || row.reason === 'kept'));
+}
+
 async function roundNotes(state: Fase3State, inventory: ModuleInventory): Promise<string[]> {
   const notes: string[] = [];
   const from = state.fromL4Revision ?? '';
@@ -1896,8 +1901,7 @@ async function roundNotes(state: Fase3State, inventory: ModuleInventory): Promis
   for (const row of state.routes) for (const name of row.settle?.directChanges ?? []) if (name.startsWith('entity:')) changed.add(name.slice('entity:'.length));
   for (const row of state.usecases ?? []) for (const match of (row.redo ?? '').matchAll(/entity:([A-Za-z0-9_]+)/gu)) changed.add(match[1] ?? '');
   const kept: Array<{ name: string; def: L1UsecaseDef }> = [];
-  for (const row of state.usecases ?? []) {
-    if (row.redo || row.status === 'pending') continue;
+  for (const row of keptUsecases(state.usecases ?? [])) {
     const def = row.def ?? await readUsecaseDef(state.project, state.moduleName, row.name);
     if (def) kept.push({ name: row.name, def });
   }

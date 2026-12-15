@@ -13,7 +13,7 @@ import { useImproveWriter, useRevisionReader } from '/_102021_/l2/agentDefsL1/st
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { checkNeeds, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
-import { contractSliceLegacy, readState, reportText } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
+import { contractSliceLegacy, keptUsecases, readState, reportText } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 
@@ -2476,4 +2476,17 @@ void test('d1_476 s6b: a unit that is reset to be asked keeps the cost already p
   const opened = await round.agent.beforePromptImplicit!(meta(), context(round.command), round.command);
   assert.equal(opened.some(item => (item as { executionMode?: unknown }).executionMode !== undefined), true, 'the use case is asked');
   assert.equal((JSON.parse(round.host.files[key].content) as { cost: number }).cost, 0.15, 'the unit starts again with what was paid');
+});
+
+void test('d1_476 s6c: the note of the derived field lists only the use cases that were not asked in this round (not a new one, not an extend)', () => {
+  const row = (name: string, reason: string, patch: Record<string, unknown> = {}) => ({ name, reason, status: 'accepted', ...patch });
+  const kept = keptUsecases([
+    row('MadeNow', 'new'),
+    row('ExtendedNow', 'extend'),
+    row('AskedAgain', 'new', { redo: 'direct slice changed: entity:X', carried: true }),
+    row('KeptFromBefore', 'new', { carried: true }),
+    row('ReusedAsIs', 'kept', { status: 'kept' }),
+    row('Waiting', 'new', { status: 'pending', carried: true }),
+  ]);
+  assert.deepEqual(kept.map(item => item.name), ['KeptFromBefore', 'ReusedAsIs']);
 });
