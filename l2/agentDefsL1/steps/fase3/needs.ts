@@ -7,6 +7,21 @@ import type { InventoryEntity, InventoryRoute, ModuleInventory } from '/_102021_
 import { buildRoutePackage, renderRoutePackage, type RoutePackage } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { SESSION_PATHS } from '/_102021_/l2/agentDefsL1/steps/fase3/sessionPaths.js';
 
+/**
+ * A port function whose adapter only throws, or throws for part of its input, must not look like a function that works.
+ * The note names the error the accepted adapter body throws (code and status) and what the def says is missing.
+ * Empty when the body works and throws only guards (a not-found, say).
+ */
+export function unavailableNote(body: string, missing: readonly string[]): string {
+  const thrown = [...body.matchAll(/new AppError\(\s*'([A-Z0-9_]+)'\s*,[^;]*?,\s*(\d{3})\s*\)/gu)].map(match => `${match[1]} ${match[2]}`);
+  if (thrown.length === 0) return '';
+  const works = /\bthis\.(?:ctx|repo)\b/u.test(body);
+  const names = missing.length ? ` (missing: ${missing.join(', ')})` : '';
+  if (!works) return `UNAVAILABLE: always throws AppError ${thrown[0]}${names}; a need must not depend on it`;
+  if (missing.length) return `PARTLY UNAVAILABLE: throws AppError ${thrown[0]} for what is missing${names}`;
+  return '';
+}
+
 export const WRITE_NEEDS = 'writeNeeds';
 
 export const WRITE_NEEDS_PARAMETERS = {

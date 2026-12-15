@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { checkNeeds, flattenLeaves, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
+import { checkNeeds, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import { readState, reportText } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
@@ -1106,5 +1107,36 @@ void test('fase3 routes= redoes the named routes only, and dry plans the round w
   assert.equal((await readState(PROJECT, MODULE))?.limit, 2);
   const unknown = `@@agentDefsL1 ${MODULE} /fase3 until=needs routes=${MODULE}.rows.nothing dry`;
   assert.match(JSON.stringify(await agent.beforePromptImplicit!(meta(), context(unknown), unknown)), /Unknown route/);
+});
+
+void test('d1_474 s6c: a port function whose adapter only throws is marked with the error code and status, read from the accepted body', () => {
+  const only = "async locate_byTag(tag: string): Promise<Row[]> {\n  throw new AppError('PLATFORM_NO_TAG_LOOKUP', 'the platform has no tag lookup', 501);\n}";
+  assert.match(unavailableNote(only, []), /^UNAVAILABLE: always throws AppError PLATFORM_NO_TAG_LOOKUP 501/);
+  const partly = "async edit(id: string, assign: boolean): Promise<Row> {\n  if (!assign) {\n    throw new AppError('PLATFORM_NO_ROLE_REMOVAL', 'no removal', 501);\n  }\n  const read = await this.ctx.mdm.entity.attachRole(id, 'x.Y');\n  return this.fromMdm(read);\n}";
+  assert.match(unavailableNote(partly, ['removeRole']), /^PARTLY UNAVAILABLE: throws AppError PLATFORM_NO_ROLE_REMOVAL 501 for what is missing \(missing: removeRole\)/);
+  // A working function with a not-found guard is not marked; the def says nothing is missing.
+  const guard = "async read(id: string): Promise<Row> {\n  const row = await this.repo.findOne({ where: { id } });\n  if (!row) throw new AppError('NOT_FOUND', 'x', 404);\n  return row;\n}";
+  assert.equal(unavailableNote(guard, []), '');
+  assert.equal(unavailableNote("async count(): Promise<number> {\n  return this.repo.count({});\n}", []), '');
+  assert.match(unavailableNote("async locate_byText(t: string): Promise<Row[]> {\n  throw new AppError('L4_NO_SEARCH_FIELDS', 'x', 400);\n}", ['searchFields']), /always throws AppError L4_NO_SEARCH_FIELDS 400 \(missing: searchFields\)/);
+});
+
+void test('d1_474 s6c: the L4 of the package is the inventory render, with the attributes step 1 needs and no Improve text', () => {
+  const text = renderL4Inventory({
+    moduleName: 'alpha',
+    routes: [],
+    actors: [{ actorId: 'gestor', title: 'G', description: 'manages', personEntity: 'Pessoa' }],
+    grants: [{ grantId: 'g1', actorRef: 'gestor', title: 'T', description: 'reads', entityRefs: ['Widget'], scopeMode: 'all', scopeDescription: '', disclosureMode: 'partial', disclosureDescription: 'hides the cost' }],
+    rules: [{ ruleId: 'r1', text: 'the km never goes down', entities: ['Widget'] }],
+    entities: [{
+      entityId: 'Widget', title: 'W', description: 'A widget.', kind: 'role', className: 'crud', roleTag: 'alpha.Widget',
+      fields: [{ path: 'details.km', type: 'integer', required: true, derived: true, description: 'Odometer.', min: 0 }],
+      capabilities: [{ name: 'locate.byColumn', description: 'finds by column' }],
+      ruleIds: ['r1'], events: [{ eventId: 'e1', on: 'create', description: 'announced' }],
+      references: [{ field: 'ownerId', to: 'Owner', required: true }],
+    }],
+  });
+  for (const part of ['roleTag: alpha.Widget', 'details.km: integer (required, derived, min 0)', 'locate.byColumn: finds by column', 'r1: the km never goes down', 'disclosure partial: hides the cost', 'e1 on create', 'ownerId -> Owner (required)']) assert.match(text, new RegExp(part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'));
+  assert.doesNotMatch(text, /improve/iu);
 });
 

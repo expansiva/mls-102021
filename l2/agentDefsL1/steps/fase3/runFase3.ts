@@ -3,6 +3,7 @@
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { findRoute, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { legacyDefFiles } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION, type L1Authority, type L1Call, type L1EndpointDef, type L1NamedDef, type L1Need, type L1Unavailable, type L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
@@ -23,6 +24,7 @@ import {
   WRITE_NEEDS,
   WRITE_NEEDS_PARAMETERS,
   checkNeeds,
+  unavailableNote,
   endpointFile,
   needsFacts,
   parseWriteNeeds,
@@ -150,7 +152,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     return refusalIntents(agent, context, `fase3 refuses defs without status: ${legacy.join(', ')}`);
   }
   const inventory = await readInventoryFromStor(project, moduleName);
-  const l4Text = await readL4Text(project, moduleName);
+  const l4Text = renderL4Inventory(inventory);
   const previous = await readState(project, moduleName);
   if (replay) return replayRoutes(agent, context, inventory, previous, moduleName, project);
   if (only && !inventory.routes.some(item => item.routeId === only)) return refusalIntents(agent, context, `Unknown route: ${only}`);
@@ -230,7 +232,7 @@ export async function beforeFase3(
   await writeUnit(project, moduleName, routeShort(routeId), file);
   const inventory = await readInventoryFromStor(project, moduleName);
   const ports = await readPorts(project, moduleName);
-  const l4Text = await readL4Text(project, moduleName);
+  const l4Text = renderL4Inventory(inventory);
   const human = renderNeedsPackage(inventory, routeId, l4Text, ports, await readHexagonal());
   const system = await readPrompt();
   const extra = errors.length ? `\n\nFix only these errors:\n${errors.join('\n')}` : '';
@@ -460,7 +462,7 @@ async function beforeUsecase(
   const ports = await readPorts(project, moduleName);
   const needs = needsOf(state).filter(need => state.decision?.decisions.some(item => item.usecase === name && item.endpoint === need.endpoint && item.needId === need.needId));
   const current = row.reason === 'extend' ? await readUsecaseDef(project, moduleName, name) : null;
-  const human = renderUsecasePackage(name, needs, await readL4Text(project, moduleName), ports, await readHexagonal(), current);
+  const human = renderUsecasePackage(name, needs, renderL4Inventory(inventory), ports, await readHexagonal(), current);
   const extra = row.errors.length ? `\n\nFix only these errors:\n${row.errors.join('\n')}` : '';
   const childPrompt = (args || '').trim() || name;
   const system = await readUsecasePrompt();
@@ -1018,7 +1020,7 @@ async function replayRoutes(
 ): Promise<mls.msg.AgentIntent[]> {
   if (!previous) return refusalIntents(agent, context, 'fase3 replay needs a saved fase3.json.');
   const ports = await readPorts(project, moduleName);
-  const l4Text = await readL4Text(project, moduleName);
+  const l4Text = renderL4Inventory(inventory);
   const routes: Fase3RouteRow[] = [];
   for (const item of inventory.routes) {
     const saved = previous.routes.find(row => row.routeId === item.routeId);
@@ -1259,19 +1261,6 @@ async function readLegacy(project: number, moduleName: string): Promise<string[]
   return legacyDefFiles(named);
 }
 
-async function readL4Text(project: number, moduleName: string): Promise<string> {
-  const chunks: string[] = [];
-  for (const file of Object.values(mls.stor.files as Record<string, StorFile | undefined>)) {
-    if (!file || Number(file.project) !== project || file.status === 'deleted') continue;
-    if (Number(file.level) !== 4 || file.extension !== '.defs.ts') continue;
-    const folder = String(file.folder || '');
-    if (folder !== moduleName && !folder.startsWith(`${moduleName}/`)) continue;
-    chunks.push(`${folder}/${file.shortName}.defs.ts\n${await readText(file)}`);
-  }
-  chunks.sort((a, b) => a.localeCompare(b, 'en'));
-  return chunks.join('\n');
-}
-
 /** `name: type, name2?: type2` from the params of a port function (an array of `{ name, type, optional? }` or a text). */
 function portParams(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -1280,6 +1269,21 @@ function portParams(value: unknown): string {
     const row = item && typeof item === 'object' ? item as Record<string, unknown> : {};
     return `${String(row.name ?? '')}${row.optional === true ? '?' : ''}: ${String(row.type ?? '')}`;
   }).join(', ');
+}
+
+/** ` | UNAVAILABLE ...` when the accepted adapter of this port function only throws, read from the adapter body and the def's `missingFrom*`. */
+async function portNote(project: number, moduleName: string, portName: string, fn: string, row: Record<string, unknown>): Promise<string> {
+  const entity = portName.replace(/Port$/u, '');
+  const infoBody = { project, level: 1, folder: `${moduleName}/pipeline/agentMaterializeL1/adapters/${entity}`, shortName: fn, extension: '.json' };
+  const file = mls.stor.files[mls.stor.getKeyToFile(infoBody)] as StorFile | undefined;
+  if (!file || file.status === 'deleted') return '';
+  const text = await readText(file);
+  if (!text) return '';
+  const parsed: unknown = JSON.parse(text);
+  const body = parsed && typeof parsed === 'object' ? String((parsed as { body?: unknown }).body ?? '') : '';
+  const names = [...(Array.isArray(row.missingFromCatalog) ? row.missingFromCatalog : []), ...(Array.isArray(row.missingFromL4) ? row.missingFromL4 : [])].filter((item): item is string => typeof item === 'string');
+  const note = unavailableNote(body, names);
+  return note ? ` | ${note}` : '';
 }
 
 async function readPorts(project: number, moduleName: string): Promise<PortFunction[]> {
@@ -1304,7 +1308,7 @@ async function readPorts(project: number, moduleName: string): Promise<PortFunct
         name,
         input: portParams(row.params),
         output: typeof row.returns === 'string' ? row.returns : '',
-        description: `${typeof row.capability === 'string' ? `[${row.capability}] ` : ''}${typeof row.description === 'string' ? row.description : ''}`.trim(),
+        description: `${typeof row.capability === 'string' ? `[${row.capability}] ` : ''}${typeof row.description === 'string' ? row.description : ''}${await portNote(project, moduleName, String(file.shortName), name, row)}`.trim(),
       });
     }
   }

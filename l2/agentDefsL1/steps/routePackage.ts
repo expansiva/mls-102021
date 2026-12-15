@@ -113,34 +113,7 @@ export function renderRoutePackage(pack: RoutePackage): string {
     const origin = `l1/${moduleName}/layer_2_application/usecases/${item.id}.defs.ts, written by route ${item.route}`;
     lines.push(`- ${item.id} (${origin}${item.operation ? `; ${item.operation}` : ''}): ${firstSentence(item.purpose)}`);
   }
-  lines.push('# Access');
-  for (const actor of pack.actors) {
-    lines.push(`actor ${actor.actorId} personEntity ${actor.personEntity}`);
-    lines.push(actor.description);
-  }
-  for (const grant of pack.grants) {
-    lines.push(`grant ${grant.grantId} actor ${grant.actorRef} entities ${grant.entityRefs.join(', ')} scope ${grant.scopeMode}`);
-    lines.push(grant.description);
-  }
-  lines.push('# Rules');
-  for (const rule of pack.rules) lines.push(`${rule.ruleId}: ${rule.text}`);
-  lines.push('# Entities');
-  for (const entity of pack.entities) {
-    lines.push(`## ${entity.entityId}`);
-    lines.push(`kind: ${entity.kind} class: ${entity.className}`);
-    lines.push(entity.description);
-    lines.push('capabilities:');
-    for (const capability of entity.capabilities) lines.push(`- ${capability.name}: ${capability.description}`);
-    lines.push('fields:');
-    for (const field of entity.fields) {
-      const flags = [field.required ? 'required' : '', field.derived ? 'derived' : '', field.min !== undefined ? `min ${field.min}` : ''].filter(Boolean).join(', ');
-      lines.push(`- ${field.path}: ${field.type}${flags ? ` (${flags})` : ''}${field.description ? ` — ${field.description}` : ''}`);
-    }
-    lines.push(`rules: ${entity.ruleIds.join(', ')}`);
-    if (entity.references.length) lines.push(`references: ${entity.references.map(item => `${item.field} -> ${item.to}${item.required ? ' (required)' : ''}`).join(', ')}`);
-    lines.push('events:');
-    for (const event of entity.events) lines.push(`- ${event.eventId} on ${event.on}: ${event.description}`);
-  }
+  lines.push(...renderL4Lines(pack.actors, pack.grants, pack.rules, pack.entities));
   lines.push('# Catalog');
   if (!pack.catalog.length) lines.push('(none)');
   for (const item of pack.catalog) {
@@ -156,6 +129,51 @@ export function renderRoutePackage(pack: RoutePackage): string {
     for (const reading of item.interpretations) lines.push(`interpretation ${reading.cause}: ${reading.reading}`);
   }
   return `${lines.join('\n')}\n`;
+}
+
+/** The L4 as the inventory reads it: access, rules and entities (fields with required, derived, min; references; capabilities; events). */
+export function renderL4Lines(
+  actors: readonly InventoryActor[],
+  grants: readonly InventoryGrant[],
+  rules: readonly InventoryRule[],
+  entities: readonly InventoryEntity[],
+): string[] {
+  const out: string[] = [];
+  out.push('# Access');
+  for (const actor of actors) {
+    out.push(`actor ${actor.actorId} personEntity ${actor.personEntity}`);
+    out.push(actor.description);
+  }
+  for (const grant of grants) {
+    out.push(`grant ${grant.grantId} actor ${grant.actorRef} entities ${grant.entityRefs.join(', ')} scope ${grant.scopeMode}`);
+    out.push(grant.description);
+    if (grant.disclosureMode) out.push(`disclosure ${grant.disclosureMode}: ${grant.disclosureDescription}`);
+  }
+  out.push('# Rules');
+  for (const rule of rules) out.push(`${rule.ruleId}: ${rule.text}`);
+  out.push('# Entities');
+  for (const entity of entities) {
+    out.push(`## ${entity.entityId}`);
+    out.push(`kind: ${entity.kind} class: ${entity.className}${entity.roleTag ? ` roleTag: ${entity.roleTag}` : ''}`);
+    out.push(entity.description);
+    out.push('capabilities:');
+    for (const capability of entity.capabilities) out.push(`- ${capability.name}: ${capability.description}`);
+    out.push('fields:');
+    for (const field of entity.fields) {
+      const flags = [field.required ? 'required' : '', field.derived ? 'derived' : '', field.min !== undefined ? `min ${field.min}` : ''].filter(Boolean).join(', ');
+      out.push(`- ${field.path}: ${field.type}${flags ? ` (${flags})` : ''}${field.description ? ` — ${field.description}` : ''}`);
+    }
+    out.push(`rules: ${entity.ruleIds.join(', ')}`);
+    if (entity.references.length) out.push(`references: ${entity.references.map(item => `${item.field} -> ${item.to}${item.required ? ' (required)' : ''}`).join(', ')}`);
+    out.push('events:');
+    for (const event of entity.events) out.push(`- ${event.eventId} on ${event.on}: ${event.description}`);
+  }
+  return out;
+}
+
+/** The whole L4 of the module, in the form of the route package (the same text the catalog rounds read). */
+export function renderL4Inventory(inventory: ModuleInventory): string {
+  return renderL4Lines(inventory.actors, inventory.grants, inventory.rules, inventory.entities).join('\n');
 }
 
 /** One sentence of the purpose, at most 200 characters. */

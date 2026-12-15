@@ -69,6 +69,8 @@ export interface InventoryEntity {
   description: string;
   kind: string;
   className: string;
+  /** The role the entity plays in the MDM (`roleTag` of the L4, `module.Entity`); empty when the L4 has none. */
+  roleTag: string;
   fields: InventoryField[];
   capabilities: InventoryCapability[];
   ruleIds: string[];
@@ -265,6 +267,7 @@ function readEntity(value: unknown): InventoryEntity | null {
     description: asString(root.description),
     kind: asString(root.kind),
     className: asString(root.class),
+    roleTag: asString(root.roleTag),
     fields,
     capabilities: Object.entries(capabilities)
       .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
