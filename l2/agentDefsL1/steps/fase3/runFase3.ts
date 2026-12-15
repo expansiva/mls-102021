@@ -192,6 +192,8 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     decision: !only && !redecide && routes.every(row => row.status === 'kept') ? previous?.decision : undefined,
   };
   await writeState(state);
+  // A new decision may name its use cases again: the units of the old one are not its answers.
+  if (redecide) for (const name of new Set((previous?.decision?.decisions ?? []).map(item => item.usecase))) await writeUnit(project, moduleName, usecaseShort(name), emptyUnit());
   for (const row of routes) {
     if (row.status === 'pending') await writeUnit(project, moduleName, routeShort(row.routeId), emptyUnit());
   }
@@ -554,7 +556,9 @@ async function runUsecaseJoin(
   recount(state);
   await writeCbCost(state);
   const rows = state.usecases ?? [];
-  const repair = rows.filter(row => row.status === 'repair' && row.attempts < 2);
+  // A repair already sent (two calls) whose answer is not read yet is not asked again: the host may run this join before it reads the answers (measured 15/12: three waves in a loop).
+  const repair = rows.filter(row => row.status === 'repair' && row.attempts < 2 && (row.modelCalls ?? 0) < 2);
+  const inFlight = rows.filter(row => row.status === 'repair' && row.attempts < 2 && (row.modelCalls ?? 0) >= 2);
   if (repair.length) {
     const budget = fitBudget(state, repair);
     for (const row of budget.cut) await cutUsecase(state, row);
@@ -570,20 +574,28 @@ async function runUsecaseJoin(
       ];
     }
   }
-  for (const row of rows) {
-    if (row.status !== 'accepted' || !row.def) continue;
-    if (row.reason === 'extend' && !callersCovered(state, row)) continue;
-    await writeText(
-      { project, level: 1, folder: `${moduleName}/layer_2_application/usecases`, shortName: row.name, extension: '.defs.ts' },
-      renderUsecase(row.def),
-    );
-  }
+  await writeUsecaseDefs(state);
   await writeState(state);
   const trace = [usecaseReport(rows), state.stopped].filter(Boolean).join('\n');
+  if (inFlight.length) {
+    // Step 4 waits: the answers arrive in the unit files and the next run joins them without a call (`resumeSteps`).
+    return [done(context, parentStep, step, hookSequential, 'completed', `${trace}\nwaiting for the repair answer of: ${inFlight.map(row => row.name).join(', ')}`)];
+  }
   return [
     done(context, parentStep, step, hookSequential, 'completed', trace),
     addStep(context, endpointsStep(step.prompt || '')),
   ];
+}
+
+async function writeUsecaseDefs(state: Fase3State): Promise<void> {
+  for (const row of state.usecases ?? []) {
+    if (row.status !== 'accepted' || !row.def) continue;
+    if (row.reason === 'extend' && !callersCovered(state, row)) continue;
+    await writeText(
+      { project: state.project, level: 1, folder: `${state.moduleName}/layer_2_application/usecases`, shortName: row.name, extension: '.defs.ts' },
+      renderUsecase(row.def),
+    );
+  }
 }
 
 /** Step 4, by code. A conference failure sends the route back to step 1 once; the second time it is unavailable. */
@@ -694,8 +706,18 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
     return [addStep(context, standalone(decideStep(prompt)), true)];
   }
   if (state.until === 'decide') return null;
-  const pending = openUsecases(state);
-  for (const name of pending) await writeUnit(state.project, state.moduleName, usecaseShort(name), emptyUnit());
+  const pending: string[] = [];
+  let settled = 0;
+  for (const name of openUsecases(state)) {
+    // A unit that is settled (accepted, or failed after two answers) is kept: it was paid for and a failure is not asked a third time. Anything else starts again.
+    const unit = await readUnit(state.project, state.moduleName, usecaseShort(name));
+    if (unit?.status === 'accepted' || unit?.status === 'failed') {
+      settled += 1;
+      continue;
+    }
+    pending.push(name);
+    await writeUnit(state.project, state.moduleName, usecaseShort(name), emptyUnit());
+  }
   await writeState(state);
   if (pending.length) {
     const fan = addStep(context, usecaseFanoutStep(prompt, pending.length), true);
@@ -704,6 +726,7 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
       addStep(context, usecaseJoinStep(prompt), true),
     ];
   }
+  if (settled) return [addStep(context, standalone(usecaseJoinStep(prompt)), true)];
   if (state.routes.some(row => (row.status === 'accepted' || row.status === 'kept') && !row.ready)) return [addStep(context, standalone(endpointsStep(prompt)), true)];
   return null;
 }

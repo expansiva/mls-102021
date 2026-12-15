@@ -554,10 +554,13 @@ void test('fase3 writes each accepted use case after the join, repairs one witho
 
   const listUnitKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: 'usecase-listWidgets', extension: '.json' });
   const listUnit = JSON.parse(host.files[listUnitKey].content) as { calls: number; status: string; attempts: number };
-  listUnit.calls = state!.limit;
+  listUnit.calls = 1;
   listUnit.status = 'repair';
   listUnit.attempts = 1;
   host.files[listUnitKey].content = `${JSON.stringify(listUnit)}\n`;
+  // The call budget is spent: a repair that would need one more call is cut.
+  const stateKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'fase3', extension: '.json' });
+  host.files[stateKey].content = `${JSON.stringify({ ...JSON.parse(host.files[stateKey].content), limit: 1 })}\n`;
   const stopped = await agent.beforePromptStep!(meta(), context(''), parent(), usecaseJoin.step, 12);
   assert.match(JSON.stringify(stopped), /FASE3_CALL_LIMIT/);
   assert.match((await readState(PROJECT, MODULE))?.stopped ?? '', /FASE3_CALL_LIMIT: stopped after/);
@@ -991,6 +994,55 @@ void test('fase3 use-case children that run together keep every call, and the jo
   assert.equal(state?.usecases?.reduce((sum, row) => sum + (row.cost ?? 0), 0), 0.3);
   const costFile = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'cb-cost', extension: '.json' })];
   assert.ok(Math.abs(sumCbCostUsd(costFile.content) - (0.25 * 2 + 0.4 + 0.15 * 2)) < 1e-9);
+});
+
+// d1_474 s6h (real run, 15/12): the join of a use-case repair wave ran before the host read the answers and added waves until --max-steps cut the run.
+void test('fase3 a repair already sent is not asked again by the use-case join, and the next run keeps the accepted use cases', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 3);
+  const decide = joined.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide') as { step: mls.msg.AIAgentStep };
+  const decided = await agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide.step,
+    stepId: 5,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'new', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 6);
+  const usecaseFan = decided.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const usecaseJoin = decided.find(item => (item as { step?: { prompt?: string } }).step?.prompt?.includes('"join":"usecases"')) as { step: mls.msg.AIAgentStep };
+  const refused = usecaseBody('saveWidget', []);
+  const accepted = usecaseBody('listWidgets', [{ endpoint: `${MODULE}.rows.load`, needId: 'list', args: {} }]);
+  const named = (name: string, stepId: number): mls.msg.AIAgentStep => ({ ...usecaseFan.step, stepId, prompt: name }) as mls.msg.AIAgentStep;
+  for (const [name, index] of [['listWidgets', 8], ['saveWidget', 9]] as const) await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, { stepId: index } as mls.msg.AIAgentStep, index, name);
+  await agent.afterPromptStep!(meta(), context(''), usecaseFan.step, { ...named('listWidgets', 8), interaction: usecaseAnswer(accepted) } as mls.msg.AIAgentStep, 8);
+  await agent.afterPromptStep!(meta(), context(''), usecaseFan.step, { ...named('saveWidget', 9), interaction: usecaseAnswer(refused) } as mls.msg.AIAgentStep, 9);
+  // First join: one use case is in repair with one call, so a repair wave goes out.
+  const wave = await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, usecaseJoin.step, 10);
+  const repairFan = wave.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { executionMode?: { args: string[] } };
+  assert.deepEqual(repairFan.executionMode?.args, ['saveWidget']);
+  // The repair child is prompted (second call), and the join runs before the host reads its answer: no new wave and no step 4.
+  const sent = await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, { stepId: 12, prompt: 'saveWidget' } as mls.msg.AIAgentStep, 12, 'saveWidget');
+  assert.equal((sent[0] as { type: string }).type, 'prompt_ready');
+  const waiting = await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, usecaseJoin.step, 13);
+  assert.equal(waiting.some(item => item.type === 'add-step'), false, JSON.stringify(waiting).slice(0, 400));
+  assert.match(JSON.stringify(waiting), /waiting for the repair answer of: saveWidget/);
+
+  // The next run keeps the accepted use case (no call, unit untouched) and starts the other again.
+  const again = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const resumedFan = again.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { executionMode?: { args: string[] } };
+  assert.deepEqual(resumedFan.executionMode?.args, ['saveWidget']);
+  const listUnit = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: 'usecase-listWidgets', extension: '.json' })].content) as { status: string };
+  assert.equal(listUnit.status, 'accepted');
 });
 
 // d1_474 s6 (real run, 15/12): the false negatives of the step 1 conference. Each case below refused a good answer in the real module.
