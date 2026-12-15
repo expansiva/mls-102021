@@ -623,7 +623,7 @@ void test('fase3 runs the whole dispatch to ready, returns a route once, and sto
   });
   const saveBody = usecaseBody('saveWidget', [{ endpoint: `${MODULE}.rows.save`, needId: 'save', args: { code: 'code' } }], {
     input: { code: { type: 'string', required: true }, actor: { type: 'string' } },
-    writes: [{ entity: 'Widget', store: 'table', operation: 'create', port: 'WidgetPort', function: 'loadById' }],
+    writes: [{ entity: 'Widget', store: 'table', operation: 'create', fields: ['code'], port: 'WidgetPort', function: 'loadById' }],
     transaction: 'single',
     authority: [{ actor: 'clerk', grant: 'manage', entity: 'Widget', access: 'write', disclosure: 'fullRecord', for: 'Widget' }],
   });

@@ -138,7 +138,7 @@ void test('d1_474 s1b: a gap carries basedOn and the stamped cause; reads and wr
   assert.ok(validateL1Usecase(noFunction).some(error => error.includes('reads 0 function')));
 
   const writing = usecase();
-  writing.writes = [{ entity: 'Item', store: 'itemStore', operation: 'create', port: 'ItemPort', function: 'create' }];
+  writing.writes = [{ entity: 'Item', store: 'itemStore', operation: 'create', fields: ['code'], port: 'ItemPort', function: 'create' }];
   assert.ok(validateL1Usecase(writing).some(error => error.includes('transaction')), 'a write without a transaction is invalid');
   writing.transaction = 'single';
   assert.deepEqual(validateL1Usecase(writing), []);

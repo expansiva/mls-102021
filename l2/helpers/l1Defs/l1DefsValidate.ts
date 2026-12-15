@@ -253,6 +253,7 @@ function checkWrites(errors: string[], value: unknown): void {
       return;
     }
     for (const key of ['entity', 'store', 'operation', 'port', 'function']) stringField(errors, item[key], `${at} ${key}`);
+    need(errors, Array.isArray(item.fields) && item.fields.length > 0 && item.fields.every(field => typeof field === 'string' && field.length > 0), `${at} fields must be a non-empty array of field paths`);
   });
 }
 

@@ -29,7 +29,7 @@ function usecase(name: string, patch: Partial<L1UsecaseDef> = {}): L1UsecaseDef 
     reads: [{ as: 'row', entity: 'Widget', store: 'table', capability: 'load', port: 'WidgetPort', function: 'loadById' }],
     checks: [],
     computes: [],
-    writes: [{ entity: 'Widget', store: 'table', operation: 'create', port: 'WidgetPort', function: 'loadById' }],
+    writes: [{ entity: 'Widget', store: 'table', operation: 'create', fields: ['code'], port: 'WidgetPort', function: 'loadById' }],
     events: [],
     transaction: 'single',
     authority: [{ actor: 'clerk', grant: 'manage', entity: 'Widget', access: 'write', disclosure: 'fullRecord', for: 'Widget' }],
@@ -47,6 +47,7 @@ function close(patch: Partial<Parameters<typeof closeRoute>[0]> = {}) {
     gaps: [],
     outputLeaves: ['widget'],
     derived: ['total'],
+    derivedByEntity: { Widget: ['total'] },
     moduleName: 'alpha',
     decided: new Map([['alpha.rows.save\nsave', 'saveWidget']]),
     usecases: [usecase('saveWidget')],
@@ -71,14 +72,14 @@ void test('fase3 step 4 fills the call from serves and closes ready', () => {
 void test('fase3 step 4 refuses a missing argument, a second writer, a derived write and a leaf without origin', () => {
   assert.match(close({ usecases: [usecase('saveWidget', { input: { code: { type: 'string', required: true }, extra: { type: 'string', required: true } } })] }).errors.join('\n'), /input extra has no argument/);
   assert.match(close({ usecases: [usecase('saveWidget', { output: { other: { type: 'object' } } })] }).errors.join('\n'), /want widget/);
-  const second = usecase('otherWrite', { serves: [{ endpoint: 'alpha.rows.save', needId: 'other', args: {} }], input: {}, writes: [{ entity: 'Note', store: 'table', operation: 'create', port: 'WidgetPort', function: 'loadById' }] });
+  const second = usecase('otherWrite', { serves: [{ endpoint: 'alpha.rows.save', needId: 'other', args: {} }], input: {}, writes: [{ entity: 'Note', store: 'table', operation: 'create', fields: ['code'], port: 'WidgetPort', function: 'loadById' }] });
   const two = close({
     needs: [need(), need({ needId: 'other', writes: true, wants: ['widget'] })],
     decided: new Map([['alpha.rows.save\nsave', 'saveWidget'], ['alpha.rows.save\nother', 'otherWrite']]),
     usecases: [usecase('saveWidget'), second],
   });
   assert.match(two.errors.join('\n'), /more than one use case that writes/);
-  assert.match(close({ usecases: [usecase('saveWidget', { writes: [{ entity: 'Widget', store: 'table', operation: 'total', port: 'WidgetPort', function: 'loadById' }] })] }).errors.join('\n'), /derived total is written/);
+  assert.match(close({ usecases: [usecase('saveWidget', { writes: [{ entity: 'Widget', store: 'table', operation: 'update', fields: ['total'], port: 'WidgetPort', function: 'loadById' }] })] }).errors.join('\n'), /derived total of Widget is written/);
   assert.match(close({ outputLeaves: ['missing'] }).errors.join('\n'), /output missing has no origin/);
   const query = close({ kind: 'qry', needs: [need({ writes: false })] });
   assert.equal(query.def?.authority.length, 0);

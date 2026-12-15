@@ -3,6 +3,7 @@
 import type { L1Authority, L1Call, L1EndpointDef, L1Gap, L1Need, L1Unavailable, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { derivedFieldsWritten } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
 
 /** Convention 37, with the status the fase-3 spec fixes at 422. The cause stays in the `l4Gap.` family. */
 export function unavailableOf(missing: string, improve?: string): L1Unavailable {
@@ -24,6 +25,7 @@ export interface CloseRouteInput {
   gaps: readonly L1Gap[];
   outputLeaves: readonly string[];
   derived: readonly string[];
+  derivedByEntity: Readonly<Record<string, readonly string[]>>;
   moduleName: string;
   /** endpoint + needId → use-case name from the accepted decision. */
   decided: ReadonlyMap<string, string>;
@@ -84,8 +86,7 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
     const writesRun = input.kind === 'cmd' || need.writes;
     if (writesRun) {
       for (const write of def.writes) {
-        const hit = input.derived.find(path => path === write.operation || path.endsWith(`.${write.operation}`) || write.operation.endsWith(`.${path.split('.').pop()}`));
-        if (hit) errors.push(`derived ${hit} is written`);
+        for (const field of derivedFieldsWritten(write, input.derivedByEntity)) errors.push(`derived ${field} of ${write.entity} is written`);
       }
     }
     calls.push({

@@ -21,6 +21,7 @@ function facts(prior: UsecaseFacts['priorServes'] = []): UsecaseFacts {
   return {
     ports: [{ port: 'WidgetPort', function: 'loadById' }],
     derived: ['total'],
+    derivedByEntity: { Widget: ['total'] },
     rules: ['keep'],
     needs: [need],
     priorServes: prior,
@@ -43,7 +44,7 @@ function body(patch: Record<string, unknown> = {}): Record<string, unknown> {
     reads: [{ as: 'row', entity: 'Widget', store: 'table', capability: 'load', port: 'WidgetPort', function: 'loadById' }],
     checks: [{ rule: 'keep', when: 'the record is not visible to the actor argument', error: 404 }],
     computes: [],
-    writes: [{ entity: 'Widget', store: 'table', operation: 'create', port: 'WidgetPort', function: 'loadById' }],
+    writes: [{ entity: 'Widget', store: 'table', operation: 'create', fields: ['code'], port: 'WidgetPort', function: 'loadById' }],
     events: [],
     transaction: 'one',
     authority: [],
@@ -60,7 +61,7 @@ void test('fase3 use case accepts a closed def and refuses each rule', () => {
 
   const broken: Array<[Record<string, unknown>, RegExp]> = [
     [body({ reads: [{ as: 'row', entity: 'Widget', store: 'table', capability: 'load', port: 'WidgetPort', function: 'missing' }] }), /read WidgetPort.missing/],
-    [body({ writes: [{ entity: 'Widget', store: 'table', operation: 'total', port: 'WidgetPort', function: 'loadById' }] }), /derived total/],
+    [body({ writes: [{ entity: 'Widget', store: 'table', operation: 'update', fields: ['total'], port: 'WidgetPort', function: 'loadById' }] }), /derived total/],
     [body({ checks: [{ rule: 'missing', when: 'now', error: 403 }] }), /rule missing/],
     [body({ serves: [{ endpoint: 'rows.save', needId: 'save', args: {} }] }), /param code/],
     [body({ output: { other: { type: 'object' } } }), /want widget/],
@@ -84,4 +85,18 @@ void test('fase3 use case package groups the needs and includes the current def 
   assert.doesNotMatch(text, /Current def/);
   const current = reviewUsecase('saveWidget', facts(), body()).def as L1UsecaseDef;
   assert.match(renderUsecasePackage('saveWidget', [need], 'l4', [], 'hexagonal architecture', current), /Current def/);
+});
+
+void test('d1_474 s1c: a derived field is refused by the L4 attribute, not by the name of the operation', () => {
+  const named = reviewUsecase('saveWidget', facts(), body({ writes: [{ entity: 'Widget', store: 'table', operation: 'create', fields: ['code', 'total'], port: 'WidgetPort', function: 'loadById' }] }));
+  assert.ok(named.errors.some(error => /derived total of Widget is written/.test(error)), named.errors.join('\n'));
+  // The same field name on another entity is not derived there.
+  const other = reviewUsecase('saveWidget', facts(), body({ writes: [{ entity: 'Note', store: 'table', operation: 'create', fields: ['total'], port: 'WidgetPort', function: 'loadById' }] }));
+  assert.equal(other.errors.some(error => /derived/.test(error)), false, other.errors.join('\n'));
+  // An operation that happens to be called like the derived field is not a derived write.
+  const operation = reviewUsecase('saveWidget', facts(), body({ writes: [{ entity: 'Widget', store: 'table', operation: 'total', fields: ['code'], port: 'WidgetPort', function: 'loadById' }] }));
+  assert.equal(operation.errors.some(error => /derived/.test(error)), false, operation.errors.join('\n'));
+  // A write without fields is not a valid write.
+  const none = reviewUsecase('saveWidget', facts(), body({ writes: [{ entity: 'Widget', store: 'table', operation: 'create', fields: [], port: 'WidgetPort', function: 'loadById' }] }));
+  assert.ok(none.errors.some(error => error.includes('fields')), none.errors.join('\n'));
 });

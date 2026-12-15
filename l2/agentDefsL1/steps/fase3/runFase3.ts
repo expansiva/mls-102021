@@ -535,6 +535,7 @@ async function runEndpoints(
       gaps: row.gaps ?? [],
       outputLeaves: facts.outputLeaves,
       derived: facts.derived,
+      derivedByEntity: usecaseFacts(inventory, []).derivedByEntity,
       moduleName,
       decided,
       usecases: [...loaded.values()],

@@ -284,6 +284,8 @@ export interface L1Write {
   entity: string;
   store: string;
   operation: string;
+  /** The entity fields this write stores (paths). A field the L4 marks `derived` is refused by attribute. */
+  fields: string[];
   /** The port the write goes through and the function of that port. */
   port: string;
   function: string;

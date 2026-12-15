@@ -6,7 +6,7 @@ You receive those needs (each endpoint, its prose and its parameters), the L4 of
 
 `reads`, `checks`, `computes`, `writes`, `events`, `authority` and `serves` are required and may be empty. `paging` may be omitted.
 
-A read or a write names a `port` and a `function` that exist on a port. Do not write a derived field. A `checks` rule is a rule id from the L4. A check of a record (404 or 403) receives the actor as the input argument `actor`, never from the session.
+A read or a write names a `port` and a `function` that exist on a port. A write lists `fields`: the entity fields it stores. Do not list a derived field of the L4. A `checks` rule is a rule id from the L4. A check of a record (404 or 403) receives the actor as the input argument `actor`, never from the session.
 
 `serves` covers every need in the package. Each need parameter is a key of `args`, and the value is an `input` name. Every `wants` name is a key of `output`. A use case that writes has `transaction`.
 

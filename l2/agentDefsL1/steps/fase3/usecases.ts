@@ -47,11 +47,12 @@ const readSchema = {
 const writeSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['entity', 'store', 'operation', 'port', 'function'],
+  required: ['entity', 'store', 'operation', 'fields', 'port', 'function'],
   properties: {
     entity: { type: 'string' },
     store: { type: 'string' },
     operation: { type: 'string' },
+    fields: { type: 'array', items: { type: 'string' } },
     port: { type: 'string' },
     function: { type: 'string' },
   },
@@ -139,6 +140,8 @@ export const WRITE_USECASE_PARAMETERS = {
 export interface UsecaseFacts {
   ports: ReadonlyArray<{ port: string; function: string }>;
   derived: readonly string[];
+  /** Fields the L4 marks `derived`, by entity: a write is checked by this attribute, never by a name. */
+  derivedByEntity: Readonly<Record<string, readonly string[]>>;
   rules: readonly string[];
   needs: readonly DecisionNeed[];
   priorServes: readonly L1Serves[];
@@ -184,12 +187,16 @@ export function renderUsecasePackage(
   return sections.join('\n');
 }
 
-export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFunction[]): Pick<UsecaseFacts, 'ports' | 'derived' | 'rules'> {
+export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFunction[]): Pick<UsecaseFacts, 'ports' | 'derived' | 'derivedByEntity' | 'rules'> {
   const derived: string[] = [];
+  const derivedByEntity: Record<string, string[]> = {};
   const rules = new Set<string>();
   for (const entity of inventory.entities) {
     for (const field of entity.fields) {
-      if (field.derived) derived.push(field.path);
+      if (field.derived) {
+        derived.push(field.path);
+        (derivedByEntity[entity.entityId] ??= []).push(field.path);
+      }
     }
     for (const ruleId of entity.ruleIds) rules.add(ruleId);
   }
@@ -197,8 +204,16 @@ export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFun
   return {
     ports: ports.map(port => ({ port: port.port, function: port.name })),
     derived,
+    derivedByEntity,
     rules: [...rules],
   };
+}
+
+/** The fields a write stores that the L4 marks `derived` on that entity (matched by path or by the last name of the path). */
+export function derivedFieldsWritten(write: { entity: string; fields: readonly string[] }, derivedByEntity: Readonly<Record<string, readonly string[]>>): string[] {
+  const derived = derivedByEntity[write.entity] ?? [];
+  const last = (path: string): string => path.split('.').pop() ?? path;
+  return write.fields.filter(field => derived.some(path => path === field || last(path) === last(field)));
 }
 
 /**
@@ -213,10 +228,7 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
   }
   for (const write of def.writes) {
     if (!ports.has(`${write.port}.${write.function}`)) errors.push(`write ${write.port}.${write.function} is not a port function`);
-    const leaf = write.operation.split('.').pop() ?? write.operation;
-    if (facts.derived.some(path => path === write.operation || path === leaf || path.endsWith(`.${leaf}`))) {
-      errors.push(`derived ${write.operation} is written`);
-    }
+    for (const field of derivedFieldsWritten(write, facts.derivedByEntity)) errors.push(`derived ${field} of ${write.entity} is written`);
   }
   const knownRules = new Set(facts.rules);
   for (const check of def.checks) {
@@ -341,6 +353,7 @@ function asWrites(value: unknown): L1Write[] {
     entity: String(row.entity ?? ''),
     store: String(row.store ?? ''),
     operation: String(row.operation ?? ''),
+    fields: Array.isArray(row.fields) ? row.fields.filter((item): item is string => typeof item === 'string') : [],
     port: String(row.port ?? ''),
     function: String(row.function ?? ''),
   }));
