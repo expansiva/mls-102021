@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.ts" enhancement="_blank"/>
 
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { frameLanguage } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/unavailableMessage.js';
 import { emitUsecaseFile, type RefusalTexts } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
 
 /**
@@ -43,8 +44,17 @@ export interface UsecasePackageInput {
   events: ReadonlyArray<{ eventId: string; entityId: string }>;
   /** The text of the rules of the L4, by id. */
   rules: Readonly<Record<string, string>>;
+  /** The description of an L4 field, by `<Entity>.<path>`. */
+  fields?: Readonly<Record<string, string>>;
   /** The language of the module (`en`, `pt`, `es`): the one of the messages of the refusals. */
   language?: RefusalTexts['language'];
+  /** `userLanguage` of the module (`pt-BR`), when `language` is not given. */
+  userLanguage?: string;
+}
+
+/** The texts of the refusals, once, from the facts of the module. `language` wins; otherwise `userLanguage` (`pt-BR` is `pt`). */
+export function refusalTexts(input: { rules: Readonly<Record<string, string>>; fields?: Readonly<Record<string, string>>; language?: RefusalTexts['language']; userLanguage?: string }): RefusalTexts {
+  return { rules: input.rules, fields: input.fields ?? {}, language: input.language ?? frameLanguage(input.userLanguage) };
 }
 
 /** The entities whose ports the use case reads or writes. */
@@ -65,11 +75,12 @@ const section = (title: string, body: string): string => `# ${title}\n${body.tri
  */
 export function usecasePackage(input: UsecasePackageInput): string {
   const { def } = input;
-  const head = emitUsecaseFile(def, { body: BODY_MARK, helpers: '' }, input.project, input.moduleName, { rules: input.rules, language: input.language ?? 'en' });
+  const texts = refusalTexts(input);
+  const head = emitUsecaseFile(def, { body: BODY_MARK, helpers: '' }, input.project, input.moduleName, texts);
   const entities = portEntitiesOf(def);
   const missingPorts = entities.filter(entity => !input.portSources[entity]);
   if (missingPorts.length) throw new Error(`the port of ${missingPorts.join(', ')} is not in the module: ${def.usecaseId} cannot be written`);
-  const rules = citedRulesOf(def);
+  const rules = citedRulesOf(def).filter(rule => !texts.fields?.[rule]);
   const missingRules = rules.filter(rule => !input.rules[rule]);
   if (missingRules.length) throw new Error(`the rule ${missingRules.join(', ')} cited by ${def.usecaseId} is not in the L4`);
   const events = def.events.map(event => ({ eventId: event.eventId, entity: input.events.find(item => item.eventId === event.eventId)?.entityId ?? '' }));

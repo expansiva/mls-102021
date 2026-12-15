@@ -10,6 +10,10 @@ import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitt
 import { buildDerivedDef, renderDerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { checkUsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.js';
+import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
+import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecases.js';
+import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseFn.js';
+import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseJoin.js';
 import { acceptUsecase, useRealUsecaseCompiler, useUsecaseCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 import { ANSWER_SCHEMA, citedRulesOf, portEntitiesOf, readUsecaseAnswer, usecasePackage } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
@@ -210,6 +214,112 @@ void test('d1_477 s1j: the emitted use case passes null to the port and does not
   assert.match(written, /if \(input\.note !== undefined\) patch\.note = input\.note;/u);
   assert.match(written, /ports\.shelf\.update\(\{ id: row\.id \}, patch\)/u);
   assert.doesNotMatch(written, /note: input\.note \?\? /u);
+});
+
+void test('d1_477 s1kfd: the dispatched step writes the refusal texts, in both host orders', async () => {
+  interface FakeFile extends M12FileInfo { status: string; content: string; getContent(): Promise<string>; getValueInfo(): Promise<{ content: string }> }
+  const keyOf = (info: M12FileInfo): string => `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
+  const defs = (value: unknown): string => `export const definition = ${JSON.stringify(value)} as const;\n`;
+  const sentences = {
+    en: { missing: 'Not found.', stale: 'Another person changed this record after it was opened. Reload it and try again.', rule: 'A loan lasts at most 14 days.', field: 'The note says what is missing.' },
+    pt: { missing: 'Não encontrado.', stale: 'Outra pessoa alterou este registro depois que ele foi aberto. Recarregue e tente de novo.', rule: 'O empréstimo dura no máximo 14 dias.', field: 'A nota diz o que falta.' },
+  } as const;
+  const body = [
+    'if (input.id === "") refuseBrowse();',
+    'if (input.id === "long") refuseMaxLoanDays();',
+    'if (input.id === "blank") refuseShelfNote();',
+    'if (input.id === "stale") refuseConcurrencyConflict();',
+    'return { ok: true };',
+  ].join('\n');
+  const usecase = {
+    artifactType: 'l1Usecase', schemaVersion: '2026-12-15-d1v3', generatedBy: 'agentDefsL1', usecaseId: 'TagShelf', purpose: 'Tag a shelf.',
+    input: { id: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } },
+    output: { ok: { type: 'boolean', required: true } },
+    actor: { from: 'input.actor' },
+    reads: [], checks: [
+      { grant: 'browse', when: 'the shelf is not found', error: 404 },
+      { rule: 'maxLoanDays', when: 'the loan is too long', error: 422 },
+      { rule: 'Shelf.note', when: 'the note is empty', error: 422 },
+      { when: 'the version read is not the version of the input', error: 409 },
+    ],
+    computes: [], writes: [], events: [], transaction: 'none', authority: [], serves: [],
+  };
+  const assembly = 'export interface SessionActor { mdmId: string | null; organization: string; roles: readonly string[] }\nexport interface Ports {}\n';
+  const run = async (project: number, moduleName: string, userLanguage: 'en' | 'pt-BR', order: 'answer-then-join' | 'join-then-answer'): Promise<string> => {
+    const lang = userLanguage === 'en' ? 'en' : 'pt';
+    const files: Record<string, FakeFile> = {};
+    const add = (level: number, folder: string, shortName: string, extension: string, content: string): void => {
+      const info = { project, level, folder, shortName, extension };
+      const stored: FakeFile = { ...info, status: 'changed', content, getContent: async () => stored.content, getValueInfo: async () => ({ content: stored.content }) };
+      files[keyOf(info)] = stored;
+    };
+    add(1, `${moduleName}/layer_2_application/usecases`, 'TagShelf', '.defs.ts', defs(usecase));
+    add(1, `${moduleName}/layer_1_external`, 'assembly', '.ts', assembly);
+    add(4, moduleName, 'module', '.defs.ts', defs({ userLanguage }));
+    add(4, moduleName, 'rules', '.defs.ts', defs({ rules: { maxLoanDays: sentences[lang].rule } }));
+    add(4, `${moduleName}/ontology`, 'Shelf', '.defs.ts', defs({ entityId: 'Shelf', record: { fields: { note: { type: 'string', description: sentences[lang].field } } } }));
+    (globalThis as { mls: unknown }).mls = {
+      actualProject: project,
+      stor: {
+        files,
+        getKeyToFile: keyOf,
+        addOrUpdateFile: async (info: M12FileInfo & { source?: string }) => {
+          const existing = files[keyOf(info)];
+          if (existing) return existing;
+          add(info.level, info.folder, info.shortName, info.extension, info.source ?? '');
+          return files[keyOf(info)];
+        },
+        localStor: { setContent: async (file: FakeFile, value: { content?: string | null }) => { file.content = value.content ?? ''; return true; } },
+        server: { loadProjectInfoIfNeeded: async () => undefined },
+      },
+    };
+    const phase = createPhase();
+    const worker = createFn();
+    const join = createJoin();
+    const ctx = { message: { orderAt: 'm1', threadId: 'th' }, task: { PK: `task-${moduleName}` } } as mls.msg.ExecutionContext;
+    const step = (id: number, prompt: string, planId: string): mls.msg.AIAgentStep => ({ type: 'agent', stepId: id, interaction: null, stepTitle: 's', status: 'waiting_human_input', nextSteps: [], agentName: 'a', prompt, rags: [], planning: { planId, dependsOn: [], executionMode: 'sequential', executionHost: 'client' } } as mls.msg.AIAgentStep);
+    const args = JSON.stringify({ project, module: moduleName, scope: moduleName, target: '', force: false });
+    const phaseStep = step(4, args, 'usecases08-alpha');
+    const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+    const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+    assert.ok(fan && fan.type === 'add-step');
+    const parent = fan.step as mls.msg.AIAgentStep;
+    parent.stepId = 8;
+    const child = step(9, 'TagShelf', 'fn-shelf');
+    const before = await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'TagShelf');
+    const ready = before.find(item => item.type === 'prompt_ready');
+    assert.ok(ready && ready.type === 'prompt_ready');
+    const words = sentences[lang];
+    assert.match(ready.humanPrompt, new RegExp(words.rule.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')));
+    assert.match(ready.humanPrompt, new RegExp(words.field.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')));
+    assert.match(ready.humanPrompt, new RegExp(words.missing.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')));
+    assert.match(ready.humanPrompt, new RegExp(words.stale.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')));
+    const answer = async (): Promise<void> => {
+      child.interaction = { payload: [{ body, helpers: '', unexplained: [] }], trace: [], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+      const after = await worker.afterPromptStep!(worker, ctx, parent, child, 3);
+      assert.match(after.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /accepted/);
+    };
+    const joinNow = async (): Promise<void> => { await join.beforePromptStep!(join, ctx, phaseStep, step(11, args, 'usecases08-join-alpha-1'), 6); };
+    if (order === 'join-then-answer') {
+      await joinNow();
+      assert.equal(files[keyOf({ project, level: 1, folder: `${moduleName}/layer_2_application/usecases`, shortName: 'TagShelf', extension: '.ts' })], undefined);
+      await answer();
+    } else {
+      await answer();
+      await joinNow();
+    }
+    const written = files[keyOf({ project, level: 1, folder: `${moduleName}/layer_2_application/usecases`, shortName: 'TagShelf', extension: '.ts' })]?.content ?? '';
+    assert.match(written, new RegExp(`throw new AppError\\("NOT_FOUND", ${JSON.stringify(words.missing)}`));
+    assert.match(written, new RegExp(`throw new AppError\\("maxLoanDays", ${JSON.stringify(words.rule)}`));
+    assert.match(written, new RegExp(`throw new AppError\\("Shelf\\.note", ${JSON.stringify(words.field)}`));
+    assert.match(written, new RegExp(`throw new AppError\\("CONCURRENCY_CONFLICT", ${JSON.stringify(words.stale)}`));
+    return written;
+  };
+  const portuguese = await run(9041, 'pantry', 'pt-BR', 'join-then-answer');
+  const english = await run(9042, 'cellar', 'en', 'answer-then-join');
+  assert.match(portuguese, /Não encontrado\./u);
+  assert.match(english, /Not found\./u);
+  assert.doesNotMatch(english, /Não encontrado/u);
 });
 
 void test('d1_477 s1f: a 409 is refused by one function with the code CONCURRENCY_CONFLICT and a fixed sentence in the language of the module; it cites no rule', () => {

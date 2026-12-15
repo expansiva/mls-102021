@@ -8,7 +8,7 @@ import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitt
 import { derivedFieldRefs, parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { checkUsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.js';
-import { ANSWER_TOOL, readUsecaseAnswer, usecasePackage, type UsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+import { ANSWER_TOOL, readUsecaseAnswer, refusalTexts, usecasePackage, type UsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 export { ANSWER_SCHEMA, ANSWER_TOOL } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
@@ -162,6 +162,10 @@ export async function moduleFacts(io: EndpointsIo, project: number, moduleName: 
   portSources: Record<string, string>;
   events: Array<{ eventId: string; entityId: string }>;
   rules: Record<string, string>;
+  /** L4 field descriptions, by `<Entity>.<path>`. */
+  fields: Record<string, string>;
+  /** `userLanguage` of `module.defs.ts`. */
+  userLanguage: string | undefined;
   siblings: Array<{ rel: string; text: string }>;
   missing: string[];
 }> {
@@ -184,8 +188,31 @@ export async function moduleFacts(io: EndpointsIo, project: number, moduleName: 
   const integration = parseDefsText((await io.read(`l4/${moduleName}/integration.defs.ts`)) ?? '') as { outbound?: Array<{ kind?: string; event?: string; on?: string }> } | null;
   const events = (integration?.outbound ?? []).filter(item => item.kind === 'event' && item.event).map(item => ({ eventId: String(item.event), entityId: String(item.on ?? '').split('.')[0] ?? '' }));
   const rules = ((parseDefsText((await io.read(`l4/${moduleName}/rules.defs.ts`)) ?? '') as { rules?: Record<string, string> } | null)?.rules ?? {});
+  const fields: Record<string, string> = {};
+  for (const folder of [`l4/${moduleName}`, `l4/${moduleName}/ontology`]) {
+    for (const ref of await io.list(folder)) {
+      const entity = parseDefsText((await io.read(ref)) ?? '') as { entityId?: unknown; record?: { fields?: Record<string, unknown> } } | null;
+      if (typeof entity?.entityId === 'string') fieldDescriptions(entity.entityId, entity.record?.fields ?? null, '', fields);
+    }
+  }
+  const moduleDef = parseDefsText((await io.read(`l4/${moduleName}/module.defs.ts`)) ?? '') as { userLanguage?: unknown } | null;
+  const userLanguage = typeof moduleDef?.userLanguage === 'string' ? moduleDef.userLanguage : undefined;
   void project;
-  return { portSources, events, rules, siblings, missing };
+  return { portSources, events, rules, fields, userLanguage, siblings, missing };
+}
+
+/** Descriptions of the fields of one L4 entity, keyed `<Entity>.<path>`. A field with no description is left out. */
+function fieldDescriptions(entityId: string, fields: Record<string, unknown> | null, prefix: string, out: Record<string, string>): void {
+  if (!fields) return;
+  for (const [name, raw] of Object.entries(fields)) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const row = raw as Record<string, unknown>;
+    if (typeof row.type !== 'string') continue;
+    const path = prefix ? `${prefix}.${name}` : name;
+    if (typeof row.description === 'string' && row.description.trim()) out[`${entityId}.${path}`] = row.description;
+    const nested = row.fields;
+    fieldDescriptions(entityId, nested && typeof nested === 'object' && !Array.isArray(nested) ? nested as Record<string, unknown> : null, path, out);
+  }
 }
 
 export const REPAIR_HEAD = 'Repair. The previous answer was refused:';
@@ -195,7 +222,7 @@ export async function humanFor(io: EndpointsIo, project: number, moduleName: str
   const found = (await loadUsecaseDefs(io, moduleName)).defs.get(name);
   if (!found) throw new Error(`${name} is not a use case def of ${moduleName}`);
   const facts = await moduleFacts(io, project, moduleName);
-  const text = usecasePackage({ def: found.def, project, moduleName, portSources: facts.portSources, events: facts.events, rules: facts.rules });
+  const text = usecasePackage({ def: found.def, project, moduleName, portSources: facts.portSources, events: facts.events, rules: facts.rules, fields: facts.fields, userLanguage: facts.userLanguage });
   const unit = await readUnit(io, moduleName, name, found.hash);
   if (unit.status !== 'repair' || !unit.problems.length) return text;
   return `${text}\n\n# ${REPAIR_HEAD}\n${unit.problems.join('\n')}\n\n# The previous body\n\`\`\`ts\n${unit.body}\n\`\`\`\n\n# The previous helpers\n\`\`\`ts\n${unit.helpers}\n\`\`\``;
@@ -249,7 +276,7 @@ export async function acceptUsecase(io: EndpointsIo, project: number, moduleName
   if (conferred.length) return refuse(conferred, answer);
   const facts = await moduleFacts(io, project, moduleName);
   if (facts.missing.length) return refuse([`the files of the module are not all in place: ${facts.missing.join(', ')} (run the steps of the ports, the adapters and the endpoints first)`], answer);
-  const source = emitUsecaseFile(found.def, answer, project, moduleName);
+  const source = emitUsecaseFile(found.def, answer, project, moduleName, refusalTexts(facts));
   const errors = compiler({ project, moduleName, usecaseRel: `layer_2_application/usecases/${name}.ts`, source, siblings: facts.siblings });
   if (errors) return refuse(errors.split('\n').filter(Boolean), answer);
   await io.write(usecaseFileRef(moduleName, name), source);
