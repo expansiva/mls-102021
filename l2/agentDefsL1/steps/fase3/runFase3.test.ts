@@ -12,8 +12,8 @@ import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { useImproveWriter, useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
-import { checkNeeds, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
-import { contractSliceLegacy, keptUsecases, readState, reportText, writeAssemblyDef } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
+import { checkNeeds, DERIVED_NOT_A_READING, explainedDerived, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { contractSliceLegacy, keptUsecases, readDerivedDefTexts, readState, reportText, writeAssemblyDef } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { needContent } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { buildDerivedDef, renderDerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
@@ -203,6 +203,55 @@ void test('fase3 package has the whole L4 and no catalog', () => {
   assert.match(text, /Hexagonal/);
   assert.match(text, /# Session paths/);
   assert.match(text, /session\.person\.mdmId/);
+  assert.equal(text.includes(DERIVED_NOT_A_READING), false);
+});
+
+void test('d1_477 s1kd: a derived field explained as computed or platform is not a reading of the route; a gap and a module without the def are not marked', () => {
+  const files: DefsFile[] = [
+    { path: `l2/${MODULE}/web/contracts/rows.defs.ts`, text: CONTRACT },
+    { path: `l4/${MODULE}/ontology/Widget.defs.ts`, text: ENTITY },
+    { path: `l4/${MODULE}/ontology/Note.defs.ts`, text: OTHER },
+    { path: `l4/${MODULE}/rules.defs.ts`, text: 'export const definition = { "rules": [] } as const;\n' },
+  ];
+  const inventory = inventoryFromFiles(files);
+  const l4 = [
+    '# Entities',
+    '## Widget',
+    'fields:',
+    '- total: number (derived) — derived',
+    '- badge: string (derived)',
+    '- missing: string (derived) — not in the module',
+    '## Note',
+    'fields:',
+    '- text: string (required)',
+  ].join('\n');
+  const ports = [{ port: 'WidgetPort', name: 'loadById', input: 'id', output: 'Widget', description: 'load one' }];
+  const hex = '## Use cases in the hexagonal architecture\n- A use case is an application service.';
+  const plain = renderNeedsPackage(inventory, `${MODULE}.rows.load`, l4, ports, hex);
+  assert.equal(renderNeedsPackage(inventory, `${MODULE}.rows.load`, l4, ports, hex, []), plain);
+  const defs = renderDerivedDef(buildDerivedDef('Widget', [
+    { field: 'total', answer: 'computed', rules: [], from: ['code'], how: 'The total of the widget.', list: 'One read for each widget.', ports: ['WidgetPort.loadById'] },
+    { field: 'badge', answer: 'platform', portFunction: 'loadById', basis: 'The platform keeps the badge.' },
+    { field: 'missing', answer: 'gap', gap: { what: 'The module does not say it.', basedOn: ['missing'] } },
+  ]));
+  const marked = renderNeedsPackage(inventory, `${MODULE}.rows.load`, l4, ports, hex, [{ name: 'WidgetDerived.defs.ts', text: defs }]);
+  const line = (name: string) => marked.split('\n').find(item => item.startsWith(`- ${name}:`)) ?? '';
+  assert.match(line('total'), new RegExp(DERIVED_NOT_A_READING, 'u'));
+  assert.match(line('badge'), new RegExp(DERIVED_NOT_A_READING, 'u'));
+  assert.equal(line('missing').includes(DERIVED_NOT_A_READING), false);
+  assert.equal(line('text').includes(DERIVED_NOT_A_READING), false);
+  assert.throws(() => explainedDerived([{ name: 'WidgetDerived.defs.ts', text: 'not a def' }]), /WidgetDerived\.defs\.ts/);
+});
+
+void test('d1_477 s1kd: the step reads the derived defs of the module and stops on an empty file', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const read = await readDerivedDefTexts(PROJECT, MODULE);
+  assert.equal(read.length, 1);
+  assert.equal(read[0]?.name, 'WidgetDerived.defs.ts');
+  assert.match(read[0]?.text ?? '', /"answer": "computed"/u);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/derived`, shortName: 'NoteDerived', extension: '.defs.ts' }, '   ');
+  await assert.rejects(readDerivedDefTexts(PROJECT, MODULE), /NoteDerived\.defs\.ts/);
 });
 
 void test('fase3 check accepts a closed need and refuses each rule', () => {

@@ -410,7 +410,7 @@ export async function beforeFase3(
   const inventory = await readInventoryFromStor(project, moduleName);
   const ports = await readPorts(project, moduleName);
   const l4Text = renderL4Inventory(inventory);
-  const human = renderNeedsPackage(inventory, routeId, l4Text, ports, await readHexagonal());
+  const human = renderNeedsPackage(inventory, routeId, l4Text, ports, await readHexagonal(), await readDerivedDefTexts(project, moduleName));
   const system = await readPrompt();
   const extra = errors.length ? `\n\nFix only these errors:\n${errors.join('\n')}` : '';
   // The host matches the prompt result to this hook by `args`: give back the argument it passed, not a new text.
@@ -1307,6 +1307,21 @@ function usecaseShort(name: string): string {
 
 function unitInfo(project: number, moduleName: string, shortName: string) {
   return { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1/fase3`, shortName, extension: '.json' };
+}
+
+/** The `l1Derived` defs of the module, for the step-1 package. An empty file stops with its name. */
+export async function readDerivedDefTexts(project: number, moduleName: string): Promise<Array<{ name: string; text: string }>> {
+  const folder = `${moduleName}/layer_2_application/derived`;
+  const files = (Object.values(mls.stor.files) as unknown as StorFile[])
+    .filter(file => file && Number(file.project) === project && Number(file.level) === 1 && file.folder === folder && file.extension === '.defs.ts' && file.status !== 'deleted' && String(file.shortName).endsWith('Derived'));
+  const out: Array<{ name: string; text: string }> = [];
+  for (const file of files) {
+    const name = `${file.shortName}${file.extension}`;
+    const text = await readText(file);
+    if (!text.trim()) throw new Error(`${name}: the derived def cannot be read`);
+    out.push({ name, text });
+  }
+  return out;
 }
 
 async function readUnit(project: number, moduleName: string, shortName: string): Promise<Fase3UnitFile | null> {

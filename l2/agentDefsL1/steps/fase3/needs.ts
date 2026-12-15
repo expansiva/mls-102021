@@ -212,8 +212,75 @@ export function routeReuseKey(contractText: string, l4Text: string): string {
   return `${packageHash(contractText)}:${packageHash(l4Text)}`;
 }
 
+/** Fixed note on a derived field whose `l1Derived` def explains it (`computed` or `platform`). A `gap` stays a gap. */
+export const DERIVED_NOT_A_READING = 'computed by its derived def: not a reading of this route';
+
+/** One `l1Derived` file of the module, as text. `name` is the file name the stop quotes when the text cannot be read. */
+export interface DerivedDefText {
+  name: string;
+  text: string;
+}
+
+/**
+ * Fields an `l1Derived` def explains, by entity. An unreadable file stops with its name.
+ * The text is the def the agent wrote (`export const definition = {…}`). The materializer's parser is not used.
+ */
+export function explainedDerived(defs: readonly DerivedDefText[]): Map<string, Map<string, 'computed' | 'platform' | 'gap'>> {
+  const byEntity = new Map<string, Map<string, 'computed' | 'platform' | 'gap'>>();
+  for (const def of defs) {
+    const stop = `${def.name}: the derived def cannot be read`;
+    let parsed: unknown;
+    try {
+      const start = def.text.indexOf('{');
+      const end = def.text.lastIndexOf('}');
+      if (start < 0 || end <= start) throw new Error(stop);
+      parsed = JSON.parse(def.text.slice(start, end + 1));
+    } catch (error) {
+      if (error instanceof Error && error.message === stop) throw error;
+      throw new Error(stop);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(stop);
+    const row = parsed as Record<string, unknown>;
+    if (row.artifactType !== 'l1Derived' || typeof row.entityId !== 'string' || !row.entityId || !Array.isArray(row.fields)) throw new Error(stop);
+    const fields = new Map<string, 'computed' | 'platform' | 'gap'>();
+    for (const item of row.fields) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(stop);
+      const field = item as Record<string, unknown>;
+      if (typeof field.field !== 'string' || !field.field || (field.answer !== 'computed' && field.answer !== 'platform' && field.answer !== 'gap')) throw new Error(stop);
+      fields.set(field.field, field.answer);
+    }
+    byEntity.set(row.entityId, fields);
+  }
+  return byEntity;
+}
+
+/** The L4 inventory with the note on each derived field a def explains as `computed` or `platform`. No defs leaves the text as it is. */
+export function markDerivedNotRouteReading(l4Text: string, defs: readonly DerivedDefText[]): string {
+  if (defs.length === 0) return l4Text;
+  const byEntity = explainedDerived(defs);
+  let entity = '';
+  return l4Text.split('\n').map(line => {
+    if (line.startsWith('## ')) {
+      entity = line.slice(3).trim();
+      return line;
+    }
+    const answers = byEntity.get(entity);
+    const match = answers ? /^- ([^:]+):/u.exec(line) : null;
+    const answer = match ? answers?.get(match[1] ?? '') : undefined;
+    if ((answer !== 'computed' && answer !== 'platform') || !line.includes('derived') || line.includes(DERIVED_NOT_A_READING)) return line;
+    return `${line} — ${DERIVED_NOT_A_READING}`;
+  }).join('\n');
+}
+
 /** Package of one route with an empty catalog, plus the whole L4, the port functions and the hexagonal text (`hexagonal.md`). */
-export function renderNeedsPackage(inventory: ModuleInventory, routeId: string, l4Text: string, ports: readonly PortFunction[], hexagonal: string): string {
+export function renderNeedsPackage(
+  inventory: ModuleInventory,
+  routeId: string,
+  l4Text: string,
+  ports: readonly PortFunction[],
+  hexagonal: string,
+  derivedDefs: readonly DerivedDefText[] = [],
+): string {
   const pack = buildRoutePackage(inventory, routeId, []);
   const lines = [renderRoutePackage(pack)];
   const catalogAt = lines[0].indexOf('# Available use cases');
@@ -221,7 +288,7 @@ export function renderNeedsPackage(inventory: ModuleInventory, routeId: string, 
   return [
     withoutCatalog,
     '# L4 of the module',
-    l4Text.trim(),
+    markDerivedNotRouteReading(l4Text.trim(), derivedDefs),
     '# Port functions',
     PORT_HEADER,
     ports.length ? ports.map(port => `${port.port}.${port.name} (${port.input}) -> ${port.output}: ${port.description}`).join('\n') : '(none)',
