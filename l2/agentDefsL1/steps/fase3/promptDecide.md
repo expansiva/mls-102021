@@ -6,7 +6,7 @@ You receive every need (endpoint, purpose, params, wants, writes, rules, held), 
 
 `decisions` is required. One row per need: `endpoint`, `needId`, `kind` (`reuse`, `new` or `extend`) and `usecase` (the use-case name). Several needs may share one new name. `reuse` and `extend` name a use case from the catalog. `new` names a use case that is not in the catalog.
 
-`samePurposePairs` is required and may be empty. Two use cases may serve the same purpose and differ only in their parameters. Each pair has `a`, `b`, `decision` (`one` or `two`) and `reason`. State the choice. Do not leave such a pair unstated. Nothing here forbids keeping one, and nothing requires merging them.
+`samePurposePairs` is required and may be empty. Two use cases may serve the same purpose and differ only in their parameters. Each pair has `a`, `b`, `decision` (`one` or `two`) and `reason`. `a` and `b` are the `usecase` names you wrote, never a needId. State the choice. Do not leave such a pair unstated. Nothing here forbids keeping one, and nothing requires merging them.
 
 Do not write a file path. Do not invent a use case the needs do not ask for.
 

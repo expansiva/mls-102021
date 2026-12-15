@@ -223,16 +223,20 @@ export function derivedFieldsWritten(write: { entity: string; fields: readonly s
  * A leaf a gap of the route holds is neither returned nor computed: the L4 does not give it (convention 37).
  * Looks at the keys of `output` (a key may be a path, `rows[].id`) and at the `field` of every compute.
  */
-function heldNamed(need: DecisionNeed, def: L1UsecaseDef): string[] {
+function heldNamed(need: DecisionNeed, def: L1UsecaseDef, served: readonly DecisionNeed[]): string[] {
   const errors: string[] = [];
-  const paths = Object.keys(def.output);
+  const keys = Object.keys(def.output);
+  // What another need served by the same use case asks for is given by the L4 there: it is not held here.
+  const asked = served.flatMap(item => item.wants).map(want => want.replaceAll('[]', ''));
   for (const leaf of need.heldLeaves) {
     const flat = leaf.replaceAll('[]', '');
     const same = (path: string): boolean => {
       const bare = path.replaceAll('[]', '');
       return bare === flat || flat.endsWith(`.${bare}`) || bare.endsWith(`.${flat}`);
     };
-    const out = paths.find(same);
+    // The same match as the refusal below, plus a want under the leaf (`items` held, `items.items.id` asked): what a served need asks for is not held.
+    if (asked.some(want => same(want) || want.startsWith(`${flat}.`))) continue;
+    const out = keys.find(same);
     if (out) errors.push(`output ${out} is held by a gap of ${need.endpoint}: the L4 does not give ${leaf}`);
     const compute = def.computes.find(item => item.field !== undefined && same(item.field));
     if (compute) errors.push(`computes ${compute.field} is held by a gap of ${need.endpoint}: the L4 does not give ${leaf}`);
@@ -277,7 +281,7 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
     for (const want of need.wants) {
       if (!outputCovers(def.output, want)) errors.push(`want ${want} is not in the output`);
     }
-    errors.push(...heldNamed(need, def));
+    errors.push(...heldNamed(need, def, facts.needs));
   }
   for (const prior of facts.priorServes) {
     if (!def.serves.some(item => item.endpoint === prior.endpoint && item.needId === prior.needId)) {

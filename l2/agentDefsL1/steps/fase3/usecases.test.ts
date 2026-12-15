@@ -124,3 +124,19 @@ void test('d1_474 s6f: the held gaps of the need reach the use case package', ()
   const text = renderUsecasePackage('saveWidget', [{ ...need, held }], 'l4', [], 'hexagonal architecture', null);
   assert.match(text, /"held":\[\{"what":"No next km in the L4\."/);
 });
+
+void test('d1_474 s6g: a leaf one need holds is not held when another need served by the same use case asks for it', () => {
+  const holder: DecisionNeed = { ...need, held: [{ what: 'No paging in the contract.', basedOn: ['items', 'page', 'overdue'] }], heldLeaves: ['items', 'page', 'overdue'] };
+  const asker: DecisionNeed = { ...need, endpoint: 'rows.pick', needId: 'pick', wants: ['items.items[].id', 'items.page'], held: [], heldLeaves: [] };
+  const both = { ...facts(), needs: [holder, asker] };
+  const raw = body({
+    output: { widget: { type: 'object' }, 'items.items[].id': { type: 'string' }, 'items.page': { type: 'number' }, page: { type: 'number' } },
+    serves: [{ endpoint: 'rows.save', needId: 'save', args: { code: 'code' } }, { endpoint: 'rows.pick', needId: 'pick', args: { code: 'code' } }],
+  });
+  assert.deepEqual(reviewUsecase('saveWidget', both, raw).errors, []);
+  // Alone, the same output names a held leaf.
+  assert.ok(reviewUsecase('saveWidget', { ...facts(), needs: [holder] }, body({ output: { widget: { type: 'object' }, items: { type: 'array' } } })).errors.some(error => /output items is held/.test(error)));
+  // A leaf nobody asks for stays held.
+  const still = reviewUsecase('saveWidget', both, body({ output: { widget: { type: 'object' }, 'items.items[].id': { type: 'string' }, overdue: { type: 'boolean' } }, serves: raw.serves }));
+  assert.ok(still.errors.some(error => /output overdue is held/.test(error)), still.errors.join('\n'));
+});

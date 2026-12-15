@@ -140,7 +140,8 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const tokens = tokenize(userPrompt);
   if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1 <module> /fase3.');
   // `routes=<id>,<id>` names the routes to redo (the others keep their saved answer); `dry` plans the round and sends nothing.
-  const options = tokens.slice(3);
+  const bareOption = tokens[2] === 'dry' || tokens[2] === 'redecide';
+  const options = tokens.slice(bareOption ? 2 : 3);
   const namedArg = options.find(item => item.startsWith('routes='));
   const dry = options.includes('dry');
   // `redecide` drops the saved decision: the decision is asked again even when every route is kept.
@@ -151,7 +152,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const replay = tokens[2] === 'replay';
   const stage = /^until=(needs|decide)$/u.exec(tokens[2] ?? '');
   const until = stage ? (stage[1] as 'needs' | 'decide') : undefined;
-  const only = stage || replay ? '' : tokens[2] ?? '';
+  const only = stage || replay || bareOption ? '' : tokens[2] ?? '';
   if (!/^[a-z][A-Za-z0-9]*$/u.test(moduleName)) return refusalIntents(agent, context, `Invalid module name: ${moduleName}`);
   const project = Number(mls.actualProject || 0);
   if (!Number.isInteger(project) || project <= 0) return refusalIntents(agent, context, 'No open project.');
@@ -171,7 +172,11 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     .filter(item => !only || item.routeId === only)
     .map(item => routeRow(item.routeId, item.pageId, routeReuseKey(contractSlice(item), l4Text), previous, Boolean(only) || named.has(item.routeId)));
   const sending = routes.filter(row => row.status === 'pending');
-  if (dry) return dryPlan(agent, context, moduleName, project, routes, sending.length, until, redecide);
+  // Step 3 of a run that resumes from a saved decision: one call per use case that is not a reuse.
+  const toWrite = !only && !redecide && !sending.length && until !== 'decide' && previous?.decision?.status === 'accepted'
+    ? new Set(previous.decision.decisions.filter(item => item.kind !== 'reuse').map(item => item.usecase)).size
+    : 0;
+  if (dry) return dryPlan(agent, context, moduleName, project, routes, sending.length, until, redecide, toWrite);
   const state: Fase3State = {
     generatedBy: 'agentDefsL1',
     moduleName,
@@ -1024,6 +1029,7 @@ function dryPlan(
   sending: number,
   until: 'needs' | 'decide' | undefined,
   redecide: boolean,
+  toWrite: number,
 ): mls.msg.AgentIntent[] {
   const lines = [
     `dry ${moduleName}${until ? ` until=${until}` : ''}: no model is called and nothing is written`,
@@ -1033,6 +1039,7 @@ function dryPlan(
     `first wave: ${Math.min(sending, MAX_PARALLEL)} (max parallel ${MAX_PARALLEL})`,
     `round limit: ${2 * sending} calls; run with --max-steps ${2 * sending + 10}`,
     ...(redecide ? ['decision: asked again (1 call, 2 at most); run with --max-steps 12'] : []),
+    ...(toWrite ? [`use cases to write: ${toWrite} (${toWrite} calls expected, ${2 * toWrite} at most); run with --max-steps ${2 * toWrite + 10}`] : []),
   ];
   const prompt = JSON.stringify({ moduleName, project });
   return [opened(agent, context, moduleName, project), addStep(context, closedStep(prompt, lines.join('\n')), true)];

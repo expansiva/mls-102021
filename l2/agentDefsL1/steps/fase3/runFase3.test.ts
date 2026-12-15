@@ -869,6 +869,9 @@ void test('fase3 until=needs stops after step 1, and a later run resumes at the 
   // `redecide` drops the saved decision and asks again, with the routes kept; the dry says so and writes nothing.
   const again = `@@agentDefsL1 ${MODULE} /fase3 until=decide redecide`;
   const before = JSON.stringify(await readState(PROJECT, MODULE));
+  // The saved decision is accepted and every route is kept: a dry of the plain command plans step 3 (two use cases here).
+  const plain = `@@agentDefsL1 ${MODULE} /fase3 dry`;
+  assert.match(JSON.stringify(await agent.beforePromptImplicit!(meta(), context(plain), plain)), /use cases to write: 2 \(2 calls expected, 4 at most\); run with --max-steps 14/);
   assert.match(JSON.stringify(await agent.beforePromptImplicit!(meta(), context(`${again} dry`), `${again} dry`)), /decision: asked again/);
   assert.equal(JSON.stringify(await readState(PROJECT, MODULE)), before);
   const redone = await agent.beforePromptImplicit!(meta(), context(again), again);
