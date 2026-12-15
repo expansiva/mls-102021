@@ -123,6 +123,11 @@ export async function startDerived(agent: IAgentMeta, context: mls.msg.Execution
     const reason = !pending.length ? 'nothing to ask' : dry ? `dry: ${pending.length} call(s), nothing sent` : `call cap reached (cap ${cap}, round needs ${pending.length})`;
     return [opened(agent, context, moduleName, project), addStep(context, closed(prompt, [reason, ...lines].join('\n')), true)];
   }
+  // An empty revision is an environment failure: stop before any model call. A later read that comes back empty fails the entity (afterDerived), it does not repair.
+  const l4Read = await readL4Revision(project, moduleName);
+  if (!l4Read.revision) {
+    return [opened(agent, context, moduleName, project), addStep(context, closed(prompt, [`stopped: ${l4Read.reason}`, ...lines].join('\n')), true)];
+  }
   const state: DerivedState = { project, moduleName, taskId: context.task?.PK || '', active: true, limit: cap ?? pending.length * ATTEMPTS_PER_UNIT, calls: 0, entities: {} };
   for (const entityId of pending) state.entities[entityId] = { calls: 0, attempts: 0, status: 'pending', problems: [], pending: [], cost: 0 };
   await writeState(state);
@@ -224,9 +229,9 @@ export async function afterDerived(context: mls.msg.ExecutionContext, parentStep
     } else {
       const l4Read = await readL4Revision(project, moduleName);
       if (!l4Read.revision) {
-        record.status = record.attempts >= ATTEMPTS_PER_UNIT ? 'failed' : 'repair';
+        record.status = 'failed';
         record.problems = [l4Read.reason];
-        outcome = `${record.status}: ${l4Read.reason}`;
+        outcome = `failed: ${l4Read.reason}`;
       } else {
         await writeText(defInfo(project, moduleName, entityId), renderDerivedDef(buildDerivedDef(entityId, answer.fields as L1DerivedField[], { l4Revision: l4Read.revision, slice: derivedSlice(inventory, entityId, answer.fields) })));
         record.status = 'accepted';

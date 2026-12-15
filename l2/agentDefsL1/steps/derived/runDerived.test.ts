@@ -164,9 +164,9 @@ void test('d1_477 s1h: a revision reader that throws shows the reason and writes
   try {
     const files = install();
     useRevisionReader(async () => { throw new Error('no snapshot'); });
-    const { fan } = await ask(files, `${MODULE} /derived`);
-    const out = await child(fan, 'Tab', answer([row({})]));
-    assert.match(out.map(item => item.traceMsg ?? '').join(), /Tab repair: the current L4 revision could not be read: no snapshot/u);
+    const stopped = JSON.stringify(await command(`${MODULE} /derived`));
+    assert.match(stopped, /stopped: the current L4 revision could not be read: no snapshot/u);
+    assert.doesNotMatch(stopped, /"type":"parallel"/u);
     assert.equal(files[DEF_KEY], undefined);
     const thrown = await reportReadCapacity({ project: PROJECT, moduleName: MODULE, entities: ['Tab'], seenAt: '2026-12-15T00:00:00.000Z' });
     assert.equal(thrown.written, false);
@@ -178,6 +178,28 @@ void test('d1_477 s1h: a revision reader that throws shows the reason and writes
     assert.equal(written.length, 0);
   } finally {
     useImproveWriter(null);
+    useRevisionReader(async () => 'rev-1');
+  }
+});
+
+void test('d1_477 s1h r1: an empty L4 revision stops /derived before any model call, and a read that comes back empty fails the entity instead of sending it again', async () => {
+  const files = install();
+  useRevisionReader(async () => '   ');
+  try {
+    const stopped = JSON.stringify(await command(`${MODULE} /derived`));
+    assert.match(stopped, /stopped: the current L4 revision is empty/u);
+    assert.doesNotMatch(stopped, /"type":"parallel"/u);
+    assert.equal(files[DEF_KEY], undefined);
+    assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'derived', extension: '.json' })], undefined);
+    useRevisionReader(async () => 'rev-1');
+    const { fan, join } = await ask(files, `${MODULE} /derived`);
+    useRevisionReader(async () => '');
+    const out = await child(fan, 'Tab', answer([row({})]));
+    assert.match(out.map(item => item.traceMsg ?? '').join(), /Tab failed: the current L4 revision is empty/u);
+    assert.equal(files[DEF_KEY], undefined);
+    const wave = await agent().beforePromptStep!(meta(), context(''), join.step, { ...join.step, stepId: 9 } as never, 9) as Array<Record<string, any>>;
+    assert.equal(wave.some(item => item.type === 'add-step' && String(item.step?.planning?.planId ?? '').startsWith('derived-entity')), false);
+  } finally {
     useRevisionReader(async () => 'rev-1');
   }
 });
