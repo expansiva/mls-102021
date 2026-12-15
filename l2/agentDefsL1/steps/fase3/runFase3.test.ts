@@ -185,8 +185,8 @@ void test('fase3 check accepts a closed need and refuses each rule', () => {
   assert.match(checkNeeds(facts, [{ ...goodSave[0], params: [{ name: 'total', type: 'number', from: 'input.total' }], writes: true }] as never).join('\n'), /derived total/);
   assert.match(checkNeeds(facts, [{ ...goodSave[0], rules: ['missing'] }] as never).join('\n'), /missing/);
   assert.match(checkNeeds(facts, [{ ...goodSave[0], params: [{ name: 'code', type: 'string', from: 'other.field' }] }] as never).join('\n'), /does not exist/);
-  assert.equal(stampGapCause({ what: 'no port', basedOn: ['loadById'] }).cause, 'named-in-basis');
-  assert.equal(stampGapCause({ what: 'no port', basedOn: [] }).cause, 'no-basis');
+  assert.equal(stampGapCause({ what: 'no port', basedOn: ['loadById'] }).cause, 'l4Gap.loadById');
+  assert.equal(stampGapCause({ what: 'no port', basedOn: [] }).cause, 'l4Gap.unplaced');
 });
 
 void test('fase3 refuses a legacy endpoint and writes needs for the routes', async () => {
