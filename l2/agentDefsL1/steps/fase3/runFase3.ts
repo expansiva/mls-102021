@@ -384,8 +384,10 @@ async function afterDecide(
   const moduleName = String(body.moduleName ?? '');
   const state = await readState(project, moduleName);
   if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
-  const call = answeredCall(traceOf(step));
+  const answered = answeredCall(traceOf(step));
   const priorAttempts = state.decision?.attempts ?? 0;
+  // The decision keeps the cost of all its calls, not of the last one only.
+  const call = answered ? { ...answered, cost: answered.cost + (state.decision?.cost ?? 0) } : null;
   try {
     const catalog = await readCatalog(project, moduleName);
     const parsed = parseWriteDecision(step.interaction && (step.interaction as { payload?: unknown }).payload);
@@ -396,6 +398,7 @@ async function afterDecide(
       state.decision = decisionState(failed ? 'failed' : 'repair', attempts, errors, [], [], call);
       if (failed) state.active = false;
       await writeState(state);
+    await writeCbCost(state);
       if (!failed) {
         return [
           addStep(context, standalone(decideStep(step.prompt || ''))),
@@ -409,11 +412,13 @@ async function afterDecide(
     if (state.until === 'decide') {
       state.active = false;
       await writeState(state);
+    await writeCbCost(state);
       return [done(context, parentStep, step, hookSequential, 'completed', report)];
     }
     const pending = openUsecases(state);
     for (const name of pending) await writeUnit(project, moduleName, usecaseShort(name), emptyUnit());
     await writeState(state);
+    await writeCbCost(state);
     if (!pending.length) {
       return [
         done(context, parentStep, step, hookSequential, 'completed', report),
@@ -434,6 +439,7 @@ async function afterDecide(
     state.decision = decisionState(failed ? 'failed' : 'repair', attempts, [message], [], [], call);
     if (failed) state.active = false;
     await writeState(state);
+    await writeCbCost(state);
     if (!failed) {
       return [
         addStep(context, standalone(decideStep(step.prompt || ''))),

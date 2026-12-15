@@ -445,6 +445,8 @@ void test('fase3 decide repairs once and fails on the second answer', async () =
   const state = await readState(PROJECT, MODULE);
   assert.equal(state?.decision?.status, 'failed');
   assert.equal(state?.decision?.attempts, 2);
+  // the decision costs both calls (0.4 each), not the last one only
+  assert.equal(Math.round((state?.decision?.cost ?? 0) * 100), 80);
 });
 
 function usecaseAnswer(raw: Record<string, unknown>): mls.msg.AIInteraction {
