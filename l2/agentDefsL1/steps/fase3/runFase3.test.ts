@@ -1047,6 +1047,52 @@ void test('fase3 a repair already sent is not asked again by the use-case join, 
   assert.equal(listUnit.status, 'accepted');
 });
 
+// d1_474 s6n (real run, 15/12): a resumed run whose use cases are all settled joined them in a step of its own, and the step 4 it added was refused with HTTP 409.
+void test('fase3 a resumed run with every use case settled joins them in place and goes straight to step 4', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 3);
+  const decide = joined.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide') as { step: mls.msg.AIAgentStep };
+  const decided = await agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide.step,
+    stepId: 5,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'new', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 6);
+  const usecaseFan = decided.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const bodies: Array<[string, Record<string, unknown>]> = [
+    ['listWidgets', usecaseBody('listWidgets', [{ endpoint: `${MODULE}.rows.load`, needId: 'list', args: {} }])],
+    ['saveWidget', usecaseBody('saveWidget', [{ endpoint: `${MODULE}.rows.save`, needId: 'save', args: { code: 'code' } }], { writes: [{ entity: 'Widget', store: 'table', operation: 'create', fields: ['code'], port: 'WidgetPort', function: 'loadById' }], transaction: 'one' })],
+  ];
+  let id = 8;
+  for (const [name, body] of bodies) {
+    await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, { stepId: id } as mls.msg.AIAgentStep, id, name);
+    await agent.afterPromptStep!(meta(), context(''), usecaseFan.step, { ...usecaseFan.step, stepId: id, prompt: name, interaction: usecaseAnswer(body) } as mls.msg.AIAgentStep, id);
+    id += 1;
+  }
+  // The run was cut before the join: the next run finds both units accepted and nothing to ask.
+  const again = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const steps = again.filter(item => item.type === 'add-step') as Array<{ step: mls.msg.AIAgentStep; parentStepId?: number }>;
+  assert.equal(steps.some(item => item.step.planning?.planId === 'fase3-endpoints'), true, JSON.stringify(again).slice(0, 300));
+  assert.equal(steps.some(item => item.step.planning?.planId === 'fase3-usecase'), false);
+  const endpoints = steps.find(item => item.step.planning?.planId === 'fase3-endpoints')!;
+  assert.deepEqual(endpoints.step.planning?.dependsOn, []);
+  const listKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'listWidgets', extension: '.defs.ts' });
+  assert.match(host.files[listKey]?.content ?? '', /listWidgets/);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.usecases?.every(row => row.status === 'accepted'), true);
+});
+
 // d1_474 s6 (real run, 15/12): the false negatives of the step 1 conference. Each case below refused a good answer in the real module.
 void test('fase3 conference: a parameter name is free, only its from is checked', () => {
   const facts = { inputLeaves: ['code'], outputLeaves: ['widget.id'], derived: [], known: ['code', 'id', 'widget', 'loadById'] };

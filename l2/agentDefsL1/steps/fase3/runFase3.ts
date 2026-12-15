@@ -728,7 +728,15 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
       addStep(context, usecaseJoinStep(prompt), true),
     ];
   }
-  if (settled) return [addStep(context, standalone(usecaseJoinStep(prompt)), true)];
+  if (settled) {
+    // Every unit is settled: join them here. A join step of its own would end the run, and the step it adds is refused (HTTP 409: the parent is completed; measured 15/12).
+    await mergeUsecaseFiles(state);
+    recount(state);
+    await writeCbCost(state);
+    await writeUsecaseDefs(state);
+    await writeState(state);
+    return [addStep(context, standalone(endpointsStep(prompt)), true)];
+  }
   if (state.routes.some(row => (row.status === 'accepted' || row.status === 'kept') && !row.ready)) return [addStep(context, standalone(endpointsStep(prompt)), true)];
   return null;
 }
