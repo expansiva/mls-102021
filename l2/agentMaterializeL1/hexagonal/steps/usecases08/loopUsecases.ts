@@ -5,7 +5,7 @@ import { ATTEMPTS_PER_UNIT, askUnit, type WaveUnit } from '/_102021_/l2/helpers/
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
 import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
-import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
+import { derivedFieldRefs, parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { checkUsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.js';
 import { ANSWER_TOOL, readUsecaseAnswer, usecasePackage, type UsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
@@ -245,7 +245,7 @@ export async function acceptUsecase(io: EndpointsIo, project: number, moduleName
     await writeJson(io, unitRef(moduleName, name), { ...base, status: 'stopped', problems, unexplained: answer.unexplained, body: answer.body, helpers: answer.helpers });
     return { outcome: 'stopped', attempts: base.attempts, problems };
   }
-  const conferred = checkUsecaseAnswer(found.def, answer);
+  const conferred = checkUsecaseAnswer(found.def, answer, await derivedFieldRefs(io, moduleName));
   if (conferred.length) return refuse(conferred, answer);
   const facts = await moduleFacts(io, project, moduleName);
   if (facts.missing.length) return refuse([`the files of the module are not all in place: ${facts.missing.join(', ')} (run the steps of the ports, the adapters and the endpoints first)`], answer);

@@ -3,7 +3,7 @@
 import type { L1EndpointFile, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { emitAssembly } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { emitEndpoint, endpointTypeReport } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/endpointEmitter.js';
-import { loadAssemblyInput, parseDefsText, type ModuleReader } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
+import { derivedFieldRefs, loadAssemblyInput, parseDefsText, type ModuleReader } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 
 export interface EndpointsIo extends ModuleReader {
   write(ref: string, text: string): Promise<void>;
@@ -41,12 +41,13 @@ export async function runEndpoints(io: EndpointsIo, project: number, moduleName:
     const def = parseDefsText((await io.read(ref)) ?? '') as L1UsecaseDef | null;
     if (def?.artifactType === 'l1Usecase') usecases.set(def.usecaseId, def);
   }
+  const derived = await derivedFieldRefs(io, moduleName);
   lines.push(await place(io, `${moduleName}/layer_1_external/assembly.ts`, emitAssembly(loaded.input), force));
   let failed = false;
   for (const ref of (await io.list(`${moduleName}/layer_2_application/endpoints`)).filter(item => item.endsWith('.defs.ts'))) {
     const file = parseDefsText((await io.read(ref)) ?? '') as L1EndpointFile | null;
     if (file?.artifactType !== 'l1Endpoint') { lines.push(`${ref}: refused: it is not an l1Endpoint def`); failed = true; continue; }
-    const input = { file, moduleName, project, usecases, language };
+    const input = { file, moduleName, project, usecases, language, derived };
     try {
       lines.push(await place(io, ref.replace(/\.defs\.ts$/u, '.ts'), emitEndpoint(input), force));
       for (const line of endpointTypeReport(input)) lines.push(`  note: ${line}`);

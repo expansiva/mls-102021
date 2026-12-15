@@ -4,6 +4,7 @@ import { assemblyDefRef, checkAssemblyDef } from '/_102021_/l2/helpers/l1Defs/as
 import type { AssemblyDerived, AssemblyInput, AssemblyPortFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { derivedDependencyStop } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { portCallsOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
+import type { DerivedFieldRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/endpointEmitter.js';
 import type { L1DerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 
 /** What the step reads from the module: a file by its ref (`<module>/layer_1_external/assembly.defs.ts` or `l4/<module>/access.defs.ts`) and the defs of a folder. */
@@ -23,6 +24,22 @@ export function parseDefsText(text: string): unknown {
 
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {});
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/**
+ * d1_477 s2ccb r1. The computed derived fields of the module, read from its `l1Derived` defs.
+ * A platform field and a gap stay out: the adapter already brings the first, and the second is not a value. A module with no such def gives an empty list.
+ */
+export async function derivedFieldRefs(reader: ModuleReader, moduleName: string): Promise<DerivedFieldRef[]> {
+  const refs: DerivedFieldRef[] = [];
+  for (const ref of (await reader.list(`${moduleName}/layer_2_application/derived`)).filter(item => item.endsWith('Derived.defs.ts'))) {
+    const def = parseDefsText((await reader.read(ref)) ?? '') as L1DerivedDef | null;
+    if (!def || def.artifactType !== 'l1Derived' || !def.entityId) continue;
+    for (const field of def.fields ?? []) {
+      if (field.answer === 'computed' && field.field) refs.push({ entityId: def.entityId, field: field.field });
+    }
+  }
+  return refs;
+}
 
 /**
  * d1_477 s2cca r1. The returns the assembly wraps are a closed list: the record, the record or null, the list, and a page whose list is `items`.

@@ -7,7 +7,10 @@ import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { emitAssembly } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
 import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
+import { buildDerivedDef, renderDerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
+import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { checkUsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.js';
+import { acceptUsecase, useRealUsecaseCompiler, useUsecaseCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 import { ANSWER_SCHEMA, citedRulesOf, portEntitiesOf, readUsecaseAnswer, usecasePackage } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 // A library: lend a book to a member (a table), publish that it was lent.
@@ -116,6 +119,42 @@ void test('d1_477 s2: the port of the package has only the functions the def use
   assert.doesNotMatch(subset, /update\(/u);
   assert.doesNotMatch(subset, /Changes a book/u);
   assert.match(portSubset(port, 'Book', ['read_byId', 'update']), /Changes a book[\s\S]*update\(/u);
+});
+
+void test('d1_477 s2ccb r1: the loop repairs a body that reads a computed derived the def does not cite, and accepts the one that cites it', async () => {
+  const moduleName = 'accounts';
+  const defs = (value: unknown): string => `export const definition = ${JSON.stringify(value, null, 2)} as const;\n`;
+  const usecase = (usecaseId: string, output: Record<string, unknown>) => ({
+    artifactType: 'l1Usecase', schemaVersion: '2026-12-15-d1v3', generatedBy: 'agentDefsL1', usecaseId, purpose: usecaseId,
+    input: { accountId: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } },
+    output, actor: { from: 'input.actor' },
+    reads: [{ as: 'account', entity: 'Account', store: 'table', capability: 'read.byId', port: 'AccountPort', function: 'read_byId' }],
+    checks: [], computes: [], writes: [], events: [], transaction: 'none', authority: [], serves: [],
+  });
+  const body = 'const account = await ports.account.read_byId(input.accountId);\nreturn { account: { balance: account.balance } };';
+  const payload = [{ type: 'flexible', result: { toolName: 'writeUsecase', arguments: JSON.stringify({ body, helpers: '', unexplained: [] }) } }];
+  const files: Record<string, string> = {
+    [`${moduleName}/layer_2_application/derived/AccountDerived.defs.ts`]: renderDerivedDef(buildDerivedDef('Account', [
+      { field: 'balance', answer: 'computed', rules: [], from: ['Item.amount'], how: 'the sum of the items', list: 'one read', ports: ['ItemPort.listByAccount'] },
+      { field: 'ownerName', answer: 'platform', portFunction: 'ownerOf', basis: 'the owner' },
+      { field: 'tax', answer: 'gap', gap: { what: 'the tax', basedOn: [] } },
+    ])),
+    [`${moduleName}/layer_2_application/usecases/ReadBalance.defs.ts`]: defs(usecase('ReadBalance', { 'account.balance': { type: 'number', required: true } })),
+    [`${moduleName}/layer_2_application/usecases/CountItems.defs.ts`]: defs(usecase('CountItems', { 'account.id': { type: 'string', required: true } })),
+    [`${moduleName}/layer_1_external/assembly.ts`]: 'export {};\n',
+  };
+  const io = memoryIo(files);
+  useUsecaseCompiler(() => '');
+  try {
+    const repaired = await acceptUsecase(io, 9004, moduleName, 'CountItems', payload, []);
+    assert.equal(repaired.outcome, 'repair');
+    assert.match(repaired.problems.join('\n'), /balance of Account is a derived field and this def does not cite it \(output, computes, checks or from\)/u);
+    const accepted = await acceptUsecase(io, 9004, moduleName, 'ReadBalance', payload, []);
+    assert.equal(accepted.outcome, 'accepted', accepted.problems.join('\n'));
+    assert.deepEqual(accepted.problems, []);
+  } finally {
+    useRealUsecaseCompiler();
+  }
 });
 
 void test('d1_477 s1f: a 409 is refused by one function with the code CONCURRENCY_CONFLICT and a fixed sentence in the language of the module; it cites no rule', () => {

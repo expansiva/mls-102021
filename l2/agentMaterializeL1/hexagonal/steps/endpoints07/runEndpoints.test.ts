@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { buildAssemblyDef, renderAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
+import { buildDerivedDef, renderDerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 import { MODULE, PROJECT, libraryFiles, memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { runEndpoints } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 
@@ -63,4 +64,57 @@ void test('d1_477 s3: a route that is not ready nor unavailable refuses its page
   const run = await runEndpoints(io, PROJECT, MODULE);
   assert.equal(run.failed, true);
   assert.match(run.lines.join('\n'), /loans\.defs\.ts: refused: the route library\.loans\.lend is needs/u);
+});
+
+void test('d1_477 s2ccb r1: the step passes fills only on the route whose use case cites a computed derived; a module with no l1Derived emits the text of before', async () => {
+  const plain = memoryIo(libraryFiles());
+  await runEndpoints(plain, PROJECT, MODULE);
+  assert.doesNotMatch(plain.files[PAGE] ?? '', /call(?:Read|Write)\([\s\S]*?,\s*\[/u);
+
+  const accounts = 'accounts';
+  const project = 9004;
+  const defs = (value: unknown): string => `export const definition = ${JSON.stringify(value, null, 2)} as const;\n`;
+  const adapters = [`${accounts}/layer_1_external/adapters/AccountAdapter.defs.ts`, `${accounts}/layer_1_external/adapters/ItemAdapter.defs.ts`];
+  const derivedRef = `${accounts}/layer_2_application/derived/AccountDerived.defs.ts`;
+  const call = (as: string, name: string) => ({ as, needId: as, usecase: { name, file: `${accounts}/layer_2_application/usecases/${name}.defs.ts` }, args: { accountId: 'input.accountId', actor: 'session.actor' }, want: [] });
+  const route = (name: string, usecase: string) => ({
+    route: `${accounts}.statements.${name}`, kind: 'qry', status: 'ready', actors: ['member'],
+    needs: [{ needId: name, purpose: name, params: [{ name: 'accountId', type: 'string', from: 'input.accountId' }], wants: [], writes: false, rules: [], interpretations: [], paging: null }],
+    calls: [call(name, usecase)], authority: [], gaps: [], output: {},
+  });
+  const usecase = (usecaseId: string, output: Record<string, unknown>) => ({
+    artifactType: 'l1Usecase', schemaVersion: '2026-12-15-d1v3', generatedBy: 'agentDefsL1', usecaseId, purpose: usecaseId,
+    input: { accountId: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } },
+    output, actor: { from: 'input.actor' }, reads: [], checks: [], computes: [], writes: [], events: [], authority: [], serves: [],
+  });
+  const files: Record<string, string> = {
+    [`${accounts}/layer_2_application/endpoints/statements.defs.ts`]: defs({
+      artifactType: 'l1Endpoint', schemaVersion: '2026-12-15-d1v3', generatedBy: 'agentDefsL1', page: 'statements', contract: `_${project}_/l2/${accounts}/web/contracts/statements.defs.ts`,
+      routes: [route('balance', 'ReadBalance'), route('items', 'ListItems')],
+    }),
+    [`${accounts}/layer_2_application/usecases/ReadBalance.defs.ts`]: defs(usecase('ReadBalance', { 'account.balance': { type: 'number', required: true } })),
+    [`${accounts}/layer_2_application/usecases/ListItems.defs.ts`]: defs(usecase('ListItems', { 'items[].id': { type: 'string', required: true } })),
+    [derivedRef]: renderDerivedDef(buildDerivedDef('Account', [
+      { field: 'balance', answer: 'computed', rules: [], from: ['Item.amount'], how: 'the sum of the items of the account', list: 'one read of the items', ports: ['ItemPort.listByAccount'] },
+      { field: 'ownerName', answer: 'platform', portFunction: 'ownerOf', basis: 'the owner comes from the platform' },
+      { field: 'tax', answer: 'gap', gap: { what: 'the tax of the account', basedOn: ['Account.balance'] } },
+    ])),
+    [`${accounts}/layer_1_external/assembly.defs.ts`]: renderAssemblyDef(buildAssemblyDef(accounts, { adapterDefs: adapters, grantIds: ['browse'], eventIds: [], derivedDefs: [derivedRef] })),
+    [adapters[0] as string]: defs({ data: { entityId: 'Account', family: 'tdm' } }),
+    [adapters[1] as string]: defs({ data: { entityId: 'Item', family: 'tdm' } }),
+    [`${accounts}/layer_2_application/ports/AccountPort.defs.ts`]: defs({ data: { entityId: 'Account', functions: [{ function: 'read_byId', params: [{ name: 'id', type: 'string' }], returns: 'Row | null' }] } }),
+    [`${accounts}/layer_2_application/ports/ItemPort.defs.ts`]: defs({ data: { entityId: 'Item', functions: [{ function: 'listByAccount', params: [{ name: 'accountId', type: 'string' }], returns: 'Row[]' }] } }),
+    [`l4/${accounts}/access.defs.ts`]: defs({ grants: [{ grantId: 'browse', actorRef: 'member', dataScope: { mode: 'organization' } }] }),
+    [`l4/${accounts}/integration.defs.ts`]: defs({ outbound: [] }),
+    [`l4/${accounts}/module.defs.ts`]: defs({ userLanguage: 'en' }),
+  };
+  const io = memoryIo(files);
+  const run = await runEndpoints(io, project, accounts);
+  assert.equal(run.failed, false, run.lines.join('\n'));
+  const page = io.files[`${accounts}/layer_2_application/endpoints/statements.ts`] ?? '';
+  const balance = page.slice(page.indexOf('function handleBalance'), page.indexOf('function handleItems'));
+  const items = page.slice(page.indexOf('function handleItems'));
+  assert.match(balance, /callRead\(input\.ctx, readBalance, \{[\s\S]*\} as Parameters<typeof readBalance>\[0\], \["Account"\]\)/u);
+  assert.doesNotMatch(items, /\["Account"\]/u);
+  assert.doesNotMatch(page, /ownerName|tax/u);
 });
