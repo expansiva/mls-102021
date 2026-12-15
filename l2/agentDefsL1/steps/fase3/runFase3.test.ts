@@ -7,11 +7,13 @@ import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
+import { readInventoryFromStor } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { useImproveWriter, useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { checkNeeds, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
-import { readState, reportText } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
+import { contractSliceLegacy, readState, reportText } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 
@@ -2152,4 +2154,124 @@ void test('d1_476 s4: a reuse outside the serves of the use case becomes an exte
   const key = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'saveWidget', extension: '.defs.ts' });
   assert.match(round.host.files[key].content, /alpha\.rows\.other/, 'the serves it had are kept');
   assert.match(round.host.files[key].content, /alpha\.rows\.save/, 'and the one of this need is written');
+});
+
+// ---- d1_476 s4b: the next round with no change asks nothing, in a module from zero, after an extend, and for an answer saved before the records ----
+
+const idle = (items: mls.msg.AgentIntent[]): boolean => !items.some(item => item.type === 'prompt_ready' || (item as { executionMode?: unknown }).executionMode !== undefined || isPlan(item, 'fase3-decide') || isPlan(item, 'fase3-route') || isPlan(item, 'fase3-usecase'));
+const planIds = (items: mls.msg.AgentIntent[]): string => JSON.stringify(items.map(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId ?? item.type));
+const unitKey = (shortName: string): string => fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName, extension: '.json' });
+
+void test('d1_476 s4b: a module from zero: every route and use case accepted is recorded with the form of the contract and the slice, and the next round with no change asks nothing', async () => {
+  const round = await wholeRound();
+  const state = (await readState(PROJECT, MODULE))!;
+  for (const row of state.routes) {
+    assert.ok(row.shape, `${row.routeId}: the form of the contract`);
+    assert.ok(Object.keys(row.slice ?? {}).length > 0, `${row.routeId}: the slice`);
+    assert.equal(row.l4Revision, 'rev-test');
+  }
+  for (const name of ['listWidgets', 'saveWidget']) {
+    const unit = JSON.parse(round.host.files[unitKey(`usecase-${name}`)].content) as { slice?: Record<string, string>; shapes?: Record<string, string> };
+    assert.ok(Object.keys(unit.slice ?? {}).length > 0, `${name}: the slice`);
+    assert.deepEqual(Object.keys(unit.shapes ?? {}), [name === 'listWidgets' ? `${MODULE}.rows.load` : `${MODULE}.rows.save`], `${name}: the form of the contract of each route it serves`);
+  }
+  const again = await round.agent.beforePromptImplicit!(meta(), context(round.command), round.command);
+  assert.equal(idle(again), true, planIds(again));
+});
+
+async function finishUsecases(run: L4Round): Promise<void> {
+  const fan = run.next.find(item => (item as { executionMode?: { args?: string[] } }).executionMode?.args) as { executionMode: { args: string[] }; step: mls.msg.AIAgentStep };
+  let id = 40;
+  for (const name of fan.executionMode.args) {
+    await run.round.agent.beforePromptStep!(meta(), context(''), fan.step, { stepId: id } as mls.msg.AIAgentStep, id, name);
+    await run.round.agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: id, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, usecase: name }), interaction: usecaseAnswer(name === 'saveWidget' ? saveBody() : listBody()) } as mls.msg.AIAgentStep, id);
+    id += 1;
+  }
+  const usecaseJoin = run.next.find(item => (item as { step?: { prompt?: string } }).step?.prompt?.includes('"join":"usecases"')) as { step: mls.msg.AIAgentStep };
+  const closed = await run.round.agent.beforePromptStep!(meta(), context(''), parent(), usecaseJoin.step, 60);
+  await run.round.agent.beforePromptStep!(meta(), context(''), parent(), stepOf(closed, 'fase3-endpoints'), 61);
+}
+
+void test('d1_476 s4b: after the use case is asked again (an extend) and accepted, the next round with no change does not ask it again', async () => {
+  const run = await l4Round({ mutate: editContract('input: { code: string };', 'input: { code: number };') });
+  assert.match(run.state.usecases?.find(row => row.name === 'saveWidget')?.redo ?? '', /contract:alpha\.rows\.save/);
+  await finishUsecases(run);
+  // The next round: the same L4 (the revision of the round before), the same contract. Nothing is asked.
+  useRevisionReader(async () => 'rev2');
+  try {
+    const again = await run.round.agent.beforePromptImplicit!(meta(), context(run.round.command), run.round.command);
+    assert.equal(idle(again), true, planIds(again));
+    const state = await readState(PROJECT, MODULE);
+    assert.equal(state?.usecases?.every(row => !row.redo), true, JSON.stringify(state?.usecases?.map(row => [row.name, row.redo])));
+  } finally {
+    useRevisionReader(async () => 'rev-test');
+  }
+});
+
+/** The state as an earlier version saved it: the key in the old format (without the form of the contract), and no slice, form or revision. */
+async function asSavedBefore(round: Awaited<ReturnType<typeof wholeRound>>): Promise<void> {
+  const inventory = await readInventoryFromStor(PROJECT, MODULE);
+  const state = JSON.parse(round.host.files[stateFileKey].content) as { l4Revision?: string; routes: Array<{ routeId: string; key: string; slice?: unknown; shape?: unknown; l4Revision?: string }> };
+  delete state.l4Revision;
+  for (const row of state.routes) {
+    const item = inventory.routes.find(entry => entry.routeId === row.routeId)!;
+    row.key = `${packageHash(contractSliceLegacy(item))}:${row.key.split(':')[1]}`;
+    delete row.slice;
+    delete row.shape;
+    delete row.l4Revision;
+  }
+  round.host.files[stateFileKey].content = `${JSON.stringify(state)}\n`;
+  for (const file of Object.values(round.host.files)) {
+    if (!file.folder.endsWith('pipeline/agentDefsL1/fase3') || file.status === 'deleted') continue;
+    const unit = JSON.parse(file.content) as Record<string, unknown>;
+    for (const field of ['slice', 'shape', 'shapes', 'l4Revision', 'settled', 'served', 'prior']) delete unit[field];
+    file.content = `${JSON.stringify(unit)}\n`;
+  }
+}
+
+void test('d1_476 s4b: an answer saved before the form was in the key: the same contract and the same L4 is kept without a question, and the form, the slice and the new key are recorded', async () => {
+  const round = await wholeRound();
+  await asSavedBefore(round);
+  const again = await round.agent.beforePromptImplicit!(meta(), context(round.command), round.command);
+  assert.equal(idle(again), true, planIds(again));
+  const state = (await readState(PROJECT, MODULE))!;
+  for (const row of state.routes) {
+    assert.equal(row.reason, 'kept');
+    assert.ok(row.shape && Object.keys(row.slice ?? {}).length > 0, `${row.routeId}: recorded`);
+  }
+  // The use cases have no record either: they are kept (the revision is the same) and recorded.
+  assert.equal(state.usecases?.every(row => !row.redo), true, JSON.stringify(state.usecases?.map(row => [row.name, row.redo])));
+  assert.ok(JSON.parse(round.host.files[unitKey('usecase-saveWidget')].content).slice, 'the use case is recorded too');
+});
+
+void test('d1_476 s4b: an answer saved before the form was in the key, the contract the same and the L4 changed: the route is asked and the contract counts as the same', async () => {
+  const round = await wholeRound();
+  await asSavedBefore(round);
+  touchKeep(round.host);
+  useRevisionReader(async () => 'rev3');
+  try {
+    const command = `${round.command} calls=20`;
+    const opened = await round.agent.beforePromptImplicit!(meta(), context(command), command);
+    assert.equal(opened.some(item => isPlan(item, 'fase3-route')), true, 'the L4 changed: the routes are asked');
+    const unit = JSON.parse(round.host.files[unitKey(`${MODULE}.rows.save`.replaceAll('.', '--'))].content) as { prior?: { shape?: string } };
+    assert.ok(unit.prior?.shape, 'the contract is the same in the old format: the form of now is the form of before');
+  } finally {
+    useRevisionReader(async () => 'rev-test');
+  }
+});
+
+void test('d1_476 s4b: the decision of the needs asked again fails twice: the decision of the other needs stays', async () => {
+  const run = await l4Round({ mutate: touchNote, load: [{ ...goodLoad[0], rules: [] }] });
+  const decide = run.joined.find(item => isPlan(item, 'fase3-decide')) as { step: mls.msg.AIAgentStep };
+  const kept = run.state.decision?.decisions.find(item => item.endpoint.endsWith('.save'));
+  assert.ok(kept);
+  const wrong = decisionAnswer([{ endpoint: `${MODULE}.rows.load`, needId: 'nothing', kind: 'extend', usecase: 'listWidgets' }]);
+  const first = await run.round.agent.afterPromptStep!(meta(), context(''), parent(), { ...decide.step, stepId: 9, interaction: wrong } as mls.msg.AIAgentStep, 10);
+  assert.match(JSON.stringify(first), /repair/);
+  const second = await run.round.agent.afterPromptStep!(meta(), context(''), parent(), { ...decide.step, stepId: 11, interaction: wrong } as mls.msg.AIAgentStep, 12);
+  assert.equal((second.find(item => item.type === 'update-status') as { status: string }).status, 'failed');
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.decision?.status, 'accepted');
+  assert.deepEqual(state?.decision?.decisions.find(item => item.endpoint.endsWith('.save')), kept, 'the decision of the need that did not change is there');
+  assert.match(state?.stopped ?? '', /decision refused for the needs asked again/);
 });
