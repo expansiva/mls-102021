@@ -182,6 +182,30 @@ void test('d1_477 s1h: a revision reader that throws shows the reason and writes
   }
 });
 
+void test('d1_477 s1h r2: an empty L4 revision ends the step as failed, with the reason in the title, and a round with nothing to ask stays kept', async () => {
+  const files = install();
+  useRevisionReader(async () => '   ');
+  try {
+    const intents = await command(`${MODULE} /derived`);
+    const stop = intents.find(item => item.type === 'add-step');
+    assert.equal(stop?.step.status, 'failed');
+    assert.match(stop?.step.stepTitle ?? '', /the current L4 revision is empty/u);
+    assert.match(JSON.stringify(intents), /stopped: the current L4 revision is empty/u);
+    assert.equal(intents.some(item => item.type === 'parallel' || item.executionMode?.type === 'parallel'), false);
+    assert.equal(files[DEF_KEY], undefined);
+    assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'derived', extension: '.json' })], undefined);
+    useRevisionReader(async () => 'rev-1');
+    const { fan } = await ask(files, `${MODULE} /derived`);
+    await child(fan, 'Tab', answer([row({})]));
+    const kept = await command(`${MODULE} /derived`);
+    const keptStep = kept.find(item => item.type === 'add-step');
+    assert.equal(keptStep?.step.status, 'waiting_human_input');
+    assert.equal(keptStep?.step.stepTitle, 'derived kept');
+  } finally {
+    useRevisionReader(async () => 'rev-1');
+  }
+});
+
 void test('d1_477 s1h r1: an empty L4 revision stops /derived before any model call, and a read that comes back empty fails the entity instead of sending it again', async () => {
   const files = install();
   useRevisionReader(async () => '   ');

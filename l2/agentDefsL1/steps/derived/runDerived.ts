@@ -92,6 +92,12 @@ const closed = (prompt: string, trace: string): mls.msg.AIAgentStep => ({
   prompt: JSON.stringify({ ...JSON.parse(prompt), kept: trace }), rags: [], planning: { planId: 'derived-closed', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
 }) as mls.msg.AIAgentStep;
 
+/** An empty or unreadable L4 revision is a failure of the environment, not a kept round. The reason is the title and the output. */
+const failedStop = (prompt: string, reason: string, trace: string): mls.msg.AIAgentStep => ({
+  type: 'agent', stepId: 0, interaction: null, stepTitle: reason, status: 'failed', nextSteps: [], agentName: 'agentDefsL1',
+  prompt: JSON.stringify({ ...JSON.parse(prompt), stopped: trace }), rags: [], planning: { planId: 'derived-failed', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+}) as mls.msg.AIAgentStep;
+
 /** `<module> /derived [Entity] [redo] [dry] [calls=<n>]`: one model call for each entity that has a derived field the record does not carry. */
 export async function startDerived(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const tokens = userPrompt.trim().split(/\s+/u);
@@ -123,10 +129,11 @@ export async function startDerived(agent: IAgentMeta, context: mls.msg.Execution
     const reason = !pending.length ? 'nothing to ask' : dry ? `dry: ${pending.length} call(s), nothing sent` : `call cap reached (cap ${cap}, round needs ${pending.length})`;
     return [opened(agent, context, moduleName, project), addStep(context, closed(prompt, [reason, ...lines].join('\n')), true)];
   }
-  // An empty revision is an environment failure: stop before any model call. A later read that comes back empty fails the entity (afterDerived), it does not repair.
+  // An empty revision is an environment failure: stop before any model call, as a failed step (not "kept"). A later read that comes back empty fails the entity (afterDerived), it does not repair.
   const l4Read = await readL4Revision(project, moduleName);
   if (!l4Read.revision) {
-    return [opened(agent, context, moduleName, project), addStep(context, closed(prompt, [`stopped: ${l4Read.reason}`, ...lines].join('\n')), true)];
+    const trace = [`stopped: ${l4Read.reason}`, ...lines].join('\n');
+    return [opened(agent, context, moduleName, project), addStep(context, failedStop(prompt, l4Read.reason, trace), true)];
   }
   const state: DerivedState = { project, moduleName, taskId: context.task?.PK || '', active: true, limit: cap ?? pending.length * ATTEMPTS_PER_UNIT, calls: 0, entities: {} };
   for (const entityId of pending) state.entities[entityId] = { calls: 0, attempts: 0, status: 'pending', problems: [], pending: [], cost: 0 };
