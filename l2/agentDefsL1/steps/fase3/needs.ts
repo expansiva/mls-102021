@@ -181,6 +181,8 @@ export interface NeedsFacts {
   rules: string[];
   /** Port functions the package marks UNAVAILABLE (`unavailableNames`). A gap may cite them. */
   unavailable: string[];
+  /** Port functions of the package. A `computed` `from` may name `<port>.<function>.<leaf>` when the leaf is in that function's return. */
+  ports?: readonly PortFunction[];
 }
 
 /** The model writes `what` and `basedOn`. The code stamps `cause`: the `l4Gap.` family the Improve report already uses, named by the first thing the model could not place. */
@@ -230,14 +232,31 @@ export function renderNeedsPackage(inventory: ModuleInventory, routeId: string, 
   ].join('\n');
 }
 
+/** Entity ids named by a route `writes` (`Bin.update`, `Bin.update, Tag.create`). */
+function writtenEntityIds(writes: string | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (const part of (writes ?? '').split(',')) {
+    const name = part.trim().split('.')[0] ?? '';
+    if (name) ids.add(name);
+  }
+  return ids;
+}
+
+/** `id` and `version` are identity and concurrency. The record already carries them (`derivedOfEntity`); they are not data a write must not receive. */
+function isIdentityDerived(path: string): boolean {
+  return path === 'id' || path === 'version';
+}
+
 export function needsFacts(inventory: ModuleInventory, route: InventoryRoute, ports: readonly PortFunction[]): NeedsFacts {
   const known = new Set<string>();
   const derived: string[] = [];
+  const written = writtenEntityIds(route.route.writes);
   for (const entity of inventory.entities) {
     known.add(entity.entityId);
     if (entityRole(entity)) known.add(entityRole(entity));
     for (const field of entity.fields) {
-      if (field.derived) derived.push(field.path);
+      // A write parameter is checked only against derived data of the entity the route writes, not every entity of the module.
+      if (field.derived && !isIdentityDerived(field.path) && written.has(entity.entityId)) derived.push(field.path);
       // d1_477 s1d: a derived field the derived def declared a gap for is not a name a route may use: the route that asks for it declares the lack.
       if (inventory.derivedGaps?.some(gap => gap.entityId === entity.entityId && gap.field === field.path)) continue;
       known.add(field.path);
@@ -256,6 +275,7 @@ export function needsFacts(inventory: ModuleInventory, route: InventoryRoute, po
     known: [...known],
     rules: [...ruleIds],
     unavailable: unavailableNames(ports),
+    ports: [...ports],
   };
 }
 
@@ -291,8 +311,10 @@ export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[], gaps: Re
   // What a calculation uses is judged against the L4 and the ports alone: a gap that names a datum does not make it available.
   const l4Known = new Set(facts.known);
   const inL4 = (name: string): boolean => {
-    const parts = name.replaceAll('[]', '').split('.');
-    return parts.some((_, index) => l4Known.has(parts.slice(index).join('.')));
+    const bare = name.replaceAll('[]', '');
+    const parts = bare.split('.');
+    if (parts.some((_, index) => l4Known.has(parts.slice(index).join('.')))) return true;
+    return portReturnLeaf(bare, facts.ports ?? []);
   };
   const ids = new Set(needs.map(item => item.needId));
   const froms = needs.flatMap(item => item.params.map(param => param.from));
@@ -316,7 +338,7 @@ export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[], gaps: Re
   for (const need of needs) {
     for (const param of need.params) {
       if (param.from.startsWith('input.') && !inputOk(param.from)) errors.push(`from ${param.from} is not an input of the route`);
-      if (need.writes && facts.derived.some(path => path === param.name || path.endsWith(`.${param.name}`))) {
+      if (need.writes && !isIdentityDerived(param.name) && facts.derived.some(path => path === param.name || path.endsWith(`.${param.name}`))) {
         errors.push(`derived ${param.name} is a write parameter`);
       }
       if (param.from.startsWith('session.') && !SESSION_PATHS.includes(param.from as typeof SESSION_PATHS[number])) {
@@ -364,6 +386,26 @@ export function sameName(left: string, right: string): boolean {
  * d1_476 s7: a value of the output the L4 has no field for is accepted when the need says where it comes from. The model writes the calculation (`how`);
  * the code only confirms that it is there and that what it cites exists: it never reads the words, picks a rule or completes a formula.
  */
+/** Property names of a port `returns` text (`{ items: Row[]; nextCursor?: string }` → `items`, `nextCursor`). */
+function returnKeys(output: string): string[] {
+  const keys: string[] = [];
+  const marks = /([A-Za-z_][\w]*)\s*\??\s*:/gu;
+  for (let found = marks.exec(output); found; found = marks.exec(output)) {
+    if (found[1]) keys.push(found[1]);
+  }
+  return keys;
+}
+
+/** `<port>.<function>.<leaf>` when that function is in the package and the leaf is a property of its return. */
+function portReturnLeaf(name: string, ports: readonly PortFunction[]): boolean {
+  const match = /^([A-Za-z_][\w]*)\.([A-Za-z_][\w]*)\.(.+)$/u.exec(name);
+  if (!match) return false;
+  const port = ports.find(item => item.port === match[1] && item.name === match[2]);
+  if (!port) return false;
+  const leaf = match[3] ?? '';
+  return returnKeys(port.output).some(key => key === leaf || leaf.endsWith(`.${key}`) || key.endsWith(`.${leaf}`));
+}
+
 function checkComputed(need: L1Need, inL4: (name: string) => boolean, ruleIds: ReadonlySet<string>): string[] {
   const errors: string[] = [];
   for (const row of need.computed ?? []) {

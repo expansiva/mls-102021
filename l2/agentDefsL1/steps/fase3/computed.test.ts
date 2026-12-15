@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
-import { checkNeeds, isHeldLeaf, parseWriteNeeds, type NeedsFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { checkNeeds, isHeldLeaf, needsFacts, parseWriteNeeds, type NeedsFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import type { InventoryEntity, InventoryRoute, ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { computedLines, computedWarnings } from '/_102021_/l2/agentDefsL1/steps/fase3/report.js';
 import { describeChange, needContent } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
 import { routeSliceInput, sliceChanges, sliceOf } from '/_102021_/l2/agentDefsL1/steps/fase3/l4Slice.js';
 import { renderNeedLine, type DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
-import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { L1Need, L1NeedComputed, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 // Another domain than the one the generator was first used on: an order with lines. A total (a sum with a rule) and a count (no rule, a reading).
@@ -100,6 +100,41 @@ void test('d1_476 s7: without a rule, a reading of the need must name the leaf',
 void test('d1_476 s7: a leaf the L4 already has needs no row; a row for it is checked all the same', () => {
   assert.equal(check({ computed: [], wants: ['order.id'] }, [], { outputLeaves: ['order.id'] }), '');
   assert.match(check({ computed: [{ leaf: 'order.id', rules: [], from: [], how: 'x' }], wants: ['order.id'] }, [], { outputLeaves: ['order.id'] }), /has no from/);
+});
+
+void test('d1_477 s1ka: a write accepts id and version and a derived name of another entity, and refuses a derived datum of the entity it writes', () => {
+  const field = (path: string, derived: boolean): InventoryEntity['fields'][number] => ({ path, type: 'string', required: true, derived, description: '' });
+  const entity = (entityId: string, fields: InventoryEntity['fields']): InventoryEntity => ({
+    entityId, title: entityId, description: '', kind: 'entity', className: entityId, roleTag: '', fields, capabilities: [], ruleIds: [], events: [], references: [],
+  });
+  const inventory: ModuleInventory = {
+    moduleName: 'shelf', routes: [], actors: [], grants: [], rules: [],
+    entities: [
+      entity('Bin', [field('id', true), field('version', true), field('details.label', true), field('code', false)]),
+      entity('Tag', [field('details.tint', true)]),
+    ],
+  };
+  const route = {
+    pageId: 'bins', routeId: 'shelf.bins.save', projections: [],
+    route: { route: 'shelf.bins.save', kind: 'cmd' as const, writes: 'Bin.update', input: '{ code: string }', output: '{ code: string }', meta: { output: {}, lists: {}, params: {} }, rules: [], access: { actors: [], grants: [], scope: '' } },
+  } as InventoryRoute;
+  const built = needsFacts(inventory, route, []);
+  assert.deepEqual(built.derived, ['details.label']);
+  const save = (name: string): string[] => checkNeeds(built, [{
+    needId: 'save', purpose: 'Save a bin', params: [{ name, type: 'string', from: 'input.code' }], wants: ['code'], writes: true, rules: [], interpretations: [], paging: null,
+  }]);
+  assert.deepEqual(save('id'), []);
+  assert.deepEqual(save('version'), []);
+  assert.match(save('label').join('\n'), /derived label is a write parameter/);
+  assert.deepEqual(save('tint'), []);
+});
+
+void test('d1_477 s1ka: a computed from may name a leaf of a port return, and refuses a leaf or a function that is not there', () => {
+  const ports = [{ port: 'X', name: 'locate', input: 'q: string', output: '{ items: Row[]; nextCursor?: string }', description: 'locate rows' }];
+  const row = { ...total, from: ['X.locate.nextCursor'] };
+  assert.equal(check({ computed: [row, count] }, [], { ports }), '');
+  assert.match(check({ computed: [{ ...total, from: ['X.locate.absent'] }, count] }, [], { ports }), /X\.locate\.absent is not in the L4/);
+  assert.match(check({ computed: [{ ...total, from: ['X.missing.nextCursor'] }, count] }, [], { ports }), /X\.missing\.nextCursor is not in the L4/);
 });
 
 void test('d1_476 s7: a gap whose name only ends like a calculated leaf does not hold it; a gap that names exactly it does', () => {
