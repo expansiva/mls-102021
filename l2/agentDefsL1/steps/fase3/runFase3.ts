@@ -183,12 +183,13 @@ export async function beforeFase3(
   if (plan === 'fase3-decide') return beforeDecide(context, parentStep, step, hookSequential);
   if (plan === 'fase3-usecase') {
     if (String(readBody(step.prompt || '').join ?? '') === 'usecases') return runUsecaseJoin(context, parentStep, step, hookSequential);
-    if (step.progress) return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 use cases queued')];
+    // The host runs each child as a clone of the fan-out step: it keeps `progress`, and `args` names the use case.
     return beforeUsecase(context, parentStep, step, hookSequential, args);
   }
-  if (step.progress) return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 fan-out queued')];
+  // The host runs each child as a clone of the fan-out step: it keeps `progress`, and `args` names the route.
   const body = readBody(step.prompt || '');
   const routeId = (args || '').trim() || String(body.routeId ?? '');
+  if (!routeId) return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 fan-out queued')];
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
   const stopped = await countCall(project, moduleName, context.task?.PK || '', step.stepId);
@@ -214,15 +215,15 @@ export async function afterFase3(
   if (step.planning?.planId === 'fase3-decide') return afterDecide(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'fase3-usecase') {
     const body = readBody(step.prompt || '');
-    if (String(body.join ?? '') === 'usecases' || step.progress) {
+    if (String(body.join ?? '') === 'usecases' || !String(body.usecase ?? '')) {
       return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 use-case step closed')];
     }
     return afterUsecase(context, parentStep, step, hookSequential);
   }
-  if (step.planning?.planId !== 'fase3-route' || step.progress) {
+  const body = readBody(step.prompt || '');
+  if (step.planning?.planId !== 'fase3-route' || !String(body.routeId ?? '')) {
     return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 step closed')];
   }
-  const body = readBody(step.prompt || '');
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
   const routeId = String(body.routeId ?? '');
