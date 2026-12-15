@@ -638,6 +638,84 @@ void test('d1_473 s4g: a paid answer with no usable method costs and counts as a
   assert.match(note, /"attempts": 2/u, 'the second paid failure takes the function out');
 });
 
+test('d1_473 s4i: a stale prompt hash is kept, a missing body is new, and a changed param redoes only that function', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }, { function: 'count' }]);
+  const folder = `${MODULE}/pipeline/agentMaterializeL1/adapters/Box`;
+  const countBody = 'async count(id: string): Promise<BoxRecord | null> {\n  return this.repo.findOne({ where: { id } });\n}';
+  add(files, folder, 'read_byId', '.json', JSON.stringify({ body: GOOD, inputHash: 'stale-prompt-and-extract', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 }));
+  const phase = createPhase();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const missing = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, run, 'l1adapters06-alpha'), 1);
+  const missingText = missing.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(missingText, /adapter calls: 1/);
+  assert.match(missingText, /BoxAdapter\.count new: no accepted body/);
+  assert.match(missingText, /BoxAdapter\.read_byId kept: no def record/);
+  const stamped = JSON.parse(files[keyOf({ project: PROJECT, level: 1, folder, shortName: 'read_byId', extension: '.json' })].content) as { body: string; defHash?: string };
+  assert.equal(stamped.body, GOOD);
+  assert.equal(typeof stamped.defHash, 'string');
+  const state = JSON.parse(files[keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/adapters`, shortName: 'run', extension: '.json' })].content) as { functions?: { arg: string; reason: string }[] };
+  assert.ok(state.functions?.some(row => row.arg === 'BoxAdapter.read_byId' && row.reason === 'kept: no def record'));
+
+  add(files, folder, 'count', '.json', JSON.stringify({ body: countBody, inputHash: 'stale-prompt-and-extract', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 }));
+  delete files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })];
+  const kept = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, run, 'l1adapters06-alpha'), 2);
+  assert.match(kept.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /adapter calls: 0/);
+  assert.match(kept.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /BoxAdapter\.count kept: no def record/);
+
+  const defsKey = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.defs.ts' });
+  const tsKey = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' });
+  delete files[tsKey];
+  const changed = adapter([{ function: 'read_byId' }, { function: 'count' }]);
+  const data = changed.data as { functions: { function: string; params: { type: string }[] }[] };
+  const countFn = data.functions.find(item => item.function === 'count');
+  if (!countFn) throw new Error('count missing');
+  countFn.params[0].type = 'number';
+  files[defsKey].content = render(changed, ADAPTERS);
+  const again = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, run, 'l1adapters06-alpha'), 3);
+  const againText = again.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  const fan = again.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  assert.deepEqual(fan.executionMode?.args, ['BoxAdapter.count']);
+  assert.match(againText, /BoxAdapter\.count redo: def changed \(params\)/);
+  assert.match(againText, /BoxAdapter\.read_byId kept/);
+});
+
+test('d1_473 s4i: a changed mdm target role redoes only read_mdmRecord', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }, { function: 'read_mdmRecord' }]);
+  const definition = adapter([{ function: 'read_byId' }, { function: 'read_mdmRecord' }]);
+  const data = definition.data as { functions: { function: string; capability: string }[]; mdmTargets?: unknown[] };
+  const read = data.functions.find(item => item.function === 'read_mdmRecord');
+  if (!read) throw new Error('read_mdmRecord missing');
+  read.capability = 'read.mdmRecord';
+  data.mdmTargets = [{ entityId: 'Veiculo', roleTag: 'alpha.Veiculo', subtype: 'AssetVehicle', fieldMap: [], missingFromRuntime: [] }];
+  add(files, ADAPTERS, 'BoxAdapter', '.defs.ts', render(definition, ADAPTERS));
+  const folder = `${MODULE}/pipeline/agentMaterializeL1/adapters/Box`;
+  const readBody = 'async read_mdmRecord(id: string): Promise<BoxRecord | null> {\n  return this.repo.findOne({ where: { id } });\n}';
+  add(files, folder, 'read_byId', '.json', JSON.stringify({ body: GOOD, inputHash: 'stale', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 }));
+  add(files, folder, 'read_mdmRecord', '.json', JSON.stringify({ body: readBody, inputHash: 'stale', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 }));
+  const phase = createPhase();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const first = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, run, 'l1adapters06-alpha'), 1);
+  assert.match(first.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /adapter calls: 0/);
+  const moved = adapter([{ function: 'read_byId' }, { function: 'read_mdmRecord' }]);
+  const movedData = moved.data as { functions: { function: string; capability: string }[]; mdmTargets?: { roleTag: string }[] };
+  const movedRead = movedData.functions.find(item => item.function === 'read_mdmRecord');
+  if (!movedRead) throw new Error('read_mdmRecord missing');
+  movedRead.capability = 'read.mdmRecord';
+  movedData.mdmTargets = [{ entityId: 'Veiculo', roleTag: 'alpha.Veiculo.other', subtype: 'AssetVehicle', fieldMap: [], missingFromRuntime: [] }];
+  files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.defs.ts' })].content = render(moved, ADAPTERS);
+  delete files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })];
+  const second = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, run, 'l1adapters06-alpha'), 2);
+  const fan = second.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  assert.deepEqual(fan.executionMode?.args, ['BoxAdapter.read_mdmRecord']);
+  assert.match(second.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /BoxAdapter\.read_mdmRecord redo: def changed \(mdmTargets\)/);
+});
+
 void test('d1_473 s5a: the adapter test file is named with the double extension, never a dot in the short name (the real stor refuses it)', () => {
   const source = readFileSync(fileURLToPath(new URL('loop.ts', import.meta.url)), 'utf8');
   assert.match(source, /shortName: `\$\{adapter\.data\.entityId\}Adapter`, extension: '\.test\.ts'/u);

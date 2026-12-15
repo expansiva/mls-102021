@@ -132,6 +132,6 @@ function emitIndexes(table: L1TableDef, report: string[]): Array<Record<string, 
   return indexes;
 }
 
-function repositoryNameOf(entityId: string): string {
+export function repositoryNameOf(entityId: string): string {
   return entityId.length === 0 ? entityId : entityId.charAt(0).toLowerCase() + entityId.slice(1);
 }

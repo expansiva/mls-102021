@@ -11,7 +11,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-import type { AdapterFunction, L1AdapterDef, MdmFieldMapEntry } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { AdapterFunction, L1AdapterDef, L1TableDef, MdmFieldMapEntry, TableColumn } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { repositoryNameOf } from '/_102021_/l2/agentMaterializeL1/emitters/tableEmitter.js';
 
 const MLS = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -90,6 +91,29 @@ export interface AcceptedFunction {
   fallback: boolean;
   cost: number;
   seconds: number;
+  /** Hash of `defSlice` only. Absent on a body accepted before d1_473 s4i. */
+  defHash?: string;
+  /** The slice `defHash` was computed from, so a later run can name the keys that changed. */
+  defSlice?: FunctionDefSlice;
+}
+
+/**
+ * What the method body depends on. The prompt, the runtime extract, the model and `fieldMap` stay out:
+ * translators are emitted by code on every join (d1_473 s4i).
+ */
+export interface FunctionDefSlice {
+  capability: string;
+  function: string;
+  params: AdapterFunction['params'];
+  returns: string;
+  writes: string[];
+  missingFromL4: string[];
+  missingFromCatalog: string[];
+  repositoryName?: string;
+  columns?: TableColumn[];
+  roleTag?: string;
+  subtype?: string;
+  mdmTargets?: { roleTag: string; subtype: string }[];
 }
 
 /** `l1/<module>/pipeline/agentMaterializeL1/adapters/<entity>/<function>.json` */
@@ -101,9 +125,62 @@ export function inputHash(entry: unknown, extract: string, prompt: string): stri
   return createHash('sha256').update(`${stable(entry)}\n${extract}\n${prompt}`).digest('hex');
 }
 
-/** Pending when there is no accepted record, or the stored hash is not the hash of this entry. */
-export function isPending(saved: AcceptedFunction | null, hash: string): boolean {
-  return saved === null || saved.inputHash !== hash;
+/** The def a function body uses. Same object, same JSON, same hash. */
+export function defSlice(fn: AdapterFunction, adapter: L1AdapterDef, table: L1TableDef | null): FunctionDefSlice {
+  const slice: FunctionDefSlice = {
+    capability: fn.capability,
+    function: fn.function,
+    params: fn.params,
+    returns: fn.returns,
+    writes: fn.writes ?? [],
+    missingFromL4: fn.missingFromL4 ?? [],
+    missingFromCatalog: fn.missingFromCatalog ?? [],
+  };
+  if (adapter.data.family === 'tdm') {
+    slice.repositoryName = repositoryNameOf(table?.data.entityId ?? adapter.data.entityId);
+    slice.columns = table?.data.columns ?? [];
+  }
+  if (fn.capability === 'read.mdmRecord' || fn.function === 'read_mdmRecord') {
+    slice.mdmTargets = (adapter.data.mdmTargets ?? []).map(target => ({ roleTag: target.roleTag, subtype: target.subtype }));
+  } else if (adapter.data.family === 'mdm') {
+    slice.roleTag = adapter.data.roleTag ?? '';
+    slice.subtype = adapter.data.subtype ?? '';
+  }
+  return slice;
+}
+
+export function defHash(slice: FunctionDefSlice): string {
+  return createHash('sha256').update(stable(slice)).digest('hex');
+}
+
+export interface ReuseDecision {
+  pending: boolean;
+  reason: string;
+  /** An accepted body from before `defHash` existed. Keep it and record the hash. No model call. */
+  stamp: boolean;
+}
+
+/**
+ * A function is redone only when it has no accepted body, its def slice changed, or the command names it.
+ * A prompt or extract change is not a reason.
+ */
+export function reuseDecision(saved: AcceptedFunction | null, slice: FunctionDefSlice, targeted: boolean): ReuseDecision {
+  if (!saved?.body) return { pending: true, reason: 'new: no accepted body', stamp: false };
+  if (targeted) return { pending: true, reason: 'redo: target', stamp: false };
+  if (!saved.defHash) return { pending: false, reason: 'kept: no def record', stamp: true };
+  const hash = defHash(slice);
+  if (saved.defHash !== hash) {
+    const keys = changedDefKeys(saved.defSlice, slice);
+    return { pending: true, reason: `redo: def changed (${keys.join(', ') || 'def'})`, stamp: false };
+  }
+  return { pending: false, reason: 'kept', stamp: false };
+}
+
+function changedDefKeys(previous: FunctionDefSlice | undefined, next: FunctionDefSlice): string[] {
+  const left = (previous ?? {}) as Record<string, unknown>;
+  const right = next as unknown as Record<string, unknown>;
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  return [...keys].filter(key => stable(left[key]) !== stable(right[key])).sort();
 }
 
 /** `Row` in the def is the entity record, the same replacement the port emitter writes. */

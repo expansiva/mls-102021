@@ -18,14 +18,18 @@ import {
   allowedCalls,
   checkAdapterMethod,
   methodCheckContext,
+  defHash,
+  defSlice,
   extractRuntimeSignatures,
   inputHash,
-  isPending,
   joinAdapter,
+  reuseDecision,
   methodAtLine,
   methodHead,
   type AcceptedFunction,
+  type FunctionDefSlice,
   type JoinedMethod,
+  type ReuseDecision,
 } from '/_102021_/l2/agentMaterializeL1/emitters/adapterMaterialize.js';
 import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/emitters/strictCompile.js';
 import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/emitters/adapterTestEmitter.js';
@@ -87,6 +91,13 @@ interface RunState {
   maxCost: number;
   stoppedBy: '' | 'callLimit' | 'cost';
   wave: number;
+  /** Why each function was kept or redone on this run (d1_473 s4i). */
+  functions?: FunctionReason[];
+}
+
+interface FunctionReason {
+  arg: string;
+  reason: string;
 }
 
 interface AttemptNote {
@@ -191,6 +202,28 @@ async function writeState(project: number, state: RunState): Promise<void> {
   await writeText(file(project, state.moduleName, 'adapters', 'run', '.json'), `${JSON.stringify(state, null, 2)}\n`);
 }
 
+/** The report and `run.json` name every function. A run that has not opened yet still gets the list. */
+async function recordFunctions(project: number, moduleName: string, functions: FunctionReason[]): Promise<void> {
+  const state = await readState(project, moduleName);
+  if (state) {
+    await writeState(project, { ...state, functions });
+    return;
+  }
+  await writeState(project, {
+    generatedBy: 'agentMaterializeL1',
+    moduleName,
+    taskId: '',
+    active: false,
+    limit: 0,
+    calls: 0,
+    cost: 0,
+    maxCost: 0,
+    stoppedBy: '',
+    wave: 0,
+    functions,
+  });
+}
+
 async function readCalls(project: number, moduleName: string): Promise<ModelCallRow[]> {
   const log = await readJson<CallLog>(file(project, moduleName, 'adapters', 'calls', '.json'));
   return log?.calls ?? [];
@@ -236,6 +269,39 @@ export interface FunctionWork {
   family: 'tdm' | 'mdm' | 'other';
   pending: boolean;
   fileKept: boolean;
+  reason: string;
+}
+
+function tableFor(units: readonly M12Unit[], adapter: L1AdapterDef): L1TableDef | null {
+  if (adapter.data.binding.kind !== 'table') return null;
+  for (const unit of units) {
+    const table = tableDef(unit);
+    if (table && table.artifactId === adapter.data.binding.artifactId) return table;
+  }
+  return null;
+}
+
+function sliceOf(units: readonly M12Unit[], adapter: L1AdapterDef, fn: AdapterFunction): FunctionDefSlice {
+  return defSlice(fn, adapter, tableFor(units, adapter));
+}
+
+/** A `.ts` already on disk is not a call. The reason still follows the def rule, and a body with no `defHash` is stamped. */
+async function decideFunction(
+  project: number,
+  moduleName: string,
+  units: readonly M12Unit[],
+  adapter: L1AdapterDef,
+  fn: AdapterFunction,
+  targeted: boolean,
+): Promise<{ saved: AcceptedFunction | null; decision: ReuseDecision }> {
+  const saved = await readAccepted(project, moduleName, adapter.data.entityId, fn.function);
+  const slice = sliceOf(units, adapter, fn);
+  const decision = reuseDecision(saved, slice, targeted);
+  if (decision.stamp && saved) {
+    const stamped: AcceptedFunction = { ...saved, defHash: defHash(slice), defSlice: slice };
+    await writeText(acceptedInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify(stamped, null, 2)}\n`);
+  }
+  return { saved, decision };
 }
 
 /** Functions the phase would send to the model. A `.ts` already on disk is kept and is not a call. */
@@ -249,15 +315,17 @@ export async function functionWork(project: number, moduleName: string, units: r
       const arg = functionArg(adapter.artifactId, fn.function);
       if (onlyFunction && arg !== onlyFunction) continue;
       const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : 'other';
-      if (kept || family === 'other') {
-        out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: false, fileKept: kept });
+      if (family === 'other') {
+        out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: false, fileKept: kept, reason: 'kept' });
         continue;
       }
-      const saved = await readAccepted(project, moduleName, adapter.data.entityId, fn.function);
-      const pending = isPending(saved, hashOf(fn, family));
-      out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending, fileKept: false });
+      const { decision } = await decideFunction(project, moduleName, units, adapter, fn, arg === onlyFunction);
+      const pending = !kept && decision.pending;
+      const reason = kept && decision.pending ? 'kept' : decision.reason;
+      out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending, fileKept: kept, reason });
     }
   }
+  await recordFunctions(project, moduleName, out.map(item => ({ arg: item.arg, reason: item.reason })));
   return out;
 }
 
@@ -268,6 +336,7 @@ export async function pendingAdapterArgs(project: number, moduleName: string, un
 
 /** Opens the count. The host creates the task after the first step, so the id may be empty here. The first counted call claims it. */
 export async function openAdapterRun(run: M12RunArgs, taskId: string, functions: number): Promise<void> {
+  const prior = await readState(run.project, run.module);
   const state: RunState = {
     generatedBy: 'agentMaterializeL1',
     moduleName: run.module,
@@ -279,6 +348,7 @@ export async function openAdapterRun(run: M12RunArgs, taskId: string, functions:
     maxCost: run.maxCost ?? DEFAULT_MAX_COST,
     stoppedBy: '',
     wave: 1,
+    ...(prior?.functions ? { functions: prior.functions } : {}),
   };
   await writeState(run.project, state);
   // A new run starts a new call log: the report names the calls of this run, not the history of the earlier ones.
@@ -414,14 +484,17 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
   const prior = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hash);
   const attempts = (prior?.attempts ?? 0) + 1;
   if (problems.length === 0) {
+    const slice = sliceOf(units, adapter, fn);
     const saved: AcceptedFunction = {
       body: source,
-      inputHash: hashOf(fn, family),
+      inputHash: hash,
       attempts,
       model: meta.model,
       fallback: meta.fallback,
       cost: meta.cost,
       seconds: meta.seconds,
+      defHash: defHash(slice),
+      defSlice: slice,
     };
     await writeText(acceptedInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify(saved, null, 2)}\n`);
     await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems: [], inputHash: hash, compileAttempts: prior?.compileAttempts ?? 0 }, null, 2)}\n`);
@@ -442,7 +515,7 @@ async function pushCall(project: number, moduleName: string, row: ModelCallRow):
   await writeCalls(project, moduleName, calls);
 }
 
-export function formatReport(moduleName: string, calls: readonly ModelCallRow[], missing: readonly string[], limit: number, stoppedBy: string): string {
+export function formatReport(moduleName: string, calls: readonly ModelCallRow[], missing: readonly string[], limit: number, stoppedBy: string, functions: readonly FunctionReason[] = []): string {
   const lines: string[] = [`# ${moduleName} adapter calls`];
   const fallbacks = calls.filter(call => call.fallback);
   if (fallbacks.length) {
@@ -466,6 +539,10 @@ export function formatReport(moduleName: string, calls: readonly ModelCallRow[],
     `Calls: ${calls.length} / ${limit}`,
     stoppedBy ? `Stopped: ${stoppedBy}` : 'Stopped: no',
   );
+  if (functions.length) {
+    lines.push('', '## Functions');
+    for (const row of functions) lines.push(`- ${row.arg} ${row.reason}`);
+  }
   return lines.join('\n');
 }
 
@@ -575,11 +652,11 @@ async function markCompileCall(project: number, moduleName: string, arg: string,
   await writeCalls(project, moduleName, calls);
 }
 
-async function needsRepair(project: number, moduleName: string, adapter: L1AdapterDef, fn: AdapterFunction): Promise<boolean> {
+async function needsRepair(project: number, moduleName: string, units: readonly M12Unit[], adapter: L1AdapterDef, fn: AdapterFunction): Promise<boolean> {
   const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
   if (!family) return false;
-  const saved = await readAccepted(project, moduleName, adapter.data.entityId, fn.function);
-  if (saved && !isPending(saved, hashOf(fn, family))) return false;
+  const { decision } = await decideFunction(project, moduleName, units, adapter, fn, false);
+  if (!decision.pending) return false;
   const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, family));
   return !!attempt && attempt.attempts > 0 && attempt.attempts < FAILURES_BEFORE_STOP && attempt.problems.length > 0;
 }
@@ -593,12 +670,12 @@ export async function planJoin(project: number, moduleName: string, units: reado
       const adapter = adapterDef(unit);
       if (!adapter || storExists(unit.output)) continue;
       for (const fn of adapter.data.functions) {
-        if (await needsRepair(project, moduleName, adapter, fn)) repair.push(functionArg(adapter.artifactId, fn.function));
+        if (await needsRepair(project, moduleName, units, adapter, fn)) repair.push(functionArg(adapter.artifactId, fn.function));
       }
     }
   }
   if (repair.length) {
-    const report = formatReport(moduleName, calls, [], state?.limit ?? 0, state?.stoppedBy ?? '');
+    const report = formatReport(moduleName, calls, [], state?.limit ?? 0, state?.stoppedBy ?? '', state?.functions ?? []);
     await emitTdmAdapterTests(project, moduleName, units);
     return { repair, report, wrote: [], missing: [] };
   }
@@ -615,8 +692,9 @@ export async function planJoin(project: number, moduleName: string, units: reado
     const bodies = new Map<string, string>();
     for (const fn of adapter.data.functions) {
       const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
-      const saved = family ? await readAccepted(project, moduleName, adapter.data.entityId, fn.function) : null;
-      if (saved && family && !isPending(saved, hashOf(fn, family))) bodies.set(fn.function, saved.body);
+      if (!family) continue;
+      const { saved, decision } = await decideFunction(project, moduleName, units, adapter, fn, false);
+      if (saved && !decision.pending) bodies.set(fn.function, saved.body);
     }
     const ports = new Map<string, string>();
     const own = await readOptional({ project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${adapter.data.entityId}Port`, extension: '.ts' });
@@ -691,7 +769,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
     : generatorFault
       ? `compile error outside a method (generator defect): ${generatorFault}`
       : (state?.stoppedBy ?? '');
-  const report = formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy);
+  const report = formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy, state?.functions ?? []);
   await writeText(file(project, moduleName, 'adapters', 'report', '.json'), `${JSON.stringify({ text: report }, null, 2)}\n`);
   await emitTdmAdapterTests(project, moduleName, units);
   return { repair, report, wrote, missing };

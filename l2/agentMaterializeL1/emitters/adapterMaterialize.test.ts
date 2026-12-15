@@ -14,8 +14,10 @@ import {
   checkAdapterMethod,
   methodCheckContext,
   extractRuntimeSignatures,
+  defHash,
+  defSlice,
   inputHash,
-  isPending,
+  reuseDecision,
   allowedCalls,
   joinAdapter,
   projectFromMdm,
@@ -422,11 +424,48 @@ test('the join is stable, keeps port order, and refuses a missing function', () 
   }
   const hash = inputHash(built.adapter.data.functions[0], extract.text, 'prompt');
   assert.equal(inputHash(built.adapter.data.functions[0], extract.text, 'prompt'), hash);
-  assert.equal(isPending(null, hash), true);
-  const saved: AcceptedFunction = { body: 'x', inputHash: hash, attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 0 };
-  assert.equal(isPending(saved, hash), false);
-  assert.equal(isPending(saved, `${hash}x`), true);
+  const fn = built.adapter.data.functions[0];
+  const slice = defSlice(fn, built.adapter, built.table);
+  const saved: AcceptedFunction = { body: 'x', inputHash: 'prompt-and-extract-from-an-older-run', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 0, defHash: defHash(slice), defSlice: slice };
+  assert.deepEqual(reuseDecision(saved, slice, false), { pending: false, reason: 'kept', stamp: false });
+  assert.equal(reuseDecision(null, slice, false).reason, 'new: no accepted body');
+  const legacy: AcceptedFunction = { body: 'x', inputHash: hash, attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 0 };
+  assert.deepEqual(reuseDecision(legacy, slice, false), { pending: false, reason: 'kept: no def record', stamp: true });
+  assert.equal(reuseDecision(saved, slice, true).reason, 'redo: target');
   assert.equal(acceptedFunctionPath(MODULE, 'Abastecimento', 'read_byId'), `l1/${MODULE}/pipeline/agentMaterializeL1/adapters/Abastecimento/read_byId.json`);
+});
+
+test('d1_473 s4i: a prompt or extract change keeps the body; a def change names the key', () => {
+  const built = builtOf('Abastecimento');
+  const fn = built.adapter.data.functions[0];
+  const slice = defSlice(fn, built.adapter, built.table);
+  const saved: AcceptedFunction = {
+    body: 'async x() { return null; }', inputHash: inputHash(fn, 'extract-v1', 'prompt-v1'),
+    attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 0, defHash: defHash(slice), defSlice: slice,
+  };
+  assert.equal(reuseDecision(saved, defSlice(fn, built.adapter, built.table), false).reason, 'kept');
+  const params = { ...fn, params: [...fn.params, { name: 'extra', type: 'string', optional: true }] };
+  const changed = reuseDecision(saved, defSlice(params, built.adapter, built.table), false);
+  assert.equal(changed.pending, true);
+  assert.equal(changed.reason, 'redo: def changed (params)');
+  const read = built.adapter.data.functions.find(item => item.function === 'read_mdmRecord');
+  assert.ok(read);
+  const readSlice = defSlice(read, built.adapter, built.table);
+  const readSaved: AcceptedFunction = { ...saved, defHash: defHash(readSlice), defSlice: readSlice };
+  const moved = {
+    ...built.adapter,
+    data: {
+      ...built.adapter.data,
+      mdmTargets: (built.adapter.data.mdmTargets ?? []).map(target => ({ ...target, roleTag: `${target.roleTag}.other` })),
+    },
+  };
+  const role = reuseDecision(readSaved, defSlice(read, moved, built.table), false);
+  assert.equal(role.reason, 'redo: def changed (mdmTargets)');
+  const other = built.adapter.data.functions.find(item => item.function !== 'read_mdmRecord');
+  assert.ok(other);
+  const otherSlice = defSlice(other, built.adapter, built.table);
+  const otherSaved: AcceptedFunction = { ...saved, defHash: defHash(otherSlice), defSlice: otherSlice };
+  assert.equal(reuseDecision(otherSaved, defSlice(other, moved, built.table), false).reason, 'kept');
 });
 
 test('the joined adapter and the ports it uses compile', () => {
