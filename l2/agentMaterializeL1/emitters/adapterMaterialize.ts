@@ -376,6 +376,7 @@ export function checkAdapterMethod(
     if (qualified === 'ctx.mdm.entity.update' || qualified === 'ctx.mdm.entity.inactivate') writesExisting = true;
     if (qualified.startsWith('ctx.mdm.')) {
       for (const name of objectArgNames(node.arguments[0])) passedRoleParams.add(name);
+      refuseOptionalParamKeys(node.arguments[0], fn.params, problems);
     }
     if (!qualified.startsWith('repo.') && !qualified.startsWith('ctx.')) return;
     if (!allowedSet.has(qualified)) {
@@ -428,7 +429,7 @@ export function checkAdapterMethod(
     if (writesExisting && !helperBeforeWrite(method.getText(), helpers.assert)) {
       problems.push(`a write to an existing record must call this.${helpers.assert[0] ?? 'assertRole'} before ctx.mdm.entity.update or ctx.mdm.entity.inactivate; it throws NOT_FOUND 404. attachRole adds the role and does not need that check`);
     }
-    if (isMdmRead && usesGetMany && !callsThis(method, helpers.has)) {
+    if (isMdmRead && usesGetMany && callerRoleParams.length === 0 && !callsThis(method, helpers.has)) {
       problems.push(`call this.${helpers.has[0] ?? 'hasRole'} and return null when the record does not carry the role`);
     }
     if (isMdmRead && usesEntityGet) {
@@ -600,8 +601,59 @@ function objectArgNames(argument: ts.Expression | undefined): string[] {
     if (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) {
       names.push(prop.name.getText());
     }
+    const spreadName = conditionalSpreadName(prop);
+    if (spreadName) names.push(spreadName);
   }
   return names;
+}
+
+/**
+ * A present key whose value is `undefined` fails the runtime (`Object.hasOwn`).
+ * Shorthand and `key: key` of an optional parameter are refused. A calculated
+ * value, a required parameter, and `...(x !== undefined ? { x } : {})` stay.
+ */
+function refuseOptionalParamKeys(argument: ts.Expression | undefined, params: AdapterFunction['params'], problems: string[]): void {
+  const optional = new Set(params.filter(param => param.optional).map(param => param.name));
+  if (optional.size === 0 || !argument) return;
+  const seen = new Set<string>();
+  const visitLiteral = (literal: ts.ObjectLiteralExpression): void => {
+    for (const prop of literal.properties) {
+      if (conditionalSpreadName(prop)) continue;
+      if (ts.isSpreadAssignment(prop)) continue;
+      const key = prop.name?.getText() ?? '';
+      if (!optional.has(key) || seen.has(key)) {
+        if (ts.isPropertyAssignment(prop) && ts.isObjectLiteralExpression(prop.initializer)) visitLiteral(prop.initializer);
+        continue;
+      }
+      const direct = ts.isShorthandPropertyAssignment(prop)
+        || (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.initializer) && prop.initializer.text === key);
+      if (direct) {
+        seen.add(key);
+        problems.push(`optional parameter ${key} is a present key of a ctx.mdm argument; the runtime refuses a present key whose value is undefined. Write ...(${key} !== undefined ? { ${key} } : {})`);
+        continue;
+      }
+      if (ts.isPropertyAssignment(prop) && ts.isObjectLiteralExpression(prop.initializer)) visitLiteral(prop.initializer);
+    }
+  };
+  if (ts.isObjectLiteralExpression(argument)) visitLiteral(argument);
+}
+
+/** `...(name !== undefined ? { name } : {})` — the key is absent when the value is undefined. */
+function conditionalSpreadName(prop: ts.ObjectLiteralElementLike): string | null {
+  if (!ts.isSpreadAssignment(prop)) return null;
+  let expression: ts.Expression = prop.expression;
+  while (ts.isParenthesizedExpression(expression)) expression = expression.expression;
+  if (!ts.isConditionalExpression(expression)) return null;
+  const test = expression.condition;
+  if (!ts.isBinaryExpression(test) || test.operatorToken.kind !== ts.SyntaxKind.ExclamationEqualsEqualsToken) return null;
+  const rightIsUndefined = test.right.kind === ts.SyntaxKind.UndefinedKeyword || (ts.isIdentifier(test.right) && test.right.text === 'undefined');
+  if (!ts.isIdentifier(test.left) || !rightIsUndefined) return null;
+  const name = test.left.text;
+  const whenTrue = expression.whenTrue;
+  if (!ts.isObjectLiteralExpression(whenTrue)) return null;
+  const only = whenTrue.properties.length === 1 ? whenTrue.properties[0] : undefined;
+  if (!only || !ts.isShorthandPropertyAssignment(only) || only.name.text !== name) return null;
+  return name;
 }
 
 function mentionsRoleTags(source: string, roleTag: string): boolean {

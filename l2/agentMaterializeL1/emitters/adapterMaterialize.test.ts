@@ -452,7 +452,7 @@ test('d1_473 s4j: an update of an existing record checks the role tag; locate.us
   );
   assert.ok(filtered.some(item => item.includes('do not filter by the entity role tag manutencaoFrota.Motorista')), filtered.join('\n'));
   const passed = checkAdapterMethod(
-    `${usersHead} {\n  const page = await this.ctx.mdm.identity.listUsers({ name, status, roleTag, roleTagMode, pageSize, cursor });\n  return { items: (page.items ?? []).map(item => this.fromMdm(item)) };\n}`,
+    `${usersHead} {\n  const page = await this.ctx.mdm.identity.listUsers({ ...(name !== undefined ? { name } : {}), ...(status !== undefined ? { status } : {}), ...(roleTag !== undefined ? { roleTag } : {}), ...(roleTagMode !== undefined ? { roleTagMode } : {}), ...(pageSize !== undefined ? { pageSize } : {}), ...(cursor !== undefined ? { cursor } : {}) });\n  return { items: (page.items ?? []).map(item => this.fromMdm(item)) };\n}`,
     users,
     allowed,
     'MotoristaRecord',
@@ -825,5 +825,51 @@ test('d1_473 s4l: a derived field filled from the platform is required on every 
       assert.deepEqual(problems, [], `${entity}.${item.function}: ${problems.join(' | ')}`);
     }
   }
+});
+
+test('d1_473 s4m: an optional parameter is not a present key of a ctx.mdm object; a conditional spread passes', () => {
+  const motorista = builtOf('Motorista');
+  const users = motorista.adapter.data.functions.find(fn => fn.function === 'locate_users');
+  assert.ok(users);
+  const optional = users.params.filter(param => param.optional).map(param => param.name);
+  assert.deepEqual(optional, ['name', 'status', 'roleTag', 'roleTagMode', 'pageSize', 'cursor']);
+  const head = methodHead(users, 'MotoristaRecord');
+  const tail = [
+    '  const records = await this.ctx.mdm.collection.getMany({ mdmIds: page.items.map(item => item.mdmId) });',
+    '  const byId = new Map(records.map(record => [record.mdmId, record]));',
+    '  const items = await Promise.all(page.items.map(async item => {',
+    '    const record = byId.get(item.mdmId);',
+    '    if (!record) return null;',
+    '    const translated = this.fromMdm(record);',
+    '    const loginEmail = (await this.ctx.mdm.identity.getLoginEmail(item.mdmId)) ?? undefined;',
+    '    return { ...translated, details: { ...translated.details, manutencaoFrota: { ...translated.details.manutencaoFrota, loginEmail } } };',
+    '  }));',
+    '  return { items: items.filter(item => item !== null), nextCursor: page.nextCursor ?? undefined };',
+    '}',
+  ];
+  const kept = [
+    `${head} {`,
+    '  const page = await this.ctx.mdm.identity.listUsers({ name, status, roleTag, roleTagMode, pageSize, cursor });',
+    ...tail,
+  ].join('\n');
+  const context = methodCheckContext(motorista.adapter, users);
+  const refused = checkAdapterMethod(kept, users, allowedCalls('mdm'), 'MotoristaRecord', context);
+  for (const name of optional) {
+    assert.ok(refused.some(item => item.includes(`optional parameter ${name}`) && item.includes('present key whose value is undefined')), refused.join('\n'));
+  }
+  const spread = optional.map(name => `...(${name} !== undefined ? { ${name} } : {})`).join(', ');
+  const accepted = [
+    `${head} {`,
+    `  const page = await this.ctx.mdm.identity.listUsers({ ${spread} });`,
+    ...tail,
+  ].join('\n');
+  assert.deepEqual(checkAdapterMethod(accepted, users, allowedCalls('mdm'), 'MotoristaRecord', context), []);
+  const calculated = [
+    `${head} {`,
+    '  const page = await this.ctx.mdm.identity.listUsers({ name: name.trim(), status: status ?? \'all\', ... (roleTag !== undefined ? { roleTag } : {}), ...(roleTagMode !== undefined ? { roleTagMode } : {}), pageSize: Math.min(pageSize ?? 10, 100), ...(cursor !== undefined ? { cursor } : {}) });',
+    ...tail,
+  ].join('\n');
+  const calculatedProblems = checkAdapterMethod(calculated, users, allowedCalls('mdm'), 'MotoristaRecord', context);
+  assert.ok(!calculatedProblems.some(item => item.includes('optional parameter')), calculatedProblems.join('\n'));
 });
 

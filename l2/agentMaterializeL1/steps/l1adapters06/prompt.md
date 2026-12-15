@@ -29,4 +29,6 @@ A derived field of the record (the port def marks `derived: true`) that one func
 
 When the parameters include `roleTag` or `roleTagMode`, pass those values to the runtime and do not filter the rows by this entity's role tag. The caller chooses who receives the role (`locate.users`). A body that keeps only records whose tags include this entity's role tag is refused.
 
+An optional parameter of the function is not a key of an object passed to `ctx.mdm` when the value may be `undefined`. Shorthand (`{ name }`) and a direct value (`{ name: name }`) leave the key present, and the runtime refuses a present key whose value is `undefined`. Write `...(name !== undefined ? { name } : {})` for each optional key. A required parameter and a calculated value stay as they are. A table call (`this.repo`) accepts `undefined`.
+
 An entry with `missingFromL4: ["lookupKey"]` is `register.createOrAttach` when the L4 declares no lookup key (no document, no unique field). Call `ctx.mdm.entity.create` with `this.toMdmDetails(input)` and then `ctx.mdm.entity.attachRole` with the role tag. Do not search first. The L4 sentence that says to create the record when it does not exist cannot be checked.
