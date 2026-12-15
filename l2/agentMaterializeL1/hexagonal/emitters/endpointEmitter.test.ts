@@ -222,6 +222,15 @@ void test('d1_477 s1: a grant of the scope of the person needs a person in the s
   assert.equal(answer.ok, true);
 });
 
+void test('d1_477 s1c: an origin that is not http (message, test) with no authority and no scope in the session is refused with 403 before any use case is called', async () => {
+  const run = await build();
+  for (const source of ['message', 'test']) {
+    assert.deepEqual(await refused(() => run.endpoint.getOrder!(envelope({ orderId: 'o' }, { source, verifiedAuthorities: [] }, { actorScope: [] }))), { code: 'ACTOR_NOT_ALLOWED', status: 403 }, source);
+    assert.deepEqual(await refused(() => run.endpoint.getOrder!(envelope({ orderId: 'o' }, { source, verifiedAuthorities: undefined }, { actorScope: undefined }))), { code: 'ACTOR_NOT_ALLOWED', status: 403 }, source);
+  }
+  assert.deepEqual(run.calls, []);
+});
+
 void test('d1_477 s1: the authorities of a session with no verified ones (a test runner) come from the scope of the session', async () => {
   const run = await build();
   const answer = await run.endpoint.getOrder!(envelope({ orderId: 'o' }, { source: 'test', verifiedAuthorities: [] }, { actorScope: [`${MODULE}:clerk`] }));
