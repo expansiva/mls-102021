@@ -126,7 +126,7 @@ async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.Executio
   if (invocation.kind === 'stamp') return statusOnly(await stampScope(invocation.project, invocation.scope, invocation.dry));
   if (invocation.kind === 'report') return statusOnly(await reportScope(invocation.project, invocation.scope));
   if (invocation.kind === 'pending') return statusOnly(await pendingScope(invocation.project, invocation));
-  const request: M12Request = { scope: invocation.scope, target: invocation.target, force: invocation.force, ...(invocation.scratch === undefined ? {} : { scratch: invocation.scratch }), ...(invocation.asserted ? { asserted: true } : {}), ...(invocation.onlyFunction ? { onlyFunction: invocation.onlyFunction } : {}), ...(invocation.maxCost !== undefined ? { maxCost: invocation.maxCost } : {}) };
+  const request: M12Request = { scope: invocation.scope, target: invocation.target, force: invocation.force, ...(invocation.scratch === undefined ? {} : { scratch: invocation.scratch }), ...(invocation.asserted ? { asserted: true } : {}), ...(invocation.onlyFunction ? { onlyFunction: invocation.onlyFunction } : {}), ...(invocation.maxCost !== undefined ? { maxCost: invocation.maxCost } : {}), ...(invocation.calls !== undefined ? { calls: invocation.calls } : {}), ...(invocation.lost !== undefined ? { lost: invocation.lost } : {}) };
   const plan = await planModules(invocation.project, request);
   if (plan.refusal) return statusOnly(plan.refusal);
 

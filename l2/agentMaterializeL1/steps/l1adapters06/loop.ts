@@ -433,7 +433,8 @@ export async function functionCounts(project: number, moduleName: string, units:
   return {
     name: arg,
     status: attempt && attempt.attempts > 0 && attempt.problems.length > 0 ? 'repair' : 'pending',
-    calls: note && note.inputHash === hash ? note.calls : 0,
+    // A function recorded before `calls.json` existed has answers read and no file: its next prompt is one more than the answers, so the guard sees it in flight.
+    calls: Math.max(note && note.inputHash === hash ? note.calls : 0, attempt?.attempts ?? 0),
     attempts: attempt?.attempts ?? 0,
   };
 }
@@ -444,8 +445,8 @@ export async function countFunctionCall(project: number, moduleName: string, uni
   if (!found) return;
   const hash = hashOf(found.fn, found.family);
   const info = callsInfo(project, moduleName, found.adapter.data.entityId, found.fn.function);
-  const note = await readJson<CallsNote>(info);
-  const calls = (note && note.inputHash === hash ? note.calls : 0) + 1;
+  const counts = await functionCounts(project, moduleName, units, arg);
+  const calls = (counts?.calls ?? 0) + 1;
   await writeText(info, `${JSON.stringify({ calls, inputHash: hash }, null, 2)}\n`);
 }
 
@@ -473,7 +474,7 @@ export async function resetFunctionRound(project: number, moduleName: string, un
   const failedTwice = note.problems.length > 0 && note.attempts >= FAILURES_BEFORE_STOP;
   if (failedTwice && !reopen) return;
   if (note.problems.length > 0 && note.attempts < FAILURES_BEFORE_STOP && !reopen) return;
-  await writeText(attemptInfo(project, moduleName, found.adapter.data.entityId, found.fn.function), `${JSON.stringify({ attempts: 0, problems: [], inputHash: hash, compileAttempts: note.compileAttempts ?? 0 }, null, 2)}\n`);
+  await writeText(attemptInfo(project, moduleName, found.adapter.data.entityId, found.fn.function), `${JSON.stringify({ attempts: 0, problems: [], inputHash: hash, compileAttempts: 0 }, null, 2)}\n`);
   await writeText(callsInfo(project, moduleName, found.adapter.data.entityId, found.fn.function), `${JSON.stringify({ calls: 0, inputHash: hash }, null, 2)}\n`);
 }
 

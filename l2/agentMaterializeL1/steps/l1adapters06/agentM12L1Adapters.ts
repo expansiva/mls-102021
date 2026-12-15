@@ -51,14 +51,14 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     // A function with a prompt in flight (an earlier run of this round) is not reset and not asked again: it waits for its answer.
     const flying = (await Promise.all(pending.map(arg => functionCounts(parsed.project, parsed.module, units, arg)))).filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts).map(item => item.name);
     pending = pending.filter(arg => !flying.includes(arg));
-    // The calls of a function are the round's: an accepted function asked again starts from zero; one that failed twice with the same input is opened only by `only` or `force`.
-    for (const arg of pending) await resetFunctionRound(parsed.project, parsed.module, units, arg, parsed.force || parsed.onlyFunction === arg);
     if (flying.length && !pending.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([waitingReason(flying), ...lines].join('\n'), 3000))];
     // `"calls": n` is the cap of the round: a round that needs more calls than the cap stops here with the reason, before any prompt (d1_475).
     if (parsed.calls !== undefined && pending.length > parsed.calls) {
       const reason = `call cap reached: ${pending[0]} needed a model call (cap ${parsed.calls}, round needs ${pending.length})`;
       return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([reason, ...lines].join('\n'), 3000))];
     }
+    // After the cap: a round that stops at the cap writes nothing. The calls of a function are the round's: an accepted function asked again starts from zero; one that failed twice with the same input is opened only by `only` or `force`.
+    for (const arg of pending) await resetFunctionRound(parsed.project, parsed.module, units, arg, parsed.force || parsed.onlyFunction === arg);
     await openAdapterRun(parsed, context.task?.PK || '', work.length);
     const prompt = runArgsJson(parsed);
     const fanId = `l1adapters06-fns-${parsed.module}-1`;

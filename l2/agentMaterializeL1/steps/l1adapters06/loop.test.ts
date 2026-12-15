@@ -914,3 +914,62 @@ test('d1_475 s3b: lost frees a function whose answer was lost, only explicitly, 
   // No call in flight now: lost refuses.
   assert.match(textOf(await runPhase(phase, ctx, { lost: 'BoxAdapter.read_byId' })), /no call in flight/);
 });
+
+const attemptsKey = (): string => keyOf({ project: PROJECT, level: 1, folder: `${PIPE}/Box/attempts`, shortName: 'read_byId', extension: '.json' });
+const callsKey = (): string => keyOf({ project: PROJECT, level: 1, folder: `${PIPE}/Box/calls`, shortName: 'read_byId', extension: '.json' });
+const acceptedKey = (): string => keyOf({ project: PROJECT, level: 1, folder: `${PIPE}/Box`, shortName: 'read_byId', extension: '.json' });
+const fanOf = (items: mls.msg.AgentIntent[]) => items.find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode) as { step: mls.msg.AIAgentStep } | undefined;
+
+test('d1_475 s3b: an accepted function asked again also starts with its compile attempts at zero', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const ctx = context();
+  const parent = fanOf(await runPhase(phase, ctx))!.step;
+  parent.stepId = 8;
+  assert.equal(await ask(worker, ctx, parent, GOOD, 20), 'prompted');
+  const note = JSON.parse(files[attemptsKey()].content) as { compileAttempts?: number };
+  note.compileAttempts = 1;
+  files[attemptsKey()].content = JSON.stringify(note);
+  delete files[acceptedKey()];
+  assert.ok(fanOf(await runPhase(phase, ctx)), 'the function is asked again');
+  assert.equal((JSON.parse(files[attemptsKey()].content) as { compileAttempts?: number }).compileAttempts, 0);
+});
+
+test('d1_475 s3b: a round that stops at the call cap writes no count', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const ctx = context();
+  const parent = fanOf(await runPhase(phase, ctx))!.step;
+  parent.stepId = 8;
+  assert.equal(await ask(worker, ctx, parent, GOOD, 20), 'prompted');
+  delete files[acceptedKey()];
+  const before = [files[attemptsKey()].content, files[callsKey()].content];
+  const stopped = await runPhase(phase, ctx, { calls: 0 });
+  assert.match(textOf(stopped), /call cap reached/);
+  assert.deepEqual([files[attemptsKey()].content, files[callsKey()].content], before, 'nothing was rewritten');
+  assert.ok(fanOf(await runPhase(phase, ctx)), 'without the cap the function is asked, and the round starts from zero');
+  assert.equal((JSON.parse(files[attemptsKey()].content) as { attempts: number }).attempts, 0);
+});
+
+test('d1_475 s3b: a function in repair recorded before calls.json existed is seen in flight after its next prompt', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const ctx = context();
+  const parent = fanOf(await runPhase(phase, ctx))!.step;
+  parent.stepId = 8;
+  assert.equal(await ask(worker, ctx, parent, BAD, 20), 'prompted');
+  delete files[callsKey()];
+  const parent2 = fanOf(await runPhase(phase, ctx))!.step;
+  parent2.stepId = 9;
+  assert.equal(await ask(worker, ctx, parent2, null, 30), 'prompted');
+  assert.equal((JSON.parse(files[callsKey()].content) as { calls: number }).calls, 2, 'counted from the answers read');
+  const waiting = await runPhase(phase, ctx);
+  assert.equal(fanOf(waiting), undefined);
+  assert.match(textOf(waiting), /waiting for the answer of: BoxAdapter\.read_byId/);
+});
