@@ -216,8 +216,11 @@ export interface L1Authority {
   for: string;
 }
 
+/** The model writes `what` and `basedOn`. The code stamps `cause` (the Improve report needs it). */
 export interface L1Gap {
   what: string;
+  basedOn: string[];
+  cause: string;
 }
 
 export interface L1Unavailable {
@@ -244,7 +247,8 @@ export interface L1UsecaseDef {
   writes: L1Write[];
   events: L1Event[];
   paging?: L1Paging;
-  transaction: string;
+  /** Required when `writes` is not empty. A read-only use case has none. */
+  transaction?: string;
   authority: L1Authority[];
   serves: L1Serves[];
 }
@@ -259,6 +263,9 @@ export interface L1Read {
   entity: string;
   store: string;
   capability: string;
+  /** The port the read goes through and the function of that port. */
+  port: string;
+  function: string;
 }
 
 export interface L1Check {
@@ -277,6 +284,9 @@ export interface L1Write {
   entity: string;
   store: string;
   operation: string;
+  /** The port the write goes through and the function of that port. */
+  port: string;
+  function: string;
 }
 
 export interface L1Event {

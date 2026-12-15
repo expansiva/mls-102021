@@ -90,7 +90,11 @@ function checkRoute(errors: string[], route: unknown, index: number): void {
   else {
     route.gaps.forEach((gap, gapIndex) => {
       if (!isRecord(gap)) errors.push(`${at} gaps ${gapIndex} must be an object`);
-      else stringField(errors, gap.what, `${at} gaps ${gapIndex} what`);
+      else {
+        stringField(errors, gap.what, `${at} gaps ${gapIndex} what`);
+        stringArray(errors, gap.basedOn, `${at} gaps ${gapIndex} basedOn`);
+        stringField(errors, gap.cause, `${at} gaps ${gapIndex} cause`);
+      }
     });
   }
   if (status === 'unavailable') checkUnavailable(errors, route.unavailable, at);
@@ -187,7 +191,8 @@ export function validateL1Usecase(def: unknown): string[] {
   if (def.paging !== undefined) {
     need(errors, isRecord(def.paging) && typeof def.paging.order === 'number' && typeof def.paging.as === 'string' && def.paging.as.length > 0, 'paging must have order and as');
   }
-  stringField(errors, def.transaction, 'transaction');
+  if (Array.isArray(def.writes) && def.writes.length > 0) stringField(errors, def.transaction, 'transaction (required when writes is not empty)');
+  else if (def.transaction !== undefined) stringField(errors, def.transaction, 'transaction');
   checkAuthority(errors, def.authority, 'authority');
   checkServes(errors, def.serves);
   return errors;
@@ -215,7 +220,7 @@ function checkReads(errors: string[], value: unknown): void {
       errors.push(`${at} must be an object`);
       return;
     }
-    for (const key of ['as', 'entity', 'store', 'capability']) stringField(errors, item[key], `${at} ${key}`);
+    for (const key of ['as', 'entity', 'store', 'capability', 'port', 'function']) stringField(errors, item[key], `${at} ${key}`);
   });
 }
 
@@ -247,7 +252,7 @@ function checkWrites(errors: string[], value: unknown): void {
       errors.push(`${at} must be an object`);
       return;
     }
-    for (const key of ['entity', 'store', 'operation']) stringField(errors, item[key], `${at} ${key}`);
+    for (const key of ['entity', 'store', 'operation', 'port', 'function']) stringField(errors, item[key], `${at} ${key}`);
   });
 }
 

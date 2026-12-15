@@ -54,12 +54,11 @@ function usecase(): L1UsecaseDef {
     input: { ownerId: { type: 'string', required: true } },
     output: { rows: { type: 'Item[]' } },
     actor: { id: 'string' },
-    reads: [{ as: 'rows', entity: 'Item', store: 'itemStore', capability: 'list' }],
+    reads: [{ as: 'rows', entity: 'Item', store: 'itemStore', capability: 'list', port: 'ItemPort', function: 'locate_byColumn' }],
     checks: [{ rule: 'rule.list', when: 'the row is missing', error: 404 }],
     computes: [],
     writes: [],
     events: [],
-    transaction: 'none',
     authority,
     serves: [{ endpoint: 'listItems', needId: 'load', args: { ownerId: 'ownerId' } }],
   };
@@ -119,4 +118,33 @@ void test('d1_474 s1: legacyDefFiles lists endpoint and use-case files that lack
     { file: 'ports/item.defs.ts', def: { artifactType: 'l1Port' } },
   ]);
   assert.deepEqual(listed, ['endpoints/old.defs.ts', 'usecases/old.defs.ts', 'endpoints/half.defs.ts']);
+});
+
+void test('d1_474 s1b: a gap carries basedOn and the stamped cause; reads and writes name the port function; a write needs a transaction', () => {
+  const gapped = endpoint('needs');
+  gapped.routes[0].gaps = [{ what: 'The L4 has no owner field.', basedOn: ['Item.owner'], cause: 'l4Gap.Item.owner' }];
+  assert.deepEqual(validateL1Endpoint(gapped), []);
+  const bare = endpoint('needs');
+  (bare.routes[0] as unknown as { gaps: unknown[] }).gaps = [{ what: 'No cause.' }];
+  const gapErrors = validateL1Endpoint(bare);
+  assert.ok(gapErrors.some(error => error.includes('basedOn')), gapErrors.join('\n'));
+  assert.ok(gapErrors.some(error => error.includes('cause')), gapErrors.join('\n'));
+
+  const noPort = usecase();
+  (noPort.reads[0] as unknown as Record<string, unknown>).port = '';
+  assert.ok(validateL1Usecase(noPort).some(error => error.includes('reads 0 port')));
+  const noFunction = usecase();
+  delete (noFunction.reads[0] as unknown as Record<string, unknown>).function;
+  assert.ok(validateL1Usecase(noFunction).some(error => error.includes('reads 0 function')));
+
+  const writing = usecase();
+  writing.writes = [{ entity: 'Item', store: 'itemStore', operation: 'create', port: 'ItemPort', function: 'create' }];
+  assert.ok(validateL1Usecase(writing).some(error => error.includes('transaction')), 'a write without a transaction is invalid');
+  writing.transaction = 'single';
+  assert.deepEqual(validateL1Usecase(writing), []);
+  const noWriteFunction = usecase();
+  noWriteFunction.writes = [{ entity: 'Item', store: 'itemStore', operation: 'create' } as never];
+  noWriteFunction.transaction = 'single';
+  assert.ok(validateL1Usecase(noWriteFunction).some(error => error.includes('writes 0 port')));
+  assert.deepEqual(validateL1Usecase(usecase()), [], 'a read-only use case has no transaction');
 });
