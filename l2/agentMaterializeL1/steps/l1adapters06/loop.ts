@@ -457,6 +457,41 @@ export async function askFunction(project: number, moduleName: string, units: re
   return verdict.ask ? 'ask' : verdict.why;
 }
 
+/**
+ * The calls of a function are the round's (d1_475 s3b). `attempts.json` is history: an accepted function that is asked again (`only`, `redo: check`,
+ * a def change that does not change the input) starts from zero, with the right to a repair. A function that failed twice with the same input stays
+ * as it is; only `reopen` (`only` or `force`) opens it. A call in flight is never touched here.
+ */
+export async function resetFunctionRound(project: number, moduleName: string, units: readonly M12Unit[], arg: string, reopen: boolean): Promise<void> {
+  const found = resolveFunction(units, arg);
+  if (!found) return;
+  const hash = hashOf(found.fn, found.family);
+  const counts = await functionCounts(project, moduleName, units, arg);
+  if (!counts || counts.calls > counts.attempts) return;
+  const note = await readAttempt(project, moduleName, found.adapter.data.entityId, found.fn.function, hash);
+  if (!note || note.attempts === 0) return;
+  const failedTwice = note.problems.length > 0 && note.attempts >= FAILURES_BEFORE_STOP;
+  if (failedTwice && !reopen) return;
+  if (note.problems.length > 0 && note.attempts < FAILURES_BEFORE_STOP && !reopen) return;
+  await writeText(attemptInfo(project, moduleName, found.adapter.data.entityId, found.fn.function), `${JSON.stringify({ attempts: 0, problems: [], inputHash: hash, compileAttempts: note.compileAttempts ?? 0 }, null, 2)}\n`);
+  await writeText(callsInfo(project, moduleName, found.adapter.data.entityId, found.fn.function), `${JSON.stringify({ calls: 0, inputHash: hash }, null, 2)}\n`);
+}
+
+/**
+ * `"lost": "<Entity>Adapter.<function>"`: the answer of its prompt will never be read. The call stays counted, the lost answer takes one attempt,
+ * and the function is asked again if it has an attempt left. Returns a refusal text, or null.
+ */
+export async function freeLostFunction(project: number, moduleName: string, units: readonly M12Unit[], arg: string): Promise<string | null> {
+  const found = resolveFunction(units, arg);
+  if (!found) return `lost=${arg} is not a function of this adapter.`;
+  const counts = await functionCounts(project, moduleName, units, arg);
+  if (!counts || counts.calls <= counts.attempts) return `lost=${arg}: no call in flight (calls ${counts?.calls ?? 0}, answers read ${counts?.attempts ?? 0}).`;
+  const hash = hashOf(found.fn, found.family);
+  const prior = await readAttempt(project, moduleName, found.adapter.data.entityId, found.fn.function, hash);
+  await writeText(attemptInfo(project, moduleName, found.adapter.data.entityId, found.fn.function), `${JSON.stringify({ attempts: counts.calls, problems: ['the answer of the previous call was lost; answer again'], inputHash: hash, compileAttempts: prior?.compileAttempts ?? 0 }, null, 2)}\n`);
+  return null;
+}
+
 /** The calls the round may still send: the `limit` of the state minus the calls sent. */
 export async function roundRoom(project: number, moduleName: string): Promise<number> {
   const state = await readState(project, moduleName);

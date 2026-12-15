@@ -6,7 +6,7 @@ import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/hel
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { MAX_PARALLEL, emitTables, fanoutStep, functionCounts, functionWork, joinStep, openAdapterRun, planJoin } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
+import { MAX_PARALLEL, emitTables, fanoutStep, freeLostFunction, functionCounts, functionWork, joinStep, openAdapterRun, planJoin, resetFunctionRound } from '/_102021_/l2/agentMaterializeL1/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -26,6 +26,11 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const { selected } = await loadRun(parsed);
     const units = layerUnits(selected, 'l1adapters');
     const tables = await emitTables(parsed.project, parsed.module, units);
+    // `"lost"`: the answer of that function's prompt will never be read. Explicit, never automatic; `force` does not free a call in flight.
+    if (parsed.lost) {
+      const refused = await freeLostFunction(parsed.project, parsed.module, units, parsed.lost);
+      if (refused) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', refused)];
+    }
     const work = await functionWork(parsed.project, parsed.module, units, parsed.onlyFunction);
     let pending = work.filter(item => item.pending).map(item => item.arg);
     const attention = work.filter(item => item.reason.startsWith('kept: file exists (def changed'));
@@ -46,6 +51,8 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     // A function with a prompt in flight (an earlier run of this round) is not reset and not asked again: it waits for its answer.
     const flying = (await Promise.all(pending.map(arg => functionCounts(parsed.project, parsed.module, units, arg)))).filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts).map(item => item.name);
     pending = pending.filter(arg => !flying.includes(arg));
+    // The calls of a function are the round's: an accepted function asked again starts from zero; one that failed twice with the same input is opened only by `only` or `force`.
+    for (const arg of pending) await resetFunctionRound(parsed.project, parsed.module, units, arg, parsed.force || parsed.onlyFunction === arg);
     if (flying.length && !pending.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([waitingReason(flying), ...lines].join('\n'), 3000))];
     // `"calls": n` is the cap of the round: a round that needs more calls than the cap stops here with the reason, before any prompt (d1_475).
     if (parsed.calls !== undefined && pending.length > parsed.calls) {

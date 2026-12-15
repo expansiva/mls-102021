@@ -821,3 +821,96 @@ test('d1_475 s3: a join that runs before the answers waits, in the first wave an
   assert.equal(second.some(item => item.type === 'add-step' || item.type === 'prompt_ready'), false);
   assert.match(text(second), /waiting for the answer of: BoxAdapter\.read_byId/);
 });
+
+const PIPE = `${MODULE}/pipeline/agentMaterializeL1/adapters`;
+
+async function runPhase(phase: ReturnType<typeof createPhase>, ctx: mls.msg.ExecutionContext, extra: Record<string, unknown> = {}): Promise<mls.msg.AgentIntent[]> {
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, ...extra });
+  return phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, run, 'l1adapters06-alpha'), 1);
+}
+
+const textOf = (items: mls.msg.AgentIntent[]): string => items.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+
+/** One answer of the function: the child prompts (or says why not) and the answer is read. */
+async function ask(worker: ReturnType<typeof createFn>, ctx: mls.msg.ExecutionContext, parent: mls.msg.AIAgentStep, body: string | null, stepId: number): Promise<'prompted' | string> {
+  const child = step(stepId, 'BoxAdapter.read_byId', `fn-${stepId}`);
+  const before = await worker.beforePromptStep!(worker, ctx, parent, child, stepId, 'BoxAdapter.read_byId');
+  if (!before.some(item => item.type === 'prompt_ready')) return textOf(before);
+  if (body !== null) {
+    child.interaction = { payload: [{ answer: body }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+    await worker.afterPromptStep!(worker, ctx, parent, child, stepId + 100);
+  }
+  return 'prompted';
+}
+
+test('d1_475 s3b: a function accepted on the second answer and asked again starts from zero, with the right to a repair', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const ctx = context();
+  const fan = (await runPhase(phase, ctx)).find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  assert.equal(await ask(worker, ctx, parent, BAD, 20), 'prompted');
+  assert.equal(await ask(worker, ctx, parent, GOOD, 21), 'prompted');
+  // Redo (the accepted body is gone, as after `redo: check` or a def change that leaves the input alone): the history of this input is not the round's.
+  delete files[keyOf({ project: PROJECT, level: 1, folder: `${PIPE}/Box`, shortName: 'read_byId', extension: '.json' })];
+  const again = (await runPhase(phase, ctx)).find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  assert.ok(again && again.type === 'add-step', 'the function is asked again');
+  const parent2 = again.step as mls.msg.AIAgentStep;
+  parent2.stepId = 9;
+  assert.equal(await ask(worker, ctx, parent2, BAD, 30), 'prompted');
+  assert.equal(await ask(worker, ctx, parent2, GOOD, 31), 'prompted', 'a repair is allowed');
+});
+
+test('d1_475 s3b: a function that failed twice with the same input is not asked again, unless force opens it', async () => {
+  useAdapterCompiler(async () => '');
+  install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const ctx = context();
+  const fan = (await runPhase(phase, ctx)).find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  assert.equal(await ask(worker, ctx, parent, BAD, 20), 'prompted');
+  assert.equal(await ask(worker, ctx, parent, BAD, 21), 'prompted');
+  const next = (await runPhase(phase, ctx)).find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  if (next && next.type === 'add-step') {
+    const parent2 = next.step as mls.msg.AIAgentStep;
+    parent2.stepId = 9;
+    assert.match(await ask(worker, ctx, parent2, null, 30), /exhausted/);
+  }
+  const forced = (await runPhase(phase, ctx, { force: true })).find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  assert.ok(forced && forced.type === 'add-step');
+  const parent3 = forced.step as mls.msg.AIAgentStep;
+  parent3.stepId = 10;
+  assert.equal(await ask(worker, ctx, parent3, null, 40), 'prompted');
+});
+
+test('d1_475 s3b: lost frees a function whose answer was lost, only explicitly, and force does not', async () => {
+  useAdapterCompiler(async () => '');
+  install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const ctx = context();
+  const fan = (await runPhase(phase, ctx)).find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  // The prompt left and its answer never arrives.
+  assert.equal(await ask(worker, ctx, parent, null, 20), 'prompted');
+  const stuck = await runPhase(phase, ctx, { force: true });
+  assert.equal(stuck.some(item => item.type === 'add-step' || item.type === 'prompt_ready'), false);
+  assert.match(textOf(stuck), /waiting for the answer of: BoxAdapter\.read_byId/);
+  assert.match(textOf(await runPhase(phase, ctx, { lost: 'BoxAdapter.nothing' })), /is not a function of this adapter/);
+  const freed = (await runPhase(phase, ctx, { lost: 'BoxAdapter.read_byId' })).find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode) as { executionMode?: { args?: string[] }; step: mls.msg.AIAgentStep } | undefined;
+  assert.deepEqual(freed?.executionMode?.args, ['BoxAdapter.read_byId']);
+  const parent2 = freed!.step;
+  parent2.stepId = 9;
+  assert.equal(await ask(worker, ctx, parent2, GOOD, 30), 'prompted', 'the repair after a lost answer is asked');
+  // No call in flight now: lost refuses.
+  assert.match(textOf(await runPhase(phase, ctx, { lost: 'BoxAdapter.read_byId' })), /no call in flight/);
+});

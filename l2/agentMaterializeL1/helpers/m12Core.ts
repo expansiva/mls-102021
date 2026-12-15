@@ -144,6 +144,8 @@ export interface M12Request {
   onlyFunction?: string;
   /** Cost ceiling in USD for the l1adapters phase. Absent means 5. */
   maxCost?: number;
+  /** `"lost": "<Entity>Adapter.<function>"`: the answer of that function's prompt will never be read; the call stays counted and the function is freed to be asked again. */
+  lost?: string;
   /** Model calls the l1adapters phase may send (the `limit` of its state). `0`: none; the phase stops with the reason. Absent: 3 per function. */
   calls?: number;
 }
@@ -181,7 +183,7 @@ export const M12_HELP = [
   '{"target":"…","asserted":true}: for a model unit whose receipt has no `inputParts`, the operator asserts that its def and L4 did not move (the recipe proves it with git diff): it goes through keep/repair and answers `kept (asserted)` or `repaired (asserted)`. Not with "force".',
   'Optional "force": true regenerates reusable units from scratch and overwrites outputs this agent did not write.',
   'Order per module: ports05 (recipe, no model; writes a .ts only when the .defs.ts exists and the .ts does not) -> l1adapters06 (tables by code; one model call per adapter function, then a code join) -> domain10 -> persistence20 (recipes) -> seedRows25 (model, only tables the l4 says the module seed loads) -> usecases40 -> requests50 (model) -> usesFromCode (writes the def when the code calls more) -> controllers30 (recipe, imports the request service) -> tests60 (model) -> register70 -> finalize80. A unit whose dependency is not ready is blocked.',
-  '{"scope":"<module>","only":"<Entity>Adapter.<function>"} calls the model for that one adapter function. "maxCost" is the USD ceiling of that phase (default 5). "calls" is the number of model calls that phase may send (0: none; default 3 per function). "dry" lists how many adapter calls the run would make and calls nothing.',
+  '{"scope":"<module>","only":"<Entity>Adapter.<function>"} calls the model for that one adapter function. "maxCost" is the USD ceiling of that phase (default 5). "calls" is the number of model calls that phase may send (0: none; default 3 per function). "lost" frees one adapter function whose answer was lost (the call stays counted). "dry" lists how many adapter calls the run would make and calls nothing.',
 ].join('\n');
 
 /** A module name: lowerCamel, no path, no separator. */
@@ -211,7 +213,7 @@ export function parseM12MessageInvocation(value: string, project: number): M12Me
   try { parsed = JSON.parse(raw); } catch { return { kind: 'refusal', diagnostic: `Invalid JSON. Nothing was executed.\n${M12_HELP}` }; }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { kind: 'refusal', diagnostic: `The JSON must be an object. Nothing was executed.\n${M12_HELP}` };
   const record = parsed as Record<string, unknown>;
-  const unknown = Object.keys(record).find(key => !['scope', 'target', 'force', 'stamp', 'dry', 'asserted', 'report', 'only', 'maxCost', 'calls'].includes(key));
+  const unknown = Object.keys(record).find(key => !['scope', 'target', 'force', 'stamp', 'dry', 'asserted', 'report', 'only', 'maxCost', 'calls', 'lost'].includes(key));
   if (unknown) return { kind: 'refusal', diagnostic: `Unknown key "${unknown}". Nothing was executed.\n${M12_HELP}` };
   if (record.stamp === true) {
     if (record.target || record.force || (record.scope !== undefined && typeof record.scope !== 'string')) return { kind: 'refusal', diagnostic: '"stamp" takes only "scope" and "dry". Nothing was executed.' };
@@ -230,12 +232,13 @@ export function parseM12MessageInvocation(value: string, project: number): M12Me
   if (record.dry !== undefined && (record.dry !== true || (!record.scope && !record.target))) return { kind: 'refusal', diagnostic: '"dry" belongs to "stamp", or to a "scope"/"target" run that only lists what it would generate. Nothing was executed.' };
   if (record.only !== undefined && (typeof record.only !== 'string' || !/^[A-Za-z][A-Za-z0-9]*\.[A-Za-z_][A-Za-z0-9_]*$/u.test(record.only))) return { kind: 'refusal', diagnostic: '"only" is one adapter function, "<Entity>Adapter.<function>". Nothing was executed.' };
   if (record.maxCost !== undefined && (typeof record.maxCost !== 'number' || !Number.isFinite(record.maxCost) || record.maxCost < 0)) return { kind: 'refusal', diagnostic: '"maxCost" is a number of USD, zero or more. Nothing was executed.' };
+  if (record.lost !== undefined && (typeof record.lost !== 'string' || !/^[A-Za-z][A-Za-z0-9]*\.[A-Za-z_][A-Za-z0-9_]*$/u.test(record.lost))) return { kind: 'refusal', diagnostic: '"lost" is one adapter function, "<Entity>Adapter.<function>". Nothing was executed.' };
   if (record.calls !== undefined && (typeof record.calls !== 'number' || !Number.isSafeInteger(record.calls) || record.calls < 0)) return { kind: 'refusal', diagnostic: '"calls" is a whole number of model calls, zero or more. Nothing was executed.' };
   const scope = typeof record.scope === 'string' ? record.scope.trim().replace(/^\/+|\/+$/gu, '') : '';
   const target = typeof record.target === 'string' ? record.target.trim() : '';
   if (scope && target) return { kind: 'refusal', diagnostic: '"scope" and "target" cannot come together. Nothing was executed.' };
   if (!scopeOk(scope)) return { kind: 'refusal', diagnostic: `Invalid scope: ${scope}. Nothing was executed.` };
-  const extra = { ...(typeof record.only === 'string' ? { onlyFunction: record.only } : {}), ...(typeof record.maxCost === 'number' ? { maxCost: record.maxCost } : {}), ...(typeof record.calls === 'number' ? { calls: record.calls } : {}) };
+  const extra = { ...(typeof record.only === 'string' ? { onlyFunction: record.only } : {}), ...(typeof record.maxCost === 'number' ? { maxCost: record.maxCost } : {}), ...(typeof record.calls === 'number' ? { calls: record.calls } : {}), ...(typeof record.lost === 'string' ? { lost: record.lost } : {}) };
   if (record.dry === true) return { kind: 'pending', project, scope, target, force: record.force === true || Boolean(target), scratch: record.force === true, ...extra };
   return { kind: 'run', project, scope, target, force: record.force === true || Boolean(target), scratch: record.force === true, ...(record.asserted === true ? { asserted: true } : {}), ...extra };
 }
@@ -245,7 +248,7 @@ export function parseM12StepInvocation(value: string, currentProject: number): M
   try { parsed = JSON.parse(String(value || '{}')); } catch { return { kind: 'refusal', diagnostic: 'M12_ARGS_JSON' }; }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { kind: 'refusal', diagnostic: 'M12_ARGS_OBJECT' };
   const raw = parsed as Record<string, unknown>;
-  const allowed = new Set(['project', 'module', 'scope', 'target', 'force', 'scratch', 'asserted', 'only', 'onlyFunction', 'maxCost', 'calls']);
+  const allowed = new Set(['project', 'module', 'scope', 'target', 'force', 'scratch', 'asserted', 'only', 'onlyFunction', 'maxCost', 'calls', 'lost']);
   const unknown = Object.keys(raw).find(key => !allowed.has(key));
   if (unknown) return { kind: 'refusal', diagnostic: `M12_ARGS_UNKNOWN: ${unknown}` };
   const project = typeof raw.project === 'number' ? raw.project : Number.NaN;
@@ -260,13 +263,15 @@ export function parseM12StepInvocation(value: string, currentProject: number): M
   if (onlyFunction && !/^[A-Za-z][A-Za-z0-9]*\.[A-Za-z_][A-Za-z0-9_]*$/u.test(onlyFunction)) return { kind: 'refusal', diagnostic: 'M12_ARGS_ONLY' };
   const maxCost = typeof raw.maxCost === 'number' && Number.isFinite(raw.maxCost) && raw.maxCost >= 0 ? raw.maxCost : undefined;
   if (raw.maxCost !== undefined && maxCost === undefined) return { kind: 'refusal', diagnostic: 'M12_ARGS_MAX_COST' };
+  const lost = typeof raw.lost === 'string' && /^[A-Za-z][A-Za-z0-9]*\.[A-Za-z_][A-Za-z0-9_]*$/u.test(raw.lost) ? raw.lost : undefined;
+  if (raw.lost !== undefined && lost === undefined) return { kind: 'refusal', diagnostic: 'M12_ARGS_LOST' };
   const calls = typeof raw.calls === 'number' && Number.isSafeInteger(raw.calls) && raw.calls >= 0 ? raw.calls : undefined;
   if (raw.calls !== undefined && calls === undefined) return { kind: 'refusal', diagnostic: 'M12_ARGS_CALLS' };
-  return { kind: 'run', project, module: moduleName, scope, target, force: raw.force === true, ...(typeof raw.scratch === 'boolean' ? { scratch: raw.scratch } : {}), ...(raw.asserted === true ? { asserted: true } : {}), ...(Array.isArray(raw.only) && raw.only.every(item => typeof item === 'string') && raw.only.length ? { only: raw.only as string[] } : {}), ...(onlyFunction ? { onlyFunction } : {}), ...(maxCost !== undefined ? { maxCost } : {}), ...(calls !== undefined ? { calls } : {}) };
+  return { kind: 'run', project, module: moduleName, scope, target, force: raw.force === true, ...(typeof raw.scratch === 'boolean' ? { scratch: raw.scratch } : {}), ...(raw.asserted === true ? { asserted: true } : {}), ...(Array.isArray(raw.only) && raw.only.every(item => typeof item === 'string') && raw.only.length ? { only: raw.only as string[] } : {}), ...(onlyFunction ? { onlyFunction } : {}), ...(maxCost !== undefined ? { maxCost } : {}), ...(calls !== undefined ? { calls } : {}), ...(lost !== undefined ? { lost } : {}) };
 }
 
 export function runArgsJson(args: M12RunArgs): string {
-  return JSON.stringify({ project: args.project, module: args.module, scope: args.scope, target: args.target, force: args.force, ...(args.scratch === undefined ? {} : { scratch: args.scratch }), ...(args.asserted ? { asserted: true } : {}), ...(args.only?.length ? { only: args.only } : {}), ...(args.onlyFunction ? { onlyFunction: args.onlyFunction } : {}), ...(args.maxCost !== undefined ? { maxCost: args.maxCost } : {}), ...(args.calls !== undefined ? { calls: args.calls } : {}) });
+  return JSON.stringify({ project: args.project, module: args.module, scope: args.scope, target: args.target, force: args.force, ...(args.scratch === undefined ? {} : { scratch: args.scratch }), ...(args.asserted ? { asserted: true } : {}), ...(args.only?.length ? { only: args.only } : {}), ...(args.onlyFunction ? { onlyFunction: args.onlyFunction } : {}), ...(args.maxCost !== undefined ? { maxCost: args.maxCost } : {}), ...(args.calls !== undefined ? { calls: args.calls } : {}), ...(args.lost !== undefined ? { lost: args.lost } : {}) });
 }
 
 export function phasePlanId(stepId: M12StepId, moduleName: string): string {
@@ -290,7 +295,7 @@ export function buildM12PlannedSteps(
   const steps: mls.msg.AIAgentStep[] = [];
   let previous = '';
   for (const item of modules) {
-    const args: M12RunArgs = { project, module: item.module, scope: request.scope, target: request.target, force: request.force, ...(request.scratch === undefined ? {} : { scratch: request.scratch }), ...(request.asserted ? { asserted: true } : {}), ...(request.onlyFunction ? { onlyFunction: request.onlyFunction } : {}), ...(request.maxCost !== undefined ? { maxCost: request.maxCost } : {}), ...(request.calls !== undefined ? { calls: request.calls } : {}) };
+    const args: M12RunArgs = { project, module: item.module, scope: request.scope, target: request.target, force: request.force, ...(request.scratch === undefined ? {} : { scratch: request.scratch }), ...(request.asserted ? { asserted: true } : {}), ...(request.onlyFunction ? { onlyFunction: request.onlyFunction } : {}), ...(request.maxCost !== undefined ? { maxCost: request.maxCost } : {}), ...(request.calls !== undefined ? { calls: request.calls } : {}), ...(request.lost !== undefined ? { lost: request.lost } : {}) };
     const stepIds: M12StepId[] = [
       ...M12_LAYERS.filter(layer => item.layers.includes(layer)).map(layer => LAYER_STEP[layer]),
       ...(item.register ? ['register70' as const] : []),
