@@ -173,6 +173,8 @@ export interface UsecaseFacts {
   grants: ReadonlyArray<{ grantId: string; entities: readonly string[] }>;
   /** Fields an `l1Derived` def explains as `computed` or `platform`: a compute of one that is not an output is refused. */
   explained: readonly string[];
+  /** L4 fields as `<Entity>.<path>`. A check may cite one in `rule`: the description of the field states the requirement. */
+  fields?: readonly string[];
   needs: readonly DecisionNeed[];
   priorServes: readonly L1Serves[];
 }
@@ -210,12 +212,14 @@ export function renderUsecasePackage(
   return sections.join('\n');
 }
 
-export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFunction[], derivedDefs: readonly DerivedDefText[] = []): Pick<UsecaseFacts, 'ports' | 'derived' | 'derivedByEntity' | 'rules' | 'grants' | 'explained'> {
+export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFunction[], derivedDefs: readonly DerivedDefText[] = []): Pick<UsecaseFacts, 'ports' | 'derived' | 'derivedByEntity' | 'rules' | 'grants' | 'explained' | 'fields'> {
   const derived: string[] = [];
   const derivedByEntity: Record<string, string[]> = {};
   const rules = new Set<string>();
+  const fields: string[] = [];
   for (const entity of inventory.entities) {
     for (const field of entity.fields) {
+      fields.push(`${entity.entityId}.${field.path}`);
       if (field.derived) {
         derived.push(field.path);
         (derivedByEntity[entity.entityId] ??= []).push(field.path);
@@ -237,6 +241,7 @@ export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFun
     rules: [...rules],
     grants: inventory.grants.map(grant => ({ grantId: grant.grantId, entities: [...grant.entityRefs] })),
     explained,
+    fields,
   };
 }
 
@@ -372,8 +377,8 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
   const grantEntities = new Map(facts.grants.map(grant => [grant.grantId, grant.entities]));
   def.checks.forEach((check, index) => {
     const at = `check ${index + 1}`;
-    if (check.rule && !knownRules.has(check.rule)) {
-      errors.push(`${at}: the rule ${check.rule} is not a rule of this module (rules.defs); cite a rule of the module, or drop the check: the platform applies its own rules`);
+    if (check.rule && !knownRules.has(check.rule) && !(facts.fields ?? []).includes(check.rule)) {
+      errors.push(`${at}: the rule ${check.rule} is not a source of this check; cite a rule of the module, or the L4 field whose description states the requirement (\`<Entity>.<path>\`); a platform rule is applied by the platform`);
     }
     if (check.error === 404) {
       // The visibility of a record comes from the access: a 404 cites a grant, never a rule.

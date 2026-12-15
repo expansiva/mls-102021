@@ -269,7 +269,7 @@ const versionedBody = (patch: Record<string, unknown> = {}): Record<string, unkn
 void test('d1_477 s1kfa: a check cites a rule of the module, a 409 needs the version, and a derived field is only projected', () => {
   const platform = 'rule-foreign-namespace-refused';
   const refusedRule = reviewUsecase('saveWidget', facts(), body({ checks: [{ rule: platform, when: 'the namespace is foreign', error: 422 }] }));
-  assert.match(refusedRule.errors.join('\n'), /check 1: the rule rule-foreign-namespace-refused is not a rule of this module \(rules\.defs\); cite a rule of the module, or drop the check: the platform applies its own rules/u);
+  assert.match(refusedRule.errors.join('\n'), /check 1: the rule rule-foreign-namespace-refused is not a source of this check; cite a rule of the module, or the L4 field whose description states the requirement \(`<Entity>\.<path>`\); a platform rule is applied by the platform/u);
   assert.deepEqual(reviewUsecase('saveWidget', facts(), body({ checks: [{ rule: 'keep', when: 'the value is not positive', error: 422 }] })).errors, []);
 
   const conflict = [{ when: 'the version read is not the version received', error: 409 }];
@@ -291,6 +291,18 @@ void test('d1_477 s1kfa: a check cites a rule of the module, a 409 needs the ver
   assert.equal(projected.errors.some(error => /already computed/.test(error)), false, projected.errors.join('\n'));
   const other = reviewUsecase('saveWidget', explained, body({ computes: [{ field: 'widget.code', rule: 'keep', formula: 'the code of the record' }] }));
   assert.equal(other.errors.some(error => /already computed/.test(error)), false, other.errors.join('\n'));
+});
+
+void test('d1_477 s1kfb: a check may cite an L4 field whose description states the requirement', () => {
+  const sentence = /cite a rule of the module, or the L4 field whose description states the requirement \(`<Entity>\.<path>`\); a platform rule is applied by the platform/u;
+  const withField = { ...facts(), fields: ['Widget.details.status'] };
+  const cited = reviewUsecase('saveWidget', withField, body({ checks: [{ rule: 'Widget.details.status', when: 'the member is not active', error: 403 }] }));
+  assert.deepEqual(cited.errors, []);
+  const missing = reviewUsecase('saveWidget', withField, body({ checks: [{ rule: 'Widget.missing', when: 'no such field', error: 422 }] }));
+  assert.match(missing.errors.join('\n'), sentence);
+  const platform = reviewUsecase('saveWidget', withField, body({ checks: [{ rule: 'rule-identity-never-in-namespace', when: 'the platform owns this', error: 422 }] }));
+  assert.match(platform.errors.join('\n'), sentence);
+  assert.deepEqual(reviewUsecase('saveWidget', withField, body({ checks: [{ rule: 'keep', when: 'the value is not positive', error: 422 }] })).errors, []);
 });
 
 void test('d1_477 s1f: a write that receives the version of the record needs a 409 with no rule and no grant, and the read of the record', () => {

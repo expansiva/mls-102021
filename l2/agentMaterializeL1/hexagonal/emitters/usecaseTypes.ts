@@ -142,11 +142,18 @@ export interface Refusal {
 
 const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** A rule id stays one word (`maxLoanDays`). A field path (`Book.status`) becomes one identifier (`BookStatus`). */
+function refusalIdent(name: string): string {
+  const parts = name.split(/[^A-Za-z0-9]+/u).filter(Boolean);
+  if (parts.length <= 1) return upperFirst(parts[0] ?? 'Check');
+  return parts.map(part => upperFirst(part)).join('');
+}
+
 /** One refusal for each `check` of the def, named by its rule (or its grant, for a 404); two checks with the same name are numbered. */
 export function refusalsOf(def: L1UsecaseDef): Refusal[] {
   const seen = new Map<string, number>();
   return def.checks.map(check => {
-    const base = check.error === 409 ? 'refuseConcurrencyConflict' : `refuse${upperFirst((check.error === 404 ? check.grant : check.rule) ?? 'Check')}`;
+    const base = check.error === 409 ? 'refuseConcurrencyConflict' : `refuse${refusalIdent((check.error === 404 ? check.grant : check.rule) ?? 'Check')}`;
     const count = (seen.get(base) ?? 0) + 1;
     seen.set(base, count);
     return { fn: count === 1 ? base : `${base}${count}`, code: check.error === 404 ? 'NOT_FOUND' : check.error === 409 ? 'CONCURRENCY_CONFLICT' : (check.rule ?? 'REFUSED'), status: check.error, when: check.when };
@@ -156,6 +163,8 @@ export function refusalsOf(def: L1UsecaseDef): Refusal[] {
 export interface RefusalTexts {
   /** The text of the rules of the L4, by id: the message of a 403 or a 422 is the one of its rule. */
   rules: Readonly<Record<string, string>>;
+  /** The description of an L4 field, by `<Entity>.<path>`: the message when a check cites that field in `rule`. */
+  fields?: Readonly<Record<string, string>>;
   /** `en`, `pt` or `es`: the language of the module. */
   language: 'en' | 'pt' | 'es';
 }
@@ -176,7 +185,8 @@ export function emitUsecaseFile(def: L1UsecaseDef, parts: UsecaseParts, project:
   const refusals = refusalsOf(def);
   const checkRows = def.checks.map((check, index) => ({ check, refusal: refusals[index] as Refusal }));
   const refusalText = checkRows.map(({ check, refusal }) => {
-    const message = check.error === 404 ? NOT_FOUND[texts.language] : check.error === 409 ? CONCURRENCY_CONFLICT[texts.language] : (check.rule && texts.rules[check.rule]) || check.rule || 'Refused.';
+    const cited = check.rule ?? '';
+    const message = check.error === 404 ? NOT_FOUND[texts.language] : check.error === 409 ? CONCURRENCY_CONFLICT[texts.language] : (cited && texts.fields?.[cited]) || (cited && texts.rules[cited]) || cited || 'Refused.';
     return [`/** ${refusal.status}: ${refusal.when.replaceAll('*/', '* /').replace(/\s+/gu, ' ').trim()} */`, `function ${refusal.fn}(): never {`, `  throw new AppError(${JSON.stringify(refusal.code)}, ${JSON.stringify(message)}, ${refusal.status});`, '}'].join('\n');
   });
   const out = [

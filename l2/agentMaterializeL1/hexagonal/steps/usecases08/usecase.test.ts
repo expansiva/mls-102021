@@ -105,6 +105,18 @@ void test('d1_477 s2: the file joined by code compiles with strict against the p
   ];
   const compile = (body: string): string => compileUsecaseTree({ project: PROJECT, moduleName: MODULE, usecaseRel: 'layer_2_application/usecases/LendBook.ts', siblings, source: emitUsecaseFile(DEF, { body, helpers: '' }, PROJECT, MODULE) });
   assert.equal(compile(GOOD.body), '');
+  const withField = {
+    ...DEF,
+    checks: [...DEF.checks, { rule: 'Book.status', when: 'the member is not active', error: 403 as const }],
+  } as L1UsecaseDef;
+  const fieldBody = GOOD.body.replace('return { book:', "if (book.status !== 'active') refuseBookStatus();\nreturn { book:");
+  const emitted = emitUsecaseFile(withField, { body: fieldBody, helpers: '' }, PROJECT, MODULE, {
+    rules: { maxLoanDays: 'A loan lasts at most 14 days.' },
+    language: 'en',
+    fields: { 'Book.status': 'Only an active member receives a book.' },
+  });
+  assert.match(emitted, /function refuseBookStatus\(\): never \{\n  throw new AppError\("Book\.status", "Only an active member receives a book\.", 403\);/u);
+  assert.equal(compileUsecaseTree({ project: PROJECT, moduleName: MODULE, usecaseRel: 'layer_2_application/usecases/LendBook.ts', siblings, source: emitted }), '');
   // a field the output does not have, and a port function the port does not have: the compiler says it, for the file of the use case only
   assert.match(compile(GOOD.body.replace('dueIn: input.days', 'due: input.days')), /LendBook\.ts\(\d+,\d+\): error TS/u);
   assert.match(compile(GOOD.body.replace('ports.book.update(', 'ports.book.upsert(')), /error TS2339/u);

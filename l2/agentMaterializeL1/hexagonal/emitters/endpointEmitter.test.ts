@@ -318,6 +318,17 @@ void test('d1_477 s1c: the file of a use case is joined by code: the head (impor
   assert.match(emitUsecaseFile(USECASES.get('AuditOrder')!, { body: 'return { ok: true };', helpers: '' }, PROJECT, MODULE), /extra\?: unknown;/u);
 });
 
+void test('d1_477 s1kfb: a check that cites an L4 field throws the description of the field, and the code is the path', () => {
+  const def = USECASES.get('PlaceOrder')!;
+  const withField = { ...def, checks: [...def.checks, { rule: 'Order.note', when: 'the note is empty', error: 422 as const }] };
+  const file = emitUsecaseFile(withField, { body: 'return { order: { id: "x" } };', helpers: '' }, PROJECT, MODULE, {
+    rules: {},
+    language: 'pt',
+    fields: { 'Order.note': 'A nota diz o que falta no pedido.' },
+  });
+  assert.match(file, /function refuseOrderNote\(\): never \{\n  throw new AppError\("Order\.note", "A nota diz o que falta no pedido\.", 422\);/u);
+});
+
 void test('d1_477 s1c: an amount is the decimal text of the platform: a number, or a text that is not a decimal, is refused with 400', async () => {
   const run = await build();
   const place = (price: unknown) => refused(() => run.endpoint.placeOrder!(envelope({ customerId: 'k', price }, { verifiedAuthorities: [`${MODULE}:manager`] })));
