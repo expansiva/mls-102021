@@ -6,17 +6,19 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { planModules, planReport } from '/_102021_/l2/agentMaterializeL1/agentMaterializeL1.js';
+import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
+import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { pendingModelWork, pendingText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Pending.js';
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
-import { allowedCalls } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
+import { allowedCalls, defHash, defSlice } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
+import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1Adapters.js';
 import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterFn.js';
 import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterJoin.js';
 import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { emitTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
-import type { L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { answeredTrace, MAX_PARALLEL, MAX_WAVES, PROGRESS_TITLE, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 
 const PROJECT = 1;
@@ -1031,6 +1033,71 @@ async function adapterRepair(order: 'late' | 'normal'): Promise<string[]> {
   const repair = closed.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
   return (repair as { executionMode?: { args?: string[] } }).executionMode?.args ?? [];
 }
+
+test('d1_477 s4b: refresh redoes the one function whose def hash moved; dry lists it; without refresh the file stays attention', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }, { function: 'count' }]);
+  const folder = `${MODULE}/pipeline/agentMaterializeL1/adapters/Box`;
+  const countBody = 'async count(id: string): Promise<BoxRecord | null> {\n  return null;\n}';
+  add(files, folder, 'read_byId', '.json', JSON.stringify({ body: GOOD, inputHash: 'older', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 }));
+  add(files, folder, 'count', '.json', JSON.stringify({ body: countBody, inputHash: 'older', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 }));
+  add(files, ADAPTERS, 'BoxAdapter', '.ts', 'export class BoxAdapter {}\n');
+  add(files, PORTS, 'BoxPort', '.defs.ts', `export const boxPort = ${JSON.stringify({ data: { record: { fields: [{ name: 'id', type: 'string', required: true }] } } })} as const;\n`);
+  const testKey = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.test.ts' });
+  add(files, ADAPTERS, 'BoxAdapter', '.test.ts', 'OLD\n');
+  const phase = createPhase();
+  const join = createJoin();
+  const ctx = context();
+  const plain = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, plain, 'l1adapters06-alpha'), 1);
+  const defsKey = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.defs.ts' });
+  const changed = adapter([{ function: 'read_byId' }, { function: 'count' }]);
+  const data = changed.data as { functions: { function: string; capability: string; params: { type: string }[] }[] };
+  const countFn = data.functions.find(item => item.function === 'count');
+  if (!countFn) throw new Error('count missing');
+  countFn.capability = 'count';
+  files[defsKey].content = render(changed, ADAPTERS);
+  const countKey = keyOf({ project: PROJECT, level: 1, folder, shortName: 'count', extension: '.json' });
+  const readKey = keyOf({ project: PROJECT, level: 1, folder, shortName: 'read_byId', extension: '.json' });
+  const beforeDry = { count: files[countKey].content, read: files[readKey].content, ts: files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })].content, test: files[testKey].content };
+  const dryRun = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true, dry: true });
+  const dry = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(5, dryRun, 'l1adapters06-alpha'), 2);
+  const dryText = dry.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(dryText, /adapter calls: 1/);
+  assert.match(dryText, /BoxAdapter\.count would redo: def changed \(capability\)/);
+  assert.match(dryText, /BoxAdapter\.read_byId kept/);
+  assert.match(dryText, /BoxAdapter\.test\.ts: would redo: the def moved/);
+  assert.equal(dry.some(item => item.type === 'add-step'), false);
+  assert.equal(files[countKey].content, beforeDry.count);
+  assert.equal(files[readKey].content, beforeDry.read);
+  assert.equal(files[testKey].content, beforeDry.test);
+  const attention = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(6, plain, 'l1adapters06-alpha'), 3);
+  const attentionText = attention.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(attentionText, /ATTENTION: BoxAdapter\.count kept: file exists \(def changed: capability\)/);
+  assert.equal(attention.some(item => item.type === 'add-step'), false);
+  const refreshRun = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true });
+  const refreshed = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(7, refreshRun, 'l1adapters06-alpha'), 4);
+  const fan = refreshed.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  assert.deepEqual(fan.executionMode?.args, ['BoxAdapter.count']);
+  const loaded = await loadRun({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true });
+  const units = layerUnits(loaded.selected, 'l1adapters');
+  const loadedAdapter = units.find(unit => unit.unitId === 'BoxAdapter')?.definition as L1AdapterDef | undefined;
+  const loadedTable = units.find(unit => unit.definition.artifactType === 'l1Table')?.definition as L1TableDef | undefined;
+  const fn = loadedAdapter?.data.functions.find(item => item.function === 'count');
+  if (!loadedAdapter || !loadedTable || !fn) throw new Error('loaded adapter missing');
+  const slice = defSlice(fn as AdapterFunction, loadedAdapter, loadedTable);
+  await writeText(
+    { project: PROJECT, level: 1, folder, shortName: 'count', extension: '.json' },
+    `${JSON.stringify({ body: countBody, inputHash: 'older', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1, defHash: defHash(slice), defSlice: slice }, null, 2)}\n`,
+  );
+  const closed = await join.beforePromptStep!(join, ctx, step(7, refreshRun, 'l1adapters06-alpha'), step(8, refreshRun, 'l1adapters06-join-alpha-1'), 5);
+  assert.equal(closed.some(item => item.type === 'update-status' && item.status === 'completed'), true);
+  const ts = files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })].content;
+  assert.match(ts, /async count/);
+  assert.notEqual(files[testKey].content, 'OLD\n');
+  assert.match(files[testKey].content, /Box\.count/);
+});
 
 test('d1_477 s1kbc: the adapter loop schedules one join when the last late answer arrives, and the normal order adds none', async () => {
   const late = await adapterRepair('late');

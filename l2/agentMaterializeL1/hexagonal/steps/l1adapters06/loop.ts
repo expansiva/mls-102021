@@ -98,6 +98,8 @@ interface RunState {
   wave: number;
   /** Why each function was kept or redone on this run (d1_473 s4i). */
   functions?: FunctionReason[];
+  /** Functions whose def hash moved on a `refresh` (d1_477 s4b). Later passes keep the list so the join rewrites the adapter. */
+  refreshRedo?: string[];
   /**
    * Args whose first pass this run recorded `kept: no def record` (d1_473 s4j).
    * The next pass keeps that reason. The pass after that records `kept`.
@@ -226,8 +228,10 @@ async function recordFunctions(project: number, moduleName: string, functions: F
     return item;
   });
   const stampNotice = functions.filter(item => item.reason === 'kept: no def record').map(item => item.arg);
+  const redoNow = functions.filter(item => item.reason.startsWith('redo: def changed')).map(item => item.arg);
+  const refreshRedo = redoNow.length ? redoNow : state?.refreshRedo;
   if (state) {
-    await writeState(project, { ...state, functions: merged, stampNotice });
+    await writeState(project, { ...state, functions: merged, stampNotice, ...(refreshRedo ? { refreshRedo } : {}) });
   } else {
     await writeState(project, {
       generatedBy: 'agentMaterializeL1',
@@ -242,6 +246,7 @@ async function recordFunctions(project: number, moduleName: string, functions: F
       wave: 0,
       functions: merged,
       stampNotice,
+      ...(refreshRedo ? { refreshRedo } : {}),
     });
   }
   return merged;
@@ -316,6 +321,7 @@ async function decideFunction(
   adapter: L1AdapterDef,
   fn: AdapterFunction,
   targeted: boolean,
+  dry = false,
 ): Promise<{ saved: AcceptedFunction | null; decision: ReuseDecision }> {
   const saved = await readAccepted(project, moduleName, adapter.data.entityId, fn.function);
   const slice = sliceOf(units, adapter, fn);
@@ -334,15 +340,22 @@ async function decideFunction(
       return { saved, decision: { pending: true, reason: `redo: check (${short})`, stamp: false } };
     }
   }
-  if (decision.stamp && saved) {
+  if (decision.stamp && saved && !dry) {
     const stamped: AcceptedFunction = { ...saved, defHash: defHash(slice), defSlice: slice };
     await writeText(acceptedInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify(stamped, null, 2)}\n`);
   }
   return { saved, decision };
 }
 
-/** Functions the phase would send to the model. A `.ts` already on disk is kept and is not a call. */
-export async function functionWork(project: number, moduleName: string, units: readonly M12Unit[], onlyFunction?: string): Promise<FunctionWork[]> {
+export interface AdapterRunMode {
+  /** Redo a function whose registered def hash differs. A body with no hash is stamped, as without this flag. */
+  refresh?: boolean;
+  /** List `would redo` / `kept` and write nothing. */
+  dry?: boolean;
+}
+
+/** Functions the phase would send to the model. A `.ts` already on disk is kept and is not a call, unless `refresh`. */
+export async function functionWork(project: number, moduleName: string, units: readonly M12Unit[], onlyFunction?: string, mode: AdapterRunMode = {}): Promise<FunctionWork[]> {
   const out: FunctionWork[] = [];
   for (const unit of units) {
     const adapter = adapterDef(unit);
@@ -356,12 +369,17 @@ export async function functionWork(project: number, moduleName: string, units: r
         out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: false, fileKept: kept, reason: 'kept' });
         continue;
       }
-      const { decision } = await decideFunction(project, moduleName, units, adapter, fn, arg === onlyFunction);
-      const pending = !kept && decision.pending;
-      const reason = kept && decision.pending ? fileKeptReason(decision.reason) : decision.reason;
+      const { decision } = await decideFunction(project, moduleName, units, adapter, fn, arg === onlyFunction, mode.dry === true);
+      const hashMoved = decision.reason.startsWith('redo: def changed');
+      const refreshRedo = mode.refresh === true && hashMoved;
+      const pending = refreshRedo ? mode.dry !== true : !kept && decision.pending;
+      const reason = refreshRedo
+        ? (mode.dry ? `would redo: ${decision.reason.replace(/^redo: /u, '')}` : decision.reason)
+        : (kept && decision.pending ? fileKeptReason(decision.reason) : decision.reason);
       out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending, fileKept: kept, reason });
     }
   }
+  if (mode.dry) return out;
   const recorded = await recordFunctions(project, moduleName, out.map(item => ({ arg: item.arg, reason: item.reason })));
   for (const item of out) {
     const row = recorded.find(reason => reason.arg === item.arg);
@@ -398,6 +416,7 @@ export async function openAdapterRun(run: M12RunArgs, taskId: string, functions:
     wave: 1,
     ...(prior?.functions ? { functions: prior.functions } : {}),
     ...(prior?.stampNotice ? { stampNotice: prior.stampNotice } : {}),
+    ...(prior?.refreshRedo ? { refreshRedo: prior.refreshRedo } : {}),
   };
   await writeState(run.project, state);
   // A new run starts a new call log: the report names the calls of this run, not the history of the earlier ones.
@@ -836,7 +855,7 @@ async function needsRepair(project: number, moduleName: string, units: readonly 
   return !!attempt && attempt.attempts > 0 && attempt.attempts < FAILURES_BEFORE_STOP && attempt.problems.length > 0;
 }
 
-export async function planJoin(project: number, moduleName: string, units: readonly M12Unit[]): Promise<JoinPlan> {
+export async function planJoin(project: number, moduleName: string, units: readonly M12Unit[], mode: AdapterRunMode = {}): Promise<JoinPlan> {
   const state = await readState(project, moduleName);
   const calls = await readCalls(project, moduleName);
   const repair: string[] = [];
@@ -851,8 +870,10 @@ export async function planJoin(project: number, moduleName: string, units: reado
   }
   if (repair.length) {
     const report = formatReport(moduleName, calls, [], state?.limit ?? 0, state?.stoppedBy ?? '', state?.functions ?? []);
-    await emitTdmAdapterTests(project, moduleName, units);
-    await emitMdmAdapterTests(project, moduleName, units);
+    if (!mode.dry) {
+      await emitTdmAdapterTests(project, moduleName, units, state?.refreshRedo ?? []);
+      await emitMdmAdapterTests(project, moduleName, units);
+    }
     return { repair, report, wrote: [], missing: [] };
   }
   const missing: string[] = [];
@@ -861,7 +882,8 @@ export async function planJoin(project: number, moduleName: string, units: reado
   for (const unit of units) {
     const adapter = adapterDef(unit);
     if (!adapter) continue;
-    if (storExists(unit.output)) {
+    const refreshThis = (state?.refreshRedo ?? []).some(arg => arg.startsWith(`${adapter.artifactId}.`));
+    if (storExists(unit.output) && !refreshThis) {
       await writeUnitStatus(project, moduleName, { layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'reused', code: '', attempt: 0, diagnostic: 'kept: already exists', inputHash: '', outputs: {} });
       continue;
     }
@@ -891,6 +913,10 @@ export async function planJoin(project: number, moduleName: string, units: reado
     const compiler = await compileJoined(joined.source, { project, moduleName, artifactId: adapter.artifactId });
     const hits = parseCompileErrors(compiler);
     if (!compiler.trim()) {
+      if (refreshThis && (await readOptional(unit.output)) === joined.source) {
+        await writeUnitStatus(project, moduleName, { layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'reused', code: '', attempt: 0, diagnostic: 'kept', inputHash: '', outputs: {} });
+        continue;
+      }
       const hash = await writeText(unit.output, joined.source);
       wrote.push(unit.outputRef);
       await writeUnitStatus(project, moduleName, {
@@ -947,36 +973,70 @@ export async function planJoin(project: number, moduleName: string, units: reado
       : (state?.stoppedBy ?? '');
   const report = formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy, state?.functions ?? []);
   await writeText(file(project, moduleName, 'adapters', 'report', '.json'), `${JSON.stringify({ text: report }, null, 2)}\n`);
-  await emitTdmAdapterTests(project, moduleName, units);
-  await emitMdmAdapterTests(project, moduleName, units);
+  if (!mode.dry) {
+    await emitTdmAdapterTests(project, moduleName, units, state?.refreshRedo ?? []);
+    await emitMdmAdapterTests(project, moduleName, units);
+  }
   return { repair, report, wrote, missing };
 }
 
-/** After the join, a tdm adapter that already has a `.ts` and no `.test.ts` gets one test per function. */
-async function emitTdmAdapterTests(project: number, moduleName: string, units: readonly M12Unit[]): Promise<void> {
+/** Lines a `refresh` dry run would print for adapter tests. Writes nothing. */
+export async function adapterTestDryLines(project: number, moduleName: string, units: readonly M12Unit[], refreshRedo: readonly string[]): Promise<string[]> {
+  const lines: string[] = [];
+  for (const unit of units) {
+    const adapter = adapterDef(unit);
+    if (!adapter || adapter.data.family !== 'tdm' || adapter.data.binding.kind !== 'table') continue;
+    const name = `${adapter.data.entityId}Adapter.test.ts`;
+    const touched = adapter.data.functions.some(fn => refreshRedo.includes(functionArg(adapter.artifactId, fn.function)));
+    if (!touched) {
+      lines.push(`${name}: kept`);
+      continue;
+    }
+    const source = await tdmAdapterTestSource(project, moduleName, units, adapter);
+    const testInfo = adapterTestInfo(project, adapter);
+    const current = storExists(testInfo) ? await readOptional(testInfo) : null;
+    lines.push(!source || source === current ? `${name}: kept` : `${name}: would redo: the def moved`);
+  }
+  return lines;
+}
+
+function adapterTestInfo(project: number, adapter: L1AdapterDef): M12FileInfo {
+  return {
+    project, level: 1, folder: `${adapter.moduleName}/layer_1_external/adapters`, shortName: `${adapter.data.entityId}Adapter`, extension: '.test.ts',
+  };
+}
+
+async function tdmAdapterTestSource(project: number, moduleName: string, units: readonly M12Unit[], adapter: L1AdapterDef): Promise<string | null> {
+  if (adapter.data.binding.kind !== 'table') return null;
   const tables = new Map<string, L1TableDef>();
   for (const unit of units) {
     const table = tableDef(unit);
     if (table) tables.set(table.artifactId, table);
   }
+  const table = tables.get(adapter.data.binding.artifactId);
+  const portText = await readOptional({
+    project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${adapter.data.entityId}Port`, extension: '.defs.ts',
+  });
+  if (!table || !portText) return null;
+  const start = portText.indexOf('= ');
+  const end = portText.indexOf(' as const', start);
+  if (start < 0 || end < 0) return null;
+  const port = JSON.parse(portText.slice(start + 2, end)) as L1PortDef;
+  return emitAdapterTest({ adapter, table, fields: port.data.record.fields, project });
+}
+
+/** After the join, a tdm adapter that already has a `.ts` gets a test per function. An existing test is rewritten when `refresh` redid one of its functions and the text moved. */
+async function emitTdmAdapterTests(project: number, moduleName: string, units: readonly M12Unit[], refreshRedo: readonly string[]): Promise<void> {
   for (const unit of units) {
     const adapter = adapterDef(unit);
     if (!adapter || adapter.data.family !== 'tdm' || adapter.data.binding.kind !== 'table') continue;
     if (!storExists(unit.output)) continue;
-    const testInfo: M12FileInfo = {
-      project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}Adapter`, extension: '.test.ts',
-    };
-    if (storExists(testInfo)) continue;
-    const table = tables.get(adapter.data.binding.artifactId);
-    const portText = await readOptional({
-      project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${adapter.data.entityId}Port`, extension: '.defs.ts',
-    });
-    if (!table || !portText) continue;
-    const start = portText.indexOf('= ');
-    const end = portText.indexOf(' as const', start);
-    if (start < 0 || end < 0) continue;
-    const port = JSON.parse(portText.slice(start + 2, end)) as L1PortDef;
-    const source = emitAdapterTest({ adapter, table, fields: port.data.record.fields, project });
+    const touched = adapter.data.functions.some(fn => refreshRedo.includes(functionArg(adapter.artifactId, fn.function)));
+    const testInfo = adapterTestInfo(project, adapter);
+    if (storExists(testInfo) && !touched) continue;
+    const source = await tdmAdapterTestSource(project, moduleName, units, adapter);
+    if (!source) continue;
+    if (storExists(testInfo) && (await readOptional(testInfo)) === source) continue;
     await writeText(testInfo, source);
   }
 }

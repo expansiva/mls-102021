@@ -6,7 +6,7 @@ import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/hel
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { MAX_PARALLEL, emitTables, fanoutStep, freeLostFunction, functionCounts, functionWork, joinStep, openAdapterRun, planJoin, resetFunctionRound } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
+import { MAX_PARALLEL, adapterTestDryLines, emitTables, fanoutStep, freeLostFunction, functionCounts, functionWork, joinStep, openAdapterRun, planJoin, resetFunctionRound } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -25,14 +25,27 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   try {
     const { selected } = await loadRun(parsed);
     const units = layerUnits(selected, 'l1adapters');
-    const tables = await emitTables(parsed.project, parsed.module, units);
+    const mode = { refresh: parsed.refresh === true, dry: parsed.dry === true };
+    const tables = mode.dry ? [] : await emitTables(parsed.project, parsed.module, units);
     // `"lost"`: the answer of that function's prompt will never be read. Explicit, never automatic; `force` does not free a call in flight.
     if (parsed.lost) {
       const refused = await freeLostFunction(parsed.project, parsed.module, units, parsed.lost);
       if (refused) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', refused)];
     }
-    const work = await functionWork(parsed.project, parsed.module, units, parsed.onlyFunction);
+    const work = await functionWork(parsed.project, parsed.module, units, parsed.onlyFunction, mode);
     let pending = work.filter(item => item.pending).map(item => item.arg);
+    if (mode.dry) {
+      const redo = work.filter(item => item.reason.startsWith('would redo')).map(item => item.arg);
+      const tests = await adapterTestDryLines(parsed.project, parsed.module, units, redo);
+      const dryLines = [
+        `adapter calls: ${redo.length}`,
+        ...tables,
+        ...work.map(item => `${item.arg} ${item.reason}`),
+        ...tests,
+        `build ${M12_BUILD}`,
+      ];
+      return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(dryLines.join('\n'), 3000))];
+    }
     const attention = work.filter(item => item.reason.startsWith('kept: file exists (def changed'));
     const lines = [
       ...(attention.length ? [`ATTENTION: ${attention.map(item => `${item.arg} ${item.reason}`).join('; ')}`] : []),

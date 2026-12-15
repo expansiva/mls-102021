@@ -7,7 +7,7 @@ import { readOptional, writeText } from '/_102021_/l2/agentMaterializeL1/helpers
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { planWave, wantsAgain, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { MAX_PARALLEL, MAX_WAVES, fanoutStep, functionCounts, functionWork, joinStep, planJoin, roundRoom } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
+import { MAX_PARALLEL, MAX_WAVES, fanoutStep, functionCounts, functionWork, joinStep, planJoin, roundRoom, type AdapterRunMode } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 import { infoOfModuleRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
@@ -53,7 +53,7 @@ export async function scheduleAdapterJoinAgain(context: mls.msg.ExecutionContext
   if (parsed.kind === 'refusal') return null;
   const { selected } = await loadRun(parsed);
   const units = layerUnits(selected, 'l1adapters');
-  const counts = (await Promise.all((await functionWork(project, moduleName, units)).map(item => functionCounts(project, moduleName, units, item.arg)))).filter((item): item is NonNullable<typeof item> => item !== null);
+  const counts = (await Promise.all((await functionWork(project, moduleName, units, undefined, { refresh: parsed.refresh === true })).map(item => functionCounts(project, moduleName, units, item.arg)))).filter((item): item is NonNullable<typeof item> => item !== null);
   if (!wantsAgain({ joinWaited: state.joinWaited }, wave, counts)) return null;
   const rest = { ...state };
   delete rest.joinWaited;
@@ -69,13 +69,14 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const { selected } = await loadRun(parsed);
     const units = layerUnits(selected, 'l1adapters');
     // A function still waiting for its first answer (prompt sent, answer not read) keeps the round open: the join does not compile without it.
-    const work = await functionWork(parsed.project, parsed.module, units, parsed.onlyFunction);
+    const mode: AdapterRunMode = { refresh: parsed.refresh === true, dry: parsed.dry === true };
+    const work = await functionWork(parsed.project, parsed.module, units, parsed.onlyFunction, mode);
     const first = (await Promise.all(work.filter(item => item.pending).map(item => functionCounts(parsed.project, parsed.module, units, item.arg)))).filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts);
     if (first.length) {
       await markJoinWaited(parsed.project, parsed.module, waveNumber(step.planning?.planId || ''));
       return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(waitingReason(first.map(item => item.name)), 3000))];
     }
-    const plan = await planJoin(parsed.project, parsed.module, units);
+    const plan = await planJoin(parsed.project, parsed.module, units, mode);
     if (!plan.repair.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(plan.report, 3000))];
     const current = waveNumber(step.planning?.planId || '');
     // The host may run this join before it reads the answers of the wave: a function with a prompt in flight is not asked again, and the round stays open.
