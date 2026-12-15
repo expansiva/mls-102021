@@ -270,7 +270,8 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     .map(item => routeRow(item.routeId, item.pageId, routeReuseKey(contractSlice(item), l4Text), previous, Boolean(only) || named.has(item.routeId), { legacyKey: routeReuseKey(contractSliceLegacy(item), l4Text), shape: contractShape(item) }));
   const legacies = new Map(inventory.routes.map(item => [item.routeId, { legacyKey: routeReuseKey(contractSliceLegacy(item), l4Text), shape: contractShape(item) }]));
   // d1_476: the L4 revision of this round, and the one the answers kept from the round before were given on.
-  const l4Now = await readL4Revision(project, moduleName);
+  const l4Read = await readL4Revision(project, moduleName);
+  const l4Now = l4Read.revision;
   // The second part of a round in two (the round before stopped at `until=needs`) still compares with the L4 of before the first part: the revision of the answers kept is the one of that round.
   const fromRevision = previous?.until === 'needs' && previous.fromL4Revision ? previous.fromL4Revision : previous?.l4Revision ?? previous?.improve?.baseRevision ?? '';
   const sending = routes.filter(row => row.status === 'pending');
@@ -278,7 +279,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const toWrite = !only && !redecide && !sending.length && until !== 'decide' && previous?.decision?.status === 'accepted'
     ? new Set(previous.decision.decisions.filter(item => item.kind !== 'reuse').map(item => item.usecase)).size
     : 0;
-  if (dry) return dryPlan(agent, context, moduleName, project, routes, sending.length, until, redecide, toWrite, await dryDirectLines(project, moduleName, previous, routes, l4Now, fromRevision, legacies));
+  if (dry) return dryPlan(agent, context, moduleName, project, routes, sending.length, until, redecide, toWrite, await dryDirectLines(project, moduleName, previous, routes, l4Now, l4Read.reason, fromRevision, legacies));
   // The cap is the agent's own limit: a round that needs more calls than the cap stops here, with the reason, before any prompt.
   if (cap !== undefined && !only) {
     const needed = await firstCallNeeded(project, moduleName, routes, previous, until, redecide);
@@ -1037,6 +1038,7 @@ async function runEndpoints(
   });
   await writeState(state);
   await writeCbCost(state);
+  // A written round that did not store the Improve fails with the reason (`improve.why`); `noimprove` asked not to write. d1_477 s1h3 proves it with the four cases of the spec.
   if (state.improve.why && !state.noImprove) failedNow = true;
   state.notes = await roundNotes(state, inventory);
   await writeState(state);
@@ -1864,8 +1866,8 @@ async function keepEarlierAnswers(project: number, moduleName: string, names: re
  * d1_476 s5, the `dry`: what the round would read of the L4 before it spends: the revision, the copy of before, the direct slice of each route it would ask (against the earlier answer)
  * and of each use case (would it be asked again, and why). No model is called and nothing is written.
  */
-async function dryDirectLines(project: number, moduleName: string, previous: Fase3State | null, routes: readonly Fase3RouteRow[], l4Now: string, fromRevision: string, legacies: ReadonlyMap<string, LegacyKey>): Promise<string[]> {
-  const lines = [`L4 revision of now: ${l4Now || '(unreadable)'}; the answers kept were given on: ${fromRevision || '(not recorded)'}`];
+async function dryDirectLines(project: number, moduleName: string, previous: Fase3State | null, routes: readonly Fase3RouteRow[], l4Now: string, l4Reason: string, fromRevision: string, legacies: ReadonlyMap<string, LegacyKey>): Promise<string[]> {
+  const lines = [`L4 revision of now: ${l4Now || `(unreadable: ${l4Reason})`}; the answers kept were given on: ${fromRevision || '(not recorded)'}`];
   if (!previous) return lines;
   const ctx: SettleContext = { before: new Map() };
   const like: Fase3State = { ...previous, l4Revision: l4Now, fromL4Revision: fromRevision };

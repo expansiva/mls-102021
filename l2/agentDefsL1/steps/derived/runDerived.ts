@@ -222,11 +222,18 @@ export async function afterDerived(context: mls.msg.ExecutionContext, parentStep
       record.problems = check.errors;
       outcome = `${record.status}: ${check.errors.join('; ')}`;
     } else {
-      await writeText(defInfo(project, moduleName, entityId), renderDerivedDef(buildDerivedDef(entityId, answer.fields as L1DerivedField[], { l4Revision: await readL4Revision(project, moduleName), slice: derivedSlice(inventory, entityId, answer.fields) })));
-      record.status = 'accepted';
-      record.problems = [];
-      record.pending = check.pending;
-      outcome = `accepted${check.pending.length ? `; pending: ${check.pending.join('; ')}` : ''}`;
+      const l4Read = await readL4Revision(project, moduleName);
+      if (!l4Read.revision) {
+        record.status = record.attempts >= ATTEMPTS_PER_UNIT ? 'failed' : 'repair';
+        record.problems = [l4Read.reason];
+        outcome = `${record.status}: ${l4Read.reason}`;
+      } else {
+        await writeText(defInfo(project, moduleName, entityId), renderDerivedDef(buildDerivedDef(entityId, answer.fields as L1DerivedField[], { l4Revision: l4Read.revision, slice: derivedSlice(inventory, entityId, answer.fields) })));
+        record.status = 'accepted';
+        record.problems = [];
+        record.pending = check.pending;
+        outcome = `accepted${check.pending.length ? `; pending: ${check.pending.join('; ')}` : ''}`;
+      }
     }
   } catch (error) {
     record.status = record.attempts >= ATTEMPTS_PER_UNIT ? 'failed' : 'repair';

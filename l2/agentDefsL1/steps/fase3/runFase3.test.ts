@@ -2607,3 +2607,47 @@ void test('d1_477 s1f: the package shows the default of a field, and the invaria
   assert.notEqual(sliceOf(role, input)['entity:Widget'], sliceOf(inventoryOf('role', 'YY'), input)['entity:Widget'], 'another default is another direct slice: the route is asked again');
   assert.equal(sliceOf(role, input)['entity:Widget'], sliceOf(inventoryOf('role', 'XX'), input)['entity:Widget']);
 });
+
+function fase3Status(items: mls.msg.AgentIntent[]): { status: string; traceMsg: string } {
+  return items.find(item => item.type === 'update-status') as { status: string; traceMsg: string };
+}
+
+const L4_GAP_OVERDUE = [{ what: 'the L4 has no overdue field', basedOn: ['overdue'] }];
+
+void test('d1_477 s1h3: an empty L4 revision fails the round that has an l4 gap', async () => {
+  useRevisionReader(async () => '  ');
+  try {
+    const empty = await wholeRound(goodLoad, L4_GAP_OVERDUE);
+    const status = fase3Status(empty.step4);
+    assert.equal(status.status, 'failed');
+    assert.match(status.traceMsg, /the current L4 revision is empty/u);
+    assert.match((await readState(PROJECT, MODULE))?.improve?.why ?? '', /the current L4 revision is empty/u);
+  } finally {
+    useRevisionReader(async () => 'rev-test');
+  }
+});
+
+void test('d1_477 s1h3: an Improve writer that throws fails the round with the reason', async () => {
+  useImproveWriter(async () => { throw new Error('disk full'); });
+  try {
+    const refused = await wholeRound(goodLoad, L4_GAP_OVERDUE);
+    const status = fase3Status(refused.step4);
+    assert.equal(status.status, 'failed');
+    assert.match(status.traceMsg, /the Improve store refused the write: disk full/u);
+  } finally {
+    useImproveWriter(async (_project, _module, contributions) => { improveWrites.push([...contributions]); });
+  }
+});
+
+void test('d1_477 s1h3: noimprove completes even when the round has an l4 gap', async () => {
+  const skipped = await wholeRound(goodLoad, L4_GAP_OVERDUE, ' noimprove');
+  assert.equal(fase3Status(skipped.step4).status, 'completed');
+});
+
+void test('d1_477 s1h3: a round with no l4 gap and no reading completes', async () => {
+  const plain = await wholeRound();
+  assert.equal(fase3Status(plain.step4).status, 'completed');
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.improve?.groups.length ?? 0, 0);
+  assert.equal(state?.improve?.readings.length ?? 0, 0);
+});

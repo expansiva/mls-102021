@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
+import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { needsFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import { readInventoryFromStor } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 
@@ -28,6 +29,7 @@ function install(): Record<string, Stored> {
   const port = (name: string, fn: string) => `export const definition = ${JSON.stringify({ artifactType: 'l1Port', data: { functions: [{ function: fn, capability: 'read.byId', description: 'reads', params: [{ name: 'id', type: 'string' }], returns: `${name} | null` }] } })} as const;\n`;
   seed(1, `${MODULE}/layer_2_application/ports`, 'TabPort', '.defs.ts', port('Tab', 'read_byId'));
   seed(1, `${MODULE}/layer_2_application/ports`, 'TabItemPort', '.defs.ts', port('TabItem', 'listByForeignKey'));
+  useRevisionReader(async () => 'rev-1');
   for (const name of ['prompt', 'promptDecide', 'promptUsecase', 'hexagonal']) seed(2, 'agentDefsL1/steps/fase3', name, '.md', '');
   const prompt = blank({ project: 102021, level: 2, folder: 'agentDefsL1/steps/derived', shortName: 'prompt', extension: '.md' });
   prompt.content = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
@@ -155,6 +157,31 @@ void test('d1_477 s1e: a derived def that does not read stops with the name of t
   await assert.rejects(() => command(`${MODULE} /derived dry`), /could not be read/u);
 });
 
+void test('d1_477 s1h: a revision reader that throws shows the reason and writes no def and no Improve on an empty revision', async () => {
+  const { reportReadCapacity, useImproveWriter, useRevisionReader } = await import('/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js');
+  const written: unknown[] = [];
+  useImproveWriter(async (_project, _module, contributions) => { written.push(contributions); });
+  try {
+    const files = install();
+    useRevisionReader(async () => { throw new Error('no snapshot'); });
+    const { fan } = await ask(files, `${MODULE} /derived`);
+    const out = await child(fan, 'Tab', answer([row({})]));
+    assert.match(out.map(item => item.traceMsg ?? '').join(), /Tab repair: the current L4 revision could not be read: no snapshot/u);
+    assert.equal(files[DEF_KEY], undefined);
+    const thrown = await reportReadCapacity({ project: PROJECT, moduleName: MODULE, entities: ['Tab'], seenAt: '2026-12-15T00:00:00.000Z' });
+    assert.equal(thrown.written, false);
+    assert.match(thrown.why ?? '', /could not be read: no snapshot/u);
+    useRevisionReader(async () => '   ');
+    const empty = await reportReadCapacity({ project: PROJECT, moduleName: MODULE, entities: ['Tab'], seenAt: '2026-12-15T00:00:00.000Z' });
+    assert.equal(empty.written, false);
+    assert.equal(empty.why, 'the current L4 revision is empty');
+    assert.equal(written.length, 0);
+  } finally {
+    useImproveWriter(null);
+    useRevisionReader(async () => 'rev-1');
+  }
+});
+
 void test('d1_477 s1e: the round that settles reports the missing capacity (read several ids) to the Improve as `should`, once, with the entities that read by a port', async () => {
   const { useImproveWriter, useRevisionReader } = await import('/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js');
   const written: Array<Array<Record<string, unknown>>> = [];
@@ -172,6 +199,6 @@ void test('d1_477 s1e: the round that settles reports the missing capacity (read
     assert.deepEqual((written[0]?.[0]?.source as { evidenceRefs: string[] }).evidenceRefs, ['Tab']);
   } finally {
     useImproveWriter(null);
-    useRevisionReader(null);
+    useRevisionReader(async () => 'rev-1');
   }
 });

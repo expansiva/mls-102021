@@ -63,12 +63,14 @@ export function readingsByCause(readings: readonly ReadingRow[], kinds: L4Kinds)
   return { improve, outside };
 }
 
-/** The L4 revision of now, the one the Improve compares; empty when it cannot be read (the callers say so in their report). */
-export async function readL4Revision(project: number, moduleName: string): Promise<string> {
+/** The L4 revision of now, or why it is empty. An empty revision always carries the reason; callers report it and write nothing on it. */
+export async function readL4Revision(project: number, moduleName: string): Promise<{ revision: string; reason: string }> {
   try {
-    return (await revisionReader(project, moduleName)).trim();
-  } catch {
-    return '';
+    const revision = (await revisionReader(project, moduleName)).trim();
+    if (revision) return { revision, reason: '' };
+    return { revision: '', reason: 'the current L4 revision is empty' };
+  } catch (error) {
+    return { revision: '', reason: `the current L4 revision could not be read: ${error instanceof Error ? error.message : String(error)}` };
   }
 }
 
@@ -172,8 +174,9 @@ export async function reportToImprove(input: {
  */
 export async function reportReadCapacity(input: { project: number; moduleName: string; entities: readonly string[]; seenAt: string }): Promise<{ written: boolean; why?: string }> {
   if (!input.entities.length) return { written: false, why: 'no computed field reads another port' };
-  const baseRevision = await readL4Revision(input.project, input.moduleName);
-  if (!baseRevision) return { written: false, why: 'the current L4 revision could not be read' };
+  const read = await readL4Revision(input.project, input.moduleName);
+  if (!read.revision) return { written: false, why: read.reason };
+  const baseRevision = read.revision;
   const cause = 'capacity.readByManyIds';
   const entities = [...input.entities].sort();
   const contribution: ImproveContribution = {
