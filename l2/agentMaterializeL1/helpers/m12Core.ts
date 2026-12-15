@@ -49,15 +49,16 @@ export const M12_L1ADAPTER_JOIN_AGENT_NAME = 'agentM12L1AdapterJoin' as const;
  */
 // The workflow service (§11) calls the usecases and is called by the request services: between the two.
 // d1_208: the declaration of a system outside the app comes before the gateways (persistence) and the routes (requests) that read its types.
-export const M12_LAYERS = ['ports', 'l1adapters', 'endpoints', 'hexUsecases', 'domain', 'external', 'adapter', 'persistence', 'seedRows', 'usecases', 'workflows', 'requests', 'controllers', 'tests'] as const;
+export const M12_LAYERS = ['ports', 'l1adapters', 'hexDerived', 'endpoints', 'hexUsecases', 'domain', 'external', 'adapter', 'persistence', 'seedRows', 'usecases', 'workflows', 'requests', 'controllers', 'tests'] as const;
 export type M12Layer = typeof M12_LAYERS[number];
 
-export const M12_STEP_IDS = ['ports05', 'l1adapters06', 'endpoints07', 'usecases08', 'domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'usesFromCode', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
+export const M12_STEP_IDS = ['ports05', 'l1adapters06', 'derived09', 'endpoints07', 'usecases08', 'domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'usesFromCode', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
 export type M12StepId = typeof M12_STEP_IDS[number];
 
 const LAYER_STEP: Record<M12Layer, M12StepId> = {
   ports: 'ports05',
   l1adapters: 'l1adapters06',
+  hexDerived: 'derived09',
   endpoints: 'endpoints07',
   hexUsecases: 'usecases08',
   domain: 'domain10',
@@ -75,6 +76,7 @@ const LAYER_STEP: Record<M12Layer, M12StepId> = {
 const STEP_AGENT: Record<M12StepId, string> = {
   ports05: M12_PORTS_AGENT_NAME,
   l1adapters06: M12_L1ADAPTERS_AGENT_NAME,
+  derived09: M12_HEX_DERIVED_AGENT_NAME,
   endpoints07: M12_ENDPOINTS_AGENT_NAME,
   usecases08: M12_HEX_USECASES_AGENT_NAME,
   domain10: M12_DOMAIN_AGENT_NAME,
@@ -95,6 +97,7 @@ const STEP_AGENT: Record<M12StepId, string> = {
 const STEP_TITLE: Record<M12StepId, string> = {
   ports05: 'Materialize ports',
   l1adapters06: 'Materialize l1 adapters',
+  derived09: 'Materialize the derived fills (hexagonal), one model call each',
   endpoints07: 'Materialize the endpoints and the assembly (hexagonal)',
   usecases08: 'Materialize the use cases (hexagonal), one model call each',
   domain10: 'Materialize domain',
@@ -335,8 +338,8 @@ export function buildM12PlannedSteps(
     const args: M12RunArgs = { project, module: item.module, scope: request.scope, target: request.target, force: request.force, ...(request.scratch === undefined ? {} : { scratch: request.scratch }), ...(request.asserted ? { asserted: true } : {}), ...(request.onlyFunction ? { onlyFunction: request.onlyFunction } : {}), ...(request.onlyAdapters?.length ? { onlyAdapters: request.onlyAdapters } : {}), ...(request.maxCost !== undefined ? { maxCost: request.maxCost } : {}), ...(request.calls !== undefined ? { calls: request.calls } : {}), ...(request.lost !== undefined ? { lost: request.lost } : {}), ...(request.refresh ? { refresh: true } : {}), ...(request.dry ? { dry: true } : {}) };
     const stepIds: M12StepId[] = [
       ...M12_LAYERS.filter(layer => item.layers.includes(layer)).map(layer => LAYER_STEP[layer]),
-      ...(item.register ? ['register70' as const] : []),
-      'finalize80',
+      // d1_477 s4f: a dry plan lists the work and writes nothing. register70 and finalize80 write.
+      ...(request.dry ? [] : [...(item.register ? ['register70' as const] : []), 'finalize80' as const]),
     ];
     // Not a def layer: one step per module that materializes persistence, before any later phase.
     const persistenceAt = stepIds.indexOf('persistence20');

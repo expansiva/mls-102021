@@ -48,6 +48,9 @@ import '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
  * mls-102047/materializadorL1.md. No JSON = every module of the current project, `{"scope":"<folder>"}`
  * or `{"target":"<path of a .defs.ts>"}`. The root is deterministic; see flow.json.
  */
+/** Layers a `{scope, refresh, dry}` plan may schedule. Anything else writes or calls the model on the old path. */
+const HEX_DRY_LAYERS = new Set<M12Layer>(['ports', 'l1adapters', 'hexDerived', 'endpoints', 'hexUsecases']);
+
 export function createAgent(): IAgentAsync {
   return { agentName: M12_AGENT_NAME, agentProject: 102021, agentFolder: 'agentMaterializeL1', agentDescription: 'Materialize the L1 backend of a module from its defs v2, by scope or target', visibility: 'public', beforePromptImplicit, beforePromptStep };
 }
@@ -65,7 +68,7 @@ export interface M12ModulePlan {
 }
 
 export function planReport(request: M12Request, modules: readonly M12ModulePlan[]): string {
-  const lines = [`build ${M12_BUILD}`, `agentMaterializeL1 — ${request.target ? `target ${request.target}` : request.scope ? `scope ${request.scope}` : 'whole project'}${request.force ? ' (force)' : ''}`];
+  const lines = [`build ${M12_BUILD}`, `agentMaterializeL1 — ${request.target ? `target ${request.target}` : request.scope ? `scope ${request.scope}` : 'whole project'}${request.force ? ' (force)' : ''}${request.dry ? ' (dry)' : ''}`];
   for (const item of modules) {
     lines.push('', `## ${item.module}`);
     for (const layer of item.layers) {
@@ -112,7 +115,8 @@ export async function planModules(project: number, request: M12Request): Promise
     const hexagonal = !request.target && hasHexagonalDefs(project, moduleName, entries);
     if (!units.length && !hexagonal) continue;
     const hexUsecases = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_2_application/usecases` && file.extension === '.defs.ts' && file.status !== 'deleted');
-    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'hexUsecases' && hexUsecases) || selectedLayers(units).includes(layer)) : selectedLayers(units);
+    const hexDerived = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_2_application/derived` && file.shortName.endsWith('Derived') && file.extension === '.defs.ts' && file.status !== 'deleted');
+    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'hexUsecases' && hexUsecases) || (layer === 'hexDerived' && hexDerived) || selectedLayers(units).includes(layer)) : selectedLayers(units);
     modules.push({ module: moduleName, layers, register: registersModule(request, moduleName), units, problems: loaded.problems });
   }
   if (!modules.length) return { modules: [], refusal: `Nothing selected: ${request.target || request.scope || 'the project'} matches no l1 def${request.target ? ` or emitted unit. Accepted: ${EMITTER_TARGET_FORMS}` : ''}.` };
@@ -137,14 +141,20 @@ async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.Executio
   if (invocation.kind === 'refusal') return statusOnly(invocation.diagnostic);
   if (invocation.kind === 'stamp') return statusOnly(await stampScope(invocation.project, invocation.scope, invocation.dry));
   if (invocation.kind === 'report') return statusOnly(await reportScope(invocation.project, invocation.scope));
-  if (invocation.kind === 'pending') return statusOnly(await pendingScope(invocation.project, invocation));
-  const request: M12Request = { scope: invocation.scope, target: invocation.target, force: invocation.force, ...(invocation.scratch === undefined ? {} : { scratch: invocation.scratch }), ...(invocation.asserted ? { asserted: true } : {}), ...(invocation.onlyFunction ? { onlyFunction: invocation.onlyFunction } : {}), ...(invocation.maxCost !== undefined ? { maxCost: invocation.maxCost } : {}), ...(invocation.calls !== undefined ? { calls: invocation.calls } : {}), ...(invocation.lost !== undefined ? { lost: invocation.lost } : {}) };
+  // d1_343: dry without refresh only lists the old path. d1_477 s4f: dry with refresh follows the hexagonal plan.
+  if (invocation.kind === 'pending' && !invocation.refresh) return statusOnly(await pendingScope(invocation.project, invocation));
+  const request: M12Request = { scope: invocation.scope, target: invocation.target, force: invocation.force, ...(invocation.scratch === undefined ? {} : { scratch: invocation.scratch }), ...(invocation.asserted ? { asserted: true } : {}), ...(invocation.onlyFunction ? { onlyFunction: invocation.onlyFunction } : {}), ...(invocation.onlyAdapters?.length ? { onlyAdapters: invocation.onlyAdapters } : {}), ...(invocation.maxCost !== undefined ? { maxCost: invocation.maxCost } : {}), ...(invocation.calls !== undefined ? { calls: invocation.calls } : {}), ...(invocation.lost !== undefined ? { lost: invocation.lost } : {}), ...(invocation.refresh ? { refresh: true } : {}), ...(invocation.dry ? { dry: true } : {}) };
   const plan = await planModules(invocation.project, request);
   if (plan.refusal) return statusOnly(plan.refusal);
+  if (request.dry) {
+    const outside = [...new Set(plan.modules.flatMap(item => item.layers.filter(layer => !HEX_DRY_LAYERS.has(layer))))];
+    if (outside.length) return statusOnly(`dry with refresh covers only the hexagonal layers: ${outside.join(', ')}`);
+  }
 
   // d1_343: the plan says, before anything runs, how many model units this pass will generate.
-  const works = await Promise.all(plan.modules.filter(item => item.units.length > 0).map(item => pendingModelWork(invocation.project, item.module, request)));
-  const report = [planReport(request, plan.modules), '', '## Model work of this run', ...pendingText(works)].join('\n');
+  // d1_477 s4f: that count writes adapter state. A dry plan lists nothing here; each step lists its own calls and writes nothing.
+  const works = request.dry ? [] : await Promise.all(plan.modules.filter(item => item.units.length > 0).map(item => pendingModelWork(invocation.project, item.module, request)));
+  const report = [planReport(request, plan.modules), '', request.dry ? '## Dry: each step lists its calls and writes nothing' : '## Model work of this run', ...pendingText(works)].join('\n');
   const steps = buildM12PlannedSteps(invocation.project, request, plan.modules.map(item => ({ module: item.module, layers: item.layers, register: item.register })));
   return [
     task(report, `materialize L1 ${plan.modules.map(item => item.module).join(', ')}`, { project: String(invocation.project), scope: request.scope, target: request.target }),

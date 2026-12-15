@@ -72,7 +72,7 @@ void test('d1_477 s3: the plan of a module with the def of an assembly has the s
   oldModule(files);
   newModule(files);
   const whole = await planModules(PROJECT, { scope: 'newMod' } as never);
-  assert.deepEqual(whole.modules.map(item => [item.module, item.layers]), [['newMod', ['endpoints', 'hexUsecases']]]);
+  assert.deepEqual(whole.modules.map(item => [item.module, item.layers]), [['newMod', ['hexDerived', 'endpoints', 'hexUsecases']]]);
   const old = await planModules(PROJECT, { scope: 'oldMod' } as never);
   assert.deepEqual(old.modules.map(item => [item.module, item.layers.includes('endpoints' as never)]), [['oldMod', false]]);
   const steps = buildM12PlannedSteps(PROJECT, { scope: 'newMod' } as never, [{ module: 'newMod', layers: ['endpoints', 'hexUsecases'], register: true }]);

@@ -25,7 +25,8 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const io = storEndpointsIo(parsed.project);
     const work = await derivedWork(io, parsed.module, parsed.force === true, parsed.onlyFunction);
     let pending = work.filter(item => item.pending).map(item => item.name);
-    const lines = [`derived calls: ${pending.length}`, ...work.map(item => `${derivedFileRef(parsed.module, item.name)} ${item.reason}`), `build ${M12_BUILD}`];
+    const lines = [`derived calls: ${pending.length}`, ...work.map(item => `${derivedFileRef(parsed.module, item.name)} ${item.reason}`), `call ceiling: ${parsed.calls ?? pending.length * ATTEMPTS_PER_UNIT}`, `build ${M12_BUILD}`];
+    if (parsed.dry) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(lines.join('\n'), 3000))];
     if (!pending.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([...lines, (await repairList(io, parsed.module)).report].join('\n'), 3000))];
     const counts = await Promise.all(pending.map(name => unitCounts(io, parsed.module, name)));
     const flying = counts.filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts).map(item => item.name);
