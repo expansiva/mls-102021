@@ -47,10 +47,31 @@ const plain = emitAssembly(input());
 
 void test('d1_477 s2cca: a module without a derived def emits the assembly text from before this step', () => {
   assert.equal(emitAssembly(input()), plain);
-  assert.match(plain, /async function portsOf\(ctx: RequestContext\): Promise<Ports> \{\n  return \{/u);
-  assert.match(plain, /return run\(input, await portsOf\(ctx\)\);/u);
-  assert.match(plain, /return run\(input, await portsOf\(tx\)\);/u);
-  assert.doesNotMatch(plain, /fills|Derived/u);
+  assert.match(plain, /async function portsOf\(ctx: RequestContext, fills\?: readonly string\[\]\): Promise<Ports> \{\n  void fills;\n  return \{/u);
+  assert.match(plain, /return run\(input, await portsOf\(ctx, fills\)\);/u);
+  assert.match(plain, /return run\(input, await portsOf\(tx, fills\)\);/u);
+  assert.doesNotMatch(plain, /Derived|wrapBill|fills\?\.includes/u);
+});
+
+void test('d1_477 s2cca r1: the four closed returns are wrapped', () => {
+  const closed: AssemblyDerived = {
+    entityId: 'Bill',
+    fields: ['details.total'],
+    portEntities: ['BillItem'],
+    functions: [
+      fn('readOne', 'Row', [{ name: 'id', type: 'string' }], 'one'),
+      fn('readMaybe', 'Row | null', [{ name: 'id', type: 'string' }], 'one', true),
+      fn('listOpen', 'Row[]', [], 'list'),
+      fn('locate', '{ items: Row[]; pageSize: number }', [], 'page'),
+      fn('countOpen', 'number'),
+    ],
+  };
+  const text = emitAssembly(input([closed]));
+  assert.match(text, /readOne: async \(id: string\): Promise<BillRecord> => \{ const \[one\] = await fill\(\[await port\.readOne\(id\)\]\); return one as BillRecord; \}/u);
+  assert.match(text, /readMaybe: async \(id: string\): Promise<BillRecord \| null> => \{ const row = await port\.readMaybe\(id\); if \(row == null\) return row; const \[one\] = await fill\(\[row\]\); return one \?\? null; \}/u);
+  assert.match(text, /listOpen: async \(\): Promise<BillRecord\[\]> => fill\(await port\.listOpen\(\)\)/u);
+  assert.match(text, /locate: async \(\): Promise<\{ items: BillRecord\[\]; pageSize: number \}> => \{ const page = await port\.locate\(\); return \{ \.\.\.page, items: await fill\(page\.items\) \}; \}/u);
+  assert.match(text, /countOpen: async \(\): Promise<number> => port\.countOpen\(\)/u);
 });
 
 void test('d1_477 s2cca: a derived that reads the derived of another entity stops, and names both', () => {

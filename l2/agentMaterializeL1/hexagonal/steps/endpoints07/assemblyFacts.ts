@@ -24,6 +24,29 @@ export function parseDefsText(text: string): unknown {
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {});
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
+/**
+ * d1_477 s2cca r1. The returns the assembly wraps are a closed list: the record, the record or null, the list, and a page whose list is `items`.
+ * A return with no `Row` is left as it is. Any other return that holds the record stops the emission: the code does not guess which part is the record.
+ * Null means stop.
+ */
+export function classifyPortReturn(returns: string): { shape: AssemblyPortFn['shape']; nullable: boolean } | null {
+  const flat = returns.replace(/\s+/gu, ' ').trim();
+  if (!/\bRow\b/u.test(flat)) return { shape: 'none', nullable: false };
+  if (flat === 'Row') return { shape: 'one', nullable: false };
+  if (flat === 'Row | null' || flat === 'null | Row') return { shape: 'one', nullable: true };
+  if (flat === 'Row[]') return { shape: 'list', nullable: false };
+  if (isItemsPage(flat)) return { shape: 'page', nullable: false };
+  return null;
+}
+
+/** An object type whose list of records is the member `items`, and that holds no other `Row`. */
+function isItemsPage(flat: string): boolean {
+  if (!flat.startsWith('{') || !flat.endsWith('}')) return false;
+  const body = flat.slice(1, -1);
+  const without = body.replace(/\bitems\s*:\s*Row\[\]/u, '');
+  return without !== body && !/\bRow\b/u.test(without);
+}
+
 export interface AssemblyLoad {
   input: AssemblyInput | null;
   errors: string[];
@@ -91,12 +114,18 @@ export async function loadAssemblyInput(reader: ModuleReader, project: number, m
     const port = record(record(parseDefsText((await reader.read(portRef)) ?? '')).data);
     const functions = Array.isArray(port.functions) ? port.functions.map(record) : null;
     if (!functions) { errors.push(`port def ${portRef} does not list its functions`); continue; }
-    const mapped: AssemblyPortFn[] = functions.map(fn => {
+    const mapped: AssemblyPortFn[] = [];
+    for (const fn of functions) {
       const returns = text(fn.returns);
-      const shape = /\{[^}]*\bRow\[\]/u.test(returns) ? 'page' : returns.includes('Row[]') ? 'list' : /\bRow\b/u.test(returns) ? 'one' : 'none';
+      const name = text(fn.function);
+      const classified = classifyPortReturn(returns);
+      if (classified === null) {
+        errors.push(`port ${def.entityId} function ${name || '(unnamed)'} returns ${returns || 'unknown'}: a return that holds the record is Row, Row | null, Row[] or { items: Row[] }`);
+        continue;
+      }
       const params = Array.isArray(fn.params) ? fn.params.map(record).map(param => ({ name: text(param.name), type: text(param.type) || 'unknown', ...(param.optional === true ? { optional: true } : {}) })) : [];
-      return { name: text(fn.function), params, returns: returns || 'unknown', shape, nullable: returns.includes('null') };
-    });
+      mapped.push({ name, params, returns: returns || 'unknown', shape: classified.shape, nullable: classified.nullable });
+    }
     if (mapped.some(fn => !fn.name)) errors.push(`port def ${portRef} has a function without a name`);
     derived.push({ entityId: def.entityId, fields: computed, functions: mapped, portEntities });
   }

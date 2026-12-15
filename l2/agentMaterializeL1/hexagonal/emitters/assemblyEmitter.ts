@@ -218,20 +218,20 @@ function place(out: Record<string, unknown>, path: string, value: unknown): void
   node[parts[parts.length - 1] as string] = value;
 }
 
-/** A use case that only reads: the ports of the request. */
-export async function callRead<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput): Promise<TOutput> {
-  return run(input, await portsOf(ctx));
+/** A use case that only reads: the ports of the request. fills names the entities whose record the port gives back already filled; without it nothing is filled. */
+export async function callRead<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput, fills?: readonly string[]): Promise<TOutput> {
+  return run(input, await portsOf(ctx, fills));
 }
 
 /**
  * A use case that writes: everything it writes, in the tables of the module and in the MDM, and the events it publishes, go in ONE transaction. The context is
  * made again over the transaction (the data, the MDM facade, a private cache), the way the platform does it for a keyed transaction; the ports come from that context.
  */
-export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput): Promise<TOutput> {
+export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput, fills?: readonly string[]): Promise<TOutput> {
   return ctx.data.runInTransaction(async data => {
     const tx: RequestContext = { ...ctx, data, cache: new CacheRuntimeMemory() };
     tx.mdm = createMdmFacade(tx);
-    return run(input, await portsOf(tx));
+    return run(input, await portsOf(tx, fills));
   });
 }
 `;
@@ -249,17 +249,6 @@ export function derivedDependencyStop(derived: readonly AssemblyDerived[]): stri
   }
   return null;
 }
-
-const withFills = (runtime: string): string => runtime
-  .replace(
-    'export async function callRead<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput): Promise<TOutput> {\n  return run(input, await portsOf(ctx));\n}',
-    'export async function callRead<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput, fills?: readonly string[]): Promise<TOutput> {\n  return run(input, await portsOf(ctx, fills));\n}',
-  )
-  .replace(
-    'export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput): Promise<TOutput> {',
-    'export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput, fills?: readonly string[]): Promise<TOutput> {',
-  )
-  .replace('return run(input, await portsOf(tx));', 'return run(input, await portsOf(tx, fills));');
 
 function fnSignature(fn: AssemblyPortFn, entityId: string): string {
   const params = fn.params.map(param => {
@@ -353,7 +342,8 @@ export function emitAssembly(input: AssemblyInput): string {
     ? `    ${key}: new ${entity.entityId}Adapter(await ctx.data.moduleData.getTable<${entity.entityId}Record>(${key}Table.repositoryName), ctx),`
     : `    ${key}: new ${entity.entityId}Adapter(ctx),`);
   if (derived.length === 0) {
-    lines.push('async function portsOf(ctx: RequestContext): Promise<Ports> {');
+    lines.push('async function portsOf(ctx: RequestContext, fills?: readonly string[]): Promise<Ports> {');
+    lines.push('  void fills;');
     lines.push('  return {');
     for (const entity of entities) lines.push(adapterLine(entity, portKeyOf(entity.entityId)));
     lines.push(`    events: eventsOf(${events.length ? 'ctx' : ''}),`);
@@ -376,5 +366,5 @@ export function emitAssembly(input: AssemblyInput): string {
   }
   lines.push('    events: bare.events,');
   lines.push('  };', '}');
-  return `${lines.join('\n')}\n${withFills(RUNTIME)}`;
+  return `${lines.join('\n')}\n${RUNTIME}`;
 }

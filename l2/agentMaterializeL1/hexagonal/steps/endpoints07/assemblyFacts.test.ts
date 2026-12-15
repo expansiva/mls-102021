@@ -107,6 +107,50 @@ void test('d1_477 s2cca: a derived that reads the derived of another entity stop
   assert.match((await loadAssemblyInput(reading, 9002, 'library')).errors.join('\n'), /Book depends on the derived of Copy/u);
 });
 
+void test('d1_477 s2cca r1: a return that holds the record and is not in the closed list stops, and names the function; the four closed returns are wrapped', async () => {
+  const derivedRef = 'library/layer_2_application/derived/BookDerived.defs.ts';
+  const book = renderDerivedDef(buildDerivedDef('Book', [{
+    field: 'details.total', answer: 'computed', rules: [], from: ['Copy.amount'], how: 'the sum of the amounts of the copies', list: 'one read of the copies of every book', ports: ['CopyPort.listByBook'],
+  }]));
+  const closed = defs({ data: { entityId: 'Book', functions: [
+    { function: 'readOne', params: [{ name: 'id', type: 'string' }], returns: 'Row' },
+    { function: 'readMaybe', params: [{ name: 'id', type: 'string' }], returns: 'Row | null' },
+    { function: 'listOpen', params: [], returns: 'Row[]' },
+    { function: 'locate', params: [], returns: '{ items: Row[]; pageSize: number }' },
+    { function: 'count', params: [], returns: 'number' },
+  ] } });
+  const refused = (name: string, returns: string) => defs({ data: { entityId: 'Book', functions: [{ function: name, params: [], returns }] } });
+  const load = async (bookPort: string) => {
+    const adapters = [...ADAPTERS, 'library/layer_1_external/adapters/CopyAdapter.defs.ts'];
+    const files: Record<string, string | null> = {
+      'library/layer_1_external/assembly.defs.ts': renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: adapters, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [derivedRef] })),
+      'l4/library/access.defs.ts': ACCESS,
+      'l4/library/integration.defs.ts': INTEGRATION,
+      [ADAPTERS[0] as string]: defs({ data: { entityId: 'Book', family: 'tdm' } }),
+      [ADAPTERS[1] as string]: defs({ data: { entityId: 'Member', family: 'mdm' } }),
+      [adapters[2] as string]: defs({ data: { entityId: 'Copy', family: 'tdm' } }),
+      [derivedRef]: book,
+      'library/layer_2_application/ports/BookPort.defs.ts': bookPort,
+      'library/layer_2_application/ports/CopyPort.defs.ts': defs({ data: { entityId: 'Copy', functions: [{ function: 'listByBook', params: [{ name: 'bookId', type: 'string' }], returns: 'Row[]' }] } }),
+    };
+    const reading: ModuleReader = {
+      read: async ref => files[ref] ?? null,
+      list: async folder => folder.endsWith('/derived') ? [derivedRef] : folder.endsWith('/adapters') ? adapters : [],
+    };
+    return loadAssemblyInput(reading, 9002, 'library');
+  };
+  const accepted = await load(closed);
+  assert.deepEqual(accepted.errors, []);
+  assert.deepEqual(accepted.input?.derived?.[0]?.functions.map(item => [item.name, item.shape, item.nullable]), [
+    ['readOne', 'one', false], ['readMaybe', 'one', true], ['listOpen', 'list', false], ['locate', 'page', false], ['count', 'none', false],
+  ]);
+  for (const [name, returns] of [['openAsRow', '{ row: Row }'], ['readMaybeUndef', 'Row | undefined'], ['indexById', 'Map<string, Row>'], ['pageRows', '{ rows: Row[] }']] as const) {
+    const stopped = await load(refused(name, returns));
+    assert.equal(stopped.input, null);
+    assert.match(stopped.errors.join('\n'), new RegExp(`function ${name}\\b`, 'u'));
+  }
+});
+
 void test('d1_477 s1c: an event bound to an entity that has no adapter def, and a pointed file that is gone, stop', async () => {
   const lost = defs({ outbound: [{ id: 'bookLent', kind: 'event', event: 'bookLent', on: 'Loan.create' }] });
   assert.match((await loadAssemblyInput(reader({ 'l4/library/integration.defs.ts': lost }), 9002, 'library')).errors.join(), /event bookLent is bound to Loan, which has no adapter def/u);
