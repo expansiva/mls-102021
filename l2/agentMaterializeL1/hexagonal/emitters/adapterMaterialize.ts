@@ -1030,8 +1030,9 @@ function writeValue(entry: MdmFieldMapEntry, local: string): string {
 }
 
 function emitToMdmPatch(entity: string, entries: readonly MdmFieldMapEntry[]): string {
-  const groups = [...groupEntries(entries).keys()];
-  const params = groups.map(group => `${group}?: Partial<${entity}Record['details']['${group}']>`).join('; ');
+  const params = [...groupEntries(entries).entries()]
+    .map(([group, items]) => `${group}?: ${patchGroupType(entity, group, items)}`)
+    .join('; ');
   const lines = [
     `private toMdmPatch(patch: { ${params} }, read: MdmEntityReadResult): Partial<MdmEntityCreateDetails> {`,
     '  return {',
@@ -1138,6 +1139,42 @@ function optionalAccess(root: string, from: string): string {
 function splitTo(to: string): [string, string] {
   const dot = to.indexOf('.');
   return [to.slice(0, dot), to.slice(dot + 1)];
+}
+
+/**
+ * Same shape as the port patch (s1ia): every leaf may be absent.
+ * An optional leaf is `T | null`. A required leaf is not.
+ * A group with only required leaves stays `Partial` of the record, which already says that.
+ */
+function patchGroupType(entity: string, group: string, items: readonly MdmFieldMapEntry[]): string {
+  if (items.every(item => item.required)) return `Partial<${entity}Record['details']['${group}']>`;
+  return renderPatchLeaves(items.map(item => ({
+    path: item.from.startsWith(`${group}.`) ? item.from.slice(group.length + 1) : item.from,
+    required: item.required,
+    type: item.type,
+  })));
+}
+
+function renderPatchLeaves(leaves: readonly { path: string; required: boolean; type: MdmFieldMapEntry['type'] }[]): string {
+  const root = new Map<string, { leaf: { required: boolean; type: MdmFieldMapEntry['type'] } | null; children: { path: string; required: boolean; type: MdmFieldMapEntry['type'] }[] }>();
+  for (const leaf of leaves) {
+    const dot = leaf.path.indexOf('.');
+    const head = dot < 0 ? leaf.path : leaf.path.slice(0, dot);
+    const rest = dot < 0 ? '' : leaf.path.slice(dot + 1);
+    let node = root.get(head);
+    if (!node) {
+      node = { leaf: null, children: [] };
+      root.set(head, node);
+    }
+    if (!rest) node.leaf = leaf;
+    else node.children.push({ ...leaf, path: rest });
+  }
+  const parts: string[] = [];
+  for (const [name, node] of root) {
+    if (node.children.length > 0) parts.push(`${name}?: ${renderPatchLeaves(node.children)}`);
+    else if (node.leaf) parts.push(`${name}?: ${node.leaf.required ? node.leaf.type : `${node.leaf.type} | null`}`);
+  }
+  return `{ ${parts.join('; ')} }`;
 }
 
 function groupEntries(entries: readonly MdmFieldMapEntry[]): Map<string, MdmFieldMapEntry[]> {

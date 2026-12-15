@@ -948,7 +948,7 @@ test('d1_477 s1ib: a module block merges with the stored record; another module 
   const bodies = new Map([['edit_fields', `${head} {\n  throw new AppError('NOT_IMPLEMENTED', 'not implemented', 400);\n}`]]);
   const joined = joinAdapter(adapter, bodies, 102099);
   assert.ok('source' in joined);
-  assert.match(joined.source, /toMdmPatch\(patch: \{[^}]*\}, read: MdmEntityReadResult\)/u);
+  assert.match(joined.source, /private toMdmPatch\(patch: \{[\s\S]*\}, read: MdmEntityReadResult\)/u);
   assert.match(joined.source, /patchedBlock\(read, 'catalog'/u);
 
   const dir = mkdtempSync(path.join(tmpdir(), 'l1-patch-'));
@@ -1013,6 +1013,76 @@ test('d1_477 s1ib: a module block merges with the stored record; another module 
     (error: unknown) => error instanceof AppError && error.statusCode === 409,
   );
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('d1_477 s7b: an optional patch leaf accepts null and a required leaf does not', () => {
+  const entity = 'Bin';
+  const patch = '{ bin?: { sku?: string; note?: string | null } }';
+  const adapter: L1AdapterDef = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: `${entity}Adapter`,
+    moduleName: 'depot',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: entity,
+      family: 'mdm',
+      source: 'l4/depot/ontology/Bin.defs.ts',
+      binding: { kind: 'mdm' },
+      roleTag: 'depot.Bin',
+      subtype: 'AssetGeneric',
+      functions: [{
+        capability: 'edit.platformFields',
+        function: 'edit_bin',
+        params: [{ name: 'patch', type: patch }],
+        returns: `${entity}Record`,
+        catalog: 'edit the bin',
+      }],
+      fieldMap: [
+        { from: 'bin.sku', to: 'bin.sku', required: true, type: 'string' },
+        { from: 'bin.note', to: 'bin.note', required: false, type: 'string' },
+      ],
+    },
+  };
+  const head = methodHead(adapter.data.functions[0], `${entity}Record`);
+  const read = 'const found = (await this.ctx.mdm.collection.getMany({ mdmIds: [\'bin-1\'] }))[0];';
+  const compile = (call: string): string => {
+    const body = `${head} {\n  ${read}\n  this.toMdmPatch(${call}, found);\n  return {} as ${entity}Record;\n}`;
+    const joined = joinAdapter(adapter, new Map([['edit_bin', body]]), 102099);
+    if (!('source' in joined)) return 'missing';
+    const dir = mkdtempSync(path.join(tmpdir(), 'l1-null-patch-'));
+    mkdirSync(path.join(dir, 'layer_2_application/ports'), { recursive: true });
+    mkdirSync(path.join(dir, 'layer_1_external/adapters'), { recursive: true });
+    writeFileSync(path.join(dir, 'layer_2_application/ports/BinPort.ts'), [
+      'export interface BinRecord { id: string; version: number; details: { bin: { sku: string; note?: string } } }',
+      `export interface BinPort { edit_bin(patch: ${patch}): Promise<BinRecord>; }`,
+      '',
+    ].join('\n'));
+    writeFileSync(path.join(dir, 'layer_1_external/adapters/BinAdapter.ts'), joined.source);
+    const text = typecheckStrict(dir);
+    rmSync(dir, { recursive: true, force: true });
+    return text;
+  };
+  assert.equal(compile('{ bin: { note: null } }'), '');
+  assert.match(compile('{ bin: { sku: null } }'), /error TS2322|error TS2345/u);
+
+  const requiredOnly: L1AdapterDef = {
+    ...adapter,
+    artifactId: 'CrateAdapter',
+    data: {
+      ...adapter.data,
+      entityId: 'Crate',
+      roleTag: 'depot.Crate',
+      source: 'l4/depot/ontology/Crate.defs.ts',
+      functions: [],
+      fieldMap: [{ from: 'bin.sku', to: 'bin.sku', required: true, type: 'string' }],
+    },
+  };
+  const kept = joinAdapter(requiredOnly, new Map(), 102099);
+  assert.ok('source' in kept);
+  assert.match(kept.source, /private toMdmPatch\(patch: \{ bin\?: Partial<CrateRecord\['details'\]\['bin'\]> \}, read: MdmEntityReadResult\)/u);
 });
 
 interface ShelfRecord {
