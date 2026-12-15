@@ -108,6 +108,8 @@ export interface Fase3State {
   calls: number;
   /** Set when the call limit stops the round. */
   stopped?: string;
+  /** `/fase3 calls=<n>`: the model calls this round may send. The `limit` is this number. */
+  cap?: number;
   lastStep: number;
   project: number;
   /** `/fase3 <route>`: step 1 of this route only. No decision, no use cases, no step 4. */
@@ -140,13 +142,16 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const tokens = tokenize(userPrompt);
   if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1 <module> /fase3.');
   // `routes=<id>,<id>` names the routes to redo (the others keep their saved answer); `dry` plans the round and sends nothing.
-  const bareOption = tokens[2] === 'dry' || tokens[2] === 'redecide';
+  const bareOption = tokens[2] === 'dry' || tokens[2] === 'redecide' || /^calls=\d+$/u.test(tokens[2] ?? '');
   const options = tokens.slice(bareOption ? 2 : 3);
   const namedArg = options.find(item => item.startsWith('routes='));
   const dry = options.includes('dry');
   // `redecide` drops the saved decision: the decision is asked again even when every route is kept.
   const redecide = options.includes('redecide');
-  const unknownOption = options.find(item => item !== 'dry' && item !== 'redecide' && !item.startsWith('routes='));
+  // `calls=<n>` caps the model calls of the round (`calls=0`: none). The agent stops with the reason instead of asking the model.
+  const capArg = options.find(item => /^calls=\d+$/u.test(item));
+  const cap = capArg ? Number(capArg.slice('calls='.length)) : undefined;
+  const unknownOption = options.find(item => item !== 'dry' && item !== 'redecide' && !item.startsWith('routes=') && !/^calls=\d+$/u.test(item));
   if (unknownOption) return refusalIntents(agent, context, `Unexpected extra argument: ${unknownOption}.`);
   const moduleName = tokens[0];
   const replay = tokens[2] === 'replay';
@@ -177,13 +182,24 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     ? new Set(previous.decision.decisions.filter(item => item.kind !== 'reuse').map(item => item.usecase)).size
     : 0;
   if (dry) return dryPlan(agent, context, moduleName, project, routes, sending.length, until, redecide, toWrite);
+  // The cap is the agent's own limit: a round that needs more calls than the cap stops here, with the reason, before any prompt.
+  if (cap !== undefined && !only) {
+    const needed = await firstCallNeeded(project, moduleName, routes, previous, until, redecide);
+    if (needed && needed.count > cap) {
+      const reason = `call cap reached: ${needed.what} needed a model call (cap ${cap}, round needs ${needed.count})`;
+      const stopped: Fase3State = { generatedBy: 'agentDefsL1', moduleName, taskId: context.task?.PK || '', active: false, limit: cap, calls: 0, cap, stopped: reason, lastStep: 0, project, ...(previous ? { routes: previous.routes, ...(previous.decision ? { decision: previous.decision } : {}), ...(previous.usecases ? { usecases: previous.usecases } : {}) } : { routes }) };
+      await writeState(stopped);
+      return [opened(agent, context, moduleName, project), addStep(context, closedStep(JSON.stringify({ moduleName, project }), reason), true)];
+    }
+  }
   const state: Fase3State = {
     generatedBy: 'agentDefsL1',
     moduleName,
     taskId: context.task?.PK || '',
     active: true,
-    limit: only ? 2 : named.size && until === 'needs' ? 2 * sending.length : 2 * routes.length + 2,
+    limit: cap !== undefined ? cap : only ? 2 : named.size && until === 'needs' ? 2 * sending.length : 2 * routes.length + 2,
     calls: 0,
+    ...(cap !== undefined ? { cap } : {}),
     lastStep: 0,
     project,
     ...(only ? { only } : {}),
@@ -245,6 +261,8 @@ export async function beforeFase3(
   if (file.attempts >= 2 || file.calls >= 2) return [done(context, parentStep, step, hookSequential, 'completed', `${routeId}: repair exhausted`)];
   const repair = (await readState(project, moduleName))?.routes.find(row => row.routeId === routeId);
   const errors = file.status === 'repair' && file.errors.length ? file.errors : repair?.status === 'repair' ? repair.errors : [];
+  const cappedRoute = await capZeroReason(project, moduleName, `step 1 (${routeId})`);
+  if (cappedRoute) return [done(context, parentStep, step, hookSequential, 'failed', cappedRoute)];
   file.calls += 1;
   await writeUnit(project, moduleName, routeShort(routeId), file);
   const inventory = await readInventoryFromStor(project, moduleName);
@@ -369,6 +387,8 @@ async function beforeDecide(
   const body = readBody(step.prompt || '');
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
+  const capped = await capZeroReason(project, moduleName, 'step 2 (decide)');
+  if (capped) return [done(context, parentStep, step, hookSequential, 'failed', capped)];
   const stopped = await countCall(project, moduleName, context.task?.PK || '', step.stepId);
   if (stopped) return [done(context, parentStep, step, hookSequential, 'failed', `FASE3_CALL_LIMIT: stopped after ${stopped.limit} calls`)];
   const state = await readState(project, moduleName);
@@ -478,6 +498,8 @@ async function beforeUsecase(
   if (!state?.decision) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 decision is missing')];
   const row = state.usecases?.find(item => item.name === name);
   if (!row) return [done(context, parentStep, step, hookSequential, 'failed', `unknown use case ${name}`)];
+  const cappedUse = await capZeroReason(project, moduleName, `step 3 (${name})`);
+  if (cappedUse) return [done(context, parentStep, step, hookSequential, 'failed', cappedUse)];
   file.calls += 1;
   await writeUnit(project, moduleName, usecaseShort(name), file);
   const errors = file.status === 'repair' && file.errors.length ? file.errors : row.status === 'repair' ? row.errors : [];
@@ -651,6 +673,12 @@ async function runEndpoints(
       const errors = reviewed.errors.length ? reviewed.errors : ['step 4 did not close the route'];
       row.errors = errors;
       row.ready = false;
+      if (reviewed.unfixable) {
+        // The contract of the route and the use case disagree on the cardinality: step 1 cannot change that. Unavailable, for the L2.
+        row.status = 'unavailable';
+        row.unavailable = unavailableOf(errors.join('; '), 'l2Contract.cardinality');
+        continue;
+      }
       failedNow = true;
       if ((row.returns ?? 0) >= 1) {
         row.status = 'unavailable';
@@ -755,7 +783,7 @@ function openUsecases(state: Fase3State): string[] {
   }
   state.usecases = rows;
   const pending = rows.filter(row => row.status === 'pending').map(row => row.name);
-  state.limit = 2 * state.routes.length + 2 + 2 * pending.length;
+  state.limit = state.cap !== undefined ? state.cap : 2 * state.routes.length + 2 + 2 * pending.length;
   state.active = pending.length > 0;
   return pending;
 }
@@ -1153,6 +1181,9 @@ async function replayRoutes(
 function routeRow(routeId: string, page: string, key: string, previous: Fase3State | null, named: boolean): Fase3RouteRow {
   const prior = previous?.routes.find(row => row.routeId === routeId && (row.status === 'accepted' || row.status === 'kept'));
   if (prior && prior.key === key && !named) return { ...prior, reason: 'kept', status: 'kept', errors: [] };
+  // A route that step 4 returned (`returns`) and whose answer was never read: step 4 is done again by code before step 1 is asked again.
+  const returned = previous?.routes.find(row => row.routeId === routeId && row.status === 'repair' && (row.returns ?? 0) >= 1 && row.needs?.length);
+  if (returned && returned.key === key && !named) return { ...returned, reason: 'kept', status: 'kept', errors: [] };
   const reason = named && prior && prior.key === key ? 'redo: target' : prior ? 'redo: package changed' : 'new';
   return { routeId, page, key, reason, status: 'pending', attempts: 0, errors: [] };
 }
@@ -1164,6 +1195,34 @@ function improveOf(row: Fase3RouteRow): string | undefined {
     if (cause) return cause;
   }
   return row.gaps?.[0]?.cause;
+}
+
+/** The first phase of the round that needs the model, and how many calls it needs; null when nothing does. */
+async function firstCallNeeded(
+  project: number,
+  moduleName: string,
+  routes: readonly Fase3RouteRow[],
+  previous: Fase3State | null,
+  until: 'needs' | 'decide' | undefined,
+  redecide: boolean,
+): Promise<{ what: string; count: number } | null> {
+  const sending = routes.filter(row => row.status === 'pending');
+  if (sending.length) return { what: `step 1 (${sending[0]?.routeId})`, count: sending.length };
+  if (until === 'needs') return null;
+  if (redecide || previous?.decision?.status !== 'accepted') return { what: 'step 2 (decide)', count: 1 };
+  if (until === 'decide') return null;
+  const open: string[] = [];
+  for (const name of new Set(previous.decision.decisions.filter(item => item.kind !== 'reuse').map(item => item.usecase))) {
+    const unit = await readUnit(project, moduleName, usecaseShort(name));
+    if (unit?.status !== 'accepted' && unit?.status !== 'failed') open.push(name);
+  }
+  return open.length ? { what: `step 3 (${open[0]})`, count: open.length } : null;
+}
+
+/** With `calls=0` no hook sends a prompt, whatever step asked: the reason goes to the step result. */
+async function capZeroReason(project: number, moduleName: string, what: string): Promise<string | null> {
+  const state = await readState(project, moduleName);
+  return state?.cap === 0 ? `call cap reached: ${what} needed a model call (cap 0)` : null;
 }
 
 async function countCall(project: number, moduleName: string, taskId: string, stepId: number): Promise<Fase3State | null> {

@@ -106,7 +106,7 @@ An L4 reference (`basedOn`) is `l4/<module>/<path of the L4 file in the module>#
       "note": "<string>",
       "why": "<string>",
       "unavailableWhen": "<condition>",
-      "improve": "l4Gap.<name> | ambiguity.<name>",
+      "improve": "l4Gap.<name> | ambiguity.<name> | l2Contract.<name>",
       "convention": "<number>",
       "onFail": { "code": "<string>", "status": 400, "ruleId": null, "convention": "<number>" },
       "interpretation": { "reading": "<string>", "basedOn": ["l4/<module>/<L4 file path>#<id>"], "improve": "ambiguity.<name>", "convention": "39" }

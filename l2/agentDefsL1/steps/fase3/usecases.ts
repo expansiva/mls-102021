@@ -282,10 +282,14 @@ export function outputCovers(output: Readonly<Record<string, unknown>>, want: st
   return outputKeyFor(output, want, map, strict) !== '';
 }
 
-/** Why a want is not fed: the use case returns it with another cardinality, or not at all. */
+/** Why a want is not fed: the use case returns it with another cardinality (the contract of the route and the use case disagree), or not at all. */
+export function outputMissKind(output: Readonly<Record<string, unknown>>, want: string, map: Readonly<Record<string, string>> = {}): 'cardinality' | 'missing' {
+  return outputKeyFor(output, want, map, false) ? 'cardinality' : 'missing';
+}
+
 export function outputMiss(output: Readonly<Record<string, unknown>>, want: string, name: string, map: Readonly<Record<string, string>> = {}): string {
   const wanted = splitOutputPath(want);
-  if (outputKeyFor(output, want, map, false)) {
+  if (outputMissKind(output, want, map) === 'cardinality') {
     return `want ${want} is ${wanted.list ? 'a collection' : 'one record'} and ${name} returns ${wanted.list ? 'one record' : 'a collection'}: the cardinality differs`;
   }
   return `want ${want} is not in the output of ${name}`;

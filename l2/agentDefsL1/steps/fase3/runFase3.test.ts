@@ -1093,6 +1093,62 @@ void test('fase3 a resumed run with every use case settled joins them in place a
   assert.equal(state?.usecases?.every(row => row.status === 'accepted'), true);
 });
 
+// d1_474 s6o (real run, 15/12): `calls=<n>` is the agent's own cap, and a route step 4 returned is redone by code before step 1 is asked again.
+void test('fase3 calls=0 stops with the reason before any prompt, and a returned route is redone by step 4 with no call', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 3);
+  const decide = joined.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide') as { step: mls.msg.AIAgentStep };
+  const decided = await agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide.step,
+    stepId: 5,
+    interaction: decisionAnswer([
+      { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'listWidgets' },
+      { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'new', usecase: 'saveWidget' },
+    ]),
+  } as mls.msg.AIAgentStep, 6);
+  const usecaseFan = decided.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  // Only listWidgets is answered: saveWidget would need a model call.
+  await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, { stepId: 8 } as mls.msg.AIAgentStep, 8, 'listWidgets');
+  await agent.afterPromptStep!(meta(), context(''), usecaseFan.step, { ...usecaseFan.step, stepId: 8, prompt: 'listWidgets', interaction: usecaseAnswer(usecaseBody('listWidgets', [{ endpoint: `${MODULE}.rows.load`, needId: 'list', args: {} }])) } as mls.msg.AIAgentStep, 8);
+
+  const capped = `${command} calls=0`;
+  const stopped = await agent.beforePromptImplicit!(meta(), context(capped), capped);
+  assert.equal(stopped.some(item => item.type === 'prompt_ready' || (item as { step?: { progress?: unknown } }).step?.progress !== undefined), false, JSON.stringify(stopped).slice(0, 300));
+  const state = await readState(PROJECT, MODULE);
+  assert.match(state?.stopped ?? '', /^call cap reached: step 3 \(saveWidget\) needed a model call/);
+  assert.equal(state?.active, false);
+  assert.equal(state?.cap, 0);
+  // Whatever hook is asked for a prompt while the cap is 0 answers with the reason and sends none.
+  const child = await agent.beforePromptStep!(meta(), context(''), usecaseFan.step, { stepId: 9 } as mls.msg.AIAgentStep, 9, 'saveWidget');
+  assert.equal(child.some(item => item.type === 'prompt_ready'), false);
+  assert.match(JSON.stringify(child), /call cap reached: step 3 \(saveWidget\) needed a model call \(cap 0\)/);
+
+  // saveWidget answered: now nothing needs the model. A route step 4 returned (returns 1) is redone by step 4, not by step 1.
+  const saveBody = usecaseBody('saveWidget', [{ endpoint: `${MODULE}.rows.save`, needId: 'save', args: { code: 'code' } }], { writes: [{ entity: 'Widget', store: 'table', operation: 'create', fields: ['code'], port: 'WidgetPort', function: 'loadById' }], transaction: 'one' });
+  await agent.afterPromptStep!(meta(), context(''), usecaseFan.step, { ...usecaseFan.step, stepId: 10, prompt: 'saveWidget', interaction: usecaseAnswer(saveBody) } as mls.msg.AIAgentStep, 10);
+  const stateKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'fase3', extension: '.json' });
+  const saved = JSON.parse(host.files[stateKey].content) as { routes: Array<{ routeId: string; status: string; returns?: number; errors: string[] }> };
+  const back = saved.routes.find(row => row.routeId === `${MODULE}.rows.load`)!;
+  back.status = 'repair';
+  back.returns = 1;
+  back.errors = ['want x is one record and y returns a collection: the cardinality differs'];
+  host.files[stateKey].content = `${JSON.stringify(saved)}\n`;
+  const resumed = await agent.beforePromptImplicit!(meta(), context(capped), capped);
+  const steps = resumed.filter(item => item.type === 'add-step') as Array<{ step: mls.msg.AIAgentStep }>;
+  assert.equal(steps.some(item => item.step.planning?.planId === 'fase3-route'), false, 'the route is not sent to step 1 again');
+  assert.equal(steps.some(item => item.step.planning?.planId === 'fase3-endpoints'), true);
+  assert.equal((await readState(PROJECT, MODULE))?.stopped, undefined);
+});
+
 // d1_474 s6 (real run, 15/12): the false negatives of the step 1 conference. Each case below refused a good answer in the real module.
 void test('fase3 conference: a parameter name is free, only its from is checked', () => {
   const facts = { inputLeaves: ['code'], outputLeaves: ['widget.id'], derived: [], known: ['code', 'id', 'widget', 'loadById'] };

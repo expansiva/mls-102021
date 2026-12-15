@@ -114,3 +114,22 @@ void test('d1_474 s6i: step 4 gives every call the session actor, and refuses a 
   const mapped = close({ usecases: [usecase('saveWidget', { input: { code: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, serves: [{ endpoint: 'alpha.rows.save', needId: 'save', args: { code: 'actor' } }] })] });
   assert.match(mapped.errors.join('\n'), /serves code is mapped to actor/);
 });
+
+void test('d1_474 s6o: a cardinality difference is unfixable by step 1, any other step 4 failure is not', () => {
+  const withActor = (output: Record<string, { type: string }>) => usecase('saveWidget', { input: { code: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, output });
+  // The route wants one record, the use case returns a collection: step 1 cannot change that.
+  const record = close({ needs: [need({ wants: ['widget.id'] })], outputLeaves: ['widget.id'], usecases: [withActor({ 'rows[].id': { type: 'string' } })] });
+  assert.match(record.errors.join('\n'), /want widget.id is one record and saveWidget returns a collection: the cardinality differs/);
+  assert.equal(record.unfixable, true);
+  // The inverse.
+  const list = close({ needs: [need({ wants: ['rows[].id'] })], outputLeaves: ['rows[].id'], usecases: [withActor({ 'widget.id': { type: 'string' } })] });
+  assert.equal(list.unfixable, true);
+  // A want the use case does not return at all is for step 1 to ask again.
+  const missing = close({ needs: [need({ wants: ['widget.id'] })], outputLeaves: ['widget.id'], usecases: [withActor({ other: { type: 'string' } })] });
+  assert.match(missing.errors.join('\n'), /want widget.id is not in the output of saveWidget/);
+  assert.equal(missing.unfixable, undefined);
+  // A cardinality difference together with another error is still a return.
+  const both = close({ needs: [need({ wants: ['widget.id', 'widget.name'] })], outputLeaves: ['widget.id', 'widget.name'], usecases: [withActor({ 'rows[].id': { type: 'string' } })] });
+  assert.equal(both.unfixable, undefined);
+  assert.equal(unavailableOf('x', 'l2Contract.cardinality').improve, 'l2Contract.cardinality');
+});
