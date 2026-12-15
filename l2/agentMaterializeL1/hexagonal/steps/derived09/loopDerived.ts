@@ -237,7 +237,18 @@ export async function acceptDerived(io: EndpointsIo, project: number, moduleName
     return { outcome: 'stopped', attempts: base.attempts, problems };
   }
   const facts = await moduleFacts(io, project, moduleName);
-  const conferred = checkDerivedBody(found.def, answer, recordFieldPaths(facts.portSources[entityId] ?? '', entityId));
+  const portName = `${entityId}Port`;
+  const portText = facts.portSources[entityId];
+  // An empty field list turns the conference off. A missing port is the environment, not a bad answer: fail the unit, do not repair.
+  const stopPort = async (why: string): Promise<AcceptResult> => {
+    const problems = [`${portName}: ${why}`];
+    await writeJson(io, unitRef(moduleName, entityId), { ...base, status: 'failed', problems, body: answer.body, helpers: answer.helpers });
+    return { outcome: 'failed', attempts: base.attempts, problems };
+  };
+  if (!portText?.trim()) return stopPort('the port file is missing, so the record fields are not conferred');
+  const recordPaths = recordFieldPaths(portText, entityId);
+  if (recordPaths.length === 0) return stopPort('the port has no record fields, so the conference does not run');
+  const conferred = checkDerivedBody(found.def, answer, recordPaths);
   if (conferred.length) return refuse(conferred, answer);
   if (facts.missing.length) return refuse([`the files of the module are not all in place: ${facts.missing.join(', ')}`], answer);
   const source = emitDerivedFile(found.def, answer, project, moduleName);

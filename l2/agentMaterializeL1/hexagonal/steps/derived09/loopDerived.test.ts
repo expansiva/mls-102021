@@ -127,3 +127,36 @@ void test('d1_477 s2ca r3: a write on a record field outside the def is repaired
   assert.deepEqual(accepted, { outcome: 'accepted', attempts: 1, problems: [] });
   useRealDerivedCompiler();
 });
+
+const ORDER_BODY = [
+  'const acc = records.reduce((sum, record) => { sum.total += record.details.amount; return sum; }, { total: 0 });',
+  'for (let index = 0; index < next.length; index += 1) {',
+  '  const lines = await ports.line.listByOrder(records[index].id);',
+  '  next[index].details.total = acc.total + lines.length;',
+  '}',
+].join('\n');
+
+void test('d1_477 s2ca r4: a missing port or a port without record fields fails the unit and names the port', async () => {
+  useDerivedCompiler(() => { throw new Error('the compiler must not run'); });
+  const missing = seed(false);
+  delete missing[`${MODULE}/layer_2_application/ports/OrderPort.ts`];
+  const missingIo = memoryIo(missing);
+  const absent = await acceptDerived(missingIo, PROJECT, MODULE, 'Order', answer(ORDER_BODY), []);
+  assert.equal(absent.outcome, 'failed');
+  assert.match(absent.problems.join('\n'), /OrderPort/u);
+  const again = (await derivedWork(missingIo, MODULE, false)).find(item => item.name === 'Order');
+  assert.deepEqual(again, { name: 'Order', pending: false, reason: 'failed: not asked again (force opens it)' });
+
+  const bare = seed(false);
+  bare[`${MODULE}/layer_2_application/ports/OrderPort.ts`] = [
+    'export interface OrderPort {',
+    '  read_byId(id: string): Promise<{ id: string }[]>;',
+    '}',
+    '',
+  ].join('\n');
+  const empty = await acceptDerived(memoryIo(bare), PROJECT, MODULE, 'Order', answer(ORDER_BODY), []);
+  assert.equal(empty.outcome, 'failed');
+  assert.match(empty.problems.join('\n'), /OrderPort/u);
+  assert.match(empty.problems.join('\n'), /no record fields/u);
+  useRealDerivedCompiler();
+});
