@@ -385,6 +385,10 @@ export function checkAdapterMethod(
     if (writesExisting && !tagBeforeExistingWrite(method.getText(), role.roleTag)) {
       problems.push(`a write to an existing record must check role tag ${role.roleTag} before ctx.mdm.entity.update or ctx.mdm.entity.inactivate; attachRole adds the role and does not need that check`);
     }
+    if (writesExisting) {
+      const branch = missingTagBranchProblem(method, role.roleTag);
+      if (branch) problems.push(branch);
+    }
     if (isMdmRead && usesEntityGet) {
       problems.push('ctx.mdm.entity.get throws 404 when the record is missing; read with ctx.mdm.collection.getMany({ mdmIds: [id] }) and take the first item or null');
     }
@@ -456,6 +460,73 @@ function objectArgNames(argument: ts.Expression | undefined): string[] {
     }
   }
   return names;
+}
+
+const MISSING_TAG_RULE = (roleTag: string) =>
+  `when the record does not carry role tag ${roleTag}, throw AppError NOT_FOUND 404; do not return it`;
+
+/** A write to an existing record: the branch that negates the role tag throws 404 and does not return the record. A read may return null. */
+function missingTagBranchProblem(method: ts.MethodDeclaration, roleTag: string): string | null {
+  const branches = missingTagBranches(method, roleTag);
+  if (branches.length === 0) return MISSING_TAG_RULE(roleTag);
+  for (const branch of branches) {
+    if (hasReturn(branch) || !throwsNotFound404(branch)) return MISSING_TAG_RULE(roleTag);
+  }
+  return null;
+}
+
+function missingTagBranches(method: ts.MethodDeclaration, roleTag: string): ts.Statement[] {
+  const found: ts.Statement[] = [];
+  visit(method, node => {
+    if (!ts.isIfStatement(node)) return;
+    if (!negatesRoleTag(node.expression, roleTag)) return;
+    found.push(node.thenStatement);
+  });
+  return found;
+}
+
+function negatesRoleTag(node: ts.Expression, roleTag: string): boolean {
+  const inner = ts.isParenthesizedExpression(node) ? node.expression : node;
+  if (ts.isPrefixUnaryExpression(inner) && inner.operator === ts.SyntaxKind.ExclamationToken) {
+    return callsIncludesRoleTag(inner.operand, roleTag);
+  }
+  if (ts.isBinaryExpression(inner) && (inner.operatorToken.kind === ts.SyntaxKind.BarBarToken || inner.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)) {
+    return negatesRoleTag(inner.left, roleTag) || negatesRoleTag(inner.right, roleTag);
+  }
+  return false;
+}
+
+/** `.tags.includes('role')`, `tags?.includes('role')`, or `(x.tags ?? []).includes('role')`. */
+function callsIncludesRoleTag(node: ts.Expression, roleTag: string): boolean {
+  const inner = ts.isParenthesizedExpression(node) ? node.expression : node;
+  if (!ts.isCallExpression(inner)) return false;
+  const callee = inner.expression;
+  if (!ts.isPropertyAccessExpression(callee) && !ts.isPropertyAccessChain(callee)) return false;
+  if (callee.name.text !== 'includes') return false;
+  const arg = inner.arguments[0];
+  if (!arg || !ts.isStringLiteralLike(arg) || arg.text !== roleTag) return false;
+  const receiver = callee.expression.getText();
+  return receiver === 'tags' || /\.tags\b/u.test(receiver);
+}
+
+function hasReturn(node: ts.Node): boolean {
+  let found = false;
+  visit(node, child => {
+    if (ts.isReturnStatement(child)) found = true;
+  });
+  return found;
+}
+
+function throwsNotFound404(node: ts.Node): boolean {
+  let found = false;
+  visit(node, child => {
+    if (!ts.isThrowStatement(child) || !child.expression || !ts.isNewExpression(child.expression)) return;
+    const made = child.expression;
+    if (!ts.isIdentifier(made.expression) || made.expression.text !== 'AppError') return;
+    const status = made.arguments?.[2];
+    if (status && ts.isNumericLiteral(status) && status.text === '404') found = true;
+  });
+  return found;
 }
 
 /** The role-tag literal has to appear before the first update or inactivate in the method text. */

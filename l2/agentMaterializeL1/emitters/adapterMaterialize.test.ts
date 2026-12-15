@@ -460,6 +460,42 @@ test('d1_473 s4j: an update of an existing record checks the role tag; locate.us
   assert.deepEqual(passed, [], passed.join('\n'));
 });
 
+test('d1_473 s4k: a write whose missing-tag branch returns the record is refused; a 404 throw passes; a read may return null', () => {
+  const veiculo = builtOf('Veiculo');
+  const allowed = allowedCalls('mdm');
+  const edit = veiculo.adapter.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
+  assert.ok(edit);
+  const editHead = methodHead(edit, 'VeiculoRecord');
+  const editRole = methodCheckContext(veiculo.adapter, edit);
+  const returned = checkAdapterMethod(
+    `${editHead} {\n  const current = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  if (!current || !(current.index.tags ?? []).includes('manutencaoFrota.Veiculo')) return this.fromMdm(current);\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch) });\n}`,
+    edit,
+    allowed,
+    'VeiculoRecord',
+    editRole,
+  );
+  assert.ok(returned.some(item => item.includes('when the record does not carry role tag manutencaoFrota.Veiculo, throw AppError NOT_FOUND 404; do not return it')), returned.join('\n'));
+  const thrown = checkAdapterMethod(
+    `${editHead} {\n  const current = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0];\n  if (!current || !(current.index.tags ?? []).includes('manutencaoFrota.Veiculo')) throw new AppError('NOT_FOUND', 'missing role', 404);\n  return this.ctx.mdm.entity.update({ mdmId, patch: this.toMdmPatch(patch) });\n}`,
+    edit,
+    allowed,
+    'VeiculoRecord',
+    editRole,
+  );
+  assert.deepEqual(thrown, [], thrown.join('\n'));
+  const read = veiculo.adapter.data.functions.find(fn => fn.function === 'read_byId');
+  assert.ok(read);
+  const readHead = methodHead(read, 'VeiculoRecord');
+  const readNull = checkAdapterMethod(
+    `${readHead} {\n  const current = (await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] }))[0] ?? null;\n  if (!current || !(current.index.tags ?? []).includes('manutencaoFrota.Veiculo')) return null;\n  return this.fromMdm(current);\n}`,
+    read,
+    allowed,
+    'VeiculoRecord',
+    methodCheckContext(veiculo.adapter, read),
+  );
+  assert.deepEqual(readNull, [], readNull.join('\n'));
+});
+
 test('the join is stable, keeps port order, and refuses a missing function', () => {
   const built = builtOf('Abastecimento');
   const extract = extractRuntimeSignatures('tdm');
