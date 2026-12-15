@@ -94,6 +94,8 @@ export interface ModuleInventory {
   grants: InventoryGrant[];
   rules: InventoryRule[];
   entities: InventoryEntity[];
+  /** d1_477 s1d: the derived fields a derived def declared a gap for. They are not names available to a route: the route that asks for one declares the lack. */
+  derivedGaps?: Array<{ entityId: string; field: string }>;
 }
 
 interface StorFile {
@@ -178,7 +180,24 @@ export async function readInventoryFromStor(project: number, moduleName: string)
     if (text) found.push({ path, text });
   }
   found.sort((a, b) => a.path.localeCompare(b.path, 'en'));
-  return inventoryFromFiles(found);
+  const inventory = inventoryFromFiles(found);
+  const derivedGaps = await readDerivedGaps(project, moduleName);
+  return derivedGaps.length ? { ...inventory, derivedGaps } : inventory;
+}
+
+/** The fields a derived def of the module answers with a gap (`layer_2_application/derived/<Entity>Derived.defs.ts`). */
+async function readDerivedGaps(project: number, moduleName: string): Promise<Array<{ entityId: string; field: string }>> {
+  const gaps: Array<{ entityId: string; field: string }> = [];
+  const folder = `${moduleName}/layer_2_application/derived`;
+  for (const file of Object.values(mls.stor.files as Record<string, StorFile | undefined>)) {
+    if (!file || Number(file.project) !== project || file.status === 'deleted' || Number(file.level) !== 1 || file.extension !== '.defs.ts' || String(file.folder || '') !== folder) continue;
+    const text = await readStorText(file, `l1/${folder}/${file.shortName}.defs.ts`);
+    try {
+      const def = JSON.parse(text.slice(text.indexOf('= {') + 2, text.lastIndexOf(' as const'))) as { entityId?: string; fields?: Array<{ field?: string; answer?: string }> };
+      for (const item of def.fields ?? []) if (item.answer === 'gap' && item.field && def.entityId) gaps.push({ entityId: def.entityId, field: item.field });
+    } catch { /* a def that does not read is the business of the conference of its own step */ }
+  }
+  return gaps.sort((left, right) => `${left.entityId}.${left.field}`.localeCompare(`${right.entityId}.${right.field}`, 'en'));
 }
 
 /**

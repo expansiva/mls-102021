@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/agentDefsL1.ts" enhancement="_102027_/l2/enhancementAgent"/>
 
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { afterDerived, beforeDerived, isDerivedCommand, startDerived } from '/_102021_/l2/agentDefsL1/steps/derived/runDerived.js';
 import { prepareBlindPrompt, finishBlindAttempt } from '/_102021_/l2/agentDefsL1/steps/blind/runBlind.js';
 import { finishCatalogAttempt, guardCatalogCall, isCatalogCommand, prepareCatalogPrompt, startCatalog } from '/_102021_/l2/agentDefsL1/steps/catalog/runCatalog.js';
 import { finishRouteAttempt, prepareRoutePrompt, startRoute } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
@@ -24,6 +25,7 @@ export function createAgent(): IAgentAsync {
 
 async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const text = userPrompt || context.message.content || '';
+  if (isDerivedCommand(text)) return startDerived(agent, context, text);
   if (isFase3Command(text)) return startFase3(agent, context, text);
   if (isFase2Command(text)) return startFase2(agent, context, text);
   if (isFase1Command(text)) return startFase1(agent, context, text);
@@ -42,6 +44,10 @@ function isFase3Plan(parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep)
   return plan.startsWith('fase3-');
 }
 
+function isDerivedPlan(parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep): boolean {
+  return (step.planning?.planId || parentStep.planning?.planId || '').startsWith('derived-');
+}
+
 async function beforePromptStep(
   _agent: IAgentMeta,
   context: mls.msg.ExecutionContext,
@@ -50,6 +56,7 @@ async function beforePromptStep(
   hookSequential: number,
   args?: string,
 ): Promise<mls.msg.AgentIntent[]> {
+  if (isDerivedPlan(parentStep, step)) return beforeDerived(context, parentStep, step, hookSequential, args);
   if (isFase3Plan(parentStep, step)) {
     return beforeFase3(context, parentStep, step, hookSequential, args);
   }
@@ -77,6 +84,7 @@ async function afterPromptStep(
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
+  if (isDerivedPlan(parentStep, step)) return afterDerived(context, parentStep, step, hookSequential);
   if (isFase3Plan(parentStep, step)) {
     return afterFase3(context, parentStep, step, hookSequential);
   }

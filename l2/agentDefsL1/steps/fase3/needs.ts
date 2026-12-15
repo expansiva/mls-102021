@@ -237,9 +237,11 @@ export function needsFacts(inventory: ModuleInventory, route: InventoryRoute, po
     known.add(entity.entityId);
     if (entityRole(entity)) known.add(entityRole(entity));
     for (const field of entity.fields) {
+      if (field.derived) derived.push(field.path);
+      // d1_477 s1d: a derived field the derived def declared a gap for is not a name a route may use: the route that asks for it declares the lack.
+      if (inventory.derivedGaps?.some(gap => gap.entityId === entity.entityId && gap.field === field.path)) continue;
       known.add(field.path);
       known.add(field.path.split('.').pop() ?? field.path);
-      if (field.derived) derived.push(field.path);
     }
     for (const ruleId of entity.ruleIds) known.add(ruleId);
   }

@@ -2,6 +2,7 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
+import { missingDerived, missingDerivedText } from '/_102021_/l2/agentDefsL1/steps/derived/derivedState.js';
 import { buildAssemblyDef, checkAssemblyDef, renderAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
 import { findRoute, readInventoryFromRelease, readInventoryFromStor, readL4Texts, readOutsideTexts, type InventoryRoute, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
@@ -61,7 +62,7 @@ import {
 const MAX_PARALLEL = 10;
 const MARK = '"generatedBy": "agentDefsL1"';
 
-interface StorFile {
+export interface StorFile {
   project?: number | string;
   level?: number | string;
   folder?: string;
@@ -248,6 +249,9 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     return refusalIntents(agent, context, `fase3 refuses defs without status: ${legacy.join(', ')}`);
   }
   const inventory = await readInventoryFromStor(project, moduleName);
+  // d1_477 s1d: a derived field the record does not carry, with nobody to explain it, would come back empty and no error: the phase does not start for it.
+  const unexplained = await missingDerived(project, moduleName, inventory);
+  if (unexplained.length) return refusalIntents(agent, context, missingDerivedText(moduleName, unexplained));
   const l4Text = reuseBasis(inventory, await readPorts(project, moduleName));
   const previous = await readState(project, moduleName);
   const lost = await freeLostUnits(project, moduleName, lostNames, inventory, previous);
@@ -2251,7 +2255,7 @@ async function portNote(project: number, moduleName: string, portName: string, f
   return note ? ` | ${note}` : '';
 }
 
-async function readPorts(project: number, moduleName: string): Promise<PortFunction[]> {
+export async function readPorts(project: number, moduleName: string): Promise<PortFunction[]> {
   const found: PortFunction[] = [];
   const folder = `${moduleName}/layer_2_application/ports`;
   for (const file of Object.values(mls.stor.files as Record<string, StorFile | undefined>)) {
@@ -2443,7 +2447,7 @@ function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, moduleName
   } as mls.msg.AgentIntentAddMessageAI;
 }
 
-function addStep(context: mls.msg.ExecutionContext, step: mls.msg.AIAgentStep, bootstrap = false): mls.msg.AgentIntentAddStep {
+export function addStep(context: mls.msg.ExecutionContext, step: mls.msg.AIAgentStep, bootstrap = false): mls.msg.AgentIntentAddStep {
   return {
     type: 'add-step',
     messageId: bootstrap ? '' : context.message.orderAt,
@@ -2486,7 +2490,7 @@ function promptReady(
   } as mls.msg.AgentIntentPromptReady;
 }
 
-function done(
+export function done(
   context: mls.msg.ExecutionContext,
   parentStep: mls.msg.AIAgentStep,
   step: mls.msg.AIAgentStep,
@@ -2507,7 +2511,7 @@ function done(
   };
 }
 
-async function writeText(info: { project: number; level: number; folder: string; shortName: string; extension: string }, text: string): Promise<void> {
+export async function writeText(info: { project: number; level: number; folder: string; shortName: string; extension: string }, text: string): Promise<void> {
   const key = mls.stor.getKeyToFile(info);
   let stored = mls.stor.files[key] as StorFile | undefined;
   if (!stored || stored.status === 'deleted') {
@@ -2518,7 +2522,7 @@ async function writeText(info: { project: number; level: number; folder: string;
   await mls.stor.localStor.setContent(stored as unknown as mls.stor.IFileInfo, { contentType: 'string', content: text });
 }
 
-async function readText(file: StorFile): Promise<string> {
+export async function readText(file: StorFile): Promise<string> {
   if (file.getValueInfo) {
     const local = await file.getValueInfo();
     if (typeof local?.content === 'string') return local.content;

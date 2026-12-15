@@ -1,0 +1,254 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/derived/runDerived.ts" enhancement="_blank"/>
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
+import { ATTEMPTS_PER_UNIT, MAX_WAVES, askUnit, planWave, waitingReason, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import { buildDerivedDef, derivedDefFolder, renderDerivedDef, type L1DerivedField } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
+import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { addStep, done, readPorts, readText, writeText, type StorFile } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
+import { missingDerived } from '/_102021_/l2/agentDefsL1/steps/derived/derivedState.js';
+import { checkDerivedAnswer, type DerivedFacts } from '/_102021_/l2/agentDefsL1/steps/derived/checkDerived.js';
+import { derivedOfEntity, entitiesNeedingDerived } from '/_102021_/l2/agentDefsL1/steps/derived/derivedFacts.js';
+import { DERIVED_SCHEMA, DERIVED_TOOL, derivedPackage, readDerivedAnswer } from '/_102021_/l2/agentDefsL1/steps/derived/derivedPackage.js';
+
+const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
+const MAX_PARALLEL = 10;
+
+export function isDerivedCommand(value: string): boolean {
+  return value.trim().split(/\s+/u)[1] === '/derived';
+}
+
+interface EntityRecord {
+  calls: number;
+  attempts: number;
+  status: 'pending' | 'repair' | 'accepted' | 'failed' | 'stopped';
+  problems: string[];
+  pending: string[];
+  cost: number;
+}
+
+interface DerivedState {
+  project: number;
+  moduleName: string;
+  taskId: string;
+  active: boolean;
+  limit: number;
+  calls: number;
+  entities: Record<string, EntityRecord>;
+}
+
+const stateInfo = (project: number, moduleName: string) => ({ project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'derived', extension: '.json' });
+const defInfo = (project: number, moduleName: string, entityId: string) => ({ project, level: 1, folder: derivedDefFolder(moduleName), shortName: `${entityId}Derived`, extension: '.defs.ts' });
+
+function fileOf(info: { project: number; level: number; folder: string; shortName: string; extension: string }): StorFile | undefined {
+  const found = mls.stor.files[mls.stor.getKeyToFile(info)] as StorFile | undefined;
+  return found && found.status !== 'deleted' ? found : undefined;
+}
+
+async function readState(project: number, moduleName: string): Promise<DerivedState | null> {
+  const file = fileOf(stateInfo(project, moduleName));
+  if (!file) return null;
+  try { return JSON.parse(await readText(file)) as DerivedState; } catch { return null; }
+}
+const writeState = (state: DerivedState): Promise<void> => writeText(stateInfo(state.project, state.moduleName), `${JSON.stringify(state, null, 2)}\n`);
+
+function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, moduleName: string, project: number): mls.msg.AgentIntentAddMessageAI {
+  return {
+    type: 'add-message-ai', skipRootLLM: true,
+    request: {
+      action: 'addMessageAI', agentName: agent.agentName,
+      inputAI: [{ type: 'system', content: 'agentDefsL1 deterministic bootstrap. The root LLM is skipped.' }, { type: 'human', content: `${moduleName} /derived` }],
+      taskTitle: `defs ${moduleName} /derived`, threadId: context.message.threadId, userMessage: context.message.content,
+      longTermMemory: { taskName: 'agentDefsL1', flowName: 'agentDefsL1', moduleName, project: String(project), command: 'derived' },
+    },
+  } as mls.msg.AgentIntentAddMessageAI;
+}
+
+const fanoutStep = (prompt: string, planId: string, total: number): mls.msg.AIAgentStep => ({
+  type: 'agent', stepId: 0,
+  interaction: { input: [{ type: 'system', content: '<!-- modelType: reasoning_high -->' }], cost: 0, trace: [`queued ${total} entities with maxParallel=${MAX_PARALLEL}`], payload: null },
+  stepTitle: 'derived entities', status: 'in_progress', nextSteps: [], agentName: 'agentDefsL1', prompt, rags: [], onFailure: 'continue',
+  progress: { total, completed: 0, failed: 0, templateTitle: 'derived entities' },
+  planning: { planId, dependsOn: [], executionMode: 'parallel_dynamic', executionHost: 'client' },
+}) as unknown as mls.msg.AIAgentStep;
+
+const joinStep = (prompt: string, planId: string, dependsOn: string): mls.msg.AIAgentStep => ({
+  type: 'agent', stepId: 0, interaction: null, stepTitle: 'derived join', status: 'waiting_dependency', nextSteps: [], agentName: 'agentDefsL1', prompt, rags: [],
+  planning: { planId, dependsOn: [dependsOn], executionMode: 'sequential', executionHost: 'client' },
+}) as mls.msg.AIAgentStep;
+
+const closed = (prompt: string, trace: string): mls.msg.AIAgentStep => ({
+  type: 'agent', stepId: 0, interaction: null, stepTitle: 'derived kept', status: 'waiting_human_input', nextSteps: [], agentName: 'agentDefsL1',
+  prompt: JSON.stringify({ ...JSON.parse(prompt), kept: trace }), rags: [], planning: { planId: 'derived-closed', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+}) as mls.msg.AIAgentStep;
+
+/** `<module> /derived [Entity] [redo] [dry] [calls=<n>]`: one model call for each entity that has a derived field the record does not carry. */
+export async function startDerived(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
+  const tokens = userPrompt.trim().split(/\s+/u);
+  const moduleName = tokens[0] ?? '';
+  if (!/^[a-z][A-Za-z0-9]*$/u.test(moduleName)) return refusalIntents(agent, context, `Invalid module name: ${moduleName}`);
+  const options = tokens.slice(2);
+  const dry = options.includes('dry');
+  const redo = options.includes('redo');
+  const capArg = options.find(item => /^calls=\d+$/u.test(item));
+  const cap = capArg ? Number(capArg.slice('calls='.length)) : undefined;
+  const only = options.find(item => /^[A-Z]\w*$/u.test(item));
+  const unknown = options.find(item => item !== 'dry' && item !== 'redo' && item !== capArg && item !== only);
+  if (unknown) return refusalIntents(agent, context, `Unexpected extra argument: ${unknown}.`);
+  const project = Number(mls.actualProject || 0);
+  if (!Number.isInteger(project) || project <= 0) return refusalIntents(agent, context, 'No open project.');
+  const inventory = await readInventoryFromStor(project, moduleName);
+  const need = entitiesNeedingDerived(inventory.entities).filter(item => !only || item.entityId === only);
+  if (only && !need.length) return refusalIntents(agent, context, `${only} has no derived field that the record lacks.`);
+  const lines: string[] = [];
+  const pending: string[] = [];
+  for (const item of need) {
+    const kept = !redo && !(await missingDerived(project, moduleName, inventory)).some(row => row.entityId === item.entityId);
+    lines.push(`${item.entityId}: ${kept ? 'kept (the def answers the fields the record lacks)' : `asks the model: ${item.notCarried.join(', ')}`}`);
+    if (!kept) pending.push(item.entityId);
+  }
+  const prompt = JSON.stringify({ moduleName, project });
+  if (dry || !pending.length || (cap !== undefined && pending.length > cap)) {
+    const reason = !pending.length ? 'nothing to ask' : dry ? `dry: ${pending.length} call(s), nothing sent` : `call cap reached (cap ${cap}, round needs ${pending.length})`;
+    return [opened(agent, context, moduleName, project), addStep(context, closed(prompt, [reason, ...lines].join('\n')), true)];
+  }
+  const state: DerivedState = { project, moduleName, taskId: context.task?.PK || '', active: true, limit: cap ?? pending.length * ATTEMPTS_PER_UNIT, calls: 0, entities: {} };
+  for (const entityId of pending) state.entities[entityId] = { calls: 0, attempts: 0, status: 'pending', problems: [], pending: [], cost: 0 };
+  await writeState(state);
+  return [
+    opened(agent, context, moduleName, project),
+    { ...addStep(context, fanoutStep(prompt, 'derived-entity', pending.length), true), executionMode: { type: 'parallel', args: pending, maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
+    addStep(context, joinStep(prompt, 'derived-join', 'derived-entity'), true),
+  ];
+}
+
+const unitOf = (name: string, record: EntityRecord): WaveUnit => ({ name, status: record.status, calls: record.calls, attempts: record.attempts });
+
+async function portLines(project: number, moduleName: string): Promise<string[]> {
+  return (await readPorts(project, moduleName)).map(item => `${item.port}.${item.name} (${item.input}) -> ${item.output}: ${item.description}`);
+}
+
+async function factsFor(project: number, moduleName: string, inventory: ModuleInventory, entityId: string): Promise<{ facts: DerivedFacts; adapterSource: string | null }> {
+  const entity = inventory.entities.find(item => item.entityId === entityId);
+  if (!entity) throw new Error(`${entityId} is not an entity of ${moduleName}`);
+  const ports = await readPorts(project, moduleName);
+  const adapter = fileOf({ project, level: 1, folder: `${moduleName}/layer_1_external/adapters`, shortName: `${entityId}Adapter`, extension: '.ts' });
+  const adapterSource = adapter ? await readText(adapter) : null;
+  const data = new Set<string>();
+  for (const item of inventory.entities) {
+    data.add(item.entityId);
+    for (const field of item.fields) { data.add(field.path); data.add(field.path.split('.').pop() ?? field.path); }
+  }
+  return {
+    adapterSource,
+    facts: {
+      entity: derivedOfEntity(entity), data, rules: new Set(inventory.rules.map(rule => rule.ruleId)),
+      portFunctions: new Set(ports.map(item => `${item.port}.${item.name}`)),
+      ownFunctions: new Set(ports.filter(item => item.port === `${entityId}Port`).map(item => item.name)),
+      adapterSource,
+    },
+  };
+}
+
+export async function beforeDerived(context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, hookSequential: number, args?: string): Promise<mls.msg.AgentIntent[]> {
+  const plan = step.planning?.planId || parentStep.planning?.planId || '';
+  const body = JSON.parse(parentStep.prompt || step.prompt || '{}') as { moduleName?: string; project?: number };
+  const moduleName = String(body.moduleName ?? '');
+  const project = Number(body.project);
+  if (plan === 'derived-join') return joinDerived(context, parentStep, step, hookSequential, project, moduleName);
+  const entityId = (args || step.prompt || '').trim();
+  const state = await readState(project, moduleName);
+  const record = state?.entities[entityId];
+  if (!state || !record || !state.active) return [done(context, parentStep, step, hookSequential, 'completed', `No call for ${entityId}: ${state?.active === false ? 'the round is closed' : 'it is not in the round'}`)];
+  if (state.taskId && context.task?.PK && state.taskId !== context.task.PK) return [done(context, parentStep, step, hookSequential, 'completed', `No call for ${entityId}: another task`)];
+  const verdict = askUnit(record);
+  if (!verdict.ask) return [done(context, parentStep, step, hookSequential, 'completed', `No call for ${entityId}: ${verdict.why === 'waiting' ? waitingReason([entityId]) : verdict.why}`)];
+  if (state.calls >= state.limit) {
+    await writeState({ ...state, active: false });
+    return [done(context, parentStep, step, hookSequential, 'completed', `No call for ${entityId}: call limit ${state.limit}`)];
+  }
+  state.taskId ||= context.task?.PK || '';
+  state.calls += 1;
+  record.calls += 1;
+  await writeState(state);
+  const inventory = await readInventoryFromStor(project, moduleName);
+  const entity = inventory.entities.find(item => item.entityId === entityId);
+  if (!entity) return [done(context, parentStep, step, hookSequential, 'completed', `${entityId} is not an entity of ${moduleName}`)];
+  const { adapterSource } = await factsFor(project, moduleName, inventory, entityId);
+  let human = derivedPackage({ inventory, entity, derived: derivedOfEntity(entity), portLines: await portLines(project, moduleName), adapterSource });
+  if (record.status === 'repair' && record.problems.length) human += `\n\n# Repair. The previous answer was refused:\n${record.problems.join('\n')}`;
+  return [{
+    type: 'prompt_ready', args: entityId, messageId: context.message.orderAt, threadId: context.message.threadId, taskId: context.task?.PK || '', hookSequential, parentStepId: parentStep.stepId,
+    systemPrompt: PROMPT, humanPrompt: human,
+    tools: [{ type: 'function', function: { name: DERIVED_TOOL, description: 'Answer each derived field the record does not carry: computed, platform or gap.', parameters: DERIVED_SCHEMA } }],
+    toolChoice: { type: 'function', function: { name: DERIVED_TOOL } },
+  } as mls.msg.AgentIntentPromptReady];
+}
+
+const TRACE_COST = /cost:\$(\d+(?:\.\d+)?)/u;
+
+export async function afterDerived(context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, hookSequential: number): Promise<mls.msg.AgentIntent[]> {
+  const body = JSON.parse(parentStep.prompt || '{}') as { moduleName?: string; project?: number };
+  const moduleName = String(body.moduleName ?? '');
+  const project = Number(body.project);
+  const entityId = (step.prompt || '').trim();
+  const state = await readState(project, moduleName);
+  const record = state?.entities[entityId];
+  if (!state || !record) return [done(context, parentStep, step, hookSequential, 'completed', `${entityId} is not in the round`)];
+  const trace = ((step.interaction as { trace?: unknown } | null)?.trace as string[] | undefined) ?? [];
+  const paid = trace.map(line => TRACE_COST.exec(line)?.[1]).filter((item): item is string => Boolean(item)).map(Number).pop() ?? 0;
+  record.attempts += 1;
+  record.cost += paid;
+  const inventory = await readInventoryFromStor(project, moduleName);
+  let outcome = '';
+  try {
+    const payload = (step.interaction as { payload?: unknown[] } | null)?.payload ?? [];
+    const answer = readDerivedAnswer(payload);
+    const { facts } = await factsFor(project, moduleName, inventory, entityId);
+    const check = checkDerivedAnswer(facts, answer);
+    if (check.errors.length) {
+      const stopped = check.errors.some(line => line.startsWith('STOPPED'));
+      record.status = stopped ? 'stopped' : record.attempts >= ATTEMPTS_PER_UNIT ? 'failed' : 'repair';
+      record.problems = check.errors;
+      outcome = `${record.status}: ${check.errors.join('; ')}`;
+    } else {
+      await writeText(defInfo(project, moduleName, entityId), renderDerivedDef(buildDerivedDef(entityId, answer.fields as L1DerivedField[])));
+      record.status = 'accepted';
+      record.problems = [];
+      record.pending = check.pending;
+      outcome = `accepted${check.pending.length ? `; pending: ${check.pending.join('; ')}` : ''}`;
+    }
+  } catch (error) {
+    record.status = record.attempts >= ATTEMPTS_PER_UNIT ? 'failed' : 'repair';
+    record.problems = [`no usable answer: ${error instanceof Error ? error.message : String(error)}`];
+    outcome = `${record.status}: ${record.problems[0]}`;
+  }
+  await writeState(state);
+  return [done(context, parentStep, step, hookSequential, 'completed', `${entityId} ${outcome}`)];
+}
+
+async function joinDerived(context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, hookSequential: number, project: number, moduleName: string): Promise<mls.msg.AgentIntent[]> {
+  const state = await readState(project, moduleName);
+  if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'derived state is missing')];
+  const units = Object.entries(state.entities).map(([name, record]) => unitOf(name, record));
+  const report = Object.entries(state.entities).map(([name, record]) => `${name}: ${record.status} (calls ${record.calls}, answers ${record.attempts}, cost ${record.cost.toFixed(4)})${record.problems.length && record.status !== 'accepted' ? `\n    ${record.problems.join('\n    ')}` : ''}${record.pending.length ? `\n    pending: ${record.pending.join('; ')}` : ''}`).join('\n');
+  const waveMatch = /-(\d+)$/u.exec(step.planning?.planId || '');
+  const current = waveMatch ? Number(waveMatch[1]) : 1;
+  const next = planWave(units, { wave: current, room: state.limit - state.calls, maxWaves: MAX_WAVES });
+  if (next.kind === 'wait') return [done(context, parentStep, step, hookSequential, 'completed', `${report}\n${waitingReason(next.waiting)}`)];
+  if (next.kind === 'ceiling') return [done(context, parentStep, step, hookSequential, 'completed', `${report}\nWave ceiling ${MAX_WAVES}: still open: ${next.open.join(', ')}`)];
+  if (next.kind === 'settled') {
+    await writeState({ ...state, active: false });
+    return [done(context, parentStep, step, hookSequential, 'completed', `${report}\ncalls ${state.calls}`)];
+  }
+  const wave = current + 1;
+  const prompt = JSON.stringify({ moduleName, project });
+  const fanId = `derived-entity-${wave}`;
+  return [
+    { ...addStep(context, fanoutStep(prompt, fanId, next.run.length), false), parentStepId: parentStep.stepId, executionMode: { type: 'parallel', args: next.run, maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
+    { ...addStep(context, joinStep(prompt, `derived-join-${wave}`, fanId), false), parentStepId: parentStep.stepId } as mls.msg.AgentIntent,
+    done(context, parentStep, step, hookSequential, 'completed', `${report}\nRepair: ${next.run.join(', ')}`),
+  ];
+}
