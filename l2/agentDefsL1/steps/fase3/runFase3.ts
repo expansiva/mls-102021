@@ -2282,14 +2282,14 @@ function joinStep(prompt: string): mls.msg.AIAgentStep {
 function joinAgainStep(prompt: string): mls.msg.AIAgentStep {
   const step = joinStep(prompt);
   step.status = 'waiting_human_input';
-  step.planning = { ...step.planning, planId: 'fase3-join-again', dependsOn: [] };
+  step.planning = { planId: 'fase3-join-again', dependsOn: [], executionMode: 'sequential', executionHost: 'client' };
   return step;
 }
 
 function usecaseJoinAgainStep(prompt: string): mls.msg.AIAgentStep {
   const step = usecaseJoinStep(prompt);
   step.status = 'waiting_human_input';
-  step.planning = { ...step.planning, planId: 'fase3-usecase-again', dependsOn: [] };
+  step.planning = { planId: 'fase3-usecase-again', dependsOn: [], executionMode: 'sequential', executionHost: 'client' };
   return step;
 }
 
