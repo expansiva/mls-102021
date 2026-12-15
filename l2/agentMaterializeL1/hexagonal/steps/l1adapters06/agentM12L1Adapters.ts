@@ -6,7 +6,7 @@ import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/hel
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { MAX_PARALLEL, adapterTestDryLines, emitTables, fanoutStep, freeLostFunction, functionCounts, functionWork, joinStep, openAdapterRun, planJoin, resetFunctionRound } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
+import { MAX_PARALLEL, adapterTestDryLines, emitTables, fanoutStep, freeLostFunction, functionCounts, functionWork, joinStep, openAdapterRun, planJoin, refreshOnlyRefusal, resetFunctionRound } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -25,7 +25,11 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   try {
     const { selected } = await loadRun(parsed);
     const units = layerUnits(selected, 'l1adapters');
-    const mode = { refresh: parsed.refresh === true, dry: parsed.dry === true };
+    const mode = { refresh: parsed.refresh === true, dry: parsed.dry === true, ...(parsed.onlyAdapters?.length ? { onlyAdapters: parsed.onlyAdapters } : {}) };
+    if (mode.refresh) {
+      const refusal = refreshOnlyRefusal(units, parsed.onlyAdapters);
+      if (refusal) return [updateM12Status(context, parentStep, step, hookSequential, 'failed', refusal)];
+    }
     const tables = mode.dry ? [] : await emitTables(parsed.project, parsed.module, units);
     // `"lost"`: the answer of that function's prompt will never be read. Explicit, never automatic; `force` does not free a call in flight.
     if (parsed.lost) {
@@ -39,6 +43,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
       const tests = await adapterTestDryLines(parsed.project, parsed.module, units, redo);
       const dryLines = [
         `adapter calls: ${redo.length}`,
+        `adapter calls max: ${redo.length * 2}`,
         ...tables,
         ...work.map(item => `${item.arg} ${item.reason}`),
         ...tests,

@@ -53,7 +53,7 @@ export async function scheduleAdapterJoinAgain(context: mls.msg.ExecutionContext
   if (parsed.kind === 'refusal') return null;
   const { selected } = await loadRun(parsed);
   const units = layerUnits(selected, 'l1adapters');
-  const counts = (await Promise.all((await functionWork(project, moduleName, units, undefined, { refresh: parsed.refresh === true })).map(item => functionCounts(project, moduleName, units, item.arg)))).filter((item): item is NonNullable<typeof item> => item !== null);
+  const counts = (await Promise.all((await functionWork(project, moduleName, units, undefined, { refresh: parsed.refresh === true, ...(parsed.onlyAdapters?.length ? { onlyAdapters: parsed.onlyAdapters } : {}) })).map(item => functionCounts(project, moduleName, units, item.arg)))).filter((item): item is NonNullable<typeof item> => item !== null);
   if (!wantsAgain({ joinWaited: state.joinWaited }, wave, counts)) return null;
   const rest = { ...state };
   delete rest.joinWaited;
@@ -69,7 +69,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const { selected } = await loadRun(parsed);
     const units = layerUnits(selected, 'l1adapters');
     // A function still waiting for its first answer (prompt sent, answer not read) keeps the round open: the join does not compile without it.
-    const mode: AdapterRunMode = { refresh: parsed.refresh === true, dry: parsed.dry === true };
+    const mode: AdapterRunMode = { refresh: parsed.refresh === true, dry: parsed.dry === true, ...(parsed.onlyAdapters?.length ? { onlyAdapters: parsed.onlyAdapters } : {}) };
     const work = await functionWork(parsed.project, parsed.module, units, parsed.onlyFunction, mode);
     const first = (await Promise.all(work.filter(item => item.pending).map(item => functionCounts(parsed.project, parsed.module, units, item.arg)))).filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts);
     if (first.length) {

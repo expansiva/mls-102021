@@ -98,7 +98,7 @@ interface RunState {
   wave: number;
   /** Why each function was kept or redone on this run (d1_473 s4i). */
   functions?: FunctionReason[];
-  /** Functions whose def hash moved on a `refresh` (d1_477 s4b). Later passes keep the list so the join rewrites the adapter. */
+  /** Functions of the adapters named in `refresh` + `only`. Later passes keep the list so the join rewrites those adapters. */
   refreshRedo?: string[];
   /**
    * Args whose first pass this run recorded `kept: no def record` (d1_473 s4j).
@@ -228,7 +228,7 @@ async function recordFunctions(project: number, moduleName: string, functions: F
     return item;
   });
   const stampNotice = functions.filter(item => item.reason === 'kept: no def record').map(item => item.arg);
-  const redoNow = functions.filter(item => item.reason.startsWith('redo: def changed')).map(item => item.arg);
+  const redoNow = functions.filter(item => item.reason.startsWith('redo: named in only')).map(item => item.arg);
   const refreshRedo = redoNow.length ? redoNow : state?.refreshRedo;
   if (state) {
     await writeState(project, { ...state, functions: merged, stampNotice, ...(refreshRedo ? { refreshRedo } : {}) });
@@ -348,10 +348,24 @@ async function decideFunction(
 }
 
 export interface AdapterRunMode {
-  /** Redo a function whose registered def hash differs. A body with no hash is stamped, as without this flag. */
+  /** With `onlyAdapters`, redo every function of those adapters. A body with no hash is still stamped on the functions this run does not redo. */
   refresh?: boolean;
+  /** Adapter artifact ids `refresh` redoes whole. */
+  onlyAdapters?: readonly string[];
   /** List `would redo` / `kept` and write nothing. */
   dry?: boolean;
+}
+
+/** `refresh` of adapters names them. A name that is not an adapter of the module is the refusal. */
+export function refreshOnlyRefusal(units: readonly M12Unit[], onlyAdapters: readonly string[] | undefined): string | null {
+  if (!onlyAdapters?.length) return 'name the adapters to redo with only';
+  const known = new Set<string>();
+  for (const unit of units) {
+    const adapter = adapterDef(unit);
+    if (adapter) known.add(adapter.artifactId);
+  }
+  const missing = onlyAdapters.filter(name => !known.has(name));
+  return missing.length ? missing.join(', ') : null;
 }
 
 /** Functions the phase would send to the model. A `.ts` already on disk is kept and is not a call, unless `refresh`. */
@@ -369,13 +383,14 @@ export async function functionWork(project: number, moduleName: string, units: r
         out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: false, fileKept: kept, reason: 'kept' });
         continue;
       }
+      const named = mode.refresh === true && (mode.onlyAdapters ?? []).includes(adapter.artifactId);
+      if (named) {
+        out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: mode.dry !== true, fileKept: kept, reason: mode.dry ? 'would redo: named in only' : 'redo: named in only' });
+        continue;
+      }
       const { decision } = await decideFunction(project, moduleName, units, adapter, fn, arg === onlyFunction, mode.dry === true);
-      const hashMoved = decision.reason.startsWith('redo: def changed');
-      const refreshRedo = mode.refresh === true && hashMoved;
-      const pending = refreshRedo ? mode.dry !== true : !kept && decision.pending;
-      const reason = refreshRedo
-        ? (mode.dry ? `would redo: ${decision.reason.replace(/^redo: /u, '')}` : decision.reason)
-        : (kept && decision.pending ? fileKeptReason(decision.reason) : decision.reason);
+      const pending = !kept && decision.pending;
+      const reason = kept && decision.pending ? fileKeptReason(decision.reason) : decision.reason;
       out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending, fileKept: kept, reason });
     }
   }
