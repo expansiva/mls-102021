@@ -15,6 +15,11 @@ export function portSubset(source: string, entityId: string, functions: readonly
   let depth = 0;
   let close = -1;
   for (let at = open; at < source.length; at += 1) {
+    if (source.startsWith('/*', at)) {
+      const end = source.indexOf('*/', at + 2);
+      at = end < 0 ? source.length - 1 : end + 1;
+      continue;
+    }
     if (source[at] === '{') depth += 1;
     if (source[at] === '}') { depth -= 1; if (depth === 0) { close = at; break; } }
   }
@@ -22,7 +27,16 @@ export function portSubset(source: string, entityId: string, functions: readonly
   const members: string[] = [];
   let current = '';
   let level = 0;
-  for (const char of source.slice(open + 1, close)) {
+  const body = source.slice(open + 1, close);
+  for (let at = 0; at < body.length; at += 1) {
+    if (body.startsWith('/*', at)) {
+      const end = body.indexOf('*/', at + 2);
+      const stop = end < 0 ? body.length : end + 2;
+      current += body.slice(at, stop);
+      at = stop - 1;
+      continue;
+    }
+    const char = body[at] as string;
     current += char;
     if ('({[<'.includes(char)) level += 1;
     if (')}]>'.includes(char) && !(char === '>' && current.endsWith('=>'))) level -= 1;

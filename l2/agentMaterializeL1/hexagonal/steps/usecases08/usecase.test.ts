@@ -137,6 +137,32 @@ void test('d1_477 s2: the port of the package has only the functions the def use
   assert.match(portSubset(port, 'Book', ['read_byId', 'update']), /Changes a book[\s\S]*update\(/u);
 });
 
+void test('d1_477 s7c: a block comment does not split or close a port member', async () => {
+  const { portSubset } = await import('/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js');
+  const note = (name: string): string => `  /** ${name}: a note; an open ( and a < and a } and a { stay in the comment. */\n`;
+  const member = (name: string): string => `${note(name)}  ${name}(id: string): Promise<ShelfRecord | null>;\n`;
+  const port = `export interface ShelfRecord { id: string }\nexport interface ShelfPort {\n${member('read_byId')}${member('list_open')}${member('update')}}\n`;
+  const one = portSubset(port, 'Shelf', ['list_open']);
+  assert.match(one, /a note; an open \( and a < and a \} and a \{ stay in the comment\. \*\/\n  list_open\(id: string\): Promise<ShelfRecord \| null>;/u);
+  assert.doesNotMatch(one, /read_byId\(/u);
+  assert.doesNotMatch(one, /update\(/u);
+  const three = portSubset(port, 'Shelf', ['read_byId', 'list_open', 'update']);
+  assert.deepEqual([...three.matchAll(/\b(read_byId|list_open|update)\(/gu)].map(hit => hit[1]), ['read_byId', 'list_open', 'update']);
+  assert.match(portSubset(port, 'Shelf', ['absent']), /export interface ShelfPort \{\n\}/u);
+  const def = {
+    ...DEF,
+    usecaseId: 'ListOpenShelves',
+    reads: [{ as: 'rows', entity: 'Shelf', store: 'table', capability: 'list.open', port: 'ShelfPort', function: 'list_open' }],
+    writes: [],
+    events: [],
+    checks: [],
+    computes: [],
+  } as L1UsecaseDef;
+  const packed = usecasePackage({ def, project: PROJECT, moduleName: MODULE, portSources: { Shelf: port }, events: [], rules: {} });
+  assert.match(packed, /# Ports you may call[\s\S]*list_open\(id: string\): Promise<ShelfRecord \| null>;/u);
+  assert.doesNotMatch(packed, /read_byId\(/u);
+});
+
 void test('d1_477 s2ccb r1: the loop repairs a body that reads a computed derived the def does not cite, and accepts the one that cites it', async () => {
   const moduleName = 'accounts';
   const defs = (value: unknown): string => `export const definition = ${JSON.stringify(value, null, 2)} as const;\n`;
