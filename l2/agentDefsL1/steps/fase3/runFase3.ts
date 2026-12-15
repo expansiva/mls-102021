@@ -2,7 +2,7 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
-import { findRoute, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { findRoute, readInventoryFromRelease, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { legacyDefFiles } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
@@ -10,7 +10,9 @@ import { L1_DEFS_SCHEMA_VERSION, type L1Authority, type L1Call, type L1EndpointD
 import { askUnit, inFlight, planWave, roundSettled, waitingReason, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { closeRoute } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
 import { l4NamesFrom, levelTexts, removeStaleDefs } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
-import { reportToImprove, type Fase3ImproveReport } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
+import { readL4Revision, reportToImprove, type Fase3ImproveReport } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
+import { routeSliceInput, sliceChanges, sliceOf, usecaseSliceInput, type Slice } from '/_102021_/l2/agentDefsL1/steps/fase3/l4Slice.js';
+import { needContent, settleAnswer, type SettleResult } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
 import { gapFamily, generationUnfinishedOf, groupGaps, l4KindsOf, groupOf, missingDefinitionOf, type GapGroup4, type L4Kinds, type RouteGap } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
 import {
   WRITE_DECISION,
@@ -45,6 +47,7 @@ import {
 import {
   WRITE_USECASE,
   WRITE_USECASE_PARAMETERS,
+  checkUsecase,
   parseWriteUsecase,
   renderUsecase,
   renderUsecasePackage,
@@ -88,6 +91,32 @@ export interface Fase3RouteRow {
   cost?: number;
   /** Model calls of this route, summed from its own file. Not the endpoint `calls` list. */
   modelCalls?: number;
+  /** d1_476: the direct slice of the L4 of the answer kept here, and the L4 revision it was given on. */
+  slice?: Slice;
+  l4Revision?: string;
+  /** How the answer of a route asked again was settled against the earlier one. */
+  settle?: RouteSettle;
+}
+
+export interface RouteSettle {
+  keep: 'prior' | 'new';
+  contentSame: boolean;
+  hadGap: boolean;
+  directChanges: string[];
+  withoutDirectCause: boolean;
+  changedNeeds: string[];
+  /** `found`: the slice of before came from the slice recorded or from the copy of the L4 of that revision; `missing`: there was none, and everything counts as changed. */
+  before: 'recorded' | 'copy' | 'same L4' | 'missing';
+  /** `keep=<route>` gave the earlier answer back. */
+  explicit?: boolean;
+}
+
+/** The earlier answer of a route, kept in its unit while a new one is asked (`keep=<route>` gives it back). */
+export interface PriorAnswer {
+  needs: L1Need[];
+  gaps: NonNullable<L1EndpointDef['gaps']>;
+  slice?: Slice;
+  revision: string;
 }
 
 export interface Fase3UsecaseRow {
@@ -102,6 +131,8 @@ export interface Fase3UsecaseRow {
   modelCalls?: number;
   /** Settled by an earlier round and kept by this one: its calls are not this round's (the cap counts the round's own). */
   carried?: boolean;
+  /** d1_476: why it is asked again (`extend`) although its decision holds. */
+  redo?: string;
   def?: L1UsecaseDef;
 }
 
@@ -135,6 +166,9 @@ export interface Fase3State {
   routes: Fase3RouteRow[];
   decision?: Fase3Decision;
   usecases?: Fase3UsecaseRow[];
+  /** d1_476: the L4 revision of this round (the answers kept or given now are on it), and the one the answers of the round before were on. */
+  l4Revision?: string;
+  fromL4Revision?: string;
 }
 
 export interface Fase3Decision {
@@ -147,6 +181,8 @@ export interface Fase3Decision {
   gapGroups?: GapGroup[];
   /** The needs the decision was made on: `endpoint\nneedId` → hash of the need. A later round keeps the decision while the needs of the routes without a gap are the same. */
   basis?: Record<string, string>;
+  /** 2: the basis is the content of the needs (d1_476); an earlier one was made with the purpose in it and is made again. */
+  basisV?: number;
   /** The decision of an earlier round, kept by this one: its calls are not this round's (the cap counts the round's own). */
   carried?: boolean;
   model?: string;
@@ -162,7 +198,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const tokens = tokenize(userPrompt);
   if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1 <module> /fase3.');
   // `routes=<id>,<id>` names the routes to redo (the others keep their saved answer); `dry` plans the round and sends nothing.
-  const bareOption = tokens[2] === 'dry' || tokens[2] === 'redecide' || tokens[2] === 'noimprove' || /^calls=\d+$/u.test(tokens[2] ?? '') || /^lost=\S+$/u.test(tokens[2] ?? '');
+  const bareOption = tokens[2] === 'dry' || tokens[2] === 'redecide' || tokens[2] === 'noimprove' || /^keep=\S+$/u.test(tokens[2] ?? '') || /^calls=\d+$/u.test(tokens[2] ?? '') || /^lost=\S+$/u.test(tokens[2] ?? '');
   const options = tokens.slice(bareOption ? 2 : 3);
   const namedArg = options.find(item => item.startsWith('routes='));
   const dry = options.includes('dry');
@@ -175,8 +211,11 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const cap = capArg ? Number(capArg.slice('calls='.length)) : undefined;
   // `lost=<unit>,<unit>`: the task that held the answer of that unit's prompt is gone. Explicit, never automatic: the call stays counted as paid, the unit is freed to be asked once more.
   const lostArg = options.find(item => /^lost=\S+$/u.test(item));
+  // `keep=<route>,<route>`: the route keeps its earlier answer (d1_476): explicit and recorded, after the report said its content changed with no direct cause.
+  const keepArg = options.find(item => /^keep=\S+$/u.test(item));
+  const keepNames = keepArg ? keepArg.slice('keep='.length).split(',').filter(Boolean) : [];
   const lostNames = lostArg ? lostArg.slice('lost='.length).split(',').filter(Boolean) : [];
-  const unknownOption = options.find(item => item !== 'dry' && item !== 'redecide' && item !== 'noimprove' && !item.startsWith('routes=') && !/^calls=\d+$/u.test(item) && !/^lost=\S+$/u.test(item));
+  const unknownOption = options.find(item => item !== 'dry' && item !== 'redecide' && item !== 'noimprove' && !/^keep=\S+$/u.test(item) && !item.startsWith('routes=') && !/^calls=\d+$/u.test(item) && !/^lost=\S+$/u.test(item));
   if (unknownOption) return refusalIntents(agent, context, `Unexpected extra argument: ${unknownOption}.`);
   // A dry run writes nothing, and freeing a lost unit writes its file: the two do not go together.
   if (dry && lostArg) return refusalIntents(agent, context, '`dry` writes nothing and `lost=` frees a unit: use one of them.');
@@ -197,6 +236,10 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const previous = await readState(project, moduleName);
   const lost = await freeLostUnits(project, moduleName, lostNames, inventory, previous);
   if (typeof lost === 'string') return refusalIntents(agent, context, lost);
+  if (keepNames.length && !dry) {
+    const refused = await keepEarlierAnswers(project, moduleName, keepNames, previous);
+    if (refused) return refusalIntents(agent, context, refused);
+  }
   if (replay) return replayRoutes(agent, context, inventory, previous, moduleName, project);
   if (only && !inventory.routes.some(item => item.routeId === only)) return refusalIntents(agent, context, `Unknown route: ${only}`);
   const named = new Set((namedArg ?? '').slice('routes='.length).split(',').filter(Boolean));
@@ -221,6 +264,9 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
       return [opened(agent, context, moduleName, project), addStep(context, closedStep(JSON.stringify({ moduleName, project }), reason), true)];
     }
   }
+  // d1_476: the L4 revision of this round, and the one the answers kept from the round before were given on.
+  const l4Now = await readL4Revision(project, moduleName);
+  const fromRevision = previous?.l4Revision ?? previous?.improve?.baseRevision ?? '';
   const state: Fase3State = {
     generatedBy: 'agentDefsL1',
     moduleName,
@@ -232,6 +278,8 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     ...(noImprove ? { noImprove: true } : {}),
     ...(lost.length ? { lost } : {}),
     ...(previous?.removed?.length ? { removed: previous.removed } : {}),
+    l4Revision: l4Now,
+    ...(fromRevision ? { fromL4Revision: fromRevision } : {}),
     lastStep: 0,
     project,
     ...(only ? { only } : {}),
@@ -255,7 +303,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     if (lost.includes(row.routeId)) {
       // A route named to be redone, or whose contract changed, whose old call was lost: the old call was for another question, so the redo is a round of its own, with its own two calls.
       // A lost call of this same key (first wave of the round) keeps its count. What was paid stays in `cost` and `model`.
-      if ((named.has(row.routeId) || unit?.key !== row.key) && unit) await writeUnit(project, moduleName, routeShort(row.routeId), { ...emptyUnit(), cost: unit.cost, ...(unit.model ? { model: unit.model } : {}) });
+      if ((named.has(row.routeId) || unit?.key !== row.key) && unit) await writeUnit(project, moduleName, routeShort(row.routeId), { ...emptyUnit(), cost: unit.cost, ...(unit.model ? { model: unit.model } : {}), ...priorFor(previous, row.routeId, fromRevision, unit) });
       continue;
     }
     // The answers of an earlier run of this same route key are read already (the host ran the join before them): they are kept, not asked again.
@@ -263,7 +311,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
       keptUnits += 1;
       continue;
     }
-    await writeUnit(project, moduleName, routeShort(row.routeId), emptyUnit());
+    await writeUnit(project, moduleName, routeShort(row.routeId), { ...emptyUnit(), ...priorFor(previous, row.routeId, fromRevision, unit) });
   }
   if (keptUnits) {
     await mergeRouteFiles(state);
@@ -382,6 +430,8 @@ export async function afterFase3(
     const errors = checkNeeds(facts, parsed.needs, parsed.gaps);
     file.needs = parsed.needs;
     file.gaps = parsed.gaps.map(gap => stampGapCause(gap, facts.outputLeaves));
+    // A new answer is settled against the earlier one again (d1_476).
+    file.settled = false;
     file.attempts += 1;
     if (errors.length) {
       file.errors = errors;
@@ -480,6 +530,7 @@ async function beforeDecide(
   if (!wanted.length || decisionHolds(earlier, wanted)) {
     if (earlier.decision?.status !== 'accepted') earlier.decision = decisionState('accepted', 0, [], [], [], null);
     earlier.decision.basis = basisOf(earlier);
+    earlier.decision.basisV = 2;
     if (earlier.until === 'decide') earlier.active = false;
     await writeState(earlier);
     const next = await resumeSteps(context, earlier, step.prompt || '', true);
@@ -542,7 +593,7 @@ async function afterDecide(
       }
       return [done(context, parentStep, step, hookSequential, 'failed', errors.join('; '))];
     }
-    state.decision = { ...decisionState('accepted', attempts, [], parsed.decisions, parsed.samePurposePairs, call, parsed.gapGroups), basis: basisOf(state) };
+    state.decision = { ...decisionState('accepted', attempts, [], parsed.decisions, parsed.samePurposePairs, call, parsed.gapGroups), basis: basisOf(state), basisV: 2 };
     const report = decisionReport(parsed.decisions, parsed.samePurposePairs, state.decision.model, state.decision.cost, parsed.gapGroups);
     if (state.until === 'decide') {
       state.active = false;
@@ -670,6 +721,10 @@ async function afterUsecase(
       file.status = 'accepted';
       file.errors = [];
       file.def = reviewed.def;
+      // d1_476: what this use case was made on, to ask it again only when that changes.
+      file.slice = sliceOf(inventory, usecaseSliceInput(inventory, reviewed.def));
+      file.l4Revision = state.l4Revision ?? '';
+      file.served = Object.fromEntries(needs.map(need => [`${need.endpoint}\n${need.needId}`, needHash(need)]));
     }
   } catch (error) {
     file.attempts += 1;
@@ -932,10 +987,23 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
   const pending: string[] = [];
   const waiting: string[] = [];
   let settled = 0;
+  const ctx: SettleContext = { before: new Map() };
   for (const name of openUsecases(state)) {
     // A unit that is settled (accepted, or failed after two answers) is kept: it was paid for and a failure is not asked a third time.
     // A unit with a prompt in flight is kept too: it is not reset and not asked again. Anything else starts again.
     const unit = await readUnit(state.project, state.moduleName, usecaseShort(name));
+    // d1_476: an accepted use case is asked again, as an `extend`, when its direct slice of the L4 changed or when it no longer passes the conference of now.
+    const redo = unit?.status === 'accepted' ? await usecaseRedoReason(state, name, unit, ctx) : null;
+    if (unit && redo) {
+      const row = state.usecases?.find(item => item.name === name);
+      if (row) {
+        row.reason = 'extend';
+        row.redo = redo;
+      }
+      pending.push(name);
+      await writeUnit(state.project, state.moduleName, usecaseShort(name), { ...emptyUnit(), cost: unit.cost, ...(unit.model ? { model: unit.model } : {}) });
+      continue;
+    }
     if (unit?.status === 'accepted' || unit?.status === 'failed') {
       settled += 1;
       const kept = state.usecases?.find(row => row.name === name);
@@ -985,6 +1053,32 @@ async function resumeSteps(context: mls.msg.ExecutionContext, state: Fase3State,
   return null;
 }
 
+/**
+ * d1_476, why an accepted use case is asked again although its decision holds; null when it stays. The direct slice of its L4 now against the one recorded
+ * with it, or the one of the copy of the L4 of before; then the conference of now (`checkUsecase`) with the ports and the L4 of now, the net against keeping too much.
+ */
+async function usecaseRedoReason(state: Fase3State, name: string, unit: Fase3UnitFile, ctx: SettleContext): Promise<string | null> {
+  const def = unit.def;
+  if (!def) return null;
+  const now = await inventoryNow(state, ctx);
+  const nowSlice = sliceOf(now, usecaseSliceInput(now, def));
+  let beforeSlice: Slice | null = unit.slice ?? null;
+  if (!beforeSlice) {
+    const revision = unit.l4Revision ?? state.fromL4Revision ?? '';
+    if (revision && revision === state.l4Revision) beforeSlice = nowSlice;
+    else {
+      const copy = await inventoryBefore(state, ctx, revision);
+      if (copy) beforeSlice = sliceOf(copy, usecaseSliceInput(copy, def));
+    }
+  }
+  const changes = sliceChanges(beforeSlice, nowSlice);
+  if (changes.length) return `direct slice changed: ${changes.join(', ')}`;
+  const ports = await readPorts(state.project, state.moduleName);
+  const needs = needsOf(state).filter(need => state.decision?.decisions.some(item => item.usecase === name && item.endpoint === need.endpoint && item.needId === need.needId));
+  const errors = checkUsecase({ ...usecaseFacts(now, ports), needs, priorServes: def.serves }, def);
+  return errors.length ? `no longer passes the conference: ${errors[0]}` : null;
+}
+
 function openUsecases(state: Fase3State): string[] {
   const rows: Fase3UsecaseRow[] = [];
   const seen = new Set<string>();
@@ -1021,6 +1115,13 @@ interface Fase3UnitFile {
   answers?: unknown[];
   /** The route key the prompts of this unit were sent for (d1_475): a later run keeps the answers read for the same key instead of asking again. */
   key?: string;
+  /** d1_476: the earlier answer, the direct slice and revision of the answer kept, how it was settled, and (a use case) what it served. */
+  prior?: PriorAnswer;
+  slice?: Slice;
+  l4Revision?: string;
+  settled?: boolean;
+  settle?: RouteSettle;
+  served?: Record<string, string>;
 }
 
 function emptyUnit(): Fase3UnitFile {
@@ -1061,6 +1162,12 @@ async function readUnit(project: number, moduleName: string, shortName: string):
     ...(row.def ? { def: row.def } : {}),
     ...(Array.isArray(row.answers) ? { answers: row.answers } : {}),
     ...(typeof row.key === 'string' ? { key: row.key } : {}),
+    ...(row.prior ? { prior: row.prior } : {}),
+    ...(row.slice ? { slice: row.slice } : {}),
+    ...(typeof row.l4Revision === 'string' ? { l4Revision: row.l4Revision } : {}),
+    ...(row.settled ? { settled: true } : {}),
+    ...(row.settle ? { settle: row.settle } : {}),
+    ...(row.served ? { served: row.served } : {}),
   };
 }
 
@@ -1068,11 +1175,75 @@ async function writeUnit(project: number, moduleName: string, shortName: string,
   await writeText(unitInfo(project, moduleName, shortName), `${JSON.stringify(unit, null, 2)}\n`);
 }
 
+/** What the settling reads more than once in a join: the inventory of now and the one of each revision of before. */
+interface SettleContext {
+  now?: ModuleInventory;
+  before: Map<string, ModuleInventory | null>;
+}
+
+async function inventoryNow(state: Fase3State, ctx: SettleContext): Promise<ModuleInventory> {
+  ctx.now ??= await readInventoryFromStor(state.project, state.moduleName);
+  return ctx.now;
+}
+
+async function inventoryBefore(state: Fase3State, ctx: SettleContext, revision: string): Promise<ModuleInventory | null> {
+  if (!revision) return null;
+  if (!ctx.before.has(revision)) ctx.before.set(revision, await readInventoryFromRelease(state.project, state.moduleName, revision));
+  return ctx.before.get(revision) ?? null;
+}
+
+/** The use cases a route calls, by the decision of the round (their definitions are on the disk or in the round). */
+async function usecasesOfRoute(state: Fase3State, routeId: string): Promise<L1UsecaseDef[]> {
+  const out: L1UsecaseDef[] = [];
+  for (const name of new Set((state.decision?.decisions ?? []).filter(item => item.endpoint === routeId).map(item => item.usecase))) {
+    const def = state.usecases?.find(row => row.name === name)?.def ?? await readUsecaseDef(state.project, state.moduleName, name);
+    if (def) out.push(def);
+  }
+  return out;
+}
+
+/**
+ * d1_476: the answer of a route asked again, against the earlier one. The earlier answer stays, whole, when the content is the same, neither has a gap and the
+ * direct slice of the L4 did not change; otherwise the new one enters, with the old `needId` where the content is the same. The slice of before is the one recorded
+ * with the earlier answer, or else computed from the copy the New Release keeps of the L4 of that revision; with neither, everything counts as changed.
+ */
+async function settleRoute(state: Fase3State, row: Fase3RouteRow, file: Fase3UnitFile, ctx: SettleContext): Promise<void> {
+  const prior = file.prior;
+  if (!prior || !file.needs) return;
+  const now = await inventoryNow(state, ctx);
+  const usecases = await usecasesOfRoute(state, row.routeId);
+  let before: RouteSettle['before'] = 'missing';
+  let beforeSlice: Slice | null = prior.slice ?? null;
+  if (beforeSlice) before = 'recorded';
+  else if (prior.revision && prior.revision === state.l4Revision) {
+    // The L4 is the one the earlier answer was given on: its slice is the one of the earlier answer read in the L4 of now.
+    beforeSlice = sliceOf(now, routeSliceInput(now, row.routeId, prior.needs, prior.gaps, usecases));
+    before = 'same L4';
+  } else {
+    const copy = await inventoryBefore(state, ctx, prior.revision);
+    if (copy) {
+      beforeSlice = sliceOf(copy, routeSliceInput(copy, row.routeId, prior.needs, prior.gaps, usecases));
+      before = 'copy';
+    }
+  }
+  const nowSlice = sliceOf(now, routeSliceInput(now, row.routeId, file.needs, file.gaps ?? [], usecases));
+  const result: SettleResult = settleAnswer({ oldNeeds: prior.needs, oldGaps: prior.gaps, newNeeds: file.needs, newGaps: file.gaps ?? [], directChanges: sliceChanges(beforeSlice, nowSlice) });
+  file.needs = result.needs;
+  file.gaps = result.gaps;
+  file.slice = result.keep === 'prior' ? beforeSlice ?? nowSlice : nowSlice;
+  file.l4Revision = state.l4Revision ?? '';
+  file.settled = true;
+  file.settle = { keep: result.keep, contentSame: result.contentSame, hadGap: result.hadGap, directChanges: result.directChanges, withoutDirectCause: result.withoutDirectCause, changedNeeds: result.changedNeeds, before };
+  await writeUnit(state.project, state.moduleName, routeShort(row.routeId), file);
+}
+
 async function mergeRouteFiles(state: Fase3State): Promise<void> {
+  const ctx: SettleContext = { before: new Map() };
   for (const row of state.routes) {
     if (row.reason === 'kept') continue;
     const file = await readUnit(state.project, state.moduleName, routeShort(row.routeId));
     if (!file) continue;
+    if (file.status === 'accepted' && file.prior && !file.settled) await settleRoute(state, row, file, ctx);
     row.attempts = file.attempts;
     row.modelCalls = file.calls;
     row.errors = file.errors;
@@ -1083,6 +1254,9 @@ async function mergeRouteFiles(state: Fase3State): Promise<void> {
     row.cost = file.cost;
     if (file.unavailable) row.unavailable = file.unavailable;
     if (file.ready !== undefined) row.ready = file.ready;
+    if (file.slice) row.slice = file.slice;
+    if (file.l4Revision) row.l4Revision = file.l4Revision;
+    if (file.settle) row.settle = file.settle;
   }
 }
 
@@ -1223,8 +1397,9 @@ function basisOf(state: Fase3State): Record<string, string> {
   return basis;
 }
 
+// The hash of a need is its content (d1_476), never its purpose or its `needId`: the words of the model are not what the decision was made on.
 function needHash(need: DecisionNeed): string {
-  return routeReuseKey(JSON.stringify({ purpose: need.purpose, params: need.params, wants: need.wants, writes: need.writes, rules: need.rules }), '');
+  return needContent({ params: need.params, wants: need.wants, writes: need.writes, rules: need.rules, paging: null });
 }
 
 /** The saved decision goes into a round where a route is asked again: it is kept while the needs of the routes without a gap are the ones it decided. */
@@ -1232,7 +1407,7 @@ function carriedDecision(previous: Fase3State | null, everyRouteKept: boolean): 
   if (!previous?.decision) return undefined;
   // With every route kept the decision goes on as it is (whatever its status); with a route asked again only an accepted one is kept.
   if (previous.decision.status !== 'accepted') return everyRouteKept ? { ...previous.decision, carried: true } : undefined;
-  return { ...previous.decision, carried: true, basis: previous.decision.basis ?? basisOf(previous) };
+  return { ...previous.decision, carried: true, basisV: 2, basis: previous.decision.basisV === 2 && previous.decision.basis ? previous.decision.basis : basisOf(previous) };
 }
 
 function decisionHolds(state: Fase3State, needs: readonly DecisionNeed[]): boolean {
@@ -1437,6 +1612,35 @@ async function replayRoutes(
     opened(agent, context, moduleName, project),
     addStep(context, closedStep(prompt, [`replay ${passed} of ${routes.length} routes pass the current conference`, ...verdicts].join('\n')), true),
   ];
+}
+
+/** `keep=<route>`: the earlier answer of the route, kept in its unit and in the state, is the answer again. Refuses a route that has none. */
+async function keepEarlierAnswers(project: number, moduleName: string, names: readonly string[], previous: Fase3State | null): Promise<string | null> {
+  if (!previous) return 'keep= needs a saved fase3.json.';
+  for (const name of names) {
+    const row = previous.routes.find(item => item.routeId === name);
+    const unit = row ? await readUnit(project, moduleName, routeShort(name)) : null;
+    if (!row || !unit?.prior) return `keep=${name}: no earlier answer of that route is kept.`;
+    unit.needs = unit.prior.needs;
+    unit.gaps = unit.prior.gaps;
+    if (unit.prior.slice) unit.slice = unit.prior.slice;
+    unit.settled = true;
+    unit.settle = { keep: 'prior', contentSame: false, hadGap: false, directChanges: [], withoutDirectCause: false, changedNeeds: [], before: 'recorded', explicit: true };
+    await writeUnit(project, moduleName, routeShort(name), unit);
+    row.needs = unit.prior.needs;
+    row.gaps = unit.prior.gaps;
+    if (unit.prior.slice) row.slice = unit.prior.slice;
+    row.settle = unit.settle;
+  }
+  await writeState(previous);
+  return null;
+}
+
+/** The earlier answer of a route, from the round before or from the unit (a round that did not settle it): kept in the unit while the model is asked again. */
+function priorFor(previous: Fase3State | null, routeId: string, fromRevision: string, unit: Fase3UnitFile | null): { prior?: PriorAnswer } {
+  const row = previous?.routes.find(item => item.routeId === routeId && item.needs?.length);
+  if (row?.needs) return { prior: { needs: row.needs, gaps: row.gaps ?? [], ...(row.slice ? { slice: row.slice } : {}), revision: row.l4Revision ?? fromRevision } };
+  return unit?.prior ? { prior: unit.prior } : {};
 }
 
 function routeRow(routeId: string, page: string, key: string, previous: Fase3State | null, named: boolean): Fase3RouteRow {

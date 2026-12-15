@@ -63,6 +63,15 @@ export function readingsByCause(readings: readonly ReadingRow[], kinds: L4Kinds)
   return { improve, outside };
 }
 
+/** The L4 revision of now, the one the Improve compares; empty when it cannot be read (the callers say so in their report). */
+export async function readL4Revision(project: number, moduleName: string): Promise<string> {
+  try {
+    return (await revisionReader(project, moduleName)).trim();
+  } catch {
+    return '';
+  }
+}
+
 /** One suggestion per group of the L4 (priority `must`: the gap is confirmed by code and the route answers an error because of it) and one per reading. */
 export function contributionsOf(
   moduleName: string,

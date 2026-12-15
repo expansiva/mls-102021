@@ -181,6 +181,37 @@ export async function readInventoryFromStor(project: number, moduleName: string)
   return inventoryFromFiles(found);
 }
 
+/**
+ * The inventory of the L4 as it was in a revision: the copy the New Release keeps in `<module>/pipeline/releases/<revision>/l4` (root and `ontology/`),
+ * read like the L4 of now, with the contracts of now. One set at a time: the copy and the L4 of now together would mix. Null when the copy is not in the stor.
+ */
+export async function readInventoryFromRelease(project: number, moduleName: string, revision: string): Promise<ModuleInventory | null> {
+  if (!/^[a-z][A-Za-z0-9]*$/u.test(moduleName)) throw new Error(`Invalid module name: ${moduleName}`);
+  if (!/^[A-Za-z0-9_-]+$/u.test(revision)) throw new Error(`Invalid revision: ${revision}`);
+  const files = mls.stor.files as Record<string, StorFile | undefined>;
+  const root = `${moduleName}/pipeline/releases/${revision}/l4`;
+  const found: DefsFile[] = [];
+  let copyFiles = 0;
+  for (const file of Object.values(files)) {
+    if (!file || Number(file.project) !== project || file.status === 'deleted') continue;
+    if (file.extension !== '.defs.ts' || !file.shortName) continue;
+    const folder = String(file.folder || '');
+    const level = Number(file.level);
+    const copy = level === 4 && (folder === root || folder === `${root}/ontology`);
+    const contract = level === 2 && folder === `${moduleName}/web/contracts`;
+    if (!copy && !contract) continue;
+    // The copy is read as the L4 of the module: `l4/<module>/<relative>`.
+    const path = copy ? `l4/${moduleName}${folder.slice(root.length)}/${file.shortName}.defs.ts` : `l${level}/${folder}/${file.shortName}.defs.ts`;
+    const text = await readStorText(file, path);
+    if (!text) continue;
+    if (copy) copyFiles += 1;
+    found.push({ path, text });
+  }
+  if (!copyFiles) return null;
+  found.sort((a, b) => a.path.localeCompare(b.path, 'en'));
+  return inventoryFromFiles(found);
+}
+
 export function findRoute(inventory: ModuleInventory, routeId: string): InventoryRoute {
   const matches = inventory.routes.filter(item => item.routeId === routeId || item.routeId === `${inventory.moduleName}.${routeId}`);
   if (matches.length !== 1) throw new Error(`Unknown route: ${routeId}`);

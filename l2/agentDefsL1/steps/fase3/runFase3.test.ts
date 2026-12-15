@@ -147,7 +147,7 @@ function seedModule(files: Record<string, StoredFile>, contract = CONTRACT): voi
   seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'rows', extension: '.defs.ts' }, contract);
   seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Widget', extension: '.defs.ts' }, ENTITY);
   seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Note', extension: '.defs.ts' }, OTHER);
-  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'rules', extension: '.defs.ts' }, 'export const definition = { "rules": [ { "ruleId": "keep", "text": "Keep the code" } ] } as const;\n');
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'rules', extension: '.defs.ts' }, 'export const definition = { "rules": { "keep": "Keep the code", "unused": "A rule nobody cites" } } as const;\n');
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'WidgetPort', extension: '.defs.ts' }, PORT);
 }
 
@@ -1670,8 +1670,11 @@ void test('d1_475 s6: the saved decision holds when the asked route comes back w
   assert.match(JSON.stringify(same.intents), /decision kept/);
   // The calls of the decision of an earlier round are not this round's: the cap counts the round's own.
   assert.equal(same.state?.calls, 0);
-  // Another need, no gap: the decision is asked again.
-  const other = await secondRound([{ ...goodLoad[0], purpose: 'List every widget with its code' }]);
+  // Other words for the same need (d1_476: the purpose is not content): the decision holds.
+  const words = await secondRound([{ ...goodLoad[0], purpose: 'List every widget with its code' }]);
+  assert.equal(words.promptAsked, false);
+  // Another need, no gap (the rules it applies changed): the decision is asked again.
+  const other = await secondRound([{ ...goodLoad[0], rules: [] }]);
   assert.equal(other.promptAsked, true);
   assert.equal(other.state?.decision, undefined);
 });
@@ -1813,4 +1816,150 @@ void test('d1_475 s6b: a route whose contract changed and whose old call was los
   assert.deepEqual(fan.executionMode.args, [`${MODULE}.rows.load`]);
   const fresh = JSON.parse(round.host.files[unitKey].content) as { calls: number; attempts: number; cost: number };
   assert.deepEqual([fresh.calls, fresh.attempts, fresh.cost], [0, 0, 0.4]);
+});
+
+// ---- d1_476 s1 and s2: the answer asked again against the earlier one, by the direct slice of the L4 ----
+
+type Host = { files: Record<string, StoredFile> };
+const l4Key = (folder: string, shortName: string): string => fileKey({ project: PROJECT, level: 4, folder, shortName, extension: '.defs.ts' });
+
+/** The copy the New Release keeps of the L4 of a revision: the root and `ontology/` of the module, under `pipeline/releases/<revision>/l4`. */
+function seedCopy(host: Host, revision: string): void {
+  for (const file of Object.values(host.files)) {
+    if (file.level !== 4 || (file.folder !== MODULE && file.folder !== `${MODULE}/ontology`)) continue;
+    seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/pipeline/releases/${revision}/l4${file.folder === MODULE ? '' : '/ontology'}`, shortName: file.shortName, extension: '.defs.ts' }, file.content);
+  }
+}
+
+interface L4Round {
+  round: Awaited<ReturnType<typeof wholeRound>>;
+  state: Fase3State;
+  opened: mls.msg.AgentIntent[];
+  joined: mls.msg.AgentIntent[];
+  next: mls.msg.AgentIntent[];
+  before: Fase3State;
+}
+
+/** A whole round on `rev1`, the L4 changed, and a round on `rev2` that asks every route again with the answers given. */
+async function l4Round(options: { mutate: (host: Host) => void; load?: unknown[]; save?: unknown[]; copy?: boolean; sameRevision?: boolean }): Promise<L4Round> {
+  let revision = 'rev1';
+  useRevisionReader(async () => revision);
+  try {
+    const round = await wholeRound();
+    const before = (await readState(PROJECT, MODULE))!;
+    if (options.copy !== false) seedCopy(round.host, 'rev1');
+    options.mutate(round.host);
+    if (!options.sameRevision) revision = 'rev2';
+    const command = `${round.command} calls=20`;
+    const opened = await round.agent.beforePromptImplicit!(meta(), context(command), command);
+    const fan = stepOf(opened, 'fase3-route');
+    for (const [routeId, needs] of [[`${MODULE}.rows.save`, options.save ?? goodSave], [`${MODULE}.rows.load`, options.load ?? goodLoad]] as const) {
+      await round.agent.afterPromptStep!(meta(), context(''), parent(), { ...fan, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+    }
+    const joined = await round.agent.beforePromptStep!(meta(), context(''), parent(), stepOf(opened, 'fase3-join'), 3);
+    const decide = joined.find(item => isPlan(item, 'fase3-decide')) as { step: mls.msg.AIAgentStep } | undefined;
+    const next = decide ? await round.agent.beforePromptStep!(meta(), context(''), parent(), decide.step, 4) : [];
+    return { round, state: (await readState(PROJECT, MODULE))!, opened, joined, next, before };
+  } finally {
+    useRevisionReader(async () => 'rev-test');
+  }
+}
+
+const otherWords = (need: Record<string, unknown>, id: string) => [{ ...need, needId: id, purpose: 'Other words for the same thing' }];
+const touchNote = (host: Host): void => {
+  const key = l4Key(`${MODULE}/ontology`, 'Note');
+  host.files[key].content = host.files[key].content.replace('"text": { "type": "string", "required": true }', '"text": { "type": "string", "required": true }, "extra": { "type": "string" }');
+};
+const touchKeep = (host: Host): void => {
+  const key = l4Key(MODULE, 'rules');
+  host.files[key].content = host.files[key].content.replace('Keep the code', 'Keep the code, trimmed');
+};
+
+void test('d1_476 s2: the answer comes back the same and nothing the route uses directly changed: the earlier answer stays, whole (needId and words included)', async () => {
+  const run = await l4Round({ mutate: touchNote, load: otherWords(goodLoad[0], 'listAgain'), save: otherWords(goodSave[0], 'saveAgain') });
+  for (const row of run.state.routes) {
+    const old = run.before.routes.find(item => item.routeId === row.routeId)!;
+    assert.deepEqual(row.needs, old.needs, `${row.routeId}: byte for byte the earlier answer`);
+    assert.equal(row.settle?.keep, 'prior');
+    assert.equal(row.settle?.before, 'copy');
+    assert.deepEqual(row.settle?.directChanges, []);
+    assert.equal(row.l4Revision, 'rev2');
+  }
+  // The decision holds, with no model call, and nothing asks the use cases again.
+  assert.equal(run.next.some(item => item.type === 'prompt_ready'), false);
+  assert.equal(run.next.some(item => isPlan(item, 'fase3-usecase')), false);
+});
+
+void test('d1_476 s2: the rule the route cites changed: the new answer enters, with the old needId where the content is the same, and the use cases that cite it are asked again', async () => {
+  const run = await l4Round({ mutate: touchKeep, load: otherWords(goodLoad[0], 'listAgain'), save: otherWords(goodSave[0], 'saveAgain') });
+  for (const row of run.state.routes) {
+    assert.equal(row.settle?.keep, 'new');
+    assert.deepEqual(row.settle?.directChanges, ['rule:keep'], `${row.routeId}: the text of the rule it cites`);
+    assert.equal(row.settle?.withoutDirectCause, false);
+    assert.equal(row.needs?.[0].purpose, 'Other words for the same thing', 'the new answer entered');
+    assert.match(row.needs?.[0].needId ?? '', /^(list|save)$/u, 'with the old needId');
+  }
+  // The use cases cite `keep` in their checks: they are asked again, as an `extend`.
+  assert.equal(run.state.usecases?.every(row => row.reason === 'extend' && /direct slice changed: rule:keep/u.test(row.redo ?? '')), true, JSON.stringify(run.state.usecases?.map(row => [row.name, row.reason, row.redo])));
+  assert.equal(run.next.some(item => isPlan(item, 'fase3-usecase')), true);
+});
+
+void test('d1_476 s2: the content changed and nothing direct did: the new answer enters and the route is marked for reading', async () => {
+  const run = await l4Round({ mutate: touchNote, load: [{ ...goodLoad[0], rules: [] }] });
+  const load = run.state.routes.find(row => row.routeId.endsWith('.load'))!;
+  assert.equal(load.settle?.keep, 'new');
+  assert.equal(load.settle?.withoutDirectCause, true);
+  assert.deepEqual(load.settle?.changedNeeds, ['list']);
+  assert.deepEqual(load.needs?.[0].rules, []);
+  // The other route kept its answer.
+  assert.equal(run.state.routes.find(row => row.routeId.endsWith('.save'))?.settle?.keep, 'prior');
+});
+
+void test('d1_476 s1: the revision of the answers has no copy on the disk: everything counts as changed, and the row says so', async () => {
+  const run = await l4Round({ mutate: touchNote, copy: false });
+  for (const row of run.state.routes) {
+    assert.equal(row.settle?.before, 'missing');
+    assert.equal(row.settle?.keep, 'new');
+    assert.deepEqual(row.settle?.directChanges, ['(no slice of the L4 of before)']);
+  }
+});
+
+void test('d1_476 s2: the round records the L4 revision, and a route with a gap always receives the new answer', async () => {
+  const run = await l4Round({ mutate: touchNote, load: goodLoad, save: goodSave });
+  assert.equal(run.before.l4Revision, 'rev1');
+  assert.equal(run.state.l4Revision, 'rev2');
+  assert.equal(run.state.fromL4Revision, 'rev1');
+  assert.ok(Object.keys(run.state.routes[0].slice ?? {}).length > 0, 'the direct slice is recorded with the answer');
+});
+
+void test('d1_476 s2: a use case kept that no longer passes the conference of now (a port function that left) is asked again as an extend', async () => {
+  // Same L4 revision: only the port changed. The routes are asked again (the port is in their key) and come back the same.
+  const run = await l4Round({
+    sameRevision: true,
+    mutate: host => {
+      const key = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'WidgetPort', extension: '.defs.ts' });
+      host.files[key].content = host.files[key].content.replaceAll('loadById', 'loadOther');
+    },
+  });
+  assert.equal(run.state.routes.every(row => row.settle?.keep === 'prior'), true);
+  const redone = (run.state.usecases ?? []).filter(row => /no longer passes the conference/u.test(row.redo ?? ''));
+  assert.ok(redone.length > 0, JSON.stringify(run.state.usecases?.map(row => [row.name, row.reason, row.redo])));
+  assert.equal(run.next.some(item => isPlan(item, 'fase3-usecase')), true);
+});
+
+void test('d1_476 s2: keep=<route> gives the earlier answer back, explicit and recorded, and refuses a route with none', async () => {
+  const run = await l4Round({ mutate: touchNote, load: [{ ...goodLoad[0], rules: [] }] });
+  const load = run.state.routes.find(row => row.routeId.endsWith('.load'))!;
+  assert.equal(load.settle?.withoutDirectCause, true);
+  const command = `${run.round.command} keep=${MODULE}.rows.load`;
+  // Nothing was asked in the round before this one: the state is the one the reading was done on.
+  const out = await run.round.agent.beforePromptImplicit!(meta(), context(command), command);
+  const state = await readState(PROJECT, MODULE);
+  const kept = state!.routes.find(row => row.routeId.endsWith('.load'))!;
+  const old = run.before.routes.find(row => row.routeId.endsWith('.load'))!;
+  assert.deepEqual(kept.needs, old.needs, 'the earlier answer is the answer again');
+  assert.equal(kept.settle?.explicit, true);
+  assert.equal(out.some(item => item.type === 'prompt_ready'), false);
+  const none = await run.round.agent.beforePromptImplicit!(meta(), context(`${run.round.command} keep=${MODULE}.rows.nothing`), `${run.round.command} keep=${MODULE}.rows.nothing`);
+  assert.match(JSON.stringify(none), /no earlier answer of that route is kept/);
 });
