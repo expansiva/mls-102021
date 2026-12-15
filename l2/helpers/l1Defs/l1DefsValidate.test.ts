@@ -56,7 +56,7 @@ function usecase(): L1UsecaseDef {
     output: { rows: { type: 'Item[]' } },
     actor: { id: 'string' },
     reads: [{ as: 'rows', entity: 'Item', store: 'itemStore', capability: 'list', port: 'ItemPort', function: 'locate_byColumn' }],
-    checks: [{ rule: 'rule.list', when: 'the row is missing', error: 404 }],
+    checks: [{ grant: 'manage', when: 'the row is missing', error: 404 }],
     computes: [],
     writes: [],
     events: [],
