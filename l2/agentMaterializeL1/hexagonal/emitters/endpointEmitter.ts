@@ -1,0 +1,120 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/emitters/endpointEmitter.ts" enhancement="_blank"/>
+
+import type { L1Call, L1EndpointDef, L1EndpointFile, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { frameLanguage, unavailableMessage } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/unavailableMessage.js';
+
+/**
+ * d1_477 s1. The `.ts` of an endpoint def (one page, several routes), written by code. It checks the shape of the input and the actor and the grants of the route (what
+ * does not depend on data), builds the actor of the session, calls the use cases of the def with their `args` and builds the output from the `output` of the def.
+ * It holds no business rule and no port. A route that is `unavailable` only answers the error of its def.
+ */
+export interface EndpointEmitInput {
+  file: L1EndpointFile;
+  moduleName: string;
+  project: number;
+  /** The use cases the routes call, by name: the endpoint needs to know which ones write and which inputs they require. */
+  usecases: ReadonlyMap<string, L1UsecaseDef>;
+  /** `userLanguage` of the module (`pt-BR`): the language of the message of a route that cannot answer. */
+  language: string | undefined;
+}
+
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+const literal = (value: unknown): string => JSON.stringify(value);
+
+export function usecaseFunctionName(usecaseName: string): string {
+  return lowerFirst(usecaseName);
+}
+
+/** `a.b.c` → `a`, `rows[].id` stays whole: the first segment of a dotted source, which names the call whose result it reads. */
+function headOf(source: string): string {
+  const dot = source.indexOf('.');
+  return dot < 0 ? source : source.slice(0, dot);
+}
+
+function argExpression(source: string, calls: readonly L1Call[]): string {
+  if (source === 'session.actor') return 'actor';
+  if (source.startsWith('input.')) return `pick(params, ${literal(source.slice('input.'.length))})`;
+  if (source.startsWith('session.')) return `sessionValue(input.ctx, ${literal(source)})`;
+  const head = headOf(source);
+  const call = calls.find(item => item.as === head || item.needId === head);
+  if (!call) throw new Error(`the source ${source} names no earlier call`);
+  return `pick(results[${literal(call.as)}], ${literal(source.slice(head.length + 1))})`;
+}
+
+function inputShape(route: L1EndpointDef, usecases: ReadonlyMap<string, L1UsecaseDef>): { allowed: string[]; required: string[] } {
+  const allowed = new Set<string>();
+  const required = new Set<string>();
+  for (const need of route.needs) for (const param of need.params) if (param.from.startsWith('input.')) allowed.add(param.from.slice('input.'.length));
+  for (const call of route.calls) {
+    const def = call.usecase ? usecases.get(call.usecase.name) : undefined;
+    for (const [inputName, source] of Object.entries(call.args)) {
+      if (!source.startsWith('input.')) continue;
+      allowed.add(source.slice('input.'.length));
+      if (def?.input[inputName]?.required) required.add(source.slice('input.'.length));
+    }
+  }
+  return { allowed: [...allowed].sort(), required: [...required].sort() };
+}
+
+function handlerOf(route: L1EndpointDef, input: EndpointEmitInput, handlerName: string, contractsType: string): { code: string; usecases: string[] } {
+  const key = literal(route.route);
+  const outputType = `${contractsType}[${key}]['output']`;
+  if (route.status === 'unavailable' && route.unavailable) {
+    const language = frameLanguage(input.language);
+    const message = unavailableMessage(language, route.unavailable);
+    const code = [
+      `async function ${handlerName}(): Promise<BffResponse<${outputType}>> {`,
+      `  throw new AppError(${literal(route.unavailable.code)}, ${literal(message)}, ${route.unavailable.status}, ${literal(route.unavailable.details)});`,
+      '}',
+    ].join('\n');
+    return { code, usecases: [] };
+  }
+  if (route.status !== 'ready') throw new Error(`the route ${route.route} is ${route.status}: only a ready or an unavailable route has a .ts`);
+  const shape = inputShape(route, input.usecases);
+  const grants = [...new Set(route.authority.map(item => item.grant))].sort();
+  const lines: string[] = [
+    `async function ${handlerName}(input: IRequestEnvelope): Promise<BffResponse<${outputType}>> {`,
+    `  const roles = authorizeRoute(input, { actors: ${literal([...route.actors].sort())}, grants: ${literal(grants)} });`,
+    `  const params = checkInput(input.request.params, { allowed: ${literal(shape.allowed)}, required: ${literal(shape.required)} });`,
+    '  const actor = actorOf(input.ctx, roles);',
+    '  const results: Record<string, unknown> = {};',
+  ];
+  const used: string[] = [];
+  route.calls.forEach((call, index) => {
+    if (!call.usecase) throw new Error(`the call ${call.as} of ${route.route} has no use case`);
+    const def = input.usecases.get(call.usecase.name);
+    if (!def) throw new Error(`the use case ${call.usecase.name} of ${route.route} has no def`);
+    used.push(call.usecase.name);
+    const args = Object.entries(call.args).map(([name, source]) => `${literal(name)}: ${argExpression(source, route.calls.slice(0, index))}`);
+    const runner = def.writes.length > 0 ? 'callWrite' : 'callRead';
+    lines.push(`  results[${literal(call.as)}] = await ${runner}(input.ctx, ${usecaseFunctionName(call.usecase.name)}, { ${args.join(', ')} });`);
+  });
+  lines.push(`  const data = projectOutput(results, ${literal(route.output ?? {})}) as unknown as ${outputType};`);
+  lines.push('  return { ok: true, data, error: null };', '}');
+  return { code: lines.join('\n'), usecases: used };
+}
+
+export function emitEndpoint(input: EndpointEmitInput): string {
+  const { file, moduleName, project } = input;
+  const contractsType = `${upperFirst(file.page)}Contracts`;
+  const contractPath = `/${file.contract.replace(/\.defs\.ts$/u, '.defs.js')}`;
+  const handlers: Array<{ route: L1EndpointDef; name: string }> = file.routes.map(route => ({ route, name: `handle${upperFirst(route.route.split('.').pop() ?? route.route)}` }));
+  const bodies = handlers.map(item => handlerOf(item.route, input, item.name, contractsType));
+  const used = [...new Set(bodies.flatMap(item => item.usecases))].sort();
+  const anyReady = file.routes.some(route => route.status === 'ready');
+  const base = `/_${project}_/l1/${moduleName}`;
+  const lines: string[] = [
+    `/// <mls fileReference="_${project}_/l1/${moduleName}/layer_2_application/endpoints/${file.page}.ts" enhancement="_blank"/>`,
+    '',
+    `import { AppError, type BffResponse, type ControllerRoute${anyReady ? ', type IRequestEnvelope' : ''} } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`,
+    `import type { ${contractsType} } from '${contractPath}';`,
+  ];
+  if (anyReady) lines.push(`import { actorOf, authorizeRoute, callRead, callWrite, checkInput, pick, projectOutput, sessionValue } from '${base}/layer_1_external/assembly.js';`);
+  for (const name of used) lines.push(`import { ${usecaseFunctionName(name)} } from '${base}/layer_2_application/usecases/${name}.js';`);
+  lines.push('', 'export const routes: ControllerRoute[] = [');
+  for (const item of handlers) lines.push(`  { key: ${literal(item.route.route)}, handler: ${item.name} as never },`);
+  lines.push('];');
+  for (const body of bodies) lines.push('', body.code);
+  return `${lines.join('\n')}\n`;
+}
