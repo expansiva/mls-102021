@@ -3,14 +3,18 @@
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_REGISTER_AGENT_NAME, clip, errorText, parseM12StepInvocation, type M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
-import { readOptional, readUnitStatus, removeStorFile, stateReady, storExists, unproven, writeJson, writeSource, writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
+import { createReader, readAppEnv, readOptional, readUnitStatus, removeStorFile, stateReady, storExists, unproven, writeJson, writeSource, writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { compileDiagnostics, compileM12Files, isUnavailable } from '/_102021_/l2/agentMaterializeL1/helpers/m12Compile.js';
 import type { M12Context } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { moduleSpecifier, moduleTickFile, moduleTickSource, tickRecoveries, workflowFile, workflowTablesFromL4 } from '/_102021_/l2/agentMaterializeL1/emitters/workflowEmit.js';
 import { parseRegistrationRows, renderRegistration, type WakeRegistration } from '/_102021_/l2/agentMaterializeL1/emitters/emitPersistence.js';
 import { fileRef, infoOfRef, pageTestsFile, projectJsonFile, registrationFile, workflowWakeHandlerName, type M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
-import { loadRegistrationFiles, projectLockRef, reconcileL5Backend, runtimeProjectJsonRef, type L5ReconcileResult } from '/_102021_/l2/agentMaterializeL1/emitters/reconcileL5.js';
+import { storEntries } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
+import { hasHexagonalDefs } from '/_102021_/l2/agentMaterializeL1/hexagonal/hexagonalTypes.js';
+import { registerHexagonal } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/registerHexagonal.js';
+import { storCommitIo, storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
+import { loadRegistrationFiles, projectLockRef, reconcileL5Backend, runtimeProjectJsonRef, type L5ReconcileResult } from '/_102021_/l2/agentMaterializeL1/helpers/reconcileL5.js';
 
 export function createAgent(): IAgentAsync {
   return { agentName: M12_REGISTER_AGENT_NAME, agentProject: 102021, agentFolder: 'agentMaterializeL1/steps/register70', agentDescription: 'Register the materialized backend of the module in l5/project.json', visibility: 'private', beforePromptStep };
@@ -121,6 +125,11 @@ export async function writeWakeRegistration(ctx: M12Context, run: M12RunArgs): P
 }
 
 async function register(run: M12RunArgs): Promise<string> {
+  // d1_477: a module that has the def of an assembly is registered by its own path (by the type of its defs); the rest of this function is the old one.
+  if (hasHexagonalDefs(run.project, run.module, storEntries())) {
+    const io = storEndpointsIo(run.project);
+    return registerHexagonal({ project: run.project, moduleName: run.module, allowStructureStub: (await readAppEnv(run.project)) !== 'production', reader: io, read: createReader(run.project), commit: storCommitIo(run.project) });
+  }
   const { ctx } = await loadRun(run);
   const { project, module: moduleName } = run;
   // Only units in place are registered; a unit that is not ready is a pending in the reconcile result.

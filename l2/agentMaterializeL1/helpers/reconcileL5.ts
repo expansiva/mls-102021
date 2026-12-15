@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/emitters/reconcileL5.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/helpers/reconcileL5.ts" enhancement="_blank"/>
 
 /**
  * Pure L5 backend registration for one module. The caller passes the project
@@ -7,8 +7,8 @@
  */
 
 import { outputPathFromDefPath } from '/_102021_/l2/helpers/l1Defs/definition.js';
-import { M1_STUB_ERROR, parseCatalog } from '/_102021_/l2/agentMaterializeL1/emitters/catalog.js';
-import { busyDetail } from '/_102021_/l2/agentMaterializeL1/emitters/busy.js';
+import { M1_STUB_ERROR, parseCatalog } from '/_102021_/l2/agentMaterializeL1/helpers/catalog.js';
+import { busyDetail } from '/_102021_/l2/agentMaterializeL1/helpers/busy.js';
 
 /** Role comes from the promoted def's artifactType. Paths are not a classification. */
 export type L5PromotedRole = 'httpController' | 'table' | 'repositoryRegistration' | 'output';
@@ -22,6 +22,8 @@ export interface L5FileFact {
 const PROMOTION_ROLES = new Set<L5PromotedRole>(['httpController', 'table', 'repositoryRegistration']);
 
 export function roleFromArtifactType(artifactType: string): L5PromotedRole {
+  // d1_477: the endpoint of the hexagonal path (`l1Endpoint`, one page of routes) is the controller the runtime discovers. The old types keep their roles.
+  if (artifactType === 'l1Endpoint') return 'httpController';
   return PROMOTION_ROLES.has(artifactType as L5PromotedRole) ? artifactType as L5PromotedRole : 'output';
 }
 
@@ -85,6 +87,11 @@ export interface ReconcileL5Input {
    * (a module that declares tables and has no folder stays LOCAL_TABLE_ABSENT).
    */
   localTables?: boolean;
+  /**
+   * d1_477: the assembly of a hexagonal module (`layer_1_external/assembly.ts`) binds every port to its adapter, so it is the composition root even though it does not sit in the
+   * folder of the tables. When it is given and present, the registration file of the old path is not asked for.
+   */
+  assemblyRef?: string;
 }
 
 export interface L5Pending {
@@ -353,9 +360,11 @@ function buildBackend(input: ReconcileL5Input): { backend: Record<string, unknow
   const requiresPersistence = input.localTables !== false;
   const persistenceDir = persistenceDirectory(input);
   if (requiresPersistence && !persistenceDir) pendings.push({ origin: input.moduleName, reason: 'LOCAL_TABLE_ABSENT' });
-  const registration = persistenceDir
-    ? input.files.find(file => file.role === 'repositoryRegistration' && file.source !== null && directoryOf(file.ref) === persistenceDir)
-    : undefined;
+  const registration = input.assemblyRef
+    ? input.files.find(file => file.ref === input.assemblyRef && file.source !== null)
+    : persistenceDir
+      ? input.files.find(file => file.role === 'repositoryRegistration' && file.source !== null && directoryOf(file.ref) === persistenceDir)
+      : undefined;
   if (requiresPersistence && !registration) pendings.push({ origin: 'repositoryRegistration', reason: 'COMPOSITION_ROOT_ABSENT' });
   const catalog = catalogList(input, pendings);
   const cleanRoutes = unique(routeKeys).sort();

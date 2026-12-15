@@ -6,7 +6,7 @@
  * is refused before the usecase. The stub never hides either one.
  */
 
-import { M1_STUB_ERROR, M1_STUB_STATUS } from '/_102021_/l2/agentMaterializeL1/emitters/catalog.js';
+import { M1_STUB_ERROR, M1_STUB_STATUS } from '/_102021_/l2/agentMaterializeL1/helpers/catalog.js';
 
 export const FORBIDDEN_ACTOR = 'FORBIDDEN_ACTOR';
 export const VALIDATION_ERROR = 'VALIDATION_ERROR';

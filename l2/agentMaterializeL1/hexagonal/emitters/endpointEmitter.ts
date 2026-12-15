@@ -133,7 +133,7 @@ export function emitEndpoint(input: EndpointEmitInput): string {
   if (anyReady) lines.push(`import { actorOf, authorizeRoute, callRead, callWrite, checkInput, pick, projectOutput, sessionValue } from '${base}/layer_1_external/assembly.js';`);
   for (const name of used) lines.push(`import { ${usecaseFunctionName(name)} } from '${base}/layer_2_application/usecases/${name}.js';`);
   lines.push('', 'export const routes: ControllerRoute[] = [');
-  for (const item of handlers) lines.push(`  { key: ${literal(item.route.route)}, handler: ${item.name} as never },`);
+  for (const item of handlers) lines.push(`  { key: '${item.route.route}', handler: ${item.name} as never },`);
   lines.push('];');
   for (const body of bodies) lines.push('', body.code);
   return `${lines.join('\n')}\n`;

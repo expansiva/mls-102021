@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/emitters/catalog.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/helpers/catalog.ts" enhancement="_blank"/>
 
 /**
  * Scenario catalog for one module. The monitor imports the rendered module

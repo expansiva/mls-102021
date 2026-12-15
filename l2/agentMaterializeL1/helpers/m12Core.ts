@@ -30,6 +30,7 @@ export const M12_TESTS_PAGE_AGENT_NAME = 'agentM12TestsPage' as const;
 export const M12_REGISTER_AGENT_NAME = 'agentM12Register' as const;
 export const M12_FINALIZE_AGENT_NAME = 'agentM12Finalize' as const;
 export const M12_L1ADAPTERS_AGENT_NAME = 'agentM12L1Adapters' as const;
+export const M12_ENDPOINTS_AGENT_NAME = 'agentM12Endpoints' as const;
 export const M12_L1ADAPTER_FN_AGENT_NAME = 'agentM12L1AdapterFn' as const;
 export const M12_L1ADAPTER_JOIN_AGENT_NAME = 'agentM12L1AdapterJoin' as const;
 
@@ -42,15 +43,16 @@ export const M12_L1ADAPTER_JOIN_AGENT_NAME = 'agentM12L1AdapterJoin' as const;
  */
 // The workflow service (§11) calls the usecases and is called by the request services: between the two.
 // d1_208: the declaration of a system outside the app comes before the gateways (persistence) and the routes (requests) that read its types.
-export const M12_LAYERS = ['ports', 'l1adapters', 'domain', 'external', 'adapter', 'persistence', 'seedRows', 'usecases', 'workflows', 'requests', 'controllers', 'tests'] as const;
+export const M12_LAYERS = ['ports', 'l1adapters', 'endpoints', 'domain', 'external', 'adapter', 'persistence', 'seedRows', 'usecases', 'workflows', 'requests', 'controllers', 'tests'] as const;
 export type M12Layer = typeof M12_LAYERS[number];
 
-export const M12_STEP_IDS = ['ports05', 'l1adapters06', 'domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'usesFromCode', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
+export const M12_STEP_IDS = ['ports05', 'l1adapters06', 'endpoints07', 'domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'usesFromCode', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
 export type M12StepId = typeof M12_STEP_IDS[number];
 
 const LAYER_STEP: Record<M12Layer, M12StepId> = {
   ports: 'ports05',
   l1adapters: 'l1adapters06',
+  endpoints: 'endpoints07',
   domain: 'domain10',
   external: 'external15',
   adapter: 'adapter17',
@@ -66,6 +68,7 @@ const LAYER_STEP: Record<M12Layer, M12StepId> = {
 const STEP_AGENT: Record<M12StepId, string> = {
   ports05: M12_PORTS_AGENT_NAME,
   l1adapters06: M12_L1ADAPTERS_AGENT_NAME,
+  endpoints07: M12_ENDPOINTS_AGENT_NAME,
   domain10: M12_DOMAIN_AGENT_NAME,
   external15: M12_EXTERNAL_AGENT_NAME,
   adapter17: M12_ADAPTER_AGENT_NAME,
@@ -84,6 +87,7 @@ const STEP_AGENT: Record<M12StepId, string> = {
 const STEP_TITLE: Record<M12StepId, string> = {
   ports05: 'Materialize ports',
   l1adapters06: 'Materialize l1 adapters',
+  endpoints07: 'Materialize the endpoints and the assembly (hexagonal)',
   domain10: 'Materialize domain',
   external15: 'Materialize the declarations of the outside systems',
   adapter17: 'Materialize the adapters of the outside systems',

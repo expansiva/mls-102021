@@ -18,7 +18,7 @@ import {
   readDefinition,
   type M1Definition,
 } from '/_102021_/l2/helpers/l1Defs/definition.js';
-import { M1_STUB_ERROR, M1_STUB_STATUS } from '/_102021_/l2/agentMaterializeL1/emitters/catalog.js';
+import { M1_STUB_ERROR, M1_STUB_STATUS } from '/_102021_/l2/agentMaterializeL1/helpers/catalog.js';
 import { domainOptionalPaths, optionalSignatureNames } from '/_102021_/l2/agentMaterializeL1/emitters/domainOptional.js';
 import { nodeDisclosure, outputNodes, type DisclosureGrant, type DisclosureNode } from '/_102021_/l2/helpers/l1Defs/disclosure.js';
 import { elementPath, outputViews, readOutputTree, type RequestOutputNode } from '/_102021_/l2/helpers/l1Defs/requestTree.js';

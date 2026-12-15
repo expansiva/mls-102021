@@ -3,6 +3,7 @@
 // Which defs a module has (from the stor index), which layer materializes each one, and which the request
 // selects. A unit that is not selected is still read as a dependency.
 
+import { HEXAGONAL_DEF_TYPES } from '/_102021_/l2/agentMaterializeL1/hexagonal/hexagonalTypes.js';
 import { parseDefinitionSource, readDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { LAYER_OF_TYPE, M12_LAYERS, type M12Layer, type M12Request } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { readOptional } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
@@ -79,6 +80,8 @@ export async function loadModuleUnits(project: number, moduleName: string, entri
     const text = await readOptional(def);
     if (text === null) { problems.push({ defRef, code: 'DEF_UNREADABLE', detail: `${defRef} could not be read.` }); continue; }
     const parsed = parseDefinitionSource(text);
+    // The plain defs of the hexagonal path (endpoint, use case, assembly) are read by that path, not here.
+    if ('definition' in parsed && HEXAGONAL_DEF_TYPES.has(String((parsed.definition as { artifactType?: unknown })?.artifactType))) continue;
     if (!('definition' in parsed)) { problems.push({ defRef, code: 'DEF_INVALID', detail: parsed.issues.join(' ') }); continue; }
     const read = readDefinition(parsed.definition);
     if ('issues' in read) { problems.push({ defRef, code: 'DEF_INVALID', detail: read.issues.join(' ') }); continue; }
