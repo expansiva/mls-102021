@@ -1795,3 +1795,22 @@ void test('d1_475 s6b: a round whose decision asks for use cases beyond the cap 
   assert.equal(state?.active, false);
   assert.equal(state?.decision?.status, 'accepted');
 });
+
+void test('d1_475 s6b: a route whose contract changed and whose old call was lost is freed by lost= with a budget of its own, with no routes=', async () => {
+  const round = await wholeRound();
+  const unitKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/fase3`, shortName: `${MODULE}.rows.load`.replaceAll('.', '--'), extension: '.json' });
+  const unit = JSON.parse(round.host.files[unitKey].content) as { calls: number; attempts: number; cost: number };
+  unit.calls = 2;
+  unit.attempts = 1;
+  unit.cost = 0.4;
+  round.host.files[unitKey].content = `${JSON.stringify(unit)}\n`;
+  // The contract of the load route changes: the old call was for another question.
+  const contractKey = fileKey({ project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'rows', extension: '.defs.ts' });
+  round.host.files[contractKey].content = round.host.files[contractKey].content.replace('output: { widgets: WidgetRow[] };', 'output: { widgets: WidgetRow[]; total: number };');
+  const command = `${round.command} calls=2 lost=${MODULE}.rows.load`;
+  const freed = await round.agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = freed.find(item => item.type === 'add-step' && (item as { executionMode?: unknown }).executionMode) as { step: mls.msg.AIAgentStep; executionMode: { args: string[] } };
+  assert.deepEqual(fan.executionMode.args, [`${MODULE}.rows.load`]);
+  const fresh = JSON.parse(round.host.files[unitKey].content) as { calls: number; attempts: number; cost: number };
+  assert.deepEqual([fresh.calls, fresh.attempts, fresh.cost], [0, 0, 0.4]);
+});

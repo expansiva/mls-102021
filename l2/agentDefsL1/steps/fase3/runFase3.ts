@@ -253,8 +253,9 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
       continue;
     }
     if (lost.includes(row.routeId)) {
-      // A route named to be redone whose old call was lost: the redo is a round of its own, with its own two calls. What was paid stays in `cost` and `model`.
-      if (named.has(row.routeId) && unit) await writeUnit(project, moduleName, routeShort(row.routeId), { ...emptyUnit(), cost: unit.cost, ...(unit.model ? { model: unit.model } : {}) });
+      // A route named to be redone, or whose contract changed, whose old call was lost: the old call was for another question, so the redo is a round of its own, with its own two calls.
+      // A lost call of this same key (first wave of the round) keeps its count. What was paid stays in `cost` and `model`.
+      if ((named.has(row.routeId) || unit?.key !== row.key) && unit) await writeUnit(project, moduleName, routeShort(row.routeId), { ...emptyUnit(), cost: unit.cost, ...(unit.model ? { model: unit.model } : {}) });
       continue;
     }
     // The answers of an earlier run of this same route key are read already (the host ran the join before them): they are kept, not asked again.
