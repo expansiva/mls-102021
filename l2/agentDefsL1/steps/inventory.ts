@@ -231,7 +231,7 @@ export async function readL4Texts(project: number, moduleName: string): Promise<
 
 /**
  * The files of the L4 that the phase 3 does not read (`module.defs.ts`, `workflows.defs.ts`, `journeys/`), by path, in the L4 of now or in the copy of a revision.
- * A change in them refaz nothing, and the report says so. Null when the copy of that revision is not in the stor.
+ * A change in them asks nothing again, and the report says so. Null when the copy of that revision is not in the stor.
  */
 export async function readOutsideTexts(project: number, moduleName: string, revision: string | null): Promise<Map<string, string> | null> {
   if (revision !== null && !/^[A-Za-z0-9_-]+$/u.test(revision)) throw new Error(`Invalid revision: ${revision}`);

@@ -266,7 +266,8 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const legacies = new Map(inventory.routes.map(item => [item.routeId, { legacyKey: routeReuseKey(contractSliceLegacy(item), l4Text), shape: contractShape(item) }]));
   // d1_476: the L4 revision of this round, and the one the answers kept from the round before were given on.
   const l4Now = await readL4Revision(project, moduleName);
-  const fromRevision = previous?.l4Revision ?? previous?.improve?.baseRevision ?? '';
+  // The second part of a round in two (the round before stopped at `until=needs`) still compares with the L4 of before the first part: the revision of the answers kept is the one of that round.
+  const fromRevision = previous?.until === 'needs' && previous.fromL4Revision ? previous.fromL4Revision : previous?.l4Revision ?? previous?.improve?.baseRevision ?? '';
   const sending = routes.filter(row => row.status === 'pending');
   // Step 3 of a run that resumes from a saved decision: one call per use case that is not a reuse.
   const toWrite = !only && !redecide && !sending.length && until !== 'decide' && previous?.decision?.status === 'accepted'
@@ -294,6 +295,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     ...(noImprove ? { noImprove: true } : {}),
     ...(lost.length ? { lost } : {}),
     ...(previous?.removed?.length ? { removed: previous.removed } : {}),
+    ...(previous?.until === 'needs' && previous.notes?.length ? { notes: previous.notes } : {}),
     l4Revision: l4Now,
     ...(fromRevision ? { fromL4Revision: fromRevision } : {}),
     lastStep: 0,
@@ -523,6 +525,11 @@ async function runJoin(
   const inventory = await readInventoryFromStor(project, moduleName);
   const halted = state.routes.some(row => row.status === 'failed' || row.status === 'pending') || !state.active || state.only !== undefined || state.until === 'needs';
   await finish(state, inventory, halted);
+  // The first part of a round in two (`until=needs`) reports what the answers said and what the phase 3 did not look at; the second part keeps those notes.
+  if (state.until === 'needs') {
+    state.notes = await roundNotes(state, inventory);
+    await writeState(state);
+  }
   if (halted) return [done(context, parentStep, step, hookSequential, state.routes.some(row => row.status === 'failed') ? 'failed' : 'completed', reportText(state))];
   return [
     addStep(context, decideStep(step.prompt || '')),

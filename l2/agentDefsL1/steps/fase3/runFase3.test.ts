@@ -2380,3 +2380,50 @@ void test('d1_476 s5: the dry says what the round would read of the L4: the revi
     useRevisionReader(async () => 'rev-test');
   }
 });
+
+void test('d1_476 s6b: a round in two parts: the first part reports the notes, and the second keeps them (the revision of before is the one of the first part)', async () => {
+  useRevisionReader(async () => 'rev1');
+  try {
+    const round = await wholeRound();
+    seedCopy(round.host, 'rev1');
+    seed(round.host.files, { project: PROJECT, level: 4, folder: `${MODULE}/pipeline/releases/rev1/l4/journeys`, shortName: 'workOnIt', extension: '.defs.ts' }, 'export const definition = { "step": "before" } as const;\n');
+    seed(round.host.files, { project: PROJECT, level: 4, folder: `${MODULE}/journeys`, shortName: 'workOnIt', extension: '.defs.ts' }, 'export const definition = { "step": "now" } as const;\n');
+    touchKeep(round.host);
+    useRevisionReader(async () => 'rev2');
+    // First part: until=needs. Every route is asked, the report is read, and nothing but step 1 runs.
+    const first = `${round.command} until=needs calls=20`;
+    const opened = await round.agent.beforePromptImplicit!(meta(), context(first), first);
+    const fan = stepOf(opened, 'fase3-route');
+    for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+      await round.agent.afterPromptStep!(meta(), context(''), parent(), { ...fan, stepId: 2, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+    }
+    const joined = await round.agent.beforePromptStep!(meta(), context(''), parent(), stepOf(opened, 'fase3-join'), 3);
+    assert.equal(joined.some(item => isPlan(item, 'fase3-decide')), false, 'nothing but step 1');
+    const report = (joined.find(item => item.type === 'update-status') as { traceMsg: string }).traceMsg;
+    assert.match(report, /not looked at by the phase 3 \(changed in the L4\): journeys\/workOnIt\.defs\.ts/);
+    assert.match(report, /new answer entered: same content; direct slice changed: rule:keep/);
+    // Second part: the same revision, the routes already answered. The note of the first part is still there at the end.
+    const second = `${round.command} calls=20`;
+    const resumed = await round.agent.beforePromptImplicit!(meta(), context(second), second);
+    const state = (await readState(PROJECT, MODULE))!;
+    assert.equal(state.fromL4Revision, 'rev1', 'the revision of before is the one of the first part');
+    assert.match((state.notes ?? []).join('\n'), /journeys\/workOnIt/);
+    const endpoints = resumed.find(item => isPlan(item, 'fase3-endpoints'));
+    // The use cases cite `keep`: they are asked again before step 4; finish them and close the round.
+    const fanUse = resumed.find(item => (item as { executionMode?: { args?: string[] } }).executionMode?.args) as { executionMode: { args: string[] }; step: mls.msg.AIAgentStep } | undefined;
+    if (fanUse && !endpoints) {
+      let id = 80;
+      for (const name of fanUse.executionMode.args) {
+        await round.agent.beforePromptStep!(meta(), context(''), fanUse.step, { stepId: id } as mls.msg.AIAgentStep, id, name);
+        await round.agent.afterPromptStep!(meta(), context(''), parent(), { ...fanUse.step, stepId: id, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, usecase: name }), interaction: usecaseAnswer(name === 'saveWidget' ? saveBody() : listBody()) } as mls.msg.AIAgentStep, id);
+        id += 1;
+      }
+      const join = resumed.find(item => (item as { step?: { prompt?: string } }).step?.prompt?.includes('"join":"usecases"')) as { step: mls.msg.AIAgentStep };
+      const closed = await round.agent.beforePromptStep!(meta(), context(''), parent(), join.step, 90);
+      await round.agent.beforePromptStep!(meta(), context(''), parent(), stepOf(closed, 'fase3-endpoints'), 91);
+    }
+    assert.match(((await readState(PROJECT, MODULE))!.notes ?? []).join('\n'), /not looked at by the phase 3 \(changed in the L4\): journeys\/workOnIt\.defs\.ts/);
+  } finally {
+    useRevisionReader(async () => 'rev-test');
+  }
+});
