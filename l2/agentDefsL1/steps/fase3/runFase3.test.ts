@@ -466,7 +466,7 @@ function usecaseBody(name: string, serves: unknown[], patch: Record<string, unkn
     output: { widget: { type: 'object' }, widgets: { type: 'array' } },
     actor: { id: 'string' },
     reads: [{ as: 'row', entity: 'Widget', store: 'table', capability: 'load', port: 'WidgetPort', function: 'loadById' }],
-    checks: [{ rule: 'keep', when: 'the record is not visible to the actor argument', error: 404 }],
+    checks: [{ rule: 'keep', when: 'the record is not visible to the actor argument', error: 403 }],
     computes: [],
     writes: [],
     events: [],

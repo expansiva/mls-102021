@@ -258,7 +258,8 @@ function checkChecks(errors: string[], value: unknown): void {
       errors.push(`${at} must be an object`);
       return;
     }
-    stringField(errors, item.rule, `${at} rule`);
+    if (item.error === 404) stringField(errors, item.grant, `${at} grant`);
+    else stringField(errors, item.rule, `${at} rule`);
     stringField(errors, item.when, `${at} when`);
     need(errors, item.error === 404 || item.error === 403 || item.error === 422, `${at} error must be 404, 403 or 422`);
   });
@@ -306,6 +307,7 @@ function checkServes(errors: string[], value: unknown): void {
     stringField(errors, item.needId, `${at} needId`);
     if (!('args' in item)) errors.push(`${at} missing args`);
     else need(errors, isRecord(item.args) && Object.values(item.args).every(entry => typeof entry === 'string'), `${at} args must map each need param to a use-case input`);
+    if ('output' in item) need(errors, isRecord(item.output) && Object.values(item.output).every(entry => typeof entry === 'string'), `${at} output must map each endpoint collection to a collection of the use case`);
   });
 }
 

@@ -6,11 +6,13 @@ You receive those needs (each endpoint, its prose and its parameters), the L4 of
 
 `reads`, `checks`, `computes`, `writes`, `events`, `authority` and `serves` are required and may be empty. `paging` may be omitted.
 
-A read or a write names a `port` and a `function` that exist on a port. A write lists `fields`: the entity fields it stores. Do not list a derived field of the L4. A `checks` rule is a rule id from the L4. `error` of a check is 404 or 403 for a record (not visible, not allowed) and 422 for a rule of the L4 on the value of the input.
+A read or a write names a `port` and a `function` that exist on a port. A write lists `fields`: the entity fields it stores. Do not list a derived field of the L4.
+
+A check is a refusal. A 404 is a record the actor may not see: cite the `grant` of the access that covers the entity of the record (field `grant`), never a rule. A 403 is a record the actor may not act on, and a 422 is a rule of the L4 on the value of the input: both cite a `rule` id of the L4. Every read by id (`read.byId`) needs its 404. A list (`locate.*`) is filtered by the scope of the actor: that is a filter, not a 404. Every refusal goes in `checks`; `computes` only computes. Do not check what no read gives (for example consent): a `rule-*` of the platform is applied by the platform.
 
 The actor is not yours to write: the code adds `input.actor` and the def's `actor` (the authenticated person the endpoint passes). Do not write `actor` in `input` or as a field of the def, and never map a parameter to `actor` in `serves`. A check reads the actor as `actor`, never from the session.
 
-`serves` covers every need in the package. Each need parameter is a key of `args`, and the value is an `input` name. Every `wants` name is a key of `output`. A use case that writes has `transaction`.
+`serves` covers every need in the package. Each need parameter is a key of `args`, and the value is an `input` name. Name `output` by the domain, in one collection or one record, not by endpoint: the endpoint's `wants` are fed by the matching tail of your keys (`options[].id` by `rows[].id`). Only when the use case returns two collections, each served need maps its endpoint collection in `serves[].output` (`{ "options[]": "rows[]" }`). A use case that writes has `transaction`.
 
 Do not write `artifactType`, `schemaVersion` or `generatedBy`. Do not write a file path.
 

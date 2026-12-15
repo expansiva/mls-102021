@@ -112,7 +112,7 @@ export function renderNeedLine(need: DecisionNeed): string {
     endpoint: need.endpoint,
     needId: need.needId,
     purpose: need.purpose,
-    params: need.params,
+    params: need.params.filter(param => !param.from.startsWith('session.person.')),
     wants: need.wants,
     writes: need.writes,
     rules: need.rules,

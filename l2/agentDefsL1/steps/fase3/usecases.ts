@@ -60,6 +60,11 @@ const writeSchema = {
 
 /** The actor of a use case is the authenticated person the endpoint passes. The model never writes it. */
 export const ACTOR_INPUT = 'actor';
+
+/** A parameter of a need that comes from the person of the session is the actor: the code passes it, the model does not see it. */
+export function isActorParam(param: { from: string }): boolean {
+  return param.from.startsWith('session.person.');
+}
 export const SESSION_ACTOR_FIELD = { type: 'SessionActor', required: true } as const;
 export const SESSION_ACTOR_DEF = { from: 'input.actor' } as const;
 /** What step 4 puts in `args.actor` of every call: the session actor of the endpoint. */
@@ -80,9 +85,10 @@ export const WRITE_USECASE_PARAMETERS = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['rule', 'when', 'error'],
+        required: ['when', 'error'],
         properties: {
           rule: { type: 'string' },
+          grant: { type: 'string' },
           when: { type: 'string' },
           error: { type: 'number', enum: [404, 403, 422] },
         },
@@ -137,6 +143,7 @@ export const WRITE_USECASE_PARAMETERS = {
           endpoint: { type: 'string' },
           needId: { type: 'string' },
           args: { type: 'object', additionalProperties: { type: 'string' } },
+          output: { type: 'object', additionalProperties: { type: 'string' } },
         },
       },
     },
@@ -149,6 +156,8 @@ export interface UsecaseFacts {
   /** Fields the L4 marks `derived`, by entity: a write is checked by this attribute, never by a name. */
   derivedByEntity: Readonly<Record<string, readonly string[]>>;
   rules: readonly string[];
+  /** The grants of `access.defs`, with the entities they cover: a 404 cites one. */
+  grants: ReadonlyArray<{ grantId: string; entities: readonly string[] }>;
   needs: readonly DecisionNeed[];
   priorServes: readonly L1Serves[];
 }
@@ -186,7 +195,7 @@ export function renderUsecasePackage(
   return sections.join('\n');
 }
 
-export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFunction[]): Pick<UsecaseFacts, 'ports' | 'derived' | 'derivedByEntity' | 'rules'> {
+export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFunction[]): Pick<UsecaseFacts, 'ports' | 'derived' | 'derivedByEntity' | 'rules' | 'grants'> {
   const derived: string[] = [];
   const derivedByEntity: Record<string, string[]> = {};
   const rules = new Set<string>();
@@ -205,17 +214,74 @@ export function usecaseFacts(inventory: ModuleInventory, ports: readonly PortFun
     derived,
     derivedByEntity,
     rules: [...rules],
+    grants: inventory.grants.map(grant => ({ grantId: grant.grantId, entities: [...grant.entityRefs] })),
   };
 }
 
+/** A path split in the root of the record or collection and the tail inside it: the root runs to the last `[]`, or is the first segment. */
+export function splitOutputPath(path: string): { root: string; tail: string; list: boolean } {
+  const at = path.lastIndexOf('[]');
+  if (at >= 0) return { root: path.slice(0, at + 2), tail: path.slice(at + 2).replace(/^\./u, ''), list: true };
+  const segments = path.split('.');
+  return { root: segments[0] ?? '', tail: segments.slice(1).join('.'), list: false };
+}
+
+/** The collections a use case returns: the roots of the output keys that run through a `[]`. */
+export function outputCollections(output: Readonly<Record<string, unknown>>): string[] {
+  return [...new Set(Object.keys(output).map(key => splitOutputPath(key)).filter(item => item.list).map(item => item.root))];
+}
+
+/** The records and collections an output names: the roots of the keys that have a path. A record that holds a collection is the same root. Flat keys are fields of the one record. */
+export function outputRoots(output: Readonly<Record<string, unknown>>): string[] {
+  const roots = [...new Set(Object.keys(output).filter(key => key.includes('.') || key.includes('[]')).map(key => splitOutputPath(key)))].map(item => item);
+  const listRoots = roots.filter(item => item.list).map(item => item.root);
+  return [...new Set(roots.map(item => item.root))].filter(root => listRoots.includes(root) || !listRoots.some(list => list.startsWith(`${root}.`)));
+}
+
 /**
- * A want is the exact path of a leaf of the endpoint output (`rows[].id`). The use case output names the record it returns
- * (`rows`), so a want is covered by an output key that is the want itself or its first segment.
+ * The key of the use case output that feeds a want of the endpoint, or '' when none does.
+ * The use case names its output by the domain, not by the endpoint: a want is matched by its tail (what follows its root) against the
+ * collection or the record of the use case. A want and a key that are written the same are the same. With two collections a tail is
+ * ambiguous, and `map` (`serves[].output`, endpoint collection -> use-case collection) says which one. `strict` also asks for the same
+ * cardinality: a want that is one record is not fed by a collection.
  */
-export function outputCovers(output: Readonly<Record<string, unknown>>, want: string): boolean {
-  if (Object.prototype.hasOwnProperty.call(output, want)) return true;
-  const root = want.replaceAll('[]', '').split('.')[0] ?? '';
-  return Object.prototype.hasOwnProperty.call(output, root);
+export function outputKeyFor(output: Readonly<Record<string, unknown>>, want: string, map: Readonly<Record<string, string>> = {}, strict = false): string {
+  if (Object.prototype.hasOwnProperty.call(output, want)) return want;
+  const wanted = splitOutputPath(want);
+  const keys = Object.keys(output);
+  const mapped = map[wanted.root];
+  if (mapped) {
+    const key = wanted.tail ? `${mapped}.${wanted.tail}` : mapped;
+    if (Object.prototype.hasOwnProperty.call(output, key)) return key;
+  }
+  const collections = outputCollections(output);
+  const found = keys.filter(key => {
+    const item = splitOutputPath(key);
+    if (!wanted.tail || item.tail !== wanted.tail) return false;
+    if (strict && item.list !== wanted.list) return false;
+    return !(item.list && collections.length > 1 && !mapped);
+  });
+  if (found.length) return found[0] as string;
+  // A flat want (`oficina`) is the last name of a key, when that name is the only one.
+  if (!wanted.tail && !wanted.list) {
+    const named = keys.filter(key => (key.split('.').pop() ?? key) === want);
+    if (named.length === 1) return named[0] as string;
+  }
+  // The whole record the want starts in (`rows` for `rows.id`).
+  return Object.prototype.hasOwnProperty.call(output, want.replaceAll('[]', '').split('.')[0] ?? '') ? want.replaceAll('[]', '').split('.')[0] as string : '';
+}
+
+export function outputCovers(output: Readonly<Record<string, unknown>>, want: string, map: Readonly<Record<string, string>> = {}, strict = false): boolean {
+  return outputKeyFor(output, want, map, strict) !== '';
+}
+
+/** Why a want is not fed: the use case returns it with another cardinality, or not at all. */
+export function outputMiss(output: Readonly<Record<string, unknown>>, want: string, name: string, map: Readonly<Record<string, string>> = {}): string {
+  const wanted = splitOutputPath(want);
+  if (outputKeyFor(output, want, map, false)) {
+    return `want ${want} is ${wanted.list ? 'a collection' : 'one record'} and ${name} returns ${wanted.list ? 'one record' : 'a collection'}: the cardinality differs`;
+  }
+  return `want ${want} is not in the output of ${name}`;
 }
 
 /** The fields a write stores that the L4 marks `derived` on that entity (matched by path or by the last name of the path). */
@@ -265,8 +331,25 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
     for (const field of derivedFieldsWritten(write, facts.derivedByEntity)) errors.push(`derived ${field} of ${write.entity} is written`);
   }
   const knownRules = new Set(facts.rules);
-  for (const check of def.checks) {
-    if (!knownRules.has(check.rule)) errors.push(`rule ${check.rule} is not in the L4`);
+  const grantEntities = new Map(facts.grants.map(grant => [grant.grantId, grant.entities]));
+  def.checks.forEach((check, index) => {
+    const at = `check ${index + 1}`;
+    if (check.error === 404) {
+      // The visibility of a record comes from the access: a 404 cites a grant, never a rule.
+      if (check.rule) errors.push(`${at} is a 404 and cites rule ${check.rule}: a 404 cites a grant of the access (grant), not a rule`);
+      if (!check.grant) errors.push(`${at} is a 404 without a grant of the access`);
+      else if (!grantEntities.has(check.grant)) errors.push(`grant ${check.grant} is not in the access`);
+    } else if (!check.rule) {
+      errors.push(`${at} is a ${check.error} without a rule of the L4`);
+    } else if (!knownRules.has(check.rule)) {
+      errors.push(`rule ${check.rule} is not in the L4`);
+    }
+  });
+  // A record read by id needs the 404 of its grant: the actor may not see what the access does not give.
+  for (const read of def.reads) {
+    if (read.capability !== 'read.byId') continue;
+    const covered = def.checks.some(check => check.error === 404 && check.grant && (grantEntities.get(check.grant) ?? []).includes(read.entity));
+    if (!covered) errors.push(`read.byId of ${read.entity} has no 404 check citing a grant of ${read.entity}`);
   }
   // The actor is the code's (`SESSION_ACTOR`): a check never reads it from the session.
   if (def.checks.some(check => check.when.includes('session.'))) errors.push('record check must not read the actor from the session');
@@ -278,14 +361,29 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
     }
     for (const [paramName, inputName] of Object.entries(hit.args)) {
       if (inputName === ACTOR_INPUT) errors.push(`serves ${paramName} of ${need.needId} is mapped to ${ACTOR_INPUT}: it is the actor the endpoint passes, never a parameter`);
+      if (inputName !== ACTOR_INPUT && need.params.some(param => param.name === paramName && isActorParam(param))) errors.push(`serves ${paramName} of ${need.needId} is the actor: the code passes it`);
     }
     for (const param of need.params) {
+      if (isActorParam(param)) continue;
       const inputName = hit.args[param.name];
       if (!inputName) errors.push(`param ${param.name} of ${need.needId} has no args`);
       else if (!Object.prototype.hasOwnProperty.call(def.input, inputName)) errors.push(`args ${param.name} does not name an input`);
     }
+    const collections = outputCollections(def.output);
+    const roots = outputRoots(def.output);
+    if (collections.length <= 1 && roots.length > 1) {
+      errors.push(`output names ${roots.length} roots (${roots.join(', ')}): name it by the domain, one collection or one record, not one root per endpoint`);
+    }
+    if (collections.length > 1) {
+      // Two collections make a tail ambiguous: the serves says which collection feeds each endpoint collection.
+      const roots = [...new Set(need.wants.map(want => splitOutputPath(want)).filter(item => item.list).map(item => item.root))];
+      for (const root of roots) {
+        const target = hit.output?.[root];
+        if (!target || !collections.includes(target)) errors.push(`output has two collections (${collections.join(', ')}): serves ${need.endpoint} ${need.needId} must map ${root} to one of them in serves.output`);
+      }
+    }
     for (const want of need.wants) {
-      if (!outputCovers(def.output, want)) errors.push(`want ${want} is not in the output`);
+      if (!outputCovers(def.output, want, hit.output)) errors.push(outputMiss(def.output, want, def.usecaseId, hit.output));
     }
     errors.push(...heldNamed(need, def, facts.needs));
   }
@@ -294,7 +392,7 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
       errors.push(`extend dropped serves ${prior.endpoint} ${prior.needId}`);
     }
   }
-  return errors;
+  return [...new Set(errors)];
 }
 
 export function parseWriteUsecase(payload: unknown): Record<string, unknown> {
@@ -315,7 +413,8 @@ export function parseWriteUsecase(payload: unknown): Record<string, unknown> {
 /** Stamps the three fields the model does not write, then checks the shape and the step-3 rules. */
 export function reviewUsecase(name: string, facts: UsecaseFacts, raw: Record<string, unknown>): { errors: string[]; def: L1UsecaseDef | null } {
   const def = stampUsecase(name, raw);
-  const errors = [...validateL1Usecase(def), ...checkUsecase(facts, def)];
+  // `validateL1Usecase` also says a check has no grant or no rule; `checkUsecase` says it with the reason.
+  const errors = [...validateL1Usecase(def).filter(error => !/^checks \d+ (grant|rule) must be a non-empty string$/u.test(error)), ...checkUsecase(facts, def)];
   return { errors, def: errors.length ? null : def };
 }
 
@@ -400,7 +499,8 @@ function asWrites(value: unknown): L1Write[] {
 function asChecks(value: unknown): L1Check[] {
   if (!Array.isArray(value)) return [];
   return value.filter(isRecord).map(row => ({
-    rule: String(row.rule ?? ''),
+    ...(typeof row.rule === 'string' && row.rule ? { rule: row.rule } : {}),
+    ...(typeof row.grant === 'string' && row.grant ? { grant: row.grant } : {}),
     when: String(row.when ?? ''),
     error: (row.error === 403 || row.error === 404 || row.error === 422 ? row.error : 0) as 404 | 403 | 422,
   }));
@@ -443,6 +543,7 @@ function asServes(value: unknown): L1Serves[] {
     endpoint: String(row.endpoint ?? ''),
     needId: String(row.needId ?? ''),
     args: asStringMap(row.args),
+    ...(isRecord(row.output) ? { output: asStringMap(row.output) } : {}),
   }));
 }
 

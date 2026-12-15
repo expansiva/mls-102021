@@ -3,7 +3,7 @@
 import type { L1Authority, L1Call, L1EndpointDef, L1Gap, L1Need, L1Unavailable, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { ACTOR_INPUT, SESSION_ACTOR_ORIGIN, derivedFieldsWritten, outputCovers } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
+import { ACTOR_INPUT, SESSION_ACTOR_ORIGIN, derivedFieldsWritten, isActorParam, outputKeyFor, outputMiss } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
 import { isHeldLeaf } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 
 /** Convention 37, with the status the fase-3 spec fixes at 422. A gap stays in `l4Gap.`; an interpretation stays in `ambiguity.`. */
@@ -44,6 +44,8 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
   const calls: L1Call[] = [];
   const byName = new Map(input.usecases.map(def => [def.usecaseId, def]));
   const writers = new Set<string>();
+  const useKeys = new Map<string, Map<string, string>>();
+  const needKey = (needId: string): string => needId;
   for (const need of input.needs) {
     const name = input.decided.get(`${input.routeId}\n${need.needId}`);
     if (!name) {
@@ -68,6 +70,10 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
         errors.push(`serves ${paramName} is not a parameter of ${need.needId}`);
         continue;
       }
+      if (isActorParam(param)) {
+        errors.push(`serves ${paramName} is the actor: the code passes it`);
+        continue;
+      }
       if (typeof inputName !== 'string' || !inputName) {
         errors.push(`serves ${paramName} does not name an input`);
         continue;
@@ -88,9 +94,14 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
     }
     // A leaf a gap holds is no part of the call (convention 37): the use case was never asked for it.
     const asked = need.wants.filter(want => !isHeldLeaf(want, input.gaps));
+    const keys = new Map<string, string>();
     for (const want of asked) {
-      if (!outputCovers(def.output, want)) errors.push(`want ${want} is not in the output of ${name}`);
+      // The output of the use case is named by the domain: the want is fed by the key that matches its tail, with the same cardinality.
+      const key = outputKeyFor(def.output, want, serves.output, true);
+      if (!key) errors.push(outputMiss(def.output, want, name, serves.output));
+      else keys.set(want, key);
     }
+    useKeys.set(needKey(need.needId), keys);
     if (def.writes.length) writers.add(def.usecaseId);
     const writesRun = input.kind === 'cmd' || need.writes;
     if (writesRun) {
@@ -113,7 +124,9 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
     for (const call of calls) {
       for (const want of call.want) {
         const path = wantPath(leaf, want);
-        if (path && !origin) origin = `${call.as}.${path}`;
+        // The origin names the key of the use case output that feeds the want, not the name the endpoint gives it.
+        const key = useKeys.get(call.needId)?.get(want);
+        if (path && !origin) origin = `${call.as}.${key && path === want ? key : path}`;
       }
     }
     // A held leaf has no origin: the route is partial there, and the gap says why.

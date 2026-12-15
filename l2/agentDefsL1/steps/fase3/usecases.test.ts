@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
-import { checkUsecase, renderUsecasePackage, reviewUsecase, type UsecaseFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
+import { checkUsecase, outputCollections, outputKeyFor, outputMiss, renderUsecasePackage, reviewUsecase, type UsecaseFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 const need: DecisionNeed = {
@@ -25,6 +25,7 @@ function facts(prior: UsecaseFacts['priorServes'] = []): UsecaseFacts {
     derived: ['total'],
     derivedByEntity: { Widget: ['total'] },
     rules: ['keep'],
+    grants: [{ grantId: 'manage', entities: ['Widget'] }],
     needs: [need],
     priorServes: prior,
   };
@@ -44,7 +45,7 @@ function body(patch: Record<string, unknown> = {}): Record<string, unknown> {
     output: { widget: { type: 'object' } },
     actor: { id: 'string' },
     reads: [{ as: 'row', entity: 'Widget', store: 'table', capability: 'load', port: 'WidgetPort', function: 'loadById' }],
-    checks: [{ rule: 'keep', when: 'the record is not visible to the actor argument', error: 404 }],
+    checks: [{ grant: 'manage', when: 'the record is not visible to the actor argument', error: 404 }],
     computes: [],
     writes: [{ entity: 'Widget', store: 'table', operation: 'create', fields: ['code'], port: 'WidgetPort', function: 'loadById' }],
     events: [],
@@ -159,4 +160,64 @@ void test('d1_474 s6i: the actor is the code\'s, a parameter is never mapped to 
   assert.equal(value.def?.checks[0].error, 422);
   const session = reviewUsecase('saveWidget', facts(), body({ checks: [{ rule: 'keep', when: 'session.actor is not the owner', error: 422 }] }));
   assert.ok(session.errors.some(error => /from the session/.test(error)), session.errors.join('\n'));
+});
+
+void test('d1_474 s6j: a 404 cites a grant of the access, a 403 or a 422 a rule, and a read by id needs the 404 of its entity', () => {
+  const byId = { as: 'row', entity: 'Widget', store: 'table', capability: 'read.byId', port: 'WidgetPort', function: 'loadById' };
+  const errors = (patch: Record<string, unknown>): string => reviewUsecase('saveWidget', facts(), body(patch)).errors.join('\n');
+  assert.equal(errors({ reads: [byId] }), '');
+  assert.match(errors({ reads: [byId], checks: [] }), /read.byId of Widget has no 404 check citing a grant of Widget/);
+  assert.match(errors({ reads: [byId], checks: [{ rule: 'keep', when: 'not visible', error: 404 }] }), /404 and cites rule keep: a 404 cites a grant/);
+  assert.match(errors({ reads: [byId], checks: [{ rule: 'keep', when: 'not visible', error: 404 }] }), /404 without a grant/);
+  assert.match(errors({ reads: [byId], checks: [{ grant: 'other', when: 'not visible', error: 404 }] }), /grant other is not in the access/);
+  assert.match(errors({ checks: [{ when: 'the value is wrong', error: 422 }] }), /without a rule of the L4/);
+  // A grant of another entity does not cover this read.
+  const other = reviewUsecase('saveWidget', { ...facts(), grants: [{ grantId: 'manage', entities: ['Note'] }] }, body({ reads: [byId] }));
+  assert.match(other.errors.join('\n'), /read.byId of Widget has no 404 check/);
+  // A list is a filter, not a 404: no byId, no 404 needed.
+  assert.equal(errors({ checks: [] }), '');
+});
+
+void test('d1_474 s6j: a parameter from the session person is the actor and the model neither sees nor maps it', () => {
+  const owner: DecisionNeed = { ...need, params: [{ name: 'code', type: 'string', from: 'input.code' }, { name: 'ownerId', type: 'string', from: 'session.person.mdmId' }] };
+  const text = renderUsecasePackage('saveWidget', [owner], 'l4', [], 'hexagonal', null);
+  assert.doesNotMatch(text, /ownerId/);
+  assert.doesNotMatch(text, /session\.person/);
+  const f = { ...facts(), needs: [owner] };
+  assert.equal(reviewUsecase('saveWidget', f, body()).errors.join('\n'), '');
+  const mapped = reviewUsecase('saveWidget', f, body({ serves: [{ endpoint: 'rows.save', needId: 'save', args: { code: 'code', ownerId: 'code' } }] }));
+  assert.match(mapped.errors.join('\n'), /serves ownerId of save is the actor/);
+});
+
+void test('d1_474 s6j: the output is named by the domain: a want is fed by its tail, two collections need a map, a record is not a collection', () => {
+  const rows = { 'rows[].id': {}, 'rows[].details.name': {} };
+  // The endpoint calls its collection `options`; the use case calls it `rows`.
+  assert.equal(outputKeyFor(rows, 'options[].id'), 'rows[].id');
+  assert.equal(outputKeyFor(rows, 'options[].details.name'), 'rows[].details.name');
+  assert.equal(outputKeyFor(rows, 'rows[].id'), 'rows[].id');
+  // A flat want is the last name of a key, when that name is the only one.
+  assert.equal(outputKeyFor({ id: {}, 'details.oficina': {} }, 'oficina'), 'details.oficina');
+  assert.equal(outputKeyFor({ 'a.oficina': {}, 'b.oficina': {} }, 'oficina'), '');
+  // A record want and a collection key differ in cardinality: fed in step 3, refused in step 4.
+  assert.equal(outputKeyFor(rows, 'veiculos.id'), 'rows[].id');
+  assert.equal(outputKeyFor(rows, 'veiculos.id', {}, true), '');
+  assert.match(outputMiss(rows, 'veiculos.id', 'ListRows'), /one record and ListRows returns a collection/);
+  // Two collections: the tail `id` is ambiguous, the map says which one.
+  const two = { 'cars[].id': { type: 'string' }, 'people[].id': { type: 'string' } };
+  assert.deepEqual(outputCollections(two), ['cars[]', 'people[]']);
+  assert.equal(outputKeyFor(two, 'options[].id'), '');
+  assert.equal(outputKeyFor(two, 'options[].id', { 'options[]': 'cars[]' }), 'cars[].id');
+  const withTwo = reviewUsecase('saveWidget', { ...facts(), needs: [{ ...need, wants: ['options[].id'] }] }, body({ output: two, serves: [{ endpoint: 'rows.save', needId: 'save', args: { code: 'code' } }] }));
+  assert.match(withTwo.errors.join('\n'), /output has two collections \(cars\[\], people\[\]\): serves rows.save save must map options\[\]/);
+  const mappedTwo = reviewUsecase('saveWidget', { ...facts(), needs: [{ ...need, wants: ['options[].id'] }] }, body({ output: two, serves: [{ endpoint: 'rows.save', needId: 'save', args: { code: 'code' }, output: { 'options[]': 'cars[]' } }] }));
+  assert.deepEqual(mappedTwo.errors, []);
+});
+
+void test('d1_474 s6j: an output that names one root per endpoint is refused, a record that holds its collection is one root', () => {
+  const asOne = (output: Record<string, unknown>, wants: string[]) => reviewUsecase('saveWidget', { ...facts(), needs: [{ ...need, wants }] }, body({ output })).errors.join('\n');
+  const text = { type: 'string' };
+  // One record that holds a collection: one root.
+  assert.equal(asOne({ 'ficha.id': text, 'ficha.rows[].id': text }, ['ficha.id']), '');
+  // The paging envelope of one endpoint and the record of another: three roots.
+  assert.match(asOne({ 'items.page': text, 'items.items[].id': text, 'veiculos.id': text }, ['veiculos.id']), /output names 2 roots \(items.items\[\], veiculos\)/);
 });

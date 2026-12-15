@@ -286,7 +286,10 @@ export interface L1Read {
 }
 
 export interface L1Check {
-  rule: string;
+  /** 403 and 422 cite a rule of `rules.defs`. */
+  rule?: string;
+  /** 404 cites the `grantId` of `access.defs` whose entity the record belongs to. */
+  grant?: string;
   when: string;
   /** 404 or 403: a record (not visible, not allowed). 422: a rule of the L4 on the value of the input. */
   error: 404 | 403 | 422;
@@ -323,6 +326,8 @@ export interface L1Serves {
   endpoint: string;
   needId: string;
   args: Record<string, string>;
+  /** Only when the use case returns two collections: the endpoint collection (`rows[]`) -> the collection of the use case. */
+  output?: Record<string, string>;
 }
 
 /** One def file the refusal scan looks at. `def` is the parsed artifact. */
