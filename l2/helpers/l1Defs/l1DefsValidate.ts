@@ -42,6 +42,7 @@ function checkAuthority(errors: string[], value: unknown, label: string): void {
       return;
     }
     for (const key of ['actor', 'grant', 'entity', 'access', 'disclosure', 'for']) stringField(errors, item[key], `${at} ${key}`);
+    need(errors, item.access === 'read' || item.access === 'write', `${at} access must be read or write`);
   });
 }
 

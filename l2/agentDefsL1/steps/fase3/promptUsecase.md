@@ -6,7 +6,7 @@ You receive those needs (each endpoint, its prose and its parameters), the L4 of
 
 `reads`, `checks`, `computes`, `writes`, `events`, `authority` and `serves` are required and may be empty. `paging` may be omitted.
 
-A read or a write names a `port` and a `function` that exist on a port. A write lists `fields`: the entity fields it stores. Do not list a derived field of the L4.
+A read or a write names a `port` and a `function` that exist on a port. A write lists `fields`: the entity fields it stores. Do not list a derived field of the L4. `authority[].access` is `read` or `write`: the scope of a grant (organization, custom) is not an access. Write no value the L4 does not give: no default page size, limit or threshold; an optional input without a value is absent.
 
 A check is a refusal. A 404 is a record the actor may not see: cite the `grant` of the access that covers the entity of the record (field `grant`), never a rule. A 403 is a record the actor may not act on, and a 422 is a rule of the L4 on the value of the input: both cite a `rule` id of the L4. Every read by id (`read.byId`) needs its 404. A list (`locate.*`) is filtered by the scope of the actor: that is a filter, not a 404. Every refusal goes in `checks`; `computes` only computes. Do not check what no read gives (for example consent): a `rule-*` of the platform is applied by the platform.
 

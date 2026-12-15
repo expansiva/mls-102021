@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
-import { checkUsecase, outputCollections, outputKeyFor, outputMiss, outputRoots, renderUsecasePackage, reviewUsecase, type UsecaseFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
+import { WRITE_USECASE_PARAMETERS, checkUsecase, outputCollections, outputKeyFor, outputMiss, outputRoots, renderUsecasePackage, reviewUsecase, type UsecaseFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 const need: DecisionNeed = {
@@ -243,4 +243,13 @@ void test('d1_474 s6l: a flat want is the last name of a field of the record, no
   assert.equal(outputKeyFor(ficha, 'plate', {}, true), 'veiculo.plate');
   // Two fields of records with that name stay ambiguous.
   assert.equal(outputKeyFor({ 'a.id': text, 'b.id': text }, 'id', {}, true), '');
+});
+
+void test('d1_474 s6m: the access of an authority is read or write, never the scope of the grant', () => {
+  const authority = (access: string) => [{ actor: 'clerk', grant: 'manage', entity: 'Widget', access, disclosure: 'fullRecord', for: 'Widget' }];
+  assert.deepEqual(reviewUsecase('saveWidget', facts(), body({ authority: authority('write') })).errors, []);
+  assert.deepEqual(reviewUsecase('saveWidget', facts(), body({ authority: authority('read') })).errors, []);
+  assert.match(reviewUsecase('saveWidget', facts(), body({ authority: authority('organization') })).errors.join('\n'), /authority 0 access must be read or write/);
+  const schema = WRITE_USECASE_PARAMETERS.properties.authority.items.properties.access;
+  assert.deepEqual(schema.enum, ['read', 'write']);
 });

@@ -127,7 +127,7 @@ export const WRITE_USECASE_PARAMETERS = {
           actor: { type: 'string' },
           grant: { type: 'string' },
           entity: { type: 'string' },
-          access: { type: 'string' },
+          access: { type: 'string', enum: ['read', 'write'] },
           disclosure: { type: 'string' },
           for: { type: 'string' },
         },
