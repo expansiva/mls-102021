@@ -33,6 +33,15 @@ async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.Executio
   return startRoute(agent, context, userPrompt);
 }
 
+/**
+ * A child of a fan-out reaches the hooks as a bare step (`stepId` and, in `beforePromptStep`, `args`): it has no `planning`.
+ * Its plan is the plan of the fan-out step that holds it (`parentStep`).
+ */
+function isFase3Plan(parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep): boolean {
+  const plan = step.planning?.planId || parentStep.planning?.planId || '';
+  return plan.startsWith('fase3-');
+}
+
 async function beforePromptStep(
   _agent: IAgentMeta,
   context: mls.msg.ExecutionContext,
@@ -41,7 +50,7 @@ async function beforePromptStep(
   hookSequential: number,
   args?: string,
 ): Promise<mls.msg.AgentIntent[]> {
-  if (step.planning?.planId === 'fase3-route' || step.planning?.planId === 'fase3-join' || step.planning?.planId === 'fase3-decide' || step.planning?.planId === 'fase3-usecase' || step.planning?.planId === 'fase3-endpoints') {
+  if (isFase3Plan(parentStep, step)) {
     return beforeFase3(context, parentStep, step, hookSequential, args);
   }
   if (step.planning?.planId === 'route' || step.planning?.planId === 'blind') {
@@ -68,7 +77,7 @@ async function afterPromptStep(
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
-  if (step.planning?.planId === 'fase3-route' || step.planning?.planId === 'fase3-join' || step.planning?.planId === 'fase3-decide' || step.planning?.planId === 'fase3-usecase' || step.planning?.planId === 'fase3-endpoints') {
+  if (isFase3Plan(parentStep, step)) {
     return afterFase3(context, parentStep, step, hookSequential);
   }
   if (step.planning?.planId === 'catalog') return finishCatalogAttempt(context, parentStep, step, hookSequential);

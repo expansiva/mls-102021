@@ -100,9 +100,15 @@ export function closeRoute(input: CloseRouteInput): CloseRouteResult {
   if (input.kind === 'cmd' && writers.size > 1) errors.push('a command calls more than one use case that writes');
   const output: Record<string, string> = {};
   for (const leaf of input.outputLeaves) {
-    const call = calls.find(item => item.want.some(want => want === leaf || want.endsWith(`.${leaf}`) || leaf.endsWith(`.${want}`)));
-    if (!call) errors.push(`output ${leaf} has no origin`);
-    else output[leaf] = `${call.as}.${leaf}`;
+    let origin = '';
+    for (const call of calls) {
+      for (const want of call.want) {
+        const path = wantPath(leaf, want);
+        if (path && !origin) origin = `${call.as}.${path}`;
+      }
+    }
+    if (!origin) errors.push(`output ${leaf} has no origin`);
+    else output[leaf] = origin;
   }
   const authority = mergeAuthority(input.kind, input.needs, calls, byName);
   if (errors.length) return { errors, def: null };
@@ -165,3 +171,12 @@ function mergeAuthority(
   }
   return out;
 }
+
+/** The path inside the called record that feeds an output leaf: `want` is the leaf, the tail of the leaf, or a whole object that holds it. */
+function wantPath(leaf: string, want: string): string {
+  if (leaf === want || leaf.endsWith(`.${want}`)) return want;
+  if (leaf.startsWith(`${want}.`)) return leaf.slice(want.length + 1);
+  if (want.endsWith(`.${leaf}`)) return leaf;
+  return '';
+}
+

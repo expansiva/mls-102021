@@ -263,7 +263,9 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
 }
 
 export function parseWriteUsecase(payload: unknown): Record<string, unknown> {
-  const root = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+  // The real host puts the tool call in `interaction.payload[0]`.
+  const call = Array.isArray(payload) ? payload[0] : payload;
+  const root = call && typeof call === 'object' ? call as Record<string, unknown> : {};
   const flexible = root.result as { toolName?: unknown; arguments?: unknown } | undefined;
   let args: unknown = root.type === 'flexible' ? flexible?.arguments : root.arguments ?? root;
   if (typeof args === 'string') args = JSON.parse(args);

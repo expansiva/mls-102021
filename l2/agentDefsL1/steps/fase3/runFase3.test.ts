@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { checkNeeds, packageShowsNoCatalog, renderNeedsPackage, stampGapCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { checkNeeds, flattenLeaves, packageShowsNoCatalog, renderNeedsPackage, stampGapCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import { readState, reportText } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
@@ -163,7 +163,7 @@ function answer(needs: unknown[], gaps: unknown[] = []): mls.msg.AIInteraction {
     input: [],
     cost: 0.25,
     trace: ['provider: xai model: grok-reason alias: reasoning_high cost:$0.25 llmTime: 0:0:1'],
-    payload: { type: 'flexible', result: { toolName: 'writeNeeds', arguments: { needs, gaps } } },
+    payload: [{ type: 'flexible', result: { toolName: 'writeNeeds', arguments: { needs, gaps } } }],
   } as mls.msg.AIInteraction;
 }
 
@@ -313,7 +313,7 @@ function decisionAnswer(decisions: unknown[], pairs: unknown[] = []): mls.msg.AI
     input: [],
     cost: 0.4,
     trace: ['provider: xai model: grok-reason alias: reasoning_high cost:$0.40 llmTime: 0:0:1'],
-    payload: { type: 'flexible', result: { toolName: 'writeDecision', arguments: { decisions, samePurposePairs: pairs } } },
+    payload: [{ type: 'flexible', result: { toolName: 'writeDecision', arguments: { decisions, samePurposePairs: pairs } } }],
   } as mls.msg.AIInteraction;
 }
 
@@ -423,7 +423,7 @@ function usecaseAnswer(raw: Record<string, unknown>): mls.msg.AIInteraction {
     input: [],
     cost: 0.15,
     trace: ['provider: xai model: grok-reason alias: reasoning_high cost:$0.15 llmTime: 0:0:1'],
-    payload: { type: 'flexible', result: { toolName: 'writeUsecase', arguments: raw } },
+    payload: [{ type: 'flexible', result: { toolName: 'writeUsecase', arguments: raw } }],
   } as mls.msg.AIInteraction;
 }
 
@@ -576,7 +576,7 @@ void test('fase3 a host exception stops the round', async () => {
     ...fan.step,
     stepId: 2,
     prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }),
-    interaction: { input: [], cost: 0, trace: [], payload: { type: 'flexible', result: { toolName: 'other', arguments: { needs: [], gaps: [] } } } },
+    interaction: { input: [], cost: 0, trace: [], payload: [{ type: 'flexible', result: { toolName: 'other', arguments: { needs: [], gaps: [] } } }] },
   } as mls.msg.AIAgentStep, 2);
   assert.equal((thrown[0] as { status: string }).status, 'failed');
   await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 3, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.load` }), interaction: answer(goodLoad) } as mls.msg.AIAgentStep, 3);
@@ -720,15 +720,35 @@ void test('fase3 child steps have the real host shape: a clone of the fan-out st
   const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
   const routeId = `${MODULE}.rows.load`;
   // The host clone keeps `progress` and carries the argument as the prompt; the module and the project stay on the fan-out step.
-  const child = { ...fan.step, stepId: 3, prompt: routeId } as mls.msg.AIAgentStep;
+  // The real host hands the hook a bare child: `stepId` and `args`, no `planning`, no `prompt` (measured in the real run: AGENT_DEBUG).
+  const child = { stepId: 3 } as mls.msg.AIAgentStep;
   const ready = await agent.beforePromptStep!(meta(), context(''), fan.step, child, 3, routeId);
   assert.equal((ready[0] as { type: string }).type, 'prompt_ready', JSON.stringify(ready).slice(0, 300));
   assert.match((ready[0] as unknown as { humanPrompt: string }).humanPrompt, /rows\.load/);
-  const answered = { ...child, interaction: answer(goodLoad) } as mls.msg.AIAgentStep;
+  // The host matches the prompt result by `args`, so the prompt_ready carries the argument it passed; the after hook sees it as the prompt.
+  assert.equal((ready[0] as unknown as { args: string }).args, routeId);
+  const answered = { stepId: 3, prompt: routeId, interaction: answer(goodLoad) } as mls.msg.AIAgentStep;
   await agent.afterPromptStep!(meta(), context(''), fan.step, answered, 4);
   const state = await readState(PROJECT, MODULE);
   assert.equal(state?.routes[0].status, 'accepted', JSON.stringify(state?.routes[0]));
   const joined = await agent.beforePromptStep!(meta(), context(''), fan.step, join.step, 5);
   assert.ok(joined.length > 0);
+});
+
+void test('fase3 flattens a nested output type into dotted leaves and accepts wants relative to the record', () => {
+  const projections = [
+    { name: 'Vehicle', body: '{ details: { identification: { name: string }; assetVehicle: { plate: string; year: number } }; km?: number }' },
+    { name: 'Loop', body: '{ next: Loop }' },
+  ];
+  assert.deepEqual(flattenLeaves('{ vehicle: Vehicle }', projections), [
+    'vehicle.details.identification.name', 'vehicle.details.assetVehicle.plate', 'vehicle.details.assetVehicle.year', 'vehicle.km',
+  ]);
+  assert.deepEqual(flattenLeaves('{ rows: Vehicle[]; total: number | null }', projections).slice(-1), ['total']);
+  assert.deepEqual(flattenLeaves('{ chain: Loop }', projections), ['chain.next']);
+  const facts = { inputLeaves: [], outputLeaves: flattenLeaves('{ vehicle: Vehicle }', projections), derived: [], known: ['details.identification.name', 'details.assetVehicle.plate', 'details.assetVehicle.year', 'km'] };
+  const need = { needId: 'v', purpose: 'p', params: [], wants: ['details.identification.name', 'details.assetVehicle.plate', 'details.assetVehicle.year', 'km'], writes: false, rules: [] };
+  assert.deepEqual(checkNeeds(facts, [need] as never), []);
+  const short = { ...need, wants: ['details.identification.name'] };
+  assert.ok(checkNeeds(facts, [short] as never).some(error => error.includes('vehicle.details.assetVehicle.plate is not in wants')));
 });
 

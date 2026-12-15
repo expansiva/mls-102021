@@ -119,7 +119,7 @@ export function needsFacts(inventory: ModuleInventory, route: InventoryRoute, po
   for (const port of ports) known.add(port.name);
   return {
     inputLeaves: typeLeaves(route.route.input, route),
-    outputLeaves: typeLeaves(route.route.output, route),
+    outputLeaves: flattenLeaves(route.route.output, route.projections),
     derived,
     known: [...known],
   };
@@ -140,7 +140,7 @@ export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[]): string[
   }
   const wants = new Set(needs.flatMap(item => item.wants));
   for (const leaf of facts.outputLeaves) {
-    if (!wants.has(leaf) && ![...wants].some(item => item.endsWith(`.${leaf}`))) errors.push(`output ${leaf} is not in wants`);
+    if (!wants.has(leaf) && ![...wants].some(item => leaf.endsWith(`.${item}`) || leaf.startsWith(`${item}.`) || item.endsWith(`.${leaf}`))) errors.push(`output ${leaf} is not in wants`);
   }
   for (const need of needs) {
     for (const param of need.params) {
@@ -154,7 +154,7 @@ export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[]): string[
       }
     }
     for (const want of need.wants) {
-      if (facts.outputLeaves.includes(want)) continue;
+      if (facts.outputLeaves.some(leaf => leaf === want || leaf.startsWith(`${want}.`) || leaf.endsWith(`.${want}`))) continue;
       if (!known.has(want) && !known.has(want.split('.').pop() ?? want)) errors.push(`name ${want} is not in the L4 or a port`);
     }
     for (const ruleId of need.rules) {
@@ -183,7 +183,9 @@ export function renderEndpoint(file: L1EndpointFile): string {
 }
 
 export function parseWriteNeeds(payload: unknown): { needs: L1Need[]; gaps: Array<{ what: string; basedOn: string[] }> } {
-  const root = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+  // The real host puts the tool call in `interaction.payload[0]`.
+  const call = Array.isArray(payload) ? payload[0] : payload;
+  const root = call && typeof call === 'object' ? call as Record<string, unknown> : {};
   const flexible = root.result as { toolName?: unknown; arguments?: unknown } | undefined;
   let args: unknown = root.type === 'flexible' ? flexible?.arguments : root.arguments ?? root;
   if (typeof args === 'string') args = JSON.parse(args);
@@ -227,6 +229,55 @@ function typeLeaves(text: string, route: InventoryRoute): string[] {
   const iface = route.projections.find(item => item.name === source);
   const body = iface?.body ?? source;
   return objectLeaves(body);
+}
+
+/**
+ * The scalar leaves of an output type as dotted paths: `{ veiculo: Veiculo }` with `Veiculo` a contract interface becomes
+ * `veiculo.details.plate`, … . A named interface and an inline object are followed; a name that is not an interface is a leaf.
+ */
+export function flattenLeaves(text: string, projections: ReadonlyArray<{ name: string; body: string }>): string[] {
+  const byName = new Map(projections.map(item => [item.name, item.body]));
+  const out: string[] = [];
+  walkObject(text, '', byName, new Set<string>(), out);
+  return out;
+}
+
+function walkObject(text: string, prefix: string, byName: ReadonlyMap<string, string>, visiting: ReadonlySet<string>, out: string[]): void {
+  const body = unwrapBraces(text.trim());
+  for (const member of splitMembers(body)) {
+    const colon = member.indexOf(':');
+    if (colon < 0) continue;
+    const name = member.slice(0, colon).replace(/\?$/u, '').trim();
+    if (!/^[A-Za-z_][\w]*$/u.test(name)) continue;
+    const type = member.slice(colon + 1).trim().replace(/(\s*\|\s*(null|undefined))+$/u, '').replace(/(\[\])+$/u, '').trim();
+    const path = prefix ? `${prefix}.${name}` : name;
+    if (type.startsWith('{')) walkObject(type, path, byName, visiting, out);
+    else if (byName.has(type) && !visiting.has(type)) walkObject(byName.get(type) ?? '', path, byName, new Set([...visiting, type]), out);
+    else out.push(path);
+  }
+}
+
+function unwrapBraces(text: string): string {
+  return text.startsWith('{') && text.endsWith('}') ? text.slice(1, -1) : text;
+}
+
+/** Members of an object type body at depth 0, split on `;`, `,` and line breaks. */
+function splitMembers(body: string): string[] {
+  const members: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const char of body) {
+    if (char === '{' || char === '[' || char === '(' || char === '<') depth += 1;
+    if (char === '}' || char === ']' || char === ')' || char === '>') depth -= 1;
+    if (depth === 0 && (char === ';' || char === ',' || char === '\n')) {
+      if (current.trim()) members.push(current);
+      current = '';
+      continue;
+    }
+    current += char;
+  }
+  if (current.trim()) members.push(current);
+  return members;
 }
 
 function objectLeaves(body: string): string[] {

@@ -177,7 +177,7 @@ export async function beforeFase3(
   hookSequential: number,
   args?: string,
 ): Promise<mls.msg.AgentIntent[]> {
-  const plan = step.planning?.planId || '';
+  const plan = step.planning?.planId || parentStep.planning?.planId || '';
   if (plan === 'fase3-endpoints') return runEndpoints(context, parentStep, step, hookSequential);
   if (plan === 'fase3-join') return runJoin(context, parentStep, step, hookSequential);
   if (plan === 'fase3-decide') return beforeDecide(context, parentStep, step, hookSequential);
@@ -202,8 +202,8 @@ export async function beforeFase3(
   const repair = (await readState(project, moduleName))?.routes.find(row => row.routeId === routeId);
   const system = await readPrompt();
   const extra = repair?.status === 'repair' && repair.errors.length ? `\n\nFix only these errors:\n${repair.errors.join('\n')}` : '';
-  const childPrompt = JSON.stringify({ moduleName, project, routeId });
-  step.prompt = childPrompt;
+  // The host matches the prompt result to this hook by `args`: give back the argument it passed, not a new text.
+  const childPrompt = (args || '').trim() || routeId;
   return [promptReady(context, parentStep, step, hookSequential, system, human + extra, childPrompt)];
 }
 
@@ -213,8 +213,10 @@ export async function afterFase3(
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
-  if (step.planning?.planId === 'fase3-decide') return afterDecide(context, parentStep, step, hookSequential);
-  if (step.planning?.planId === 'fase3-usecase') {
+  // A fan-out child reaches the hook without `planning`: its plan is the plan of the fan-out step (`parentStep`).
+  const plan = step.planning?.planId || parentStep.planning?.planId || '';
+  if (plan === 'fase3-decide') return afterDecide(context, parentStep, step, hookSequential);
+  if (plan === 'fase3-usecase') {
     const body = childBody(parentStep, step);
     if (String(body.join ?? '') === 'usecases' || !String(body.usecase ?? body.arg ?? '')) {
       return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 use-case step closed')];
@@ -222,7 +224,7 @@ export async function afterFase3(
     return afterUsecase(context, parentStep, step, hookSequential);
   }
   const body = childBody(parentStep, step);
-  if (step.planning?.planId !== 'fase3-route' || !String(body.routeId ?? body.arg ?? '')) {
+  if (plan !== 'fase3-route' || !String(body.routeId ?? body.arg ?? '')) {
     return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 step closed')];
   }
   const project = Number(body.project);
@@ -413,8 +415,7 @@ async function beforeUsecase(
   const current = row.reason === 'extend' ? await readUsecaseDef(project, moduleName, name) : null;
   const human = renderUsecasePackage(name, needs, await readL4Text(project, moduleName), ports, await readHexagonal(), current);
   const extra = row.status === 'repair' && row.errors.length ? `\n\nFix only these errors:\n${row.errors.join('\n')}` : '';
-  const childPrompt = JSON.stringify({ moduleName, project, usecase: name });
-  step.prompt = childPrompt;
+  const childPrompt = (args || '').trim() || name;
   const system = await readUsecasePrompt();
   return [promptReady(context, parentStep, step, hookSequential, system, human + extra, childPrompt, WRITE_USECASE, WRITE_USECASE_PARAMETERS)];
 }
@@ -1099,7 +1100,8 @@ function addStep(context: mls.msg.ExecutionContext, step: mls.msg.AIAgentStep, b
     messageId: bootstrap ? '' : context.message.orderAt,
     threadId: context.message.threadId,
     taskId: bootstrap ? '' : (context.task?.PK || ''),
-    parentStepId: bootstrap ? 1 : 0,
+    // The root step of a task opened by add-message-ai is step 1; the hooks add their steps under it (measured: parentStep.stepId is 1).
+    parentStepId: 1,
     step,
   };
 }
