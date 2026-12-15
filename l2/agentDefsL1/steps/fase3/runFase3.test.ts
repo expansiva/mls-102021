@@ -965,3 +965,71 @@ void test('fase3 use-case children that run together keep every call, and the jo
   assert.ok(Math.abs(sumCbCostUsd(costFile.content) - (0.25 * 2 + 0.4 + 0.15 * 2)) < 1e-9);
 });
 
+// d1_474 s6 (real run, 15/12): the false negatives of the step 1 conference. Each case below refused a good answer in the real module.
+void test('fase3 conference: a parameter name is free, only its from is checked', () => {
+  const facts = { inputLeaves: ['code'], outputLeaves: ['widget'], derived: [], known: ['code', 'widget', 'loadById'] };
+  const need = { needId: 'n', purpose: 'p', params: [{ name: 'actorId', type: 'string', from: 'session.actorId' }, { name: 'busca', type: 'string', from: 'input.code' }], wants: ['widget'], writes: false, rules: [], interpretations: [] };
+  assert.deepEqual(checkNeeds(facts, [need] as never), []);
+  const bogus = { ...need, params: [{ name: 'x', type: 'string', from: 'input.bogus' }] };
+  assert.ok(checkNeeds({ ...facts, inputLeaves: [] }, [bogus] as never).some(error => error.includes('input.bogus is not an input of the route')));
+});
+
+void test('fase3 conference: a nested input needs only its scalar leaves, and a whole object above a leaf covers it', () => {
+  const facts = { inputLeaves: ['id', 'details.liters', 'details.price'], outputLeaves: ['ok'], derived: [], known: ['ok'] };
+  const base = { needId: 'n', purpose: 'p', wants: ['ok'], writes: true, rules: [], interpretations: [] };
+  const exact = { ...base, params: [{ name: 'id', type: 's', from: 'input.id' }, { name: 'liters', type: 's', from: 'input.details.liters' }, { name: 'price', type: 's', from: 'input.details.price' }] };
+  assert.deepEqual(checkNeeds(facts, [exact] as never), []);
+  const whole = { ...base, params: [{ name: 'id', type: 's', from: 'input.id' }, { name: 'details', type: 'o', from: 'input.details' }] };
+  assert.deepEqual(checkNeeds(facts, [whole] as never), []);
+  const missing = { ...base, params: [{ name: 'id', type: 's', from: 'input.id' }, { name: 'liters', type: 's', from: 'input.details.liters' }] };
+  assert.ok(checkNeeds(facts, [missing] as never).some(error => error.includes('input details.price has no params destination')));
+});
+
+void test('fase3 conference: wants of a list are relative to the item', () => {
+  const facts = { inputLeaves: [], outputLeaves: ['rows.id', 'rows.details.plate', 'page.items.id'], derived: [], known: ['id', 'details.plate'] };
+  const need = { needId: 'n', purpose: 'p', params: [], wants: ['id', 'details.plate'], writes: false, rules: [], interpretations: [] };
+  assert.deepEqual(checkNeeds(facts, [need] as never), []);
+});
+
+void test('fase3 conference: a leaf the L4 has no field for passes only when a gap names it (convention 37)', () => {
+  const facts = { inputLeaves: [], outputLeaves: ['vehicle.id', 'vehicle.alert'], derived: [], known: ['id'] };
+  const need = { needId: 'n', purpose: 'p', params: [], wants: ['id', 'alert'], writes: false, rules: [], interpretations: [] };
+  const refused = checkNeeds(facts, [need] as never);
+  assert.ok(refused.some(error => error.includes('name alert is not in the L4')), refused.join('\n'));
+  assert.deepEqual(checkNeeds(facts, [need] as never, [{ basedOn: ['alert'] }]), []);
+});
+
+void test('fase3 replay runs the saved answers through the conference with no model and writes the endpoint through the agent', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const refused = await agent.beforePromptImplicit!(meta(), context(`@@agentDefsL1 ${MODULE} /fase3 replay`), `@@agentDefsL1 ${MODULE} /fase3 replay`);
+  assert.match(JSON.stringify(refused), /saved fase3\.json/);
+  // A first round saves the answers: one good, one that the conference refuses.
+  const first = `@@agentDefsL1 ${MODULE} /fase3 until=needs`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(first), first);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  const routes = [`${MODULE}.rows.save`, `${MODULE}.rows.load`];
+  const bad = [{ needId: 'save', purpose: 'p', params: [], wants: ['widget'], writes: true, rules: ['keep'], interpretations: [] }];
+  const answers = [answer(bad), answer(goodLoad)];
+  for (const [index, routeId] of routes.entries()) {
+    await agent.beforePromptStep!(meta(), context(''), fan.step, { stepId: 3 + index } as mls.msg.AIAgentStep, 3 + index, routeId);
+    await agent.afterPromptStep!(meta(), context(''), fan.step, { stepId: 3 + index, prompt: routeId, interaction: answers[index] } as mls.msg.AIAgentStep, 5 + index);
+  }
+  await agent.beforePromptStep!(meta(), context(''), fan.step, join.step, 9);
+  // The replay: no model step is opened, the cost stays at zero, and the verdict names each route.
+  const replay = await agent.beforePromptImplicit!(meta(), context(`@@agentDefsL1 ${MODULE} /fase3 replay`), `@@agentDefsL1 ${MODULE} /fase3 replay`);
+  const text = JSON.stringify(replay);
+  assert.equal(replay.some(item => (item as { step?: { progress?: unknown } }).step?.progress), false);
+  assert.match(text, /replay \d of 2 routes pass the current conference/);
+  assert.match(text, /replay alpha\.rows\.load: accepted/);
+  assert.match(text, /replay alpha\.rows\.save: unavailable/);
+  const written = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/endpoints`, shortName: 'rows', extension: '.defs.ts' })];
+  const parsed = JSON.parse(written.content.slice(written.content.indexOf('= ') + 2, written.content.indexOf(' as const')));
+  assert.deepEqual(validateL1Endpoint(parsed), []);
+  assert.deepEqual(Object.fromEntries(parsed.routes.map((route: { route: string; status: string }) => [route.route, route.status])), { [`${MODULE}.rows.load`]: 'needs', [`${MODULE}.rows.save`]: 'unavailable' });
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.calls, 0);
+});
+

@@ -133,9 +133,10 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   if (!tokens[0]) return refusalIntents(agent, context, 'Module is missing. Pass @@agentDefsL1 <module> /fase3.');
   if (tokens.length > 3) return refusalIntents(agent, context, `Unexpected extra argument: ${tokens.slice(3).join(' ')}.`);
   const moduleName = tokens[0];
+  const replay = tokens[2] === 'replay';
   const stage = /^until=(needs|decide)$/u.exec(tokens[2] ?? '');
   const until = stage ? (stage[1] as 'needs' | 'decide') : undefined;
-  const only = stage ? '' : tokens[2] ?? '';
+  const only = stage || replay ? '' : tokens[2] ?? '';
   if (!/^[a-z][A-Za-z0-9]*$/u.test(moduleName)) return refusalIntents(agent, context, `Invalid module name: ${moduleName}`);
   const project = Number(mls.actualProject || 0);
   if (!Number.isInteger(project) || project <= 0) return refusalIntents(agent, context, 'No open project.');
@@ -146,6 +147,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const inventory = await readInventoryFromStor(project, moduleName);
   const l4Text = await readL4Text(project, moduleName);
   const previous = await readState(project, moduleName);
+  if (replay) return replayRoutes(agent, context, inventory, previous, moduleName, project);
   if (only && !inventory.routes.some(item => item.routeId === only)) return refusalIntents(agent, context, `Unknown route: ${only}`);
   const routes = inventory.routes
     .filter(item => !only || item.routeId === only)
@@ -261,7 +263,7 @@ export async function afterFase3(
     const found = findRoute(inventory, routeId);
     const ports = await readPorts(project, moduleName);
     const parsed = parseWriteNeeds(step.interaction && (step.interaction as { payload?: unknown }).payload);
-    const errors = checkNeeds(needsFacts(inventory, found, ports), parsed.needs);
+    const errors = checkNeeds(needsFacts(inventory, found, ports), parsed.needs, parsed.gaps);
     file.needs = parsed.needs;
     file.gaps = parsed.gaps.map(stampGapCause);
     file.attempts += 1;
@@ -963,6 +965,72 @@ function toDef(inventory: ModuleInventory, row: Fase3RouteRow): L1EndpointDef {
     authority: [],
     gaps: row.gaps ?? [],
   };
+}
+
+/**
+ * `/fase3 replay`: no model. The answers the agent saved in `fase3.json` (the `needs` and `gaps` of each route, from an earlier round)
+ * go through the current conference. A route that passes is accepted and written as a `needs` endpoint; one that does not is `unavailable`
+ * with the errors. The round costs nothing and writes only through the agent's own code.
+ */
+async function replayRoutes(
+  agent: IAgentMeta,
+  context: mls.msg.ExecutionContext,
+  inventory: ModuleInventory,
+  previous: Fase3State | null,
+  moduleName: string,
+  project: number,
+): Promise<mls.msg.AgentIntent[]> {
+  if (!previous) return refusalIntents(agent, context, 'fase3 replay needs a saved fase3.json.');
+  const ports = await readPorts(project, moduleName);
+  const l4Text = await readL4Text(project, moduleName);
+  const routes: Fase3RouteRow[] = [];
+  for (const item of inventory.routes) {
+    const saved = previous.routes.find(row => row.routeId === item.routeId);
+    const row = routeRow(item.routeId, item.pageId, routeReuseKey(contractSlice(item), l4Text), null, false);
+    row.reason = 'new';
+    if (!saved?.needs) {
+      row.status = 'unavailable';
+      row.errors = ['no saved answer to replay'];
+      row.unavailable = unavailableOf('no saved answer to replay');
+    } else {
+      const errors = checkNeeds(needsFacts(inventory, item, ports), saved.needs, saved.gaps ?? []);
+      row.needs = saved.needs;
+      row.gaps = saved.gaps ?? [];
+      row.attempts = saved.attempts;
+      row.modelCalls = saved.modelCalls ?? 0;
+      row.model = saved.model;
+      row.cost = saved.cost ?? 0;
+      row.errors = errors;
+      row.ready = false;
+      if (errors.length) {
+        row.status = 'unavailable';
+        row.unavailable = unavailableOf(errors.join('; '), improveOf(row));
+      } else {
+        row.status = 'accepted';
+      }
+    }
+    routes.push(row);
+  }
+  const state: Fase3State = {
+    generatedBy: 'agentDefsL1',
+    moduleName,
+    taskId: context.task?.PK || '',
+    active: false,
+    limit: previous.limit,
+    calls: 0,
+    lastStep: 0,
+    project,
+    until: 'needs',
+    routes,
+  };
+  await finish(state, inventory);
+  const verdicts = routes.map(row => `replay ${row.routeId}: ${row.status}${row.errors.length ? ` (${row.errors.join('; ')})` : ''}`);
+  const passed = routes.filter(row => row.status === 'accepted').length;
+  const prompt = JSON.stringify({ moduleName, project });
+  return [
+    opened(agent, context, moduleName, project),
+    addStep(context, closedStep(prompt, [`replay ${passed} of ${routes.length} routes pass the current conference`, ...verdicts].join('\n')), true),
+  ];
 }
 
 function routeRow(routeId: string, page: string, key: string, previous: Fase3State | null, named: boolean): Fase3RouteRow {

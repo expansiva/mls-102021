@@ -143,7 +143,7 @@ export function needsFacts(inventory: ModuleInventory, route: InventoryRoute, po
   for (const rule of inventory.rules) known.add(rule.ruleId);
   for (const port of ports) known.add(port.name);
   return {
-    inputLeaves: typeLeaves(route.route.input, route),
+    inputLeaves: flattenLeaves(route.route.input, route.projections),
     outputLeaves: flattenLeaves(route.route.output, route.projections),
     derived,
     known: [...known],
@@ -154,22 +154,34 @@ function entityRole(entity: InventoryEntity & { roleTag?: string }): string {
   return typeof entity.roleTag === 'string' ? entity.roleTag : '';
 }
 
-export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[]): string[] {
+/**
+ * The conference of step 1. `gaps` are the model's own declarations (convention 37): a name or a leaf the L4 does not have passes only when a gap names it.
+ * A parameter name is free: what is checked is its `from`.
+ */
+export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[], gaps: ReadonlyArray<{ basedOn: readonly string[] }> = []): string[] {
   const errors: string[] = [];
   const known = new Set(facts.known);
+  for (const gap of gaps) for (const name of gap.basedOn) known.add(name);
+  const declared = (name: string): boolean => known.has(name) || known.has(name.split('.').pop() ?? name);
   const ids = new Set(needs.map(item => item.needId));
   const froms = needs.flatMap(item => item.params.map(param => param.from));
+  // Only scalar leaves of the input need a destination; a `from` that names a whole object above a leaf covers it.
   for (const leaf of facts.inputLeaves) {
-    const token = `input.${leaf}`;
-    if (!froms.some(from => from === token || from.endsWith(`.${leaf}`))) errors.push(`input ${leaf} has no params destination`);
+    if (!froms.some(from => from === `input.${leaf}` || (from.startsWith('input.') && leaf.startsWith(`${from.slice('input.'.length)}.`)))) errors.push(`input ${leaf} has no params destination`);
   }
   const wants = new Set(needs.flatMap(item => item.wants));
   for (const leaf of facts.outputLeaves) {
-    if (!wants.has(leaf) && ![...wants].some(item => leaf.endsWith(`.${item}`) || leaf.startsWith(`${item}.`) || item.endsWith(`.${leaf}`))) errors.push(`output ${leaf} is not in wants`);
+    if (wants.has(leaf) || [...wants].some(item => leaf.endsWith(`.${item}`) || leaf.startsWith(`${item}.`) || item.endsWith(`.${leaf}`))) continue;
+    // A leaf the L4 has no field for passes when a gap names it (convention 37).
+    if (gaps.some(gap => gap.basedOn.some(name => leaf === name || leaf.endsWith(`.${name}`) || name.endsWith(`.${leaf}`)))) continue;
+    errors.push(`output ${leaf} is not in wants`);
   }
   for (const need of needs) {
     for (const param of need.params) {
-      if (!known.has(param.name) && !known.has(param.name.split('.').pop() ?? param.name)) errors.push(`name ${param.name} is not in the L4 or a port`);
+      if (param.from.startsWith('input.')) {
+        const path = param.from.slice('input.'.length);
+        if (!facts.inputLeaves.some(leaf => leaf === path || leaf.startsWith(`${path}.`))) errors.push(`from ${param.from} is not an input of the route`);
+      }
       if (need.writes && facts.derived.some(path => path === param.name || path.endsWith(`.${param.name}`))) {
         errors.push(`derived ${param.name} is a write parameter`);
       }
@@ -182,11 +194,12 @@ export function checkNeeds(facts: NeedsFacts, needs: readonly L1Need[]): string[
       }
     }
     for (const want of need.wants) {
-      if (facts.outputLeaves.some(leaf => leaf === want || leaf.startsWith(`${want}.`) || leaf.endsWith(`.${want}`))) continue;
-      if (!known.has(want) && !known.has(want.split('.').pop() ?? want)) errors.push(`name ${want} is not in the L4 or a port`);
+      // A whole object above output leaves is a valid want. A leaf-like want must be an L4 field or a port name, or a gap must name it.
+      if (facts.outputLeaves.some(leaf => leaf.startsWith(`${want}.`))) continue;
+      if (!declared(want)) errors.push(`name ${want} is not in the L4 or a port; if the L4 has no such field, declare it in gaps`);
     }
     for (const ruleId of need.rules) {
-      if (!known.has(ruleId)) errors.push(`name ${ruleId} is not in the L4 or a port`);
+      if (!declared(ruleId)) errors.push(`name ${ruleId} is not in the L4 or a port`);
     }
   }
   return errors;
@@ -264,14 +277,6 @@ function readGap(value: unknown, index: number): { what: string; basedOn: string
   };
 }
 
-function typeLeaves(text: string, route: InventoryRoute): string[] {
-  const source = text.trim();
-  if (!source || source === 'void') return [];
-  const iface = route.projections.find(item => item.name === source);
-  const body = iface?.body ?? source;
-  return objectLeaves(body);
-}
-
 /**
  * The scalar leaves of an output type as dotted paths: `{ item: Item }` with `Item` a contract interface becomes
  * `item.details.code`, … . A named interface and an inline object are followed; a name that is not an interface is a leaf.
@@ -319,22 +324,6 @@ function splitMembers(body: string): string[] {
   }
   if (current.trim()) members.push(current);
   return members;
-}
-
-function objectLeaves(body: string): string[] {
-  const leaves: string[] = [];
-  const seen = new Set<string>();
-  const pair = /([A-Za-z_][\w]*)\s*:/gu;
-  let match = pair.exec(body);
-  while (match) {
-    const name = match[1] ?? '';
-    if (name && !seen.has(name)) {
-      seen.add(name);
-      leaves.push(name);
-    }
-    match = pair.exec(body);
-  }
-  return leaves;
 }
 
 export function packageShowsNoCatalog(text: string): boolean {
