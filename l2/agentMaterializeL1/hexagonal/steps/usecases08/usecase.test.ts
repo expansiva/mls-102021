@@ -38,13 +38,13 @@ const DEF = {
   serves: [],
 } as unknown as L1UsecaseDef;
 
-const PORT = 'export interface BookRecord { id: string; version: number; status: string }\nexport interface BookPort {\n  read_byId(id: string): Promise<BookRecord | null>;\n  update(where: { id: string }, patch: Partial<BookRecord>): Promise<BookRecord>;\n}\n';
+const PORT = 'export interface BookRecord { id: string; version: number; status: string }\nexport interface BookPort {\n  read_byId(id: string): Promise<BookRecord | null>;\n  update(id: string, patch: Partial<BookRecord>): Promise<BookRecord>;\n}\n';
 const GOOD = {
   body: [
     'const book = await ports.book.read_byId(input.bookId);',
     'if (!book) refuseBrowse();',
     'if (input.days > 14) refuseMaxLoanDays();',
-    "const lent = await ports.book.update({ id: book.id }, { status: 'lent' });",
+    "const lent = await ports.book.update(book.id, { status: 'lent' });",
     'await ports.events.bookLent(lent);',
     'return { book: { id: lent.id, dueIn: input.days } };',
   ].join('\n'),
@@ -215,14 +215,14 @@ void test('d1_477 s1j: the emitted use case passes null to the port and does not
     'if (!row) return { id: input.id };',
     'const patch: { note?: string | null } = {};',
     'if (input.note !== undefined) patch.note = input.note;',
-    'const saved = await ports.shelf.update({ id: row.id }, patch);',
+    'const saved = await ports.shelf.update(row.id, patch);',
     'return { id: saved.id };',
   ].join('\n');
   const assembly = [
     'export interface SessionActor { mdmId: string | null; organization: string; roles: readonly string[] }',
     'export interface ShelfPort {',
     '  read_byId(id: string): Promise<{ id: string; note?: string } | null>;',
-    '  update(where: { id: string }, patch: { note?: string | null }): Promise<{ id: string }>;',
+    '  update(id: string, patch: { note?: string | null }): Promise<{ id: string }>;',
     '}',
     'export interface Ports { shelf: ShelfPort }',
     '',
@@ -238,7 +238,7 @@ void test('d1_477 s1j: the emitted use case passes null to the port and does not
   const written = files[`${moduleName}/layer_2_application/usecases/RetitleShelf.ts`] ?? '';
   assert.match(written, /note\?: string \| null/u);
   assert.match(written, /if \(input\.note !== undefined\) patch\.note = input\.note;/u);
-  assert.match(written, /ports\.shelf\.update\(\{ id: row\.id \}, patch\)/u);
+  assert.match(written, /ports\.shelf\.update\(row\.id, patch\)/u);
   assert.doesNotMatch(written, /note: input\.note \?\? /u);
 });
 

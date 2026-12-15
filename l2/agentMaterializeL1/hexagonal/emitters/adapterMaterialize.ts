@@ -458,6 +458,13 @@ export function checkAdapterMethod(
   if (fn.capability === 'update' && usesRepoUpdate && !usesTablePatch) {
     problems.push('pass the patch through this.tablePatch(existing, patch), where existing is the record just read; a details leaf that is null is removed, an absent details leaf stays stored, and a top-level null is written as null');
   }
+  if (writesById(fn)) {
+    const repoWhere = repoWhereProblems(method);
+    problems.push(...repoWhere);
+    if (!/NOT_FOUND/u.test(source) || !/\b404\b/u.test(source)) {
+      problems.push('a missing id throws new AppError(\'NOT_FOUND\', …, 404) before the write');
+    }
+  }
   const derived = extra?.derivedFields ?? [];
   // d1_473 s4l-b: the rule is about reads. A write returns what the runtime returned and is not asked for the derived field.
   if (derived.length > 0 && returnsRecord(fn.returns) && /^(?:read|locate)\./u.test(fn.capability)) {
@@ -1297,6 +1304,48 @@ function callName(expression: ts.Expression): string | null {
   if (parts[0] === 'this') parts.shift();
   if (parts.length < 2) return null;
   return parts.join('.');
+}
+
+/** Table `update`/`delete` take `id`. The master-data `delete` takes `mdmId` and is not this shape. */
+function writesById(fn: AdapterFunction): boolean {
+  return (fn.capability === 'update' || fn.capability === 'delete')
+    && fn.params.some(param => param.name === 'id')
+    && !fn.params.some(param => param.name === 'where' || param.name === 'mdmId');
+}
+
+/** `repo.findOne` / `repo.update` / `repo.delete` may filter only by `{ where: { id } }`. */
+function repoWhereProblems(method: ts.MethodDeclaration): string[] {
+  const problems: string[] = [];
+  visit(method, node => {
+    if (!ts.isCallExpression(node)) return;
+    const qualified = callName(node.expression);
+    if (qualified !== 'repo.findOne' && qualified !== 'repo.update' && qualified !== 'repo.delete') return;
+    if (!whereSelectsId(node.arguments[0])) {
+      problems.push(`call ${qualified} filters by id: { where: { id } }. A caller where, including {}, is not a filter`);
+    }
+  });
+  return problems;
+}
+
+function whereSelectsId(argument: ts.Expression | undefined): boolean {
+  if (!argument || !ts.isObjectLiteralExpression(argument)) return false;
+  const where = argument.properties.find(prop =>
+    (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop))
+    && ts.isIdentifier(prop.name) && prop.name.text === 'where');
+  if (!where || !ts.isPropertyAssignment(where) || !ts.isObjectLiteralExpression(where.initializer)) return false;
+  if (where.initializer.properties.length !== 1) return false;
+  const only = where.initializer.properties[0];
+  if (!only) return false;
+  if (ts.isShorthandPropertyAssignment(only)) return only.name.text === 'id';
+  return ts.isPropertyAssignment(only)
+    && ts.isIdentifier(only.name)
+    && only.name.text === 'id'
+    && isIdValue(only.initializer);
+}
+
+function isIdValue(expr: ts.Expression): boolean {
+  if (ts.isIdentifier(expr)) return expr.text === 'id';
+  return ts.isPropertyAccessExpression(expr) && expr.name.text === 'id';
 }
 
 function writtenFields(argument: ts.Expression | undefined): { names: string[]; hidden: boolean } {

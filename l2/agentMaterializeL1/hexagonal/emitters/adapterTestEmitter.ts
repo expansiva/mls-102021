@@ -404,7 +404,7 @@ function updateTest(title: string, fn: AdapterFunction, record: string, leaves: 
   return `test(${JSON.stringify(`${title} changes only the patch`)}, { skip: !optedIn && skipReason }, async () => {
   const input = ${cast(record, row)};
   await insertSql(input as unknown as Record<string, unknown>);
-  await adapter.${fn.function}({ id: input.id }, ${JSON.stringify(patch)} as Partial<${record}>);
+  await adapter.${fn.function}(input.id, ${JSON.stringify(patch)} as Partial<${record}>);
   const rows = await selectWhere('id', input.id);
   assert.equal(rows.length, 1);
   const found = rows[0] ?? {};
@@ -428,7 +428,7 @@ function deleteTest(title: string, fn: AdapterFunction, record: string, leaves: 
   return `test(${JSON.stringify(`${title} removes the row`)}, { skip: !optedIn && skipReason }, async () => {
   const input = ${cast(record, row)};
   await insertSql(input as unknown as Record<string, unknown>);
-  await adapter.${fn.function}({ id: input.id });
+  await adapter.${fn.function}(input.id);
   assert.equal((await selectWhere('id', input.id)).length, 0);
 });`;
 }

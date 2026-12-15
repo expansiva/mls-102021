@@ -8,11 +8,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import type { L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { buildPort, type L1PortDef, type PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { handlerFor } from '/_102021_/l2/agentMaterializeL1/emitters/registry.js';
-import { joinAdapter, methodHead } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
+import { checkAdapterMethod, extractRuntimeSignatures, joinAdapter, methodHead } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
+import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterTestEmitter.js';
 import { emitPort, materializePortFile, shouldWritePort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
@@ -164,7 +165,7 @@ test('each fixture port compiles, names every function, and a second run writes 
       "import type { OrdemManutencaoPort } from './OrdemManutencaoPort.js';",
       'export function refuseDerived(port: OrdemManutencaoPort): void {',
       '  // @ts-expect-error id and version are derived and are not part of the patch',
-      '  port.update({}, { id: "x", version: 1 });',
+      '  port.update("x", { id: "x", version: 1 });',
       '}',
       '',
     ].join('\n'));
@@ -330,6 +331,132 @@ test('d1_479 s1: an mdm details group with a required leaf is present; an option
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('d1_479 s2: a table update and delete take id; locate and count keep where', () => {
+  const port = buildPort('yard', {
+    entityId: 'Bin',
+    class: 'table',
+    capabilities: {
+      update: 'Patches a bin.',
+      delete: 'Removes a bin.',
+      'locate.byColumn': 'Lists bins by a column.',
+      count: 'Counts bins.',
+    },
+    record: {
+      fields: {
+        id: { type: 'uuid' },
+        title: { type: 'string', required: true },
+      },
+    },
+  });
+  const source = emitPort(port, 102099);
+  assert.match(source, /update\(id: string, patch:/u);
+  assert.match(source, /delete\(id: string\): Promise<void>/u);
+  assert.equal(/update\(where/u.test(source), false);
+  assert.equal(/delete\(where/u.test(source), false);
+  assert.match(source, /locate_byColumn\(where:/u);
+  assert.match(source, /count\(where:/u);
+
+  const functions = port.data.functions
+    .filter(fn => fn.capability === 'update' || fn.capability === 'delete')
+    .map(fn => ({
+      capability: fn.capability,
+      function: fn.function,
+      params: fn.params,
+      returns: fn.returns,
+      catalog: fn.description,
+      ...(fn.writes ? { writes: fn.writes } : {}),
+    }));
+  const adapter: L1AdapterDef = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: 'BinAdapter',
+    moduleName: 'yard',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Bin',
+      family: 'tdm',
+      source: 'l4/yard/ontology/Bin.defs.ts',
+      binding: { kind: 'table', artifactId: 'BinTable' },
+      functions,
+    },
+  };
+  const allowed = extractRuntimeSignatures('tdm').allowed;
+  const update = functions.find(fn => fn.capability === 'update');
+  const deleted = functions.find(fn => fn.capability === 'delete');
+  assert.ok(update && deleted);
+  const updateHead = methodHead(update, 'BinRecord');
+  const deleteHead = methodHead(deleted, 'BinRecord');
+  const updateBody = `${updateHead} {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.update({ where: { id }, patch: this.tablePatch(existing, patch) });\n  return existing;\n}`;
+  const deleteBody = `${deleteHead} {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.delete({ where: { id } });\n}`;
+  assert.deepEqual(checkAdapterMethod(updateBody, update, allowed, 'BinRecord'), []);
+  assert.deepEqual(checkAdapterMethod(deleteBody, deleted, allowed, 'BinRecord'), []);
+  const empty = checkAdapterMethod(
+    `${deleteHead} {\n  await this.repo.delete({ where: {} });\n}`,
+    deleted,
+    allowed,
+    'BinRecord',
+  );
+  assert.ok(empty.some(item => item.includes('{ where: { id } }')), empty.join('\n'));
+  const joined = joinAdapter(adapter, new Map([['update', updateBody], ['delete', deleteBody]]), 102099);
+  assert.ok('source' in joined);
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-bin-'));
+  try {
+    mkdirSync(path.join(dir, 'layer_2_application/ports'), { recursive: true });
+    mkdirSync(path.join(dir, 'layer_1_external/persistence'), { recursive: true });
+    mkdirSync(path.join(dir, 'layer_1_external/adapters'), { recursive: true });
+    const implemented = source.split('\n').filter(line => !/^\s+(locate_byColumn|count)\(/u.test(line)).join('\n');
+    writeFileSync(path.join(dir, 'layer_2_application/ports/BinPort.ts'), implemented);
+    writeFileSync(path.join(dir, 'layer_1_external/persistence/BinTable.ts'), "export const tableDefinition = { tableName: 'bin' };\n");
+    writeFileSync(path.join(dir, 'layer_1_external/adapters/BinAdapter.ts'), joined.source);
+    assert.equal(typecheckStrict(dir), '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const table: L1TableDef = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Table',
+    artifactId: 'BinTable',
+    moduleName: 'yard',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Bin',
+      source: 'l4/yard/ontology/Bin.defs.ts',
+      tableName: 'bin',
+      columns: [
+        { name: 'id', type: 'uuid', required: true },
+        { name: 'title', type: 'text', required: true },
+      ],
+      primaryKey: ['id'],
+      foreignKeys: [],
+      indexes: [],
+      uniqueKeys: [],
+    },
+  };
+  const proofAdapter: L1AdapterDef = {
+    ...adapter,
+    data: {
+      ...adapter.data,
+      functions: port.data.functions.map(fn => ({
+        capability: fn.capability,
+        function: fn.function,
+        params: fn.params,
+        returns: fn.returns,
+        catalog: fn.description,
+        ...(fn.writes ? { writes: fn.writes } : {}),
+      })),
+    },
+  };
+  const proof = emitAdapterTest({ adapter: proofAdapter, table, fields: port.data.record.fields, project: 102099 });
+  assert.match(proof, /adapter\.update\(input\.id,/u);
+  assert.match(proof, /adapter\.delete\(input\.id\)/u);
+  assert.match(proof, /adapter\.locate_byColumn\(\{ /u);
+  assert.match(proof, /adapter\.count\(\{ /u);
 });
 
 function cratePort(family: 'mdm' | 'tdm'): L1PortDef {

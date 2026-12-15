@@ -54,9 +54,11 @@ function handBody(fn: AdapterFunction, record: string): string {
   }
   if (fn.capability === 'create') return `${head} {\n  const stored = { ...record, id: '00000000-0000-4000-8000-000000000040', version: 1 } as ${record};\n  await this.repo.insert({ record: stored });\n  return stored;\n}`;
   if (fn.capability === 'update') {
-    return `${head} {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.update({ where, patch: this.tablePatch(existing, patch) });\n  return { ...patch, id: where.id ?? '' } as ${record};\n}`;
+    return `${head} {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.update({ where: { id }, patch: this.tablePatch(existing, patch) });\n  return { ...existing, ...patch, id } as ${record};\n}`;
   }
-  if (fn.capability === 'delete') return `${head} {\n  await this.repo.delete({ where });\n}`;
+  if (fn.capability === 'delete') {
+    return `${head} {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) throw new AppError('NOT_FOUND', 'missing', 404);\n  await this.repo.delete({ where: { id } });\n}`;
+  }
   if (fn.missingFromL4?.length || fn.missingFromCatalog?.length) {
     return `${head} {\n  throw new AppError('L4_NO_SEARCH_FIELDS', 'the L4 names no search fields', 400);\n}`;
   }

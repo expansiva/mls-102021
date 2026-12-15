@@ -178,7 +178,7 @@
     {
       "entity": "Shelf",
       "function": "update",
-      "body": "async update(where: { id?: string; binId?: string }, patch: { binId?: string; details?: { note?: string; cadence?: { kind?: string; interval?: number } } }): Promise<ShelfRecord> {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'record not found', 404);\n  }\n\n  await this.repo.update({ where, patch: this.tablePatch(existing, patch) });\n  const updated = await this.repo.findOne({ where: { id: existing.id } });\n  if (!updated) {\n    throw new AppError('NOT_FOUND', 'record not found after update', 404);\n  }\n  return updated;\n}"
+      "body": "async update(id: string, patch: { binId?: string; details?: { note?: string; cadence?: { kind?: string; interval?: number } } }): Promise<ShelfRecord> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'record not found', 404);\n  }\n\n  await this.repo.update({ where: { id }, patch: this.tablePatch(existing, patch) });\n  const updated = await this.repo.findOne({ where: { id: existing.id } });\n  if (!updated) {\n    throw new AppError('NOT_FOUND', 'record not found after update', 404);\n  }\n  return updated;\n}"
     },
     {
       "entity": "Ticket",
@@ -213,7 +213,7 @@
     {
       "entity": "Ticket",
       "function": "update",
-      "body": "async update(where: { id?: string; shelfId?: string; openedOn?: string }, patch: { shelfId?: string; openedOn?: string; details?: { title?: string; body?: string | null } }): Promise<TicketRecord> {\n  const existing = await this.repo.findOne({ where });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'record not found', 404);\n  }\n\n  await this.repo.update({ where, patch: this.tablePatch(existing, patch) });\n  const updated = await this.repo.findOne({ where: { id: existing.id } });\n  if (!updated) {\n    throw new AppError('NOT_FOUND', 'record not found after update', 404);\n  }\n  return updated;\n}"
+      "body": "async update(id: string, patch: { shelfId?: string; openedOn?: string; details?: { title?: string; body?: string | null } }): Promise<TicketRecord> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'record not found', 404);\n  }\n\n  await this.repo.update({ where: { id }, patch: this.tablePatch(existing, patch) });\n  const updated = await this.repo.findOne({ where: { id: existing.id } });\n  if (!updated) {\n    throw new AppError('NOT_FOUND', 'record not found after update', 404);\n  }\n  return updated;\n}"
     }
   ]
 }
