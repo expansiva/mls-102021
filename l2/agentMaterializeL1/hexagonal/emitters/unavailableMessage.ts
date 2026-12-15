@@ -6,9 +6,9 @@ export type FrameLanguage = 'en' | 'pt' | 'es';
 
 /** The frame of the sentence a person reads when a route cannot answer (d1_477). The words of what is missing are the L4's, in the language of the module. */
 const FRAMES: Readonly<Record<FrameLanguage, { missing: string; unfinished: string }>> = {
-  en: { missing: 'This function is not available yet: the module definition still has to say', unfinished: 'This function is not available yet: it could not be generated.' },
-  pt: { missing: 'Esta função ainda não está disponível: falta definir no módulo', unfinished: 'Esta função ainda não está disponível: não foi possível gerá-la.' },
-  es: { missing: 'Esta función aún no está disponible: falta definir en el módulo', unfinished: 'Esta función aún no está disponible: no se pudo generar.' },
+  en: { missing: 'This function is not available yet. A definition is missing in the module for', unfinished: 'This function is not available yet: it could not be generated.' },
+  pt: { missing: 'Esta função ainda não está disponível. Falta uma definição no módulo para', unfinished: 'Esta função ainda não está disponível: não foi possível gerá-la.' },
+  es: { missing: 'Esta función aún no está disponible. Falta una definición en el módulo para', unfinished: 'Esta función aún no está disponible: no se pudo generar.' },
 };
 
 /** `pt-BR` is `pt`; a language without a frame is `en`. */

@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 import { emitAssembly } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
-import { emitEndpoint } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/endpointEmitter.js';
+import { emitEndpoint, endpointTypeReport } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/endpointEmitter.js';
+import { emitUsecaseIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
 import { frameLanguage, unavailableMessage } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/unavailableMessage.js';
 import type { L1EndpointDef, L1EndpointFile, L1Need, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
@@ -27,17 +28,17 @@ const route = (name: string, patch: Partial<L1EndpointDef>): L1EndpointDef => ({
   route: `${MODULE}.orders.${name}`, kind: 'qry', status: 'ready', actors: ['clerk'], needs: [], calls: [], authority: [], gaps: [], ...patch,
 });
 
-const usecase = (usecaseId: string, input: Record<string, { type: string; required?: boolean }>, writes: boolean): L1UsecaseDef => ({
-  artifactType: 'l1Usecase', schemaVersion: '2026-12-15-d1v3', generatedBy: 'agentDefsL1', usecaseId, purpose: usecaseId, input, output: {}, actor: { from: 'input.actor' },
+const usecase = (usecaseId: string, input: Record<string, { type: string; required?: boolean }>, writes: boolean, output: Record<string, { type: string; required?: boolean }> = {}): L1UsecaseDef => ({
+  artifactType: 'l1Usecase', schemaVersion: '2026-12-15-d1v3', generatedBy: 'agentDefsL1', usecaseId, purpose: usecaseId, input, output, actor: { from: 'input.actor' },
   reads: [], checks: [], computes: [], events: [], authority: [], serves: [],
   writes: writes ? [{ entity: 'Order', store: 'table', operation: 'create', fields: [], port: 'OrderPort', function: 'create' }] : [],
 } as unknown as L1UsecaseDef);
 
 const USECASES = new Map<string, L1UsecaseDef>([
-  ['GetOrder', usecase('GetOrder', { orderId: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, false)],
-  ['ListOrders', usecase('ListOrders', { status: { type: 'string' }, page: { type: 'number', required: true }, actor: { type: 'SessionActor', required: true } }, false)],
-  ['PlaceOrder', usecase('PlaceOrder', { customerId: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, true)],
-  ['AuditOrder', usecase('AuditOrder', { orderId: { type: 'string', required: true }, owner: { type: 'string' }, actor: { type: 'SessionActor', required: true } }, false)],
+  ['GetOrder', usecase('GetOrder', { orderId: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, false, { 'order.id': { type: 'string', required: true }, 'order.total': { type: 'number', required: true } })],
+  ['ListOrders', usecase('ListOrders', { status: { type: "'open' | 'closed'" }, page: { type: 'integer', required: true }, actor: { type: 'SessionActor', required: true } }, false, { 'rows[].id': { type: 'string', required: true }, 'rows[].total': { type: 'number', required: true }, page: { type: 'integer', required: true } })],
+  ['PlaceOrder', usecase('PlaceOrder', { customerId: { type: 'string', required: true }, tags: { type: 'string[]' }, note: { type: 'string | null' }, actor: { type: 'SessionActor', required: true } }, true, { 'order.id': { type: 'string', required: true } })],
+  ['AuditOrder', usecase('AuditOrder', { orderId: { type: 'string', required: true }, owner: { type: 'string' }, extra: { type: 'Money' }, actor: { type: 'SessionActor', required: true } }, false, { ok: { type: 'boolean', required: true } })],
 ]);
 
 const call = (as: string, name: string, args: Record<string, string>, want: string[] = []) => ({ as, needId: as, usecase: { name, file: `${MODULE}/layer_2_application/usecases/${name}.defs.ts` }, args, want });
@@ -57,8 +58,8 @@ const FILE: L1EndpointFile = {
     }),
     // two use cases: the second reads a field of the first; the first writes
     route('placeOrder', {
-      kind: 'cmd', actors: ['clerk', 'manager'], needs: [need('place', ['input.customerId']), need('audit', ['place.order.id'])],
-      calls: [call('place', 'PlaceOrder', { customerId: 'input.customerId', actor: 'session.actor' }), call('audit', 'AuditOrder', { orderId: 'place.order.id', owner: 'session.person.mdmId', actor: 'session.actor' })],
+      kind: 'cmd', actors: ['clerk', 'manager'], needs: [need('place', ['input.customerId', 'input.tags', 'input.note']), need('audit', ['place.order.id'])],
+      calls: [call('place', 'PlaceOrder', { customerId: 'input.customerId', tags: 'input.tags', note: 'input.note', actor: 'session.actor' }), call('audit', 'AuditOrder', { orderId: 'place.order.id', owner: 'session.person.mdmId', actor: 'session.actor' })],
       output: { 'order.id': 'place.order.id', 'audit.ok': 'audit.ok' }, authority: [{ actor: 'manager', grant: 'placeOrders', entity: 'Order', access: 'write', disclosure: 'fullRecord', for: 'order' }],
     }),
     route('refundOrder', {
@@ -74,7 +75,7 @@ const GRANTS = [
 ];
 const ENTITIES = [{ entityId: 'Order', family: 'tdm' as const }, { entityId: 'Customer', family: 'mdm' as const }];
 
-const assemblyText = (): string => emitAssembly({ moduleName: MODULE, project: PROJECT, entities: ENTITIES, grants: GRANTS });
+const assemblyText = (): string => emitAssembly({ moduleName: MODULE, project: PROJECT, entities: ENTITIES, grants: GRANTS, events: ['orderPlaced'] });
 const endpointText = (language: string | undefined = 'en'): string => emitEndpoint({ file: FILE, moduleName: MODULE, project: PROJECT, usecases: USECASES, language });
 
 // ---- a running copy of the generated text: the files are transpiled and run against stubs of what the platform gives
@@ -87,14 +88,19 @@ async function load(source: string, modules: Record<string, Mod>): Promise<Mod> 
   return exports;
 }
 
-interface Run { calls: string[]; contexts: unknown[]; endpoint: Record<string, (envelope: unknown) => Promise<{ ok: boolean; data: unknown }>> }
+const published: string[] = [];
+const refuse = { value: false };
+interface Run { calls: string[]; contexts: unknown[]; actors: unknown[]; endpoint: Record<string, (envelope: unknown) => Promise<{ ok: boolean; data: unknown }>> }
 async function build(): Promise<Run> {
   const { AppError } = await import('/_102034_/l1/server/layer_2_controllers/contracts.js');
   const calls: string[] = [];
   const contexts: unknown[] = [];
+  const actors: unknown[] = [];
   const stub = (name: string) => async (input: Record<string, unknown>, ports: { order: { ctx: unknown } }): Promise<unknown> => {
     calls.push(name);
     contexts.push(ports.order.ctx);
+    actors.push(input.actor);
+    if (name === 'PlaceOrder') await (ports as unknown as { events: { orderPlaced(payload: unknown): Promise<unknown> } }).events.orderPlaced({ id: 'new-1' });
     if (name === 'GetOrder') return { order: { id: String(input.orderId), total: 12 } };
     if (name === 'ListOrders') return { rows: [{ id: 'a', total: 1 }, { id: 'b', total: 2 }], page: Number(input.page) };
     if (name === 'PlaceOrder') return { order: { id: 'new-1' } };
@@ -106,6 +112,7 @@ async function build(): Promise<Run> {
     '/_102034_/l1/server/layer_2_controllers/contracts.js': { AppError },
     '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js': { createMdmFacade: () => ({ marker: 'tx-mdm' }) },
     '/_102034_/l1/server/layer_1_external/cache/CacheRuntimeMemory.js': { CacheRuntimeMemory: class {} },
+    '/_102034_/l1/server/layer_1_external/events/publishModuleEvent.js': { publishModuleEvent: async (ref: { eventId: string }, payload: unknown) => { published.push(`${ref.eventId}:${JSON.stringify(payload)}`); return refuse.value ? { ok: false, code: 'EVENT_REFUSED', message: 'no' } : { ok: true, output: { eventId: 'e-1' } }; } },
     [`${base}/layer_1_external/adapters/OrderAdapter.js`]: adapterModule('OrderAdapter'),
     [`${base}/layer_1_external/adapters/CustomerAdapter.js`]: adapterModule('CustomerAdapter'),
     [`${base}/layer_1_external/persistence/OrderTable.js`]: { tableDefinition: { repositoryName: 'order' } },
@@ -115,7 +122,7 @@ async function build(): Promise<Run> {
   for (const name of USECASES.keys()) modules[`${base}/layer_2_application/usecases/${name}.js`] = { [name.charAt(0).toLowerCase() + name.slice(1)]: stub(name) };
   const endpoint = await load(endpointText(), modules);
   const handlers = Object.fromEntries((endpoint.routes as Array<{ key: string; handler: (envelope: unknown) => Promise<{ ok: boolean; data: unknown }> }>).map(item => [item.key.split('.').pop() as string, item.handler]));
-  return { calls, contexts, endpoint: handlers };
+  return { calls, contexts, actors, endpoint: handlers };
 }
 
 const sessionOf = (patch: Record<string, unknown> = {}) => ({ actorScope: [], businessContext: {}, ...patch });
@@ -177,7 +184,7 @@ void test('d1_477 s1: a route that cannot answer says so in the language of the 
   assert.ok(error);
   assert.equal(error.code, 'MODULE_DEFINITION_MISSING');
   assert.equal(error.statusCode, 501);
-  assert.match(error.message, /This function is not available yet: the module definition still has to say: "A refund is paid back to the card of the order\."/u);
+  assert.match(error.message, /This function is not available yet\. A definition is missing in the module for: "A refund is paid back to the card of the order\."/u);
   assert.deepEqual((error.details as { missing: unknown[] }).missing, [{ cause: 'l4Gap.refundRule', what: 'no refund rule', words: 'A refund is paid back to the card of the order.' }]);
   assert.deepEqual(run.calls, []);
 });
@@ -188,8 +195,8 @@ void test('d1_477 s1: the frame of that message is translated; a language withou
   assert.equal(frameLanguage('es'), 'es');
   assert.equal(frameLanguage('fr-FR'), 'en');
   assert.equal(frameLanguage(undefined), 'en');
-  assert.match(unavailableMessage('pt', unavailable), /^Esta função ainda não está disponível: falta definir no módulo: "A refund is paid back/u);
-  assert.match(unavailableMessage('es', unavailable), /^Esta función aún no está disponible: falta definir en el módulo: "/u);
+  assert.match(unavailableMessage('pt', unavailable), /^Esta função ainda não está disponível\. Falta uma definição no módulo para: "A refund is paid back/u);
+  assert.match(unavailableMessage('es', unavailable), /^Esta función aún no está disponible\. Falta una definición en el módulo para: "/u);
   const unfinished = { code: 'ROUTE_UNAVAILABLE' as const, details: { missing: [] } };
   assert.match(unavailableMessage('en', unfinished), /could not be generated/u);
   assert.match(endpointText('pt-BR'), /Esta função ainda não está disponível/u);
@@ -232,6 +239,70 @@ void test('d1_477 s1: an input outside the shape is refused with 400: not an obj
   assert.deepEqual(run.calls, ['ListOrders']);
 });
 
+void test('d1_477 s1b: an authority of another module is not an authority here, and over http only what the transport verified counts', async () => {
+  const run = await build();
+  assert.deepEqual(await refused(() => run.endpoint.getOrder!(envelope({ orderId: 'o' }, { verifiedAuthorities: ['other:clerk'] }))), { code: 'ACTOR_NOT_ALLOWED', status: 403 });
+  // the scope of the session is filled with a default of the server: over http it is not an authority
+  assert.deepEqual(await refused(() => run.endpoint.getOrder!(envelope({ orderId: 'o' }, { verifiedAuthorities: [] }, { actorScope: [`${MODULE}:clerk`] }))), { code: 'NO_AUTHORITIES', status: 403 });
+  assert.deepEqual(run.calls, []);
+});
+
+void test('d1_477 s1b: a session with no person gives the use case a null mdmId, never an empty text', async () => {
+  const run = await build();
+  await run.endpoint.getOrder!(envelope({ orderId: 'o' }, {}, { person: undefined }));
+  await run.endpoint.getOrder!(envelope({ orderId: 'o' }));
+  assert.deepEqual((run.actors as Array<{ mdmId: unknown; organization: unknown; roles: unknown }>).map(item => item.mdmId), [null, 'p-1']);
+});
+
+void test('d1_477 s1b: the type of the input is shape too: a number as text, a text as number, a literal out of the union, a list of the wrong item, null where the type has no null', async () => {
+  const run = await build();
+  const place = (params: unknown) => refused(() => run.endpoint.placeOrder!(envelope(params, { verifiedAuthorities: [`${MODULE}:manager`] })));
+  assert.deepEqual(await refused(() => run.endpoint.getOrder!(envelope({ orderId: 12 }))), { code: 'VALIDATION_ERROR', status: 400 });
+  assert.deepEqual(await refused(() => run.endpoint.listOrders!(envelope({ page: '1' }))), { code: 'VALIDATION_ERROR', status: 400 });
+  assert.deepEqual(await refused(() => run.endpoint.listOrders!(envelope({ page: 1.5 }))), { code: 'VALIDATION_ERROR', status: 400 });
+  assert.deepEqual(await refused(() => run.endpoint.listOrders!(envelope({ page: 1, status: 'lost' }))), { code: 'VALIDATION_ERROR', status: 400 });
+  assert.deepEqual(await place({ customerId: 'k', tags: ['a', 3] }), { code: 'VALIDATION_ERROR', status: 400 });
+  // null: refused where the type has none (tags), accepted where it has (note); null in a required member is absent
+  assert.deepEqual(await place({ customerId: 'k', tags: null }), { code: 'VALIDATION_ERROR', status: 400 });
+  assert.deepEqual(await place({ customerId: null }), { code: 'VALIDATION_ERROR', status: 400 });
+  assert.deepEqual(run.calls, []);
+  assert.equal((await run.endpoint.placeOrder!(envelope({ customerId: 'k', tags: ['a'], note: null }, { verifiedAuthorities: [`${MODULE}:manager`] }))).ok, true);
+  assert.equal((await run.endpoint.listOrders!(envelope({ page: 1, status: 'open' }))).ok, true);
+});
+
+void test('d1_477 s1b: a leaf the contract declares as a whole object accepts its members; a type the code does not know is checked for presence and the report says which', async () => {
+  const withObject = emitEndpoint({
+    file: { ...FILE, routes: [route('getOrder', { needs: [need('one', ['input.filter'])], calls: [call('one', 'GetOrder', { orderId: 'input.filter', actor: 'session.actor' })], output: { 'order.id': 'one.order.id' } })] },
+    moduleName: MODULE, project: PROJECT, language: 'en',
+    usecases: new Map([['GetOrder', usecase('GetOrder', { orderId: { type: 'object', required: true }, actor: { type: 'SessionActor', required: true } }, false)]]),
+  });
+  assert.match(withObject, /types: \{"filter":"object"\}/u);
+  const report = endpointTypeReport({ file: FILE, moduleName: MODULE, project: PROJECT, usecases: USECASES, language: 'en' });
+  assert.ok(report.includes('AuditOrder: input extra has the type "Money", emitted as unknown'), report.join('\n'));
+});
+
+void test('d1_477 s1b: the publisher of an event is a port of the use case, and it publishes inside the transaction; a refusal of the platform is thrown', async () => {
+  const run = await build();
+  published.length = 0;
+  await run.endpoint.placeOrder!(envelope({ customerId: 'k' }, { verifiedAuthorities: [`${MODULE}:manager`] }));
+  assert.deepEqual(published, ['orderPlaced:{"id":"new-1"}']);
+  refuse.value = true;
+  try {
+    const error = await run.endpoint.placeOrder!(envelope({ customerId: 'k' }, { verifiedAuthorities: [`${MODULE}:manager`] })).then(() => null, (item: { code: string }) => item);
+    assert.equal(error?.code, 'EVENT_REFUSED');
+  } finally { refuse.value = false; }
+});
+
+void test('d1_477 s1b: the types of a use case are written by code from its def: the input with the actor, the output from the paths of its keys', () => {
+  const io = emitUsecaseIo(USECASES.get('ListOrders')!, PROJECT, MODULE);
+  assert.match(io, /export interface ListOrdersInput \{\n  status\?: 'open' \| 'closed';\n  page: number;\n  actor: SessionActor;\n\}/u);
+  assert.match(io, /export type ListOrdersOutput = \{ rows: Array<\{ id: string; total: number \}>; page: number \};/u);
+  const placed = emitUsecaseIo(USECASES.get('PlaceOrder')!, PROJECT, MODULE);
+  assert.match(placed, /tags\?: Array<string>;/u);
+  assert.match(placed, /note\?: string \| null;/u);
+  assert.match(emitUsecaseIo(USECASES.get('AuditOrder')!, PROJECT, MODULE), /extra\?: unknown;/u);
+});
+
 void test('d1_477 s1: the generated files compile with strict, against the real contracts of the platform', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'l1-endpoint-'));
   try {
@@ -256,12 +327,13 @@ void test('d1_477 s1: the generated files compile with strict, against the real 
     write(`l1/${MODULE}/layer_1_external/persistence/OrderTable.ts`, "export const tableDefinition = { repositoryName: 'order' } as const;\n");
     for (const [name, def] of USECASES) {
       const fn = name.charAt(0).toLowerCase() + name.slice(1);
-      write(`l1/${MODULE}/layer_2_application/usecases/${name}.ts`, `import type { Ports } from '../../layer_1_external/assembly.js';\nimport type { SessionActor } from '../../layer_1_external/assembly.js';\nexport async function ${fn}(input: { ${Object.keys(def.input).map(key => `${key}${def.input[key]?.required ? '' : '?'}: ${key === 'actor' ? 'SessionActor' : 'unknown'}`).join('; ')} }, ports: Ports): Promise<Record<string, unknown>> { void input; void ports; return {}; }\n`);
+      write(`l1/${MODULE}/layer_2_application/usecases/${name}Io.ts`, emitUsecaseIo(def, PROJECT, MODULE));
+      write(`l1/${MODULE}/layer_2_application/usecases/${name}.ts`, `import type { Ports } from '../../layer_1_external/assembly.js';\nimport type { ${name}Input, ${name}Output } from './${name}Io.js';\nexport async function ${fn}(input: ${name}Input, ports: Ports): Promise<${name}Output> { void input; void ports; return ${name === 'AuditOrder' ? '{ ok: true }' : name === 'PlaceOrder' ? "{ order: { id: 'x' } }" : name === 'GetOrder' ? '{ order: { id: input.orderId, total: 1 } }' : '{ rows: [], page: input.page }'}; }\n`);
     }
     const config = {
       compilerOptions: {
         strict: true, noEmit: true, target: 'ES2022', module: 'esnext', moduleResolution: 'bundler', skipLibCheck: true, esModuleInterop: true, baseUrl: MLS,
-        paths: { '/_102034_/*': ['mls-102034/*'], '/_102029_/*': ['mls-102029/*'], '/_102021_/*': ['mls-102021/*'], [`/_${PROJECT}_/*`]: [`${root}/*`] },
+        paths: { '/_102034_/*': ['mls-102034/*'], '/_102029_/*': ['mls-102029/*'], '/_102021_/*': ['mls-102021/*'], '/_102036_/*': ['mls-102036/*'], '/_102027_/*': ['mls-102027/*'], [`/_${PROJECT}_/*`]: [`${root}/*`] },
         typeRoots: [path.join(MLS, 'node_modules/@types')], types: ['node'],
       },
       include: [`${module}/**/*.ts`, `${root}/l2/**/*.ts`],

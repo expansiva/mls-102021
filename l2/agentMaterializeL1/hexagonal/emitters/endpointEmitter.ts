@@ -2,6 +2,7 @@
 
 import type { L1Call, L1EndpointDef, L1EndpointFile, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { frameLanguage, unavailableMessage } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/unavailableMessage.js';
+import { parseType, unknownTypes, type LeafSpec } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
 
 /**
  * d1_477 s1. The `.ts` of an endpoint def (one page, several routes), written by code. It checks the shape of the input and the actor and the grants of the route (what
@@ -42,19 +43,40 @@ function argExpression(source: string, calls: readonly L1Call[]): string {
   return `pick(results[${literal(call.as)}], ${literal(source.slice(head.length + 1))})`;
 }
 
-function inputShape(route: L1EndpointDef, usecases: ReadonlyMap<string, L1UsecaseDef>): { allowed: string[]; required: string[] } {
+function inputShape(route: L1EndpointDef, usecases: ReadonlyMap<string, L1UsecaseDef>): { allowed: string[]; required: string[]; types: Record<string, LeafSpec>; nullable: string[]; unchecked: Array<{ path: string; type: string }> } {
   const allowed = new Set<string>();
   const required = new Set<string>();
+  const nullable = new Set<string>();
+  const types: Record<string, LeafSpec> = {};
+  const unchecked: Array<{ path: string; type: string }> = [];
   for (const need of route.needs) for (const param of need.params) if (param.from.startsWith('input.')) allowed.add(param.from.slice('input.'.length));
   for (const call of route.calls) {
     const def = call.usecase ? usecases.get(call.usecase.name) : undefined;
     for (const [inputName, source] of Object.entries(call.args)) {
       if (!source.startsWith('input.')) continue;
-      allowed.add(source.slice('input.'.length));
-      if (def?.input[inputName]?.required) required.add(source.slice('input.'.length));
+      const path = source.slice('input.'.length);
+      allowed.add(path);
+      const field = def?.input[inputName];
+      if (field?.required) required.add(path);
+      if (!field) continue;
+      const parsed = parseType(field.type);
+      if (parsed.nullable) nullable.add(path);
+      if (parsed.known && parsed.spec) types[path] ??= parsed.spec;
+      else if (!unchecked.some(item => item.path === path)) unchecked.push({ path, type: field.type });
     }
   }
-  return { allowed: [...allowed].sort(), required: [...required].sort() };
+  return { allowed: [...allowed].sort(), required: [...required].sort(), types, nullable: [...nullable].sort(), unchecked };
+}
+
+/** What the endpoint of a page does not check of the shape of the input (a type the code does not know), by route and path: for the report of the step. */
+export function endpointTypeReport(input: EndpointEmitInput): string[] {
+  const lines: string[] = [];
+  for (const route of input.file.routes) {
+    if (route.status !== 'ready') continue;
+    for (const item of inputShape(route, input.usecases).unchecked) lines.push(`${route.route}: input ${item.path} has the type "${item.type}", which the code does not know: only its presence is checked`);
+  }
+  for (const def of input.usecases.values()) for (const item of unknownTypes(def.input)) lines.push(`${def.usecaseId}: input ${item.path} has the type "${item.type}", emitted as unknown`);
+  return lines;
 }
 
 function handlerOf(route: L1EndpointDef, input: EndpointEmitInput, handlerName: string, contractsType: string): { code: string; usecases: string[] } {
@@ -76,7 +98,7 @@ function handlerOf(route: L1EndpointDef, input: EndpointEmitInput, handlerName: 
   const lines: string[] = [
     `async function ${handlerName}(input: IRequestEnvelope): Promise<BffResponse<${outputType}>> {`,
     `  const roles = authorizeRoute(input, { actors: ${literal([...route.actors].sort())}, grants: ${literal(grants)} });`,
-    `  const params = checkInput(input.request.params, { allowed: ${literal(shape.allowed)}, required: ${literal(shape.required)} });`,
+    `  const params = checkInput(input.request.params, { allowed: ${literal(shape.allowed)}, required: ${literal(shape.required)}, types: ${literal(shape.types)}, nullable: ${literal(shape.nullable)} });`,
     '  const actor = actorOf(input.ctx, roles);',
     '  const results: Record<string, unknown> = {};',
   ];
@@ -88,7 +110,8 @@ function handlerOf(route: L1EndpointDef, input: EndpointEmitInput, handlerName: 
     used.push(call.usecase.name);
     const args = Object.entries(call.args).map(([name, source]) => `${literal(name)}: ${argExpression(source, route.calls.slice(0, index))}`);
     const runner = def.writes.length > 0 ? 'callWrite' : 'callRead';
-    lines.push(`  results[${literal(call.as)}] = await ${runner}(input.ctx, ${usecaseFunctionName(call.usecase.name)}, { ${args.join(', ')} });`);
+    const fn = usecaseFunctionName(call.usecase.name);
+    lines.push(`  results[${literal(call.as)}] = await ${runner}(input.ctx, ${fn}, { ${args.join(', ')} } as Parameters<typeof ${fn}>[0]);`);
   });
   lines.push(`  const data = projectOutput(results, ${literal(route.output ?? {})}) as unknown as ${outputType};`);
   lines.push('  return { ok: true, data, error: null };', '}');

@@ -19,6 +19,8 @@ export interface AssemblyInput {
   project: number;
   entities: readonly AssemblyEntity[];
   grants: readonly AssemblyGrant[];
+  /** The events the module publishes (`outbound` of the integration of the L4, kind event): one publisher each, handed to the use case as a port. */
+  events?: readonly string[];
 }
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
@@ -29,8 +31,8 @@ export function portKeyOf(entityId: string): string {
 
 const RUNTIME = String.raw`
 export interface SessionActor {
-  /** The person of the session; empty when the session has none (a grant of the organization does not need one). */
-  mdmId: string;
+  /** The person of the session; null when the session has none (a grant of the organization does not need one). A use case that compares it with the owner of a record must treat null: a record with no owner is not hers. */
+  mdmId: string | null;
   /** The company the session acts for. */
   organization: string;
   /** The actors of the module the caller holds, from the verified authorities of the request. Never from the mark of the person in the MDM. */
@@ -46,11 +48,12 @@ export interface RouteAccess {
 export function authorizeRoute(input: IRequestEnvelope, route: RouteAccess): string[] {
   const meta = input.request.meta;
   const source = meta?.source ?? 'http';
-  const authorities = meta?.verifiedAuthorities?.length ? meta.verifiedAuthorities : (input.ctx.sessionContext.actorScope ?? []);
+  // Over http only what the transport verified counts: the scope of the session is filled with a default of the server. The other origins (a test runner, a message) may bring it in the session.
+  const authorities = source === 'http' ? (meta?.verifiedAuthorities ?? []) : (meta?.verifiedAuthorities?.length ? meta.verifiedAuthorities : (input.ctx.sessionContext.actorScope ?? []));
   if (source === 'http' && authorities.length === 0) {
     throw new AppError('NO_AUTHORITIES', 'No verified authority came with the request.', 403, { module: MODULE });
   }
-  const roles = route.actors.filter(actor => authorities.some(item => item === MODULE + ':' + actor || item.endsWith(':' + actor)));
+  const roles = route.actors.filter(actor => authorities.some(item => item === MODULE + ':' + actor));
   if (roles.length === 0) {
     throw new AppError('ACTOR_NOT_ALLOWED', 'None of the actors allowed on this route is among the authorities of the caller.', 403, { allowed: [...route.actors] });
   }
@@ -67,7 +70,7 @@ export function authorizeRoute(input: IRequestEnvelope, route: RouteAccess): str
 
 export function actorOf(ctx: RequestContext, roles: readonly string[]): SessionActor {
   return {
-    mdmId: ctx.sessionContext.person?.mdmId ?? '',
+    mdmId: ctx.sessionContext.person?.mdmId ?? null,
     organization: ctx.sessionContext.activeCompanyId ?? ctx.sessionContext.businessContext.activeCompanyId ?? '',
     roles: [...roles],
   };
@@ -92,28 +95,57 @@ export function pick(value: unknown, path: string): unknown {
   return current;
 }
 
+/** What the code checks of a leaf of the input: a primitive, a list of a spec, a closed union of literals or a whole object (its members are accepted). */
+export type LeafSpec = 'string' | 'number' | 'integer' | 'boolean' | 'object' | { list: LeafSpec } | { union: string[] };
+
 export interface InputShape {
   /** Every leaf path the route accepts. */
   allowed: readonly string[];
   /** The leaves a use case asks for as required. */
   required: readonly string[];
+  /** The type of a leaf, where the code knows it; a leaf not here is checked for presence only. */
+  types: Readonly<Record<string, LeafSpec>>;
+  /** The leaves whose type allows null. */
+  nullable: readonly string[];
 }
 
-/** 400 for a body that is not an object, a member the route does not accept, or a required member that is absent. */
+function matches(value: unknown, spec: LeafSpec): boolean {
+  if (spec === 'string') return typeof value === 'string';
+  if (spec === 'number') return typeof value === 'number' && Number.isFinite(value);
+  if (spec === 'integer') return typeof value === 'number' && Number.isInteger(value);
+  if (spec === 'boolean') return typeof value === 'boolean';
+  if (spec === 'object') return value !== null && typeof value === 'object' && !Array.isArray(value);
+  if ('list' in spec) return Array.isArray(value) && value.every(item => matches(item, spec.list));
+  return typeof value === 'string' && spec.union.includes(value);
+}
+
+/**
+ * 400 for a body that is not an object, a member the route does not accept, a member of the wrong type, a null where the type has no null, or a required member
+ * that is absent (null counts as absent). A leaf the contract declares as a whole object accepts its members.
+ */
 export function checkInput(params: unknown, shape: InputShape): Record<string, unknown> {
   if (!params || typeof params !== 'object' || Array.isArray(params)) throw new AppError('VALIDATION_ERROR', 'Request body must be an object.', 400);
+  const whole = Object.entries(shape.types).filter(([, spec]) => spec === 'object').map(([path]) => path);
   const walk = (value: unknown, prefix: string): void => {
     if (Array.isArray(value)) { for (const item of value) walk(item, prefix); return; }
     if (!value || typeof value !== 'object') return;
     for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
       const path = prefix ? prefix + '.' + key : key;
+      if (whole.some(root => path.startsWith(root + '.'))) continue;
       if (!shape.allowed.some(leaf => leaf === path || leaf.startsWith(path + '.'))) throw new AppError('VALIDATION_ERROR', path + ' is not permitted.', 400);
-      walk(child, path);
+      const spec = shape.types[path];
+      if (child === null) {
+        if (!shape.nullable.includes(path) && !shape.required.includes(path)) throw new AppError('VALIDATION_ERROR', path + ' must not be null.', 400);
+        continue;
+      }
+      if (spec !== undefined && !matches(child, spec)) throw new AppError('VALIDATION_ERROR', path + ' has the wrong type.', 400);
+      if (spec === undefined || spec === 'object') walk(child, path);
     }
   };
   walk(params, '');
   for (const path of shape.required) {
-    if (pick(params, path) === undefined) throw new AppError('VALIDATION_ERROR', path + ' is required.', 400);
+    const value = pick(params, path);
+    if (value === undefined || value === null) throw new AppError('VALIDATION_ERROR', path + ' is required.', 400);
   }
   return params as Record<string, unknown>;
 }
@@ -179,6 +211,7 @@ export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (inpu
 export function emitAssembly(input: AssemblyInput): string {
   const entities = [...input.entities].sort((left, right) => left.entityId.localeCompare(right.entityId, 'en'));
   const grants = [...input.grants].sort((left, right) => left.grantId.localeCompare(right.grantId, 'en'));
+  const events = [...new Set(input.events ?? [])].sort((left, right) => left.localeCompare(right, 'en'));
   const base = `/_${input.project}_/l1/${input.moduleName}`;
   const lines: string[] = [
     `/// <mls fileReference="_${input.project}_/l1/${input.moduleName}/layer_1_external/assembly.ts" enhancement="_blank"/>`,
@@ -186,6 +219,7 @@ export function emitAssembly(input: AssemblyInput): string {
     "import { AppError, type IRequestEnvelope, type RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';",
     "import { createMdmFacade } from '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js';",
     "import { CacheRuntimeMemory } from '/_102034_/l1/server/layer_1_external/cache/CacheRuntimeMemory.js';",
+    ...(events.length ? ["import { publishModuleEvent } from '/_102034_/l1/server/layer_1_external/events/publishModuleEvent.js';"] : []),
   ];
   for (const entity of entities) {
     lines.push(`import type { ${entity.entityId}Port${entity.family === 'tdm' ? `, ${entity.entityId}Record` : ''} } from '${base}/layer_2_application/ports/${entity.entityId}Port.js';`);
@@ -197,10 +231,27 @@ export function emitAssembly(input: AssemblyInput): string {
   lines.push('export const GRANTS: Readonly<Record<string, { actor: string; scope: string }>> = {');
   for (const grant of grants) lines.push(`  ${JSON.stringify(grant.grantId)}: { actor: ${JSON.stringify(grant.actorRef)}, scope: ${JSON.stringify(grant.scopeMode)} },`);
   lines.push('};', '');
-  lines.push('/** What a use case receives: one port for each entity of the module. Never a repository, never a context. */');
+  lines.push('/** One publisher for each event the module publishes. It queues the event in the transaction of the use case that calls it; a refusal of the platform is thrown, so the transaction rolls back. */');
+  if (events.length) {
+    lines.push('export interface Events {');
+    for (const event of events) lines.push(`  ${event}(payload: unknown): Promise<{ eventId: string }>;`);
+    lines.push('}', '');
+    lines.push('function eventsOf(ctx: RequestContext): Events {');
+    lines.push('  const publish = async (eventId: string, payload: unknown): Promise<{ eventId: string }> => {');
+    lines.push('    const result = await publishModuleEvent({ module: MODULE, eventId }, payload, ctx);');
+    lines.push("    if (!result.ok) throw new AppError(result.code, result.message, 500, { eventId });");
+    lines.push('    return result.output;');
+    lines.push('  };');
+    lines.push('  return {');
+    for (const event of events) lines.push(`    ${event}: payload => publish(${JSON.stringify(event)}, payload),`);
+    lines.push('  };', '}', '');
+  } else {
+    lines.push('export type Events = Record<string, never>;', '', 'function eventsOf(): Events {', '  return {};', '}', '');
+  }
+  lines.push('/** What a use case receives: one port for each entity of the module and the publishers of the events. Never a repository, never a context. */');
   lines.push('export interface Ports {');
   for (const entity of entities) lines.push(`  ${portKeyOf(entity.entityId)}: ${entity.entityId}Port;`);
-  lines.push('}', '');
+  lines.push('  events: Events;', '}', '');
   lines.push('async function portsOf(ctx: RequestContext): Promise<Ports> {');
   lines.push('  return {');
   for (const entity of entities) {
@@ -209,6 +260,7 @@ export function emitAssembly(input: AssemblyInput): string {
       ? `    ${key}: new ${entity.entityId}Adapter(await ctx.data.moduleData.getTable<${entity.entityId}Record>(${key}Table.repositoryName), ctx),`
       : `    ${key}: new ${entity.entityId}Adapter(ctx),`);
   }
+  lines.push(`    events: eventsOf(${events.length ? 'ctx' : ''}),`);
   lines.push('  };', '}');
   return `${lines.join('\n')}\n${RUNTIME}`;
 }
