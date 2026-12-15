@@ -14,7 +14,7 @@ import { readL4Revision, reportToImprove, type Fase3ImproveReport } from '/_1020
 import { contractShape, routeSliceInput, sliceChanges, sliceOf, unionInput, usecaseSliceInput, type Slice } from '/_102021_/l2/agentDefsL1/steps/fase3/l4Slice.js';
 import { computedLines, computedWarnings, derivedWarnings, settleLines } from '/_102021_/l2/agentDefsL1/steps/fase3/report.js';
 import { describeChange, needContent, settleAnswer, type SettleResult } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
-import { gapFamily, generationUnfinishedOf, groupGaps, l4KindsOf, groupOf, missingDefinitionOf, type GapGroup4, type L4Kinds, type RouteGap } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
+import { gapFamily, generationUnfinishedOf, groupGaps, l4KindsOf, l4WordsOf, groupOf, missingDefinitionOf, type GapGroup4, type L4Kinds, type RouteGap } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
 import {
   WRITE_DECISION,
   decisionParameters,
@@ -931,7 +931,7 @@ async function runEndpoints(
       row.unavailable = missingDefinitionOf((row.gaps ?? []).flatMap(gap => {
         const group = groupOf(groups, row.routeId, gap);
         return group ? [{ gap, group }] : [];
-      }), names);
+      }), names, l4WordsOf(inventory));
       continue;
     }
     const found = findRoute(inventory, row.routeId);
@@ -966,7 +966,7 @@ async function runEndpoints(
         // The contract of the route and the use case disagree on the cardinality: step 1 cannot change that. Unavailable, for the L2.
         row.status = 'unavailable';
         const group: GapGroup4 = { cause: 'l2Contract.cardinality', name: 'cardinality', family: 'l2Contract', items: [], routes: [row.routeId], whats: [] };
-        row.unavailable = missingDefinitionOf([{ gap: { what: errors.join('; '), basedOn: [], cause: group.cause }, group }], names);
+        row.unavailable = missingDefinitionOf([{ gap: { what: errors.join('; '), basedOn: [], cause: group.cause }, group }], names, l4WordsOf(inventory));
         continue;
       }
       failedNow = true;

@@ -264,7 +264,8 @@ export interface L1Unavailable {
   code: 'MODULE_DEFINITION_MISSING' | 'ROUTE_UNAVAILABLE';
   status: 501;
   message: string;
-  details: { missing: Array<{ cause: string; what: string }>; generator?: string };
+  /** `words` (d1_477 s1a): what is missing in the words of the L4 (the text of the rule, the description of the field) or, for a name the L4 does not have, the text of the gap. Optional: a def written before it has none. */
+  details: { missing: Array<{ cause: string; what: string; words?: string }>; generator?: string };
   improve: string;
   convention?: string;
 }

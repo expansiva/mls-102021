@@ -104,3 +104,23 @@ void test('d1_474 s6f: the held names are what the gaps cite and the need does n
   assert.deepEqual(heldNames(['vehicles.id', 'vehicles[].km'], gaps), ['items', 'hasMore', 'vehicles.overdue', 'nextKm', 'a rule id']);
   assert.deepEqual(heldNames(['vehicles.id'], []), []);
 });
+
+void test('d1_477 s1a: a route that cannot answer says what is missing in the words of the L4, and the name keeps its place in `cause`', async () => {
+  const { l4WordsOf, missingDefinitionOf } = await import('/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js');
+  const inventory = {
+    rules: [{ ruleId: 'lateInvoiceRule', text: 'An invoice is late when it is unpaid after its due date.', entities: [] }],
+    entities: [{ entityId: 'Invoice', fields: [{ path: 'details.dueDate', description: 'The date by which the invoice must be paid.' }, { path: 'details.note', description: ' ' }] }],
+  } as never;
+  const words = l4WordsOf(inventory);
+  assert.equal(words('lateInvoiceRule', 'the model text'), 'An invoice is late when it is unpaid after its due date.', 'a rule says its own text');
+  assert.equal(words('Invoice.details.dueDate', 'the model text'), 'The date by which the invoice must be paid.', 'a field says its description');
+  assert.equal(words('dueDate', 'the model text'), 'The date by which the invoice must be paid.', 'with or without the entity');
+  assert.equal(words('details.note', 'The invoice needs a note.'), 'The invoice needs a note.', 'a field with no description falls back to the gap');
+  assert.equal(words('creditLimit', 'The L4 has no credit limit.'), 'The L4 has no credit limit.', 'a name the L4 does not have says the gap');
+  const group = { cause: 'l4Gap.lateInvoiceRule', name: 'lateInvoiceRule', family: 'l4Gap', items: [], routes: ['m.p.r'], whats: [] } as never;
+  const out = missingDefinitionOf([{ gap: { what: 'cannot apply the rule', basedOn: ['lateInvoiceRule'], cause: 'l4Gap.lateInvoiceRule' }, group }], new Set(['lateInvoiceRule']), words);
+  assert.deepEqual(out.details.missing, [{ cause: 'l4Gap.lateInvoiceRule', what: 'cannot apply the rule', words: 'An invoice is late when it is unpaid after its due date.' }]);
+  assert.equal(out.code, 'MODULE_DEFINITION_MISSING');
+  // without the words function nothing is added: the shape of the details is the one of before
+  assert.deepEqual(missingDefinitionOf([{ gap: { what: 'x', basedOn: [], cause: 'l4Gap.a' }, group }], new Set()).details.missing, [{ cause: 'l4Gap.lateInvoiceRule', what: 'x' }]);
+});

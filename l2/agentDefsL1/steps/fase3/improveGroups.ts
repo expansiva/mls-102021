@@ -133,7 +133,7 @@ export function proposedChangeOf(group: GapGroup4, names: ReadonlySet<string>): 
 }
 
 /** The error a route with gaps answers (`MODULE_DEFINITION_MISSING`, 501). The message follows the L4: a name it has is incomplete, one it lacks is missing. */
-export function missingDefinitionOf(routeGaps: ReadonlyArray<{ gap: L1Gap; group: GapGroup4 }>, names: ReadonlySet<string>): L1Unavailable {
+export function missingDefinitionOf(routeGaps: ReadonlyArray<{ gap: L1Gap; group: GapGroup4 }>, names: ReadonlySet<string>, wordsOf?: (name: string, what: string) => string): L1Unavailable {
   const l4 = routeGaps.filter(item => item.group.family === 'l4Gap');
   const ordered = [...l4, ...routeGaps.filter(item => item.group.family !== 'l4Gap')];
   const uniqueNames = (list: typeof routeGaps): string[] => [...new Set(list.map(item => item.group.name))];
@@ -150,9 +150,26 @@ export function missingDefinitionOf(routeGaps: ReadonlyArray<{ gap: L1Gap; group
     code: 'MODULE_DEFINITION_MISSING',
     status: 501,
     message,
-    details: { missing: ordered.map(item => ({ cause: item.group.cause, what: oneLine(item.gap.what) })) },
+    details: { missing: ordered.map(item => ({ cause: item.group.cause, what: oneLine(item.gap.what), ...(wordsOf ? { words: oneLine(wordsOf(item.group.name, item.gap.what)) } : {}) })) },
     improve: ordered[0]?.group.cause ?? 'l4Gap.unplaced',
     convention: '37',
+  };
+}
+
+/**
+ * What a missing name is, in words, for the person who sees the 501 (d1_477 s1a): the text of the rule the L4 has under that name, else the description of the field
+ * (with or without the name of the entity), else the text of the gap, which is what the model said was missing. Nothing is composed here: the words are the L4's.
+ */
+export function l4WordsOf(inventory: ModuleInventory): (name: string, what: string) => string {
+  return (name, what) => {
+    const flat = bare(name);
+    const rule = inventory.rules.find(item => item.ruleId === flat);
+    if (rule?.text.trim()) return rule.text;
+    for (const entity of inventory.entities) {
+      const field = entity.fields.find(item => item.path === flat || item.path.endsWith(`.${flat}`) || flat.endsWith(`.${item.path}`));
+      if (field?.description.trim()) return field.description;
+    }
+    return what;
   };
 }
 

@@ -1595,7 +1595,7 @@ void test('d1_475 s6: a route with a gap of the L4 answers MODULE_DEFINITION_MIS
     assert.equal(load.unavailable?.code, 'MODULE_DEFINITION_MISSING');
     assert.equal(load.unavailable?.status, 501);
     assert.equal(load.unavailable?.message, 'This route cannot answer: the module definition is missing overdue.');
-    assert.deepEqual(load.unavailable?.details.missing, [{ cause: 'l4Gap.overdue', what: 'the L4 has no overdue field' }]);
+    assert.deepEqual(load.unavailable?.details.missing, [{ cause: 'l4Gap.overdue', what: 'the L4 has no overdue field', words: 'the L4 has no overdue field' }]); // d1_477 s1a: a name the L4 does not have says the gap
     assert.equal(load.unavailable?.improve, 'l4Gap.overdue');
     assert.equal(state!.routes.find(row => row.routeId.endsWith('.save'))?.ready, true);
     // The route stays in the def, with the error; the use case of the gap route was never written.
