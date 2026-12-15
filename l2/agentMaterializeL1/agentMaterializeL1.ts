@@ -3,6 +3,9 @@
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { hasHexagonalDefs } from '/_102021_/l2/agentMaterializeL1/hexagonal/hexagonalTypes.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/agentM12Endpoints.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecases.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseFn.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseJoin.js';
 import { M12_AGENT_NAME, M12_BUILD, M12_LAYERS, M12_HELP, buildM12PlannedSteps, isM12PhasePlanId, parseM12MessageInvocation, type M12Layer, type M12Request } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, m12Result, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { EMITTER_TARGET_FORMS, emitterTargetLayer, loadModuleUnits, registersModule, requestModules, selectUnits, selectedLayers, storEntries, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
@@ -105,7 +108,8 @@ export async function planModules(project: number, request: M12Request): Promise
     // d1_477: a module that has the def of an assembly also has the endpoints of the hexagonal path (one step, by code), when the whole module is asked.
     const hexagonal = !request.target && hasHexagonalDefs(project, moduleName, entries);
     if (!units.length && !hexagonal) continue;
-    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || selectedLayers(units).includes(layer)) : selectedLayers(units);
+    const hexUsecases = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_2_application/usecases` && file.extension === '.defs.ts' && file.status !== 'deleted');
+    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'hexUsecases' && hexUsecases) || selectedLayers(units).includes(layer)) : selectedLayers(units);
     modules.push({ module: moduleName, layers, register: registersModule(request, moduleName), units, problems: loaded.problems });
   }
   if (!modules.length) return { modules: [], refusal: `Nothing selected: ${request.target || request.scope || 'the project'} matches no l1 def${request.target ? ` or emitted unit. Accepted: ${EMITTER_TARGET_FORMS}` : ''}.` };
