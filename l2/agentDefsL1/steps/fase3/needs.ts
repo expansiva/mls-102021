@@ -335,11 +335,13 @@ export function flattenLeaves(text: string, projections: ReadonlyArray<{ name: s
 }
 
 function walkObject(text: string, prefix: string, byName: ReadonlyMap<string, string>, visiting: ReadonlySet<string>, out: string[]): void {
-  const body = unwrapBraces(text.trim());
+  // Comments are not members; `readonly` and `?` are not part of the name.
+  const clean = text.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/\/\/[^\n]*/gu, '');
+  const body = unwrapBraces(clean.trim());
   for (const member of splitMembers(body)) {
     const colon = member.indexOf(':');
     if (colon < 0) continue;
-    const name = member.slice(0, colon).replace(/\?$/u, '').trim();
+    const name = member.slice(0, colon).replace(/\?$/u, '').replace(/^\s*(readonly|public|private)\s+/u, '').trim();
     if (!/^[A-Za-z_][\w]*$/u.test(name)) continue;
     const stripped = member.slice(colon + 1).trim().replace(/(\s*\|\s*(null|undefined))+$/u, '').trim();
     const list = /(\[\])+$/u.test(stripped);

@@ -811,6 +811,9 @@ void test('fase3 flattens a nested output type into leaf paths with [] after a l
     'rows[].details.identification.name', 'rows[].details.assetVehicle.plate', 'rows[].details.assetVehicle.year', 'rows[].km', 'total', 'tags[]',
   ]);
   assert.deepEqual(flattenLeaves('{ chain: Loop }', projections), ['chain.next']);
+  // A `readonly` member and a comment line are read as the real contracts write them (the Frota had `readonly km?: number`).
+  const real = [{ name: 'Rec', body: '{\n  /** the plate */\n  plate: string;\n  readonly km?: number; // current\n}' }];
+  assert.deepEqual(flattenLeaves('{ rec: Rec }', real), ['rec.plate', 'rec.km']);
   const leaves = flattenLeaves('{ vehicle: Vehicle }', projections);
   const facts = { inputLeaves: [], outputLeaves: leaves, derived: [], known: ['details.identification.name', 'details.assetVehicle.plate', 'details.assetVehicle.year', 'km'] };
   const need = { needId: 'v', purpose: 'p', params: [], wants: leaves, writes: false, rules: [], interpretations: [], paging: null };
