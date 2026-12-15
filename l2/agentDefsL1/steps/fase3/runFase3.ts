@@ -186,9 +186,10 @@ export async function beforeFase3(
     // The host runs each child as a clone of the fan-out step: it keeps `progress`, and `args` names the use case.
     return beforeUsecase(context, parentStep, step, hookSequential, args);
   }
-  // The host runs each child as a clone of the fan-out step: it keeps `progress`, and `args` names the route.
-  const body = readBody(step.prompt || '');
-  const routeId = (args || '').trim() || String(body.routeId ?? '');
+  // The host runs each child as a clone of the fan-out step: it keeps `progress`, its `prompt` is the plain route id (not JSON) and `args` names it too.
+  // The module and the project are in the fan-out step's prompt (`parentStep`).
+  const body = childBody(parentStep, step, args);
+  const routeId = String(body.routeId ?? body.arg ?? '');
   if (!routeId) return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 fan-out queued')];
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
@@ -214,19 +215,19 @@ export async function afterFase3(
 ): Promise<mls.msg.AgentIntent[]> {
   if (step.planning?.planId === 'fase3-decide') return afterDecide(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'fase3-usecase') {
-    const body = readBody(step.prompt || '');
-    if (String(body.join ?? '') === 'usecases' || !String(body.usecase ?? '')) {
+    const body = childBody(parentStep, step);
+    if (String(body.join ?? '') === 'usecases' || !String(body.usecase ?? body.arg ?? '')) {
       return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 use-case step closed')];
     }
     return afterUsecase(context, parentStep, step, hookSequential);
   }
-  const body = readBody(step.prompt || '');
-  if (step.planning?.planId !== 'fase3-route' || !String(body.routeId ?? '')) {
+  const body = childBody(parentStep, step);
+  if (step.planning?.planId !== 'fase3-route' || !String(body.routeId ?? body.arg ?? '')) {
     return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 step closed')];
   }
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
-  const routeId = String(body.routeId ?? '');
+  const routeId = String(body.routeId ?? body.arg ?? '');
   const state = await readState(project, moduleName);
   if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
   const row = state.routes.find(item => item.routeId === routeId);
@@ -396,10 +397,10 @@ async function beforeUsecase(
   hookSequential: number,
   args?: string,
 ): Promise<mls.msg.AgentIntent[]> {
-  const body = readBody(step.prompt || '');
+  const body = childBody(parentStep, step, args);
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
-  const name = (args || '').trim() || String(body.usecase ?? '');
+  const name = String(body.usecase ?? body.arg ?? '');
   const stopped = await countCall(project, moduleName, context.task?.PK || '', step.stepId);
   if (stopped) return [done(context, parentStep, step, hookSequential, 'failed', `FASE3_CALL_LIMIT: stopped after ${stopped.limit} calls`)];
   const state = await readState(project, moduleName);
@@ -424,10 +425,10 @@ async function afterUsecase(
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
-  const body = readBody(step.prompt || '');
+  const body = childBody(parentStep, step);
   const project = Number(body.project);
   const moduleName = String(body.moduleName ?? '');
-  const name = String(body.usecase ?? '');
+  const name = String(body.usecase ?? body.arg ?? '');
   const state = await readState(project, moduleName);
   if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
   const row = state.usecases?.find(item => item.name === name);
@@ -1031,6 +1032,25 @@ function parseDefs(text: string): unknown {
   const end = text.indexOf(' as const', start);
   if (end < 0) return null;
   return JSON.parse(text.slice(start + 2, end));
+}
+
+/**
+ * The body of a fan-out child. The host clones the fan-out step for each argument: the child's `prompt` can be the plain
+ * argument (a route id or a use-case name, not JSON), and the module and the project stay in the fan-out step's prompt.
+ * A prompt that is not an object is that plain argument, named `arg`.
+ */
+function childBody(parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, args?: string): Record<string, unknown> {
+  const parent = objectOrNull(parentStep.prompt || '') ?? {};
+  const own = objectOrNull(step.prompt || '');
+  const plain = (args || '').trim() || (own ? '' : (step.prompt || '').trim());
+  return { ...parent, ...(own ?? {}), ...(plain ? { arg: plain } : {}) };
+}
+
+/** The object a prompt holds, or null when the prompt is not JSON (a plain argument). */
+function objectOrNull(prompt: string): Record<string, unknown> | null {
+  const text = prompt.trim();
+  if (!text.startsWith('{')) return null;
+  return readBody(text);
 }
 
 function readBody(prompt: string): Record<string, unknown> {

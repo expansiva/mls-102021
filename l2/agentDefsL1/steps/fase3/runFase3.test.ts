@@ -711,3 +711,24 @@ void test('fase3 with a route runs step 1 of that route only and stops before th
   assert.equal(parsed.routes[0].status, 'needs');
 });
 
+void test('fase3 child steps have the real host shape: a clone of the fan-out step, the route id as the plain prompt and as args', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const opened = await agent.beforePromptImplicit!(meta(), context(`@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.load`), `@@agentDefsL1 ${MODULE} /fase3 ${MODULE}.rows.load`);
+  const fan = opened.find(item => item.type === 'add-step' && (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  const routeId = `${MODULE}.rows.load`;
+  // The host clone keeps `progress` and carries the argument as the prompt; the module and the project stay on the fan-out step.
+  const child = { ...fan.step, stepId: 3, prompt: routeId } as mls.msg.AIAgentStep;
+  const ready = await agent.beforePromptStep!(meta(), context(''), fan.step, child, 3, routeId);
+  assert.equal((ready[0] as { type: string }).type, 'prompt_ready', JSON.stringify(ready).slice(0, 300));
+  assert.match((ready[0] as unknown as { humanPrompt: string }).humanPrompt, /rows\.load/);
+  const answered = { ...child, interaction: answer(goodLoad) } as mls.msg.AIAgentStep;
+  await agent.afterPromptStep!(meta(), context(''), fan.step, answered, 4);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.routes[0].status, 'accepted', JSON.stringify(state?.routes[0]));
+  const joined = await agent.beforePromptStep!(meta(), context(''), fan.step, join.step, 5);
+  assert.ok(joined.length > 0);
+});
+
