@@ -2,16 +2,20 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import type { L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { buildPort, type L1PortDef, type PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { handlerFor } from '/_102021_/l2/agentMaterializeL1/emitters/registry.js';
+import { joinAdapter, methodHead } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
 import { emitPort, materializePortFile, shouldWritePort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
+import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
+import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
 
 const INPUT = fileURLToPath(new URL('../../../agentDefsL1/fixtures/manutencaoFrota/input/l4/manutencaoFrota/', import.meta.url));
 const PROJECT = 102047;
@@ -257,3 +261,111 @@ test('d1_472 s7r2: an unnamed platform edit writes nothing and says so in the JS
   assert.match(source, /platform fields are not named in the L4/u);
   assert.match(source, /edit_platformFields\(mdmId: string, patch: Record<string, never>\): Promise<GestorRecord>/u);
 });
+
+test('d1_479 s1: an mdm details group with a required leaf is present; an optional group and a record stay optional', () => {
+  const port = cratePort('mdm');
+  const source = emitPort(port, 102099);
+  assert.match(source, /stamp: \{\n {6}plate: string;\n {4}\};/u);
+  assert.match(source, /memo\?: \{\n {6}note\?: string;\n {4}\};/u);
+  assert.match(source, /base\?: Record<string, unknown>;/u);
+  assert.equal(/stamp\?:/u.test(source), false);
+
+  const table = emitPort(cratePort('tdm'), 102099);
+  assert.match(table, /stamp\?: \{\n {6}plate: string;\n {4}\};/u);
+
+  const usecase = [
+    "import type { CrateRecord } from '../../layer_2_application/ports/CratePort.js';",
+    'export function plateOf(registro: CrateRecord): string {',
+    '  return registro.details.stamp.plate;',
+    '}',
+    '',
+  ].join('\n');
+  const compiled = compileUsecaseTree({
+    project: 102099,
+    moduleName: 'yard',
+    usecaseRel: 'layer_2_application/usecases/PlateOf.ts',
+    source: usecase,
+    siblings: [{ rel: 'layer_2_application/ports/CratePort.ts', text: source }],
+  });
+  assert.equal(compiled, '');
+
+  const read = port.data.functions[0];
+  const adapter: L1AdapterDef = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: 'CrateAdapter',
+    moduleName: 'yard',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Crate',
+      family: 'mdm',
+      source: 'l4/yard/ontology/Crate.defs.ts',
+      binding: { kind: 'mdm' },
+      roleTag: 'yard.Crate',
+      subtype: 'AssetGeneric',
+      functions: [{
+        capability: read.capability,
+        function: read.function,
+        params: read.params,
+        returns: read.returns,
+        catalog: read.description,
+      }],
+      fieldMap: [{ from: 'memo.note', to: 'memo.note', required: false, type: 'string' }],
+    },
+  };
+  const head = methodHead(adapter.data.functions[0], 'CrateRecord');
+  const body = `${head} {\n  const found = await this.ctx.mdm.entity.get({ mdmId: id });\n  if (!found) return null;\n  return this.fromMdm(found);\n}`;
+  const joined = joinAdapter(adapter, new Map([[read.function, body]]), 102099, new Map([['Crate', source]]));
+  assert.ok('source' in joined);
+  assert.match(joined.source, /stamp: \{/u);
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-crate-'));
+  try {
+    mkdirSync(path.join(dir, 'layer_2_application/ports'), { recursive: true });
+    mkdirSync(path.join(dir, 'layer_1_external/adapters'), { recursive: true });
+    writeFileSync(path.join(dir, 'layer_2_application/ports/CratePort.ts'), source);
+    writeFileSync(path.join(dir, 'layer_1_external/adapters/CrateAdapter.ts'), joined.source);
+    assert.equal(typecheckStrict(dir), '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function cratePort(family: 'mdm' | 'tdm'): L1PortDef {
+  return {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Port',
+    artifactId: 'CratePort',
+    moduleName: 'yard',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Crate',
+      family,
+      entityType: family === 'mdm' ? 'AssetGeneric' : 'row',
+      source: 'l4/yard/ontology/Crate.defs.ts',
+      record: {
+        fields: [
+          field('id', 'string', true),
+          field('version', 'number', true),
+          field('details', 'object', true),
+          field('details.stamp', 'object', false),
+          field('details.stamp.plate', 'string', true),
+          field('details.memo', 'object', false),
+          field('details.memo.note', 'string', false),
+          field('details.base', 'object', false),
+        ],
+      },
+      functions: [{
+        capability: 'read.byId',
+        function: 'read_byId',
+        description: 'Reads one crate.',
+        params: [{ name: 'id', type: 'string' }],
+        returns: 'Row | null',
+      }],
+      notImplemented: [],
+    },
+  };
+}

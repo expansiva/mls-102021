@@ -35,7 +35,7 @@ export function emitPort(port: L1PortDef, project: number): string {
     '',
     ...foreignRecordImports(port, recordName),
     `export interface ${recordName} {`,
-    ...renderFields(port.data.record.fields, '  '),
+    ...renderFields(port.data.record.fields, '  ', port.data.family),
     '}',
     '',
     `export interface ${port.artifactId} {`,
@@ -54,7 +54,7 @@ interface TypeNode {
   children: Map<string, TypeNode>;
 }
 
-function renderFields(fields: readonly PortField[], indent: string): string[] {
+function renderFields(fields: readonly PortField[], indent: string, family?: 'tdm' | 'ddm' | 'mdm'): string[] {
   const root: TypeNode = { optional: false, leaf: null, children: new Map() };
   for (const field of fields) {
     const parts = field.name.split('.').filter(Boolean);
@@ -72,7 +72,25 @@ function renderFields(fields: readonly PortField[], indent: string): string[] {
       node = child;
     });
   }
+  // The adapter writes every details group and throws when a required leaf is missing, so that group is present.
+  if (family === 'mdm') {
+    const details = root.children.get('details');
+    if (details) {
+      for (const node of details.children.values()) {
+        if (hasRequiredDescendant(node)) node.optional = false;
+      }
+    }
+  }
   return renderNodes(root.children, indent);
+}
+
+/** A declared field (`leaf` set) that the L4 marks required, anywhere under this node. */
+function hasRequiredDescendant(node: TypeNode): boolean {
+  for (const child of node.children.values()) {
+    if (child.leaf !== null && !child.optional) return true;
+    if (hasRequiredDescendant(child)) return true;
+  }
+  return false;
 }
 
 function renderNodes(nodes: Map<string, TypeNode>, indent: string): string[] {
