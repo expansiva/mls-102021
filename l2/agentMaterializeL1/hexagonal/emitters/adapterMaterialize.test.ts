@@ -1006,7 +1006,12 @@ interface ShelfRecord {
   id: string;
   version: number;
   status?: string | null;
-  details: { note?: string | null; code?: string | null };
+  details: {
+    note?: string | null;
+    code?: string | null;
+    cadence?: { kind?: string | null; interval?: number | null } | null;
+    tags?: string[] | null;
+  };
 }
 
 test('d1_477 s1ic: a table update merges details with the stored row and omits undefined', async () => {
@@ -1017,7 +1022,7 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
     function: 'update',
     params: [
       { name: 'where', type: '{ id?: string }' },
-      { name: 'patch', type: '{ version?: number; status?: string | null; details?: { note?: string | null; code?: string | null } }' },
+      { name: 'patch', type: '{ version?: number; status?: string | null; details?: { note?: string | null; code?: string | null; cadence?: { kind?: string | null; interval?: number | null } | null; tags?: string[] | null } }' },
     ],
     returns: record,
     catalog: 'update the shelf',
@@ -1074,10 +1079,10 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
     '  id: string;',
     '  version: number;',
     '  status?: string | null;',
-    '  details: { note?: string | null; code?: string | null };',
+    '  details: { note?: string | null; code?: string | null; cadence?: { kind?: string | null; interval?: number | null } | null; tags?: string[] | null };',
     '}',
     'export interface ShelfPort {',
-    '  update(where: { id?: string }, patch: { version?: number; status?: string | null; details?: { note?: string | null; code?: string | null } }): Promise<ShelfRecord>;',
+    '  update(where: { id?: string }, patch: { version?: number; status?: string | null; details?: { note?: string | null; code?: string | null; cadence?: { kind?: string | null; interval?: number | null } | null; tags?: string[] | null } }): Promise<ShelfRecord>;',
     '}',
     '',
   ].join('\n'));
@@ -1090,11 +1095,14 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
       findOne(input: { where: { id?: string } }): Promise<ShelfRecord | null>;
       update(input: { where: { id?: string }; patch: Partial<ShelfRecord> }): Promise<void>;
     }, ctx: undefined) => {
-      update(where: { id?: string }, patch: { version?: number; status?: string | null; details?: { note?: string | null; code?: string | null } }): Promise<ShelfRecord>;
+      update(where: { id?: string }, patch: { version?: number; status?: string | null; details?: { note?: string | null; code?: string | null; cadence?: { kind?: string | null; interval?: number | null } | null; tags?: string[] | null } }): Promise<ShelfRecord>;
       tablePatch(existing: ShelfRecord, patch: Partial<ShelfRecord>): Partial<ShelfRecord>;
     };
   };
-  const stored: ShelfRecord = { id: 's1', version: 3, status: 'open', details: { note: 'keep', code: 'C1' } };
+  const stored: ShelfRecord = {
+    id: 's1', version: 3, status: 'open',
+    details: { note: 'keep', code: 'C1', cadence: { kind: 'span', interval: 7 }, tags: ['a', 'b'] },
+  };
   let written: Partial<ShelfRecord> | undefined;
   const repo = {
     async findOne(): Promise<ShelfRecord | null> { return stored; },
@@ -1102,10 +1110,18 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
   };
   const shelf = new loaded.ShelfAdapter(repo, undefined);
   const changed = shelf.tablePatch(stored, { details: { note: 'next' } });
-  assert.deepEqual(changed.details, { note: 'next', code: 'C1' });
+  assert.deepEqual(changed.details, { note: 'next', code: 'C1', cadence: { kind: 'span', interval: 7 }, tags: ['a', 'b'] });
   assert.equal(JSON.stringify(changed).includes('undefined'), false);
   const cleared = shelf.tablePatch(stored, { details: { note: null } });
-  assert.deepEqual(cleared.details, { code: 'C1' });
+  assert.deepEqual(cleared.details, { code: 'C1', cadence: { kind: 'span', interval: 7 }, tags: ['a', 'b'] });
+  const oneLeaf = shelf.tablePatch(stored, { details: { cadence: { interval: 3 } } });
+  assert.deepEqual(oneLeaf.details?.cadence, { kind: 'span', interval: 3 });
+  const dropLeaf = shelf.tablePatch(stored, { details: { cadence: { kind: null } } });
+  assert.deepEqual(dropLeaf.details?.cadence, { interval: 7 });
+  assert.deepEqual(dropLeaf.details?.tags, ['a', 'b']);
+  const replacedList = shelf.tablePatch(stored, { details: { tags: ['c'] } });
+  assert.deepEqual(replacedList.details?.tags, ['c']);
+  assert.deepEqual(replacedList.details?.cadence, { kind: 'span', interval: 7 });
   const absent = shelf.tablePatch(stored, { status: 'closed' });
   assert.equal('details' in absent, false);
   assert.equal(absent.status, 'closed');
@@ -1118,7 +1134,7 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
   );
   assert.equal(written, undefined);
   await shelf.update({ id: 's1' }, { version: 3, details: { note: 'next' } });
-  assert.deepEqual(written?.details, { note: 'next', code: 'C1' });
+  assert.deepEqual(written?.details, { note: 'next', code: 'C1', cadence: { kind: 'span', interval: 7 }, tags: ['a', 'b'] });
   assert.equal(written && Object.values(written).includes(undefined), false);
   rmSync(dir, { recursive: true, force: true });
 });

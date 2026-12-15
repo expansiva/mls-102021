@@ -1061,11 +1061,24 @@ function emitToMdmPatch(entity: string, entries: readonly MdmFieldMapEntry[]): s
 }
 
 /** One block of this entity: stored leaves, then the leaves the patch brought. `null` drops the key; a missing leaf is not in `leaves`. */
-/** Table `update`: merge `details` with the row just read. Other columns pass through; `undefined` is omitted. */
+/** Table `update`: merge `details` with the row just read. Objects nest; arrays and scalars replace; `undefined` is omitted. */
 function emitTablePatch(entity: string): string {
   const record = `${entity}Record`;
   return [
     `private tablePatch(existing: ${record}, patch: { [key: string]: unknown }): Partial<${record}> {`,
+    '  const mergeObject = (storedValue: unknown, brought: { [key: string]: unknown }): { [key: string]: unknown } => {',
+    '    const stored = storedValue && typeof storedValue === \'object\' && !Array.isArray(storedValue)',
+    '      ? { ...(storedValue as { [key: string]: unknown }) }',
+    '      : {};',
+    '    for (const key of Object.keys(brought)) {',
+    '      const value = brought[key];',
+    '      if (value === undefined) continue;',
+    '      if (value === null) { delete stored[key]; continue; }',
+    '      if (Array.isArray(value) || typeof value !== \'object\') { stored[key] = value; continue; }',
+    '      stored[key] = mergeObject(stored[key], value as { [key: string]: unknown });',
+    '    }',
+    '    return stored;',
+    '  };',
     '  const source = patch as { [key: string]: unknown };',
     '  const storedRecord = existing as unknown as { [key: string]: unknown };',
     '  const next: { [key: string]: unknown } = {};',
@@ -1076,20 +1089,8 @@ function emitTablePatch(entity: string): string {
     '  }',
     '  if (Object.prototype.hasOwnProperty.call(source, \'details\') && source.details !== undefined) {',
     '    if (source.details === null) next.details = null;',
-    '    else {',
-    '      const stored = storedRecord.details && typeof storedRecord.details === \'object\' && !Array.isArray(storedRecord.details)',
-    '        ? { ...(storedRecord.details as { [key: string]: unknown }) }',
-    '        : {};',
-    '      const brought = source.details && typeof source.details === \'object\' && !Array.isArray(source.details)',
-    '        ? source.details as { [key: string]: unknown }',
-    '        : {};',
-    '      for (const key of Object.keys(brought)) {',
-    '        const value = brought[key];',
-    '        if (value === undefined) continue;',
-    '        if (value === null) delete stored[key];',
-    '        else stored[key] = value;',
-    '      }',
-    '      next.details = stored;',
+    '    else if (source.details && typeof source.details === \'object\' && !Array.isArray(source.details)) {',
+    '      next.details = mergeObject(storedRecord.details, source.details as { [key: string]: unknown });',
     '    }',
     '  }',
     '  // The joined patch is complete for repo.update. The port patch carries null, which Partial<Record> rejects; the cast is this boundary, not any.',
