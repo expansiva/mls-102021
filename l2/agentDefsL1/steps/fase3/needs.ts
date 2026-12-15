@@ -6,14 +6,6 @@ import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import type { InventoryEntity, InventoryRoute, ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { buildRoutePackage, renderRoutePackage, type RoutePackage } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 
-/** The hexagonal note of this step. There is no fase-3 text of its own; this is the usecase prompt of agentMaterializeL1 (`steps/usecases40/prompt.md`), shortened to the rule the needs call must keep. */
-export const HEXAGONAL_SOURCE = 'agentMaterializeL1/steps/usecases40/prompt.md';
-
-export const HEXAGONAL_TEXT = [
-  'A hexagonal backend: the endpoint states the need, the use case applies the rules, and only a port function reads or writes.',
-  'Derived fields are calculated and never written. A name that is not in the L4 or in a port function is a gap, not an invention.',
-].join(' ');
-
 export const WRITE_NEEDS = 'writeNeeds';
 
 export const WRITE_NEEDS_PARAMETERS = {
@@ -93,8 +85,8 @@ export function routeReuseKey(contractText: string, l4Text: string): string {
   return `${packageHash(contractText)}:${packageHash(l4Text)}`;
 }
 
-/** Package of one route with an empty catalog, plus the whole L4, the port functions and the hexagonal note. */
-export function renderNeedsPackage(inventory: ModuleInventory, routeId: string, l4Text: string, ports: readonly PortFunction[]): string {
+/** Package of one route with an empty catalog, plus the whole L4, the port functions and the hexagonal text (`hexagonal.md`). */
+export function renderNeedsPackage(inventory: ModuleInventory, routeId: string, l4Text: string, ports: readonly PortFunction[], hexagonal: string): string {
   const pack = buildRoutePackage(inventory, routeId, []);
   const lines = [renderRoutePackage(pack)];
   const catalogAt = lines[0].indexOf('# Available use cases');
@@ -106,7 +98,7 @@ export function renderNeedsPackage(inventory: ModuleInventory, routeId: string, 
     '# Port functions',
     ports.length ? ports.map(port => `${port.port}.${port.name} (${port.input}) -> ${port.output}: ${port.description}`).join('\n') : '(none)',
     '# Hexagonal',
-    `${HEXAGONAL_SOURCE}: ${HEXAGONAL_TEXT}`,
+    hexagonal.trim(),
   ].join('\n');
 }
 

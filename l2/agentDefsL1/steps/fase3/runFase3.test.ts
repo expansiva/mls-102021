@@ -1,10 +1,13 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/runFase3.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
+import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { checkNeeds, packageShowsNoCatalog, renderNeedsPackage, stampGapCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
 import { readState, reportText } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
@@ -50,6 +53,12 @@ function installStudio(): { files: Record<string, StoredFile> } {
       localStor: { setContent: async (file: StoredFile, value: { content?: string | null }) => { file.content = value.content || ''; return true; } },
     },
   };
+  for (const name of ['prompt', 'promptDecide', 'hexagonal']) {
+    const stored = blankFile({ project: 102021, level: 2, folder: 'agentDefsL1/steps/fase3', shortName: name, extension: '.md' });
+    stored.content = readFileSync(fileURLToPath(new URL(`./${name}.md`, import.meta.url)), 'utf8');
+    stored.status = 'changed';
+    files[fileKey(stored)] = stored;
+  }
   return { files };
 }
 
@@ -169,7 +178,7 @@ void test('fase3 package has the whole L4 and no catalog', () => {
     { path: `l4/${MODULE}/rules.defs.ts`, text: 'export const definition = { "rules": [] } as const;\n' },
   ];
   const inventory = inventoryFromFiles(files);
-  const text = renderNeedsPackage(inventory, `${MODULE}.rows.load`, `${ENTITY}\n${OTHER}`, [{ port: 'WidgetPort', name: 'loadById', input: 'id', output: 'Widget', description: 'load one' }]);
+  const text = renderNeedsPackage(inventory, `${MODULE}.rows.load`, `${ENTITY}\n${OTHER}`, [{ port: 'WidgetPort', name: 'loadById', input: 'id', output: 'Widget', description: 'load one' }], '## Use cases in the hexagonal architecture\n- A use case is an application service.');
   assert.equal(packageShowsNoCatalog(text), true);
   assert.match(text, /entityId": "Note"/);
   assert.match(text, /roleTag/);
@@ -284,4 +293,113 @@ void test('fase3 stops when the call limit is already spent', async () => {
   const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
   const stopped = await agent.beforePromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, progress: undefined, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.load` }) } as mls.msg.AIAgentStep, 1);
   assert.match(JSON.stringify(stopped), /FASE3_CALL_LIMIT/);
+});
+
+const USECASE = `export const definition = {
+  "artifactType": "l1Usecase",
+  "schemaVersion": "${L1_DEFS_SCHEMA_VERSION}",
+  "generatedBy": "agentDefsL1",
+  "usecaseId": "loadWidgets",
+  "purpose": "List widgets",
+  "input": { "actor": { "type": "string", "required": true } },
+  "output": { "widgets": { "type": "array" } }
+} as const;
+`;
+
+function decisionAnswer(decisions: unknown[], pairs: unknown[] = []): mls.msg.AIInteraction {
+  return {
+    input: [],
+    cost: 0.4,
+    trace: ['provider: xai model: grok-reason alias: reasoning_high cost:$0.40 llmTime: 0:0:1'],
+    payload: { type: 'flexible', result: { toolName: 'writeDecision', arguments: { decisions, samePurposePairs: pairs } } },
+  } as mls.msg.AIInteraction;
+}
+
+void test('fase3 decide runs after the join, sees the catalog, and does not run when a route failed', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'loadWidgets', extension: '.defs.ts' }, USECASE);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'saveWidget', extension: '.defs.ts' }, USECASE.replace('loadWidgets', 'saveWidget').replace('List widgets', 'Save a widget'));
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, progress: undefined, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer(goodSave) } as mls.msg.AIAgentStep, 2);
+  await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 3, progress: undefined, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.load` }), interaction: answer(goodLoad) } as mls.msg.AIAgentStep, 3);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'oldCase', extension: '.defs.ts' }, USECASE.replace(L1_DEFS_SCHEMA_VERSION, '2026-12-14-d1v2').replace('loadWidgets', 'oldCase'));
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 4);
+  const decide = joined.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string; dependsOn?: string[] } } }).step?.planning?.planId === 'fase3-decide') as { step: mls.msg.AIAgentStep };
+  assert.ok(decide);
+  assert.deepEqual(decide.step.planning?.dependsOn, ['fase3-join']);
+
+  const ready = await agent.beforePromptStep!(meta(), context(''), parent(), { ...decide.step, stepId: 5 }, 5);
+  const prompt = ready[0] as { type: string; humanPrompt: string; systemPrompt: string; tools: Array<{ function: { name: string; parameters: { required: string[]; additionalProperties: boolean } } }> };
+  assert.equal(prompt.type, 'prompt_ready');
+  assert.match(prompt.systemPrompt, /x-tool-strict/);
+  assert.match(prompt.humanPrompt, /loadWidgets/);
+  assert.match(prompt.humanPrompt, /List widgets/);
+  assert.doesNotMatch(prompt.humanPrompt, /oldCase/);
+  assert.match(prompt.humanPrompt, /Hexagonal/);
+  assert.equal(prompt.tools[0].function.name, 'writeDecision');
+  assert.equal(prompt.tools[0].function.parameters.additionalProperties, false);
+  assert.deepEqual(prompt.tools[0].function.parameters.required, ['decisions', 'samePurposePairs']);
+
+  const accepted = await agent.afterPromptStep!(meta(), context(''), parent(), {
+    ...decide.step,
+    stepId: 5,
+    interaction: decisionAnswer(
+      [
+        { endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'reuse', usecase: 'loadWidgets' },
+        { endpoint: `${MODULE}.rows.save`, needId: 'save', kind: 'extend', usecase: 'saveWidget' },
+      ],
+      [{ a: 'loadWidgets', b: 'saveWidget', decision: 'two', reason: 'Save takes a code.' }],
+    ),
+  } as mls.msg.AIAgentStep, 6);
+  assert.match((accepted[0] as { traceMsg: string }).traceMsg, /reuse loadWidgets/);
+  assert.match((accepted[0] as { traceMsg: string }).traceMsg, /extend saveWidget/);
+  assert.match((accepted[0] as { traceMsg: string }).traceMsg, /pair loadWidgets \/ saveWidget: two/);
+  assert.match((accepted[0] as { traceMsg: string }).traceMsg, /cost 0.4/);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.decision?.status, 'accepted');
+  assert.equal(state?.decision?.model, 'grok-reason');
+  assert.equal(state?.active, false);
+
+  const failedHost = installStudio();
+  seedModule(failedHost.files);
+  const openedFail = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fanFail = openedFail.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const joinFail = openedFail.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  const bad = await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 2, progress: undefined, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'] }]) } as mls.msg.AIAgentStep, 2);
+  assert.match(JSON.stringify(bad), /repair|input code/);
+  const again = await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 3, progress: undefined, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.save` }), interaction: answer([{ needId: 'save', purpose: 'Save', params: [], wants: ['widget'], writes: false, rules: ['keep'] }]) } as mls.msg.AIAgentStep, 3);
+  assert.equal((again[0] as { status: string }).status, 'failed');
+  await agent.afterPromptStep!(meta(), context(''), parent(), { ...fanFail.step, stepId: 4, progress: undefined, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId: `${MODULE}.rows.load` }), interaction: answer(goodLoad) } as mls.msg.AIAgentStep, 4);
+  const blocked = await agent.beforePromptStep!(meta(), context(''), parent(), joinFail.step, 5);
+  assert.equal(blocked.some(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide'), false);
+});
+
+void test('fase3 decide repairs once and fails on the second answer', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const agent = createAgent();
+  const command = `@@agentDefsL1 ${MODULE} /fase3`;
+  const opened = await agent.beforePromptImplicit!(meta(), context(command), command);
+  const fan = opened.find(item => (item as { step?: { progress?: unknown } }).step?.progress) as { step: mls.msg.AIAgentStep };
+  const join = opened.find(item => item.type === 'add-step' && (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-join') as { step: mls.msg.AIAgentStep };
+  for (const [routeId, needs] of [[`${MODULE}.rows.save`, goodSave], [`${MODULE}.rows.load`, goodLoad]] as const) {
+    await agent.afterPromptStep!(meta(), context(''), parent(), { ...fan.step, stepId: 2, progress: undefined, prompt: JSON.stringify({ moduleName: MODULE, project: PROJECT, routeId }), interaction: answer(needs) } as mls.msg.AIAgentStep, 2);
+  }
+  const joined = await agent.beforePromptStep!(meta(), context(''), parent(), join.step, 3);
+  const decide = joined.find(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide') as { step: mls.msg.AIAgentStep };
+  const missing = decisionAnswer([{ endpoint: `${MODULE}.rows.load`, needId: 'list', kind: 'new', usecase: 'listWidgets' }]);
+  const first = await agent.afterPromptStep!(meta(), context(''), parent(), { ...decide.step, stepId: 6, interaction: missing } as mls.msg.AIAgentStep, 6);
+  assert.match(JSON.stringify(first), /repair/);
+  assert.equal(first.some(item => (item as { step?: { planning?: { planId?: string } } }).step?.planning?.planId === 'fase3-decide'), true);
+  const second = await agent.afterPromptStep!(meta(), context(''), parent(), { ...decide.step, stepId: 7, interaction: missing } as mls.msg.AIAgentStep, 7);
+  assert.equal((second[0] as { status: string }).status, 'failed');
+  assert.equal(second.some(item => item.type === 'add-step'), false);
+  const state = await readState(PROJECT, MODULE);
+  assert.equal(state?.decision?.status, 'failed');
+  assert.equal(state?.decision?.attempts, 2);
 });

@@ -5,7 +5,19 @@ import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.j
 import { findRoute, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { legacyDefFiles } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
-import type { L1EndpointDef, L1NamedDef, L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { L1_DEFS_SCHEMA_VERSION, type L1EndpointDef, type L1NamedDef, type L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import {
+  WRITE_DECISION,
+  WRITE_DECISION_PARAMETERS,
+  checkDecision,
+  decisionReport,
+  parseWriteDecision,
+  renderDecisionPackage,
+  type CatalogUsecase,
+  type DecisionNeed,
+  type DecisionRow,
+  type PurposePair,
+} from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
 import {
   WRITE_NEEDS,
   WRITE_NEEDS_PARAMETERS,
@@ -58,6 +70,17 @@ export interface Fase3State {
   lastStep: number;
   project: number;
   routes: Fase3RouteRow[];
+  decision?: Fase3Decision;
+}
+
+export interface Fase3Decision {
+  status: 'accepted' | 'repair' | 'failed';
+  attempts: number;
+  errors: string[];
+  decisions: DecisionRow[];
+  samePurposePairs: PurposePair[];
+  model?: string;
+  cost?: number;
 }
 
 export function isFase3Command(value: string): boolean {
@@ -91,6 +114,7 @@ export async function startFase3(agent: IAgentMeta, context: mls.msg.ExecutionCo
     lastStep: 0,
     project,
     routes,
+    decision: routes.every(row => row.status === 'kept') ? previous?.decision : undefined,
   };
   await writeState(state);
   const pending = routes.filter(row => row.status === 'pending').map(row => row.routeId);
@@ -116,6 +140,7 @@ export async function beforeFase3(
 ): Promise<mls.msg.AgentIntent[]> {
   const plan = step.planning?.planId || '';
   if (plan === 'fase3-join') return runJoin(context, parentStep, step, hookSequential);
+  if (plan === 'fase3-decide') return beforeDecide(context, parentStep, step, hookSequential);
   if (step.progress) return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 fan-out queued')];
   const body = readBody(step.prompt || '');
   const routeId = (args || '').trim() || String(body.routeId ?? '');
@@ -126,7 +151,7 @@ export async function beforeFase3(
   const inventory = await readInventoryFromStor(project, moduleName);
   const ports = await readPorts(project, moduleName);
   const l4Text = await readL4Text(project, moduleName);
-  const human = renderNeedsPackage(inventory, routeId, l4Text, ports);
+  const human = renderNeedsPackage(inventory, routeId, l4Text, ports, await readHexagonal());
   const repair = (await readState(project, moduleName))?.routes.find(row => row.routeId === routeId);
   const system = await readPrompt();
   const extra = repair?.status === 'repair' && repair.errors.length ? `\n\nFix only these errors:\n${repair.errors.join('\n')}` : '';
@@ -141,6 +166,7 @@ export async function afterFase3(
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
+  if (step.planning?.planId === 'fase3-decide') return afterDecide(context, parentStep, step, hookSequential);
   if (step.planning?.planId !== 'fase3-route' || step.progress) {
     return [done(context, parentStep, step, hookSequential, 'completed', 'fase3 step closed')];
   }
@@ -205,11 +231,91 @@ async function runJoin(
     ];
   }
   const inventory = await readInventoryFromStor(project, moduleName);
-  await finish(state, inventory);
-  return [done(context, parentStep, step, hookSequential, 'completed', reportText(state))];
+  const blocked = state.routes.some(row => row.status === 'failed' || row.status === 'pending');
+  await finish(state, inventory, blocked);
+  if (blocked) return [done(context, parentStep, step, hookSequential, 'completed', reportText(state))];
+  return [
+    addStep(context, decideStep(step.prompt || '')),
+    done(context, parentStep, step, hookSequential, 'completed', reportText(state)),
+  ];
 }
 
-async function finish(state: Fase3State, inventory: ModuleInventory): Promise<void> {
+async function beforeDecide(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+): Promise<mls.msg.AgentIntent[]> {
+  const body = readBody(step.prompt || '');
+  const project = Number(body.project);
+  const moduleName = String(body.moduleName ?? '');
+  const stopped = await countCall(project, moduleName, context.task?.PK || '', step.stepId);
+  if (stopped) return [done(context, parentStep, step, hookSequential, 'failed', `FASE3_CALL_LIMIT: stopped after ${stopped.limit} calls`)];
+  const state = await readState(project, moduleName);
+  if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
+  const ports = await readPorts(project, moduleName);
+  const catalog = await readCatalog(project, moduleName);
+  const human = renderDecisionPackage(needsOf(state), catalog, ports, await readHexagonal());
+  const repair = state.decision?.status === 'repair' && state.decision.errors.length
+    ? `\n\nFix only these errors:\n${state.decision.errors.join('\n')}`
+    : '';
+  const system = await readDecidePrompt();
+  return [promptReady(context, parentStep, step, hookSequential, system, human + repair, step.prompt || '', WRITE_DECISION, WRITE_DECISION_PARAMETERS)];
+}
+
+async function afterDecide(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+): Promise<mls.msg.AgentIntent[]> {
+  const body = readBody(step.prompt || '');
+  const project = Number(body.project);
+  const moduleName = String(body.moduleName ?? '');
+  const state = await readState(project, moduleName);
+  if (!state) return [done(context, parentStep, step, hookSequential, 'failed', 'fase3 state is missing')];
+  const call = answeredCall(traceOf(step));
+  const priorAttempts = state.decision?.attempts ?? 0;
+  try {
+    const catalog = await readCatalog(project, moduleName);
+    const parsed = parseWriteDecision(step.interaction && (step.interaction as { payload?: unknown }).payload);
+    const errors = checkDecision(needsOf(state), catalog, parsed.decisions, parsed.samePurposePairs);
+    const attempts = priorAttempts + 1;
+    if (errors.length) {
+      const failed = attempts >= 2;
+      state.decision = decisionState(failed ? 'failed' : 'repair', attempts, errors, [], [], call);
+      if (failed) state.active = false;
+      await writeState(state);
+      if (!failed) {
+        return [
+          addStep(context, decideStep(step.prompt || '')),
+          done(context, parentStep, step, hookSequential, 'completed', `repair: ${errors.join('; ')}`),
+        ];
+      }
+      return [done(context, parentStep, step, hookSequential, 'failed', errors.join('; '))];
+    }
+    state.decision = decisionState('accepted', attempts, [], parsed.decisions, parsed.samePurposePairs, call);
+    state.active = false;
+    await writeState(state);
+    return [done(context, parentStep, step, hookSequential, 'completed', decisionReport(parsed.decisions, parsed.samePurposePairs, state.decision.model, state.decision.cost))];
+  } catch (error) {
+    const attempts = priorAttempts + 1;
+    const message = error instanceof Error ? error.message : String(error);
+    const failed = attempts >= 2;
+    state.decision = decisionState(failed ? 'failed' : 'repair', attempts, [message], [], [], call);
+    if (failed) state.active = false;
+    await writeState(state);
+    if (!failed) {
+      return [
+        addStep(context, decideStep(step.prompt || '')),
+        done(context, parentStep, step, hookSequential, 'completed', `repair: ${message}`),
+      ];
+    }
+    return [done(context, parentStep, step, hookSequential, 'failed', message)];
+  }
+}
+
+async function finish(state: Fase3State, inventory: ModuleInventory, close = true): Promise<void> {
   const byPage = new Map<string, Fase3RouteRow[]>();
   for (const row of state.routes) {
     const list = byPage.get(row.page) ?? [];
@@ -226,8 +332,45 @@ async function finish(state: Fase3State, inventory: ModuleInventory): Promise<vo
       renderEndpoint(file),
     );
   }
-  state.active = false;
+  if (close) state.active = false;
   await writeState(state);
+}
+
+function needsOf(state: Fase3State): DecisionNeed[] {
+  const needs: DecisionNeed[] = [];
+  for (const row of state.routes) {
+    if (row.status !== 'accepted' && row.status !== 'kept') continue;
+    for (const need of row.needs ?? []) {
+      needs.push({
+        endpoint: row.routeId,
+        needId: need.needId,
+        purpose: need.purpose,
+        params: need.params,
+        wants: [...need.wants],
+        writes: need.writes,
+        rules: [...need.rules],
+      });
+    }
+  }
+  return needs;
+}
+
+function decisionState(
+  status: Fase3Decision['status'],
+  attempts: number,
+  errors: string[],
+  decisions: DecisionRow[],
+  pairs: PurposePair[],
+  call: { model: string; cost: number } | null,
+): Fase3Decision {
+  return {
+    status,
+    attempts,
+    errors,
+    decisions,
+    samePurposePairs: pairs,
+    ...(call ? { model: call.model, cost: call.cost } : {}),
+  };
 }
 
 function toDef(inventory: ModuleInventory, row: Fase3RouteRow): L1EndpointDef {
@@ -297,6 +440,21 @@ function fanoutStep(prompt: string, total: number): mls.msg.AIAgentStep {
     progress: { total, completed: 0, failed: 0, templateTitle: 'fase3 routes' },
     planning: { planId: 'fase3-route', dependsOn: [], executionMode: 'parallel_dynamic', executionHost: 'client' },
   } as unknown as mls.msg.AIAgentStep;
+}
+
+function decideStep(prompt: string): mls.msg.AIAgentStep {
+  return {
+    type: 'agent',
+    stepId: 0,
+    interaction: null,
+    stepTitle: 'fase3 decide',
+    status: 'waiting_dependency',
+    nextSteps: [],
+    agentName: 'agentDefsL1',
+    prompt,
+    rags: [],
+    planning: { planId: 'fase3-decide', dependsOn: ['fase3-join'], executionMode: 'sequential', executionHost: 'client' },
+  } as mls.msg.AIAgentStep;
 }
 
 function joinStep(prompt: string): mls.msg.AIAgentStep {
@@ -396,14 +554,50 @@ function contractSlice(item: { route: { input: string; output: string; jsdoc?: {
   });
 }
 
-async function readPrompt(): Promise<string> {
-  const info = { project: 102021, level: 2, folder: 'agentDefsL1/steps/fase3', shortName: 'prompt', extension: '.md' };
-  const file = mls.stor.files[mls.stor.getKeyToFile(info)] as StorFile | undefined;
-  if (file && file.status !== 'deleted') {
-    const text = await readText(file);
-    if (text.includes('x-tool-strict')) return text;
+async function readCatalog(project: number, moduleName: string): Promise<CatalogUsecase[]> {
+  const found: CatalogUsecase[] = [];
+  const folder = `${moduleName}/layer_2_application/usecases`;
+  for (const file of Object.values(mls.stor.files as Record<string, StorFile | undefined>)) {
+    if (!file || Number(file.project) !== project || file.status === 'deleted') continue;
+    if (Number(file.level) !== 1 || file.extension !== '.defs.ts' || String(file.folder || '') !== folder) continue;
+    const parsed = parseDefs(await readText(file));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+    const row = parsed as Record<string, unknown>;
+    if (row.artifactType !== 'l1Usecase' || row.schemaVersion !== L1_DEFS_SCHEMA_VERSION) continue;
+    const name = typeof row.usecaseId === 'string' ? row.usecaseId : '';
+    if (!name) continue;
+    found.push({
+      name,
+      file: `${folder}/${file.shortName}.defs.ts`,
+      purpose: typeof row.purpose === 'string' ? row.purpose : '',
+      input: row.input ?? {},
+      output: row.output ?? {},
+    });
   }
-  return '<!-- modelType: reasoning_high -->\n<!-- x-tool-strict: true -->\nAnswer with writeNeeds. needs and gaps are required and may be empty.\n';
+  found.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  return found;
+}
+
+async function readStepText(shortName: string, mustHave: string): Promise<string> {
+  const info = { project: 102021, level: 2, folder: 'agentDefsL1/steps/fase3', shortName, extension: '.md' };
+  const file = mls.stor.files[mls.stor.getKeyToFile(info)] as StorFile | undefined;
+  if (!file || file.status === 'deleted') throw new Error(`fase3 text ${shortName}.md is missing in agentDefsL1/steps/fase3`);
+  const text = await readText(file);
+  if (!text.includes(mustHave)) throw new Error(`fase3 text ${shortName}.md does not contain ${mustHave}`);
+  return text;
+}
+
+async function readDecidePrompt(): Promise<string> {
+  return readStepText('promptDecide', 'x-tool-strict');
+}
+
+async function readPrompt(): Promise<string> {
+  return readStepText('prompt', 'x-tool-strict');
+}
+
+/** The hexagonal text the three steps read (design section 3 and the authority decision). */
+async function readHexagonal(): Promise<string> {
+  return readStepText('hexagonal', 'hexagonal architecture');
 }
 
 function stateInfo(project: number, moduleName: string) {
@@ -481,7 +675,12 @@ function promptReady(
   systemPromptText: string,
   humanPromptText: string,
   args: string,
+  toolName: string = WRITE_NEEDS,
+  parameters: unknown = WRITE_NEEDS_PARAMETERS,
 ): mls.msg.AgentIntentPromptReady {
+  const description = toolName === WRITE_DECISION
+    ? 'Submit reuse, create or extend for every need, and any same-purpose pair.'
+    : 'Submit the needs and the gaps of this route.';
   return {
     type: 'prompt_ready',
     args,
@@ -492,8 +691,8 @@ function promptReady(
     parentStepId: parentStep.stepId,
     systemPrompt: systemPromptText,
     humanPrompt: humanPromptText,
-    tools: [{ type: 'function', function: { name: WRITE_NEEDS, description: 'Submit the needs and the gaps of this route.', parameters: WRITE_NEEDS_PARAMETERS } }],
-    toolChoice: { type: 'function', function: { name: WRITE_NEEDS } },
+    tools: [{ type: 'function', function: { name: toolName, description, parameters } }],
+    toolChoice: { type: 'function', function: { name: toolName } },
   } as mls.msg.AgentIntentPromptReady;
 }
 
