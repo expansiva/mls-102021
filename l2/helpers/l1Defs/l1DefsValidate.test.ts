@@ -6,7 +6,7 @@ import test from 'node:test';
 import { L1_DEFS_SCHEMA_VERSION, type L1EndpointFile, type L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { legacyDefFiles, validateL1Endpoint, validateL1Usecase } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 
-const authority = [{ actor: 'clerk', grant: 'read', entity: 'Item', access: 'own', disclosure: 'open', for: 'list' }];
+const authority = [{ actor: 'clerk', grant: 'read', entity: 'Item', access: 'read', disclosure: 'open', for: 'list' }];
 
 function endpoint(status: 'needs' | 'ready' | 'unavailable' = 'needs'): L1EndpointFile {
   const ready = status === 'ready';
