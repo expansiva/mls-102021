@@ -782,6 +782,15 @@ test('d1_473 s4l: a derived field filled from the platform is required on every 
     siblings: [{ name: 'locate_users', body: usersBody, returns: users.returns }],
   });
   assert.ok(missingDerived.some(item => item.includes('derived field loginEmail is filled by locate_users')), missingDerived.join('\n'));
+  // s4l-b: a write that returns the record is not asked for the derived field.
+  const edit = motorista.adapter.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
+  assert.ok(edit);
+  const editBody = `${methodHead(edit, 'MotoristaRecord')} {\n  const result = await this.ctx.mdm.entity.attachRole(mdmId, 'manutencaoFrota.Motorista');\n  return this.fromMdm(result);\n}`;
+  const editProblems = checkAdapterMethod(editBody, edit, allowed, 'MotoristaRecord', methodCheckContext(motorista.adapter, edit), {
+    derivedFields: ['loginEmail'],
+    siblings: [{ name: 'locate_users', body: usersBody, returns: users.returns }],
+  });
+  assert.equal(editProblems.some(item => item.includes('derived field')), false, editProblems.join('\n'));
   const tagged = checkAdapterMethod(
     `${methodHead(read, 'MotoristaRecord')} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  const found = rows[0] ?? null;\n  if (!found || !(found.index.tags ?? []).includes('manutencaoFrota.Motorista')) return null;\n  return this.fromMdm(found);\n}`,
     read,

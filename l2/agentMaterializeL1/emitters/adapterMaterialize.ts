@@ -451,7 +451,8 @@ export function checkAdapterMethod(
     }
   }
   const derived = extra?.derivedFields ?? [];
-  if (derived.length > 0 && returnsRecord(fn.returns)) {
+  // d1_473 s4l-b: the rule is about reads. A write returns what the runtime returned and is not asked for the derived field.
+  if (derived.length > 0 && returnsRecord(fn.returns) && /^(?:read|locate)\./u.test(fn.capability)) {
     const mine = new Set(filledDerivedLeaves(source, derived));
     for (const sibling of extra?.siblings ?? []) {
       if (sibling.name === fn.function || !returnsRecord(sibling.returns)) continue;
