@@ -62,6 +62,14 @@ const writeSchema = {
 export const ACTOR_INPUT = 'actor';
 
 /** A parameter of a need that comes from the person of the session is the actor: the code passes it, the model does not see it. */
+/** The names the platform gives the version of a write ("writes are versioned (version / expectedVersion)" in its invariants). */
+const VERSION_NAMES: ReadonlySet<string> = new Set(['version', 'expectedVersion']);
+
+/** A parameter that carries the version of the record the caller read: by its name or by the last name of the input it comes from. */
+export function isVersionParam(param: { name: string; from: string }): boolean {
+  return VERSION_NAMES.has(param.name) || VERSION_NAMES.has(param.from.split('.').pop() ?? '');
+}
+
 export function isActorParam(param: { from: string }): boolean {
   return param.from.startsWith('session.person.');
 }
@@ -90,7 +98,7 @@ export const WRITE_USECASE_PARAMETERS = {
           rule: { type: 'string' },
           grant: { type: 'string' },
           when: { type: 'string' },
-          error: { type: 'number', enum: [404, 403, 422] },
+          error: { type: 'number', enum: [404, 403, 422, 409] },
         },
       },
     },
@@ -350,6 +358,9 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
       if (check.rule) errors.push(`${at} is a 404 and cites rule ${check.rule}: a 404 cites a grant of the access (grant), not a rule`);
       if (!check.grant) errors.push(`${at} is a 404 without a grant of the access`);
       else if (!grantEntities.has(check.grant)) errors.push(`grant ${check.grant} is not in the access`);
+    } else if (check.error === 409) {
+      // The version read is not the version received: the platform says writes are versioned. There is no rule of the L4 and no grant behind it.
+      if (check.rule || check.grant) errors.push(`${at} is a 409 and cites ${check.rule ? `rule ${check.rule}` : `grant ${check.grant}`}: a version conflict cites no rule and no grant`);
     } else if (!check.rule) {
       errors.push(`${at} is a ${check.error} without a rule of the L4`);
     } else if (!knownRules.has(check.rule)) {
@@ -379,6 +390,13 @@ export function checkUsecase(facts: UsecaseFacts, def: L1UsecaseDef): string[] {
       const inputName = hit.args[param.name];
       if (!inputName) errors.push(`param ${param.name} of ${need.needId} has no args`);
       else if (!Object.prototype.hasOwnProperty.call(def.input, inputName)) errors.push(`args ${param.name} does not name an input`);
+    }
+    // A write that receives the version of the record it changes must refuse an old one, with the record read: else the version is received and ignored and one write erases the other.
+    if (need.writes && need.params.some(isVersionParam) && def.writes.length) {
+      if (!def.checks.some(check => check.error === 409)) errors.push(`need ${need.endpoint} ${need.needId} writes and receives the version of the record: the use case needs a check with error 409 (the version read is not the one received)`);
+      for (const entity of new Set(def.writes.map(write => write.entity))) {
+        if (!def.reads.some(read => read.entity === entity)) errors.push(`the 409 of ${def.usecaseId} compares the version of ${entity}: it needs a read of ${entity}`);
+      }
     }
     const collections = outputCollections(def.output);
     const roots = outputRoots(def.output);
@@ -514,7 +532,7 @@ function asChecks(value: unknown): L1Check[] {
     ...(typeof row.rule === 'string' && row.rule ? { rule: row.rule } : {}),
     ...(typeof row.grant === 'string' && row.grant ? { grant: row.grant } : {}),
     when: String(row.when ?? ''),
-    error: (row.error === 403 || row.error === 404 || row.error === 422 ? row.error : 0) as 404 | 403 | 422,
+    error: (row.error === 403 || row.error === 404 || row.error === 422 || row.error === 409 ? row.error : 0) as 404 | 403 | 422 | 409,
   }));
 }
 

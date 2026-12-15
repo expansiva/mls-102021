@@ -76,10 +76,11 @@ export function actorOf(ctx: RequestContext, roles: readonly string[]): SessionA
   };
 }
 
-/** A path of the session (session.person.mdmId) read from the session of the request. */
+/** A path of the session (session.person.mdmId) read from the session of the request; a path under session.organization is read from the organization of the context (the locale of the installation), not from the session. */
 export function sessionValue(ctx: RequestContext, path: string): unknown {
-  let value: unknown = ctx.sessionContext;
-  for (const part of path.replace(/^session\./u, '').split('.')) {
+  const organization = path.startsWith('session.organization.');
+  let value: unknown = organization ? ctx.organization : ctx.sessionContext;
+  for (const part of path.replace(organization ? /^session\.organization\./u : /^session\./u, '').split('.')) {
     if (value === null || typeof value !== 'object') return undefined;
     value = (value as Record<string, unknown>)[part];
   }

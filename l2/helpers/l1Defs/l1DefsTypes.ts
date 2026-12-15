@@ -313,8 +313,8 @@ export interface L1Check {
   /** 404 cites the `grantId` of `access.defs` whose entity the record belongs to. */
   grant?: string;
   when: string;
-  /** 404 or 403: a record (not visible, not allowed). 422: a rule of the L4 on the value of the input. */
-  error: 404 | 403 | 422;
+  /** 404 or 403: a record (not visible, not allowed). 422: a rule of the L4 on the value of the input. 409: the version of the record read is not the version received (cites no rule and no grant). */
+  error: 404 | 403 | 422 | 409;
 }
 
 export interface L1Compute {

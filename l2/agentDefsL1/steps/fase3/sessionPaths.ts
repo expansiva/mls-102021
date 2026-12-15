@@ -15,6 +15,10 @@ export const SESSION_PATHS = [
   'session.actorScope',
   'session.workspaceId',
   'session.via',
+  // the organization the request acts for (RequestOrganizationContext): where a value of the locale of the installation comes from, never from the UI language
+  'session.organization.countryCode',
+  'session.organization.currency',
+  'session.organization.timezone',
 ] as const;
 
 /**

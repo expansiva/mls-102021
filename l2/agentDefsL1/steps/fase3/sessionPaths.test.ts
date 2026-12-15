@@ -20,7 +20,8 @@ void test('d1_474 s2b: session paths match the runtime session interfaces', () =
   assert.ok(session, 'RequestSessionContext is missing');
   const leaves = new Map<string, string>();
   walk('RequestSessionContext', '', interfaces, new Set(), leaves);
-  for (const path of SESSION_PATHS) {
+  // the paths under session.organization are the organization of the request context (checked below), not leaves of the session
+  for (const path of SESSION_PATHS.filter(item => !item.startsWith('session.organization.'))) {
     const relative = path.slice('session.'.length);
     assert.ok(leaves.has(relative), `${path} is not a field of RequestSessionContext`);
   }
@@ -30,6 +31,17 @@ void test('d1_474 s2b: session paths match the runtime session interfaces', () =
     const why = SESSION_PATH_OMITTED[path];
     assert.ok(listed || (typeof why === 'string' && why.length > 0), `${path}: ${type} is neither a session path nor explained`);
   }
+});
+
+void test('d1_477 s1f: the organization paths are the scalar leaves of RequestOrganizationContext, none left out', () => {
+  const interfaces = readInterfaces(readFileSync(CONTRACTS, 'utf8'));
+  const organization = interfaces.get('RequestOrganizationContext');
+  assert.ok(organization, 'RequestOrganizationContext is missing');
+  const leaves = organization.filter(field => isScalar(field.type) || isScalar(field.type.replace(/\|\s*undefined/u, '')));
+  assert.ok(leaves.length > 0);
+  for (const leaf of leaves) assert.ok(SESSION_PATHS.some(item => item === `session.organization.${leaf.name}`), `session.organization.${leaf.name} is a leaf of the organization and not a session path`);
+  const context = interfaces.get('RequestContext');
+  assert.ok(context?.some(field => field.name === 'organization' && field.type.startsWith('RequestOrganizationContext')), 'the organization is a field of the request context, not of the session');
 });
 
 function walk(typeName: string, prefix: string, interfaces: ReadonlyMap<string, Field[]>, visiting: ReadonlySet<string>, out: Map<string, string>): void {

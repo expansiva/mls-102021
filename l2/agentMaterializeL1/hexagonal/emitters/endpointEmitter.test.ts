@@ -38,7 +38,7 @@ const USECASES = new Map<string, L1UsecaseDef>([
   ['GetOrder', usecase('GetOrder', { orderId: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, false, { 'order.id': { type: 'string', required: true }, 'order.total': { type: 'number', required: true } })],
   ['ListOrders', usecase('ListOrders', { status: { type: "'open' | 'closed'" }, page: { type: 'integer', required: true }, actor: { type: 'SessionActor', required: true } }, false, { 'rows[].id': { type: 'string', required: true }, 'rows[].total': { type: 'number', required: true }, page: { type: 'integer', required: true } })],
   ['PlaceOrder', usecase('PlaceOrder', { customerId: { type: 'string', required: true }, tags: { type: 'string[]' }, note: { type: 'string | null' }, price: { type: 'Money' }, actor: { type: 'SessionActor', required: true } }, true, { 'order.id': { type: 'string', required: true } })],
-  ['AuditOrder', usecase('AuditOrder', { orderId: { type: 'string', required: true }, owner: { type: 'string' }, extra: { type: 'Currency' }, actor: { type: 'SessionActor', required: true } }, false, { ok: { type: 'boolean', required: true } })],
+  ['AuditOrder', usecase('AuditOrder', { orderId: { type: 'string', required: true }, owner: { type: 'string' }, country: { type: 'string' }, extra: { type: 'Currency' }, actor: { type: 'SessionActor', required: true } }, false, { ok: { type: 'boolean', required: true } })],
 ]);
 
 const call = (as: string, name: string, args: Record<string, string>, want: string[] = []) => ({ as, needId: as, usecase: { name, file: `${MODULE}/layer_2_application/usecases/${name}.defs.ts` }, args, want });
@@ -59,7 +59,7 @@ const FILE: L1EndpointFile = {
     // two use cases: the second reads a field of the first; the first writes
     route('placeOrder', {
       kind: 'cmd', actors: ['clerk', 'manager'], needs: [need('place', ['input.customerId', 'input.tags', 'input.note', 'input.price']), need('audit', ['place.order.id'])],
-      calls: [call('place', 'PlaceOrder', { customerId: 'input.customerId', tags: 'input.tags', note: 'input.note', price: 'input.price', actor: 'session.actor' }), call('audit', 'AuditOrder', { orderId: 'place.order.id', owner: 'session.person.mdmId', actor: 'session.actor' })],
+      calls: [call('place', 'PlaceOrder', { customerId: 'input.customerId', tags: 'input.tags', note: 'input.note', price: 'input.price', actor: 'session.actor' }), call('audit', 'AuditOrder', { orderId: 'place.order.id', owner: 'session.person.mdmId', country: 'session.organization.countryCode', actor: 'session.actor' })],
       output: { 'order.id': 'place.order.id', 'audit.ok': 'audit.ok' }, authority: [{ actor: 'manager', grant: 'placeOrders', entity: 'Order', access: 'write', disclosure: 'fullRecord', for: 'order' }],
     }),
     route('refundOrder', {
@@ -90,14 +90,16 @@ async function load(source: string, modules: Record<string, Mod>): Promise<Mod> 
 
 const published: string[] = [];
 const refuse = { value: false };
-interface Run { calls: string[]; contexts: unknown[]; actors: unknown[]; endpoint: Record<string, (envelope: unknown) => Promise<{ ok: boolean; data: unknown }>> }
+interface Run { calls: string[]; contexts: unknown[]; actors: unknown[]; inputs: Array<Record<string, unknown>>; endpoint: Record<string, (envelope: unknown) => Promise<{ ok: boolean; data: unknown }>> }
 async function build(): Promise<Run> {
   const { AppError } = await import('/_102034_/l1/server/layer_2_controllers/contracts.js');
   const calls: string[] = [];
   const contexts: unknown[] = [];
   const actors: unknown[] = [];
+  const inputs: Array<Record<string, unknown>> = [];
   const stub = (name: string) => async (input: Record<string, unknown>, ports: { order: { ctx: unknown } }): Promise<unknown> => {
     calls.push(name);
+    inputs.push(input);
     contexts.push(ports.order.ctx);
     actors.push(input.actor);
     if (name === 'PlaceOrder') await (ports as unknown as { events: { orderPlaced(payload: unknown): Promise<unknown> } }).events.orderPlaced({ id: 'new-1' });
@@ -122,7 +124,7 @@ async function build(): Promise<Run> {
   for (const name of USECASES.keys()) modules[`${base}/layer_2_application/usecases/${name}.js`] = { [name.charAt(0).toLowerCase() + name.slice(1)]: stub(name) };
   const endpoint = await load(endpointText(), modules);
   const handlers = Object.fromEntries((endpoint.routes as Array<{ key: string; handler: (envelope: unknown) => Promise<{ ok: boolean; data: unknown }> }>).map(item => [item.key.split('.').pop() as string, item.handler]));
-  return { calls, contexts, actors, endpoint: handlers };
+  return { calls, contexts, actors, inputs, endpoint: handlers };
 }
 
 const sessionOf = (patch: Record<string, unknown> = {}) => ({ actorScope: [], businessContext: {}, ...patch });
@@ -395,4 +397,14 @@ void test('d1_477 s3b: the assembly exports `entries` ({ grantId, actorRef }), t
   assert.deepEqual(assembly.entries, [{ grantId: 'placeOrders', actorRef: 'manager', scope: 'own' }, { grantId: 'readOrders', actorRef: 'clerk', scope: 'organization' }]);
   assert.deepEqual(assembly.GRANTS, { placeOrders: { actor: 'manager', scope: 'own' }, readOrders: { actor: 'clerk', scope: 'organization' } });
   assert.equal(assemblyText().match(/grantId: "readOrders"/gu)?.length, 1, 'the grants are written once');
+});
+
+void test('d1_477 s1f: a path under session.organization is read from the organization of the request context, not from the session', async () => {
+  const run = await build();
+  const outer = envelope({ customerId: 'k-1' }, { verifiedAuthorities: [`${MODULE}:manager`] }, { organization: 'not the one' });
+  (outer.ctx as Record<string, unknown>).organization = { countryCode: 'BR', currency: 'BRL', timezone: 'America/Sao_Paulo' };
+  await run.endpoint.placeOrder!(outer);
+  const audit = run.inputs.find(item => 'country' in item);
+  assert.equal(audit?.country, 'BR', 'the country is the one of ctx.organization');
+  assert.equal(audit?.owner, 'p-1', 'a path of the person is still read from the session');
 });

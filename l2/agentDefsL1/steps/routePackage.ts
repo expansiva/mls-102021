@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/routePackage.ts" enhancement="_blank"/>
 
+import { mdmPlatformCatalog } from '/_102034_/l4/ontology/platform.defs.js';
 import type { D2ContractV2Projection } from '/_102020_/l2/helpers/contractV2/types.js';
 import {
   findRoute,
@@ -151,6 +152,11 @@ export function renderL4Lines(
   }
   out.push('# Rules');
   for (const rule of rules) out.push(`${rule.ruleId}: ${rule.text}`);
+  // What the platform says of the master records the module's roles are kept in (its own words, never ours): the module reads it where a value is not the contract's to bring.
+  if (entities.some(entity => entity.kind === 'role')) {
+    out.push('# Platform invariants');
+    for (const line of mdmPlatformCatalog.invariants) out.push(`- ${line}`);
+  }
   out.push('# Entities');
   for (const entity of entities) {
     out.push(`## ${entity.entityId}`);
@@ -160,7 +166,7 @@ export function renderL4Lines(
     for (const capability of entity.capabilities) out.push(`- ${capability.name}: ${capability.description}`);
     out.push('fields:');
     for (const field of entity.fields) {
-      const flags = [field.required ? 'required' : '', field.derived ? 'derived' : '', field.min !== undefined ? `min ${field.min}` : ''].filter(Boolean).join(', ');
+      const flags = [field.required ? 'required' : '', field.derived ? 'derived' : '', field.min !== undefined ? `min ${field.min}` : '', field.default !== undefined ? `default ${JSON.stringify(field.default)}` : ''].filter(Boolean).join(', ');
       out.push(`- ${field.path}: ${field.type}${flags ? ` (${flags})` : ''}${field.description ? ` — ${field.description}` : ''}`);
     }
     out.push(`rules: ${entity.ruleIds.join(', ')}`);

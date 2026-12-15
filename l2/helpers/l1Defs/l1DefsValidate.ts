@@ -283,9 +283,9 @@ function checkChecks(errors: string[], value: unknown): void {
       return;
     }
     if (item.error === 404) stringField(errors, item.grant, `${at} grant`);
-    else stringField(errors, item.rule, `${at} rule`);
+    else if (item.error !== 409) stringField(errors, item.rule, `${at} rule`);
     stringField(errors, item.when, `${at} when`);
-    need(errors, item.error === 404 || item.error === 403 || item.error === 422, `${at} error must be 404, 403 or 422`);
+    need(errors, item.error === 404 || item.error === 403 || item.error === 422 || item.error === 409, `${at} error must be 404, 403, 422 or 409`);
   });
 }
 

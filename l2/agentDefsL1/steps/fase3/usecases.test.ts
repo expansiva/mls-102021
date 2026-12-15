@@ -253,3 +253,29 @@ void test('d1_474 s6m: the access of an authority is read or write, never the sc
   const schema = WRITE_USECASE_PARAMETERS.properties.authority.items.properties.access;
   assert.deepEqual(schema.enum, ['read', 'write']);
 });
+
+const versioned: DecisionNeed = { ...need, endpoint: 'rows.change', needId: 'change', params: [{ name: 'code', type: 'string', from: 'input.code' }, { name: 'version', type: 'integer', from: 'input.version' }] };
+const versionedFacts = (): UsecaseFacts => ({ ...facts(), needs: [versioned] });
+const versionedBody = (patch: Record<string, unknown> = {}): Record<string, unknown> => body({
+  input: { code: { type: 'string', required: true }, version: { type: 'integer', required: true } },
+  serves: [{ endpoint: 'rows.change', needId: 'change', args: { code: 'code', version: 'version' } }],
+  checks: [{ grant: 'manage', when: 'the record is not visible to the actor argument', error: 404 }, { when: 'the version read is not the version received', error: 409 }],
+  ...patch,
+});
+
+void test('d1_477 s1f: a write that receives the version of the record needs a 409 with no rule and no grant, and the read of the record', () => {
+  assert.deepEqual(reviewUsecase('saveWidget', versionedFacts(), versionedBody()).errors, []);
+  const none = versionedBody({ checks: [{ grant: 'manage', when: 'the record is not visible to the actor argument', error: 404 }] });
+  assert.match(reviewUsecase('saveWidget', versionedFacts(), none).errors.join('\n'), /need rows\.change change writes and receives the version of the record: the use case needs a check with error 409/u);
+  const withRule = versionedBody({ checks: [{ grant: 'manage', when: 'x', error: 404 }, { rule: 'keep', when: 'the version read is not the version received', error: 409 }] });
+  assert.match(reviewUsecase('saveWidget', versionedFacts(), withRule).errors.join('\n'), /check 2 is a 409 and cites rule keep: a version conflict cites no rule and no grant/u);
+  const withGrant = versionedBody({ checks: [{ grant: 'manage', when: 'x', error: 404 }, { grant: 'manage', when: 'the version read is not the version received', error: 409 }] });
+  assert.match(reviewUsecase('saveWidget', versionedFacts(), withGrant).errors.join('\n'), /check 2 is a 409 and cites grant manage/u);
+  const noRead = versionedBody({ reads: [] });
+  assert.match(reviewUsecase('saveWidget', versionedFacts(), noRead).errors.join('\n'), /the 409 of saveWidget compares the version of Widget: it needs a read of Widget/u);
+  // the same use case with no version in the need is not asked for a 409, and a read-only need is not either
+  assert.deepEqual(reviewUsecase('saveWidget', facts(), body()).errors, []);
+  const expected: DecisionNeed = { ...versioned, params: [{ name: 'expectedVersion', type: 'integer', from: 'input.expectedVersion' }, { name: 'code', type: 'string', from: 'input.code' }] };
+  const viaExpected = versionedBody({ input: { code: { type: 'string', required: true }, expectedVersion: { type: 'integer', required: true } }, serves: [{ endpoint: 'rows.change', needId: 'change', args: { code: 'code', expectedVersion: 'expectedVersion' } }], checks: [{ grant: 'manage', when: 'x', error: 404 }] });
+  assert.match(reviewUsecase('saveWidget', { ...facts(), needs: [expected] }, viaExpected).errors.join('\n'), /needs a check with error 409/u);
+});

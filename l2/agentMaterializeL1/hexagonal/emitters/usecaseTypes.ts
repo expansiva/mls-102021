@@ -124,6 +124,13 @@ export const usecaseFunctionNameOf = (usecaseId: string): string => usecaseId.ch
 /** The sentence of a 404, fixed, in the language of the module: a record the actor may not see is told as if it did not exist. */
 const NOT_FOUND: Readonly<Record<'en' | 'pt' | 'es', string>> = { en: 'Not found.', pt: 'Não encontrado.', es: 'No encontrado.' };
 
+/** The sentence of a 409, fixed, in the language of the module: someone else changed the record after it was opened. */
+const CONCURRENCY_CONFLICT: Readonly<Record<'en' | 'pt' | 'es', string>> = {
+  en: 'Another person changed this record after it was opened. Reload it and try again.',
+  pt: 'Outra pessoa alterou este registro depois que ele foi aberto. Recarregue e tente de novo.',
+  es: 'Otra persona modificó este registro después de abrirlo. Recárguelo e inténtelo de nuevo.',
+};
+
 export interface Refusal {
   /** The function the code writes in the head: the body calls it where the check says. */
   fn: string;
@@ -139,10 +146,10 @@ const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text
 export function refusalsOf(def: L1UsecaseDef): Refusal[] {
   const seen = new Map<string, number>();
   return def.checks.map(check => {
-    const base = `refuse${upperFirst((check.error === 404 ? check.grant : check.rule) ?? 'Check')}`;
+    const base = check.error === 409 ? 'refuseConcurrencyConflict' : `refuse${upperFirst((check.error === 404 ? check.grant : check.rule) ?? 'Check')}`;
     const count = (seen.get(base) ?? 0) + 1;
     seen.set(base, count);
-    return { fn: count === 1 ? base : `${base}${count}`, code: check.error === 404 ? 'NOT_FOUND' : (check.rule ?? 'REFUSED'), status: check.error, when: check.when };
+    return { fn: count === 1 ? base : `${base}${count}`, code: check.error === 404 ? 'NOT_FOUND' : check.error === 409 ? 'CONCURRENCY_CONFLICT' : (check.rule ?? 'REFUSED'), status: check.error, when: check.when };
   });
 }
 
@@ -169,7 +176,7 @@ export function emitUsecaseFile(def: L1UsecaseDef, parts: UsecaseParts, project:
   const refusals = refusalsOf(def);
   const checkRows = def.checks.map((check, index) => ({ check, refusal: refusals[index] as Refusal }));
   const refusalText = checkRows.map(({ check, refusal }) => {
-    const message = check.error === 404 ? NOT_FOUND[texts.language] : (check.rule && texts.rules[check.rule]) || check.rule || 'Refused.';
+    const message = check.error === 404 ? NOT_FOUND[texts.language] : check.error === 409 ? CONCURRENCY_CONFLICT[texts.language] : (check.rule && texts.rules[check.rule]) || check.rule || 'Refused.';
     return [`/** ${refusal.status}: ${refusal.when.replaceAll('*/', '* /').replace(/\s+/gu, ' ').trim()} */`, `function ${refusal.fn}(): never {`, `  throw new AppError(${JSON.stringify(refusal.code)}, ${JSON.stringify(message)}, ${refusal.status});`, '}'].join('\n');
   });
   const out = [

@@ -50,6 +50,8 @@ export interface InventoryField {
   derived: boolean;
   description: string;
   min?: number;
+  /** The value the L4 gives a required field when nobody brings one (`default` of the field, a scalar). */
+  default?: string | number | boolean;
 }
 
 export interface InventoryCapability {
@@ -399,6 +401,7 @@ function walkFields(fields: Record<string, unknown> | null, prefix: string, out:
       description: asString(row.description),
     };
     if (typeof row.min === 'number') field.min = row.min;
+    if (typeof row.default === 'string' || typeof row.default === 'number' || typeof row.default === 'boolean') field.default = row.default;
     out.push(field);
     walkFields(asRecord(row.fields), path, out);
   }

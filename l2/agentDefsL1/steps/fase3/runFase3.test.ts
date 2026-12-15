@@ -2517,3 +2517,25 @@ void test('d1_477 s1c: step 4 writes the assembly def of the module, by pointing
   await writeAssemblyDef({ project: PROJECT, moduleName: MODULE }, inventory);
   assert.equal(host.files[assembly]!.status, 'unchanged');
 });
+
+void test('d1_477 s1f: the package shows the default of a field, and the invariants of the platform in its own words only for a module that has a role entity; the default is part of the direct slice', async () => {
+  const { renderL4Inventory } = await import('/_102021_/l2/agentDefsL1/steps/routePackage.js');
+  const { sliceOf } = await import('/_102021_/l2/agentDefsL1/steps/fase3/l4Slice.js');
+  const withDefault = (kind: string, value: string): string => ENTITY.replace('"kind": "record"', `"kind": "${kind}"`).replace('"code": { "type": "string", "required": true }', `"code": { "type": "string", "required": true }, "region": { "type": "string", "required": true, "default": "${value}" }`);
+  const inventoryOf = (kind: string, value: string) => inventoryFromFiles([
+    { path: `l2/${MODULE}/web/contracts/rows.defs.ts`, text: CONTRACT },
+    { path: `l4/${MODULE}/ontology/Widget.defs.ts`, text: withDefault(kind, value) },
+    { path: `l4/${MODULE}/rules.defs.ts`, text: 'export const definition = { "rules": [] } as const;\n' },
+  ]);
+  const role = inventoryOf('role', 'XX');
+  assert.equal(role.entities.find(item => item.entityId === 'Widget')?.fields.find(item => item.path === 'region')?.default, 'XX');
+  const text = renderL4Inventory(role);
+  assert.match(text, /- region: string \(required, default "XX"\)/u);
+  assert.match(text, /# Platform invariants\n[\s\S]*- countryCode comes from the organization \(ctx\.organization\.countryCode\), never from UI language/u);
+  const record = renderL4Inventory(inventoryOf('record', 'XX'));
+  assert.match(record, /- region: string \(required, default "XX"\)/u);
+  assert.doesNotMatch(record, /# Platform invariants/u, 'a module with no role entity is not told what the platform says of its master records');
+  const input = { entities: new Set(['Widget']), rules: new Set<string>(), grants: new Set<string>(), events: new Set<string>() };
+  assert.notEqual(sliceOf(role, input)['entity:Widget'], sliceOf(inventoryOf('role', 'YY'), input)['entity:Widget'], 'another default is another direct slice: the route is asked again');
+  assert.equal(sliceOf(role, input)['entity:Widget'], sliceOf(inventoryOf('role', 'XX'), input)['entity:Widget']);
+});

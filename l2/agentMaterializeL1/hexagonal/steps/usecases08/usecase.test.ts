@@ -117,3 +117,12 @@ void test('d1_477 s2: the port of the package has only the functions the def use
   assert.doesNotMatch(subset, /Changes a book/u);
   assert.match(portSubset(port, 'Book', ['read_byId', 'update']), /Changes a book[\s\S]*update\(/u);
 });
+
+void test('d1_477 s1f: a 409 is refused by one function with the code CONCURRENCY_CONFLICT and a fixed sentence in the language of the module; it cites no rule', () => {
+  const def = { ...DEF, computes: [], checks: [{ grant: 'browse', when: 'the book is not found', error: 404 }, { when: 'the version of the book read is not the version of the input', error: 409 }] } as unknown as L1UsecaseDef;
+  const sentences = { en: 'Another person changed this record after it was opened. Reload it and try again.', pt: 'Outra pessoa alterou este registro depois que ele foi aberto. Recarregue e tente de novo.', es: 'Otra persona modificó este registro después de abrirlo. Recárguelo e inténtelo de nuevo.' } as const;
+  for (const language of ['en', 'pt', 'es'] as const) {
+    const text = usecasePackage({ def, project: PROJECT, moduleName: MODULE, portSources: { Book: PORT }, events: [{ eventId: 'bookLent', entityId: 'Book' }], rules: {}, language });
+    assert.match(text, new RegExp(`function refuseConcurrencyConflict\\(\\): never \\{\\n  throw new AppError\\("CONCURRENCY_CONFLICT", ${JSON.stringify(sentences[language]).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}, 409\\);`, 'u'));
+  }
+});
