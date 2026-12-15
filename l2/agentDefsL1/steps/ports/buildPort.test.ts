@@ -110,6 +110,7 @@ test('one synthetic capability for each closed reason, and the account closes', 
   assert.equal(byName.read_mdmRecord.description, 'fachada');
   assert.equal('platform' in byName.read_mdmRecord, false);
   assert.equal(port.data.functions.length + port.data.notImplemented.length, Object.keys(entity.capabilities).length);
+  assert.equal(functionName('locate.byTag'), 'locate_byRole');
   assert.equal(functionName('locate.byName'), 'locate_byName');
   assert.equal(functionName('read.byId'), 'read_byId');
   assert.equal(functionName('edit.platformFields'), 'edit_platformFields');
@@ -291,7 +292,7 @@ test('d1_472 s5b: frota functions carry typed params and returns', () => {
   const built = entities.map(entity => assemblePort('manutencaoFrota', entity, null, { entities }));
   const ports = built.map(item => item.port);
   const gaps = ports.flatMap(port => port.data.functions
-    .filter(fn => (fn.params.length === 0 && fn.capability !== 'register.self') || !fn.returns || /\bunknown\b/u.test(`${fn.returns} ${fn.params.map(param => param.type).join(' ')}`))
+    .filter(fn => (fn.params.length === 0 && fn.capability !== 'register.self' && fn.capability !== 'locate.byTag') || !fn.returns || /\bunknown\b/u.test(`${fn.returns} ${fn.params.map(param => param.type).join(' ')}`))
     .map(fn => `${port.data.entityId}.${fn.capability}`));
   assert.deepEqual(gaps, []);
   assert.deepEqual(built.flatMap(item => item.genericSignatures), [

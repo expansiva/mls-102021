@@ -42,6 +42,9 @@ export function checkUsecaseAnswer(def: L1UsecaseDef, answer: UsecaseAnswer, der
   for (const [pattern, label] of FORBIDDEN) if (pattern.test(text)) errors.push(`forbidden: ${label}`);
   const allowed = allowedCalls(def);
   const calledPorts = [...text.matchAll(/\bports\.([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(/gu)].map(match => `${match[1]}.${match[2]}`);
+  for (const match of text.matchAll(/\bports\.[A-Za-z_]\w*\.locate_byRole\s*\(([^)]*)\)/gu)) {
+    if ((match[1] ?? '').trim()) errors.push('locate_byRole() takes no argument; the adapter uses its own roleTag');
+  }
   const events = calledPorts.filter(call => call.startsWith('events.')).map(call => call.slice('events.'.length));
   const ports = calledPorts.filter(call => !call.startsWith('events.'));
   for (const call of new Set(ports)) if (!allowed.ports.includes(call)) errors.push(`ports.${call} is not a read or a write of the def (allowed: ${allowed.ports.join(', ') || 'none'})`);

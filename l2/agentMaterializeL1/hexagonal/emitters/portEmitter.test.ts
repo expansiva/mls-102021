@@ -10,9 +10,12 @@ import { fileURLToPath } from 'node:url';
 
 import type { L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { buildPort, type L1PortDef, type PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { emitAssembly } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
+import { checkUsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.js';
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
+import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { handlerFor } from '/_102021_/l2/agentMaterializeL1/emitters/registry.js';
-import { checkAdapterMethod, extractRuntimeSignatures, joinAdapter, methodHead } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
+import { checkAdapterMethod, extractRuntimeSignatures, joinAdapter, methodCheckContext, methodHead } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
 import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterTestEmitter.js';
 import { emitPort, materializePortFile, shouldWritePort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
@@ -457,6 +460,139 @@ test('d1_479 s2: a table update and delete take id; locate and count keep where'
   assert.match(proof, /adapter\.delete\(input\.id\)/u);
   assert.match(proof, /adapter\.locate_byColumn\(\{ /u);
   assert.match(proof, /adapter\.count\(\{ /u);
+});
+
+test('d1_479 s3: locate.byTag emits locate_byRole() and the use case cannot pass the role as text', () => {
+  const port = buildPort('yard', {
+    entityId: 'Crate',
+    kind: 'role',
+    capabilities: { 'locate.byTag': 'Lists the crates of this role.' },
+    record: {
+      fields: {
+        id: { type: 'string', required: true },
+        version: { type: 'number', required: true },
+        details: { type: 'object', required: true, fields: { memo: { type: 'object', required: false, fields: { note: { type: 'string', required: false } } } } },
+      },
+    },
+  });
+  const fn = port.data.functions.find(item => item.capability === 'locate.byTag');
+  assert.ok(fn);
+  assert.equal(fn.function, 'locate_byRole');
+  assert.deepEqual(fn.params, []);
+  const source = emitPort(port, 102099);
+  assert.match(source, /locate_byRole\(\): Promise<CrateRecord\[\]>/u);
+  assert.equal(source.includes('locate_byTag'), false);
+
+  const adapterFn = {
+    capability: fn.capability,
+    function: fn.function,
+    params: fn.params,
+    returns: fn.returns,
+    catalog: fn.description,
+  };
+  const adapter: L1AdapterDef = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: 'CrateAdapter',
+    moduleName: 'yard',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Crate',
+      family: 'mdm',
+      source: 'l4/yard/ontology/Crate.defs.ts',
+      binding: { kind: 'mdm' },
+      roleTag: 'yard.Crate',
+      subtype: 'AssetGeneric',
+      functions: [adapterFn],
+      fieldMap: [{ from: 'memo.note', to: 'note', required: false, type: 'string' }],
+    },
+  };
+  const head = methodHead(adapterFn, 'CrateRecord');
+  const body = `${head} {\n  const page = await this.ctx.mdm.collection.listByType({ type: 'yard.Crate', subtype: 'AssetGeneric', tags: ['yard.Crate'], page: 1 });\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: (page.items ?? []).map(item => item.mdmId) });\n  return rows.filter(item => this.hasRole(item)).map(item => this.fromMdm(item));\n}`;
+  const allowed = extractRuntimeSignatures('mdm').allowed;
+  const role = methodCheckContext(adapter, adapterFn);
+  assert.deepEqual(checkAdapterMethod(body, adapterFn, allowed, 'CrateRecord', role), []);
+  const namespace = checkAdapterMethod(
+    `${head} {\n  throw new AppError('PLATFORM_NO_TAG_NAMESPACE', 'the platform has no tag namespace', 501);\n}`,
+    adapterFn,
+    allowed,
+    'CrateRecord',
+    role,
+  );
+  assert.ok(namespace.some(item => item.includes('PLATFORM_NO_TAG_NAMESPACE')), namespace.join('\n'));
+  const joined = joinAdapter(adapter, new Map([['locate_byRole', body]]), 102099, new Map([['Crate', source]]));
+  assert.ok('source' in joined);
+  assert.equal(joined.source.includes('locate_byTag'), false);
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-crate-role-'));
+  try {
+    mkdirSync(path.join(dir, 'layer_2_application/ports'), { recursive: true });
+    mkdirSync(path.join(dir, 'layer_1_external/adapters'), { recursive: true });
+    writeFileSync(path.join(dir, 'layer_2_application/ports/CratePort.ts'), source);
+    writeFileSync(path.join(dir, 'layer_1_external/adapters/CrateAdapter.ts'), joined.source);
+    assert.equal(typecheckStrict(dir), '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const usecase = [
+    "import type { CratePort, CrateRecord } from '../../layer_2_application/ports/CratePort.js';",
+    'export async function listCrates(ports: { crate: CratePort }): Promise<CrateRecord[]> {',
+    '  return ports.crate.locate_byRole();',
+    '}',
+    '',
+  ].join('\n');
+  assert.equal(compileUsecaseTree({
+    project: 102099,
+    moduleName: 'yard',
+    usecaseRel: 'layer_2_application/usecases/ListCrates.ts',
+    source: usecase,
+    siblings: [{ rel: 'layer_2_application/ports/CratePort.ts', text: source }],
+  }), '');
+  const refused = [
+    "import type { CratePort } from '../../layer_2_application/ports/CratePort.js';",
+    'export function refuseRoleText(ports: { crate: CratePort }): void {',
+    '  // @ts-expect-error locate_byRole takes no role text',
+    "  void ports.crate.locate_byRole('yard.Crate');",
+    '}',
+    '',
+  ].join('\n');
+  assert.equal(compileUsecaseTree({
+    project: 102099,
+    moduleName: 'yard',
+    usecaseRel: 'layer_2_application/usecases/RefuseRoleText.ts',
+    source: refused,
+    siblings: [{ rel: 'layer_2_application/ports/CratePort.ts', text: source }],
+  }), '');
+
+  const def = {
+    reads: [{ entity: 'Crate', function: 'locate_byRole' }],
+    writes: [],
+    events: [],
+    checks: [],
+    output: {},
+    computes: [],
+  } as unknown as L1UsecaseDef;
+  assert.deepEqual(checkUsecaseAnswer(def, { body: 'return ports.crate.locate_byRole();', helpers: '', unexplained: [] }), []);
+  assert.match(
+    checkUsecaseAnswer(def, { body: "return ports.crate.locate_byRole('yard.Crate');", helpers: '', unexplained: [] }).join('\n'),
+    /locate_byRole\(\) takes no argument/,
+  );
+
+  const assembly = emitAssembly({
+    moduleName: 'yard',
+    project: 102099,
+    entities: [{ entityId: 'Crate', family: 'mdm' }],
+    grants: [],
+    derived: [{
+      entityId: 'Crate',
+      fields: ['details.note'],
+      portEntities: ['Crate'],
+      functions: [{ name: 'locate_byRole', params: [], returns: 'Row[]', shape: 'list', nullable: false }],
+    }],
+  });
+  assert.match(assembly, /locate_byRole: async \(\): Promise<CrateRecord\[\]> => fill\(await port\.locate_byRole\(\)\)/u);
 });
 
 function cratePort(family: 'mdm' | 'tdm'): L1PortDef {

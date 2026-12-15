@@ -133,7 +133,7 @@ void test('d1_475 s6b: the cause of a reading in the Improve is the first name o
   // A grant of the access is a name of the L4.
   assert.equal(readingCauseOf(['MotoristaPort.locate_users', 'grantX'], kinds), 'ambiguity.grantX');
   // Only a port, or only a session path: no cause, the reading stays in the report of the round.
-  assert.equal(readingCauseOf(['VeiculoPort.locate_byTag'], kinds), null);
+  assert.equal(readingCauseOf(['VeiculoPort.locate_byRole'], kinds), null);
   assert.equal(readingCauseOf(['session.person.mdmId'], kinds), null);
   assert.equal(readingCauseOf([], kinds), null);
 });

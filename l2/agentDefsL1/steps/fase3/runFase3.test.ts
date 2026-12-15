@@ -1603,7 +1603,7 @@ void test('fase3 usecases= redoes the named use cases only, and refuses a name t
 });
 
 void test('d1_474 s6c: a port function whose adapter only throws is marked with the error code and status, read from the accepted body', () => {
-  const only = "async locate_byTag(tag: string): Promise<Row[]> {\n  throw new AppError('PLATFORM_NO_TAG_LOOKUP', 'the platform has no tag lookup', 501);\n}";
+  const only = "async locate_byRole(): Promise<Row[]> {\n  throw new AppError('PLATFORM_NO_TAG_LOOKUP', 'the platform has no tag lookup', 501);\n}";
   assert.match(unavailableNote(only, []), /^UNAVAILABLE: always throws AppError PLATFORM_NO_TAG_LOOKUP 501/);
   const partly = "async edit(id: string, assign: boolean): Promise<Row> {\n  if (!assign) {\n    throw new AppError('PLATFORM_NO_ROLE_REMOVAL', 'no removal', 501);\n  }\n  const read = await this.ctx.mdm.entity.attachRole(id, 'x.Y');\n  return this.fromMdm(read);\n}";
   assert.match(unavailableNote(partly, ['removeRole']), /^PARTLY UNAVAILABLE: throws AppError PLATFORM_NO_ROLE_REMOVAL 501 for what is missing \(missing: removeRole\)/);

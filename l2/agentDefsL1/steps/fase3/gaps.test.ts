@@ -11,9 +11,9 @@ const facts = (patch: Partial<NeedsFacts> = {}): NeedsFacts => ({
   inputLeaves: ['id'],
   outputLeaves: ['km', 'late'],
   derived: ['details.km'],
-  known: ['Vehicle', 'details.km', 'km', 'locate_byName', 'locate_byTag', 'Vehicle.rule'],
+  known: ['Vehicle', 'details.km', 'km', 'locate_byName', 'locate_byRole', 'Vehicle.rule'],
   rules: ['Vehicle.rule'],
-  unavailable: ['locate_byTag', 'VehiclePort.locate_byTag'],
+  unavailable: ['locate_byRole', 'VehiclePort.locate_byRole'],
   ...patch,
 });
 
@@ -34,7 +34,7 @@ void test('fase3 conference: a gap cites something that is missing', () => {
   // The leaf `late` has no L4 field: a gap that names it passes.
   assert.deepEqual(checkNeeds(facts(), asks, [{ basedOn: ['late'] }]), []);
   // A port function the package marks UNAVAILABLE passes too.
-  assert.deepEqual(checkNeeds(facts({ outputLeaves: ['km'] }), [need({ wants: ['km'] })], [{ basedOn: ['VehiclePort.locate_byTag'] }]), []);
+  assert.deepEqual(checkNeeds(facts({ outputLeaves: ['km'] }), [need({ wants: ['km'] })], [{ basedOn: ['VehiclePort.locate_byRole'] }]), []);
   // A gap that cites only L4 names and working ports is no gap: it is a reading, or the Row already carries it.
   const refused = checkNeeds(facts({ outputLeaves: ['km'] }), [need({ wants: ['km'] })], [{ basedOn: ['Vehicle.details.km', 'locate_byName'] }]);
   assert.match(refused.join('\n'), /gap 1 cites nothing that is missing/);
@@ -44,11 +44,11 @@ void test('fase3 conference: a gap cites something that is missing', () => {
 
 void test('fase3 unavailableNames reads the mark of the port note, the function and what the def says is missing', () => {
   const ports: PortFunction[] = [
-    { port: 'VehiclePort', name: 'locate_byTag', input: 'tag: string', output: 'Row[]', description: '[locate.byTag] finds | UNAVAILABLE: always throws AppError X 501' },
+    { port: 'VehiclePort', name: 'locate_byRole', input: '', output: 'Row[]', description: '[locate.byTag] finds | UNAVAILABLE: always throws AppError X 501' },
     { port: 'DriverPort', name: 'edit', input: 'id: string', output: 'Row', description: '[edit] edits | PARTLY UNAVAILABLE: throws AppError Y 501 for what is missing (missing: removeRole, other)' },
     { port: 'DriverPort', name: 'read_byId', input: 'id: string', output: 'Row', description: '[read.byId] reads' },
   ];
-  assert.deepEqual(unavailableNames(ports).sort(), ['DriverPort.edit', 'VehiclePort.locate_byTag', 'edit', 'locate_byTag', 'other', 'removeRole']);
+  assert.deepEqual(unavailableNames(ports).sort(), ['DriverPort.edit', 'VehiclePort.locate_byRole', 'edit', 'locate_byRole', 'other', 'removeRole']);
 });
 
 void test('fase3 a leaf the gap names is held: it goes to no decision', () => {
@@ -58,19 +58,19 @@ void test('fase3 a leaf the gap names is held: it goes to no decision', () => {
 });
 
 const gaps: DecisionGap[] = [
-  { endpoint: 'a.p.one', what: 'no tag lookup', basedOn: ['VehiclePort.locate_byTag', 'locate_byName'] },
-  { endpoint: 'a.p.two', what: 'cannot list', basedOn: ['locate_byTag'] },
-  { endpoint: 'a.p.two', what: 'cannot find all', basedOn: ['VehiclePort.locate_byTag', 'other'] },
+  { endpoint: 'a.p.one', what: 'no tag lookup', basedOn: ['VehiclePort.locate_byRole', 'locate_byName'] },
+  { endpoint: 'a.p.two', what: 'cannot list', basedOn: ['locate_byRole'] },
+  { endpoint: 'a.p.two', what: 'cannot find all', basedOn: ['VehiclePort.locate_byRole', 'other'] },
 ];
 
 void test('fase3 gap groups: each gap falls in exactly one group, and two names for one missing thing share a group', () => {
-  assert.deepEqual(gapCauses(gaps), ['VehiclePort.locate_byTag', 'locate_byName', 'locate_byTag', 'other'].sort((a, b) => a.localeCompare(b, 'en')));
+  assert.deepEqual(gapCauses(gaps), ['VehiclePort.locate_byRole', 'locate_byName', 'locate_byRole', 'other'].sort((a, b) => a.localeCompare(b, 'en')));
   assert.deepEqual([0, 1, 2].map(index => gapName(gaps, index)), ['a.p.one#1', 'a.p.two#1', 'a.p.two#2']);
   const good = [
-    { cause: 'VehiclePort.locate_byTag', routes: ['a.p.one', 'a.p.two'], what: 'no tag lookup' },
-    { cause: 'locate_byTag', routes: ['a.p.two'], what: 'same, other name' },
+    { cause: 'VehiclePort.locate_byRole', routes: ['a.p.one', 'a.p.two'], what: 'no tag lookup' },
+    { cause: 'locate_byRole', routes: ['a.p.two'], what: 'same, other name' },
   ];
-  // Two gaps with names that differ can share one group; here gap two#2 cites VehiclePort.locate_byTag and gap two#1 locate_byTag, in different groups.
+  // Two gaps with names that differ can share one group; here gap two#2 cites VehiclePort.locate_byRole and gap two#1 locate_byRole, in different groups.
   assert.deepEqual(checkGapGroups(gaps, good), []);
   // A gap in no group.
   assert.match(checkGapGroups(gaps, [good[0]!]).join('\n'), /gap a\.p\.two#1 is in no group/);

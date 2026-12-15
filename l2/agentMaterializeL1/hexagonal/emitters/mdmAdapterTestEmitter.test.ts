@@ -195,8 +195,9 @@ test('d1_474 s6e: locate.byTag of a role adapter is proved by listing the role r
   assert.equal(byTag.missingFromCatalog, undefined);
   assert.equal(byTag.missingFromL4, undefined);
   const emitted = emitMdmAdapterTest({ adapter: built.adapter, fields: port.data.record.fields, project: PROJECT });
-  assert.match(emitted.source, /locate_byTag.*lists the row that carries the role by its tag/u);
-  assert.match(emitted.source, /adapter\.locate_byTag\("manutencaoFrota\.Veiculo"\)/u);
-  assert.equal(/locate_byTag[^\n]*skip: "[^"]*platform/u.test(emitted.source), false);
+  assert.match(emitted.source, /locate_byRole.*lists the row that carries the role/u);
+  assert.match(emitted.source, /adapter\.locate_byRole\(\)/u);
+  assert.equal(/locate_byRole\(/u.test(emitted.source), true);
+  assert.equal(/locate_byTag/u.test(emitted.source), false);
 });
 

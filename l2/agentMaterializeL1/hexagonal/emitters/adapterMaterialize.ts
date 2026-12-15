@@ -297,6 +297,9 @@ export function checkAdapterMethod(
   const head = printedHead(method);
   const expected = normalize(methodHead(fn, recordName));
   if (head !== expected) problems.push(`signature is ${head || '(unreadable)'}; the port says ${expected}`);
+  if (fn.capability === 'locate.byTag' && source.includes('PLATFORM_NO_TAG_NAMESPACE')) {
+    problems.push('locate_byRole() takes no namespace; do not throw PLATFORM_NO_TAG_NAMESPACE');
+  }
   const allowedSet = new Set(allowed);
   const writes = new Set(fn.writes ?? []);
   const writesDeclared = Array.isArray(fn.writes);

@@ -188,8 +188,9 @@ export function tableCapabilityIds(): string[] {
   return [...ids].sort();
 }
 
-/** `locate.byName` → `locate_byName`. Two capabilities of one entity must not share it. */
+/** `locate.byName` → `locate_byName`. `locate.byTag` is `locate_byRole`: the adapter uses its own role tag, so the call takes no argument. Two capabilities of one entity must not share a name. */
 export function functionName(id: string): string {
+  if (id === 'locate.byTag') return 'locate_byRole';
   return id.replace(/\./g, '_');
 }
 
@@ -197,7 +198,7 @@ export function refuseSharedFunctionName(entityId: string, capabilities: readonl
   refusePortFunctionNames(entityId, capabilities.map(id => ({ capability: id, function: functionName(id) })));
 }
 
-/** Fails when two functions share a name, or a name is not the capability with `.` replaced by `_`. */
+/** Fails when two functions share a name, or a name is not `functionName` of the capability. */
 export function refusePortFunctionNames(entityId: string, functions: ReadonlyArray<{ capability: string; function: string }>): void {
   const names = new Map<string, string>();
   for (const item of functions) {

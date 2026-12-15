@@ -424,12 +424,12 @@ function locateByNameTest(title: string, fn: AdapterFunction, ctx: RenderCtx): s
 });`;
 }
 
-/** The row that carries the role is listed by its own role tag; a row without the role is not. The namespace is not passed. */
+/** The row that carries the role is listed by the adapter's own role tag. The call takes no argument. */
 function locateByTagTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
-  return `test(${JSON.stringify(`${title} lists the row that carries the role by its tag`)}, { skip: !optedIn && skipReason }, async () => {
+  return `test(${JSON.stringify(`${title} lists the row that carries the role`)}, { skip: !optedIn && skipReason }, async () => {
   const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'listed-tag', false);
   const bare = await seedBare(${JSON.stringify(ctx.subtype)}, 'listed-tag-bare');
-  const found = await adapter.${fn.function}(${JSON.stringify(ctx.roleTag)});
+  const found = await adapter.${fn.function}();
   assert.equal(found.some((row: { id: string }) => row.id === withRole), true);
   assert.equal(found.some((row: { id: string }) => row.id === bare), false);
 });`;

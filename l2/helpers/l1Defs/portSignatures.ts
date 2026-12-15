@@ -91,7 +91,7 @@ export const mdmCapabilitySignatures: Record<string, CapabilitySignature> = {
     ],
     returns: '{ items: Row[]; nextCursor?: string }',
   },
-  'locate.byTag': { params: [{ name: 'tag', type: 'string' }, { name: 'namespace', type: 'string', optional: true }], returns: 'Row[]' },
+  'locate.byTag': { params: [], returns: 'Row[]' },
   'locate.semantic': { params: [{ name: 'text', type: 'string' }], returns: 'Row[]' },
   'locate.byDocumentField': { params: [{ name: 'field', type: 'string' }], returns: 'Row[]' },
   'register.createOrAttach': { params: [{ name: 'name', type: 'string' }, { name: 'docType', type: doc }, { name: 'docId', type: 'string' }], returns: 'Row' },
