@@ -113,6 +113,7 @@ function accepted() {
         messageEn: 'Score is out of range.',
         sourceField: '',
         l4Quote: '',
+        undefinedParts: [],
       },
       {
         rule: 'titleVisible',
@@ -124,6 +125,7 @@ function accepted() {
         messageEn: 'The note is not visible.',
         sourceField: '',
         l4Quote: '',
+        undefinedParts: [],
       },
       {
         rule: 'stampFromScore',
@@ -135,6 +137,7 @@ function accepted() {
         messageEn: '',
         sourceField: '',
         l4Quote: '',
+        undefinedParts: [],
       },
     ],
     derived: [
@@ -209,7 +212,7 @@ function stagesOf(files: Record<string, StoredFile>): StagesDocument {
   return JSON.parse(file.content) as StagesDocument;
 }
 
-function reportOf(files: Record<string, StoredFile>): { calls: Array<{ gate: string }>; cost: number; model: string; repair: number; forWagner: string[]; stopped: string; gate: string; opened: number } {
+function reportOf(files: Record<string, StoredFile>): { calls: Array<{ gate: string }>; cost: number; model: string; repair: number; forWagner: Array<string | { rule: string; part: string; citation: string }>; stopped: string; gate: string; opened: number } {
   const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage1', extension: '.json' })];
   return JSON.parse(file.content) as ReturnType<typeof reportOf>;
 }

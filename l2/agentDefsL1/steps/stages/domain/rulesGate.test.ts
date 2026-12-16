@@ -65,6 +65,7 @@ function accepted(): RulesAnswer {
         messageEn: 'Score is out of range.',
         sourceField: '',
         l4Quote: '',
+        undefinedParts: [],
       },
       {
         rule: 'titleVisible',
@@ -76,6 +77,7 @@ function accepted(): RulesAnswer {
         messageEn: 'The note is not visible.',
         sourceField: '',
         l4Quote: '',
+        undefinedParts: [],
       },
       {
         rule: 'stampFromScore',
@@ -87,6 +89,7 @@ function accepted(): RulesAnswer {
         messageEn: '',
         sourceField: '',
         l4Quote: '',
+        undefinedParts: [],
       },
     ],
     derived: [
@@ -124,6 +127,12 @@ void test('d1_480 s6a: the prompt allows a rule input when another rule calculat
   const prompt = readFileSync(new URL('./promptDomain.md', import.meta.url), 'utf8');
   assert.equal(prompt.includes('`rule:<name>` when a condition of this rule depends on a value that another rule calculates'), true);
   assert.match(prompt, /does not read itself, directly or through other rules/u);
+  assert.equal(/shelf|todo\//u.test(prompt), false);
+});
+
+void test('d1_480 s7b: the prompt keeps a partly defined rule and reports the rest', () => {
+  const prompt = readFileSync(new URL('./promptDomain.md', import.meta.url), 'utf8');
+  assert.equal(prompt.includes('When only part of a rule is defined by the L4, write the defined part and report the undefined part as unstatedByL4 with the L4 citation; do not drop the whole rule.'), true);
   assert.equal(/shelf|todo\//u.test(prompt), false);
 });
 
@@ -233,6 +242,7 @@ void test('d1_480 s5c: a rule from a field description is accepted and a fake qu
     messageEn: 'The title needs an active keeper.',
     sourceField: 'Note.title',
     l4Quote: 'Only an active keeper stores a title.',
+    undefinedParts: [],
   });
   assert.deepEqual(checkRulesAnswer(files(), answer), []);
   const written = buildDomain(102099, MODULE, files());
@@ -334,6 +344,7 @@ void test('d1_480 s6a: a rule may read a computation, and the gate refuses a mis
     messageEn: '',
     sourceField: '',
     l4Quote: '',
+    undefinedParts: [],
   });
   answer.rules[0].inputs.push({ name: 'mark', type: 'string', from: 'rule:markFromStamp' });
   assert.deepEqual(checkRulesAnswer(sources, answer), []);
@@ -361,6 +372,7 @@ void test('d1_480 s6a: a rule may read a computation, and the gate refuses a mis
     messageEn: '',
     sourceField: '',
     l4Quote: '',
+    undefinedParts: [],
   });
   cycle.rules[2].inputs.push({ name: 'mark', type: 'string', from: 'rule:markFromStamp' });
   assert.ok(checkRulesAnswer(sources, cycle).some(error => error.includes('rule cycle')));
@@ -419,6 +431,7 @@ void test('d1_480 s6b: error defs cite only description-rule ontologies', () => 
     messageEn: 'The title needs an active keeper.',
     sourceField: 'Note.title',
     l4Quote: 'Only an active keeper stores a title.',
+    undefinedParts: [],
   });
   const written = buildDomain(102099, MODULE, files());
   const applied = applyRulesAnswer(written, answer, files());
@@ -426,6 +439,33 @@ void test('d1_480 s6b: error defs cite only description-rule ontologies', () => 
   assert.deepEqual(errors.dependencies, [
     `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,
     `_102099_/l4/${MODULE}/rules.defs.ts`,
+  ]);
+});
+
+void test('d1_480 s7b: a partly defined rule keeps the defined part and sends the rest to forWagner', () => {
+  const answer = accepted();
+  const range = answer.rules.find(line => line.rule === 'scoreStaysInRange');
+  if (!range) throw new Error('missing score rule');
+  range.computation = 'Score stays between the bounds.';
+  range.undefinedParts = [{ part: 'the month interval is not defined', citation: 'rules.defs.ts:3' }];
+  assert.deepEqual(checkRulesAnswer(files(), answer), []);
+  const missingFile = accepted();
+  const broken = missingFile.rules.find(line => line.rule === 'scoreStaysInRange');
+  if (!broken) throw new Error('missing score rule');
+  broken.undefinedParts = [{ part: 'the month interval is not defined', citation: 'other.defs.ts:1' }];
+  assert.ok(checkRulesAnswer(files(), missingFile).some(error => error.includes('not in the package')));
+  const written = buildDomain(102099, MODULE, files());
+  const applied = applyRulesAnswer(written, answer, files());
+  const note = definition(applied.files.find(file => file.path.endsWith('/Note.defs.ts'))?.content ?? '');
+  const data = note.data as DomainEntityData;
+  const saved = data.rules.find(rule => rule.name === 'scoreStaysInRange');
+  assert.equal(saved?.computation, 'Score stays between the bounds.');
+  assert.equal(saved?.inputs.some(input => input.from === 'Note.score'), true);
+  assert.equal(JSON.stringify(saved).includes('undefinedParts'), false);
+  assert.equal(JSON.stringify(saved).includes('the month interval is not defined'), false);
+  assert.deepEqual(applied.forWagner, [
+    { rule: 'scoreStaysInRange', part: 'the month interval is not defined', citation: 'rules.defs.ts:3' },
+    'Note.rank',
   ]);
 });
 

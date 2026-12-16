@@ -38,13 +38,25 @@ export const rulesToolSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['rule', 'entity', 'kind', 'inputs', 'output', 'computation', 'messageEn', 'sourceField', 'l4Quote'],
+        required: ['rule', 'entity', 'kind', 'inputs', 'output', 'computation', 'messageEn', 'sourceField', 'l4Quote', 'undefinedParts'],
         properties: {
           rule: { type: 'string' },
           entity: { type: 'string' },
           kind: { type: 'string', enum: ['validation', 'computation', 'visibility'] },
           sourceField: { type: 'string' },
           l4Quote: { type: 'string' },
+          undefinedParts: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['part', 'citation'],
+              properties: {
+                part: { type: 'string' },
+                citation: { type: 'string' },
+              },
+            },
+          },
           inputs: { type: 'array', items: inputSchema },
           output: {
             type: 'object',
@@ -80,6 +92,15 @@ export interface RuleInputAnswer {
   from: string;
 }
 
+/** One piece of a rule the L4 does not define. `citation` names an L4 file in the package. Not written to the def. */
+export interface UndefinedPart {
+  part: string;
+  citation: string;
+}
+
+/** A derived field the L4 does not source, or one undefined piece of a rule. Read by the stage report. */
+export type ForWagnerItem = string | { rule: string; part: string; citation: string };
+
 export interface RuleLine {
   rule: string;
   entity: string;
@@ -92,6 +113,8 @@ export interface RuleLine {
   sourceField: string;
   /** Literal substring of that field description. Empty for a `rules.defs.ts` key. Not written to the def. */
   l4Quote: string;
+  /** Empty when the whole rule is defined. Each item is an undefined piece plus an L4 file citation. */
+  undefinedParts: UndefinedPart[];
 }
 
 export interface DerivedLine {
@@ -108,7 +131,7 @@ export interface RulesAnswer {
 
 export interface AppliedRules {
   files: DomainWrittenFile[];
-  forWagner: string[];
+  forWagner: ForWagnerItem[];
 }
 
 const PT = /[áàâãéêíóôõúç]/iu;
@@ -193,6 +216,14 @@ export function checkRulesAnswer(files: readonly DomainSourceFile[], answer: Rul
     }
     if (line.kind === 'computation' && line.messageEn !== '') errors.push(`rule ${line.rule} is a computation and messageEn must be empty`);
     if (line.kind !== 'computation' && line.messageEn === '') errors.push(`rule ${line.rule} needs messageEn`);
+    if (!Array.isArray(line.undefinedParts)) errors.push(`rule ${line.rule} needs undefinedParts`);
+    else {
+      for (const item of line.undefinedParts) {
+        if (!item.part) errors.push(`rule ${line.rule} has an empty undefined part`);
+        if (!item.citation || !citationInPackage(item.citation, files)) errors.push(`rule ${line.rule} cites an L4 file that is not in the package`);
+        if (item.part && PT.test(item.part)) errors.push(`rule ${line.rule} has Portuguese text outside l4Quote`);
+      }
+    }
     const quoted = [line.rule, line.entity, line.computation, line.messageEn, line.sourceField, ...line.inputs.flatMap(input => [input.name, input.type, input.from])];
     if (quoted.some(text => PT.test(text))) errors.push(`rule ${line.rule} has Portuguese text outside l4Quote`);
   }
@@ -233,6 +264,14 @@ export function checkRulesAnswer(files: readonly DomainSourceFile[], answer: Rul
   }
   errors.push(...ruleCycles(answer.rules));
   return errors;
+}
+
+/** The citation names a file whose path is one of the L4 sources. */
+function citationInPackage(citation: string, files: readonly DomainSourceFile[]): boolean {
+  return files.some(file => {
+    const base = file.path.split('/').pop() ?? '';
+    return base !== '' && citation.includes(base);
+  });
 }
 
 /** `rule:<name>` or `undefined` when `from` is a field or `actor`. */
@@ -280,7 +319,7 @@ export function applyRulesAnswer(
   answer: RulesAnswer,
   sources: readonly DomainSourceFile[],
 ): AppliedRules {
-  const forWagner: string[] = [];
+  const forWagner: ForWagnerItem[] = [];
   const rulesByEntity = new Map<string, DomainRule[]>();
   const extraErrors: DomainError[] = [];
   for (const line of answer.rules) {
@@ -292,6 +331,7 @@ export function applyRulesAnswer(
       output: { type: line.output.type },
       computation: line.computation,
     });
+    for (const item of line.undefinedParts) forWagner.push({ rule: line.rule, part: item.part, citation: item.citation });
     rulesByEntity.set(line.entity, list);
     if (line.kind === 'computation') continue;
     extraErrors.push({
@@ -379,7 +419,7 @@ function addCitedOntology(deps: Set<string>, from: string, catalog: L4Catalog): 
   if (path) deps.add(path);
 }
 
-function applyField(entityId: string, field: DomainField, storage: DomainStorage, sourceByField: Map<string, DerivedLine>, forWagner: string[]): void {
+function applyField(entityId: string, field: DomainField, storage: DomainStorage, sourceByField: Map<string, DerivedLine>, forWagner: ForWagnerItem[]): void {
   if (!field.path.includes('.') && catalogSystemRoots(storage).has(field.path)) return;
   const line = sourceByField.get(`${entityId}.${field.path}`);
   if (!line) return;

@@ -7,6 +7,7 @@ import {
   buildRulesPackage,
   checkRulesAnswer,
   rulesToolSchema,
+  type ForWagnerItem,
   type RulesAnswer,
 } from '/_102021_/l2/agentDefsL1/steps/stages/domain/rulesGate.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
@@ -46,7 +47,7 @@ interface Stage1Report {
   /** Task that owns `opened`. Read by `guardCall`: a new task starts the count again. */
   task: string;
   calls: CallRow[];
-  forWagner: string[];
+  forWagner: ForWagnerItem[];
   stopped: string;
 }
 
