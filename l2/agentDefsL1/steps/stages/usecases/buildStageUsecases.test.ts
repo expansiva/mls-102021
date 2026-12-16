@@ -413,6 +413,39 @@ void test('d1_484 s8: code map, leftover route, rule links, actor-rule gate', ()
   assert.equal(missingGrant.some(error => error.includes('shelf.desk.editDock') && error.includes('does not have grant seeOwn')), true);
 });
 
+void test('d1_484 s8 r1: union leaves, cmd write before the type, scope only of the grant entity', () => {
+  const domain = [
+    entityDef('Crate', [{ path: 'title', derived: false }, { path: 'stamp', derived: true }]),
+    entityDef('Note', [{ path: 'crateId', derived: false }, { path: 'title', derived: false }]),
+    entityDef('Dock', [{ path: 'title', derived: false }]),
+  ];
+  const catalog = s8Catalog();
+  catalog.routes.push(
+    { routeId: 'shelf.desk.listDeep', kind: 'qry', writes: '', rules: [], access: { actors: ['clerk'], grants: [], scope: 'full' } },
+    { routeId: 'shelf.desk.saveMarked', kind: 'cmd', writes: 'Crate.create', rules: [], access: { actors: ['clerk'], grants: [], scope: 'full' } },
+    { routeId: 'shelf.desk.saveOwnCrate', kind: 'cmd', writes: 'Crate.create', rules: [], access: { actors: ['clerk'], grants: ['seeOwn'], scope: 'custom' } },
+  );
+  const contract = pageContract(
+    '',
+    [
+      endpoint('shelf.desk.listDeep', 'qry', '{ crateId: string }', "{ page: { items: { tag: 'a' | 'b'; box: { crateId: string; title: string } }[]; page: number } }", [], [], 'full'),
+      endpoint('shelf.desk.saveMarked', 'cmd', "{ title: string; tag: 'a' | 'b'; box: { note: string } }", "{ id: string; tag: 'a' | 'b'; box: { readonly stamp: string } }", [], [], 'full', 'Crate.create'),
+    ].join('\n'),
+  );
+  const built = buildBffMap(catalog, [contract], domain);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.listDeep')?.usecases, ['noteListByForeignKey']);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.saveMarked')?.usecases, ['crateRegisterCreateOrAttach', 'seeCrate']);
+  assert.equal(built.leftover.includes('shelf.desk.listDeep'), false);
+  assert.equal(built.leftover.includes('shelf.desk.saveMarked'), false);
+
+  const linked = assembleCodeMap(catalog, {
+    routes: [{ routeId: 'shelf.desk.saveOwnCrate', usecases: ['crateRegisterCreateOrAttach', 'seeCrate'] }],
+    leftover: [],
+  }, []);
+  assert.equal(linked.scopes.some(scope => scope.calledBy.includes('seeCrate') || scope.calledBy.includes('crateRegisterCreateOrAttach')), false);
+  assert.equal(checkCodeBffMap(catalog, linked).some(error => error.includes('shelf.desk.saveOwnCrate') && error.includes('calls no scope')), true);
+});
+
 function entityDef(entityId: string, fields: Array<{ path: string; derived: boolean }>): { path: string; text: string } {
   return {
     path: `l1/${MODULE}/layer_3_domain/entities/${entityId}.defs.ts`,

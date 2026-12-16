@@ -1130,7 +1130,7 @@ interface TypeNode {
 }
 
 interface ProjectionShape {
-  leaves: ReadonlyArray<{ name: string; readonly: boolean }>;
+  leaves: ReadonlyArray<{ name: string; readonly: boolean; type: string }>;
 }
 
 interface OutputSlot {
@@ -1255,6 +1255,7 @@ export function assembleCodeMap(catalog: UsecaseCatalog, built: BuiltBffRoutes, 
     for (const route of catalog.routes) {
       if (route.access.scope !== 'custom' || !route.access.grants.includes(scope.grantId)) continue;
       for (const name of decided.get(route.routeId) ?? []) {
+        if (!scope.entityRefs.includes(usecaseEntity(catalog, name))) continue;
         if (!calledBy.includes(name)) calledBy.push(name);
       }
     }
@@ -1289,7 +1290,13 @@ export function checkCodeBffMap(catalog: UsecaseCatalog, map: BffMap): string[] 
       if (!reached.has(ruleId)) errors.push(`route ${row.routeId} does not reach rule ${ruleId}`);
     }
     if (route.access.scope === 'custom') {
-      const callsScope = map.scopes.some(scope => route.access.grants.includes(bareScopeId(scope.grantId)) && scope.calledBy.some(name => row.usecases.includes(name)));
+      const callsScope = map.scopes.some(scope => {
+        const grantId = bareScopeId(scope.grantId);
+        if (!route.access.grants.includes(grantId)) return false;
+        const refs = catalog.scopes.find(item => item.grantId === grantId)?.entityRefs ?? [];
+        const called = scope.calledBy.filter(name => row.usecases.includes(name));
+        return called.some(name => refs.includes(usecaseEntity(catalog, name)));
+      });
       if (!callsScope) errors.push(`route ${row.routeId} has custom scope and calls no scope`);
     }
   }
@@ -1306,8 +1313,6 @@ function usecasesForRoute(
   const input = parseTypeExpr(parsed.input);
   const output = parseTypeExpr(parsed.output);
   const inputNames = input.kind === 'object' ? input.fields.map(field => field.name) : [];
-  const slots = outputSlots(output, inputNames, entities, projections);
-  if (!slots) return null;
   const names: string[] = [];
   const add = (name: string | null): boolean => {
     if (!name) return false;
@@ -1321,6 +1326,10 @@ function usecasesForRoute(
     writeEntity = route.writes.slice(0, dot);
     const effect = route.writes.slice(dot + 1);
     if (!add(writeUsecase(catalog, writeEntity, effect))) return null;
+  }
+  const slots = outputSlots(output, inputNames, entities, projections);
+  if (!slots) return route.kind === 'cmd' && names.length ? names : null;
+  if (route.kind === 'cmd') {
     if (slots.some(slot => slot.kind !== 'list' && slot.entity === writeEntity && slotNeedsInspect(slot, entities))) {
       if (!add(journeyOrCapability(catalog, writeEntity, 'inspect', 'read.byId'))) return null;
     }
@@ -1402,8 +1411,8 @@ function outputSlots(
   const pushNode = (node: TypeNode, readonly: boolean): boolean => {
     if (node.kind === 'array') {
       const shape = node.name ? projections.get(node.name) : undefined;
-      const inline = node.fields.filter(field => field.type.kind === 'other').map(field => ({ name: field.name, readonly: field.readonly }));
-      const slot = listSlot(node.name, shape?.leaves ?? inline, inputNames, entities);
+      const leaves = shape ? expandLeaves(node.name, projections, readonly) : flattenFields(node.fields, readonly);
+      const slot = listSlot(node.name, leaves, inputNames, entities);
       if (!slot) return false;
       slots.push(slot);
       return true;
@@ -1411,20 +1420,27 @@ function outputSlots(
     if (node.kind === 'object') {
       const items = node.fields.find(field => field.name === 'items' && field.type.kind === 'array');
       if (items && items.type.kind === 'array') return pushNode(items.type, false);
-      if (node.fields.every(field => field.type.kind === 'other')) {
-        loose.push(...node.fields.map(field => ({ name: field.name, readonly: field.readonly })));
+      if (node.fields.every(field => field.type.kind !== 'array' && field.type.kind !== 'name')) {
+        loose.push(...flattenFields(node.fields, readonly));
         return true;
       }
       for (const field of node.fields) {
-        if (!pushNode(field.type, field.readonly)) return false;
+        if (field.type.kind === 'other') {
+          loose.push({ name: field.name, readonly: field.readonly || readonly });
+          continue;
+        }
+        if (field.type.kind === 'object') {
+          loose.push(...flattenFields(field.type.fields, field.readonly || readonly));
+          continue;
+        }
+        if (!pushNode(field.type, field.readonly || readonly)) return false;
       }
       return true;
     }
     if (node.kind === 'name') {
-      const shape = projections.get(node.name);
-      const decided = decideEntity(node.name, (shape?.leaves ?? []).map(leaf => leaf.name), entities);
+      const leaves = expandLeaves(node.name, projections, readonly);
+      const decided = decideEntity(node.name, leaves.map(leaf => leaf.name), entities);
       if (!('entity' in decided)) return false;
-      const leaves = (shape?.leaves ?? []).map(leaf => ({ name: leaf.name, readonly: leaf.readonly || readonly }));
       slots.push({ kind: 'record', entity: decided.entity, leaves, foreignKey: false });
       return true;
     }
@@ -1448,6 +1464,35 @@ function outputSlots(
     slots.unshift({ kind: 'loose', entity, leaves: loose, foreignKey: false });
   }
   return slots;
+}
+
+function flattenFields(fields: readonly TypeField[], readonly: boolean): Array<{ name: string; readonly: boolean }> {
+  const out: Array<{ name: string; readonly: boolean }> = [];
+  for (const field of fields) {
+    const marked = field.readonly || readonly;
+    if (field.type.kind === 'object') out.push(...flattenFields(field.type.fields, marked));
+    else if (field.type.kind !== 'array') out.push({ name: field.name, readonly: marked });
+  }
+  return out;
+}
+
+function expandLeaves(
+  typeName: string,
+  projections: ReadonlyMap<string, ProjectionShape>,
+  readonly: boolean,
+  seen: Set<string> = new Set(),
+): Array<{ name: string; readonly: boolean }> {
+  if (!typeName || seen.has(typeName)) return [];
+  const shape = projections.get(typeName);
+  if (!shape) return [];
+  seen.add(typeName);
+  const out: Array<{ name: string; readonly: boolean }> = [];
+  for (const leaf of shape.leaves) {
+    const marked = leaf.readonly || readonly;
+    if (projections.has(leaf.type)) out.push(...expandLeaves(leaf.type, projections, marked, seen));
+    else out.push({ name: leaf.name, readonly: marked });
+  }
+  return out;
 }
 
 function listSlot(
@@ -1531,6 +1576,7 @@ function projectionIndex(files: readonly StageUsecaseSourceFile[]): Map<string, 
         leaves: (projection.fields ?? []).map(field => ({
           name: field.name.split('.').at(-1) ?? field.name,
           readonly: field.readonly,
+          type: field.type,
         })),
       });
     }
@@ -1562,14 +1608,53 @@ function parseTypeExpr(source: string): TypeNode {
 function readTypeNode(cursor: { s: string; i: number }): TypeNode {
   skipType(cursor);
   if (cursor.s[cursor.i] === '{') return withArray(cursor, { kind: 'object', name: '', fields: readTypeFields(cursor) });
+  if (cursor.s[cursor.i] === "'" || cursor.s[cursor.i] === '"') {
+    readStringLiteral(cursor);
+    readUnionTail(cursor);
+    return withArray(cursor, { kind: 'other', name: '', fields: [] });
+  }
   const ident = readTypeIdent(cursor);
   if (!ident) return withArray(cursor, { kind: 'other', name: '', fields: [] });
   skipType(cursor);
-  if (cursor.s[cursor.i] === '|') return { kind: 'other', name: ident, fields: [] };
+  if (cursor.s[cursor.i] === '|') {
+    readUnionTail(cursor);
+    return { kind: 'other', name: ident, fields: [] };
+  }
   const node: TypeNode = ident[0] && ident[0] === ident[0].toLowerCase()
     ? { kind: 'other', name: ident, fields: [] }
     : { kind: 'name', name: ident, fields: [] };
   return withArray(cursor, node);
+}
+
+/** A quoted literal. The closing quote is consumed when it is present. */
+function readStringLiteral(cursor: { s: string; i: number }): void {
+  const quote = cursor.s[cursor.i];
+  if (quote !== "'" && quote !== '"') return;
+  cursor.i += 1;
+  while (cursor.i < cursor.s.length && cursor.s[cursor.i] !== quote) {
+    if (cursor.s[cursor.i] === '\\') cursor.i += 1;
+    cursor.i += 1;
+  }
+  if (cursor.s[cursor.i] === quote) cursor.i += 1;
+}
+
+/** The rest of a union (`| 'b' | number`), after the first member was read. */
+function readUnionTail(cursor: { s: string; i: number }): void {
+  while (cursor.i < cursor.s.length) {
+    const before = cursor.i;
+    skipType(cursor);
+    if (cursor.s[cursor.i] !== '|') return;
+    cursor.i += 1;
+    skipType(cursor);
+    if (cursor.s[cursor.i] === "'" || cursor.s[cursor.i] === '"') {
+      readStringLiteral(cursor);
+      continue;
+    }
+    if (!readTypeIdent(cursor)) {
+      if (cursor.i === before) cursor.i += 1;
+      return;
+    }
+  }
 }
 
 function withArray(cursor: { s: string; i: number }, node: TypeNode): TypeNode {
