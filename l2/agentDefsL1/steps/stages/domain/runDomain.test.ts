@@ -81,6 +81,8 @@ const NOTE = wrap('shelfEntityNote', `{
   "record": {
     "fields": {
       "id": { "type": "uuid", "required": true, "filledBy": "system", "derived": true, "title": "Identifier", "description": "System stamp" },
+      "version": { "type": "integer", "required": true },
+      "token": { "type": "string", "derived": true, "filledBy": "system", "title": "Token", "description": "System token" },
       "title": { "type": "string", "required": true },
       "score": { "type": "number" },
       "badge": { "type": "string", "derived": true, "title": "Badge", "description": "Filled by the platform catalog" },
@@ -130,7 +132,7 @@ function accepted() {
       },
     ],
     derived: [
-      { field: 'Note.id', source: 'system', rule: '', l4Quote: '' },
+      { field: 'Note.token', source: 'system', rule: '', l4Quote: '' },
       { field: 'Note.badge', source: 'platform', rule: '', l4Quote: 'platform catalog' },
       { field: 'Note.rank', source: 'unstatedByL4', rule: '', l4Quote: '' },
       { field: 'Note.stamp', source: 'rule', rule: 'stampFromScore', l4Quote: '' },

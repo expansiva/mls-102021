@@ -26,6 +26,8 @@ const NOTE = wrap('shelfEntityNote', `{
   "record": {
     "fields": {
       "id": { "type": "uuid", "required": true, "filledBy": "system", "derived": true, "title": "Identifier", "description": "System stamp" },
+      "version": { "type": "integer", "required": true },
+      "token": { "type": "string", "derived": true, "filledBy": "system", "title": "Token", "description": "System token" },
       "title": { "type": "string", "required": true },
       "score": { "type": "number" },
       "badge": { "type": "string", "derived": true, "title": "Badge", "description": "Filled by the platform catalog" },
@@ -82,7 +84,7 @@ function accepted(): RulesAnswer {
       },
     ],
     derived: [
-      { field: 'Note.id', source: 'system', rule: '', l4Quote: '' },
+      { field: 'Note.token', source: 'system', rule: '', l4Quote: '' },
       { field: 'Note.badge', source: 'platform', rule: '', l4Quote: 'platform catalog' },
       { field: 'Note.rank', source: 'unstatedByL4', rule: '', l4Quote: '' },
       { field: 'Note.stamp', source: 'rule', rule: 'stampFromScore', l4Quote: '' },
@@ -107,6 +109,9 @@ void test('d1_480 s3b1: the package lists rules, fields and derived titles', () 
   assert.match(text, /scoreStaysInRange: Score stays between the bounds/u);
   assert.match(text, /Note\.score type=number/u);
   assert.match(text, /Note\.badge title="Badge"/u);
+  assert.equal(text.includes('Note.id'), false);
+  assert.equal(text.includes('Note.version'), false);
+  assert.match(text, /Note\.token title="Token"/u);
 });
 
 void test('d1_480 s3b1: the gate accepts one row per L4 rule and one source per derived field', () => {
@@ -205,6 +210,8 @@ void test('d1_480 s3b1: apply writes rules and sources, drops l4Quote, and lists
   assert.equal(data.rules.length, 3);
   const byPath = new Map(data.fields.map(field => [field.path, field]));
   assert.equal(byPath.get('id')?.writtenBy, 'system');
+  assert.equal(byPath.get('version')?.writtenBy, 'system');
+  assert.equal(byPath.get('token')?.writtenBy, 'system');
   assert.equal(byPath.get('badge')?.writtenBy, 'platform');
   assert.equal(byPath.get('rank')?.writtenBy, 'unstated');
   assert.equal(byPath.get('rank')?.computedBy, undefined);
@@ -220,28 +227,41 @@ void test('d1_480 s3b1: apply writes rules and sources, drops l4Quote, and lists
   assert.equal(byCode.get('stampFromScore'), undefined);
   assert.equal(byCode.get('scoreStaysInRange')?.defaultTextEn, 'Score is out of range.');
   assert.equal(byCode.get('scoreStaysInRange')?.i18nKey, 'shelf.errors.scoreStaysInRange');
+  const forged = accepted();
+  forged.derived.push({ field: 'Note.id', source: 'unstatedByL4', rule: '', l4Quote: '' });
+  forged.derived.push({ field: 'Note.version', source: 'unstatedByL4', rule: '', l4Quote: '' });
+  const kept = applyRulesAnswer(written, forged, files());
+  assert.deepEqual(kept.forWagner, ['Note.rank']);
+  const keptNote = definition(kept.files.find(file => file.path.endsWith('/Note.defs.ts'))?.content ?? '');
+  const keptFields = new Map((keptNote.data as DomainEntityData).fields.map(field => [field.path, field]));
+  assert.equal(keptFields.get('id')?.writtenBy, 'system');
+  assert.equal(keptFields.get('version')?.writtenBy, 'system');
 });
 
 void test('d1_480 s5a: a rule that cites another entity adds that ontology, and an entity with no rule keeps only its own', () => {
   const clerk = wrap('shelfEntityClerk', `{
     "entityId": "Clerk",
     "kind": "role",
-    "record": { "fields": { "id": { "type": "uuid", "required": true } } }
+    "record": { "fields": { "id": { "type": "uuid", "required": true }, "name": { "type": "string", "required": true } } }
   }`);
   const sources = [...files(), { path: `l4/${MODULE}/ontology/Clerk.defs.ts`, text: clerk }];
   const written = buildDomain(102099, MODULE, sources);
   const answer = accepted();
-  answer.rules[0].inputs.push({ name: 'clerk', type: 'uuid', from: 'Clerk.id' });
+  answer.rules[0].inputs.push({ name: 'clerk', type: 'string', from: 'Clerk.name' });
   const applied = applyRulesAnswer(written, answer, sources);
   const note = definition(applied.files.find(file => file.path.endsWith('/Note.defs.ts'))?.content ?? '');
   const clerkDef = definition(applied.files.find(file => file.path.endsWith('/Clerk.defs.ts'))?.content ?? '');
   const errors = definition(applied.files.find(file => file.path.endsWith('/errors.defs.ts'))?.content ?? '');
   assert.deepEqual(note.dependencies, [
+    '_102034_/l4/ontology/tdm.defs.ts',
     `_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`,
     `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,
     `_102099_/l4/${MODULE}/rules.defs.ts`,
   ]);
-  assert.deepEqual(clerkDef.dependencies, [`_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`]);
+  assert.deepEqual(clerkDef.dependencies, [
+    '_102034_/l4/ontology/mdm.defs.ts',
+    `_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`,
+  ]);
   assert.deepEqual(errors.dependencies, [
     `_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`,
     `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,

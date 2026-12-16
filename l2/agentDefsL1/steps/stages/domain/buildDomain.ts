@@ -1,5 +1,8 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.ts" enhancement="_blank"/>
 
+import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
+import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
+
 import { folderFor, isDefFileName } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 
 export const DOMAIN_SCHEMA = '2026-12-16-l1-domain-v1';
@@ -134,20 +137,53 @@ function entityFrom(value: unknown, path: string, moduleName: string, dependenci
   walkFields(record.record, '', undefined, fields, groups, `${path} record`);
   fields.sort((a, b) => a.path.localeCompare(b.path));
   groups.sort((a, b) => a.path.localeCompare(b.path));
+  const storage: DomainStorage = record.kind === 'role' ? 'mdm' : 'table';
+  const deps = [...dependencies];
+  applyCatalogRoots(storage, fields, deps);
   return {
     schemaVersion: DOMAIN_SCHEMA,
     artifactType: 'l1DomainEntity',
     artifactId: entityId,
     moduleName,
     status: 'pending',
-    dependencies: [...dependencies],
+    dependencies: deps.sort((a, b) => a.localeCompare(b)),
     data: {
-      storage: record.kind === 'role' ? 'mdm' : 'table',
+      storage,
       groups,
       fields,
       rules: [],
     },
   };
+}
+
+const CATALOG_DEPENDENCY: Record<DomainStorage, string> = {
+  table: '_102034_/l4/ontology/tdm.defs.ts',
+  mdm: '_102034_/l4/ontology/mdm.defs.ts',
+};
+
+/** Root field names the platform catalog marks `filledBy: system` (`id`, `version`). Read by stage 1. Nested `details` stay out. */
+export function catalogSystemRoots(storage: DomainStorage): ReadonlySet<string> {
+  const fields = (storage === 'mdm' ? mdm : tdm).record.fields as Record<string, { filledBy?: string; fields?: unknown }>;
+  const names = new Set<string>();
+  for (const [name, field] of Object.entries(fields)) {
+    if (!field || field.filledBy !== 'system' || field.fields) continue;
+    if (name === 'details' || name.startsWith('<')) continue;
+    names.add(name);
+  }
+  return names;
+}
+
+/** When the L4 does not name a writer, a catalog root field is `system` and the catalog def is a dependency. */
+function applyCatalogRoots(storage: DomainStorage, fields: DomainField[], dependencies: string[]): void {
+  const names = catalogSystemRoots(storage);
+  let used = false;
+  for (const field of fields) {
+    if (field.path.includes('.') || !names.has(field.path)) continue;
+    // `derived` with no writer named is the provisional `computed` of `writtenByOf`: the catalog names the writer, so it is `system` too.
+    if (field.writtenBy === 'module' || field.writtenBy === 'computed') field.writtenBy = 'system';
+    if (field.writtenBy === 'system') used = true;
+  }
+  if (used) dependencies.push(CATALOG_DEPENDENCY[storage]);
 }
 
 function walkFields(
@@ -253,7 +289,8 @@ export function listDerivedFields(files: readonly DomainSourceFile[]): DerivedFi
     const record = asRecord(file.value, file.path);
     const entityId = typeof record.entityId === 'string' ? record.entityId : '';
     if (!entityId) throw new Error(`buildDomain: ${file.path} has no entityId`);
-    collectDerived(record.record, entityId, '', found, `${file.path} record`);
+    const storage: DomainStorage = record.kind === 'role' ? 'mdm' : 'table';
+    collectDerived(record.record, entityId, '', catalogSystemRoots(storage), found, `${file.path} record`);
   }
   found.sort((a, b) => a.field.localeCompare(b.field));
   return found;
@@ -265,14 +302,15 @@ function ontologyFiles(files: readonly DomainSourceFile[]): Array<{ path: string
     .filter(file => /\/ontology\/[^/]+\.defs\.ts$/u.test(file.path) && !file.path.endsWith('/index.defs.ts'));
 }
 
-function collectDerived(node: unknown, entityId: string, prefix: string, found: DerivedFieldRef[], where: string): void {
+function collectDerived(node: unknown, entityId: string, prefix: string, roots: ReadonlySet<string>, found: DerivedFieldRef[], where: string): void {
   const record = asRecord(node, where);
   const bag = asRecord(record.fields, `${where}.fields`);
   for (const [name, raw] of Object.entries(bag)) {
     const field = asRecord(raw, `${where}.${name}`);
     const path = prefix ? `${prefix}.${name}` : name;
+    if (!prefix && roots.has(name)) continue;
     if (field.fields && typeof field.fields === 'object') {
-      collectDerived(field, entityId, path, found, path);
+      collectDerived(field, entityId, path, roots, found, path);
     } else if (field.derived === true) {
       found.push({
         field: `${entityId}.${path}`,

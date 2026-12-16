@@ -112,9 +112,15 @@ void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L
   assert.equal(byPath.get('code')?.pattern, '^N-');
   assert.equal(byPath.get('code')?.default, 'N-0');
   assert.deepEqual(byPath.get('label')?.enum, ['open', 'closed']);
-  assert.deepEqual(note.dependencies, [`_102099_/l4/${MODULE}/ontology/Note.defs.ts`]);
+  assert.deepEqual(note.dependencies, [
+    '_102034_/l4/ontology/tdm.defs.ts',
+    `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,
+  ]);
   const clerk = definition(written.find(file => file.path.endsWith('/Clerk.defs.ts'))?.content ?? '');
-  assert.deepEqual(clerk.dependencies, [`_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`]);
+  assert.deepEqual(clerk.dependencies, [
+    '_102034_/l4/ontology/mdm.defs.ts',
+    `_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`,
+  ]);
   assert.equal((clerk.data as DomainEntityData).storage, 'mdm');
   const errors = definition(written.find(file => file.path.endsWith('/errors.defs.ts'))?.content ?? '');
   assert.deepEqual(errors.dependencies, [`_102099_/l4/${MODULE}/rules.defs.ts`]);
@@ -130,6 +136,35 @@ void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L
   assert.equal(/[áàâãéêíóôõúç]/iu.test(joined), false);
   assert.equal(joined.includes('description'), false);
   assert.equal(joined.includes('Fechado'), false);
+});
+
+void test('d1_480 s5d: a table entity with no filledBy takes id and version from the tdm catalog', () => {
+  const card = wrap('shelfEntityCard', `{
+    "entityId": "Card",
+    "kind": "entity",
+    "record": {
+      "fields": {
+        "id": { "type": "uuid", "required": true, "derived": true },
+        "version": { "type": "integer", "required": true, "derived": true },
+        "title": { "type": "string", "required": true },
+        "details": { "type": "object", "fields": { "note": { "type": "string" } } }
+      }
+    }
+  }`);
+  const written = buildDomain(PROJECT, MODULE, [
+    { path: `l4/${MODULE}/ontology/Card.defs.ts`, text: card },
+    { path: `l4/${MODULE}/rules.defs.ts`, text: RULES },
+  ]);
+  const cardDef = definition(written.find(file => file.path.endsWith('/Card.defs.ts'))?.content ?? '');
+  const byPath = new Map((cardDef.data as DomainEntityData).fields.map(field => [field.path, field]));
+  assert.equal(byPath.get('id')?.writtenBy, 'system');
+  assert.equal(byPath.get('version')?.writtenBy, 'system');
+  assert.equal(byPath.get('title')?.writtenBy, 'module');
+  assert.equal(byPath.get('details.note')?.writtenBy, 'module');
+  assert.deepEqual(cardDef.dependencies, [
+    '_102034_/l4/ontology/tdm.defs.ts',
+    `_102099_/l4/${MODULE}/ontology/Card.defs.ts`,
+  ]);
 });
 
 function definition(content: string): { artifactType: string; schemaVersion: string; status: string; dependencies: string[]; data: unknown } {
