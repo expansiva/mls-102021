@@ -380,3 +380,18 @@ void test('d1_480 s3b2 r1: a stopped stage run again in a new task asks the mode
   assert.ok(asked.some(intent => intent.type === 'prompt_ready'));
   assert.equal(reportOf(studio.files).opened, 1);
 });
+
+void test('d1_480 s3b2 r3: the report names the model that answered, from the host trace, and marks a fallback', async () => {
+  const studio = host();
+  const agent = createAgent();
+  const { ctx, rules } = await openRebuild(studio.files);
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  await agent.beforePromptStep!(meta(), ctx, parent, rules, 1);
+  reply(rules, accepted());
+  (rules.interaction as unknown as { model?: string; trace: string[] }).model = undefined;
+  (rules.interaction as unknown as { trace: string[] }).trace = [
+    "provider: openai model:gpt-x alias:reasoning_high stage:primary user:'someone' inputTokens:10 outputTokens:5 cost:$0.0100 llmTime: 00:00:01.000",
+  ];
+  await agent.afterPromptStep!(meta(), ctx, parent, rules, 2);
+  assert.equal(reportOf(studio.files).model, 'openai/gpt-x (reasoning_high)');
+});

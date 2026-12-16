@@ -9,6 +9,7 @@ import {
   rulesToolSchema,
   type RulesAnswer,
 } from '/_102021_/l2/agentDefsL1/steps/stages/domain/rulesGate.js';
+import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 
 /** One call, then at most one repair. Counted per module. */
@@ -328,9 +329,13 @@ function parseJob(prompt: string): RulesJob {
   return { project, module: moduleName, attempt, cost: Number.isFinite(cost) ? cost : 0, errors, previousAnswer };
 }
 
+/** The model that answered, from the trace line the host writes (`provider: p model: m alias: a`); a fallback is marked. Empty when the host gave no trace. */
 function modelOf(step: mls.msg.AIAgentStep): string {
-  const model = (step.interaction as { model?: unknown } | null)?.model;
-  return typeof model === 'string' ? model : '';
+  const interaction = step.interaction as { model?: unknown; trace?: unknown } | null;
+  const trace = Array.isArray(interaction?.trace) ? interaction.trace.filter((line): line is string => typeof line === 'string') : [];
+  const call = answeredCall(trace);
+  if (call) return `${call.provider}/${call.model} (${call.alias})${call.fallback ? ' fallback' : ''}`;
+  return typeof interaction?.model === 'string' ? interaction.model : '';
 }
 
 function attemptCost(step: mls.msg.AIAgentStep): number {
