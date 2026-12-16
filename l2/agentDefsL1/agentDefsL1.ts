@@ -10,6 +10,7 @@ import { beforeFase2, isFase2Command, startFase2 } from '/_102021_/l2/agentDefsL
 import { afterFase3, beforeFase3, isFase3Command, startFase3 } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { beforePublish, continueAfterBlind, continueAfterRoute, guardCall, isPublishCommand, isRunCommand, startPublish, startRun } from '/_102021_/l2/agentDefsL1/steps/run/runModule.js';
 import { beforeStage, isRebuildCommand, isStageCommand, startStageCommand } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+import { afterStageUsecase, beforeStageUsecase } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -61,6 +62,7 @@ async function beforePromptStep(
   if (step.planning?.planId === 'rebuild' || step.planning?.planId === 'stage') {
     return beforeStage(context, parentStep, step, hookSequential);
   }
+  if (step.planning?.planId === 'stage3-usecase') return beforeStageUsecase(context, parentStep, step, hookSequential);
   if (isDerivedPlan(parentStep, step)) return beforeDerived(context, parentStep, step, hookSequential, args);
   if (isFase3Plan(parentStep, step)) {
     return beforeFase3(context, parentStep, step, hookSequential, args);
@@ -89,6 +91,7 @@ async function afterPromptStep(
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
+  if (step.planning?.planId === 'stage3-usecase') return afterStageUsecase(context, parentStep, step, hookSequential);
   if (isDerivedPlan(parentStep, step)) return afterDerived(context, parentStep, step, hookSequential);
   if (isFase3Plan(parentStep, step)) {
     return afterFase3(context, parentStep, step, hookSequential);

@@ -182,7 +182,7 @@ test('d1_480 s2: /stage 3 is not implemented, and a changed stage 1 file is name
     assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 2`)).status, 'completed');
     const clean = await drive(`@@agentDefsL1 ${MODULE} /stage 3`);
     assert.equal(clean.status, 'failed');
-    assert.match(clean.text, /stage 3 is not implemented yet/);
+    assert.match(clean.text, /No v2 contract files/);
     const note = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' })];
     note.content = 'edited';
     const dirty = await drive(`@@agentDefsL1 ${MODULE} /stage 3`);

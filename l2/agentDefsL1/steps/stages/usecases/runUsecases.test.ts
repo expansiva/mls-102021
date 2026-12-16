@@ -1,0 +1,374 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
+import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+import { STAGE3_CALL_LIMIT, STAGE3_COST_LIMIT } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
+import type { StageUsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
+
+const PROJECT = 102099;
+const MODULE = 'shelf';
+const PROMPT = readFileSync(fileURLToPath(new URL('./promptStageUsecase.md', import.meta.url)), 'utf8');
+
+interface StoredFile {
+  project: number;
+  level: number;
+  folder: string;
+  shortName: string;
+  extension: string;
+  status: string;
+  content: string;
+  getValueInfo: () => Promise<{ content: string }>;
+  getContent: () => Promise<string>;
+}
+
+function fileKey(info: { project: number; level: number; folder: string; shortName: string; extension: string }): string {
+  return `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
+}
+
+function blankFile(params: { project: number; level: number; folder: string; shortName: string; extension: string }): StoredFile {
+  const file: StoredFile = {
+    ...params,
+    status: 'new',
+    content: '',
+    getValueInfo: async () => ({ content: file.content }),
+    getContent: async () => file.content,
+  };
+  return file;
+}
+
+function installStudio(): { files: Record<string, StoredFile> } {
+  const files: Record<string, StoredFile> = {};
+  (globalThis as { mls: unknown }).mls = {
+    actualProject: PROJECT,
+    events: { fireFileAction() {} },
+    stor: {
+      files,
+      getKeyToFile: fileKey,
+      addOrUpdateFile: async (params: StoredFile) => {
+        const file = blankFile(params);
+        files[fileKey(file)] = file;
+        return file;
+      },
+      localStor: {
+        setContent: async (file: StoredFile, value: { content?: string | null }) => {
+          file.content = value.content || '';
+          file.status = 'changed';
+          return true;
+        },
+        deleteFile: async (file: StoredFile) => {
+          file.status = 'deleted';
+        },
+      },
+    },
+  };
+  return { files };
+}
+
+function seed(files: Record<string, StoredFile>, info: { project: number; level: number; folder: string; shortName: string; extension: string }, content: string): void {
+  const stored = blankFile(info);
+  stored.content = content;
+  stored.status = 'changed';
+  files[fileKey(stored)] = stored;
+}
+
+function wrap(object: string): string {
+  return `export const definition = ${object} as const;\n`;
+}
+
+const ERRORS = wrap(`{
+  "artifactType": "l1DomainErrors",
+  "artifactId": "errors",
+  "data": { "errors": [ { "code": "NOT_FOUND", "category": "notFound", "defaultTextEn": "Not found." } ] }
+}`);
+
+const PORTS = wrap(`{
+  "artifactType": "l1Ports",
+  "artifactId": "Ports",
+  "data": { "events": [] }
+}`);
+
+const CONTRACT = `/// <mls fileReference="_${PROJECT}_/l2/${MODULE}/web/contracts/desk.defs.ts" enhancement="_blank"/>
+
+export interface DeskContracts {
+  'shelf.desk.ping': {
+    kind: 'qry';
+    input: { id: string };
+    output: { id: string };
+    rules: ['earlyRule', 'lateRule'];
+    access: { actors: ['clerk']; grants: []; scope: 'full' };
+  };
+  'shelf.yard.ping': {
+    kind: 'qry';
+    input: { id: string };
+    output: { id: string };
+    rules: ['earlyRule', 'lateRule'];
+    access: { actors: ['clerk']; grants: []; scope: 'full' };
+  };
+}
+`;
+
+function l4(files: Record<string, StoredFile>): void {
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'desk', extension: '.defs.ts' }, CONTRACT);
+  seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Item', extension: '.defs.ts' }, wrap(`{
+    "entityId": "Item", "title": "Item", "description": "An item", "kind": "record", "class": "Item", "roleTag": "shelf.Item", "rules": [],
+    "record": { "fields": { "id": { "type": "string", "required": true } } }, "capabilities": {}
+  }`));
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'rules', extension: '.defs.ts' }, wrap(`{ "rules": { "earlyRule": "Early check.", "lateRule": "Late check." } }`));
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'access', extension: '.defs.ts' }, wrap(`{
+    "actors": [{ "actorId": "clerk", "kind": "internal", "origin": "named", "title": "Clerk", "description": "A clerk", "personEntity": "" }],
+    "grants": [{ "grantId": "seeOwn", "actorRef": "clerk", "title": "See own", "description": "Own rows.", "entityRefs": ["Item"], "dataScope": { "mode": "custom", "description": "Rows of the session." }, "disclosure": { "mode": "fullRecord", "description": "" } }]
+  }`));
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'errors', extension: '.defs.ts' }, ERRORS);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'Ports', extension: '.defs.ts' }, PORTS);
+  seed(files, { project: 102021, level: 2, folder: 'agentDefsL1/steps/stages/usecases', shortName: 'promptStageUsecase', extension: '.md' }, PROMPT);
+}
+
+function context(): mls.msg.ExecutionContext {
+  const root: mls.msg.AIAgentStep = {
+    type: 'agent',
+    stepId: 1,
+    interaction: null,
+    stepTitle: 'defs',
+    status: 'waiting_human_input',
+    nextSteps: [],
+    agentName: 'agentDefsL1',
+    prompt: '',
+    rags: [],
+    planning: { planId: 'root', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  };
+  return {
+    message: { orderAt: 'msg-1', threadId: 'thread-1', content: '', senderId: 'u' },
+    task: { PK: 'task-1', iaCompressed: { nextSteps: [root], longMemory: {} } },
+  } as unknown as mls.msg.ExecutionContext;
+}
+
+function meta(): IAgentMeta {
+  return { agentName: 'agentDefsL1', agentProject: 102021, agentFolder: 'agentDefsL1', agentDescription: 'test', visibility: 'public' };
+}
+
+function stagesDoc(files: Record<string, StoredFile>): StagesDocument {
+  const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })];
+  return JSON.parse(file.content) as StagesDocument;
+}
+
+function report(files: Record<string, StoredFile>): { cost: number; calls: number; notes: string[]; units: Array<{ name: string; gate: string; calls: number; errors: string[] }> } {
+  const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })];
+  return JSON.parse(file.content) as { cost: number; calls: number; notes: string[]; units: Array<{ name: string; gate: string; calls: number; errors: string[] }> };
+}
+
+async function recorded(files: Record<string, StoredFile>, stage1: string, stage2: string, stage3?: { unitsDone: string[]; complete: boolean }): Promise<void> {
+  const doc = {
+    module: MODULE,
+    stages: [
+      { n: 1, files: [{ path: 'layer_3_domain/errors.defs.ts', sha256: await sha256Hex(stage1) }], finishedAt: 't', complete: true },
+      { n: 2, files: [{ path: 'layer_2_application/ports/Ports.defs.ts', sha256: await sha256Hex(stage2) }], finishedAt: 't', complete: true },
+      ...(stage3 ? [{ n: 3, files: [], finishedAt: 't', unitsDone: stage3.unitsDone, complete: stage3.complete }] : []),
+    ],
+  };
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc, null, 2)}\n`);
+}
+
+function parentOf(ctx: mls.msg.ExecutionContext): mls.msg.AIAgentStep {
+  return ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+}
+
+async function openStage(files: Record<string, StoredFile>): Promise<mls.msg.AIAgentStep> {
+  const agent = createAgent();
+  const ctx = context();
+  const command = `@@agentDefsL1 ${MODULE} /stage 3`;
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
+  assert.ok(stepIntent);
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent.step as mls.msg.AIAgentStep, 1);
+  const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  const planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage3-usecase');
+  if (!planted) throw new Error(status?.traceMsg || 'no use-case step');
+  void files;
+  return planted.step as mls.msg.AIAgentStep;
+}
+
+function emptyAnswer(): StageUsecaseAnswer {
+  return {
+    input: [],
+    output: [],
+    serveMap: [],
+    reads: [],
+    writes: [],
+    calls: [],
+    checks: [],
+    computes: [],
+    errors: [],
+    transaction: false,
+  };
+}
+
+function withAnswer(step: mls.msg.AIAgentStep, answer: StageUsecaseAnswer, cost = 0.01): mls.msg.AIAgentStep {
+  return {
+    ...step,
+    interaction: {
+      model: 'test-model',
+      cost,
+      payload: [{ type: 'function', function: { name: 'writeStageUsecase', arguments: answer } }],
+    },
+  } as mls.msg.AIAgentStep;
+}
+
+function jobOf(step: mls.msg.AIAgentStep): { unit: string; attempt: number; queue: string[] } {
+  return JSON.parse(step.prompt || '{}') as { unit: string; attempt: number; queue: string[] };
+}
+
+test('d1_482 s3: units open in order and a good answer stores the def and its hash', async () => {
+  const host = installStudio();
+  l4(host.files);
+  await recorded(host.files, ERRORS, PORTS);
+  const first = await openStage(host.files);
+  assert.deepEqual(jobOf(first).queue, ['seeOwn', 'earlyRule', 'lateRule', 'ping']);
+  const agent = createAgent();
+  const ctx = context();
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), first, 2);
+  assert.equal(prepared.some(intent => intent.type === 'prompt_ready'), true);
+  const done = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(first, emptyAnswer()), 3);
+  assert.equal(done.find(intent => intent.type === 'update-status')?.status, 'completed');
+  const file = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'seeOwn', extension: '.defs.ts' })];
+  assert.match(file.content, /"artifactType": "l1ScopeUsecase"/);
+  assert.match(file.content, /"grant": "seeOwn"/);
+  const stage = stagesDoc(host.files).stages.find(item => item.n === 3);
+  assert.deepEqual(stage?.unitsDone, ['seeOwn']);
+  assert.equal(stage?.files[0]?.sha256, await sha256Hex(file.content));
+  assert.equal(stage?.complete, false);
+  const next = done.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.equal(jobOf(next!.step as mls.msg.AIAgentStep).unit, 'earlyRule');
+  assert.equal(report(host.files).units[0]?.gate, 'accepted');
+});
+
+test('d1_482 s3: a refusal is repaired once', async () => {
+  const host = installStudio();
+  l4(host.files);
+  await recorded(host.files, ERRORS, PORTS);
+  const seeOwn = await openStage(host.files);
+  const agent = createAgent();
+  const ctx = context();
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), seeOwn, 2);
+  const bad = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(seeOwn, { ...emptyAnswer(), note: 'x' } as StageUsecaseAnswer), 3);
+  const repair = bad.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.equal(jobOf(repair!.step as mls.msg.AIAgentStep).attempt, 2);
+  assert.match(jobOf(repair!.step as mls.msg.AIAgentStep).queue.join(','), /seeOwn/);
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), repair!.step as mls.msg.AIAgentStep, 4);
+  const fixed = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(repair!.step as mls.msg.AIAgentStep, emptyAnswer()), 5);
+  assert.equal(fixed.find(intent => intent.type === 'update-status')?.status, 'completed');
+  assert.equal(report(host.files).units.find(unit => unit.name === 'seeOwn')?.calls, 2);
+  assert.ok(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'seeOwn', extension: '.defs.ts' })]);
+});
+
+test('d1_482 s3: two refusals stop the stage and keep what was already written', async () => {
+  const host = installStudio();
+  l4(host.files);
+  await recorded(host.files, ERRORS, PORTS);
+  const seeOwn = await openStage(host.files);
+  const agent = createAgent();
+  const ctx = context();
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), seeOwn, 2);
+  const accepted = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(seeOwn, emptyAnswer()), 3);
+  const planted = accepted.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step')!.step as mls.msg.AIAgentStep;
+  const badAnswer = { ...emptyAnswer(), note: 'x' } as StageUsecaseAnswer;
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), planted, 4);
+  const once = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(planted, badAnswer), 5);
+  const repair = once.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step')!.step as mls.msg.AIAgentStep;
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), repair, 6);
+  const stopped = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(repair, badAnswer), 7);
+  const status = stopped.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(status?.status, 'failed');
+  assert.match(status?.traceMsg || '', /failed:/);
+  assert.equal(stopped.some(intent => intent.type === 'add-step'), false);
+  assert.equal(stagesDoc(host.files).stages.find(item => item.n === 3)?.complete, false);
+  assert.equal(stagesDoc(host.files).stages.find(item => item.n === 3)?.unitsDone?.includes('seeOwn'), true);
+  assert.equal(report(host.files).units.find(unit => unit.name === 'earlyRule')?.gate, 'refused');
+});
+
+test('d1_482 s3: the cost ceiling stops before the model call', async () => {
+  const host = installStudio();
+  l4(host.files);
+  await recorded(host.files, ERRORS, PORTS);
+  const first = await openStage(host.files);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({
+    generatedBy: 'agentDefsL1', module: MODULE, units: [], cost: STAGE3_COST_LIMIT, calls: 1, notes: [], task: 'task-1', taskCalls: 1, queue: jobOf(first).queue, deferred: [],
+  }, null, 2)}\n`);
+  const agent = createAgent();
+  const ctx = context();
+  const stopped = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), first, 2);
+  const status = stopped.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(status?.status, 'failed');
+  assert.match(status?.traceMsg || '', /before the call/);
+  assert.match(status?.traceMsg || '', /cost/);
+  assert.equal(stopped.some(intent => intent.type === 'prompt_ready'), false);
+  assert.equal(STAGE3_CALL_LIMIT, 40);
+});
+
+test('d1_482 s3: resume skips units already done', async () => {
+  const host = installStudio();
+  l4(host.files);
+  await recorded(host.files, ERRORS, PORTS, { unitsDone: ['seeOwn'], complete: false });
+  const next = await openStage(host.files);
+  assert.equal(jobOf(next).unit, 'earlyRule');
+  assert.equal(jobOf(next).queue.includes('seeOwn'), false);
+});
+
+test('d1_482 s3: /stage 3 without a finished stage 2 is refused', async () => {
+  const host = installStudio();
+  l4(host.files);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify({
+    module: MODULE,
+    stages: [{ n: 1, files: [{ path: 'layer_3_domain/errors.defs.ts', sha256: await sha256Hex(ERRORS) }], finishedAt: 't', complete: true }],
+  }, null, 2)}\n`);
+  const agent = createAgent();
+  const ctx = context();
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 3`);
+  const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent!.step as mls.msg.AIAgentStep, 1);
+  const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(status?.status, 'failed');
+  assert.match(status?.traceMsg || '', /stage 2 is not recorded/);
+});
+
+test('d1_482 s3: a changed stage 2 file is refused', async () => {
+  const host = installStudio();
+  l4(host.files);
+  await recorded(host.files, ERRORS, PORTS);
+  const ports = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'Ports', extension: '.defs.ts' })];
+  ports.content = `${PORTS}\n`;
+  const agent = createAgent();
+  const ctx = context();
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 3`);
+  const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent!.step as mls.msg.AIAgentStep, 1);
+  const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(status?.status, 'failed');
+  assert.match(status?.traceMsg || '', /stage 2 file changed: layer_2_application\/ports\/Ports\.defs\.ts/);
+});
+
+test('d1_482 s3: a rule use case that calls one not written yet moves to the end once', async () => {
+  const host = installStudio();
+  l4(host.files);
+  await recorded(host.files, ERRORS, PORTS);
+  const seeOwn = await openStage(host.files);
+  const agent = createAgent();
+  const ctx = context();
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), seeOwn, 2);
+  const afterSee = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(seeOwn, emptyAnswer()), 3);
+  const early = afterSee.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step')!.step as mls.msg.AIAgentStep;
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), early, 4);
+  const deferred = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(early, { ...emptyAnswer(), calls: [{ usecase: 'lateRule', args: [] }] }), 5);
+  const status = deferred.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.match(status?.traceMsg || '', /call lateRule after it is written/);
+  const next = deferred.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step')!.step as mls.msg.AIAgentStep;
+  assert.equal(jobOf(next).unit, 'lateRule');
+  assert.deepEqual(jobOf(next).queue, ['lateRule', 'ping', 'earlyRule']);
+  assert.equal(jobOf(next).attempt, 1);
+  assert.equal(report(host.files).units.find(unit => unit.name === 'earlyRule')?.gate, 'deferred');
+});
