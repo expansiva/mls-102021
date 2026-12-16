@@ -489,6 +489,40 @@ void test('d1_484 s8 r2: cmd keeps the write entity when the output type name ma
   assert.equal(built.leftover.includes('shelf.desk.readItemView'), true);
 });
 
+void test('d1_484 s8 r3: the same type name in two contract files stays in its own file', () => {
+  const domain = [
+    entityDef('Item', [{ path: 'id', derived: false }, { path: 'label', derived: false }]),
+    entityDef('Dock', [{ path: 'flag', derived: false }]),
+  ];
+  const catalog = s8Catalog();
+  catalog.journeys.push({ name: 'seeItem', kind: 'inspect', entity: 'Item', effect: '', phrases: [] });
+  catalog.capacities.push({ name: 'itemRegisterCreateOrAttach', entity: 'Item', capability: 'register.createOrAttach', sentence: 'Register.', writes: true });
+  const access = { actors: ['clerk'], grants: [], scope: 'full' };
+  catalog.routes.push(
+    { routeId: 'shelf.desk.createItem', kind: 'cmd', writes: 'Item.create', rules: [], access },
+    { routeId: 'shelf.desk.readItem', kind: 'qry', writes: '', rules: [], access },
+  );
+  const withReadonly = pageContract(
+    iface('ItemView', '  id: string;\n  label: string;\n  readonly flag: boolean;'),
+    endpoint('shelf.desk.createItem', 'cmd', '{ label: string }', '{ item: ItemView }', [], [], 'full', 'Item.create'),
+    'createItem',
+  );
+  const clean = pageContract(
+    iface('ItemView', '  id: string;\n  label: string;'),
+    endpoint('shelf.desk.readItem', 'qry', '{ id: string }', '{ row: ItemView }', [], [], 'full'),
+    'readItem',
+  );
+  const expectMap = (files: Array<{ path: string; text: string }>) => {
+    const built = buildBffMap(catalog, files, domain);
+    assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.createItem')?.usecases, ['itemRegisterCreateOrAttach', 'seeItem']);
+    assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.readItem')?.usecases, ['seeItem']);
+    assert.equal(built.leftover.includes('shelf.desk.createItem'), false);
+    assert.equal(built.leftover.includes('shelf.desk.readItem'), false);
+  };
+  expectMap([withReadonly, clean]);
+  expectMap([clean, withReadonly]);
+});
+
 function entityDef(entityId: string, fields: Array<{ path: string; derived: boolean }>): { path: string; text: string } {
   return {
     path: `l1/${MODULE}/layer_3_domain/entities/${entityId}.defs.ts`,
@@ -511,10 +545,10 @@ function endpoint(routeId: string, kind: 'qry' | 'cmd', input: string, output: s
   return `  '${routeId}': {\n    kind: '${kind}';${writeLine}\n    input: ${input};\n    output: ${output};\n    rules: [${ruleList}];\n    access: { actors: ['clerk']; grants: [${grantList}]; scope: '${scope}' };\n  };`;
 }
 
-function pageContract(interfaces: string, routes: string): { path: string; text: string } {
+function pageContract(interfaces: string, routes: string, file = 'desk'): { path: string; text: string } {
   return {
-    path: `l2/${MODULE}/web/contracts/desk.defs.ts`,
-    text: `/// <mls fileReference="_102099_/l2/${MODULE}/web/contracts/desk.defs.ts" enhancement="_blank"/>\n\n${interfaces}\nexport interface DeskContracts {\n${routes}\n}\n`,
+    path: `l2/${MODULE}/web/contracts/${file}.defs.ts`,
+    text: `/// <mls fileReference="_102099_/l2/${MODULE}/web/contracts/${file}.defs.ts" enhancement="_blank"/>\n\n${interfaces}\nexport interface DeskContracts {\n${routes}\n}\n`,
   };
 }
 

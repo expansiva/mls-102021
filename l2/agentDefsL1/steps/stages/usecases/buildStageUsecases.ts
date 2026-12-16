@@ -1148,12 +1148,13 @@ export function buildBffMap(
   stage1: readonly StageUsecaseSourceFile[],
 ): BuiltBffRoutes {
   const entities = stageEntities(stage1);
-  const projections = projectionIndex(contracts);
+  const projectionsByFile = projectionIndex(contracts);
   const parsedRoutes = contractRoutes(contracts);
   const routes: BuiltBffRoutes['routes'] = [];
   const leftover: string[] = [];
   for (const route of catalog.routes) {
     const parsed = parsedRoutes.get(route.routeId);
+    const projections = parsed ? projectionsByFile.get(parsed.file) ?? new Map() : new Map();
     const usecases = parsed ? usecasesForRoute(catalog, entities, projections, route, parsed) : null;
     if (!usecases) leftover.push(route.routeId);
     else routes.push({ routeId: route.routeId, usecases });
@@ -1571,9 +1572,11 @@ function stageEntities(files: readonly StageUsecaseSourceFile[]): StageEntityFie
   return out;
 }
 
-function projectionIndex(files: readonly StageUsecaseSourceFile[]): Map<string, ProjectionShape> {
-  const index = new Map<string, ProjectionShape>();
+function projectionIndex(files: readonly StageUsecaseSourceFile[]): Map<string, Map<string, ProjectionShape>> {
+  const byFile = new Map<string, Map<string, ProjectionShape>>();
   for (const file of files) {
+    const index = new Map<string, ProjectionShape>();
+    byFile.set(file.path, index);
     let parsed;
     try {
       parsed = parseD2ContractV2(file.text);
@@ -1592,11 +1595,11 @@ function projectionIndex(files: readonly StageUsecaseSourceFile[]): Map<string, 
       });
     }
   }
-  return index;
+  return byFile;
 }
 
-function contractRoutes(files: readonly StageUsecaseSourceFile[]): Map<string, { input: string; output: string }> {
-  const out = new Map<string, { input: string; output: string }>();
+function contractRoutes(files: readonly StageUsecaseSourceFile[]): Map<string, { input: string; output: string; file: string }> {
+  const out = new Map<string, { input: string; output: string; file: string }>();
   for (const file of files) {
     let parsed;
     try {
@@ -1605,7 +1608,7 @@ function contractRoutes(files: readonly StageUsecaseSourceFile[]): Map<string, {
       continue;
     }
     for (const route of parsed.routes) {
-      if (!out.has(route.route)) out.set(route.route, { input: route.input, output: route.output });
+      if (!out.has(route.route)) out.set(route.route, { input: route.input, output: route.output, file: file.path });
     }
   }
   return out;
