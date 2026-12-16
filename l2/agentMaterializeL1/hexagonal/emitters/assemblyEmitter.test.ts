@@ -148,3 +148,73 @@ void test('d1_477 s2cca: the emitted assembly compiles in place and fills only t
     assert.deepEqual(calls, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+/** Compiles the emitted assembly and loads it, the way a route calls projectOutput. */
+async function loadProjectOutput(): Promise<(results: Record<string, unknown>, map: Readonly<Record<string, string>>) => Record<string, unknown>> {
+  const text = emitAssembly(input());
+  const root = mkdtempSync(path.join(tmpdir(), 'l1-assembly-fill-'));
+  const base = `/_${PROJECT}_/l1/${MODULE}`;
+  try {
+    const write = (relative: string, body: string): void => { mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); writeFileSync(path.join(root, relative), body); };
+    write(`l1/${MODULE}/layer_1_external/assembly.ts`, text);
+    write(`l1/${MODULE}/layer_2_application/ports/BillPort.ts`, 'export interface BillRecord { id: string }\nexport interface BillPort { read_byId(id: string): Promise<BillRecord | null> }\n');
+    write(`l1/${MODULE}/layer_2_application/ports/BillItemPort.ts`, 'export interface BillItemRecord { id: string }\nexport interface BillItemPort { listByBill(billId: string): Promise<BillItemRecord[]> }\n');
+    write(`l1/${MODULE}/layer_1_external/adapters/BillAdapter.ts`, "import type { BillPort, BillRecord } from '../../layer_2_application/ports/BillPort.js';\nexport class BillAdapter implements BillPort { constructor(private readonly repo: unknown, private readonly ctx: unknown) {} async read_byId(id: string): Promise<BillRecord | null> { void this.repo; void this.ctx; return { id }; } }\n");
+    write(`l1/${MODULE}/layer_1_external/adapters/BillItemAdapter.ts`, "import type { BillItemPort, BillItemRecord } from '../../layer_2_application/ports/BillItemPort.js';\nexport class BillItemAdapter implements BillItemPort { constructor(private readonly repo: unknown, private readonly ctx: unknown) {} async listByBill(): Promise<BillItemRecord[]> { void this.repo; void this.ctx; return []; } }\n");
+    write(`l1/${MODULE}/layer_1_external/persistence/BillTable.ts`, "export const tableDefinition = { repositoryName: 'bill' } as const;\n");
+    write(`l1/${MODULE}/layer_1_external/persistence/BillItemTable.ts`, "export const tableDefinition = { repositoryName: 'billItem' } as const;\n");
+    const config = {
+      compilerOptions: {
+        strict: true, noEmit: true, target: 'ES2022', module: 'esnext', moduleResolution: 'bundler', skipLibCheck: true, esModuleInterop: true, baseUrl: MLS,
+        paths: { '/_102034_/*': ['mls-102034/*'], '/_102029_/*': ['mls-102029/*'], '/_102021_/*': ['mls-102021/*'], '/_102036_/*': ['mls-102036/*'], '/_102027_/*': ['mls-102027/*'], [`/_${PROJECT}_/*`]: [`${root}/*`] },
+        typeRoots: [path.join(MLS, 'node_modules/@types')], types: ['node'],
+      },
+      include: [path.join(root, 'l1', MODULE, '**/*.ts')],
+    };
+    writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify(config));
+    let errors = '';
+    try { execFileSync(process.execPath, [path.join(MLS, 'node_modules/typescript/bin/tsc'), '-p', path.join(root, 'tsconfig.json'), '--pretty', 'false'], { stdio: 'pipe' }); } catch (error) {
+      const failed = error as { stdout?: Buffer; stderr?: Buffer };
+      errors = `${failed.stdout?.toString() ?? ''}${failed.stderr?.toString() ?? ''}`;
+    }
+    assert.equal(errors, '', errors.slice(0, 3000));
+    const { AppError } = await import('/_102034_/l1/server/layer_2_controllers/contracts.js');
+    const modules: Record<string, Record<string, unknown>> = {
+      '/_102034_/l1/server/layer_2_controllers/contracts.js': { AppError },
+      '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js': { createMdmFacade: () => ({}) },
+      '/_102034_/l1/server/layer_1_external/cache/CacheRuntimeMemory.js': { CacheRuntimeMemory: class {} },
+      [`${base}/layer_1_external/persistence/BillTable.js`]: { tableDefinition: { repositoryName: 'bill' } },
+      [`${base}/layer_1_external/persistence/BillItemTable.js`]: { tableDefinition: { repositoryName: 'billItem' } },
+      [`${base}/layer_1_external/adapters/BillAdapter.js`]: { BillAdapter: class {} },
+      [`${base}/layer_1_external/adapters/BillItemAdapter.js`]: { BillItemAdapter: class {} },
+    };
+    const js = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    const exports: Record<string, unknown> = {};
+    const require = (id: string): Record<string, unknown> => { const found = modules[id]; if (!found) throw new Error(`no stub for ${id}`); return found; };
+    new Function('exports', 'require', js)(exports, require);
+    return exports.projectOutput as (results: Record<string, unknown>, map: Readonly<Record<string, string>>) => Record<string, unknown>;
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}
+
+void test('d1_479 s10: an undefined leaf whose parent is {} on the source keeps that parent on the target', async () => {
+  const projectOutput = await loadProjectOutput();
+  const out = projectOutput(
+    { read: { details: { group: {} } } },
+    { 'details.group.leaf': 'read.details.group.leaf' },
+  );
+  assert.deepEqual(out, { details: { group: {} } });
+});
+
+void test('d1_479 s10: a missing parent stays off the target, and a list item keeps the parent of a missing leaf', async () => {
+  const projectOutput = await loadProjectOutput();
+  const absent = projectOutput(
+    { read: { details: {} } },
+    { 'details.group.leaf': 'read.details.group.leaf' },
+  );
+  assert.deepEqual(absent, {});
+  const listed = projectOutput(
+    { rows: [{ details: { group: {} } }] },
+    { 'items[].details.group.leaf': 'rows[].details.group.leaf' },
+  );
+  assert.deepEqual(listed, { items: [{ details: { group: {} } }] });
+});

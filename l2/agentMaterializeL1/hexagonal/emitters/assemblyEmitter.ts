@@ -190,8 +190,21 @@ function fill(out: Record<string, unknown>, target: string, from: unknown, sourc
   const t = target.indexOf('[]');
   const s = source.indexOf('[]');
   if (t < 0 || s < 0) {
-    const value = pick(from, source.replaceAll('[]', ''));
-    if (value !== undefined) place(out, target.replaceAll('[]', ''), value);
+    const cleanSource = source.replaceAll('[]', '');
+    const cleanTarget = target.replaceAll('[]', '');
+    const value = pick(from, cleanSource);
+    if (value !== undefined) {
+      place(out, cleanTarget, value);
+      return;
+    }
+    // A required group the use case returned as {} has no leaf values. Keep that parent on the target. A missing parent stays missing.
+    const dot = cleanSource.lastIndexOf('.');
+    const targetDot = cleanTarget.lastIndexOf('.');
+    if (dot < 0 || targetDot < 0) return;
+    const parent = pick(from, cleanSource.slice(0, dot));
+    if (parent === null || typeof parent !== 'object' || Array.isArray(parent)) return;
+    const targetParent = cleanTarget.slice(0, targetDot);
+    if (pick(out, targetParent) === undefined) place(out, targetParent, {});
     return;
   }
   const items = pick(from, source.slice(0, s)) as unknown[] | undefined;
