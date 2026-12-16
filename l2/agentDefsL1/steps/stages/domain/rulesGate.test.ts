@@ -117,7 +117,7 @@ void test('d1_480 s5b: the prompt states the three rule kinds and keeps every L4
   assert.match(prompt, /computation[\s\S]*warning or a signal that does not block[\s\S]*boolean/u);
   assert.match(prompt, /Every condition in the L4 sentence appears in `computation`/u);
   assert.match(prompt, /Every datum that condition uses appears in `inputs`/u);
-  assert.equal(/manutencaoFrota|Veiculo|Frota/u.test(prompt), false);
+  assert.equal(/shelf|todo\//u.test(prompt), false);
 });
 
 void test('d1_480 s5c: the prompt takes a rule from a field description and names it by that field', () => {
@@ -126,7 +126,7 @@ void test('d1_480 s5c: the prompt takes a rule from a field description and name
   assert.match(prompt, /requirement written in a field `description` is also a rule/u);
   assert.match(prompt, /rule name is the `sourceField` itself/u);
   assert.match(prompt, /Do not invent a name/u);
-  assert.equal(/manutencaoFrota|Veiculo|Frota|shelf/u.test(prompt), false);
+  assert.equal(/shelf|todo\//u.test(prompt), false);
 });
 
 void test('d1_480 s3b1: the package lists rules, fields and derived titles', () => {

@@ -349,7 +349,7 @@ function quoteHits(quote: string, title: string, description: string): boolean {
 function readL4(files: readonly DomainSourceFile[]): L4View {
   const rules = new Map<string, string>();
   const entities = new Set<string>();
-  const fields = new Map<string, string>();
+  const fields = new Map<string, { type: string; description: string }>();
   for (const file of files) {
     const path = file.path.replace(/^\/+/, '').replace(/^_\d+_\//, '');
     const value = parseDefObject(file.text, file.path);
