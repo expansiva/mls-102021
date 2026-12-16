@@ -357,8 +357,8 @@ void test('d1_484 s6: the map package quotes the rule sentence and the scope, an
 
 void test('d1_484 s8: code map, leftover route, rule links, actor-rule gate', () => {
   const domain = [
-    entityDef('Crate', [{ path: 'title', derived: false }, { path: 'stamp', derived: true }]),
-    entityDef('Dock', [{ path: 'title', derived: false }]),
+    entityDef('Crate', [{ path: 'id', derived: false }, { path: 'title', derived: false }, { path: 'stamp', derived: true }]),
+    entityDef('Dock', [{ path: 'id', derived: false }, { path: 'title', derived: false }]),
     entityDef('Note', [{ path: 'crateId', derived: false }]),
     entityDef('Bin', [{ path: 'title', derived: false }]),
   ];
@@ -444,6 +444,49 @@ void test('d1_484 s8 r1: union leaves, cmd write before the type, scope only of 
   }, []);
   assert.equal(linked.scopes.some(scope => scope.calledBy.includes('seeCrate') || scope.calledBy.includes('crateRegisterCreateOrAttach')), false);
   assert.equal(checkCodeBffMap(catalog, linked).some(error => error.includes('shelf.desk.saveOwnCrate') && error.includes('calls no scope')), true);
+});
+
+void test('d1_484 s8 r2: cmd keeps the write entity when the output type name matches and a leaf is not a stage-1 field', () => {
+  const domain = [
+    entityDef('Item', [{ path: 'id', derived: false }, { path: 'label', derived: false }]),
+    entityDef('Dock', [{ path: 'title', derived: false }, { path: 'flag', derived: false }]),
+  ];
+  const catalog = s8Catalog();
+  catalog.journeys.push({ name: 'seeItem', kind: 'inspect', entity: 'Item', effect: '', phrases: [] });
+  catalog.capacities.push({ name: 'itemRegisterCreateOrAttach', entity: 'Item', capability: 'register.createOrAttach', sentence: 'Register.', writes: true });
+  const access = { actors: ['clerk'], grants: [], scope: 'full' };
+  catalog.routes.push(
+    { routeId: 'shelf.desk.createItem', kind: 'cmd', writes: 'Item.create', rules: [], access },
+    { routeId: 'shelf.desk.createNested', kind: 'cmd', writes: 'Item.create', rules: [], access },
+    { routeId: 'shelf.desk.createPlain', kind: 'cmd', writes: 'Item.create', rules: [], access },
+    { routeId: 'shelf.desk.createOther', kind: 'cmd', writes: 'Item.create', rules: [], access },
+    { routeId: 'shelf.desk.listItemView', kind: 'qry', writes: '', rules: [], access },
+    { routeId: 'shelf.desk.readItemView', kind: 'qry', writes: '', rules: [], access },
+  );
+  const contract = pageContract(
+    [
+      iface('ItemView', '  id: string;\n  label: string;\n  readonly flag: boolean;'),
+      iface('DockMark', '  readonly flag: boolean;'),
+      iface('ItemNest', '  id: string;\n  label: string;\n  mark: DockMark;'),
+      iface('ItemPlain', '  id: string;\n  label: string;'),
+      iface('DockCard', '  id: string;\n  title: string;'),
+    ].join('\n\n'),
+    [
+      endpoint('shelf.desk.createItem', 'cmd', '{ label: string }', '{ item: ItemView }', [], [], 'full', 'Item.create'),
+      endpoint('shelf.desk.createNested', 'cmd', '{ label: string }', '{ item: ItemNest }', [], [], 'full', 'Item.create'),
+      endpoint('shelf.desk.createPlain', 'cmd', '{ label: string }', '{ item: ItemPlain }', [], [], 'full', 'Item.create'),
+      endpoint('shelf.desk.createOther', 'cmd', '{ label: string }', '{ row: DockCard }', [], [], 'full', 'Item.create'),
+      endpoint('shelf.desk.listItemView', 'qry', '{}', '{ rows: ItemView[] }', [], [], 'full'),
+      endpoint('shelf.desk.readItemView', 'qry', '{ id: string }', '{ row: ItemView }', [], [], 'full'),
+    ].join('\n'),
+  );
+  const built = buildBffMap(catalog, [contract], domain);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.createItem')?.usecases, ['itemRegisterCreateOrAttach', 'seeItem']);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.createNested')?.usecases, ['itemRegisterCreateOrAttach', 'seeItem']);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.createPlain')?.usecases, ['itemRegisterCreateOrAttach']);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.createOther')?.usecases, ['itemRegisterCreateOrAttach']);
+  assert.equal(built.leftover.includes('shelf.desk.listItemView'), true);
+  assert.equal(built.leftover.includes('shelf.desk.readItemView'), true);
 });
 
 function entityDef(entityId: string, fields: Array<{ path: string; derived: boolean }>): { path: string; text: string } {

@@ -1327,7 +1327,7 @@ function usecasesForRoute(
     const effect = route.writes.slice(dot + 1);
     if (!add(writeUsecase(catalog, writeEntity, effect))) return null;
   }
-  const slots = outputSlots(output, inputNames, entities, projections);
+  const slots = outputSlots(output, inputNames, entities, projections, writeEntity);
   if (!slots) return route.kind === 'cmd' && names.length ? names : null;
   if (route.kind === 'cmd') {
     if (slots.some(slot => slot.kind !== 'list' && slot.entity === writeEntity && slotNeedsInspect(slot, entities))) {
@@ -1396,7 +1396,10 @@ function slotNeedsInspect(slot: OutputSlot, entities: readonly StageEntityFields
   if (slot.leaves.some(leaf => leaf.readonly)) return true;
   const entity = entities.find(item => item.id === slot.entity);
   if (!entity) return false;
-  return slot.leaves.some(leaf => entity.fields.some(field => field.derived && (field.path === leaf.name || field.path.endsWith(`.${leaf.name}`))));
+  return slot.leaves.some(leaf => {
+    const field = entity.fields.find(item => item.path === leaf.name || item.path.endsWith(`.${leaf.name}`));
+    return !field || field.derived;
+  });
 }
 
 function outputSlots(
@@ -1404,6 +1407,7 @@ function outputSlots(
   inputNames: readonly string[],
   entities: readonly StageEntityFields[],
   projections: ReadonlyMap<string, ProjectionShape>,
+  acceptWriteEntity = '',
 ): OutputSlot[] | null {
   const loose: Array<{ name: string; readonly: boolean }> = [];
   const slots: OutputSlot[] = [];
@@ -1440,8 +1444,12 @@ function outputSlots(
     if (node.kind === 'name') {
       const leaves = expandLeaves(node.name, projections, readonly);
       const decided = decideEntity(node.name, leaves.map(leaf => leaf.name), entities);
-      if (!('entity' in decided)) return false;
-      slots.push({ kind: 'record', entity: decided.entity, leaves, foreignKey: false });
+      const named = namedEntity(node.name, entities);
+      const entity = 'entity' in decided
+        ? decided.entity
+        : (acceptWriteEntity && named === acceptWriteEntity ? acceptWriteEntity : '');
+      if (!entity) return false;
+      slots.push({ kind: 'record', entity, leaves, foreignKey: false });
       return true;
     }
     return false;
@@ -1520,9 +1528,13 @@ function entityFromInputId(inputNames: readonly string[], entities: readonly Sta
   return hits.length === 1 ? hits[0] ?? '' : '';
 }
 
-function decideEntity(typeName: string, leaves: readonly string[], entities: readonly StageEntityFields[]): { entity: string } | { fail: 'conflict' | 'none' } {
+function namedEntity(typeName: string, entities: readonly StageEntityFields[]): string {
   const named = typeName ? entities.filter(entity => typeName.includes(entity.id)).map(entity => entity.id) : [];
-  const byName = named.length === 1 ? named[0] ?? '' : '';
+  return named.length === 1 ? named[0] ?? '' : '';
+}
+
+function decideEntity(typeName: string, leaves: readonly string[], entities: readonly StageEntityFields[]): { entity: string } | { fail: 'conflict' | 'none' } {
+  const byName = namedEntity(typeName, entities);
   const owners = new Set<string>();
   for (const leaf of leaves) {
     const hits = entities.filter(entity => entity.fields.some(field => field.path === leaf || field.path.endsWith(`.${leaf}`)));
@@ -1532,7 +1544,6 @@ function decideEntity(typeName: string, leaves: readonly string[], entities: rea
   if (owners.size > 1) return { fail: 'conflict' };
   const byLeaves = owners.size === 1 ? [...owners][0] ?? '' : '';
   if (byName && byLeaves && byName !== byLeaves) return { fail: 'conflict' };
-  if (!byName && named.length > 1 && !byLeaves) return { fail: 'none' };
   if (byName || byLeaves) return { entity: byName || byLeaves };
   return { fail: 'none' };
 }
