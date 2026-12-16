@@ -436,6 +436,13 @@ function fromIsAllowed(from: string, unit: StageUsecaseUnit, answer: StageUsecas
   return field.length > 0 && answer.output.some(item => item.name === field);
 }
 
+/** A write path uses input `name`: the path is the input, a group, a subpath, or the same last segment. */
+function writeFieldUsesInput(name: string, field: string): boolean {
+  if (field === name || field.startsWith(`${name}.`) || name.startsWith(`${field}.`)) return true;
+  const last = field.slice(field.lastIndexOf('.') + 1);
+  return last === name;
+}
+
 function inputUsed(name: string, answer: StageUsecaseAnswer): boolean {
   const needle = new RegExp(`(?:^|[^A-Za-z0-9_])${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?=$|[^A-Za-z0-9_])`, 'u');
   const texts = [
@@ -444,7 +451,8 @@ function inputUsed(name: string, answer: StageUsecaseAnswer): boolean {
     ...answer.checks.map(check => check.when),
     ...answer.computes.map(compute => compute.formula),
   ];
-  return texts.some(text => needle.test(text));
+  if (texts.some(text => needle.test(text))) return true;
+  return answer.writes.some(write => write.fields.some(field => writeFieldUsesInput(name, field)));
 }
 
 function mentionsActor(text: string): boolean {

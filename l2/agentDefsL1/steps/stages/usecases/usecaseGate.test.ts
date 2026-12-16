@@ -370,3 +370,34 @@ test('d1_484 s10: own rule, roles, unused input, i18nKey, and a module rule call
   assert.match(PROMPT, /When a rule you apply depends on a value an internal rule use case computes, call it; do not copy its calculation\./);
   assert.equal(PROMPT.includes('with `i18nKey`'), false);
 });
+
+test('d1_484 s10 r1: a write field path counts as using the input', () => {
+  const fields = ['details.a.b', 'details.c'];
+  const gate = facts();
+  gate.ports = [
+    { port: 'ItemPort', function: 'read_byId' },
+    { port: 'ItemPort', function: 'update', writeFields: fields },
+  ];
+  const written = good();
+  written.input = [
+    { name: 'details.a.b', type: 'string', required: true },
+    { name: 'c', type: 'string', required: true },
+    { name: 'details', type: 'string', required: true },
+  ];
+  written.reads = [];
+  written.calls = [{ usecase: 'scope:seeOwn', args: [] }];
+  written.checks = [{ code: 'titleRule', category: 'ruleViolation', when: 'the row fails the rule' }];
+  written.computes = [{ field: 'title', from: 'titleRule', formula: 'the shared limit' }];
+  written.writes = [{ port: 'ItemPort', function: 'update', fields }];
+  const passed = checkStageUsecase(routeUnit(), gate, written);
+  assert.deepEqual(passed, [], passed.join('; '));
+
+  const loose = { ...written, input: [...written.input, { name: 'nota', type: 'string', required: false }] };
+  assert.equal(checkStageUsecase(routeUnit(), gate, loose).some(line => line.includes('input nota is not used')), true);
+
+  const reading = good();
+  reading.writes = [];
+  reading.transaction = false;
+  reading.input = [...good().input, { name: 'nota', type: 'string', required: false }];
+  assert.equal(checkStageUsecase(routeUnit(), facts(), reading).some(line => line.includes('input nota is not used')), true);
+});
