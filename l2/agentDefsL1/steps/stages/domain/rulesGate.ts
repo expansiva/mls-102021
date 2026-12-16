@@ -13,7 +13,6 @@ import {
   type DomainSourceFile,
   type DomainStorage,
   type DomainWrittenFile,
-  type WrittenBy,
 } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 
 export const RULES_TOOL = 'writeDomainRules';
@@ -172,7 +171,6 @@ export function checkRulesAnswer(files: readonly DomainSourceFile[], answer: Rul
       if (line.rule !== line.sourceField) errors.push(`rule ${line.rule} name must be the source field`);
       const field = view.fields.get(line.sourceField);
       if (!field) errors.push(`sourceField ${line.sourceField} is not a field`);
-      else if (field.writtenBy === 'system') errors.push(`rule ${line.rule} sourceField is written by the system`);
       else if (!field.description.includes(line.l4Quote) || line.l4Quote === '') {
         errors.push(`rule ${line.rule} needs a literal l4Quote of the field description`);
       }
@@ -385,11 +383,20 @@ function applyField(entityId: string, field: DomainField, storage: DomainStorage
   if (!field.path.includes('.') && catalogSystemRoots(storage).has(field.path)) return;
   const line = sourceByField.get(`${entityId}.${field.path}`);
   if (!line) return;
-  const writtenBy: WrittenBy = line.source === 'rule' ? 'computed' : line.source === 'unstatedByL4' ? 'unstated' : line.source;
-  field.writtenBy = writtenBy;
-  if (line.source === 'rule') field.computedBy = line.rule;
-  else delete field.computedBy;
-  if (line.source === 'unstatedByL4') forWagner.push(line.field);
+  if (line.source === 'platform') {
+    field.writtenBy = 'system';
+    field.computedBy = 'platform';
+  } else if (line.source === 'system') {
+    field.writtenBy = 'system';
+    delete field.computedBy;
+  } else if (line.source === 'rule') {
+    field.writtenBy = 'module';
+    field.computedBy = line.rule;
+  } else {
+    field.writtenBy = 'module';
+    delete field.computedBy;
+    forWagner.push(line.field);
+  }
 }
 
 function quoteHits(quote: string, title: string, description: string): boolean {
@@ -417,7 +424,7 @@ function readL4(files: readonly DomainSourceFile[]): L4View {
       if (!entityId) throw new Error(`rulesGate: ${path} has no entityId`);
       entities.add(entityId);
       const storage: DomainStorage = record.kind === 'role' ? 'mdm' : 'table';
-      collectFields(record.record, entityId, '', undefined, catalogSystemRoots(storage), fields, `${path} record`);
+      collectFields(record.record, entityId, '', catalogSystemRoots(storage), fields, `${path} record`);
     }
   }
   if (rules.size === 0) throw new Error('rulesGate: no rule key');
@@ -427,14 +434,12 @@ function readL4(files: readonly DomainSourceFile[]): L4View {
 interface L4Field {
   type: string;
   description: string;
-  writtenBy: 'system' | 'platform' | 'module' | 'computed';
 }
 
 function collectFields(
   node: unknown,
   entityId: string,
   prefix: string,
-  inheritedOwner: string | undefined,
   roots: ReadonlySet<string>,
   fields: Map<string, L4Field>,
   where: string,
@@ -444,22 +449,13 @@ function collectFields(
   for (const [name, raw] of Object.entries(bag)) {
     const field = asRecord(raw, `${where}.${name}`);
     const path = prefix ? `${prefix}.${name}` : name;
-    const owner = typeof field.owner === 'string' ? field.owner : inheritedOwner;
     if (!prefix && roots.has(name)) continue;
-    if (field.fields && typeof field.fields === 'object') collectFields(field, entityId, path, owner, roots, fields, path);
+    if (field.fields && typeof field.fields === 'object') collectFields(field, entityId, path, roots, fields, path);
     else fields.set(`${entityId}.${path}`, {
       type: typeof field.type === 'string' ? field.type : '',
       description: typeof field.description === 'string' ? field.description : '',
-      writtenBy: writtenByOf(field, owner),
     });
   }
-}
-
-function writtenByOf(field: Record<string, unknown>, owner: string | undefined): L4Field['writtenBy'] {
-  if (field.filledBy === 'system') return 'system';
-  if (owner === 'platform' || owner === 'organization') return 'platform';
-  if (field.derived === true) return 'computed';
-  return 'module';
 }
 
 function asRecord(value: unknown, where: string): Record<string, unknown> {

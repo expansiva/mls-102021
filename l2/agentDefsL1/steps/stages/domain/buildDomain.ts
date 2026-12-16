@@ -7,8 +7,8 @@ import { folderFor, isDefFileName } from '/_102021_/l2/agentDefsL1/steps/stages/
 
 export const DOMAIN_SCHEMA = '2026-12-16-l1-domain-v1';
 
-/** Who writes the field. `unstated` means the L4 does not say the source. Read by stages 2, 3 and 5, and the materializer. */
-export type WrittenBy = 'module' | 'platform' | 'system' | 'computed' | 'unstated';
+/** Who writes the field. */
+export type WrittenBy = 'module' | 'system';
 
 /** Where the record lives. Read by stages 2 and 5. */
 export type DomainStorage = 'mdm' | 'table';
@@ -29,9 +29,9 @@ export interface DomainField {
   min?: number;
   max?: number;
   maxLength?: number;
-  /** Read by stage 2 (port record), stage 3 (what is input), stage 5 (columns), and the materializer. */
+  /** Read by stage 5 (the adapter does not send a system field) and stage 3 (the use case does not fill it). */
   writtenBy: WrittenBy;
-  /** The L4 rule that computes this field. Read by stage 3 (which rule computes the field). */
+  /** The rule name, or `platform` when the platform supplies a derived field. Read by stage 3 (the use case calls the rule or asks the platform). */
   computedBy?: string;
 }
 
@@ -134,7 +134,7 @@ function entityFrom(value: unknown, path: string, moduleName: string, dependenci
   if (!/^[A-Za-z][A-Za-z0-9_]*$/u.test(entityId)) throw new Error(`buildDomain: ${path} has no entityId`);
   const fields: DomainField[] = [];
   const groups: DomainGroup[] = [];
-  walkFields(record.record, '', undefined, fields, groups, `${path} record`);
+  walkFields(record.record, '', fields, groups, `${path} record`);
   fields.sort((a, b) => a.path.localeCompare(b.path));
   groups.sort((a, b) => a.path.localeCompare(b.path));
   const storage: DomainStorage = record.kind === 'role' ? 'mdm' : 'table';
@@ -179,8 +179,7 @@ function applyCatalogRoots(storage: DomainStorage, fields: DomainField[], depend
   let used = false;
   for (const field of fields) {
     if (field.path.includes('.') || !names.has(field.path)) continue;
-    // `derived` with no writer named is the provisional `computed` of `writtenByOf`: the catalog names the writer, so it is `system` too.
-    if (field.writtenBy === 'module' || field.writtenBy === 'computed') field.writtenBy = 'system';
+    if (field.writtenBy === 'module') field.writtenBy = 'system';
     if (field.writtenBy === 'system') used = true;
   }
   if (used) dependencies.push(CATALOG_DEPENDENCY[storage]);
@@ -189,7 +188,6 @@ function applyCatalogRoots(storage: DomainStorage, fields: DomainField[], depend
 function walkFields(
   node: unknown,
   prefix: string,
-  inheritedOwner: string | undefined,
   fields: DomainField[],
   groups: DomainGroup[],
   where: string,
@@ -200,12 +198,11 @@ function walkFields(
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name)) throw new Error(`buildDomain: bad field name at ${where}.${name}`);
     const field = asRecord(raw, `${where}.${name}`);
     const path = prefix ? `${prefix}.${name}` : name;
-    const owner = typeof field.owner === 'string' ? field.owner : inheritedOwner;
     const nested = field.fields && typeof field.fields === 'object';
-    if (!nested) fields.push(fieldOf(path, field, owner));
+    if (!nested) fields.push(fieldOf(path, field));
     if (nested) {
       const before = groups.length;
-      walkFields(field, path, owner, fields, groups, path);
+      walkFields(field, path, fields, groups, path);
       const childRequired = groups.slice(before).some(group => group.required)
         || Object.values(asRecord(field.fields, path)).some(child => asRecord(child, path).required === true);
       groups.push({ path, required: field.required === true || childRequired });
@@ -213,14 +210,14 @@ function walkFields(
   }
 }
 
-function fieldOf(path: string, field: Record<string, unknown>, owner: string | undefined): DomainField {
+function fieldOf(path: string, field: Record<string, unknown>): DomainField {
   const type = typeof field.type === 'string' ? field.type : '';
   if (!type) throw new Error(`buildDomain: field ${path} has no type`);
   const out: DomainField = {
     path,
     type,
     required: field.required === true,
-    writtenBy: writtenByOf(field, owner),
+    writtenBy: writtenByOf(field),
   };
   if (Array.isArray(field.values)) {
     out.enum = field.values.map(item => enumValue(item, path));
@@ -250,10 +247,8 @@ function isDefault(value: unknown): value is string | number | boolean {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 }
 
-function writtenByOf(field: Record<string, unknown>, owner: string | undefined): WrittenBy {
+function writtenByOf(field: Record<string, unknown>): WrittenBy {
   if (field.filledBy === 'system') return 'system';
-  if (owner === 'platform' || owner === 'organization') return 'platform';
-  if (field.derived === true) return 'computed';
   return 'module';
 }
 

@@ -244,7 +244,10 @@ void test('d1_480 s3b2: /rebuild writes the domain and, after one accept, the ru
   const note = studio.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain/entities`, shortName: 'Note', extension: '.defs.ts' })].content;
   assert.match(note, /stampFromScore/u);
   assert.equal(note.includes('l4Quote'), false);
-  assert.match(note, /"writtenBy": "unstated"/u);
+  assert.match(note, /"path": "rank"[\s\S]*?"writtenBy": "module"/u);
+  assert.equal(note.includes('"writtenBy": "unstated"'), false);
+  assert.equal(note.includes('"writtenBy": "computed"'), false);
+  assert.equal(note.includes('"writtenBy": "platform"'), false);
   const errors = studio.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'errors', extension: '.defs.ts' })].content;
   assert.match(errors, /scoreStaysInRange/u);
   assert.match(errors, /Not found\./u);

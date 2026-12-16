@@ -127,9 +127,11 @@ void test('d1_480 s6a: the prompt allows a rule input when another rule calculat
   assert.equal(/shelf|todo\//u.test(prompt), false);
 });
 
-void test('d1_480 s6b: the prompt refuses a format the field structure already declares', () => {
+void test('d1_480 s7a: the prompt skips a declared constraint and a restated rule', () => {
   const prompt = readFileSync(new URL('./promptDomain.md', import.meta.url), 'utf8');
-  assert.equal(prompt.includes('A format already declared in the field structure (pattern, enum, maxLength, min, max) is not a rule.'), true);
+  assert.equal(prompt.includes('A constraint the field structure already declares (enum, pattern, required, maxLength, min, max) is not a rule.'), true);
+  assert.equal(prompt.includes('A description that restates a rule already in the rules list is not a new rule.'), true);
+  assert.equal(prompt.includes('written by the system'), false);
   assert.equal(/shelf|todo\//u.test(prompt), false);
 });
 
@@ -280,10 +282,12 @@ void test('d1_480 s3b1: apply writes rules and sources, drops l4Quote, and lists
   assert.equal(byPath.get('id')?.writtenBy, 'system');
   assert.equal(byPath.get('version')?.writtenBy, 'system');
   assert.equal(byPath.get('token')?.writtenBy, 'system');
-  assert.equal(byPath.get('badge')?.writtenBy, 'platform');
-  assert.equal(byPath.get('rank')?.writtenBy, 'unstated');
+  assert.equal(byPath.get('token')?.computedBy, undefined);
+  assert.equal(byPath.get('badge')?.writtenBy, 'system');
+  assert.equal(byPath.get('badge')?.computedBy, 'platform');
+  assert.equal(byPath.get('rank')?.writtenBy, 'module');
   assert.equal(byPath.get('rank')?.computedBy, undefined);
-  assert.equal(byPath.get('stamp')?.writtenBy, 'computed');
+  assert.equal(byPath.get('stamp')?.writtenBy, 'module');
   assert.equal(byPath.get('stamp')?.computedBy, 'stampFromScore');
   const errors = (definition(applied.files.find(file => file.path.endsWith('/errors.defs.ts'))?.content ?? '').data as { errors: DomainError[] }).errors;
   const byCode = new Map(errors.map(error => [error.code, error]));
@@ -403,7 +407,7 @@ void test('d1_480 s5a: a rule that cites another entity adds that ontology, and 
   ]);
 });
 
-void test('d1_480 s6b: error defs cite only description-rule ontologies, and a system field is refused', () => {
+void test('d1_480 s6b: error defs cite only description-rule ontologies', () => {
   const answer = accepted();
   answer.rules.push({
     rule: 'Note.title',
@@ -423,19 +427,6 @@ void test('d1_480 s6b: error defs cite only description-rule ontologies, and a s
     `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,
     `_102099_/l4/${MODULE}/rules.defs.ts`,
   ]);
-  const system = accepted();
-  system.rules.push({
-    rule: 'Note.token',
-    entity: 'Note',
-    kind: 'validation',
-    inputs: [{ name: 'token', type: 'string', from: 'Note.token' }],
-    output: { type: 'boolean' },
-    computation: 'The token matches the system stamp.',
-    messageEn: 'The token is wrong.',
-    sourceField: 'Note.token',
-    l4Quote: 'System token',
-  });
-  assert.ok(checkRulesAnswer(files(), system).some(error => error.includes('written by the system')));
 });
 
 function definition(content: string): { data: unknown; dependencies: string[] } {

@@ -98,9 +98,9 @@ void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L
   assert.equal(byPath.has('details'), false);
   assert.equal(byPath.has('details.identity'), false);
   assert.equal(byPath.get('id')?.writtenBy, 'system');
-  assert.equal(byPath.get('details.stamp')?.writtenBy, 'computed');
-  assert.equal(byPath.get('details.identity.code')?.writtenBy, 'platform');
-  assert.equal(byPath.get('details.extra.note')?.writtenBy, 'platform');
+  assert.equal(byPath.get('details.stamp')?.writtenBy, 'module');
+  assert.equal(byPath.get('details.identity.code')?.writtenBy, 'module');
+  assert.equal(byPath.get('details.extra.note')?.writtenBy, 'module');
   assert.equal(byPath.get('title')?.writtenBy, 'module');
   assert.equal(byPath.get('title')?.required, true);
   assert.equal(byPath.get('title')?.maxLength, 80);
