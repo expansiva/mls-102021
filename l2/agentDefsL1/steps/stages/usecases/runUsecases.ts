@@ -7,9 +7,18 @@ import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentD
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import {
   applyBffMap,
+  actorRulesText,
+  assembleCodeMap,
   bffMapCatalogText,
+  buildBffMap,
   buildUsecaseCatalog,
+  checkActorRules,
+  checkCodeBffMap,
+  WRITE_ACTOR_RULES,
+  WRITE_ACTOR_RULES_PARAMETERS,
+  type ActorRuleLink,
   type BffMap,
+  type BuiltBffRoutes,
   type MappedUsecaseUnit,
   type StageUsecaseSourceFile,
   type StageUsecaseUnit,
@@ -34,6 +43,8 @@ export const STAGE3_CALL_LIMIT = 40;
 const PLAN_ID = 'stage3-usecase';
 const MAP_PLAN_ID = 'stage3-bffmap';
 const MAP_UNIT = 'bffMap';
+const ACTOR_PLAN_ID = 'stage3-actorRules';
+const ACTOR_UNIT = 'actorRules';
 const USECASE_FOLDER = folderFor('usecase').folder;
 
 interface MapJob {
@@ -119,18 +130,7 @@ interface FileInfo {
 export async function runUsecasesStage3(request: StageRunRequest): Promise<StageRunResult> {
   const done = new Set(request.unitsDone);
   const prior = done.size === 0 ? null : await readReport(request.project, request.moduleName);
-  if (!prior?.bffMap) {
-    await writeReport(request.project, request.moduleName, {
-      ...blankReport(request.moduleName, null),
-      queue: [MAP_UNIT],
-    });
-    return {
-      files: [],
-      units: [MAP_UNIT],
-      finishedUnits: [...request.unitsDone],
-      modelStep: mapStep({ project: request.project, module: request.moduleName, attempt: 1, cost: 0, errors: [], previousAnswer: '', queue: [MAP_UNIT] }),
-    };
-  }
+  if (!prior?.bffMap) return openMapOrCode(request);
   const loaded = await load(request.project, request.moduleName);
   const names = loaded.units.map(unit => unit.name);
   const queue = pendingNames(names, done, prior);
@@ -150,6 +150,234 @@ export async function runUsecasesStage3(request: StageRunRequest): Promise<Stage
     finishedUnits: [...request.unitsDone],
     ...(job ? { modelStep: usecaseStep(job) } : {}),
   };
+}
+
+/** A code map with no leftover route skips the map model. Actor rules are a separate call. Leftover routes keep today's map call. */
+async function openMapOrCode(request: StageRunRequest): Promise<StageRunResult> {
+  const catalog = await readCatalog(request.project, request.moduleName);
+  const stageFiles = await readStageFiles(request.project, request.moduleName);
+  const built = buildBffMap(
+    catalog,
+    await readContractFiles(request.project, request.moduleName),
+    stageFiles.filter(file => file.path.includes('/layer_3_domain/')),
+  );
+  if (built.leftover.length > 0) {
+    await writeReport(request.project, request.moduleName, {
+      ...blankReport(request.moduleName, null),
+      queue: [MAP_UNIT],
+    });
+    return {
+      files: [],
+      units: [MAP_UNIT],
+      finishedUnits: [...request.unitsDone],
+      modelStep: mapStep({ project: request.project, module: request.moduleName, attempt: 1, cost: 0, errors: [], previousAnswer: '', queue: [MAP_UNIT] }),
+    };
+  }
+  if (catalog.rules.length > 0 && catalog.scopes.length > 0) {
+    await writeReport(request.project, request.moduleName, {
+      ...blankReport(request.moduleName, null),
+      queue: [ACTOR_UNIT],
+    });
+    return {
+      files: [],
+      units: [ACTOR_UNIT],
+      finishedUnits: [...request.unitsDone],
+      modelStep: actorStep({ project: request.project, module: request.moduleName, attempt: 1, cost: 0, errors: [], previousAnswer: '', queue: [ACTOR_UNIT] }),
+    };
+  }
+  return storeCodeMap(request.project, request.moduleName, catalog, built, [], []);
+}
+
+/** Counts the actor-rule call. At the ceiling, the step fails and the model is not called. */
+export async function beforeStageActorRules(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+): Promise<mls.msg.AgentIntent[]> {
+  try {
+    const job = parseMapJob(step.prompt || '');
+    const stopped = await guardCall(context, parentStep, step, hookSequential, job.project, job.module, ACTOR_UNIT);
+    if (stopped) return stopped;
+    const catalog = await readCatalog(job.project, job.module);
+    const system = await readAgentText('agentDefsL1/steps/stages/usecases', 'promptActorRules', '.md');
+    return [actorPromptReady(context, parentStep, step, hookSequential, system.trim(), actorHuman(catalog, job))];
+  } catch (error) {
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', error instanceof Error ? error.message : String(error))];
+  }
+}
+
+/** One repair. Accepted: store the code map and open the first body. */
+export async function afterStageActorRules(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+): Promise<mls.msg.AgentIntent[]> {
+  let job: MapJob;
+  try {
+    job = parseMapJob(step.prompt || '');
+  } catch (error) {
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', error instanceof Error ? error.message : String(error))];
+  }
+  const model = modelOf(step);
+  const spent = attemptCost(step);
+  const elapsed = await takeElapsed(job.project, job.module, ACTOR_UNIT);
+  try {
+    const catalog = await readCatalog(job.project, job.module);
+    const stageFiles = await readStageFiles(job.project, job.module);
+    const built = buildBffMap(catalog, await readContractFiles(job.project, job.module), stageFiles.filter(file => file.path.includes('/layer_3_domain/')));
+    const parsed = parsedActor(step);
+    const errors = parsed.links ? checkActorRules(catalog, parsed.links) : parsed.errors;
+    if (!errors.length && parsed.links) {
+      const opened = await storeCodeMap(job.project, job.module, catalog, built, parsed.links, []);
+      await remember(job.project, job.module, ACTOR_UNIT, job.attempt, model, spent, elapsed, 'accepted', []);
+      if (!opened.modelStep) {
+        return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted the actor rules. Stage 3 of ${job.module} has no use-case units.`)];
+      }
+      return [
+        addStep(context, parentStep.stepId, opened.modelStep),
+        updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted the actor rules. Next: ${opened.modelStep.stepTitle}.`),
+      ];
+    }
+    await remember(job.project, job.module, ACTOR_UNIT, job.attempt, model, spent, elapsed, 'refused', errors);
+    if (job.attempt >= 2) {
+      return [updateStatus(context, parentStep, step, hookSequential, 'failed', `failed:\n${errors.join('\n')}`)];
+    }
+    const next = actorStep({ ...job, attempt: job.attempt + 1, cost: job.cost + spent, errors, previousAnswer: rawActorText(step) });
+    return [
+      addStep(context, parentStep.stepId, next),
+      updateStatus(context, parentStep, step, hookSequential, 'completed', `Repair ${job.attempt}: ${errors.join(' | ')}`),
+    ];
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', message)];
+  }
+}
+
+async function storeCodeMap(
+  project: number,
+  moduleName: string,
+  catalog: UsecaseCatalog,
+  built: BuiltBffRoutes,
+  actor: readonly ActorRuleLink[],
+  notes: string[],
+): Promise<StageRunResult> {
+  const map = assembleCodeMap(catalog, built, actor);
+  const errors = checkCodeBffMap(catalog, map);
+  if (errors.length) throw new Error(errors.join('\n'));
+  const names = applyBffMap(catalog, map).units.map(unit => unit.name);
+  const prior = await readReport(project, moduleName);
+  await writeReport(project, moduleName, {
+    ...blankReport(moduleName, prior),
+    bffMap: map,
+    notes,
+    queue: names,
+    units: [
+      ...(prior?.units ?? []).filter(unit => unit.name !== MAP_UNIT),
+      { name: MAP_UNIT, model: 'code', cost: 0, calls: 0, ms: 0, gate: 'accepted', errors: [], attempts: [] },
+    ],
+  });
+  await markMapDone(project, moduleName);
+  const job: UsecaseJob | undefined = names[0]
+    ? { project, module: moduleName, unit: names[0], attempt: 1, cost: 0, errors: [], previousAnswer: '', queue: names, deferred: [] }
+    : undefined;
+  return {
+    files: [],
+    units: [MAP_UNIT, ...names],
+    finishedUnits: [MAP_UNIT],
+    ...(job ? { modelStep: usecaseStep(job) } : {}),
+  };
+}
+
+async function readContractFiles(project: number, moduleName: string): Promise<StageUsecaseSourceFile[]> {
+  const found: StageUsecaseSourceFile[] = [];
+  for (const file of levelFiles(project, 2, moduleName)) {
+    const rel = relative(moduleName, file);
+    if (!rel.startsWith('web/contracts/') || !rel.endsWith('.defs.ts')) continue;
+    found.push({ path: `l2/${moduleName}/${rel}`, text: await readText(file) });
+  }
+  found.sort((a, b) => a.path.localeCompare(b.path, 'en'));
+  return found;
+}
+
+function actorHuman(catalog: UsecaseCatalog, job: MapJob): string {
+  const pack = actorRulesText(catalog);
+  if (!job.errors.length) return pack;
+  const errors = job.errors.map(error => `- ${error}`).join('\n');
+  return `${pack}\n# Previous answer (refused)\n${job.previousAnswer}\n# Repair ${job.attempt - 1}\nThe previous answer was refused. Fix every line.\n${errors}\n`;
+}
+
+function actorStep(job: MapJob): mls.msg.AIAgentStep {
+  return {
+    type: 'agent',
+    stepId: 0,
+    interaction: null,
+    stepTitle: ACTOR_PLAN_ID,
+    status: 'waiting_human_input',
+    nextSteps: [],
+    agentName: 'agentDefsL1',
+    prompt: JSON.stringify(job),
+    rags: [],
+    onFailure: 'wait_after_prompt',
+    planning: { planId: ACTOR_PLAN_ID, dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  } as mls.msg.AIAgentStep;
+}
+
+function parsedActor(step: mls.msg.AIAgentStep): { links?: ActorRuleLink[]; errors: string[] } {
+  try {
+    const payload = actorArguments(step);
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(`schema: ${WRITE_ACTOR_RULES} arguments must be an object.`);
+    const grants = (payload as { grants?: unknown }).grants;
+    return { links: namedRows(grants, 'grantId', 'rules', WRITE_ACTOR_RULES).map(row => ({ grantId: row.id, rules: row.list })), errors: [] };
+  } catch (error) {
+    return { errors: [error instanceof Error ? error.message : String(error)] };
+  }
+}
+
+function actorArguments(step: mls.msg.AIAgentStep): unknown {
+  const value = (step.interaction as { payload?: unknown[] } | null)?.payload?.[0];
+  if (value === undefined || value === null) throw new Error(`schema: the model returned no ${WRITE_ACTOR_RULES} payload.`);
+  const root = typeof value === 'object' ? value as Record<string, unknown> : {};
+  const fn = root.function as { name?: unknown; arguments?: unknown } | undefined;
+  const flexible = root.result as { toolName?: unknown; arguments?: unknown } | undefined;
+  const name = root.type === 'flexible' ? flexible?.toolName : fn?.name;
+  if (name && name !== WRITE_ACTOR_RULES) throw new Error(`schema: tool "${String(name)}" is not ${WRITE_ACTOR_RULES}.`);
+  const candidate = root.type === 'flexible' ? flexible?.arguments : fn?.arguments ?? root.arguments;
+  if (typeof candidate === 'string') return JSON.parse(candidate) as unknown;
+  return candidate;
+}
+
+function rawActorText(step: mls.msg.AIAgentStep): string {
+  try {
+    return JSON.stringify(actorArguments(step) ?? '');
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+function actorPromptReady(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+  systemPrompt: string,
+  humanPromptText: string,
+): mls.msg.AgentIntentPromptReady {
+  requireDefsSystemPrompt(step.agentName || 'agentDefsL1', systemPrompt);
+  return {
+    type: 'prompt_ready',
+    args: step.prompt || '',
+    messageId: context.message.orderAt,
+    threadId: context.message.threadId,
+    taskId: context.task?.PK || '',
+    hookSequential,
+    parentStepId: parentStep.stepId,
+    systemPrompt,
+    humanPrompt: humanPromptText,
+    tools: [{ type: 'function', function: { name: WRITE_ACTOR_RULES, description: 'Submit which rules are the data scope of each custom grant.', parameters: WRITE_ACTOR_RULES_PARAMETERS } }],
+    toolChoice: { type: 'function', function: { name: WRITE_ACTOR_RULES } },
+  } as mls.msg.AgentIntentPromptReady;
 }
 
 /** Counts the map call. At the ceiling, the step fails and the model is not called. */
@@ -731,15 +959,15 @@ function asBffMap(value: unknown): BffMap {
   };
 }
 
-function namedRows(value: unknown, idKey: string, listKey: string): Array<{ id: string; list: string[] }> {
-  if (!Array.isArray(value)) throw new Error(`schema: ${WRITE_BFF_MAP} needs ${idKey} rows.`);
+function namedRows(value: unknown, idKey: string, listKey: string, tool = WRITE_BFF_MAP): Array<{ id: string; list: string[] }> {
+  if (!Array.isArray(value)) throw new Error(`schema: ${tool} needs ${idKey} rows.`);
   return value.map(item => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`schema: ${WRITE_BFF_MAP} row is not an object.`);
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`schema: ${tool} row is not an object.`);
     const row = item as Record<string, unknown>;
     const id = row[idKey];
     const list = row[listKey];
     if (typeof id !== 'string' || !Array.isArray(list) || list.some(name => typeof name !== 'string')) {
-      throw new Error(`schema: ${WRITE_BFF_MAP} row needs ${idKey} and ${listKey}.`);
+      throw new Error(`schema: ${tool} row needs ${idKey} and ${listKey}.`);
     }
     return { id, list: list.filter((name): name is string => typeof name === 'string') };
   });

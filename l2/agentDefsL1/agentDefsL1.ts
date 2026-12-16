@@ -10,7 +10,7 @@ import { beforeFase2, isFase2Command, startFase2 } from '/_102021_/l2/agentDefsL
 import { afterFase3, beforeFase3, isFase3Command, startFase3 } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { beforePublish, continueAfterBlind, continueAfterRoute, guardCall, isPublishCommand, isRunCommand, startPublish, startRun } from '/_102021_/l2/agentDefsL1/steps/run/runModule.js';
 import { beforeStage, isRebuildCommand, isStageCommand, startStageCommand } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
-import { afterStageBffMap, afterStageUsecase, beforeStageBffMap, beforeStageUsecase } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
+import { afterStageActorRules, afterStageBffMap, afterStageUsecase, beforeStageActorRules, beforeStageBffMap, beforeStageUsecase } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -63,6 +63,7 @@ async function beforePromptStep(
     return beforeStage(context, parentStep, step, hookSequential);
   }
   if (step.planning?.planId === 'stage3-bffmap') return beforeStageBffMap(context, parentStep, step, hookSequential);
+  if (step.planning?.planId === 'stage3-actorRules') return beforeStageActorRules(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'stage3-usecase') return beforeStageUsecase(context, parentStep, step, hookSequential);
   if (isDerivedPlan(parentStep, step)) return beforeDerived(context, parentStep, step, hookSequential, args);
   if (isFase3Plan(parentStep, step)) {
@@ -93,6 +94,7 @@ async function afterPromptStep(
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
   if (step.planning?.planId === 'stage3-bffmap') return afterStageBffMap(context, parentStep, step, hookSequential);
+  if (step.planning?.planId === 'stage3-actorRules') return afterStageActorRules(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'stage3-usecase') return afterStageUsecase(context, parentStep, step, hookSequential);
   if (isDerivedPlan(parentStep, step)) return afterDerived(context, parentStep, step, hookSequential);
   if (isFase3Plan(parentStep, step)) {

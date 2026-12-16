@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.ts" enhancement="_blank"/>
 
+import { parseD2ContractV2 } from '/_102020_/l2/helpers/contractV2/render.js';
 import type { ModuleInventory, InventoryGrant, InventoryRoute } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import type { StagePortFunction, StagePortsEvent } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
@@ -1066,4 +1067,555 @@ function renderMappedPackage(input: {
     }
   }
   return lines.join('\n').replace(/\n+$/u, '');
+}
+
+/** Routes the code assigned, and the route ids it could not decide. */
+export interface BuiltBffRoutes {
+  routes: Array<{ routeId: string; usecases: string[] }>;
+  leftover: string[];
+}
+
+/** One custom grant and the actor rules that are its data scope. */
+export interface ActorRuleLink {
+  grantId: string;
+  rules: string[];
+}
+
+/** Tool the actor-rule call uses. Read by stage 3. */
+export const WRITE_ACTOR_RULES = 'writeActorRules';
+
+const actorNameList = { type: 'array', items: { type: 'string' } } as const;
+
+/** Strict tool parameters. Every property is required. An empty list is `[]`. */
+export const WRITE_ACTOR_RULES_PARAMETERS = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['grants'],
+  properties: {
+    grants: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['grantId', 'rules'],
+        properties: {
+          grantId: { type: 'string' },
+          rules: actorNameList,
+        },
+      },
+    },
+  },
+} as const;
+
+interface StageField {
+  path: string;
+  derived: boolean;
+}
+
+interface StageEntityFields {
+  id: string;
+  fields: StageField[];
+}
+
+interface TypeField {
+  name: string;
+  readonly: boolean;
+  type: TypeNode;
+}
+
+interface TypeNode {
+  kind: 'name' | 'array' | 'object' | 'other';
+  name: string;
+  fields: TypeField[];
+}
+
+interface ProjectionShape {
+  leaves: ReadonlyArray<{ name: string; readonly: boolean }>;
+}
+
+interface OutputSlot {
+  kind: 'list' | 'record' | 'loose';
+  entity: string;
+  leaves: ReadonlyArray<{ name: string; readonly: boolean }>;
+  /** Shared with the route input, and present on the list item. */
+  foreignKey: boolean;
+}
+
+/** Route → use cases, from the contract types and the catalog. No model call. A route that does not decide is `leftover`. */
+export function buildBffMap(
+  catalog: UsecaseCatalog,
+  contracts: readonly StageUsecaseSourceFile[],
+  stage1: readonly StageUsecaseSourceFile[],
+): BuiltBffRoutes {
+  const entities = stageEntities(stage1);
+  const projections = projectionIndex(contracts);
+  const parsedRoutes = contractRoutes(contracts);
+  const routes: BuiltBffRoutes['routes'] = [];
+  const leftover: string[] = [];
+  for (const route of catalog.routes) {
+    const parsed = parsedRoutes.get(route.routeId);
+    const usecases = parsed ? usecasesForRoute(catalog, entities, projections, route, parsed) : null;
+    if (!usecases) leftover.push(route.routeId);
+    else routes.push({ routeId: route.routeId, usecases });
+  }
+  return { routes, leftover };
+}
+
+/** The rules of `rules.defs.ts` and the custom grants. Read by stage 3 (the actor-rule prompt). */
+export function actorRulesText(catalog: UsecaseCatalog): string {
+  const lines = ['# Actor rules', '## Rules'];
+  for (const rule of catalog.rules) {
+    lines.push(`- ${rule.ruleId} entity ${rule.entity || '-'} sentence ${rule.sentence}`);
+  }
+  lines.push('## Custom grants');
+  for (const scope of catalog.scopes) {
+    const refs = scope.entityRefs.join(', ') || '-';
+    lines.push(`- ${scope.grantId} title ${scope.title} description ${scope.description} entityRefs ${refs} scopeDescription ${scope.scopeDescription}`);
+  }
+  return lines.join('\n');
+}
+
+/** Refuses an actor-rule answer the catalog cannot accept. */
+export function checkActorRules(catalog: UsecaseCatalog, answer: readonly ActorRuleLink[]): string[] {
+  const errors: string[] = [];
+  const scopes = new Map(catalog.scopes.map(scope => [scope.grantId, scope]));
+  const rules = new Map(catalog.rules.map(rule => [rule.ruleId, rule]));
+  const seen = new Map<string, string>();
+  for (const row of answer) {
+    const scope = scopes.get(row.grantId);
+    if (!scope) {
+      errors.push(`grant ${row.grantId} is not custom`);
+      continue;
+    }
+    for (const ruleId of row.rules) {
+      const prior = seen.get(ruleId);
+      if (prior) errors.push(`rule ${ruleId} is on more than one grant`);
+      seen.set(ruleId, row.grantId);
+      const rule = rules.get(ruleId);
+      if (!rule) {
+        errors.push(`rule ${ruleId} is not in the catalog`);
+        continue;
+      }
+      if (!rule.entity || !scope.entityRefs.includes(rule.entity)) {
+        errors.push(`rule ${ruleId} entity ${rule.entity || '-'} is not in entityRefs of ${row.grantId}`);
+      }
+      for (const route of catalog.routes) {
+        if (!route.rules.includes(ruleId)) continue;
+        if (!route.access.grants.includes(row.grantId)) {
+          errors.push(`route ${route.routeId} lists ${ruleId} and does not have grant ${row.grantId}`);
+        }
+      }
+    }
+  }
+  return errors;
+}
+
+/**
+ * The BFF map stage 3 stores. Actor rules go to the scope. Every other rule is linked by structure.
+ * Routes in `built.leftover` are not included.
+ */
+export function assembleCodeMap(catalog: UsecaseCatalog, built: BuiltBffRoutes, actor: readonly ActorRuleLink[]): BffMap {
+  const decided = new Map(built.routes.map(row => [row.routeId, row.usecases]));
+  const actorOf = new Map<string, string>();
+  for (const row of actor) {
+    for (const ruleId of row.rules) if (!actorOf.has(ruleId)) actorOf.set(ruleId, row.grantId);
+  }
+  const rules: BffMap['rules'] = [];
+  for (const rule of catalog.rules) {
+    const grantId = actorOf.get(rule.ruleId);
+    if (grantId) {
+      rules.push({ ruleId: rule.ruleId, usecases: [`scope:${grantId}`] });
+      continue;
+    }
+    const holders = catalog.routes.filter(route => route.rules.includes(rule.ruleId) && decided.has(route.routeId));
+    if (!holders.length) continue;
+    if (holders.length === 1) {
+      const names = (decided.get(holders[0]?.routeId ?? '') ?? []).filter(name => usecaseEntity(catalog, name) === rule.entity);
+      const chosen = names.find(name => usecaseWrites(catalog, name)) ?? names[0];
+      if (chosen) rules.push({ ruleId: rule.ruleId, usecases: [chosen] });
+      continue;
+    }
+    const callers: string[] = [];
+    for (const route of holders) {
+      const names = (decided.get(route.routeId) ?? []).filter(name => usecaseEntity(catalog, name) === rule.entity);
+      if (names.length) {
+        const chosen = names.find(name => usecaseWrites(catalog, name)) ?? names[0];
+        if (chosen) callers.push(chosen);
+        continue;
+      }
+      const write = (decided.get(route.routeId) ?? []).find(name => usecaseWrites(catalog, name));
+      if (write) callers.push(write);
+    }
+    const unique = [...new Set(callers)];
+    if (unique.length) rules.push({ ruleId: rule.ruleId, usecases: unique });
+  }
+  const scopes: BffMap['scopes'] = [];
+  for (const scope of catalog.scopes) {
+    const calledBy: string[] = [];
+    for (const route of catalog.routes) {
+      if (route.access.scope !== 'custom' || !route.access.grants.includes(scope.grantId)) continue;
+      for (const name of decided.get(route.routeId) ?? []) {
+        if (!calledBy.includes(name)) calledBy.push(name);
+      }
+    }
+    if (calledBy.length) scopes.push({ grantId: scope.grantId, calledBy });
+  }
+  return { routes: built.routes.map(row => ({ routeId: row.routeId, usecases: [...row.usecases] })), rules, scopes };
+}
+
+/** The code map: one write on a `cmd`, no write on a `qry`, every catalog rule reached, a custom route calls a scope. */
+export function checkCodeBffMap(catalog: UsecaseCatalog, map: BffMap): string[] {
+  const errors: string[] = [];
+  const routeById = new Map(catalog.routes.map(route => [route.routeId, route]));
+  const scopeByGrant = new Map(map.scopes.map(row => [bareScopeId(row.grantId), row.calledBy]));
+  for (const row of map.routes) {
+    const route = routeById.get(row.routeId);
+    if (!route) continue;
+    const writes = row.usecases.filter(name => usecaseWrites(catalog, name));
+    if (route.kind === 'cmd' && writes.length !== 1) errors.push(`route ${row.routeId} has ${writes.length} write use cases`);
+    if (route.kind !== 'cmd' && writes.length > 0) errors.push(`route ${row.routeId} calls a write use case`);
+    const reached = new Set<string>();
+    for (const rule of map.rules) {
+      const direct = rule.usecases.some(name => row.usecases.includes(name));
+      const viaScope = rule.usecases.some(name => {
+        if (!name.startsWith('scope:')) return false;
+        const calledBy = scopeByGrant.get(name.slice('scope:'.length)) ?? [];
+        return calledBy.some(caller => row.usecases.includes(caller));
+      });
+      if (direct || viaScope) reached.add(rule.ruleId);
+    }
+    for (const ruleId of route.rules) {
+      if (!catalog.rules.some(rule => rule.ruleId === ruleId)) continue;
+      if (!reached.has(ruleId)) errors.push(`route ${row.routeId} does not reach rule ${ruleId}`);
+    }
+    if (route.access.scope === 'custom') {
+      const callsScope = map.scopes.some(scope => route.access.grants.includes(bareScopeId(scope.grantId)) && scope.calledBy.some(name => row.usecases.includes(name)));
+      if (!callsScope) errors.push(`route ${row.routeId} has custom scope and calls no scope`);
+    }
+  }
+  return errors;
+}
+
+function usecasesForRoute(
+  catalog: UsecaseCatalog,
+  entities: readonly StageEntityFields[],
+  projections: ReadonlyMap<string, ProjectionShape>,
+  route: CatalogRoute,
+  parsed: { input: string; output: string },
+): string[] | null {
+  const input = parseTypeExpr(parsed.input);
+  const output = parseTypeExpr(parsed.output);
+  const inputNames = input.kind === 'object' ? input.fields.map(field => field.name) : [];
+  const slots = outputSlots(output, inputNames, entities, projections);
+  if (!slots) return null;
+  const names: string[] = [];
+  const add = (name: string | null): boolean => {
+    if (!name) return false;
+    if (!names.includes(name)) names.push(name);
+    return true;
+  };
+  let writeEntity = '';
+  if (route.kind === 'cmd') {
+    const dot = route.writes.indexOf('.');
+    if (dot <= 0) return null;
+    writeEntity = route.writes.slice(0, dot);
+    const effect = route.writes.slice(dot + 1);
+    if (!add(writeUsecase(catalog, writeEntity, effect))) return null;
+    if (slots.some(slot => slot.kind !== 'list' && slot.entity === writeEntity && slotNeedsInspect(slot, entities))) {
+      if (!add(journeyOrCapability(catalog, writeEntity, 'inspect', 'read.byId'))) return null;
+    }
+  }
+  for (const slot of slots) {
+    if (slot.kind === 'list') {
+      const listed = listUsecase(catalog, slot);
+      if (listed === 'many' || !add(listed)) return null;
+      continue;
+    }
+    if (slot.entity === writeEntity) continue;
+    if (!inputHasId(inputNames, slot.entity)) continue;
+    if (!add(journeyOrCapability(catalog, slot.entity, 'inspect', 'read.byId'))) return null;
+  }
+  return names.length ? names : null;
+}
+
+function listUsecase(catalog: UsecaseCatalog, slot: OutputSlot): string | null | 'many' {
+  if (slot.foreignKey) {
+    const listed = catalog.capacities.find(item => item.entity === slot.entity && item.capability === 'listByForeignKey');
+    if (listed) return listed.name;
+  }
+  const journey = catalog.journeys.find(item => item.kind === 'locate' && item.entity === slot.entity);
+  if (journey) return journey.name;
+  const located = catalog.capacities.filter(item => item.entity === slot.entity && item.capability.startsWith('locate.'));
+  if (located.length > 1) return 'many';
+  return located[0]?.name ?? null;
+}
+
+function writeUsecase(catalog: UsecaseCatalog, entity: string, effect: string): string | null {
+  const act = catalog.journeys.find(item => item.kind === 'act' && item.entity === entity && item.effect === effect);
+  if (act) return act.name;
+  const mdm = effect === 'create' ? 'register.createOrAttach' : effect === 'update' ? 'edit.platformFields' : '';
+  const tdm = effect === 'create' || effect === 'update' ? effect : '';
+  const caps = catalog.capacities.filter(item => item.entity === entity);
+  const master = caps.find(item => item.capability === mdm);
+  const simple = caps.find(item => item.capability === tdm);
+  if (master && simple) return null;
+  return master?.name ?? simple?.name ?? null;
+}
+
+function journeyOrCapability(catalog: UsecaseCatalog, entity: string, kind: 'inspect' | 'locate', capability: string): string | null {
+  const journey = catalog.journeys.find(item => item.kind === kind && item.entity === entity);
+  if (journey) return journey.name;
+  return catalog.capacities.find(item => item.entity === entity && item.capability === capability)?.name ?? null;
+}
+
+function usecaseEntity(catalog: UsecaseCatalog, name: string): string {
+  return catalog.journeys.find(item => item.name === name)?.entity ?? catalog.capacities.find(item => item.name === name)?.entity ?? '';
+}
+
+function usecaseWrites(catalog: UsecaseCatalog, name: string): boolean {
+  const journey = catalog.journeys.find(item => item.name === name);
+  if (journey) return journey.kind === 'act' && journey.effect !== '';
+  return catalog.capacities.find(item => item.name === name)?.writes === true;
+}
+
+function inputHasId(inputNames: readonly string[], entity: string): boolean {
+  const camel = entity ? entity.slice(0, 1).toLowerCase() + entity.slice(1) : '';
+  return inputNames.includes('id') || (!!camel && inputNames.includes(`${camel}Id`));
+}
+
+function slotNeedsInspect(slot: OutputSlot, entities: readonly StageEntityFields[]): boolean {
+  if (slot.leaves.some(leaf => leaf.readonly)) return true;
+  const entity = entities.find(item => item.id === slot.entity);
+  if (!entity) return false;
+  return slot.leaves.some(leaf => entity.fields.some(field => field.derived && (field.path === leaf.name || field.path.endsWith(`.${leaf.name}`))));
+}
+
+function outputSlots(
+  output: TypeNode,
+  inputNames: readonly string[],
+  entities: readonly StageEntityFields[],
+  projections: ReadonlyMap<string, ProjectionShape>,
+): OutputSlot[] | null {
+  const loose: Array<{ name: string; readonly: boolean }> = [];
+  const slots: OutputSlot[] = [];
+  const keys = output.kind === 'object' ? output.fields : [];
+  const pushNode = (node: TypeNode, readonly: boolean): boolean => {
+    if (node.kind === 'array') {
+      const shape = node.name ? projections.get(node.name) : undefined;
+      const inline = node.fields.filter(field => field.type.kind === 'other').map(field => ({ name: field.name, readonly: field.readonly }));
+      const slot = listSlot(node.name, shape?.leaves ?? inline, inputNames, entities);
+      if (!slot) return false;
+      slots.push(slot);
+      return true;
+    }
+    if (node.kind === 'object') {
+      const items = node.fields.find(field => field.name === 'items' && field.type.kind === 'array');
+      if (items && items.type.kind === 'array') return pushNode(items.type, false);
+      if (node.fields.every(field => field.type.kind === 'other')) {
+        loose.push(...node.fields.map(field => ({ name: field.name, readonly: field.readonly })));
+        return true;
+      }
+      for (const field of node.fields) {
+        if (!pushNode(field.type, field.readonly)) return false;
+      }
+      return true;
+    }
+    if (node.kind === 'name') {
+      const shape = projections.get(node.name);
+      const decided = decideEntity(node.name, (shape?.leaves ?? []).map(leaf => leaf.name), entities);
+      if (!('entity' in decided)) return false;
+      const leaves = (shape?.leaves ?? []).map(leaf => ({ name: leaf.name, readonly: leaf.readonly || readonly }));
+      slots.push({ kind: 'record', entity: decided.entity, leaves, foreignKey: false });
+      return true;
+    }
+    return false;
+  };
+  if (output.kind === 'object') {
+    for (const field of keys) {
+      if (field.type.kind === 'other') {
+        loose.push({ name: field.name, readonly: field.readonly });
+        continue;
+      }
+      if (!pushNode(field.type, field.readonly)) return null;
+    }
+  } else if (!pushNode(output, false)) return null;
+  if (loose.length) {
+    const idEntity = entityFromInputId(inputNames, entities);
+    const decided = decideEntity('', loose.map(leaf => leaf.name), entities);
+    const entity = 'entity' in decided ? decided.entity : idEntity;
+    if (!entity || (idEntity && 'entity' in decided && decided.entity !== idEntity)) return null;
+    if (!idEntity && !('entity' in decided)) return null;
+    slots.unshift({ kind: 'loose', entity, leaves: loose, foreignKey: false });
+  }
+  return slots;
+}
+
+function listSlot(
+  typeName: string,
+  leaves: ReadonlyArray<{ name: string; readonly: boolean }>,
+  inputNames: readonly string[],
+  entities: readonly StageEntityFields[],
+): OutputSlot | null {
+  const decided = decideEntity(typeName, leaves.map(leaf => leaf.name), entities);
+  if (!('entity' in decided)) return null;
+  const foreignKey = inputNames.some(name => name.endsWith('Id') && name !== 'id' && leaves.some(leaf => leaf.name === name));
+  return { kind: 'list', entity: decided.entity, leaves, foreignKey };
+}
+
+function entityFromInputId(inputNames: readonly string[], entities: readonly StageEntityFields[]): string {
+  const hits: string[] = [];
+  for (const name of inputNames) {
+    if (!name.endsWith('Id') || name === 'id') continue;
+    const stem = name.slice(0, -2);
+    for (const entity of entities) {
+      const camel = entity.id.slice(0, 1).toLowerCase() + entity.id.slice(1);
+      if (camel === stem) hits.push(entity.id);
+    }
+  }
+  return hits.length === 1 ? hits[0] ?? '' : '';
+}
+
+function decideEntity(typeName: string, leaves: readonly string[], entities: readonly StageEntityFields[]): { entity: string } | { fail: 'conflict' | 'none' } {
+  const named = typeName ? entities.filter(entity => typeName.includes(entity.id)).map(entity => entity.id) : [];
+  const byName = named.length === 1 ? named[0] ?? '' : '';
+  const owners = new Set<string>();
+  for (const leaf of leaves) {
+    const hits = entities.filter(entity => entity.fields.some(field => field.path === leaf || field.path.endsWith(`.${leaf}`)));
+    if (hits.length !== 1) continue;
+    owners.add(hits[0]?.id ?? '');
+  }
+  if (owners.size > 1) return { fail: 'conflict' };
+  const byLeaves = owners.size === 1 ? [...owners][0] ?? '' : '';
+  if (byName && byLeaves && byName !== byLeaves) return { fail: 'conflict' };
+  if (!byName && named.length > 1 && !byLeaves) return { fail: 'none' };
+  if (byName || byLeaves) return { entity: byName || byLeaves };
+  return { fail: 'none' };
+}
+
+function stageEntities(files: readonly StageUsecaseSourceFile[]): StageEntityFields[] {
+  const out: StageEntityFields[] = [];
+  for (const file of files) {
+    const value = tryParse(file.text);
+    if (!value || value.artifactType !== 'l1DomainEntity') continue;
+    const entityId = typeof value.artifactId === 'string' ? value.artifactId : '';
+    if (!entityId) continue;
+    const data = value.data;
+    const fields = data && typeof data === 'object' && !Array.isArray(data) && Array.isArray((data as { fields?: unknown }).fields)
+      ? (data as { fields: unknown[] }).fields
+      : [];
+    const parsed: StageField[] = [];
+    for (const item of fields) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const field = item as { path?: unknown; derived?: unknown };
+      if (typeof field.path !== 'string') continue;
+      parsed.push({ path: field.path, derived: field.derived === true });
+    }
+    out.push({ id: entityId, fields: parsed });
+  }
+  return out;
+}
+
+function projectionIndex(files: readonly StageUsecaseSourceFile[]): Map<string, ProjectionShape> {
+  const index = new Map<string, ProjectionShape>();
+  for (const file of files) {
+    let parsed;
+    try {
+      parsed = parseD2ContractV2(file.text);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`buildBffMap: skipped a contract file: ${message}`);
+      continue;
+    }
+    for (const projection of parsed.projections) {
+      index.set(projection.name, {
+        leaves: (projection.fields ?? []).map(field => ({
+          name: field.name.split('.').at(-1) ?? field.name,
+          readonly: field.readonly,
+        })),
+      });
+    }
+  }
+  return index;
+}
+
+function contractRoutes(files: readonly StageUsecaseSourceFile[]): Map<string, { input: string; output: string }> {
+  const out = new Map<string, { input: string; output: string }>();
+  for (const file of files) {
+    let parsed;
+    try {
+      parsed = parseD2ContractV2(file.text);
+    } catch {
+      continue;
+    }
+    for (const route of parsed.routes) {
+      if (!out.has(route.route)) out.set(route.route, { input: route.input, output: route.output });
+    }
+  }
+  return out;
+}
+
+function parseTypeExpr(source: string): TypeNode {
+  const cursor = { s: source, i: 0 };
+  return readTypeNode(cursor);
+}
+
+function readTypeNode(cursor: { s: string; i: number }): TypeNode {
+  skipType(cursor);
+  if (cursor.s[cursor.i] === '{') return withArray(cursor, { kind: 'object', name: '', fields: readTypeFields(cursor) });
+  const ident = readTypeIdent(cursor);
+  if (!ident) return withArray(cursor, { kind: 'other', name: '', fields: [] });
+  skipType(cursor);
+  if (cursor.s[cursor.i] === '|') return { kind: 'other', name: ident, fields: [] };
+  const node: TypeNode = ident[0] && ident[0] === ident[0].toLowerCase()
+    ? { kind: 'other', name: ident, fields: [] }
+    : { kind: 'name', name: ident, fields: [] };
+  return withArray(cursor, node);
+}
+
+function withArray(cursor: { s: string; i: number }, node: TypeNode): TypeNode {
+  skipType(cursor);
+  if (!cursor.s.startsWith('[]', cursor.i)) return node;
+  cursor.i += 2;
+  return { kind: 'array', name: node.kind === 'name' ? node.name : '', fields: node.kind === 'object' ? node.fields : [] };
+}
+
+function readTypeFields(cursor: { s: string; i: number }): TypeField[] {
+  cursor.i += 1;
+  const fields: TypeField[] = [];
+  while (cursor.i < cursor.s.length) {
+    const before = cursor.i;
+    skipType(cursor);
+    if (cursor.s[cursor.i] === '}') {
+      cursor.i += 1;
+      break;
+    }
+    let readonly = false;
+    if (cursor.s.startsWith('readonly ', cursor.i)) {
+      readonly = true;
+      cursor.i += 'readonly '.length;
+    }
+    const name = readTypeIdent(cursor);
+    skipType(cursor);
+    if (cursor.s[cursor.i] === '?') cursor.i += 1;
+    skipType(cursor);
+    if (cursor.s[cursor.i] === ':') cursor.i += 1;
+    const type = readTypeNode(cursor);
+    skipType(cursor);
+    if (cursor.s[cursor.i] === ';') cursor.i += 1;
+    if (name) fields.push({ name, readonly, type });
+    // A character the reader does not know (a union bar, a quote, `<`, `,`) would loop forever: step over it.
+    if (cursor.i === before) cursor.i += 1;
+  }
+  return fields;
+}
+
+function readTypeIdent(cursor: { s: string; i: number }): string {
+  skipType(cursor);
+  const start = cursor.i;
+  while (cursor.i < cursor.s.length && /[A-Za-z0-9_]/u.test(cursor.s[cursor.i] ?? '')) cursor.i += 1;
+  return cursor.s.slice(start, cursor.i);
+}
+
+function skipType(cursor: { s: string; i: number }): void {
+  while (cursor.s[cursor.i] === ' ' || cursor.s[cursor.i] === '\n' || cursor.s[cursor.i] === '\r' || cursor.s[cursor.i] === '\t') cursor.i += 1;
 }

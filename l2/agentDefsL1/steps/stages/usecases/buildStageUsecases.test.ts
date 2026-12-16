@@ -6,7 +6,7 @@ import test from 'node:test';
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
 
-import { applyBffMap, bffMapCatalogText, buildStageUsecases, buildUsecaseCatalog, type StageRouteUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import { applyBffMap, assembleCodeMap, bffMapCatalogText, buildBffMap, buildStageUsecases, buildUsecaseCatalog, checkActorRules, checkCodeBffMap, type StageRouteUsecaseUnit, type UsecaseCatalog } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 
 const MODULE = 'shelf';
 const ORPHAN = 'ORPHAN_RULE_SENTENCE_NOT_CITED';
@@ -354,6 +354,152 @@ void test('d1_484 s6: the map package quotes the rule sentence and the scope, an
   assert.equal(mapped.units.some(unit => unit.artifactType === 'l1ScopeUsecase' && unit.name === 'seeOwn'), true);
   assert.equal(mapped.units.some(unit => unit.name.startsWith('scope:')), false);
 });
+
+void test('d1_484 s8: code map, leftover route, rule links, actor-rule gate', () => {
+  const domain = [
+    entityDef('Crate', [{ path: 'title', derived: false }, { path: 'stamp', derived: true }]),
+    entityDef('Dock', [{ path: 'title', derived: false }]),
+    entityDef('Note', [{ path: 'crateId', derived: false }]),
+    entityDef('Bin', [{ path: 'title', derived: false }]),
+  ];
+  const catalog = s8Catalog();
+  const contract = pageContract(
+    [
+      iface('CrateRow', '  id: string;\n  title: string;\n  readonly stamp: string;'),
+      iface('DockCard', '  id: string;\n  title: string;'),
+      iface('DockOption', '  id: string;\n  title: string;'),
+      iface('NoteItem', '  crateId: string;\n  title: string;'),
+      iface('CrateDock', '  id: string;\n  title: string;'),
+      iface('BinOption', '  id: string;\n  title: string;'),
+    ].join('\n\n'),
+    [
+      endpoint('shelf.desk.saveCrate', 'cmd', '{ title: string }', '{ row: CrateRow }', [], [], 'full', 'Crate.create'),
+      endpoint('shelf.desk.editDock', 'cmd', '{ id: string; title: string }', '{ row: DockCard }', ['sharedDock'], [], 'full', 'Dock.update'),
+      endpoint('shelf.desk.listNotes', 'qry', '{ crateId: string }', '{ rows: NoteItem[] }', [], [], 'full'),
+      endpoint('shelf.desk.listDocks', 'qry', '{}', '{ rows: DockOption[] }', [], [], 'full'),
+      endpoint('shelf.desk.readDock', 'qry', '{ id: string }', '{ row: DockCard }', ['dockTitle', 'sharedDock'], ['seeOwn'], 'custom'),
+      endpoint('shelf.desk.listCrate', 'qry', '{}', '{ page: { items: CrateRow[]; page: number } }', [], [], 'full'),
+      endpoint('shelf.desk.mixed', 'qry', '{ id: string }', '{ row: CrateDock }', [], [], 'full'),
+      endpoint('shelf.desk.twoLocate', 'qry', '{}', '{ rows: BinOption[] }', [], [], 'full'),
+    ].join('\n'),
+  );
+  const built = buildBffMap(catalog, [contract], domain);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.saveCrate')?.usecases, ['crateRegisterCreateOrAttach', 'seeCrate']);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.editDock')?.usecases, ['dockUpdate']);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.listNotes')?.usecases, ['noteListByForeignKey']);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.listDocks')?.usecases, ['pickDock']);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.readDock')?.usecases, ['seeDock']);
+  assert.deepEqual(built.routes.find(row => row.routeId === 'shelf.desk.listCrate')?.usecases, ['pickCrate']);
+  assert.deepEqual(built.leftover, ['shelf.desk.mixed', 'shelf.desk.twoLocate']);
+
+  const linked = assembleCodeMap(catalog, {
+    routes: [
+      { routeId: 'shelf.desk.saveCrate', usecases: ['crateRegisterCreateOrAttach'] },
+      { routeId: 'shelf.desk.editDock', usecases: ['dockUpdate'] },
+      { routeId: 'shelf.desk.readDock', usecases: ['seeDock'] },
+    ],
+    leftover: [],
+  }, []);
+  assert.deepEqual(linked.rules.find(row => row.ruleId === 'sharedDock')?.usecases.slice().sort(), ['dockUpdate', 'seeDock']);
+  assert.deepEqual(linked.rules.find(row => row.ruleId === 'dockTitle')?.usecases, ['seeDock']);
+  const units = applyBffMap(catalog, linked);
+  assert.equal(units.units.some(unit => unit.artifactType === 'l1RuleUsecase' && unit.name === 'sharedDock'), true);
+  assert.deepEqual(units.units.find(unit => unit.name === 'seeDock')?.rules.applies, ['dockTitle']);
+  assert.deepEqual(checkCodeBffMap(catalog, linked), []);
+
+  const otherGrant = checkActorRules(catalog, [{ grantId: 'seeOwn', rules: ['noteValue'] }]);
+  assert.equal(otherGrant.some(error => error.includes('noteValue') && error.includes('entityRefs')), true);
+  const missingGrant = checkActorRules(catalog, [{ grantId: 'seeOwn', rules: ['sharedDock'] }]);
+  assert.equal(missingGrant.some(error => error.includes('shelf.desk.editDock') && error.includes('does not have grant seeOwn')), true);
+});
+
+function entityDef(entityId: string, fields: Array<{ path: string; derived: boolean }>): { path: string; text: string } {
+  return {
+    path: `l1/${MODULE}/layer_3_domain/entities/${entityId}.defs.ts`,
+    text: wrap(JSON.stringify({
+      artifactType: 'l1DomainEntity',
+      artifactId: entityId,
+      data: { fields: fields.map(field => ({ path: field.path, type: 'string', required: false, derived: field.derived })) },
+    })),
+  };
+}
+
+function iface(name: string, body: string): string {
+  return `export interface ${name} {\n${body}\n}`;
+}
+
+function endpoint(routeId: string, kind: 'qry' | 'cmd', input: string, output: string, rules: string[], grants: string[], scope: string, writes?: string): string {
+  const writeLine = writes ? `\n    writes: '${writes}';` : '';
+  const ruleList = rules.map(rule => `'${rule}'`).join(', ');
+  const grantList = grants.map(grant => `'${grant}'`).join(', ');
+  return `  '${routeId}': {\n    kind: '${kind}';${writeLine}\n    input: ${input};\n    output: ${output};\n    rules: [${ruleList}];\n    access: { actors: ['clerk']; grants: [${grantList}]; scope: '${scope}' };\n  };`;
+}
+
+function pageContract(interfaces: string, routes: string): { path: string; text: string } {
+  return {
+    path: `l2/${MODULE}/web/contracts/desk.defs.ts`,
+    text: `/// <mls fileReference="_102099_/l2/${MODULE}/web/contracts/desk.defs.ts" enhancement="_blank"/>\n\n${interfaces}\nexport interface DeskContracts {\n${routes}\n}\n`,
+  };
+}
+
+function portFile(entityId: string, functions: unknown[]): { path: string; text: string } {
+  return {
+    path: `l1/${MODULE}/layer_2_application/ports/${entityId}Port.defs.ts`,
+    text: wrap(JSON.stringify({ artifactType: 'l1Port', artifactId: `${entityId}Port`, data: { functions } })),
+  };
+}
+
+function s8Catalog(): UsecaseCatalog {
+  const source = inventory();
+  source.entities = [
+    { entityId: 'Crate', title: '', description: '', kind: 'record', className: 'Crate', roleTag: '', fields: [], capabilities: [{ name: 'register.createOrAttach', description: '' }, { name: 'locate.rows', description: '' }], ruleIds: [], events: [], references: [] },
+    { entityId: 'Dock', title: '', description: '', kind: 'record', className: 'Dock', roleTag: '', fields: [], capabilities: [{ name: 'update', description: '' }, { name: 'locate.one', description: '' }, { name: 'locate.two', description: '' }], ruleIds: ['sharedDock', 'dockTitle'], events: [], references: [] },
+    { entityId: 'Note', title: '', description: '', kind: 'record', className: 'Note', roleTag: '', fields: [], capabilities: [{ name: 'listByForeignKey', description: '' }], ruleIds: ['noteValue'], events: [], references: [] },
+    { entityId: 'Bin', title: '', description: '', kind: 'record', className: 'Bin', roleTag: '', fields: [], capabilities: [{ name: 'locate.one', description: '' }, { name: 'locate.two', description: '' }], ruleIds: [], events: [], references: [] },
+  ];
+  source.rules = [
+    { ruleId: 'sharedDock', text: 'Shared dock rule.', entities: ['Dock'] },
+    { ruleId: 'dockTitle', text: 'Dock title rule.', entities: ['Dock'] },
+    { ruleId: 'noteValue', text: 'Note value rule.', entities: ['Note'] },
+  ];
+  source.grants = source.grants.filter(grant => grant.grantId === 'seeOwn').map(grant => ({ ...grant, entityRefs: ['Dock'] }));
+  source.routes = [
+    route('shelf.desk.saveCrate', { kind: 'cmd', writes: 'Crate.create', rules: [], access: { actors: ['clerk'], grants: [], scope: 'full' } }),
+    route('shelf.desk.editDock', { kind: 'cmd', writes: 'Dock.update', rules: ['sharedDock'], access: { actors: ['clerk'], grants: [], scope: 'full' } }),
+    route('shelf.desk.listNotes', { rules: [], access: { actors: ['clerk'], grants: [], scope: 'full' } }),
+    route('shelf.desk.listDocks', { rules: [], access: { actors: ['clerk'], grants: [], scope: 'full' } }),
+    route('shelf.desk.readDock', { rules: ['dockTitle', 'sharedDock'], access: { actors: ['clerk'], grants: ['seeOwn'], scope: 'custom' } }),
+    route('shelf.desk.listCrate', { rules: [], access: { actors: ['clerk'], grants: [], scope: 'full' } }),
+    route('shelf.desk.mixed', { rules: [], access: { actors: ['clerk'], grants: [], scope: 'full' } }),
+    route('shelf.desk.twoLocate', { rules: [], access: { actors: ['clerk'], grants: [], scope: 'full' } }),
+  ];
+  return buildUsecaseCatalog(source, [
+    journey('see', [
+      { stepId: 'seeCrate', kind: 'inspect', entity: 'Crate', title: 'See', description: 'See the crate.' },
+      { stepId: 'seeDock', kind: 'inspect', entity: 'Dock', title: 'See', description: 'See the dock.' },
+      { stepId: 'pickDock', kind: 'locate', entity: 'Dock', title: 'Pick', description: 'Pick a dock.' },
+      { stepId: 'pickCrate', kind: 'locate', entity: 'Crate', title: 'Pick', description: 'Pick a crate.' },
+    ]),
+  ], [stageFiles().find(file => file.path.endsWith('/errors.defs.ts'))!, ...[]], [
+    stageFiles().find(file => file.path.endsWith('/Ports.defs.ts'))!,
+    portFile('Crate', [
+      { name: 'register', capability: 'register.createOrAttach', params: [], returns: 'Crate', sentence: 'Register.', writeFields: ['title'] },
+      { name: 'locate', capability: 'locate.rows', params: [], returns: 'Crate[]', sentence: 'Locate.' },
+    ]),
+    portFile('Dock', [
+      { name: 'update', capability: 'update', params: [], returns: 'Dock', sentence: 'Update.', writeFields: ['title'] },
+      { name: 'locateOne', capability: 'locate.one', params: [], returns: 'Dock[]', sentence: 'One.' },
+      { name: 'locateTwo', capability: 'locate.two', params: [], returns: 'Dock[]', sentence: 'Two.' },
+    ]),
+    portFile('Note', [
+      { name: 'list', capability: 'listByForeignKey', params: [], returns: 'Note[]', sentence: 'List.' },
+    ]),
+    portFile('Bin', [
+      { name: 'locateOne', capability: 'locate.one', params: [], returns: 'Bin[]', sentence: 'One.' },
+      { name: 'locateTwo', capability: 'locate.two', params: [], returns: 'Bin[]', sentence: 'Two.' },
+    ]),
+  ]);
+}
 
 function journey(journeyId: string, steps: Array<Record<string, string>>): { path: string; text: string } {
   return {

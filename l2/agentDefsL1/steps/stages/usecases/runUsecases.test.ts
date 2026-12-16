@@ -15,6 +15,7 @@ const PROJECT = 102099;
 const MODULE = 'shelf';
 const PROMPT = readFileSync(fileURLToPath(new URL('./promptStageUsecase.md', import.meta.url)), 'utf8');
 const MAP_PROMPT = readFileSync(fileURLToPath(new URL('./promptBffMap.md', import.meta.url)), 'utf8');
+const ACTOR_PROMPT = readFileSync(fileURLToPath(new URL('./promptActorRules.md', import.meta.url)), 'utf8');
 
 const GOOD_MAP = {
   routes: [
@@ -361,6 +362,65 @@ test('d1_482 s3: the cost ceiling stops before the model call', async () => {
   assert.equal(stopped.some(intent => intent.type === 'prompt_ready'), false);
   assert.equal(STAGE3_CALL_LIMIT, 40);
 });
+
+test('d1_484 s8: a stage with no leftover route does not call the map model', async () => {
+  const host = installStudio();
+  l4(host.files);
+  seed(host.files, { project: 102021, level: 2, folder: 'agentDefsL1/steps/stages/usecases', shortName: 'promptActorRules', extension: '.md' }, ACTOR_PROMPT);
+  seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Item', extension: '.defs.ts' }, wrap(`{
+    "entityId": "Item", "title": "Item", "description": "An item", "kind": "record", "class": "Item", "roleTag": "shelf.Item", "rules": ["earlyRule", "lateRule"],
+    "record": { "fields": { "id": { "type": "string", "required": true }, "title": { "type": "string", "required": true } } }, "capabilities": {}
+  }`));
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain/entities`, shortName: 'Item', extension: '.defs.ts' }, wrap(`{
+    "artifactType": "l1DomainEntity", "artifactId": "Item",
+    "data": { "fields": [ { "path": "title", "type": "string", "required": true, "derived": false } ] }
+  }`));
+  seed(host.files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'desk', extension: '.defs.ts' }, `/// <mls fileReference="_${PROJECT}_/l2/${MODULE}/web/contracts/desk.defs.ts" enhancement="_blank"/>
+
+export interface ItemCard {
+  id: string;
+  title: string;
+}
+
+export interface DeskContracts {
+  'shelf.desk.ping': {
+    kind: 'qry';
+    input: { id: string };
+    output: { row: ItemCard };
+    rules: ['earlyRule', 'lateRule'];
+    access: { actors: ['clerk']; grants: ['seeOwn']; scope: 'custom' };
+  };
+}
+`);
+  await recorded(host.files, ERRORS, PORTS);
+  const agent = createAgent();
+  const ctx = context();
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 3`);
+  const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
+  assert.ok(stepIntent);
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent.step as mls.msg.AIAgentStep, 1);
+  const planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.equal(planted?.step.planning?.planId, 'stage3-actorRules');
+  const ready = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), planted!.step as mls.msg.AIAgentStep, 2);
+  assert.equal(ready.some(intent => intent.type === 'prompt_ready'), true);
+  const done = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withActor(planted!.step as mls.msg.AIAgentStep), 3);
+  const next = done.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.equal(next?.step.planning?.planId, 'stage3-usecase');
+  assert.equal(report(host.files).bffMap?.routes.length, 1);
+  assert.equal(report(host.files).units.find(unit => unit.name === 'bffMap')?.model, 'code');
+  assert.equal(prepared.some(intent => intent.type === 'add-step' && (intent as mls.msg.AgentIntentAddStep).step.planning?.planId === 'stage3-bffmap'), false);
+});
+
+function withActor(step: mls.msg.AIAgentStep): mls.msg.AIAgentStep {
+  return {
+    ...step,
+    interaction: {
+      model: 'test-model',
+      cost: 0.01,
+      payload: [{ type: 'function', function: { name: 'writeActorRules', arguments: { grants: [{ grantId: 'seeOwn', rules: [] }] } } }],
+    },
+  } as mls.msg.AIAgentStep;
+}
 
 test('d1_484 s4: two refusals of the map stop the stage', async () => {
   const host = installStudio();
