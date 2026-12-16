@@ -13,7 +13,7 @@ import { emitPort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/por
 import { ddm } from '/_102034_/l4/ontology/ddm.defs.js';
 import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
-import { L1_PORT_ENVELOPE_KEYS, assemblePort, buildPort, catalogMethodParams, functionName, refusePortFunctionNames, refuseSharedFunctionName, renderPort, tableCapabilityIds, writePort, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { L1_PORT_ENVELOPE_KEYS, assemblePort, buildPort, catalogMethodParams, functionName, refusePortFunctionNames, refuseSharedFunctionName, renderPort, tableCapabilityIds, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 
 /** The eleven modules that already have an L1. agendaClinica stays out. */
 const MODULES = [
@@ -152,15 +152,99 @@ test('an mdm role keeps partial catalog ids as functions and stores no platform 
   assert.deepEqual(port.dependencies, []);
 });
 
-test('the writer refuses a file that this agent did not generate', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'l1port-'));
-  const port = buildPort('oficina', { entityId: 'Peca', capabilities: { create: 'grava' } });
-  const relative = writePort(root, port, 102099);
-  assert.match(readFileSync(path.join(root, relative), 'utf8'), /"generatedBy": "agentDefsL1"/);
-  writePort(root, port, 102099);
-  const foreign = path.join(root, relative);
-  writeFileSync(foreign, renderPort(port, 102099).replace('"generatedBy": "agentDefsL1"', '"generatedBy": "outro"'));
-  assert.throws(() => writePort(root, port, 102099), /refuses to overwrite/);
+test('writeFields names the write params and ignores the L4 phrase and fields the module does not write', () => {
+  const table = assemblePort('workshop', {
+    entityId: 'Receipt',
+    capabilities: { create: 'writes the row', update: 'patches the row' },
+    record: {
+      fields: {
+        amount: { type: 'number', required: true },
+        note: { type: 'string', required: false },
+        ownerOrg: { type: 'string', required: true },
+        total: { type: 'number', required: false, derived: true },
+      },
+    },
+  }, null, { writeFields: ['amount', 'note'] }).port;
+  for (const name of ['create', 'update']) {
+    const fn = table.data.functions.find(item => item.function === name);
+    assert.deepEqual(fn?.writes, ['amount', 'note']);
+    const typed = JSON.stringify(fn?.params);
+    assert.match(typed, /amount/);
+    assert.match(typed, /note/);
+    assert.equal(typed.includes('ownerOrg'), false);
+    assert.equal(typed.includes('total'), false);
+  }
+  const created = table.data.functions.find(item => item.function === 'create')?.params[0]?.type;
+  assert.equal(created, '{ amount: number; note?: string }');
+  const patch = table.data.functions.find(item => item.function === 'update')?.params.find(item => item.name === 'patch')?.type;
+  assert.equal(patch, '{ amount?: number; note?: string | null }');
+
+  const member = assemblePort('workshop', {
+    entityId: 'Member',
+    kind: 'role',
+    subtype: 'Member',
+    roleTag: 'member',
+    capabilities: {
+      'register.createOrAttach': 'registers the person',
+      'edit.platformFields': 'changes the plate and the nickname',
+      'edit.moduleNamespace': 'changes the badge',
+    },
+    record: {
+      fields: {
+        details: {
+          type: 'object',
+          fields: {
+            identification: {
+              type: 'object',
+              fields: {
+                name: { type: 'string', required: true, title: 'Name' },
+                plate: { type: 'string', required: false, title: 'Plate' },
+              },
+            },
+            member: {
+              type: 'object',
+              fields: {
+                nickname: { type: 'string', required: false, title: 'Nickname' },
+              },
+            },
+            general: {
+              type: 'object',
+              fields: {
+                organization: { type: 'string', required: true, title: 'Organization' },
+              },
+            },
+            workshop: {
+              type: 'object',
+              fields: {
+                badge: { type: 'string', required: false },
+                score: { type: 'number', required: false, derived: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  }, null, {
+    writeFields: ['details.identification.plate', 'details.workshop.badge'],
+  }).port;
+  const platform = member.data.functions.find(item => item.function === 'edit_platformFields');
+  const platformPatch = platform?.params.find(item => item.name === 'patch')?.type ?? '';
+  assert.deepEqual(platform?.writes, ['identification.plate']);
+  assert.match(platformPatch, /plate/);
+  assert.equal(platformPatch.includes('nickname'), false);
+  assert.equal(platformPatch.includes('name'), false);
+  const written = JSON.stringify(member.data.functions.map(item => ({ params: item.params, writes: item.writes })));
+  assert.equal(written.includes('organization'), false);
+  assert.equal(written.includes('score'), false);
+  assert.equal(written.includes('nickname'), false);
+  const registered = member.data.functions.find(item => item.function === 'register_createOrAttach');
+  assert.deepEqual(registered?.writes, ['identification.plate']);
+  assert.match(JSON.stringify(registered?.params), /plate/);
+  assert.equal(JSON.stringify(registered?.params).includes('nickname'), false);
+  const namespace = member.data.functions.find(item => item.function === 'edit_moduleNamespace');
+  assert.deepEqual(namespace?.writes, ['details.workshop.badge']);
+  assert.match(namespace?.params.find(item => item.name === 'patch')?.type ?? '', /badge/);
+  assert.equal((namespace?.params.find(item => item.name === 'patch')?.type ?? '').includes('score'), false);
 });
 
 test('the eleven modules close declared = functions + reasons', () => {

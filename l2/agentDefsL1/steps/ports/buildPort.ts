@@ -1,8 +1,5 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/ports/buildPort.ts" enhancement="_blank"/>
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-
 import { ddm } from '/_102034_/l4/ontology/ddm.defs.js';
 import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
@@ -29,7 +26,7 @@ export interface PortFunction {
   description: string;
   params: PortParam[];
   returns: string;
-  /** Fields this `edit_*` may change. Absent on every other function. */
+  /** Fields this write may change. On `edit_*` when the build can name them. On `create`, `update` and `register.createOrAttach` only when `writeFields` is given. Read by stage 2. */
   writes?: string[];
   /** What the L4 does not state in structure. Absent when the L4 states it. */
   missingFromL4?: string[];
@@ -124,6 +121,8 @@ export interface PortBuildOptions {
   sourceText?: string;
   /** L4 entities of this module. `read.mdmRecord` reads each target's family from here. */
   entities?: readonly Record<string, unknown>[];
+  /** Paths the module writes, from the stage 1 entity def. When given, the write functions take their fields from here and not from the L4 text. Read by stage 2. */
+  writeFields?: readonly string[];
 }
 
 export interface CatalogHit {
@@ -132,8 +131,6 @@ export interface CatalogHit {
   /** Catalog sentence. Used to decide readiness and what an edit may change. Not copied onto the port function. */
   sentence: string;
 }
-
-const MARK = '"generatedBy": "agentDefsL1"';
 
 function record(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -368,6 +365,47 @@ function editWrites(id: string, moduleName: string, entity: Record<string, unkno
     throw new Error(`agentDefsL1: edit.moduleNamespace has no writable field and ${entityId} has no roleTag`);
   }
   return [`roleTag:${tag}`];
+}
+
+/** `edit.moduleNamespace` with no module field in `writeFields` assigns or clears the role tag. */
+function roleTagOnly(entity: Record<string, unknown>, moduleName: string): string[] {
+  const tag = typeof entity.roleTag === 'string' ? entity.roleTag.trim() : '';
+  if (!tag) {
+    const entityId = typeof entity.entityId === 'string' ? entity.entityId : moduleName;
+    throw new Error(`agentDefsL1: edit.moduleNamespace has no writable field and ${entityId} has no roleTag`);
+  }
+  return [`roleTag:${tag}`];
+}
+
+/**
+ * Fields one write function may change.
+ * Without `writeFields`, only `edit_*` (the L4 phrase and the namespace), as before.
+ * With `writeFields`, `create` and `update` take every path; `register.createOrAttach` and
+ * `edit.platformFields` take the paths outside `details.<module>`; `edit.moduleNamespace`
+ * takes the paths under it, or the role tag when there are none.
+ */
+function writeSelection(
+  id: string,
+  moduleName: string,
+  entity: Record<string, unknown>,
+  sentence: string,
+  options: PortBuildOptions,
+): string[] | null {
+  if (!options.writeFields) return editWrites(id, moduleName, entity, sentence);
+  if (id === 'create' || id === 'update') return [...options.writeFields];
+  const prefix = `details.${moduleName}.`;
+  const underModule = (path: string) => path === `details.${moduleName}` || path.startsWith(prefix);
+  if (id === 'register.createOrAttach' || id === 'edit.platformFields') {
+    return options.writeFields
+      .filter(path => !underModule(path))
+      .map(path => path.startsWith('details.') ? path.slice('details.'.length) : path);
+  }
+  if (id === 'edit.moduleNamespace') {
+    const namespaced = options.writeFields.filter(underModule);
+    if (namespaced.length > 0) return namespaced;
+    return roleTagOnly(entity, moduleName);
+  }
+  return null;
 }
 
 function genericGap(entityId: string, capability: string, missing: string, phrase: string, options: PortBuildOptions): GenericSignature {
@@ -675,6 +713,28 @@ function registerParams(leaves: readonly PlatformLeaf[], entity: Record<string, 
   return params;
 }
 
+/** Register parameters taken from `writeFields`, one object per platform branch. */
+function paramsFromPlatformWrites(writes: readonly string[], entity: Record<string, unknown>, moduleName: string): PortParam[] {
+  const leaves = platformLeaves(entity, moduleName);
+  if (leaves === 'no-record') return [];
+  const byPath = new Map(leaves.map(leaf => [leaf.path, leaf]));
+  const branches = new Map<string, PlatformLeaf[]>();
+  for (const write of writes) {
+    const leaf = byPath.get(write);
+    if (!leaf) throw new Error(`agentDefsL1: writeFields path ${write} is not a platform field`);
+    const head = leaf.path.split('.')[0] ?? leaf.path;
+    const group = branches.get(head) ?? [];
+    group.push(leaf);
+    branches.set(head, group);
+  }
+  const params: PortParam[] = [];
+  for (const [name, group] of branches) {
+    const body = group.map(leaf => ({ ...leaf, path: leaf.path.slice(name.length + 1) }));
+    params.push({ name, type: nestedObject(body, false) });
+  }
+  return params;
+}
+
 function platformPatch(writes: readonly string[], entity: Record<string, unknown>, moduleName: string): { type: string; missing: string | null } {
   if (writes.length === 0) return { type: 'Record<string, never>', missing: 'platformFields' };
   const leaves = platformLeaves(entity, moduleName);
@@ -743,9 +803,9 @@ function nestedDerivedOmit(paths: readonly string[]): string {
     }
     node.keys.push(parts[parts.length - 1] ?? path);
   }
-  const render = (node: DerivedGroup, access: string): string => {
+  const render = (group: DerivedGroup, access: string): string => {
     const parts: string[] = [];
-    for (const [name, child] of node.children) {
+    for (const [name, child] of group.children) {
       const next = `${access}[${JSON.stringify(name)}]`;
       const deeper = child.children.size > 0 ? render(child, next) : '';
       const omitted = child.keys.length > 0
@@ -805,6 +865,54 @@ function updatePatchType(entity: Record<string, unknown>): string {
   return render(root);
 }
 
+/** Type of the given record paths. A patch makes every leaf optional; only an optional leaf is `T | null`. */
+function objectTypeFromPaths(entity: Record<string, unknown>, paths: readonly string[], patch: boolean): string {
+  const rows = new Map<string, Record<string, unknown>>();
+  walkFields(record(record(entity.record)?.fields), '', (path, row) => {
+    rows.set(path, row);
+  });
+  if (paths.length === 0) return 'Record<string, never>';
+  const root = new Map<string, PatchNode>();
+  for (const path of paths) {
+    const row = rows.get(path);
+    if (!row) throw new Error(`agentDefsL1: writeFields path ${path} is not a field of the record`);
+    const type = tsOf(row) ?? 'unknown';
+    const parts = path.split('.');
+    let map = root;
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index] ?? '';
+      let node = map.get(part);
+      if (!node) {
+        node = { type: null, nullable: false, children: new Map() };
+        map.set(part, node);
+      }
+      if (index === parts.length - 1) {
+        node.type = type;
+        node.nullable = row.required !== true;
+      } else {
+        map = node.children;
+      }
+    }
+  }
+  const render = (nodes: Map<string, PatchNode>): string => {
+    const parts: string[] = [];
+    for (const [name, node] of nodes) {
+      const inner = node.children.size > 0 ? render(node.children) : node.type;
+      if (!inner) continue;
+      if (patch) {
+        const typed = node.children.size > 0 || !node.nullable ? inner : `${inner} | null`;
+        parts.push(`${prop(name)}?: ${typed}`);
+      } else if (node.children.size > 0) {
+        parts.push(`${prop(name)}: ${inner}`);
+      } else {
+        parts.push(`${prop(name)}${node.nullable ? '?' : ''}: ${inner}`);
+      }
+    }
+    return `{ ${parts.join('; ')} }`;
+  };
+  return render(root);
+}
+
 function applyWritableRecord(params: PortParam[], entity: Record<string, unknown>): void {
   const writesRow = params.some(item => item.type === 'Row');
   if (writesRow) {
@@ -852,16 +960,21 @@ function signatureOf(
   moduleName: string,
   family: 'mdm' | 'ddm' | 'tdm',
   families: Map<string, 'mdm' | 'ddm' | 'tdm'> | null,
+  options: PortBuildOptions,
 ): { params: PortParam[]; returns: string; missing: string | null } {
   const signature = catalogSignature(family, id);
   if (!signature) return seal([], '', 'signature');
   const params = catalogMethodParams(family, id) ?? [];
-  applyWritableRecord(params, entity);
+  if (!options.writeFields) applyWritableRecord(params, entity);
   let returns = signature.returns;
   const setType = (name: string, type: string) => {
     const param = params.find(item => item.name === name);
     if (param) param.type = type;
   };
+  if (options.writeFields && (id === 'create' || id === 'update')) {
+    const writes = writeSelection(id, moduleName, entity, '', options) ?? [];
+    setType(id === 'create' ? 'record' : 'patch', objectTypeFromPaths(entity, writes, id === 'update'));
+  }
   if (params.some(item => item.type === 'Where')) {
     const where = whereType(entity);
     if (where.missing) return seal(params, returns, where.missing);
@@ -913,6 +1026,25 @@ function signatureOf(
       returns: record,
       missing: null,
     };
+  }
+  if (options.writeFields && id === 'register.createOrAttach') {
+    const writes = writeSelection(id, moduleName, entity, '', options) ?? [];
+    return { params: paramsFromPlatformWrites(writes, entity, moduleName), returns, missing: null };
+  }
+  if (options.writeFields && (id === 'edit.platformFields' || id === 'edit.moduleNamespace')) {
+    const writes = writeSelection(id, moduleName, entity, '', options);
+    if (!writes) return seal(params, returns, 'writes');
+    if (writes.some(item => item.startsWith('roleTag:'))) {
+      return {
+        params: [{ name: 'mdmId', type: 'string' }, { name: 'assign', type: 'boolean' }],
+        returns,
+        missing: null,
+      };
+    }
+    const directed = id === 'edit.platformFields' ? platformPatch(writes, entity, moduleName) : namespacePatch(writes, moduleName, entity);
+    if (directed.type) setType('patch', directed.type);
+    if (directed.missing) return seal(params, returns, directed.missing);
+    return seal(params, returns, null);
   }
   if (id === 'register.createOrAttach') {
     const leaves = platformLeaves(entity, moduleName);
@@ -971,7 +1103,7 @@ export function assemblePort(
       notImplemented.push({ capability: id, reason });
       continue;
     }
-    const signature = signatureOf(id, entity, entityId, moduleName, family, familiesOf(options.entities));
+    const signature = signatureOf(id, entity, entityId, moduleName, family, familiesOf(options.entities), options);
     const description = declared && typeof declared[id] === 'string' ? declared[id] as string : '';
     if (signature.missing) genericSignatures.push(genericGap(entityId, id, signature.missing, description, options));
     const fn: PortFunction = {
@@ -984,7 +1116,7 @@ export function assemblePort(
     if (id === 'locate.byText' && signature.missing === 'searchFields') fn.missingFromL4 = ['searchFields'];
     if (id === 'read.mdmRecord' && signature.missing === 'mdmFk') fn.missingFromL4 = [NO_MDM_FK_REASON];
     if (id === 'edit.platformFields' && signature.missing === 'platformFields') fn.missingFromL4 = ['platformFields'];
-    const writes = editWrites(id, moduleName, entity, found?.hit.sentence ?? '');
+    const writes = writeSelection(id, moduleName, entity, found?.hit.sentence ?? '', options);
     if (writes) fn.writes = writes;
     const missingCatalog: string[] = [];
     // The catalog names attachRole. It does not name a way to clear the role (`assign: false`).
@@ -1019,10 +1151,6 @@ export function assemblePort(
   };
 }
 
-export function portRelativePath(moduleName: string, entityId: string): string {
-  return path.join('l1', moduleName, 'layer_2_application', 'ports', `${entityId}Port.defs.ts`);
-}
-
 export function renderPort(port: L1PortDef, project: number): string {
   return [
     `/// <mls fileReference="_${project}_/l1/${port.moduleName}/layer_2_application/ports/${port.data.entityId}Port.defs.ts" enhancement="_blank"/>`,
@@ -1032,22 +1160,4 @@ export function renderPort(port: L1PortDef, project: number): string {
     'export default definition;',
     '',
   ].join('\n');
-}
-
-/** Writes the port. Refuses when the file exists and was not produced by this agent. */
-export function writePort(root: string, port: L1PortDef, project: number): string {
-  const relative = portRelativePath(port.moduleName, port.data.entityId);
-  const target = path.join(root, relative);
-  let existing: string | null = null;
-  try {
-    existing = readFileSync(target, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  if (existing !== null && !existing.includes(MARK)) {
-    throw new Error(`agentDefsL1 refuses to overwrite ${relative}`);
-  }
-  mkdirSync(path.dirname(target), { recursive: true });
-  writeFileSync(target, renderPort(port, project));
-  return relative;
 }
