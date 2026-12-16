@@ -57,16 +57,19 @@ export interface StageRunResult {
   units?: readonly string[];
   /** Units finished in this call. Defaults to every id in `units`. */
   finishedUnits?: readonly string[];
+  /** Model step the stage still needs. Read by `beforeStage`, which plants it after the code part. */
+  modelStep?: mls.msg.AIAgentStep;
 }
 
 export type StageRunner = (request: StageRunRequest) => Promise<StageRunResult>;
 
 /**
- * Stage 1 until the domain writer lands. It records the stage and writes no def.
+ * Stage 1. The domain writer lives in `runDomain`: code files, then the `rules` model step.
  * Read by `/rebuild` and `/stage 1`.
  */
-export async function runStage1(_request: StageRunRequest): Promise<StageRunResult> {
-  return { files: [] };
+export async function runStage1(request: StageRunRequest): Promise<StageRunResult> {
+  const { runDomainStage1 } = await import('/_102021_/l2/agentDefsL1/steps/stages/domain/runDomain.js');
+  return runDomainStage1(request);
 }
 
 const runners = new Map<number, StageRunner>([[1, runStage1]]);
@@ -132,10 +135,12 @@ export async function beforeStage(
   const moduleName = String(body.moduleName ?? '');
   const project = Number(body.project);
   try {
-    const trace = body.command === 'rebuild'
+    const outcome = body.command === 'rebuild'
       ? await runRebuild(project, moduleName)
       : await runStage(project, moduleName, Number(body.stage), body.reopen === true);
-    return [updateStatus(context, parentStep, step, hookSequential, 'completed', trace)];
+    const intents: mls.msg.AgentIntent[] = [updateStatus(context, parentStep, step, hookSequential, 'completed', outcome.trace)];
+    if (outcome.modelStep) intents.push(addHookStep(context, outcome.modelStep));
+    return intents;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', message)];
@@ -150,20 +155,25 @@ interface StagePrompt {
   reopen?: boolean;
 }
 
-async function runRebuild(project: number, moduleName: string): Promise<string> {
+interface StageOutcome {
+  trace: string;
+  modelStep?: mls.msg.AIAgentStep;
+}
+
+async function runRebuild(project: number, moduleName: string): Promise<StageOutcome> {
   const mark = await v1Mark(project, moduleName);
   if (mark) throw new Error(`Refused: ${moduleName} is a v1 module (${mark}). Nothing was deleted.`);
   await deleteModuleTree(project, moduleName);
   await writeStages(project, moduleName, { module: moduleName, stages: [] });
-  const trace = await executeStage(project, moduleName, 1, false);
-  return `Rebuilt ${moduleName}. ${trace}`;
+  const outcome = await executeStage(project, moduleName, 1, false);
+  return { ...outcome, trace: `Rebuilt ${moduleName}. ${outcome.trace}` };
 }
 
-async function runStage(project: number, moduleName: string, stage: number, reopen: boolean): Promise<string> {
+async function runStage(project: number, moduleName: string, stage: number, reopen: boolean): Promise<StageOutcome> {
   return executeStage(project, moduleName, stage, reopen);
 }
 
-async function executeStage(project: number, moduleName: string, stage: number, reopen: boolean): Promise<string> {
+async function executeStage(project: number, moduleName: string, stage: number, reopen: boolean): Promise<StageOutcome> {
   const doc = await readStages(project, moduleName);
   if (doc.module !== moduleName) throw new Error(`stages.json module is ${doc.module}, expected ${moduleName}.`);
   const recorded = doc.stages.filter(item => Number.isInteger(item.n));
@@ -204,7 +214,10 @@ async function executeStage(project: number, moduleName: string, stage: number, 
   await writeStages(project, moduleName, doc);
   const dropped = removed.length ? ` Removed: ${removed.join(', ')}.` : '';
   const pending = entry.complete === false ? ` Pending units: ${pendingUnits(entry, result).join(', ')}.` : '';
-  return `Stage ${stage} written for ${moduleName}: ${entry.files.length} file(s).${dropped}${pending}`;
+  return {
+    trace: `Stage ${stage} written for ${moduleName}: ${entry.files.length} file(s).${dropped}${pending}`,
+    modelStep: result.modelStep,
+  };
 }
 
 function freshEntry(stage: number, written: StageFileRecord[], result: StageRunResult): StageRecord {
@@ -473,6 +486,18 @@ function addStep(context: mls.msg.ExecutionContext, step: mls.msg.AIAgentStep): 
     messageId: '',
     threadId: context.message.threadId,
     taskId: '',
+    parentStepId: 1,
+    step,
+  };
+}
+
+/** A step added from inside a hook carries the ids of its message and task; only the opening of a command uses blank ids. */
+function addHookStep(context: mls.msg.ExecutionContext, step: mls.msg.AIAgentStep): mls.msg.AgentIntentAddStep {
+  return {
+    type: 'add-step',
+    messageId: context.message.orderAt,
+    threadId: context.message.threadId,
+    taskId: context.task?.PK || '',
     parentStepId: 1,
     step,
   };
