@@ -9,7 +9,7 @@ Routes are context for how the use case is used. Do not map a route. `input` and
 
 - `l1Usecase`: one business operation. It has no route and no page.
 - `l1RuleUsecase`: one shared rule. It is internal. `input` and `output` are ids or data.
-- `l1ScopeUsecase`: one custom grant. It is internal. It says which records of the grant entity the session may see. It is the only kind that reads the actor (`actor`, `actor.*` or `sessionActor`). `input` and `output` are ids or data, never the actor.
+- `l1ScopeUsecase`: one custom grant. It is internal. It says which records of the grant entity the session may see. It is the only kind that reads the actor (`actor`, `actor.*` or `sessionActor`). `input` and `output` are ids or data, never the actor. A scope applies the rules listed in its own `rules.applies`; it never calls them.
 
 An internal use case may take an id. It does not take HTTP form: `page`, `pageSize`, `hasMore`, `offset`, `version`, or a list envelope (`items`).
 

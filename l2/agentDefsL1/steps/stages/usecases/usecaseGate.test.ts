@@ -76,6 +76,10 @@ test('the prompt has no status number', () => {
   assert.equal(PROMPT.includes('422'), false);
   assert.equal(PROMPT.includes('409'), false);
   assert.equal(/\b[A-Za-z]+Module\b/.test(PROMPT), false);
+  assert.match(PROMPT, /<!-- modelType: reasoning -->/);
+  assert.match(PROMPT, /<!-- reasoningEffort: high -->/);
+  assert.match(PROMPT, /A scope applies the rules listed in its own `rules\.applies`; it never calls them\./);
+  assert.equal(/vehicle|fleet|frota|todo\//i.test(PROMPT), false);
 });
 
 test('each refusal names what to fix', () => {
@@ -204,6 +208,24 @@ test('each refusal names what to fix', () => {
   scopeAnswer.errors = [];
   const scopeErrors = checkStageUsecase(scopeActor, base, scopeAnswer);
   assert.deepEqual(scopeErrors, [], `scope actor should pass: ${scopeErrors.join('; ')}`);
+
+  const categories = good();
+  categories.errors = [
+    { code: 'titleRule', category: 'forbidden', i18nKey: 'titleRule', defaultTextEn: 'The row is not found.' },
+  ];
+  categories.checks = [
+    { code: 'missing', category: 'notFound', when: 'the row is not found' },
+    { code: 'titleRule', category: 'forbidden', when: 'the title is empty' },
+  ];
+  const categoryErrors = checkStageUsecase(unit, base, categories);
+  assert.deepEqual(categoryErrors, [], `forbidden and notFound should pass: ${categoryErrors.join('; ')}`);
+
+  const statusWord = good();
+  statusWord.checks = [
+    { code: 'missing', category: 'notFound', when: 'HTTP status' },
+    { code: 'titleRule', category: 'ruleViolation', when: 'the title is empty' },
+  ];
+  cases.push({ label: 'http word', answer: statusWord, match: /names an HTTP status/ });
 
   for (const item of cases) {
     const found = checkStageUsecase(item.unit ?? unit, item.facts ?? base, item.answer ?? good());

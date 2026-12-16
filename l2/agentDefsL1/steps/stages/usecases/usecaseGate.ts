@@ -207,9 +207,9 @@ const CODE_KEYS = ['artifactType', 'name', 'serves', 'rules', 'scopes', 'grant',
 
 const ACTOR = /(?:^|[^A-Za-z0-9_])(sessionActor|actor(?:\.[A-Za-z_][A-Za-z0-9_]*)?)(?=$|[^A-Za-z0-9_])/;
 
-const HTTP_WORD = /\b(bad request|not found|internal server error|method not allowed|unauthorized|forbidden|unprocessable|notfound|badrequest)\b/i;
+const HTTP_STATUS = /\b[1-5]\d\d\b/;
 
-const THREE_DIGITS = /\b\d{3}\b/;
+const HTTP_WORD = /\bHTTP\b/;
 
 const ACCENT = /[\u00C0-\u024F]/;
 
@@ -304,14 +304,14 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
     if (!fixed.has(check.code) && !declared.has(check.code)) {
       errors.push(`check code ${check.code} is not a fixed error code and is not declared in errors`);
     }
-    refuseHttp(`check ${check.code}`, `${check.code} ${check.when}`, errors);
+    refuseHttp(`check ${check.code}`, check.when, errors);
   }
   for (const error of answer.errors) {
     if (!moduleRules.has(error.code)) errors.push(`errors code ${error.code} is not a rule id of the module`);
     if (!CATEGORIES.includes(error.category as typeof CATEGORIES[number])) {
       errors.push(`errors ${error.code} category ${error.category} must be notFound, conflict, forbidden or ruleViolation`);
     }
-    refuseHttp(`errors ${error.code}`, `${error.code} ${error.category} ${error.i18nKey} ${error.defaultTextEn}`, errors);
+    refuseHttp(`errors ${error.code}`, error.defaultTextEn, errors);
     if (ACCENT.test(error.defaultTextEn)) errors.push(`errors ${error.code} defaultTextEn has an accent; write English without accents`);
   }
   for (const check of answer.checks) {
@@ -354,7 +354,7 @@ function mentionsActor(text: string): boolean {
 }
 
 function refuseHttp(where: string, text: string, errors: string[]): void {
-  if (THREE_DIGITS.test(text) || HTTP_WORD.test(text)) {
+  if (HTTP_STATUS.test(text) || HTTP_WORD.test(text)) {
     errors.push(`${where} names an HTTP status; use code and category, with no status number or word`);
   }
 }
