@@ -1,0 +1,536 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.ts" enhancement="_blank"/>
+
+import type { ModuleInventory, InventoryGrant, InventoryRoute } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import type { StagePortFunction, StagePortsEvent } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
+import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
+
+/** Read by stage 3 (the file name) and stage 4. */
+export type StageUsecaseArtifact = 'l1Usecase' | 'l1RuleUsecase' | 'l1ScopeUsecase';
+
+export interface StageUsecaseSourceFile {
+  path: string;
+  text: string;
+}
+
+/** Rules of the served routes. Read by stage 3 (the gate and the prompt). */
+export interface StageUsecaseRules {
+  /** Rule ids that stay in this unit (one route in the module). */
+  applies: string[];
+  /** Names of the `l1RuleUsecase` units this unit calls (two or more routes). */
+  calls: string[];
+}
+
+/** One outbound event whose `on` is a served route's `writes`. Read by stage 3 (the written def) and stage 5. */
+export interface StageUsecaseEvent {
+  name: string;
+  on: string;
+  entity: string;
+}
+
+interface StageUsecaseUnitBase {
+  /** Operation, rule id or grant id. Read by stage 3 (the file name) and stage 4. */
+  name: string;
+  /** Read by stage 3 (the gate) and the check that separates the three kinds. */
+  artifactType: StageUsecaseArtifact;
+  rules: StageUsecaseRules;
+  /** Custom grant ids of the served routes (`access.scope` is `custom`). Read by stage 3 (the gate). */
+  scopes: string[];
+  events: StageUsecaseEvent[];
+  /**
+   * Errors, ports, entity defs, called usecases, and the L4 rules and access files.
+   * Stage 3 adds the reads it finds. Read by stage 3 and the materializer.
+   */
+  dependencies: string[];
+  /** Text the model receives. Read by stage 3 (the prompt). */
+  package: string;
+}
+
+/** One operation. The same operation on two pages is one unit. */
+export interface StageRouteUsecaseUnit extends StageUsecaseUnitBase {
+  artifactType: 'l1Usecase';
+  /** Route ids of this operation, in inventory order. Read by stage 4. */
+  serves: string[];
+}
+
+/** One rule that is on two or more routes. Internal: no `serves`. */
+export interface StageRuleUsecaseUnit extends StageUsecaseUnitBase {
+  artifactType: 'l1RuleUsecase';
+}
+
+/** One grant with `scopeMode: 'custom'`. Internal: no `serves`. The only unit that reads the actor. */
+export interface StageScopeUsecaseUnit extends StageUsecaseUnitBase {
+  artifactType: 'l1ScopeUsecase';
+  /** Grant id. Read by stage 3 (the written def). */
+  grant: string;
+  /** `entityRefs[0]` of the grant. Read by stage 3 (the written def). */
+  entity: string;
+}
+
+export type StageUsecaseUnit = StageRouteUsecaseUnit | StageRuleUsecaseUnit | StageScopeUsecaseUnit;
+
+export interface StageUsecaseBuild {
+  /** Scope, then rule (alphabetical), then route (first time the operation appears). Read by stage 3. */
+  units: StageUsecaseUnit[];
+  /** Divergences. They do not stop the build. Read by stage 3 (the report). */
+  notes: string[];
+}
+
+interface EntityFieldMark {
+  path: string;
+  type: string;
+  required: boolean;
+  derived: boolean;
+  writtenBy?: string;
+}
+
+interface ParsedEntity {
+  path: string;
+  entityId: string;
+  fields: EntityFieldMark[];
+}
+
+interface ParsedPort {
+  path: string;
+  port: string;
+  functions: StagePortFunction[];
+}
+
+interface ParsedError {
+  code: string;
+  category: string;
+  defaultTextEn: string;
+}
+
+interface StageFacts {
+  errorsPath: string;
+  errors: ParsedError[];
+  portsPath: string;
+  ports: ParsedPort[];
+  events: StagePortsEvent[];
+  entities: ParsedEntity[];
+}
+
+const USECASE_FOLDER = folderFor('usecase').folder;
+
+/** Names, serves, rules, scopes, events and the model package. No model call. */
+export function buildStageUsecases(
+  inventory: ModuleInventory,
+  stageFiles: readonly StageUsecaseSourceFile[],
+): StageUsecaseBuild {
+  const facts = readFacts(stageFiles);
+  const customGrants = inventory.grants
+    .filter(grant => grant.scopeMode === 'custom')
+    .slice()
+    .sort((a, b) => a.grantId.localeCompare(b.grantId, 'en'));
+  const customIds = new Set(customGrants.map(grant => grant.grantId));
+  const ruleRoutes = routesByRule(inventory.routes);
+  const shared = [...ruleRoutes.entries()]
+    .filter(([, routes]) => routes.size >= 2)
+    .map(([ruleId]) => ruleId)
+    .sort((a, b) => a.localeCompare(b, 'en'));
+  const sharedSet = new Set(shared);
+  const ruleText = new Map(inventory.rules.map(rule => [rule.ruleId, rule.text]));
+  const baseDeps = baseDependencies(inventory.moduleName, facts);
+
+  const notes: string[] = [];
+  for (const route of inventory.routes) {
+    if (route.route.access.scope === 'custom' && route.route.rules.length === 0) {
+      notes.push(`route ${route.routeId} has scope custom and rules []`);
+    }
+  }
+  for (const rule of inventory.rules.slice().sort((a, b) => a.ruleId.localeCompare(b.ruleId, 'en'))) {
+    if (!ruleRoutes.has(rule.ruleId)) notes.push(`rule ${rule.ruleId} has no route`);
+  }
+  notes.push(...derivedNotes(inventory.routes, facts.entities, ruleText));
+
+  const units: StageUsecaseUnit[] = [];
+  for (const grant of customGrants) {
+    units.push(scopeUnit(grant, baseDeps, facts));
+  }
+  for (const ruleId of shared) {
+    units.push(ruleUnit(ruleId, ruleText.get(ruleId) ?? '', baseDeps, facts));
+  }
+  for (const group of operationGroups(inventory.routes)) {
+    units.push(routeUnit(group, sharedSet, customIds, inventory, ruleText, baseDeps, facts));
+  }
+  return { units, notes };
+}
+
+function scopeUnit(grant: InventoryGrant, baseDeps: string[], facts: StageFacts): StageScopeUsecaseUnit {
+  const entity = grant.entityRefs[0] ?? '';
+  return {
+    name: grant.grantId,
+    artifactType: 'l1ScopeUsecase',
+    grant: grant.grantId,
+    entity,
+    rules: { applies: [], calls: [] },
+    scopes: [],
+    events: [],
+    dependencies: baseDeps,
+    package: renderPackage({
+      facts,
+      grant,
+      errors: facts.errors,
+    }),
+  };
+}
+
+function ruleUnit(ruleId: string, sentence: string, baseDeps: string[], facts: StageFacts): StageRuleUsecaseUnit {
+  return {
+    name: ruleId,
+    artifactType: 'l1RuleUsecase',
+    rules: { applies: [], calls: [] },
+    scopes: [],
+    events: [],
+    dependencies: baseDeps,
+    package: renderPackage({
+      facts,
+      ownRule: { ruleId, sentence },
+      errors: facts.errors,
+    }),
+  };
+}
+
+function routeUnit(
+  group: { name: string; routes: InventoryRoute[] },
+  shared: ReadonlySet<string>,
+  customIds: ReadonlySet<string>,
+  inventory: ModuleInventory,
+  ruleText: ReadonlyMap<string, string>,
+  baseDeps: string[],
+  facts: StageFacts,
+): StageRouteUsecaseUnit {
+  const applies = new Set<string>();
+  const calls = new Set<string>();
+  const scopes = new Set<string>();
+  for (const route of group.routes) {
+    for (const ruleId of route.route.rules) {
+      if (shared.has(ruleId)) calls.add(ruleId);
+      else applies.add(ruleId);
+    }
+    if (route.route.access.scope !== 'custom') continue;
+    for (const grantId of route.route.access.grants) {
+      if (customIds.has(grantId)) scopes.add(grantId);
+    }
+  }
+  const rules = {
+    applies: [...applies].sort((a, b) => a.localeCompare(b, 'en')),
+    calls: [...calls].sort((a, b) => a.localeCompare(b, 'en')),
+  };
+  const scopeIds = [...scopes].sort((a, b) => a.localeCompare(b, 'en'));
+  const grants = new Map(inventory.grants.map(grant => [grant.grantId, grant]));
+  const called = [
+    ...rules.calls.map(name => ({
+      name,
+      artifactType: 'l1RuleUsecase' as const,
+      sentence: ruleText.get(name) ?? '',
+    })),
+    ...scopeIds.map(name => ({
+      name,
+      artifactType: 'l1ScopeUsecase' as const,
+      sentence: grantSentence(grants.get(name)),
+    })),
+  ];
+  const ons = new Set(group.routes.map(route => route.route.writes).filter((writes): writes is string => !!writes));
+  const events = facts.events.filter(event => ons.has(event.on)).map(event => ({
+    name: event.name,
+    on: event.on,
+    entity: event.entity,
+  }));
+  const dependencies = [...baseDeps];
+  for (const item of called) dependencies.push(`${USECASE_FOLDER}/${item.name}.defs.ts`);
+  dependencies.sort((a, b) => a.localeCompare(b, 'en'));
+  return {
+    name: group.name,
+    artifactType: 'l1Usecase',
+    serves: group.routes.map(route => route.routeId),
+    rules,
+    scopes: scopeIds,
+    events,
+    dependencies,
+    package: renderPackage({
+      facts,
+      routes: group.routes,
+      applies: rules.applies.map(ruleId => ({ ruleId, sentence: ruleText.get(ruleId) ?? '' })),
+      called,
+      errors: facts.errors,
+    }),
+  };
+}
+
+function grantSentence(grant: InventoryGrant | undefined): string {
+  if (!grant) return '';
+  return grant.description || grant.scopeDescription;
+}
+
+function operationGroups(routes: readonly InventoryRoute[]): Array<{ name: string; routes: InventoryRoute[] }> {
+  const groups = new Map<string, InventoryRoute[]>();
+  const order: string[] = [];
+  for (const route of routes) {
+    const name = operationName(route.routeId);
+    const found = groups.get(name);
+    if (found) found.push(route);
+    else {
+      groups.set(name, [route]);
+      order.push(name);
+    }
+  }
+  return order.map(name => ({ name, routes: groups.get(name) ?? [] }));
+}
+
+function operationName(routeId: string): string {
+  const name = routeId.slice(routeId.lastIndexOf('.') + 1);
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/u.test(name)) throw new Error(`buildStageUsecases: ${routeId} has no operation name`);
+  return name;
+}
+
+function routesByRule(routes: readonly InventoryRoute[]): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>();
+  for (const route of routes) {
+    for (const ruleId of route.route.rules) {
+      const set = map.get(ruleId) ?? new Set<string>();
+      set.add(route.routeId);
+      map.set(ruleId, set);
+    }
+  }
+  return map;
+}
+
+function derivedNotes(
+  routes: readonly InventoryRoute[],
+  entities: readonly ParsedEntity[],
+  ruleText: ReadonlyMap<string, string>,
+): string[] {
+  const derived = entities.flatMap(entity => entity.fields.filter(field => field.derived).map(field => ({
+    entityId: entity.entityId,
+    path: field.path,
+  })));
+  const notes: string[] = [];
+  for (const route of routes) {
+    for (const field of derived) {
+      if (!outputMentions(route.route.output, field.path)) continue;
+      const calculated = route.route.rules.some(ruleId => textMentions(ruleText.get(ruleId) ?? '', field.path));
+      if (calculated) continue;
+      notes.push(`derived ${field.entityId}.${field.path} is in the output of ${route.routeId} and no rule of that route calculates it`);
+    }
+  }
+  return notes;
+}
+
+function outputMentions(output: string, fieldPath: string): boolean {
+  return textMentions(output, fieldPath);
+}
+
+function textMentions(text: string, fieldPath: string): boolean {
+  const leaf = fieldPath.slice(fieldPath.lastIndexOf('.') + 1);
+  const names = fieldPath === leaf ? [fieldPath] : [fieldPath, leaf];
+  return names.some(name => new RegExp(`\\b${escapeRegExp(name)}\\b`, 'u').test(text));
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function baseDependencies(moduleName: string, facts: StageFacts): string[] {
+  const paths = [
+    facts.errorsPath,
+    facts.portsPath,
+    ...facts.ports.map(port => port.path),
+    ...facts.entities.map(entity => entity.path),
+    `l4/${moduleName}/rules.defs.ts`,
+    `l4/${moduleName}/access.defs.ts`,
+  ];
+  return [...new Set(paths)].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+interface PackageInput {
+  facts: StageFacts;
+  routes?: readonly InventoryRoute[];
+  applies?: ReadonlyArray<{ ruleId: string; sentence: string }>;
+  ownRule?: { ruleId: string; sentence: string };
+  grant?: InventoryGrant;
+  called?: ReadonlyArray<{ name: string; artifactType: StageUsecaseArtifact; sentence: string }>;
+  errors: readonly ParsedError[];
+}
+
+function renderPackage(input: PackageInput): string {
+  const lines: string[] = [];
+  for (const route of input.routes ?? []) {
+    lines.push(`route ${route.routeId}`);
+    lines.push(`kind: ${route.route.kind}`);
+    lines.push(`writes: ${route.route.writes ?? ''}`);
+    lines.push('input:');
+    lines.push(route.route.input);
+    lines.push('output:');
+    lines.push(route.route.output);
+    lines.push(`rules: ${JSON.stringify(route.route.rules)}`);
+    lines.push(`access: ${JSON.stringify(route.route.access)}`);
+    const jsdoc = route.route.jsdoc;
+    if (jsdoc?.purpose) lines.push(`jsdoc.purpose: ${jsdoc.purpose}`);
+    if (jsdoc?.input) lines.push(`jsdoc.input: ${jsdoc.input}`);
+    if (jsdoc?.processing) lines.push(`jsdoc.processing: ${jsdoc.processing}`);
+    if (jsdoc?.output) lines.push(`jsdoc.output: ${jsdoc.output}`);
+    lines.push('');
+  }
+  for (const rule of input.applies ?? []) {
+    lines.push(`rule ${rule.ruleId}`);
+    lines.push(rule.sentence);
+    lines.push('');
+  }
+  if (input.ownRule) {
+    lines.push(`rule ${input.ownRule.ruleId}`);
+    lines.push(input.ownRule.sentence);
+    lines.push('');
+  }
+  if (input.grant) {
+    lines.push(`grant ${input.grant.grantId}`);
+    lines.push(`title: ${input.grant.title}`);
+    lines.push(`description: ${input.grant.description}`);
+    lines.push(`entityRefs: ${JSON.stringify(input.grant.entityRefs)}`);
+    lines.push(`scopeDescription: ${input.grant.scopeDescription}`);
+    lines.push('');
+  }
+  for (const call of input.called ?? []) {
+    lines.push(`call ${call.name} ${call.artifactType}`);
+    lines.push(call.sentence);
+    lines.push('');
+  }
+  for (const port of input.facts.ports) {
+    for (const fn of port.functions) {
+      lines.push(`port ${port.port}.${fn.name}`);
+      lines.push(`params: ${JSON.stringify(fn.params)}`);
+      lines.push(`returns: ${fn.returns}`);
+      if (fn.writeFields) lines.push(`writeFields: ${JSON.stringify(fn.writeFields)}`);
+      if (fn.nullable) lines.push(`nullable: ${JSON.stringify(fn.nullable)}`);
+      lines.push(`sentence: ${fn.sentence}`);
+      lines.push('');
+    }
+  }
+  for (const entity of input.facts.entities) {
+    for (const field of entity.fields) {
+      const mark = field.derived ? 'derived' : `writtenBy=${field.writtenBy ?? ''}`;
+      lines.push(`field ${entity.entityId}.${field.path} ${field.type} required=${field.required} ${mark}`);
+    }
+    if (entity.fields.length > 0) lines.push('');
+  }
+  for (const error of input.errors) {
+    lines.push(`error ${error.code} ${error.category} ${error.defaultTextEn}`);
+  }
+  return lines.join('\n');
+}
+
+function readFacts(files: readonly StageUsecaseSourceFile[]): StageFacts {
+  const entities: ParsedEntity[] = [];
+  const ports: ParsedPort[] = [];
+  let errorsPath = '';
+  let errors: ParsedError[] = [];
+  let portsPath = '';
+  let events: StagePortsEvent[] = [];
+  for (const file of files) {
+    const path = stripProject(file.path);
+    const value = tryParse(file.text);
+    if (!value) continue;
+    const artifactType = typeof value.artifactType === 'string' ? value.artifactType : '';
+    if (artifactType === 'l1DomainEntity') entities.push(readEntity(path, value));
+    else if (artifactType === 'l1DomainErrors') {
+      errorsPath = path;
+      errors = readErrors(value);
+    } else if (artifactType === 'l1Port') ports.push(readPort(path, value));
+    else if (artifactType === 'l1Ports') {
+      portsPath = path;
+      events = readEvents(value);
+    }
+  }
+  if (!errorsPath) throw new Error('buildStageUsecases: errors.defs.ts is missing');
+  if (!portsPath) throw new Error('buildStageUsecases: Ports.defs.ts is missing');
+  entities.sort((a, b) => a.entityId.localeCompare(b.entityId, 'en'));
+  ports.sort((a, b) => a.port.localeCompare(b.port, 'en'));
+  return { errorsPath, errors, portsPath, ports, events, entities };
+}
+
+function readEntity(path: string, value: Record<string, unknown>): ParsedEntity {
+  const entityId = typeof value.artifactId === 'string' ? value.artifactId : '';
+  const data = asRecord(value.data, `${path} data`);
+  const fields = Array.isArray(data.fields) ? data.fields : [];
+  return {
+    path,
+    entityId,
+    fields: fields.map(item => readField(item)).filter((field): field is EntityFieldMark => !!field),
+  };
+}
+
+function readField(value: unknown): EntityFieldMark | null {
+  const field = asRecord(value, 'entity field');
+  if (typeof field.path !== 'string' || typeof field.type !== 'string') return null;
+  const derived = field.derived === true;
+  const writtenBy = typeof field.writtenBy === 'string' ? field.writtenBy : undefined;
+  return { path: field.path, type: field.type, required: field.required === true, derived, writtenBy };
+}
+
+function readErrors(value: Record<string, unknown>): ParsedError[] {
+  const data = asRecord(value.data, 'errors data');
+  const errors = Array.isArray(data.errors) ? data.errors : [];
+  const out: ParsedError[] = [];
+  for (const item of errors) {
+    const error = asRecord(item, 'error');
+    if (typeof error.code !== 'string' || typeof error.category !== 'string') continue;
+    out.push({
+      code: error.code,
+      category: error.category,
+      defaultTextEn: typeof error.defaultTextEn === 'string' ? error.defaultTextEn : '',
+    });
+  }
+  return out;
+}
+
+function readPort(path: string, value: Record<string, unknown>): ParsedPort {
+  const port = typeof value.artifactId === 'string' ? value.artifactId : '';
+  const data = asRecord(value.data, `${path} data`);
+  const functions = Array.isArray(data.functions) ? data.functions : [];
+  return { path, port, functions: functions.map(item => readFunction(item)).filter((fn): fn is StagePortFunction => !!fn) };
+}
+
+function readFunction(value: unknown): StagePortFunction | null {
+  const fn = asRecord(value, 'port function');
+  if (typeof fn.name !== 'string' || typeof fn.returns !== 'string' || typeof fn.sentence !== 'string') return null;
+  const params = Array.isArray(fn.params) ? fn.params as StagePortFunction['params'] : [];
+  const out: StagePortFunction = { name: fn.name, capability: typeof fn.capability === 'string' ? fn.capability : '', params, returns: fn.returns, sentence: fn.sentence };
+  if (Array.isArray(fn.writeFields)) out.writeFields = fn.writeFields.filter((item): item is string => typeof item === 'string');
+  if (Array.isArray(fn.nullable)) out.nullable = fn.nullable.filter((item): item is string => typeof item === 'string');
+  return out;
+}
+
+function readEvents(value: Record<string, unknown>): StagePortsEvent[] {
+  const data = asRecord(value.data, 'ports data');
+  const events = Array.isArray(data.events) ? data.events : [];
+  const out: StagePortsEvent[] = [];
+  for (const item of events) {
+    const event = asRecord(item, 'event');
+    if (typeof event.name !== 'string' || typeof event.on !== 'string' || typeof event.entity !== 'string') continue;
+    out.push({ name: event.name, on: event.on, entity: event.entity });
+  }
+  return out;
+}
+
+function tryParse(text: string): Record<string, unknown> | null {
+  if (!/\bexport const [A-Za-z0-9_]+\s*=\s*\{/u.test(text)) return null;
+  try {
+    const value = parseDefObject(text, 'stage file');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    return value as Record<string, unknown>;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`buildStageUsecases: skipped a stage file: ${message}`);
+    return null;
+  }
+}
+
+function asRecord(value: unknown, where: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`buildStageUsecases: ${where} is not an object`);
+  return value as Record<string, unknown>;
+}
+
+function stripProject(path: string): string {
+  return path.replace(/^\/+/, '').replace(/^_\d+_\//, '');
+}
