@@ -1,0 +1,230 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/domain/rulesGate.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { lintToolSchema } from '/_102025_/l2/toolSchemaLint.js';
+import { buildDomain, type DomainEntityData, type DomainError } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import {
+  applyRulesAnswer,
+  buildRulesPackage,
+  checkRulesAnswer,
+  rulesToolSchema,
+  type RulesAnswer,
+} from '/_102021_/l2/agentDefsL1/steps/stages/domain/rulesGate.js';
+
+function wrap(name: string, object: string): string {
+  return `import type { Ns5Thing } from '/_102035_/l2/solution/types.js';\n\nexport const ${name} = ${object} as const;\n\nexport default ${name};\n`;
+}
+
+const MODULE = 'shelf';
+
+const NOTE = wrap('shelfEntityNote', `{
+  "entityId": "Note",
+  "kind": "entity",
+  "record": {
+    "fields": {
+      "id": { "type": "uuid", "required": true, "filledBy": "system", "derived": true, "title": "Identifier", "description": "System stamp" },
+      "title": { "type": "string", "required": true },
+      "score": { "type": "number" },
+      "badge": { "type": "string", "derived": true, "title": "Badge", "description": "Filled by the platform catalog" },
+      "rank": { "type": "number", "derived": true, "title": "Rank", "description": "A number on the note" },
+      "stamp": { "type": "string", "derived": true, "title": "Stamp", "description": "From the score" }
+    }
+  }
+}`);
+
+const RULES = wrap('shelfRules', `{
+  "rules": {
+    "scoreStaysInRange": "Score stays between the bounds.",
+    "titleVisible": "A title the actor may see.",
+    "stampFromScore": "The stamp is the score."
+  }
+}`);
+
+function files() {
+  return [
+    { path: `l4/${MODULE}/ontology/Note.defs.ts`, text: NOTE },
+    { path: `l4/${MODULE}/rules.defs.ts`, text: RULES },
+  ];
+}
+
+function accepted(): RulesAnswer {
+  return {
+    rules: [
+      {
+        rule: 'scoreStaysInRange',
+        entity: 'Note',
+        kind: 'validation',
+        inputs: [{ name: 'score', type: 'number', from: 'Note.score' }],
+        output: { type: 'boolean' },
+        computation: 'Score stays between the bounds.',
+        messageEn: 'Score is out of range.',
+      },
+      {
+        rule: 'titleVisible',
+        entity: 'Note',
+        kind: 'visibility',
+        inputs: [{ name: 'actor', type: 'actor', from: 'actor' }],
+        output: { type: 'boolean' },
+        computation: 'The actor may see the title.',
+        messageEn: 'The note is not visible.',
+      },
+      {
+        rule: 'stampFromScore',
+        entity: 'Note',
+        kind: 'computation',
+        inputs: [{ name: 'score', type: 'number', from: 'Note.score' }],
+        output: { type: 'string' },
+        computation: 'The stamp is the score.',
+        messageEn: '',
+      },
+    ],
+    derived: [
+      { field: 'Note.id', source: 'system', rule: '', l4Quote: '' },
+      { field: 'Note.badge', source: 'platform', rule: '', l4Quote: 'platform catalog' },
+      { field: 'Note.rank', source: 'unstatedByL4', rule: '', l4Quote: '' },
+      { field: 'Note.stamp', source: 'rule', rule: 'stampFromScore', l4Quote: '' },
+    ],
+  };
+}
+
+void test('d1_480 s3b1: the tool schema lints', () => {
+  assert.equal(lintToolSchema(JSON.stringify(rulesToolSchema)), null);
+});
+
+void test('d1_480 s3b1: the prompt names the model and forbids a guess', () => {
+  const prompt = readFileSync(new URL('./promptDomain.md', import.meta.url), 'utf8');
+  assert.match(prompt, /^<!-- modelType: reasoning_high -->/u);
+  assert.match(prompt, /unstatedByL4/u);
+  assert.match(prompt, /do not guess/iu);
+  assert.equal(/shelf|todo\//u.test(prompt), false);
+});
+
+void test('d1_480 s3b1: the package lists rules, fields and derived titles', () => {
+  const text = buildRulesPackage(files());
+  assert.match(text, /scoreStaysInRange: Score stays between the bounds/u);
+  assert.match(text, /Note\.score type=number/u);
+  assert.match(text, /Note\.badge title="Badge"/u);
+});
+
+void test('d1_480 s3b1: the gate accepts one row per L4 rule and one source per derived field', () => {
+  assert.deepEqual(checkRulesAnswer(files(), accepted()), []);
+});
+
+void test('d1_480 s3b1: the gate refuses a missing rule and a repeated rule', () => {
+  const missing = accepted();
+  missing.rules = missing.rules.filter(line => line.rule !== 'titleVisible');
+  assert.ok(checkRulesAnswer(files(), missing).some(error => error.includes('titleVisible is missing')));
+  const repeated = accepted();
+  repeated.rules.push({ ...repeated.rules[0] });
+  assert.ok(checkRulesAnswer(files(), repeated).some(error => error.includes('more than once')));
+});
+
+void test('d1_480 s3b1: the gate refuses an unknown entity', () => {
+  const answer = accepted();
+  answer.rules[0].entity = 'Other';
+  assert.ok(checkRulesAnswer(files(), answer).some(error => error.includes('Other does not exist')));
+});
+
+void test('d1_480 s3b1: the gate refuses a from that is not a field or actor', () => {
+  const answer = accepted();
+  answer.rules[0].inputs[0].from = 'Note.missing';
+  assert.ok(checkRulesAnswer(files(), answer).some(error => error.includes('not a field or actor')));
+});
+
+void test('d1_480 s3b1: the gate refuses a derived field with no source', () => {
+  const answer = accepted();
+  answer.derived = answer.derived.filter(line => line.field !== 'Note.rank');
+  assert.ok(checkRulesAnswer(files(), answer).some(error => error.includes('Note.rank has no source')));
+});
+
+void test('d1_480 s3b1: the gate refuses a rule source that is not a computation of that entity', () => {
+  const answer = accepted();
+  const rank = answer.derived.find(line => line.field === 'Note.rank');
+  if (!rank) throw new Error('missing rank');
+  rank.source = 'rule';
+  rank.rule = 'scoreStaysInRange';
+  assert.ok(checkRulesAnswer(files(), answer).some(error => error.includes('computation rule of Note')));
+});
+
+void test('d1_480 s3b1: the gate refuses platform and system without a literal quote, and accepts filledBy system without one', () => {
+  const platform = accepted();
+  const badge = platform.derived.find(line => line.field === 'Note.badge');
+  if (!badge) throw new Error('missing badge');
+  badge.l4Quote = 'not in the L4';
+  assert.ok(checkRulesAnswer(files(), platform).some(error => error.includes('literal l4Quote')));
+  const system = accepted();
+  const asSystem = system.derived.find(line => line.field === 'Note.badge');
+  if (!asSystem) throw new Error('missing badge');
+  asSystem.source = 'system';
+  asSystem.l4Quote = '';
+  assert.ok(checkRulesAnswer(files(), system).some(error => error.includes('literal l4Quote')));
+  assert.deepEqual(checkRulesAnswer(files(), accepted()), []);
+});
+
+void test('d1_480 s3b1: the gate refuses a computation with messageEn and a validation without it', () => {
+  const computation = accepted();
+  const stamp = computation.rules.find(line => line.rule === 'stampFromScore');
+  if (!stamp) throw new Error('missing stamp');
+  stamp.messageEn = 'unused';
+  assert.ok(checkRulesAnswer(files(), computation).some(error => error.includes('messageEn must be empty')));
+  const validation = accepted();
+  validation.rules[0].messageEn = '';
+  assert.ok(checkRulesAnswer(files(), validation).some(error => error.includes('needs messageEn')));
+});
+
+void test('d1_480 s3b1: the gate refuses Portuguese outside l4Quote', () => {
+  const answer = accepted();
+  answer.rules[0].messageEn = 'Pontuação inválida.';
+  assert.ok(checkRulesAnswer(files(), answer).some(error => error.includes('Portuguese')));
+});
+
+void test('d1_480 s3b1: apply writes rules and sources, drops l4Quote, and lists unstated', () => {
+  const written = buildDomain(102099, MODULE, files());
+  const quote = 'preenchido pela plataforma';
+  const answer = accepted();
+  const badge = answer.derived.find(line => line.field === 'Note.badge');
+  if (!badge) throw new Error('missing badge');
+  badge.l4Quote = quote;
+  const noteText = NOTE.replace('Filled by the platform catalog', quote);
+  const quotedFiles = [
+    { path: `l4/${MODULE}/ontology/Note.defs.ts`, text: noteText },
+    { path: `l4/${MODULE}/rules.defs.ts`, text: RULES },
+  ];
+  assert.deepEqual(checkRulesAnswer(quotedFiles, answer), []);
+  const applied = applyRulesAnswer(written, answer);
+  const joined = applied.files.map(file => file.content).join('\n');
+  assert.equal(joined.includes('l4Quote'), false);
+  assert.equal(joined.includes(quote), false);
+  assert.equal(/[áàâãéêíóôõúç]/iu.test(joined), false);
+  assert.deepEqual(applied.forWagner, ['Note.rank']);
+  const note = definition(applied.files.find(file => file.path.endsWith('/Note.defs.ts'))?.content ?? '');
+  const data = note.data as DomainEntityData;
+  assert.equal(data.rules.length, 3);
+  const byPath = new Map(data.fields.map(field => [field.path, field]));
+  assert.equal(byPath.get('id')?.writtenBy, 'system');
+  assert.equal(byPath.get('badge')?.writtenBy, 'platform');
+  assert.equal(byPath.get('rank')?.writtenBy, 'unstated');
+  assert.equal(byPath.get('rank')?.computedBy, undefined);
+  assert.equal(byPath.get('stamp')?.writtenBy, 'computed');
+  assert.equal(byPath.get('stamp')?.computedBy, 'stampFromScore');
+  const errors = (definition(applied.files.find(file => file.path.endsWith('/errors.defs.ts'))?.content ?? '').data as { errors: DomainError[] }).errors;
+  const byCode = new Map(errors.map(error => [error.code, error]));
+  assert.equal(byCode.get('NOT_FOUND')?.defaultTextEn, 'Not found.');
+  assert.equal(byCode.get('VERSION_CONFLICT')?.defaultTextEn, 'The record changed since it was read.');
+  assert.equal(byCode.get('FORBIDDEN_ACTOR')?.defaultTextEn, 'The actor is not allowed.');
+  assert.equal(byCode.get('scoreStaysInRange')?.category, 'ruleViolation');
+  assert.equal(byCode.get('titleVisible')?.category, 'notFound');
+  assert.equal(byCode.get('stampFromScore'), undefined);
+  assert.equal(byCode.get('scoreStaysInRange')?.defaultTextEn, 'Score is out of range.');
+  assert.equal(byCode.get('scoreStaysInRange')?.i18nKey, 'shelf.errors.scoreStaysInRange');
+});
+
+function definition(content: string): { data: unknown } {
+  const marker = 'export const definition = ';
+  const start = content.indexOf(marker);
+  const end = content.lastIndexOf('}');
+  return JSON.parse(content.slice(start + marker.length, end + 1)) as { data: unknown };
+}

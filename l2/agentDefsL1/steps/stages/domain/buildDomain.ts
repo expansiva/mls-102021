@@ -4,8 +4,8 @@ import { folderFor, isDefFileName } from '/_102021_/l2/agentDefsL1/steps/stages/
 
 export const DOMAIN_SCHEMA = '2026-12-16-l1-domain-v1';
 
-/** Who writes the field. Read by stage 2 (port record), stage 3 (input), stage 5 (columns), and the materializer. */
-export type WrittenBy = 'module' | 'platform' | 'system' | 'computed';
+/** Who writes the field. `unstated` means the L4 does not say the source. Read by stages 2, 3 and 5, and the materializer. */
+export type WrittenBy = 'module' | 'platform' | 'system' | 'computed' | 'unstated';
 
 /** Where the record lives. Read by stages 2 and 5. */
 export type DomainStorage = 'mdm' | 'table';
@@ -21,6 +21,23 @@ export interface DomainField {
   maxLength?: number;
   /** Read by stage 2 (port record), stage 3 (what is input), stage 5 (columns), and the materializer. */
   writtenBy: WrittenBy;
+  /** The L4 rule that computes this field. Read by stage 3 (which rule computes the field). */
+  computedBy?: string;
+}
+
+export interface DomainRuleInput {
+  name: string;
+  type: string;
+  from: string;
+}
+
+export interface DomainRule {
+  name: string;
+  kind: 'validation' | 'computation' | 'visibility';
+  inputs: DomainRuleInput[];
+  output: { type: string };
+  /** Read by stage 3 (the use-case package cites the rule) and the materializer (the pure function). */
+  computation: string;
 }
 
 export interface DomainGroup {
@@ -33,8 +50,8 @@ export interface DomainEntityData {
   storage: DomainStorage;
   groups: DomainGroup[];
   fields: DomainField[];
-  /** Filled by s3b. Read by stage 3 and the materializer. */
-  rules: readonly never[];
+  /** Filled by s3b. Read by stage 3 (the use-case package cites the rule) and the materializer (the pure function). */
+  rules: DomainRule[];
 }
 
 export interface DomainError {
@@ -44,6 +61,16 @@ export interface DomainError {
   rule?: string;
   /** Read by the materializer (message from the key). */
   i18nKey: string;
+  /** Default English text next to the i18n key. Read by the materializer. */
+  defaultTextEn?: string;
+}
+
+/** A derived L4 field, read straight from the ontology. `field` is `<Entity>.<path>`. */
+export interface DerivedFieldRef {
+  field: string;
+  title: string;
+  description: string;
+  filledBy: string;
 }
 
 export interface DomainDefinition {
@@ -194,6 +221,44 @@ function errorsDef(moduleName: string, dependencies: string[]): DomainDefinition
   };
 }
 
+/** Derived fields of the L4 ontology, with the title and description the gate quotes. */
+export function listDerivedFields(files: readonly DomainSourceFile[]): DerivedFieldRef[] {
+  const found: DerivedFieldRef[] = [];
+  for (const file of ontologyFiles(files)) {
+    const record = asRecord(file.value, file.path);
+    const entityId = typeof record.entityId === 'string' ? record.entityId : '';
+    if (!entityId) throw new Error(`buildDomain: ${file.path} has no entityId`);
+    collectDerived(record.record, entityId, '', found, `${file.path} record`);
+  }
+  found.sort((a, b) => a.field.localeCompare(b.field));
+  return found;
+}
+
+function ontologyFiles(files: readonly DomainSourceFile[]): Array<{ path: string; value: unknown }> {
+  return files
+    .map(file => ({ path: normalizeL4Path(file.path), value: parseDefObject(file.text, file.path) }))
+    .filter(file => /\/ontology\/[^/]+\.defs\.ts$/u.test(file.path) && !file.path.endsWith('/index.defs.ts'));
+}
+
+function collectDerived(node: unknown, entityId: string, prefix: string, found: DerivedFieldRef[], where: string): void {
+  const record = asRecord(node, where);
+  const bag = asRecord(record.fields, `${where}.fields`);
+  for (const [name, raw] of Object.entries(bag)) {
+    const field = asRecord(raw, `${where}.${name}`);
+    const path = prefix ? `${prefix}.${name}` : name;
+    if (field.fields && typeof field.fields === 'object') {
+      collectDerived(field, entityId, path, found, path);
+    } else if (field.derived === true) {
+      found.push({
+        field: `${entityId}.${path}`,
+        title: typeof field.title === 'string' ? field.title : '',
+        description: typeof field.description === 'string' ? field.description : '',
+        filledBy: typeof field.filledBy === 'string' ? field.filledBy : '',
+      });
+    }
+  }
+}
+
 function ruleKeyList(value: unknown, path: string): string[] {
   const rules = asRecord(asRecord(value, path).rules, `${path} rules`);
   return Object.keys(rules).sort();
@@ -226,7 +291,7 @@ function normalizeL4Path(path: string): string {
 }
 
 /** An L4 def is `import ...; export const <name> = { ... } as const;` and then a type and a default export. The object is what sits between the first `= {` and the `} as const`. */
-function parseDefObject(text: string, path: string): unknown {
+export function parseDefObject(text: string, path: string): unknown {
   const opening = /\bexport const [A-Za-z0-9_]+\s*=\s*\{/u.exec(text);
   const end = text.lastIndexOf('} as const');
   if (!opening || end < opening.index) throw new Error(`buildDomain: ${path} has no "export const <name> = { ... } as const"`);
