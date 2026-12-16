@@ -270,12 +270,13 @@ async function storeCodeMap(
   const map = assembleCodeMap(catalog, built, actor);
   const errors = checkCodeBffMap(catalog, map);
   if (errors.length) throw new Error(errors.join('\n'));
-  const names = applyBffMap(catalog, map).units.map(unit => unit.name);
+  const builtUnits = applyBffMap(catalog, map);
+  const names = builtUnits.units.map(unit => unit.name);
   const prior = await readReport(project, moduleName);
   await writeReport(project, moduleName, {
     ...blankReport(moduleName, prior),
     bffMap: map,
-    notes,
+    notes: mergeNotes(prior?.notes ?? [], notes, builtUnits.notes),
     queue: names,
     units: [
       ...(prior?.units ?? []).filter(unit => unit.name !== MAP_UNIT),
@@ -428,10 +429,11 @@ export async function afterStageBffMap(
       const built = applyBffMap(catalog, parsed.map);
       const names = built.units.map(unit => unit.name);
       await remember(job.project, job.module, MAP_UNIT, job.attempt, model, spent, elapsed, 'accepted', []);
+      const prior = await readReport(job.project, job.module);
       await writeReport(job.project, job.module, {
-        ...blankReport(job.module, await readReport(job.project, job.module)),
+        ...blankReport(job.module, prior),
         bffMap: parsed.map,
-        notes: checked.notes,
+        notes: mergeNotes(prior?.notes ?? [], checked.notes, built.notes),
         queue: names,
       });
       await markMapDone(job.project, job.module);
@@ -873,6 +875,17 @@ async function setQueue(project: number, moduleName: string, queue: string[], de
     queue,
     ...(deferred ? { deferred } : {}),
   });
+}
+
+/** Keeps notes already on the report, then appends new ones once. */
+function mergeNotes(...groups: ReadonlyArray<readonly string[]>): string[] {
+  const out: string[] = [];
+  for (const group of groups) {
+    for (const note of group) {
+      if (!out.includes(note)) out.push(note);
+    }
+  }
+  return out;
 }
 
 function blankReport(moduleName: string, report: Stage3Report | null): Stage3Report {

@@ -82,6 +82,8 @@ interface EntityFieldMark {
   type: string;
   required: boolean;
   derived: boolean;
+  /** Stage 1 `indexed`. `id` and `version` never count as a scope filter field. */
+  indexed: boolean;
   writtenBy?: string;
 }
 
@@ -494,7 +496,7 @@ function readField(value: unknown): EntityFieldMark | null {
   if (typeof field.path !== 'string' || typeof field.type !== 'string') return null;
   const derived = field.derived === true;
   const writtenBy = typeof field.writtenBy === 'string' ? field.writtenBy : undefined;
-  return { path: field.path, type: field.type, required: field.required === true, derived, writtenBy };
+  return { path: field.path, type: field.type, required: field.required === true, derived, indexed: field.indexed === true, writtenBy };
 }
 
 function readErrors(value: Record<string, unknown>): ParsedError[] {
@@ -657,7 +659,12 @@ export interface MappedUsecaseUnit extends StageUsecaseUnitBase {
 export interface MappedUsecaseBuild {
   /** Scopes, then rules (alphabetical), then business. */
   units: MappedUsecaseUnit[];
+  /** One line per custom grant. Stage 3 appends these to `stage3.json` when the map is accepted. */
+  notes: string[];
 }
+
+/** Port functions that can take a filter criterion. A scope note names only these. */
+const SCOPE_FILTER_FUNCTIONS = ['locate_byColumn', 'listByForeignKey', 'locate_byText'] as const;
 
 const SCOPE_FOLDER = `${USECASE_FOLDER}/scopes`;
 const catalogFacts = new WeakMap<UsecaseCatalog, { facts: StageFacts; moduleName: string }>();
@@ -871,7 +878,26 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
       }),
     });
   }
-  return { units };
+  return { units, notes: scopeFilterNotes(catalog, facts) };
+}
+
+/** One note per custom grant. No field selector: indexed fields and filter functions, or in-memory. */
+function scopeFilterNotes(catalog: UsecaseCatalog, facts: StageFacts): string[] {
+  return catalog.scopes.map(scope => {
+    const entity = scope.entity;
+    const parsed = facts.entities.find(item => item.entityId === entity);
+    const indexedFields = (parsed?.fields ?? [])
+      .filter(field => field.indexed && field.path !== 'id' && field.path !== 'version')
+      .map(field => field.path);
+    const port = facts.ports.find(item => item.port === `${entity}Port`);
+    const filterFunctions = (port?.functions ?? [])
+      .map(fn => fn.name)
+      .filter((name): name is typeof SCOPE_FILTER_FUNCTIONS[number] => (SCOPE_FILTER_FUNCTIONS as readonly string[]).includes(name));
+    if (indexedFields.length === 0 || filterFunctions.length === 0) {
+      return `scope:${scope.grantId}: no indexed field of ${entity} with a filter function on the port; the filter runs in memory over what the caller reads`;
+    }
+    return `scope:${scope.grantId}: ${entity} has indexed fields [${indexedFields.join(', ')}] and filter functions [${filterFunctions.join(', ')}]; the criterion may go to the read`;
+  });
 }
 
 /** Unit key of a scope. The file name and the def `name` stay the grant id. */

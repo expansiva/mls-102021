@@ -437,6 +437,24 @@ function withActor(step: mls.msg.AIAgentStep): mls.msg.AIAgentStep {
   } as mls.msg.AIAgentStep;
 }
 
+test('d1_484 s9 r1: an accepted map keeps notes already on the report and adds the scope filter note', async () => {
+  const host = installStudio();
+  l4(host.files);
+  await recorded(host.files, ERRORS, PORTS);
+  const mapStep = await openStage(host.files);
+  const key = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' });
+  const doc = JSON.parse(host.files[key].content) as { notes: string[] };
+  doc.notes = ['kept from before'];
+  host.files[key].content = `${JSON.stringify(doc, null, 2)}\n`;
+  const agent = createAgent();
+  const ctx = context();
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), mapStep, 2);
+  await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withMap(mapStep, GOOD_MAP), 3);
+  const notes = report(host.files).notes;
+  assert.equal(notes[0], 'kept from before');
+  assert.equal(notes.includes('scope:seeOwn: no indexed field of Item with a filter function on the port; the filter runs in memory over what the caller reads'), true);
+});
+
 test('d1_484 s4: two refusals of the map stop the stage', async () => {
   const host = installStudio();
   l4(host.files);

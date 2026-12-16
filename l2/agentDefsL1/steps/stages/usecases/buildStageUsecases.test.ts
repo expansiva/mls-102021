@@ -656,6 +656,41 @@ void test('d1_484 s9: scope key, fixed contract facts, and one-port dependencies
   ]);
 });
 
+void test('d1_484 s9 r1: a custom grant notes an in-memory filter, or indexed fields with a filter function', () => {
+  const domain = stageFiles().filter(file => file.path.includes('layer_3_domain')).map(file => file.path.endsWith('/Item.defs.ts')
+    ? {
+      path: file.path,
+      text: wrap(`{
+        "artifactType": "l1DomainEntity",
+        "artifactId": "Item",
+        "data": { "fields": [
+          { "path": "id", "type": "string", "required": true, "indexed": true },
+          { "path": "version", "type": "number", "required": true, "indexed": true },
+          { "path": "sku", "type": "string", "required": true, "indexed": true },
+          { "path": "title", "type": "string", "required": true }
+        ] }
+      }`),
+    }
+    : file);
+  const catalog = buildUsecaseCatalog(inventory(), [
+    journey('stockBin', [
+      { stepId: 'keepBin', kind: 'act', entity: 'Item', effect: 'create', title: 'Keep', description: 'Keep the bin.' },
+    ]),
+  ], domain, [
+    stageFiles().find(file => file.path.endsWith('/Ports.defs.ts'))!,
+    stageFiles().find(file => file.path.includes('ItemPort'))!,
+  ]);
+  const mapped = applyBffMap(catalog, { routes: [], rules: [], scopes: [] });
+  assert.equal(
+    mapped.notes.includes('scope:seeOwn: Item has indexed fields [sku] and filter functions [locate_byColumn]; the criterion may go to the read'),
+    true,
+  );
+  assert.equal(
+    mapped.notes.includes('scope:zetaScope: no indexed field of Note with a filter function on the port; the filter runs in memory over what the caller reads'),
+    true,
+  );
+});
+
 function journey(journeyId: string, steps: Array<Record<string, string>>): { path: string; text: string } {
   return {
     path: `l4/${MODULE}/journeys/${journeyId}.defs.ts`,
