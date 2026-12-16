@@ -186,13 +186,6 @@ export interface StageUsecaseGatePort {
   writeFields?: readonly string[];
 }
 
-/** Whether an `applies` rule refuses, calculates, or both. Read by stage 3 (the gate). */
-export interface StageUsecaseAppliesFact {
-  ruleId: string;
-  refuses: boolean;
-  calculates: boolean;
-}
-
 /** Facts stage 3 passes to the gate. Read by stage 3. */
 export interface StageUsecaseGateFacts {
   ports: readonly StageUsecaseGatePort[];
@@ -200,7 +193,6 @@ export interface StageUsecaseGateFacts {
   fixedCodes: readonly string[];
   /** Rule ids of the module. */
   moduleRuleIds: readonly string[];
-  applies: readonly StageUsecaseAppliesFact[];
   /** Keys of `sessionActor` on `Ports.defs.ts`. Omitted facts use the stage 2 contract. */
   sessionActor?: readonly string[];
   /**
@@ -372,25 +364,10 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
 
   refuseActorFields(answer, actorFields, errors);
 
-  if (!scope) {
-    for (const ruleId of unit.rules.applies) {
-      const fact = facts.applies.find(item => item.ruleId === ruleId);
-      if (!fact) {
-        errors.push(`rule ${ruleId} has no applies fact`);
-        continue;
-      }
-      if (fact.refuses && !answer.checks.some(check => check.code === ruleId)) {
-        errors.push(`rule ${ruleId} refuses; add a check whose code is ${ruleId}`);
-      }
-      if (fact.calculates && !answer.computes.some(compute => compute.from === ruleId)) {
-        errors.push(`rule ${ruleId} calculates; add a compute whose from is ${ruleId}`);
-      }
-    }
-  } else {
-    for (const ruleId of unit.rules.applies) {
-      const cited = answer.computes.some(compute => compute.from === ruleId || compute.formula.includes(ruleId));
-      if (!cited) errors.push(`rule ${ruleId} is in applies; cite it in computes`);
-    }
+  for (const ruleId of unit.rules.applies) {
+    const cited = answer.checks.some(check => check.code === ruleId)
+      || answer.computes.some(compute => compute.from === ruleId);
+    if (!cited) errors.push(`rule ${ruleId} in applies is cited by no check code and no computes from`);
   }
 
   return errors;

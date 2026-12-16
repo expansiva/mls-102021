@@ -37,7 +37,6 @@ function facts(): StageUsecaseGateFacts {
     ],
     fixedCodes: ['missing'],
     moduleRuleIds: ['titleRule', 'sharedLimit'],
-    applies: [{ ruleId: 'titleRule', refuses: true, calculates: true }],
   };
 }
 
@@ -142,15 +141,6 @@ test('each refusal names what to fix', () => {
   paged.computes = [];
   paged.errors = [];
   cases.push({ label: 'page', unit: ruleUnit, answer: paged, match: /field page is HTTP form/ });
-
-  const noCheck = good();
-  noCheck.checks = [{ code: 'missing', category: 'notFound', when: 'the row is absent' }];
-  noCheck.errors = [];
-  cases.push({ label: 'refuses', answer: noCheck, match: /titleRule refuses/ });
-
-  const noCompute = good();
-  noCompute.computes = [];
-  cases.push({ label: 'calculates', answer: noCompute, match: /titleRule calculates/ });
 
   const looseCode = good();
   looseCode.checks = [
@@ -302,10 +292,7 @@ test('d1_484 s10: own rule, roles, unused input, i18nKey, and a module rule call
     dependencies: [],
     package: '',
   };
-  const ruleFacts: StageUsecaseGateFacts = {
-    ...facts(),
-    applies: [{ ruleId: 'sharedLimit', refuses: false, calculates: true }],
-  };
+  const ruleFacts: StageUsecaseGateFacts = facts();
   const own = good();
   own.writes = [];
   own.transaction = false;
@@ -400,4 +387,40 @@ test('d1_484 s10 r1: a write field path counts as using the input', () => {
   reading.transaction = false;
   reading.input = [...good().input, { name: 'nota', type: 'string', required: false }];
   assert.equal(checkStageUsecase(routeUnit(), facts(), reading).some(line => line.includes('input nota is not used')), true);
+});
+
+test('d1_484 s10 r3: an applies rule is cited by a check or a compute, and the rule sentence is not read', () => {
+  const unit = routeUnit();
+  const gate = facts();
+  const byCompute = good();
+  byCompute.checks = [{ code: 'missing', category: 'notFound', when: 'the row is absent' }];
+  byCompute.errors = [];
+  byCompute.computes = [{ field: 'title', from: 'titleRule', formula: 'a value' }];
+  const computeErrors = checkStageUsecase(unit, gate, byCompute);
+  assert.deepEqual(computeErrors, [], computeErrors.join('; '));
+
+  const byCheck = good();
+  byCheck.computes = [];
+  byCheck.checks = [
+    { code: 'missing', category: 'notFound', when: 'the row is absent' },
+    { code: 'titleRule', category: 'ruleViolation', when: 'the title is empty' },
+  ];
+  const checkErrors = checkStageUsecase(unit, gate, byCheck);
+  assert.deepEqual(checkErrors, [], checkErrors.join('; '));
+
+  const missing = good();
+  missing.checks = [{ code: 'missing', category: 'notFound', when: 'the row is absent' }];
+  missing.computes = [];
+  missing.errors = [];
+  const missingErrors = checkStageUsecase(unit, gate, missing);
+  assert.equal(missingErrors.some(line => line === 'rule titleRule in applies is cited by no check code and no computes from'), true, missingErrors.join('; '));
+
+  const sentence = 'keep the row when the actor may see it';
+  assert.equal(/\b[a-z]+\.[a-z]+\b/u.test(sentence), false);
+  assert.deepEqual(checkStageUsecase(unit, gate, byCompute), computeErrors);
+  assert.deepEqual(checkStageUsecase(unit, gate, byCheck), checkErrors);
+
+  assert.match(PROMPT, /Each rule in `rules\.applies` is applied here: refuse with a `checks` entry whose code is the rule id when the rule forbids the operation; compute with a `computes` entry whose `from` is the rule id when the rule yields a value or a warning\. A warning is a computed value, not a refusal\./);
+  assert.equal(PROMPT.includes('When that rule refuses'), false);
+  assert.equal(PROMPT.includes('When that rule calculates'), false);
 });

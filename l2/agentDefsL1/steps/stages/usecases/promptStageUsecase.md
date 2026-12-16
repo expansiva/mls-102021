@@ -13,7 +13,7 @@ Routes are context for how the use case is used. Do not map a route. `input` and
 
 An internal use case may take an id. It does not take HTTP form: `page`, `pageSize`, `hasMore`, `offset`, `version`, or a list envelope (`items`).
 
-A rule in `rules.applies` is applied here. When that rule refuses, add a `checks` entry whose `code` is the rule id. When that rule calculates, add a `computes` entry whose `from` is the rule id.
+Each rule in `rules.applies` is applied here: refuse with a `checks` entry whose code is the rule id when the rule forbids the operation; compute with a `computes` entry whose `from` is the rule id when the rule yields a value or a warning. A warning is a computed value, not a refusal.
 
 A rule in `rules.calls` and a grant in `scopes` are used only by calling that use case in `calls`. Do not copy the rule or the grant into reads, checks or formulas. An `l1Usecase` whose `scopes` is not empty calls at least one of those scope use cases.
 

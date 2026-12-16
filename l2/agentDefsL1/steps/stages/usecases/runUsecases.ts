@@ -746,7 +746,6 @@ function pendingNames(names: readonly string[], done: ReadonlySet<string>, repor
 
 function gateFacts(inventory: ModuleInventory, catalog: UsecaseCatalog, unit: MappedUsecaseUnit, ruleUsecases: readonly string[]): StageUsecaseGateFacts {
   const facts = catalogFactsOf(catalog);
-  const entityFields = facts?.entities.find(entity => entity.entityId === unit.entity)?.fields ?? [];
   return {
     ports: (facts?.ports ?? []).flatMap(port => port.functions.map(fn => ({
       port: port.port,
@@ -759,21 +758,7 @@ function gateFacts(inventory: ModuleInventory, catalog: UsecaseCatalog, unit: Ma
     sessionActor: facts?.sessionActor ?? [],
     ruleUsecases,
     moduleName: facts?.moduleName,
-    applies: unit.rules.applies.map(ruleId => {
-      const text = inventory.rules.find(rule => rule.ruleId === ruleId)?.text ?? '';
-      const calculates = derivedMention(text, entityFields);
-      return { ruleId, refuses: !calculates, calculates };
-    }),
   };
-}
-
-function derivedMention(text: string, fields: ReadonlyArray<{ path: string; derived: boolean }>): boolean {
-  for (const field of fields) {
-    if (!field.derived) continue;
-    const leaf = field.path.slice(field.path.lastIndexOf('.') + 1);
-    if (new RegExp(`\\b${leaf.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\b`, 'u').test(text)) return true;
-  }
-  return false;
 }
 
 function unwrittenCalls(unit: MappedUsecaseUnit, units: readonly MappedUsecaseUnit[], written: ReadonlySet<string>, calls: readonly string[]): string[] {
