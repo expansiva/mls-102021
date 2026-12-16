@@ -274,3 +274,20 @@ test('d1_480 s2: a stopped unit resumes alone', async () => {
     restore();
   }
 });
+
+test('d1_480 s2 r1: the command may come first (`/rebuild <module>`, `/stage <module> <n> [reopen]`) and means the same as the module first', async () => {
+  const host = installStudio();
+  const restore = bindStageRunner(1, async () => ({ files: [] }));
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'old', extension: '.txt' }, 'gone');
+  const first = await drive(`@@agentDefsL1 /rebuild ${MODULE}`);
+  restore();
+  assert.equal(first.status, 'completed');
+  assert.equal(stagesDoc(host.files).module, MODULE);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'old', extension: '.txt' })].status, 'deleted');
+  const second = await drive(`@@agentDefsL1 /stage ${MODULE} 2`);
+  assert.match(second.text, /stage 2 is not implemented yet|stage 1 is not recorded/u);
+  const bad = await drive(`@@agentDefsL1 /stage ${MODULE} 9`);
+  assert.match(bad.text, /Stage must be from 1 to 7/u);
+  const extra = await drive(`@@agentDefsL1 /rebuild ${MODULE} now`);
+  assert.match(extra.text, /Unexpected extra argument/u);
+});

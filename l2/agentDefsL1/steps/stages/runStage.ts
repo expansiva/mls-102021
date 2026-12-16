@@ -433,18 +433,19 @@ type Parsed =
 
 function parseCommand(value: string): Parsed {
   const tokens = tokenize(value);
+  // `/rebuild <module>` and `<module> /rebuild` are the same command; the arguments of `/stage` follow the module either way.
   const commandAt = tokens[0] === '/rebuild' || tokens[0] === '/stage' ? 0 : 1;
   const command = tokens[commandAt];
-  const moduleName = commandAt === 0 ? '' : tokens[0];
+  const moduleName = tokens[commandAt === 0 ? 1 : 0] ?? '';
   if (!moduleName) return { ok: false, message: 'Module is missing. Pass @@agentDefsL1 <module> /rebuild or /stage <n>.' };
   if (!/^[a-z][A-Za-z0-9]*$/u.test(moduleName)) return { ok: false, message: `Invalid module name: ${moduleName}` };
   if (command === '/rebuild') {
     if (tokens.length > 2) return { ok: false, message: `Unexpected extra argument: ${tokens.slice(2).join(' ')}.` };
     return { ok: true, command: 'rebuild', moduleName };
   }
-  const stageText = tokens[commandAt + 1] ?? '';
+  const stageText = tokens[2] ?? '';
   if (!/^[1-7]$/u.test(stageText)) return { ok: false, message: `Stage must be from 1 to 7. Got: ${stageText || '(missing)'}.` };
-  const extra = tokens.slice(commandAt + 2);
+  const extra = tokens.slice(3);
   if (extra.length > 1 || (extra.length === 1 && extra[0] !== 'reopen')) {
     return { ok: false, message: `Unexpected extra argument: ${extra.join(' ')}.` };
   }
