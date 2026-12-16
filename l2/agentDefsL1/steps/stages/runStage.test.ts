@@ -173,20 +173,23 @@ test('d1_480 s2: /rebuild deletes only l1/<module> and records stage 1', async (
   }
 });
 
-test('d1_480 s2: /stage 2 is not implemented, and a changed stage 1 file is named', async () => {
+test('d1_480 s2: /stage 3 is not implemented, and a changed stage 1 file is named', async () => {
   const host = installStudio();
   const restore = bindStageRunner(1, async () => ({ files: [{ path: 'layer_3_domain/note.txt', content: 'domain' }] }));
+  const restoreTwo = bindStageRunner(2, async () => ({ files: [{ path: 'layer_2_application/ports/p.txt', content: 'port' }] }));
   try {
     assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
-    const clean = await drive(`@@agentDefsL1 ${MODULE} /stage 2`);
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 2`)).status, 'completed');
+    const clean = await drive(`@@agentDefsL1 ${MODULE} /stage 3`);
     assert.equal(clean.status, 'failed');
-    assert.match(clean.text, /stage 2 is not implemented yet/);
+    assert.match(clean.text, /stage 3 is not implemented yet/);
     const note = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' })];
     note.content = 'edited';
-    const dirty = await drive(`@@agentDefsL1 ${MODULE} /stage 2`);
+    const dirty = await drive(`@@agentDefsL1 ${MODULE} /stage 3`);
     assert.equal(dirty.status, 'failed');
     assert.match(dirty.text, /stage 1 file changed: layer_3_domain\/note\.txt/);
   } finally {
+    restoreTwo();
     restore();
   }
 });
@@ -284,8 +287,8 @@ test('d1_480 s2 r1: the command may come first (`/rebuild <module>`, `/stage <mo
   assert.equal(first.status, 'completed');
   assert.equal(stagesDoc(host.files).module, MODULE);
   assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'old', extension: '.txt' })].status, 'deleted');
-  const second = await drive(`@@agentDefsL1 /stage ${MODULE} 2`);
-  assert.match(second.text, /stage 2 is not implemented yet|stage 1 is not recorded/u);
+  const second = await drive(`@@agentDefsL1 /stage ${MODULE} 3`);
+  assert.match(second.text, /stage 2 is not recorded|stage 1 is not recorded/u);
   const bad = await drive(`@@agentDefsL1 /stage ${MODULE} 9`);
   assert.match(bad.text, /Stage must be from 1 to 7/u);
   const extra = await drive(`@@agentDefsL1 /rebuild ${MODULE} now`);

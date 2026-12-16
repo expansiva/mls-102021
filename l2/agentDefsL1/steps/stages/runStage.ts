@@ -65,14 +65,21 @@ export type StageRunner = (request: StageRunRequest) => Promise<StageRunResult>;
 
 /**
  * Stage 1. The domain writer lives in `runDomain`: code only.
- * Read by `/rebuild` and `/stage 1`.
+ * Stage 2 lives in `runPorts`: code only.
+ * Read by `/rebuild` and `/stage`.
  */
 export async function runStage1(request: StageRunRequest): Promise<StageRunResult> {
   const { runDomainStage1 } = await import('/_102021_/l2/agentDefsL1/steps/stages/domain/runDomain.js');
   return runDomainStage1(request);
 }
 
-const runners = new Map<number, StageRunner>([[1, runStage1]]);
+/** Stage 2. The port writer lives in `runPorts`: code only. Read by `/stage 2`. */
+export async function runStage2(request: StageRunRequest): Promise<StageRunResult> {
+  const { runPortsStage2 } = await import('/_102021_/l2/agentDefsL1/steps/stages/ports/runPorts.js');
+  return runPortsStage2(request);
+}
+
+const runners = new Map<number, StageRunner>([[1, runStage1], [2, runStage2]]);
 
 /** Tests replace a stage writer and restore it. Production keeps `runStage1` on stage 1. */
 export function bindStageRunner(stage: number, runner: StageRunner | undefined): () => void {
