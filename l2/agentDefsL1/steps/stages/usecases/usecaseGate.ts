@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.ts" enhancement="_blank"/>
 
-import type { StageUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import { scopeContract, type StageUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 
 /** Written on the def by stage 3. The model does not send it. Read by stage 4 and the materializer. */
 export const STAGE_USECASE_SCHEMA = '2026-12-16-l1-usecase-v1';
@@ -196,6 +196,8 @@ export interface StageUsecaseGateFacts {
   /** Rule ids of the module. */
   moduleRuleIds: readonly string[];
   applies: readonly StageUsecaseAppliesFact[];
+  /** Keys of `sessionActor` on `Ports.defs.ts`. Omitted facts use the stage 2 contract. */
+  sessionActor?: readonly string[];
 }
 
 const MODEL_KEYS = ['input', 'output', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction'] as const;
@@ -240,6 +242,16 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
   }
 
   const scope = unit.artifactType === 'l1ScopeUsecase';
+  const actorFields = new Set(facts.sessionActor ?? ['mdmId', 'organization', 'roles']);
+  if (scope) {
+    if (answer.reads.length || answer.writes.length || answer.checks.length) {
+      errors.push('an l1ScopeUsecase filters records; reads, writes and checks stay empty');
+    }
+    const contract = scopeContract(unit.artifactType === 'l1ScopeUsecase' ? unit.entity : '');
+    if (!sameFields(answer.input, contract.input) || !sameFields(answer.output, contract.output)) {
+      errors.push(`scope input is records: ${contract.input[0]?.type ?? ''}; scope output is visible: ${contract.output[0]?.type ?? ''}`);
+    }
+  }
   if (!scope) {
     for (const read of answer.reads) {
       for (const arg of read.args) {
@@ -324,21 +336,61 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
     }
   }
 
-  for (const ruleId of unit.rules.applies) {
-    const fact = facts.applies.find(item => item.ruleId === ruleId);
-    if (!fact) {
-      errors.push(`rule ${ruleId} has no applies fact`);
-      continue;
+  refuseActorFields(answer, actorFields, errors);
+
+  if (!scope) {
+    for (const ruleId of unit.rules.applies) {
+      const fact = facts.applies.find(item => item.ruleId === ruleId);
+      if (!fact) {
+        errors.push(`rule ${ruleId} has no applies fact`);
+        continue;
+      }
+      if (fact.refuses && !answer.checks.some(check => check.code === ruleId)) {
+        errors.push(`rule ${ruleId} refuses; add a check whose code is ${ruleId}`);
+      }
+      if (fact.calculates && !answer.computes.some(compute => compute.from === ruleId)) {
+        errors.push(`rule ${ruleId} calculates; add a compute whose from is ${ruleId}`);
+      }
     }
-    if (fact.refuses && !answer.checks.some(check => check.code === ruleId)) {
-      errors.push(`rule ${ruleId} refuses; add a check whose code is ${ruleId}`);
-    }
-    if (fact.calculates && !answer.computes.some(compute => compute.from === ruleId)) {
-      errors.push(`rule ${ruleId} calculates; add a compute whose from is ${ruleId}`);
+  } else {
+    for (const ruleId of unit.rules.applies) {
+      const cited = answer.computes.some(compute => compute.from === ruleId || compute.formula.includes(ruleId));
+      if (!cited) errors.push(`rule ${ruleId} is in applies; cite it in computes`);
     }
   }
 
   return errors;
+}
+
+function sameFields(
+  got: ReadonlyArray<{ name: string; type: string; required: boolean }>,
+  expected: ReadonlyArray<{ name: string; type: string; required: true }>,
+): boolean {
+  if (got.length !== expected.length) return false;
+  return expected.every((field, index) => {
+    const item = got[index];
+    return !!item && item.name === field.name && item.type === field.type && item.required === true;
+  });
+}
+
+function refuseActorFields(answer: StageUsecaseAnswer, allowed: ReadonlySet<string>, errors: string[]): void {
+  const texts = [
+    ...answer.reads.flatMap(read => read.args),
+    ...answer.calls.flatMap(call => call.args),
+    ...answer.checks.map(check => check.when),
+    ...answer.computes.map(compute => compute.formula),
+    ...answer.errors.map(error => error.defaultTextEn),
+  ];
+  const seen = new Set<string>();
+  for (const text of texts) {
+    for (const match of text.matchAll(/(?:^|[^A-Za-z0-9_])(?:actor|sessionActor)\.([A-Za-z_][A-Za-z0-9_]*)/gu)) {
+      const field = match[1] ?? '';
+      if (!field || allowed.has(field) || seen.has(field)) continue;
+      seen.add(field);
+      const listed = [...allowed].join(', ') || '(none)';
+      errors.push(`actor.${field} is not on sessionActor (${listed})`);
+    }
+  }
 }
 
 function fromIsAllowed(from: string, unit: StageUsecaseUnit, answer: StageUsecaseAnswer): boolean {

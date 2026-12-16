@@ -13,7 +13,11 @@ import {
   buildBffMap,
   buildUsecaseCatalog,
   checkActorRules,
+  catalogFactsOf,
   checkCodeBffMap,
+  dependenciesForAnswer,
+  scopeContract,
+  usecaseRel,
   WRITE_ACTOR_RULES,
   WRITE_ACTOR_RULES_PARAMETERS,
   type ActorRuleLink,
@@ -493,12 +497,12 @@ export async function afterStageUsecase(
     const unit = loaded.units.find(item => item.name === job.unit);
     if (!unit) throw new Error(`runUsecases: ${job.module} has no unit ${job.unit}`);
     const ordering = unwrittenCalls(unit, loaded.units, await writtenNames(job.project, job.module), parsedCalls(step));
-    const gateErrors = answerGateErrors(step, unit, gateFacts(loaded.inventory, loaded.units, unit));
+    const gateErrors = answerGateErrors(step, unit, gateFacts(loaded.inventory, loaded.catalog, unit));
     const orderingOnly = isOrderingOnly(job, ordering, gateErrors);
     const errors = orderingOnly ? ordering : [...ordering, ...gateErrors];
     if (!errors.length) {
       const answer = parsedAnswer(step);
-      const text = renderDef(job.project, job.module, unit, answer);
+      const text = renderDef(job.project, job.module, unit, answer, dependenciesForAnswer(loaded.catalog, unit, answer));
       const rel = unitRel(unit);
       await writeText(locate(job.project, job.module, rel), text);
       await recordAccepted(job.project, job.module, rel, text, unit.name, loaded.units.map(item => item.name));
@@ -596,12 +600,12 @@ function calledNames(unit: MappedUsecaseUnit): string[] {
   return [...unit.rules.calls, ...unit.scopes];
 }
 
-async function load(project: number, moduleName: string): Promise<{ inventory: ModuleInventory; units: MappedUsecaseUnit[] }> {
+async function load(project: number, moduleName: string): Promise<{ inventory: ModuleInventory; catalog: UsecaseCatalog; units: MappedUsecaseUnit[] }> {
   const inventory = await readInventoryFromStor(project, moduleName);
   const report = await readReport(project, moduleName);
   if (!report?.bffMap) throw new Error(`runUsecases: ${moduleName} has no accepted BFF map`);
   const catalog = await readCatalog(project, moduleName);
-  return { inventory, units: applyBffMap(catalog, report.bffMap).units };
+  return { inventory, catalog, units: applyBffMap(catalog, report.bffMap).units };
 }
 
 async function readCatalog(project: number, moduleName: string): Promise<UsecaseCatalog> {
@@ -666,53 +670,31 @@ function pendingNames(names: readonly string[], done: ReadonlySet<string>, repor
   return queued;
 }
 
-function gateFacts(inventory: ModuleInventory, units: readonly MappedUsecaseUnit[], unit: MappedUsecaseUnit): StageUsecaseGateFacts {
-  const ports = portFacts(unit.package);
+function gateFacts(inventory: ModuleInventory, catalog: UsecaseCatalog, unit: MappedUsecaseUnit): StageUsecaseGateFacts {
+  const facts = catalogFactsOf(catalog);
+  const entityFields = facts?.entities.find(entity => entity.entityId === unit.entity)?.fields ?? [];
   return {
-    ports,
-    fixedCodes: fixedCodes(unit.package),
+    ports: (facts?.ports ?? []).flatMap(port => port.functions.map(fn => ({
+      port: port.port,
+      function: fn.name,
+      ...(fn.writeFields ? { writeFields: fn.writeFields } : {}),
+    }))),
+    fixedCodes: facts?.errorCodes ?? [],
     moduleRuleIds: inventory.rules.map(rule => rule.ruleId),
+    sessionActor: facts?.sessionActor ?? [],
     applies: unit.rules.applies.map(ruleId => {
       const text = inventory.rules.find(rule => rule.ruleId === ruleId)?.text ?? '';
-      const calculates = derivedMention(text, unit.package);
+      const calculates = derivedMention(text, entityFields);
       return { ruleId, refuses: !calculates, calculates };
     }),
   };
 }
 
-/** Port lines of the package. The gate checks the same functions stage 2 wrote. */
-function portFacts(packText: string): StageUsecaseGateFacts['ports'] {
-  const lines = packText.split('\n');
-  const ports: Array<StageUsecaseGateFacts['ports'][number]> = [];
-  for (let index = 0; index < lines.length; index += 1) {
-    const match = /^port (\S+)\.(\S+)/u.exec(lines[index] ?? '');
-    if (!match) continue;
-    const row: { port: string; function: string; writeFields?: readonly string[] } = { port: match[1] ?? '', function: match[2] ?? '' };
-    for (let next = index + 1; next < lines.length && lines[next] !== ''; next += 1) {
-      const write = /^writeFields: (\[[^\]]*\])/u.exec(lines[next] ?? '');
-      if (!write) continue;
-      const parsed: unknown = JSON.parse(write[1] ?? '[]');
-      if (Array.isArray(parsed)) row.writeFields = parsed.filter((item): item is string => typeof item === 'string');
-    }
-    ports.push(row);
-  }
-  return ports;
-}
-
-function fixedCodes(packText: string): string[] {
-  const codes: string[] = [];
-  for (const line of packText.split('\n')) {
-    const match = /^error (\S+) /u.exec(line);
-    if (match?.[1]) codes.push(match[1]);
-  }
-  return codes;
-}
-
-function derivedMention(text: string, packText: string): boolean {
-  for (const line of packText.split('\n')) {
-    const match = /^field \S+\.(\S+) .* derived/u.exec(line);
-    if (!match?.[1]) continue;
-    if (new RegExp(`\\b${match[1].replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\b`, 'u').test(text)) return true;
+function derivedMention(text: string, fields: ReadonlyArray<{ path: string; derived: boolean }>): boolean {
+  for (const field of fields) {
+    if (!field.derived) continue;
+    const leaf = field.path.slice(field.path.lastIndexOf('.') + 1);
+    if (new RegExp(`\\b${leaf.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\b`, 'u').test(text)) return true;
   }
   return false;
 }
@@ -756,7 +738,7 @@ async function writtenNames(project: number, moduleName: string): Promise<Set<st
     const rel = relative(moduleName, file);
     if (!rel.startsWith(`${USECASE_FOLDER}/`) || !rel.endsWith('.defs.ts')) continue;
     const base = rel.slice(USECASE_FOLDER.length + 1, -'.defs.ts'.length);
-    names.add(base.startsWith('scopes/') ? base.slice('scopes/'.length) : base);
+    names.add(base.startsWith('scopes/') ? `scope:${base.slice('scopes/'.length)}` : base);
   }
   return names;
 }
@@ -764,7 +746,7 @@ async function writtenNames(project: number, moduleName: string): Promise<Set<st
 async function writtenBodies(project: number, moduleName: string, names: readonly string[]): Promise<string[]> {
   const lines: string[] = [];
   for (const name of names) {
-    const rel = `${USECASE_FOLDER}/${name}.defs.ts`;
+    const rel = usecaseRel(name);
     const text = await readRel(project, moduleName, rel);
     if (text === undefined) continue;
     lines.push(`${name} output: ${outputOf(text)}`);
@@ -792,21 +774,23 @@ function parseDef(text: string): Record<string, unknown> | null {
 }
 
 function unitRel(unit: MappedUsecaseUnit): string {
-  if (unit.artifactType === 'l1ScopeUsecase') return `${USECASE_FOLDER}/scopes/${unit.name}.defs.ts`;
-  return `${USECASE_FOLDER}/${unit.name}.defs.ts`;
+  if (unit.artifactType === 'l1ScopeUsecase') return usecaseRel(`scope:${unit.grant ?? unit.name}`);
+  return usecaseRel(unit.name);
 }
 
-function renderDef(project: number, moduleName: string, unit: MappedUsecaseUnit, answer: StageUsecaseAnswer): string {
+function renderDef(project: number, moduleName: string, unit: MappedUsecaseUnit, answer: StageUsecaseAnswer, dependencies: readonly string[]): string {
+  const scope = unit.artifactType === 'l1ScopeUsecase';
+  const contract = scope ? scopeContract(unit.entity ?? '') : null;
   const body: Record<string, unknown> = {
     schemaVersion: STAGE_USECASE_SCHEMA,
     artifactType: unit.artifactType,
-    name: unit.name,
+    name: scope ? (unit.grant ?? unit.name) : unit.name,
     rules: unit.rules,
     scopes: unit.scopes,
     events: unit.events,
-    dependencies: unit.dependencies.map(path => qualifyDependency(project, moduleName, path)),
-    input: answer.input,
-    output: answer.output,
+    dependencies: dependencies.map(path => qualifyDependency(project, moduleName, path)),
+    input: contract ? contract.input : answer.input,
+    output: contract ? contract.output : answer.output,
     reads: answer.reads,
     writes: answer.writes,
     calls: answer.calls,

@@ -21,7 +21,7 @@ function routeUnit(): StageUsecaseUnit {
     artifactType: 'l1Usecase',
     serves: ['shelf.desk.saveItem'],
     rules: { applies: ['titleRule'], calls: ['sharedLimit'] },
-    scopes: ['seeOwn'],
+    scopes: ['scope:seeOwn'],
     events: [],
     dependencies: [],
     package: '',
@@ -51,7 +51,7 @@ function good(): StageUsecaseAnswer {
     writes: [{ port: 'ItemPort', function: 'update', fields: ['title'] }],
     calls: [
       { usecase: 'sharedLimit', args: ['id'] },
-      { usecase: 'seeOwn', args: ['id'] },
+      { usecase: 'scope:seeOwn', args: ['id'] },
     ],
     checks: [
       { code: 'missing', category: 'notFound', when: 'the row is absent' },
@@ -79,6 +79,8 @@ test('the prompt has no status number', () => {
   assert.match(PROMPT, /<!-- modelType: reasoning -->/);
   assert.match(PROMPT, /<!-- reasoningEffort: high -->/);
   assert.match(PROMPT, /A scope applies the rules listed in its own `rules\.applies`; it never calls them\./);
+  assert.match(PROMPT, /Write only `computes`/);
+  assert.match(PROMPT, /fixed `NOT_FOUND`/);
   assert.equal(/vehicle|fleet|frota|todo\//i.test(PROMPT), false);
 });
 
@@ -96,12 +98,12 @@ test('each refusal names what to fix', () => {
   cases.push({ label: 'writeFields', answer: badField, match: /note is not in writeFields/ });
 
   const outside = good();
-  outside.calls = [{ usecase: 'otherRule', args: [] }, { usecase: 'seeOwn', args: ['id'] }];
+  outside.calls = [{ usecase: 'otherRule', args: [] }, { usecase: 'scope:seeOwn', args: ['id'] }];
   cases.push({ label: 'call', answer: outside, match: /otherRule is not in rules.calls or scopes/ });
 
   const noScope = good();
   noScope.calls = [{ usecase: 'sharedLimit', args: ['id'] }];
-  cases.push({ label: 'scope', answer: noScope, match: /call at least one scope use case: seeOwn/ });
+  cases.push({ label: 'scope', answer: noScope, match: /call at least one scope use case: scope:seeOwn/ });
 
   const actorRead = good();
   actorRead.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['actor.roles'] }];
@@ -178,7 +180,7 @@ test('each refusal names what to fix', () => {
   const readOnly = good();
   readOnly.writes = [];
   readOnly.transaction = false;
-  readOnly.calls = [{ usecase: 'seeOwn', args: ['id'] }];
+  readOnly.calls = [{ usecase: 'scope:seeOwn', args: ['id'] }];
   const readOnlyErrors = checkStageUsecase(unit, base, readOnly);
   assert.deepEqual(readOnlyErrors, [], `read-only with transaction false should pass: ${readOnlyErrors.join('; ')}`);
 
@@ -187,7 +189,7 @@ test('each refusal names what to fix', () => {
   cases.push({ label: 'accent', answer: accent, match: /formula has an accent/ });
 
   const scopeActor: StageUsecaseUnit = {
-    name: 'seeOwn',
+    name: 'scope:seeOwn',
     artifactType: 'l1ScopeUsecase',
     grant: 'seeOwn',
     entity: 'Item',
@@ -198,16 +200,39 @@ test('each refusal names what to fix', () => {
     package: '',
   };
   const scopeAnswer = good();
-  scopeAnswer.input = [{ name: 'rowId', type: 'string', required: true }];
+  scopeAnswer.input = [{ name: 'records', type: 'ItemRow[]', required: true }];
+  scopeAnswer.output = [{ name: 'visible', type: 'ItemRow[]', required: true }];
   scopeAnswer.calls = [];
   scopeAnswer.writes = [];
   scopeAnswer.transaction = false;
-  scopeAnswer.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['sessionActor'] }];
-  scopeAnswer.checks = [{ code: 'missing', category: 'notFound', when: 'actor has no row' }];
-  scopeAnswer.computes = [];
+  scopeAnswer.reads = [];
+  scopeAnswer.checks = [];
+  scopeAnswer.computes = [{ field: 'visible', from: 'default:visible', formula: 'rows of actor.mdmId' }];
   scopeAnswer.errors = [];
   const scopeErrors = checkStageUsecase(scopeActor, base, scopeAnswer);
-  assert.deepEqual(scopeErrors, [], `scope actor should pass: ${scopeErrors.join('; ')}`);
+  assert.deepEqual(scopeErrors, [], `scope contract should pass: ${scopeErrors.join('; ')}`);
+  const scopeReads = good();
+  scopeReads.input = [{ name: 'records', type: 'ItemRow[]', required: true }];
+  scopeReads.output = [{ name: 'visible', type: 'ItemRow[]', required: true }];
+  scopeReads.calls = [];
+  scopeReads.writes = [];
+  scopeReads.transaction = false;
+  scopeReads.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['id'] }];
+  scopeReads.checks = [];
+  scopeReads.computes = [{ field: 'visible', from: 'default:visible', formula: 'keep' }];
+  scopeReads.errors = [];
+  cases.push({ label: 'scope reads', unit: scopeActor, answer: scopeReads, match: /reads, writes and checks stay empty/ });
+  const actorId = good();
+  actorId.input = [{ name: 'records', type: 'ItemRow[]', required: true }];
+  actorId.output = [{ name: 'visible', type: 'ItemRow[]', required: true }];
+  actorId.calls = [];
+  actorId.writes = [];
+  actorId.transaction = false;
+  actorId.reads = [];
+  actorId.checks = [];
+  actorId.computes = [{ field: 'visible', from: 'default:visible', formula: 'actor.id' }];
+  actorId.errors = [];
+  cases.push({ label: 'actor.id', unit: scopeActor, answer: actorId, match: /actor\.id is not on sessionActor/ });
 
   const categories = good();
   categories.errors = [
@@ -217,6 +242,15 @@ test('each refusal names what to fix', () => {
     { code: 'missing', category: 'notFound', when: 'the row is not found' },
     { code: 'titleRule', category: 'forbidden', when: 'the title is empty' },
   ];
+  const foundCode = good();
+  foundCode.checks = [
+    { code: 'NOT_FOUND', category: 'notFound', when: 'the row is absent' },
+    { code: 'titleRule', category: 'ruleViolation', when: 'the title is empty' },
+  ];
+  const withFound = { ...base, fixedCodes: [...base.fixedCodes, 'NOT_FOUND'] };
+  const foundErrors = checkStageUsecase(unit, withFound, foundCode);
+  assert.deepEqual(foundErrors, [], `NOT_FOUND should pass: ${foundErrors.join('; ')}`);
+
   const categoryErrors = checkStageUsecase(unit, base, categories);
   assert.deepEqual(categoryErrors, [], `forbidden and notFound should pass: ${categoryErrors.join('; ')}`);
 

@@ -212,6 +212,20 @@ async function openStage(files: Record<string, StoredFile>): Promise<mls.msg.AIA
   return planted.step as mls.msg.AIAgentStep;
 }
 
+function scopeBody(): StageUsecaseAnswer {
+  return {
+    input: [{ name: 'records', type: 'ItemRow[]', required: true }],
+    output: [{ name: 'visible', type: 'ItemRow[]', required: true }],
+    reads: [],
+    writes: [],
+    calls: [],
+    checks: [],
+    computes: [{ field: 'visible', from: 'default:visible', formula: 'rows of actor.mdmId' }],
+    errors: [],
+    transaction: false,
+  };
+}
+
 function emptyAnswer(): StageUsecaseAnswer {
   return {
     input: [],
@@ -272,18 +286,19 @@ test('d1_482 s3: units open in order and a good answer stores the def and its ha
   l4(host.files);
   await recorded(host.files, ERRORS, PORTS);
   const first = await acceptMap(host.files);
-  assert.deepEqual(jobOf(first).queue, ['seeOwn', 'earlyRule', 'lateRule', 'ping']);
+  assert.deepEqual(jobOf(first).queue, ['scope:seeOwn', 'earlyRule', 'lateRule', 'ping']);
   const agent = createAgent();
   const ctx = context();
   const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), first, 2);
   assert.equal(prepared.some(intent => intent.type === 'prompt_ready'), true);
-  const done = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(first, emptyAnswer()), 3);
+  const done = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(first, scopeBody()), 3);
   assert.equal(done.find(intent => intent.type === 'update-status')?.status, 'completed');
   const file = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases/scopes`, shortName: 'seeOwn', extension: '.defs.ts' })];
   assert.match(file.content, /"artifactType": "l1ScopeUsecase"/);
   assert.match(file.content, /"grant": "seeOwn"/);
+  assert.match(file.content, /"name": "seeOwn"/);
   const stage = stagesDoc(host.files).stages.find(item => item.n === 3);
-  assert.deepEqual(stage?.unitsDone, ['bffMap', 'seeOwn']);
+  assert.deepEqual(stage?.unitsDone, ['bffMap', 'scope:seeOwn']);
   assert.equal(stage?.files[0]?.sha256, await sha256Hex(file.content));
   assert.equal(stage?.complete, false);
   const next = done.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
@@ -304,9 +319,9 @@ test('d1_482 s3: a refusal is repaired once', async () => {
   assert.equal(jobOf(repair!.step as mls.msg.AIAgentStep).attempt, 2);
   assert.match(jobOf(repair!.step as mls.msg.AIAgentStep).queue.join(','), /seeOwn/);
   await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), repair!.step as mls.msg.AIAgentStep, 4);
-  const fixed = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(repair!.step as mls.msg.AIAgentStep, emptyAnswer()), 5);
+  const fixed = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(repair!.step as mls.msg.AIAgentStep, scopeBody()), 5);
   assert.equal(fixed.find(intent => intent.type === 'update-status')?.status, 'completed');
-  const seeOwnRow = report(host.files).units.find(unit => unit.name === 'seeOwn');
+  const seeOwnRow = report(host.files).units.find(unit => unit.name === 'scope:seeOwn');
   assert.equal(seeOwnRow?.calls, 2);
   assert.equal(seeOwnRow?.attempts?.length, 2);
   assert.equal(seeOwnRow?.attempts?.[0]?.n, 1);
@@ -324,7 +339,7 @@ test('d1_482 s3: two refusals stop the stage and keep what was already written',
   const agent = createAgent();
   const ctx = context();
   await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), seeOwn, 2);
-  const accepted = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(seeOwn, emptyAnswer()), 3);
+  const accepted = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(seeOwn, scopeBody()), 3);
   const planted = accepted.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step')!.step as mls.msg.AIAgentStep;
   const badAnswer = { ...emptyAnswer(), note: 'x' } as StageUsecaseAnswer;
   await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), planted, 4);
@@ -337,7 +352,7 @@ test('d1_482 s3: two refusals stop the stage and keep what was already written',
   assert.match(status?.traceMsg || '', /failed:/);
   assert.equal(stopped.some(intent => intent.type === 'add-step'), false);
   assert.equal(stagesDoc(host.files).stages.find(item => item.n === 3)?.complete, false);
-  assert.equal(stagesDoc(host.files).stages.find(item => item.n === 3)?.unitsDone?.includes('seeOwn'), true);
+  assert.equal(stagesDoc(host.files).stages.find(item => item.n === 3)?.unitsDone?.includes('scope:seeOwn'), true);
   assert.equal(report(host.files).units.find(unit => unit.name === 'earlyRule')?.gate, 'refused');
 });
 
@@ -447,7 +462,7 @@ test('d1_484 s4: two refusals of the map stop the stage', async () => {
 test('d1_484 s4: resume skips an accepted map and units already done', async () => {
   const host = installStudio();
   l4(host.files);
-  await recorded(host.files, ERRORS, PORTS, { unitsDone: ['bffMap', 'seeOwn'], complete: false });
+  await recorded(host.files, ERRORS, PORTS, { unitsDone: ['bffMap', 'scope:seeOwn'], complete: false });
   seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({
     generatedBy: 'agentDefsL1', module: MODULE, units: [{ name: 'bffMap', model: 'test-model', cost: 0.01, calls: 1, ms: 3, gate: 'accepted', errors: [], attempts: [] }],
     cost: 0.01, calls: 1, notes: ['rule extra has no use case'], bffMap: GOOD_MAP, task: 'task-1', taskCalls: 1, queue: ['earlyRule', 'lateRule', 'ping'], deferred: [],
@@ -460,7 +475,7 @@ test('d1_484 s4: resume skips an accepted map and units already done', async () 
   const planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
   assert.equal(planted?.step.planning?.planId, 'stage3-usecase');
   assert.equal(jobOf(planted!.step as mls.msg.AIAgentStep).unit, 'earlyRule');
-  assert.equal(jobOf(planted!.step as mls.msg.AIAgentStep).queue.includes('seeOwn'), false);
+  assert.equal(jobOf(planted!.step as mls.msg.AIAgentStep).queue.includes('scope:seeOwn'), false);
   assert.equal(jobOf(planted!.step as mls.msg.AIAgentStep).queue.includes('bffMap'), false);
   assert.equal(report(host.files).notes[0], 'rule extra has no use case');
 });
@@ -506,7 +521,7 @@ test('d1_482 s3: a rule use case that calls one not written yet moves to the end
   const agent = createAgent();
   const ctx = context();
   await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), seeOwn, 2);
-  const afterSee = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(seeOwn, emptyAnswer()), 3);
+  const afterSee = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(seeOwn, scopeBody()), 3);
   const early = afterSee.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step')!.step as mls.msg.AIAgentStep;
   await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), early, 4);
   const deferred = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(early, { ...emptyAnswer(), calls: [{ usecase: 'lateRule', args: [] }] }), 5);

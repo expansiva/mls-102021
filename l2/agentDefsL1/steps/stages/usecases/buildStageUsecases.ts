@@ -107,9 +107,25 @@ interface StageFacts {
   errorsPath: string;
   errors: ParsedError[];
   portsPath: string;
+  /** Keys of `data.sessionActor` on `Ports.defs.ts`. The stage 2 contract is the fallback. */
+  sessionActor: string[];
   ports: ParsedPort[];
   events: StagePortsEvent[];
   entities: ParsedEntity[];
+}
+
+/** Fields stage 2 writes on `sessionActor` when a fixture omits the object. */
+const SESSION_ACTOR_FIELDS = ['mdmId', 'organization', 'roles'] as const;
+
+/** Facts of a catalog, for the gate. The gate does not read them back from the package text. */
+export interface CatalogFacts {
+  moduleName: string;
+  errorsPath: string;
+  errorCodes: readonly string[];
+  portsPath: string;
+  sessionActor: readonly string[];
+  ports: ReadonlyArray<{ path: string; port: string; functions: StagePortFunction[] }>;
+  entities: ReadonlyArray<{ path: string; entityId: string; fields: ReadonlyArray<{ path: string; derived: boolean }> }>;
 }
 
 const USECASE_FOLDER = folderFor('usecase').folder;
@@ -447,7 +463,19 @@ function readFacts(files: readonly StageUsecaseSourceFile[]): StageFacts {
   if (!portsPath) throw new Error('buildStageUsecases: Ports.defs.ts is missing');
   entities.sort((a, b) => a.entityId.localeCompare(b.entityId, 'en'));
   ports.sort((a, b) => a.port.localeCompare(b.port, 'en'));
-  return { errorsPath, errors, portsPath, ports, events, entities };
+  const portsFile = files.find(file => stripProject(file.path) === portsPath);
+  const sessionActor = portsFile ? readSessionActor(tryParse(portsFile.text)) : [...SESSION_ACTOR_FIELDS];
+  return { errorsPath, errors, portsPath, sessionActor, ports, events, entities };
+}
+
+function readSessionActor(value: Record<string, unknown> | null): string[] {
+  if (!value) return [...SESSION_ACTOR_FIELDS];
+  const data = value.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return [...SESSION_ACTOR_FIELDS];
+  const actor = (data as Record<string, unknown>).sessionActor;
+  if (!actor || typeof actor !== 'object' || Array.isArray(actor)) return [...SESSION_ACTOR_FIELDS];
+  const keys = Object.keys(actor);
+  return keys.length ? keys : [...SESSION_ACTOR_FIELDS];
 }
 
 function readEntity(path: string, value: Record<string, unknown>): ParsedEntity {
@@ -593,6 +621,10 @@ export interface CatalogRoute {
   rules: string[];
   access: { actors: string[]; grants: string[]; scope: string };
   jsdoc?: { purpose?: string; input?: string; processing?: string; output?: string };
+  /** Route input type, context for the package. */
+  input: string;
+  /** Route output type, context for the package. */
+  output: string;
   /** Set when `kind` is `cmd` and `writes` matches an `act` of the same entity and effect. */
   preUsecase?: string;
 }
@@ -746,14 +778,16 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
   const units: MappedUsecaseUnit[] = [];
   for (const grantId of scopeIds) {
     const scope = scopeById.get(grantId);
+    const key = scopeUnitKey(grantId);
     const routeIds = routesOf(scopeCallers.get(grantId) ?? []);
-    const applies = sortIds(appliesOf.get(grantId));
-    const calls = sortIds(callsOf.get(grantId));
+    const applies = sortIds(appliesOf.get(key));
+    const calls = sortIds(callsOf.get(key));
+    const entity = scope?.entity ?? '';
     units.push({
-      name: grantId,
+      name: key,
       artifactType: 'l1ScopeUsecase',
       grant: grantId,
-      entity: scope?.entity ?? '',
+      entity,
       rules: { applies, calls },
       scopes: [],
       events: eventsFor(routeIds, routeById, facts),
@@ -761,7 +795,8 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
       dependencies: dependencyList(baseDeps, calls, []),
       package: renderMappedPackage({
         facts,
-        header: [`scope ${grantId}`, `entity: ${scope?.entity ?? ''}`, scope?.sentence ?? ''],
+        entity,
+        header: [`scope ${key}`, `grant: ${grantId}`, `entity: ${entity}`, scope?.sentence ?? ''],
         routeIds,
         routeById,
         applies: applies.map(ruleId => ({ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' })),
@@ -772,9 +807,11 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
   for (const ruleId of sharedRules) {
     const callers = ruleCallers.get(ruleId) ?? [];
     const routeIds = routesOf(callers.filter(name => businessSet.has(name)));
+    const entity = ruleById.get(ruleId)?.entity ?? '';
     units.push({
       name: ruleId,
       artifactType: 'l1RuleUsecase',
+      entity,
       rules: { applies: [], calls: [] },
       scopes: [],
       events: [],
@@ -782,7 +819,8 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
       dependencies: baseDeps,
       package: renderMappedPackage({
         facts,
-        header: [`rule ${ruleId}`, `entity: ${ruleById.get(ruleId)?.entity ?? ''}`, ruleById.get(ruleId)?.sentence ?? ''],
+        entity,
+        header: [`rule ${ruleId}`, `entity: ${entity}`, ruleById.get(ruleId)?.sentence ?? ''],
         routeIds,
         routeById,
         applies: [],
@@ -792,11 +830,12 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
   }
   for (const name of businessNames) {
     const routeIds = usedBy.get(name) ?? [];
-    const scopes = sortIds(scopeIds.filter(grantId => (scopeCallers.get(grantId) ?? []).includes(name)));
+    const scopes = sortIds(scopeIds.filter(grantId => (scopeCallers.get(grantId) ?? []).includes(name)).map(grantId => scopeUnitKey(grantId)));
     const applies = sortIds(appliesOf.get(name));
     const calls = sortIds(callsOf.get(name));
     const journey = journeyByName.get(name);
     const capacity = capacityByName.get(name);
+    const entity = journey?.entity ?? capacity?.entity ?? '';
     const header = journey
       ? [
         `usecase ${name}`,
@@ -815,6 +854,7 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
     units.push({
       name,
       artifactType: 'l1Usecase',
+      entity,
       rules: { applies, calls },
       scopes,
       events: eventsFor(routeIds, routeById, facts),
@@ -822,6 +862,7 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
       dependencies: dependencyList(baseDeps, calls, scopes),
       package: renderMappedPackage({
         facts,
+        entity,
         header,
         routeIds,
         routeById,
@@ -833,13 +874,19 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
   return { units };
 }
 
-/** A `scope:` token is a grant. A bare name is a business use case when one exists, otherwise a grant. */
+/** Unit key of a scope. The file name and the def `name` stay the grant id. */
+export function scopeUnitKey(grantId: string): string {
+  return `scope:${bareScopeId(grantId)}`;
+}
+
+/** A `scope:` token is the scope unit. A bare name is a business use case when one exists, otherwise a scope. */
 function mapName(token: string, business: ReadonlySet<string>, scopes: ReadonlyMap<string, string[]>): string {
   if (token.startsWith('scope:')) {
     const grantId = token.slice('scope:'.length);
-    return scopes.has(grantId) ? grantId : '';
+    return scopes.has(grantId) ? scopeUnitKey(grantId) : '';
   }
-  if (business.has(token) || scopes.has(token)) return token;
+  if (business.has(token)) return token;
+  if (scopes.has(token)) return scopeUnitKey(token);
   return '';
 }
 
@@ -890,6 +937,8 @@ function catalogRoute(route: InventoryRoute, byAct: ReadonlyMap<string, string>)
     writes,
     rules: route.route.rules,
     access: route.route.access,
+    input: route.route.input,
+    output: route.route.output,
     jsdoc: route.route.jsdoc
       ? {
         purpose: route.route.jsdoc.purpose,
@@ -1009,9 +1058,15 @@ function eventsFor(
 
 function dependencyList(baseDeps: readonly string[], calls: readonly string[], scopes: readonly string[]): string[] {
   const paths = [...baseDeps];
-  for (const name of calls) paths.push(`${USECASE_FOLDER}/${name}.defs.ts`);
-  for (const grantId of scopes) paths.push(`${SCOPE_FOLDER}/${grantId}.defs.ts`);
+  for (const name of calls) paths.push(usecaseRel(name));
+  for (const grantId of scopes) paths.push(usecaseRel(grantId));
   return [...new Set(paths)].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+/** File of a called use case. A scope key keeps the grant id in `scopes/`. */
+export function usecaseRel(name: string): string {
+  if (name.startsWith('scope:')) return `${SCOPE_FOLDER}/${bareScopeId(name)}.defs.ts`;
+  return `${USECASE_FOLDER}/${name}.defs.ts`;
 }
 
 function calledLines(
@@ -1022,25 +1077,30 @@ function calledLines(
 ): Array<{ name: string; artifactType: StageUsecaseArtifact; sentence: string }> {
   return [
     ...calls.map(name => ({ name, artifactType: 'l1RuleUsecase' as const, sentence: ruleById.get(name)?.sentence ?? '' })),
-    ...scopes.map(name => ({ name, artifactType: 'l1ScopeUsecase' as const, sentence: scopeById.get(name)?.sentence ?? '' })),
+    ...scopes.map(name => ({ name: scopeUnitKey(name), artifactType: 'l1ScopeUsecase' as const, sentence: scopeById.get(bareScopeId(name))?.sentence ?? '' })),
   ];
 }
 
 function renderMappedPackage(input: {
   facts: StageFacts;
+  entity: string;
   header: string[];
   routeIds: readonly string[];
   routeById: ReadonlyMap<string, CatalogRoute>;
   applies: ReadonlyArray<{ ruleId: string; sentence: string }>;
   called: ReadonlyArray<{ name: string; artifactType: StageUsecaseArtifact; sentence: string }>;
 }): string {
-  const lines = [...input.header, ''];
+  const lines = [...input.header, `sessionActor: ${input.facts.sessionActor.join(', ')}`, ''];
   for (const routeId of input.routeIds) {
     const route = input.routeById.get(routeId);
     if (!route) continue;
     lines.push(`route ${route.routeId}`);
     lines.push(`kind: ${route.kind}`);
     lines.push(`writes: ${route.writes}`);
+    lines.push('input:');
+    lines.push(route.input);
+    lines.push('output:');
+    lines.push(route.output);
     lines.push(`rules: ${JSON.stringify(route.rules)}`);
     lines.push(`access: ${JSON.stringify(route.access)}`);
     if (route.jsdoc?.purpose) lines.push(`jsdoc.purpose: ${route.jsdoc.purpose}`);
@@ -1062,11 +1122,83 @@ function renderMappedPackage(input: {
   for (const port of input.facts.ports) {
     for (const fn of port.functions) {
       lines.push(`port ${port.port}.${fn.name}`);
+      lines.push(`params: ${JSON.stringify(fn.params)}`);
+      lines.push(`returns: ${fn.returns}`);
+      if (fn.writeFields) lines.push(`writeFields: ${JSON.stringify(fn.writeFields)}`);
+      if (fn.nullable) lines.push(`nullable: ${JSON.stringify(fn.nullable)}`);
       lines.push(`sentence: ${fn.sentence}`);
       lines.push('');
     }
   }
+  const entities = input.entity ? input.facts.entities.filter(entity => entity.entityId === input.entity) : input.facts.entities;
+  for (const entity of entities) {
+    for (const field of entity.fields) {
+      const mark = field.derived ? 'derived' : `writtenBy=${field.writtenBy ?? ''}`;
+      lines.push(`field ${entity.entityId}.${field.path} ${field.type} required=${field.required} ${mark}`);
+    }
+    if (entity.fields.length > 0) lines.push('');
+  }
+  for (const error of input.facts.errors) {
+    lines.push(`error ${error.code} ${error.category} ${error.defaultTextEn}`);
+  }
   return lines.join('\n').replace(/\n+$/u, '');
+}
+
+/** The fixed contract of an `l1ScopeUsecase`. The model does not choose these fields. */
+export function scopeContract(entity: string): {
+  input: Array<{ name: 'records'; type: string; required: true }>;
+  output: Array<{ name: 'visible'; type: string; required: true }>;
+} {
+  const type = `${entity}Row[]`;
+  return {
+    input: [{ name: 'records', type, required: true }],
+    output: [{ name: 'visible', type, required: true }],
+  };
+}
+
+/** Structured stage facts for one catalog. Empty when the catalog was not built here. */
+export function catalogFactsOf(catalog: UsecaseCatalog): CatalogFacts | undefined {
+  const stored = catalogFacts.get(catalog);
+  if (!stored) return undefined;
+  const { facts, moduleName } = stored;
+  return {
+    moduleName,
+    errorsPath: facts.errorsPath,
+    errorCodes: facts.errors.map(error => error.code),
+    portsPath: facts.portsPath,
+    sessionActor: facts.sessionActor,
+    ports: facts.ports,
+    entities: facts.entities,
+  };
+}
+
+/** Dependencies the written def uses. Ports come from `reads` and `writes`, not from the whole module. */
+export function dependenciesForAnswer(
+  catalog: UsecaseCatalog,
+  unit: MappedUsecaseUnit,
+  answer: {
+    reads: ReadonlyArray<{ port: string }>;
+    writes: ReadonlyArray<{ port: string }>;
+    calls: ReadonlyArray<{ usecase: string }>;
+    checks: ReadonlyArray<{ code: string }>;
+    transaction: boolean;
+  },
+): string[] {
+  const stored = catalogFacts.get(catalog);
+  if (!stored) throw new Error('dependenciesForAnswer: catalog was not built by buildUsecaseCatalog');
+  const { facts, moduleName } = stored;
+  const paths: string[] = [];
+  const used = new Set([...answer.reads.map(read => read.port), ...answer.writes.map(write => write.port)]);
+  for (const port of facts.ports) if (used.has(port.port)) paths.push(port.path);
+  const entity = facts.entities.find(item => item.entityId === unit.entity);
+  if (entity) paths.push(entity.path);
+  for (const call of answer.calls) paths.push(usecaseRel(call.usecase));
+  if (answer.transaction) paths.push(facts.portsPath);
+  const fixed = new Set(facts.errors.map(error => error.code));
+  if (answer.checks.some(check => fixed.has(check.code))) paths.push(facts.errorsPath);
+  if (unit.rules.applies.length > 0) paths.push(`l4/${moduleName}/rules.defs.ts`);
+  if (unit.artifactType === 'l1ScopeUsecase') paths.push(`l4/${moduleName}/access.defs.ts`);
+  return [...new Set(paths)].sort((a, b) => a.localeCompare(b, 'en'));
 }
 
 /** Routes the code assigned, and the route ids it could not decide. */

@@ -6,7 +6,7 @@ import test from 'node:test';
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
 
-import { applyBffMap, assembleCodeMap, bffMapCatalogText, buildBffMap, buildStageUsecases, buildUsecaseCatalog, checkActorRules, checkCodeBffMap, type StageRouteUsecaseUnit, type UsecaseCatalog } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import { applyBffMap, assembleCodeMap, bffMapCatalogText, buildBffMap, buildStageUsecases, buildUsecaseCatalog, catalogFactsOf, checkActorRules, checkCodeBffMap, dependenciesForAnswer, usecaseRel, type StageRouteUsecaseUnit, type UsecaseCatalog } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 
 const MODULE = 'shelf';
 const ORPHAN = 'ORPHAN_RULE_SENTENCE_NOT_CITED';
@@ -301,7 +301,7 @@ void test('d1_484 s1: catalog names, cmd pre-map, shared rule, scope path, unuse
     scopes: [{ grantId: 'seeOwn', calledBy: ['keepBin'] }],
   });
   assert.deepEqual(mapped.units.map(unit => `${unit.artifactType}:${unit.name}`), [
-    'l1ScopeUsecase:seeOwn',
+    'l1ScopeUsecase:scope:seeOwn',
     'l1RuleUsecase:sharedLimit',
     'l1Usecase:keepBin',
     'l1Usecase:openBin',
@@ -312,7 +312,7 @@ void test('d1_484 s1: catalog names, cmd pre-map, shared rule, scope path, unuse
   assert.deepEqual(keepUnit?.routes, ['shelf.desk.saveItem', 'shelf.desk.listItem']);
   assert.deepEqual(keepUnit?.rules.calls, ['sharedLimit']);
   assert.deepEqual(keepUnit?.rules.applies, ['localTitle']);
-  assert.deepEqual(keepUnit?.scopes, ['seeOwn']);
+  assert.deepEqual(keepUnit?.scopes, ['scope:seeOwn']);
   assert.equal(keepUnit?.dependencies.includes('layer_2_application/usecases/scopes/seeOwn.defs.ts'), true);
   assert.equal(keepUnit?.dependencies.includes('layer_2_application/usecases/sharedLimit.defs.ts'), true);
   assert.deepEqual(keepUnit?.events, [{ name: 'itemCreated', on: 'Item.create', entity: 'Item' }]);
@@ -351,8 +351,9 @@ void test('d1_484 s6: the map package quotes the rule sentence and the scope, an
     rules: [{ ruleId: 'sharedLimit', usecases: ['scope:seeOwn', 'keepBin'] }],
     scopes: [{ grantId: 'scope:seeOwn', calledBy: ['keepBin'] }],
   });
-  assert.equal(mapped.units.some(unit => unit.artifactType === 'l1ScopeUsecase' && unit.name === 'seeOwn'), true);
-  assert.equal(mapped.units.some(unit => unit.name.startsWith('scope:')), false);
+  assert.equal(mapped.units.some(unit => unit.artifactType === 'l1ScopeUsecase' && unit.name === 'scope:seeOwn'), true);
+  const scopeUnit = mapped.units.find(unit => unit.name === 'scope:seeOwn');
+  assert.equal(scopeUnit?.grant, 'seeOwn');
 });
 
 void test('d1_484 s8: code map, leftover route, rule links, actor-rule gate', () => {
@@ -610,6 +611,50 @@ function s8Catalog(): UsecaseCatalog {
     ]),
   ]);
 }
+
+void test('d1_484 s9: scope key, fixed contract facts, and one-port dependencies', () => {
+  const source = inventory();
+  source.routes = source.routes.map(item => item.routeId === 'shelf.desk.saveItem'
+    ? { ...item, route: { ...item.route, input: '{ title: string }', output: '{ item: ItemView }' } }
+    : item);
+  const catalog = buildUsecaseCatalog(source, [
+    journey('stockBin', [
+      { stepId: 'seeOwn', kind: 'act', entity: 'Item', effect: 'create', title: 'Keep', description: 'Keep the bin.' },
+    ]),
+  ], stageFiles().filter(file => file.path.includes('layer_3_domain')), [
+    stageFiles().find(file => file.path.endsWith('/Ports.defs.ts'))!,
+    stageFiles().find(file => file.path.includes('ItemPort'))!,
+  ]);
+  const mapped = applyBffMap(catalog, {
+    routes: [{ routeId: 'shelf.desk.saveItem', usecases: ['seeOwn'] }],
+    rules: [],
+    scopes: [{ grantId: 'seeOwn', calledBy: ['seeOwn'] }],
+  });
+  const names = mapped.units.map(unit => `${unit.artifactType}:${unit.name}`);
+  assert.equal(names.includes('l1ScopeUsecase:scope:seeOwn'), true);
+  assert.equal(names.includes('l1Usecase:seeOwn'), true);
+  assert.equal(usecaseRel('scope:seeOwn'), 'layer_2_application/usecases/scopes/seeOwn.defs.ts');
+  assert.equal(usecaseRel('seeOwn'), 'layer_2_application/usecases/seeOwn.defs.ts');
+  const business = mapped.units.find(unit => unit.name === 'seeOwn');
+  assert.equal(business?.package.includes('writeFields: ["title"]'), true);
+  assert.equal(business?.package.includes('error NOT_FOUND notFound'), true);
+  assert.equal(business?.package.includes('sessionActor: mdmId, organization, roles'), true);
+  assert.equal(business?.package.includes('input:\n{ title: string }'), true);
+  const facts = catalogFactsOf(catalog);
+  assert.deepEqual(facts?.ports.find(port => port.port === 'ItemPort')?.functions.find(fn => fn.name === 'locate_byColumn')?.writeFields, ['title']);
+  assert.equal(facts?.errorCodes.includes('NOT_FOUND'), true);
+  const onePort = dependenciesForAnswer(catalog, business!, {
+    reads: [{ port: 'ItemPort' }],
+    writes: [],
+    calls: [],
+    checks: [],
+    transaction: false,
+  });
+  assert.deepEqual(onePort, [
+    'l1/shelf/layer_2_application/ports/ItemPort.defs.ts',
+    'l1/shelf/layer_3_domain/entities/Item.defs.ts',
+  ]);
+});
 
 function journey(journeyId: string, steps: Array<Record<string, string>>): { path: string; text: string } {
   return {
