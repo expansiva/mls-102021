@@ -84,6 +84,8 @@ interface EntityFieldMark {
   derived: boolean;
   /** Stage 1 `indexed`. `id` and `version` never count as a scope filter field. */
   indexed: boolean;
+  /** Stage 1 foreign-key targets. The package and the gate use one hop, both ways. */
+  to?: string[];
   writtenBy?: string;
 }
 
@@ -127,7 +129,7 @@ export interface CatalogFacts {
   portsPath: string;
   sessionActor: readonly string[];
   ports: ReadonlyArray<{ path: string; port: string; functions: StagePortFunction[] }>;
-  entities: ReadonlyArray<{ path: string; entityId: string; fields: ReadonlyArray<{ path: string; derived: boolean }> }>;
+  entities: ReadonlyArray<{ path: string; entityId: string; fields: ReadonlyArray<{ path: string; derived: boolean; to?: readonly string[] }> }>;
 }
 
 const USECASE_FOLDER = folderFor('usecase').folder;
@@ -496,7 +498,44 @@ function readField(value: unknown): EntityFieldMark | null {
   if (typeof field.path !== 'string' || typeof field.type !== 'string') return null;
   const derived = field.derived === true;
   const writtenBy = typeof field.writtenBy === 'string' ? field.writtenBy : undefined;
-  return { path: field.path, type: field.type, required: field.required === true, derived, indexed: field.indexed === true, writtenBy };
+  const to = toNames(field.to);
+  return { path: field.path, type: field.type, required: field.required === true, derived, indexed: field.indexed === true, ...(to ? { to } : {}), writtenBy };
+}
+
+function toNames(value: unknown): string[] | undefined {
+  if (typeof value === 'string' && value.length > 0) return [value];
+  if (!Array.isArray(value)) return undefined;
+  const names = value.filter((item): item is string => typeof item === 'string' && item.length > 0);
+  return names.length ? names : undefined;
+}
+
+/** Entity of the unit, plus entities one foreign key away, either direction. */
+export function linkedEntityIds(
+  entities: ReadonlyArray<{ entityId: string; fields: ReadonlyArray<{ to?: readonly string[] }> }>,
+  entityId: string,
+): string[] {
+  if (!entityId) return [];
+  const ids = new Set<string>([entityId]);
+  for (const field of entities.find(entity => entity.entityId === entityId)?.fields ?? []) {
+    for (const name of field.to ?? []) ids.add(name);
+  }
+  for (const entity of entities) {
+    if (entity.fields.some(field => (field.to ?? []).includes(entityId))) ids.add(entity.entityId);
+  }
+  return [...ids].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+/** Port names of `linkedEntityIds`. A port is `<Entity>Port`. */
+export function portsForEntity(
+  entities: ReadonlyArray<{ entityId: string; fields: ReadonlyArray<{ to?: readonly string[] }> }>,
+  portNames: readonly string[],
+  entityId: string,
+): string[] {
+  const ids = new Set(linkedEntityIds(entities, entityId));
+  return portNames.filter(port => {
+    const match = /([A-Za-z0-9_]+)Port$/u.exec(port);
+    return !!match && ids.has(match[1] ?? '');
+  });
 }
 
 function readErrors(value: Record<string, unknown>): ParsedError[] {
@@ -1145,7 +1184,9 @@ function renderMappedPackage(input: {
     lines.push(call.sentence);
     lines.push('');
   }
+  const allowed = new Set(portsForEntity(input.facts.entities, input.facts.ports.map(port => port.port), input.entity));
   for (const port of input.facts.ports) {
+    if (input.entity && !allowed.has(port.port)) continue;
     for (const fn of port.functions) {
       lines.push(`port ${port.port}.${fn.name}`);
       lines.push(`params: ${JSON.stringify(fn.params)}`);

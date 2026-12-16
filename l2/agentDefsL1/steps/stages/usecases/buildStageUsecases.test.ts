@@ -7,6 +7,7 @@ import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.j
 import type { D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
 
 import { applyBffMap, assembleCodeMap, bffMapCatalogText, buildBffMap, buildStageUsecases, buildUsecaseCatalog, catalogFactsOf, checkActorRules, checkCodeBffMap, dependenciesForAnswer, usecaseRel, type BffMap, type StageRouteUsecaseUnit, type UsecaseCatalog } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import { checkStageUsecase } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
 
 const MODULE = 'shelf';
 const ORPHAN = 'ORPHAN_RULE_SENTENCE_NOT_CITED';
@@ -673,6 +674,81 @@ void test('d1_484 s9: scope key, fixed contract facts, and one-port dependencies
     'l1/shelf/layer_2_application/ports/ItemPort.defs.ts',
     'l1/shelf/layer_3_domain/entities/Item.defs.ts',
   ]);
+});
+
+void test('d1_484 s9 r2: the package lists the entity port and foreign-key ports, and a scope read stays on that set', () => {
+  const entityFile = (entityId: string, fields: unknown[]) => ({
+    path: `l1/${MODULE}/layer_3_domain/entities/${entityId}.defs.ts`,
+    text: wrap(JSON.stringify({ artifactType: 'l1DomainEntity', artifactId: entityId, data: { fields } })),
+  });
+  const catalog = buildUsecaseCatalog(inventory(), [
+    journey('stockBin', [
+      { stepId: 'seeOwn', kind: 'act', entity: 'Item', effect: 'create', title: 'Keep', description: 'Keep the bin.' },
+    ]),
+  ], [
+    entityFile('Item', [{ path: 'title', type: 'string', required: true, writtenBy: 'module' }, { path: 'noteId', type: 'record', required: true, to: ['Note'] }]),
+    entityFile('Note', [{ path: 'id', type: 'string', required: true }]),
+    entityFile('Dock', [{ path: 'itemId', type: 'record', required: true, to: ['Item'] }]),
+    entityFile('Bin', [{ path: 'id', type: 'string', required: true }]),
+    stageFiles().find(file => file.path.endsWith('/errors.defs.ts'))!,
+  ], [
+    stageFiles().find(file => file.path.endsWith('/Ports.defs.ts'))!,
+    portFile('Item', [{ name: 'read_byId', capability: 'read.byId', params: [], returns: 'Item', sentence: 'Read the item.' }]),
+    portFile('Note', [{ name: 'read_byId', capability: 'read.byId', params: [], returns: 'Note', sentence: 'Read the note.' }]),
+    portFile('Dock', [{ name: 'read_byId', capability: 'read.byId', params: [], returns: 'Dock', sentence: 'Read the dock.' }]),
+    portFile('Bin', [{ name: 'read_byId', capability: 'read.byId', params: [], returns: 'Bin', sentence: 'Read the bin.' }]),
+  ]);
+  const mapped = applyBffMap(catalog, {
+    routes: [{ routeId: 'shelf.desk.saveItem', usecases: ['seeOwn'] }],
+    rules: [],
+    scopes: [{ grantId: 'seeOwn', calledBy: ['seeOwn'] }],
+  });
+  const business = mapped.units.find(unit => unit.name === 'seeOwn');
+  const scope = mapped.units.find(unit => unit.name === 'scope:seeOwn');
+  for (const unit of [business, scope]) {
+    assert.equal(unit?.package.includes('port ItemPort.read_byId'), true);
+    assert.equal(unit?.package.includes('port NotePort.read_byId'), true);
+    assert.equal(unit?.package.includes('port DockPort.read_byId'), true);
+    assert.equal(unit?.package.includes('port BinPort.read_byId'), false);
+  }
+  const facts = catalogFactsOf(catalog);
+  const gatePorts = (facts?.ports ?? []).flatMap(port => port.functions.map(fn => ({ port: port.port, function: fn.name })));
+  const unitPorts = ['DockPort', 'ItemPort', 'NotePort'];
+  const scopeAnswer = {
+    input: [{ name: 'records', type: 'ItemRow[]', required: true }],
+    output: [{ name: 'visible', type: 'ItemRow[]', required: true }],
+    reads: [{ port: 'NotePort', function: 'read_byId', args: ['noteId'] }],
+    writes: [],
+    calls: [],
+    checks: [],
+    computes: [{ field: 'visible', from: 'default:visible', formula: 'rows whose note matches' }],
+    errors: [],
+    transaction: false,
+  };
+  const passed = checkStageUsecase(scope as StageRouteUsecaseUnit, {
+    ports: gatePorts,
+    fixedCodes: facts?.errorCodes ?? [],
+    moduleRuleIds: [],
+    applies: [],
+    unitPorts,
+  }, scopeAnswer);
+  assert.deepEqual(passed, [], passed.join('; '));
+  const refused = checkStageUsecase(scope as StageRouteUsecaseUnit, {
+    ports: gatePorts,
+    fixedCodes: facts?.errorCodes ?? [],
+    moduleRuleIds: [],
+    applies: [],
+    unitPorts,
+  }, { ...scopeAnswer, reads: [{ port: 'BinPort', function: 'read_byId', args: ['id'] }] });
+  assert.equal(refused.some(line => /BinPort is not a port of this unit/.test(line)), true);
+  const checks = checkStageUsecase(scope as StageRouteUsecaseUnit, {
+    ports: gatePorts,
+    fixedCodes: facts?.errorCodes ?? [],
+    moduleRuleIds: [],
+    applies: [],
+    unitPorts,
+  }, { ...scopeAnswer, reads: [], checks: [{ code: 'NOT_FOUND', category: 'notFound', when: 'the row is absent' }] });
+  assert.equal(checks.some(line => /writes and checks stay empty/.test(line)), true);
 });
 
 void test('d1_484 s9 r1: a custom grant notes an in-memory filter, or indexed fields with a filter function', () => {

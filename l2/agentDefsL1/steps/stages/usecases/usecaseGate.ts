@@ -198,6 +198,11 @@ export interface StageUsecaseGateFacts {
   applies: readonly StageUsecaseAppliesFact[];
   /** Keys of `sessionActor` on `Ports.defs.ts`. Omitted facts use the stage 2 contract. */
   sessionActor?: readonly string[];
+  /**
+   * Ports of the unit entity and of entities one foreign key away.
+   * A read or a write outside this list is refused. Omitted facts do not apply the check.
+   */
+  unitPorts?: readonly string[];
 }
 
 const MODEL_KEYS = ['input', 'output', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction'] as const;
@@ -244,8 +249,8 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
   const scope = unit.artifactType === 'l1ScopeUsecase';
   const actorFields = new Set(facts.sessionActor ?? ['mdmId', 'organization', 'roles']);
   if (scope) {
-    if (answer.reads.length || answer.writes.length || answer.checks.length) {
-      errors.push('an l1ScopeUsecase filters records; reads, writes and checks stay empty');
+    if (answer.writes.length || answer.checks.length) {
+      errors.push('an l1ScopeUsecase filters records; writes and checks stay empty');
     }
     const contract = scopeContract(unit.artifactType === 'l1ScopeUsecase' ? unit.entity : '');
     if (!sameFields(answer.input, contract.input) || !sameFields(answer.output, contract.output)) {
@@ -286,11 +291,20 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
   }
 
   const ports = new Map(facts.ports.map(port => [`${port.port}.${port.function}`, port]));
+  const unitPorts = facts.unitPorts ? new Set(facts.unitPorts) : null;
   for (const read of answer.reads) {
+    if (unitPorts && !unitPorts.has(read.port)) {
+      errors.push(`read ${read.port} is not a port of this unit`);
+      continue;
+    }
     const key = `${read.port}.${read.function}`;
     if (!ports.has(key)) errors.push(`read ${key} is not a function of stage 2`);
   }
   for (const write of answer.writes) {
+    if (unitPorts && !unitPorts.has(write.port)) {
+      errors.push(`write ${write.port} is not a port of this unit`);
+      continue;
+    }
     const key = `${write.port}.${write.function}`;
     const port = ports.get(key);
     if (!port) {
