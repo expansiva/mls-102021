@@ -357,11 +357,13 @@ export interface AdapterRunMode {
 }
 
 /**
- * `refresh` of adapters names them. A name that is not an adapter of the module is the refusal.
- * `unitsOnly`: the request named derived entities or use cases and no adapter, so this step keeps every adapter.
+ * A name that is not an adapter of the module is the refusal.
+ * `refresh` without `only` (d1_479 s8c) is not a refusal: the step keeps every function and rewrites adapter tests whose text moved.
+ * `unitsOnly` stays in the signature so a request that names other layers still reaches this step.
  */
 export function refreshOnlyRefusal(units: readonly M12Unit[], onlyAdapters: readonly string[] | undefined, unitsOnly = false): string | null {
-  if (!onlyAdapters?.length) return unitsOnly ? null : 'name the adapters to redo with only';
+  void unitsOnly;
+  if (!onlyAdapters?.length) return null;
   const known = new Set<string>();
   for (const unit of units) {
     const adapter = adapterDef(unit);
@@ -383,6 +385,11 @@ export async function functionWork(project: number, moduleName: string, units: r
       if (onlyFunction && arg !== onlyFunction) continue;
       const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : 'other';
       if (family === 'other') {
+        out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: false, fileKept: kept, reason: 'kept' });
+        continue;
+      }
+      // d1_479 s8c: refresh without named adapters rewrites tests by code. No function is a model call.
+      if (mode.refresh === true && !(mode.onlyAdapters ?? []).length) {
         out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: false, fileKept: kept, reason: 'kept' });
         continue;
       }
@@ -876,6 +883,12 @@ async function needsRepair(project: number, moduleName: string, units: readonly 
 export async function planJoin(project: number, moduleName: string, units: readonly M12Unit[], mode: AdapterRunMode = {}): Promise<JoinPlan> {
   const state = await readState(project, moduleName);
   const calls = await readCalls(project, moduleName);
+  // d1_479 s8c: refresh without `only` rewrites adapter tests and does not open a join or a repair wave.
+  if (mode.refresh === true && !(mode.onlyAdapters ?? []).length) {
+    if (!mode.dry) await emitMovedAdapterTests(project, moduleName, units);
+    const report = formatReport(moduleName, calls, [], state?.limit ?? 0, state?.stoppedBy ?? '', state?.functions ?? []);
+    return { repair: [], report, wrote: [], missing: [] };
+  }
   const repair: string[] = [];
   if (state?.active) {
     for (const unit of units) {
@@ -998,22 +1011,22 @@ export async function planJoin(project: number, moduleName: string, units: reado
   return { repair, report, wrote, missing };
 }
 
-/** Lines a `refresh` dry run would print for adapter tests. Writes nothing. */
-export async function adapterTestDryLines(project: number, moduleName: string, units: readonly M12Unit[], refreshRedo: readonly string[]): Promise<string[]> {
+/** Lines a `refresh` dry run would print for adapter tests. Writes nothing. `rewriteMoved`: refresh without `only` (d1_479 s8c). */
+export async function adapterTestDryLines(project: number, moduleName: string, units: readonly M12Unit[], refreshRedo: readonly string[], rewriteMoved = false): Promise<string[]> {
   const lines: string[] = [];
   for (const unit of units) {
     const adapter = adapterDef(unit);
     if (!adapter || adapter.data.family !== 'tdm' || adapter.data.binding.kind !== 'table') continue;
     const name = `${adapter.data.entityId}Adapter.test.ts`;
     const touched = adapter.data.functions.some(fn => refreshRedo.includes(functionArg(adapter.artifactId, fn.function)));
-    if (!touched) {
+    if (!rewriteMoved && !touched) {
       lines.push(`${name}: kept`);
       continue;
     }
     const source = await tdmAdapterTestSource(project, moduleName, units, adapter);
     const testInfo = adapterTestInfo(project, adapter);
     const current = storExists(testInfo) ? await readOptional(testInfo) : null;
-    lines.push(!source || source === current ? `${name}: kept` : `${name}: would redo: the def moved`);
+    lines.push(!source || source === current ? `${name}: kept` : `${name}: would redo: ${rewriteMoved ? 'the test moved' : 'the def moved'}`);
   }
   for (const unit of units) {
     const adapter = adapterDef(unit);
@@ -1023,7 +1036,7 @@ export async function adapterTestDryLines(project: number, moduleName: string, u
       && adapter.data.functions.some(fn => fn.capability === 'read.mdmRecord');
     if (!mdm && !record) continue;
     const name = mdm ? `${adapter.data.entityId}Adapter.test.ts` : `${adapter.data.entityId}AdapterMdmRecord.test.ts`;
-    if (!namedInRefresh(adapter, refreshRedo)) {
+    if (!rewriteMoved && !namedInRefresh(adapter, refreshRedo)) {
       lines.push(`${name}: kept`);
       continue;
     }
@@ -1039,9 +1052,15 @@ export async function adapterTestDryLines(project: number, moduleName: string, u
       extension: '.test.ts',
     };
     const current = storExists(testInfo) ? await readOptional(testInfo) : null;
-    lines.push(!source || source === current ? `${name}: kept` : `${name}: would redo: named in only`);
+    lines.push(!source || source === current ? `${name}: kept` : `${name}: would redo: ${rewriteMoved ? 'the test moved' : 'named in only'}`);
   }
   return lines;
+}
+
+/** d1_479 s8c. Refresh without `only`: rewrite every adapter test whose emitted text differs. No model call. */
+async function emitMovedAdapterTests(project: number, moduleName: string, units: readonly M12Unit[]): Promise<void> {
+  await emitTdmAdapterTests(project, moduleName, units, [], true);
+  await emitMdmAdapterTests(project, moduleName, units, [], true);
 }
 
 function namedInRefresh(adapter: L1AdapterDef, refreshRedo: readonly string[]): boolean {
@@ -1085,12 +1104,12 @@ async function tdmAdapterTestSource(project: number, moduleName: string, units: 
 }
 
 /** After the join, a tdm adapter that already has a `.ts` gets a test per function. An existing test is rewritten when `refresh` redid one of its functions and the text moved. */
-async function emitTdmAdapterTests(project: number, moduleName: string, units: readonly M12Unit[], refreshRedo: readonly string[]): Promise<void> {
+async function emitTdmAdapterTests(project: number, moduleName: string, units: readonly M12Unit[], refreshRedo: readonly string[], rewriteMoved = false): Promise<void> {
   for (const unit of units) {
     const adapter = adapterDef(unit);
     if (!adapter || adapter.data.family !== 'tdm' || adapter.data.binding.kind !== 'table') continue;
     if (!storExists(unit.output)) continue;
-    const touched = namedInRefresh(adapter, refreshRedo);
+    const touched = rewriteMoved || namedInRefresh(adapter, refreshRedo);
     const testInfo = adapterTestInfo(project, adapter);
     if (storExists(testInfo) && !touched) continue;
     const source = await tdmAdapterTestSource(project, moduleName, units, adapter);
@@ -1101,13 +1120,13 @@ async function emitTdmAdapterTests(project: number, moduleName: string, units: r
 }
 
 /** After the join, an mdm adapter (and a tdm `read.mdmRecord`) that already has a `.ts` gets a test. An existing test is rewritten when `refresh` redid one of its functions and the text moved. */
-async function emitMdmAdapterTests(project: number, moduleName: string, units: readonly M12Unit[], refreshRedo: readonly string[]): Promise<void> {
+async function emitMdmAdapterTests(project: number, moduleName: string, units: readonly M12Unit[], refreshRedo: readonly string[], rewriteMoved = false): Promise<void> {
   for (const unit of units) {
     const adapter = adapterDef(unit);
     if (!adapter || !storExists(unit.output)) continue;
     const port = await readPortDef(project, moduleName, adapter.data.entityId);
     if (!port) continue;
-    const touched = namedInRefresh(adapter, refreshRedo);
+    const touched = rewriteMoved || namedInRefresh(adapter, refreshRedo);
     if (adapter.data.family === 'mdm') {
       const testInfo: M12FileInfo = {
         project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}Adapter`, extension: '.test.ts',

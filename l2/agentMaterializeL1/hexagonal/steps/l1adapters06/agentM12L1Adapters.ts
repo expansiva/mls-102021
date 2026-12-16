@@ -26,13 +26,15 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const { selected } = await loadRun(parsed);
     const units = layerUnits(selected, 'l1adapters');
     const mode = { refresh: parsed.refresh === true, dry: parsed.dry === true, ...(parsed.onlyAdapters?.length ? { onlyAdapters: parsed.onlyAdapters } : {}) };
+    // d1_479 s8c: refresh without named adapters rewrites tests by code. `lost` and the model stay out of that mode.
+    const testsOnly = mode.refresh && !parsed.onlyAdapters?.length;
     if (mode.refresh) {
       const refusal = refreshOnlyRefusal(units, parsed.onlyAdapters, Boolean(parsed.onlyUnits?.length));
       if (refusal) return [updateM12Status(context, parentStep, step, hookSequential, 'failed', refusal)];
     }
     const tables = mode.dry ? [] : await emitTables(parsed.project, parsed.module, units);
     // `"lost"`: the answer of that function's prompt will never be read. Explicit, never automatic; `force` does not free a call in flight.
-    if (parsed.lost) {
+    if (parsed.lost && !testsOnly) {
       const refused = await freeLostFunction(parsed.project, parsed.module, units, parsed.lost);
       if (refused) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', refused)];
     }
@@ -40,7 +42,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     let pending = work.filter(item => item.pending).map(item => item.arg);
     if (mode.dry) {
       const redo = work.filter(item => item.reason.startsWith('would redo')).map(item => item.arg);
-      const tests = await adapterTestDryLines(parsed.project, parsed.module, units, redo);
+      const tests = await adapterTestDryLines(parsed.project, parsed.module, units, redo, testsOnly);
       const dryLines = [
         `adapter calls: ${redo.length}`,
         `adapter calls max: ${redo.length * 2}`,
@@ -62,7 +64,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     if (!pending.length) {
       // d1_473 s4: every function has an accepted answer, but an adapter `.ts` can still be missing (it was removed, or the last
       // compile refused it). The join runs now, with no model call; a function the compiler sends back becomes a call.
-      const plan = await planJoin(parsed.project, parsed.module, units);
+      const plan = await planJoin(parsed.project, parsed.module, units, mode);
       if (!plan.repair.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([...lines, plan.report].join('\n'), 3000))];
       pending = plan.repair;
     }

@@ -1050,8 +1050,12 @@ test('d1_477 s7e: refresh that names only units keeps every adapter and does not
   assert.doesNotMatch(text, /name the adapters to redo with only/u);
   assert.match(text, /adapter calls: 0/u);
   const bare = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true });
-  const refused = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(9, bare, 'l1adapters06-alpha'), 2);
-  assert.match(refused.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /name the adapters to redo with only/u);
+  const plain = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(9, bare, 'l1adapters06-alpha'), 2);
+  const plainText = plain.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.equal(plain.find(item => item.type === 'update-status')?.status, 'completed');
+  assert.match(plainText, /adapter calls: 0/u);
+  assert.doesNotMatch(plainText, /name the adapters to redo with only/u);
+  assert.equal(plain.some(item => item.type === 'add-step'), false);
   useRealAdapterCompiler();
 });
 
@@ -1101,10 +1105,6 @@ test('d1_477 s4b r1: refresh only names adapters; a matching defHash still redoe
   const attentionText = attention.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
   assert.match(attentionText, /ATTENTION: BoxAdapter\.count kept: file exists \(def changed: capability\)/);
   assert.equal(attention.some(item => item.type === 'add-step'), false);
-  const bare = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true });
-  const refused = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(5, bare, 'l1adapters06-alpha'), 2);
-  assert.match(refused.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /name the adapters to redo with only/);
-  assert.equal(refused.some(item => item.type === 'add-step'), false);
   const missing = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true, onlyAdapters: ['NoAdapter'] });
   const unknown = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(6, missing, 'l1adapters06-alpha'), 3);
   assert.match(unknown.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /NoAdapter/);
@@ -1148,6 +1148,17 @@ test('d1_477 s4b r1: refresh only names adapters; a matching defHash still redoe
   assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'ShelfAdapter', extension: '.ts' })].content, 'export class ShelfAdapter {}\n');
   assert.notEqual(files[testKey].content, 'OLD\n');
   assert.match(files[testKey].content, /Box\.count/);
+  await writeText({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.test.ts' }, 'OLD\n');
+  const boxTs = files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })].content;
+  const bare = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true });
+  const moved = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(12, bare, 'l1adapters06-alpha'), 7);
+  const movedText = moved.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.equal(moved.find(item => item.type === 'update-status')?.status, 'completed');
+  assert.match(movedText, /adapter calls: 0/);
+  assert.doesNotMatch(movedText, /name the adapters to redo with only/);
+  assert.equal(moved.some(item => item.type === 'add-step'), false);
+  assert.notEqual(files[testKey].content, 'OLD\n');
+  assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })].content, boxTs);
 });
 
 test('d1_479 s7f: refresh only rewrites the named mdm adapter test and the named mdm record test', async () => {
@@ -1256,6 +1267,134 @@ test('d1_479 s7f: refresh only rewrites the named mdm adapter test and the named
   assert.match(files[binRecord].content, /read_mdmRecord/);
   assert.equal(files[crateTest].content, crateKept);
   assert.equal(files[binTest].content === 'old bin test\n', false);
+});
+
+test('d1_479 s8c: refresh without only rewrites adapter tests that moved and calls no model', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }]);
+  const port = (entity: string): string => `export const ${entity.toLowerCase()}Port = ${JSON.stringify({ data: { record: { fields: [{ name: 'id', type: 'string', required: true }] } } })} as const;\n`;
+  const crate = adapter([{ function: 'locate_byRole' }]);
+  crate.artifactId = 'CrateAdapter';
+  const crateData = crate.data as { entityId: string; family: string; binding: { kind: string }; roleTag: string };
+  crateData.entityId = 'Crate';
+  crateData.family = 'mdm';
+  crateData.binding = { kind: 'mdm' };
+  crateData.roleTag = 'alpha.Crate';
+  const bin = adapter([{ function: 'read_mdmRecord' }]);
+  bin.artifactId = 'BinAdapter';
+  const binData = bin.data as {
+    entityId: string; binding: { artifactId: string };
+    functions: { capability: string; function: string }[];
+    mdmTargets: { entityId: string; roleTag: string; subtype: string; fieldMap: []; missingFromRuntime: [] }[];
+  };
+  binData.entityId = 'Bin';
+  binData.binding.artifactId = 'BinTable';
+  binData.functions[0]!.capability = 'read.mdmRecord';
+  binData.mdmTargets = [{ entityId: 'Crate', roleTag: 'alpha.Crate', subtype: 'Asset', fieldMap: [], missingFromRuntime: [] }];
+  const binTable = table();
+  binTable.artifactId = 'BinTable';
+  const binTableData = binTable.data as { entityId: string; tableName: string };
+  binTableData.entityId = 'Bin';
+  binTableData.tableName = 'bin';
+  const shelf = adapter([{ function: 'read_byId' }]);
+  shelf.artifactId = 'ShelfAdapter';
+  const shelfData = shelf.data as { entityId: string; binding: { artifactId: string } };
+  shelfData.entityId = 'Shelf';
+  shelfData.binding.artifactId = 'ShelfTable';
+  const shelfTable = table();
+  shelfTable.artifactId = 'ShelfTable';
+  const shelfTableData = shelfTable.data as { entityId: string; tableName: string };
+  shelfTableData.entityId = 'Shelf';
+  shelfTableData.tableName = 'shelf';
+  add(files, ADAPTERS, 'CrateAdapter', '.defs.ts', render(crate, ADAPTERS));
+  add(files, ADAPTERS, 'BinAdapter', '.defs.ts', render(bin, ADAPTERS));
+  add(files, ADAPTERS, 'ShelfAdapter', '.defs.ts', render(shelf, ADAPTERS));
+  add(files, PERSIST, 'BinTable', '.defs.ts', render(binTable, PERSIST));
+  add(files, PERSIST, 'ShelfTable', '.defs.ts', render(shelfTable, PERSIST));
+  add(files, PORTS, 'CratePort', '.defs.ts', port('Crate'));
+  add(files, PORTS, 'BinPort', '.defs.ts', port('Bin'));
+  add(files, PORTS, 'ShelfPort', '.defs.ts', port('Shelf'));
+  const ts = (name: string): string => `export class ${name} {}\n`;
+  add(files, ADAPTERS, 'BoxAdapter', '.ts', ts('BoxAdapter'));
+  add(files, ADAPTERS, 'CrateAdapter', '.ts', ts('CrateAdapter'));
+  add(files, ADAPTERS, 'BinAdapter', '.ts', ts('BinAdapter'));
+  add(files, ADAPTERS, 'ShelfAdapter', '.ts', ts('ShelfAdapter'));
+  const crateTest = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'CrateAdapter', extension: '.test.ts' });
+  const binTest = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BinAdapter', extension: '.test.ts' });
+  const binRecord = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BinAdapterMdmRecord', extension: '.test.ts' });
+  const shelfTest = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'ShelfAdapter', extension: '.test.ts' });
+  await writeText({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'CrateAdapter', extension: '.test.ts' }, 'old crate\n');
+  await writeText({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BinAdapter', extension: '.test.ts' }, 'old bin\n');
+  await writeText({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BinAdapterMdmRecord', extension: '.test.ts' }, 'old record\n');
+  await writeText({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'ShelfAdapter', extension: '.test.ts' }, 'old shelf\n');
+  const tsKey = (name: string): string => keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: name, extension: '.ts' });
+  const beforeTs = { crate: files[tsKey('CrateAdapter')].content, bin: files[tsKey('BinAdapter')].content, shelf: files[tsKey('ShelfAdapter')].content };
+  const phase = createPhase();
+  const ctx = context();
+  const unknown = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true, onlyAdapters: ['NoAdapter'] });
+  const refused = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(2, unknown, 'l1adapters06-alpha'), 1);
+  assert.match(refused.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /NoAdapter/);
+  const dryRun = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true, dry: true });
+  const beforeDry = { crate: files[crateTest].content, bin: files[binTest].content, record: files[binRecord].content, shelf: files[shelfTest].content };
+  const dry = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(3, dryRun, 'l1adapters06-alpha'), 2);
+  const dryText = dry.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(dryText, /adapter calls: 0/);
+  assert.match(dryText, /CrateAdapter\.test\.ts: would redo: the test moved/);
+  assert.match(dryText, /BinAdapter\.test\.ts: would redo: the test moved/);
+  assert.match(dryText, /BinAdapterMdmRecord\.test\.ts: would redo: the test moved/);
+  assert.match(dryText, /ShelfAdapter\.test\.ts: would redo: the test moved/);
+  assert.equal(dry.some(item => item.type === 'add-step'), false);
+  assert.equal(files[crateTest].content, beforeDry.crate);
+  assert.equal(files[binTest].content, beforeDry.bin);
+  assert.equal(files[binRecord].content, beforeDry.record);
+  assert.equal(files[shelfTest].content, beforeDry.shelf);
+  const refresh = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true });
+  const rewritten = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, refresh, 'l1adapters06-alpha'), 3);
+  const rewrittenText = rewritten.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.equal(rewritten.find(item => item.type === 'update-status')?.status, 'completed');
+  assert.match(rewrittenText, /adapter calls: 0/);
+  assert.equal(rewritten.some(item => item.type === 'add-step'), false);
+  assert.match(files[crateTest].content, /locate_byRole/);
+  assert.notEqual(files[binTest].content, 'old bin\n');
+  assert.match(files[binRecord].content, /read_mdmRecord/);
+  assert.notEqual(files[shelfTest].content, 'old shelf\n');
+  assert.equal(files[tsKey('CrateAdapter')].content, beforeTs.crate);
+  assert.equal(files[tsKey('BinAdapter')].content, beforeTs.bin);
+  assert.equal(files[tsKey('ShelfAdapter')].content, beforeTs.shelf);
+  const same = {
+    crate: files[crateTest].content,
+    bin: files[binTest].content,
+    record: files[binRecord].content,
+    shelf: files[shelfTest].content,
+  };
+  let testWrites = 0;
+  const stor = (globalThis as { mls: typeof mls }).mls.stor;
+  const previous = stor.localStor.setContent.bind(stor.localStor);
+  stor.localStor.setContent = async (file, value) => {
+    if (file.extension === '.test.ts') testWrites += 1;
+    return previous(file, value);
+  };
+  await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(5, refresh, 'l1adapters06-alpha'), 4);
+  assert.equal(testWrites, 0);
+  assert.equal(files[crateTest].content, same.crate);
+  assert.equal(files[binTest].content, same.bin);
+  assert.equal(files[binRecord].content, same.record);
+  assert.equal(files[shelfTest].content, same.shelf);
+  stor.localStor.setContent = previous;
+  await writeText({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'ShelfAdapter', extension: '.test.ts' }, 'old shelf\n');
+  const only = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false, refresh: true, onlyAdapters: ['ShelfAdapter'] });
+  const named = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(6, only, 'l1adapters06-alpha'), 5);
+  const namedText = named.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(namedText, /adapter calls: 1/);
+  const fan = named.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+  assert.ok(fan && fan.type === 'add-step');
+  assert.deepEqual(fan.executionMode?.args, ['ShelfAdapter.read_byId']);
+  const join = createJoin();
+  const closed = await join.beforePromptStep!(join, ctx, step(6, only, 'l1adapters06-alpha'), step(7, only, 'l1adapters06-join-alpha-1'), 6);
+  assert.equal(closed.some(item => item.type === 'update-status' && item.status === 'completed'), true);
+  assert.notEqual(files[shelfTest].content, 'old shelf\n');
+  assert.equal(files[crateTest].content, same.crate);
+  useRealAdapterCompiler();
 });
 
 test('d1_477 s1kbc: the adapter loop schedules one join when the last late answer arrives, and the normal order adds none', async () => {
