@@ -165,7 +165,18 @@ test('each refusal names what to fix', () => {
 
   const noTx = good();
   noTx.transaction = false;
-  cases.push({ label: 'transaction', answer: noTx, match: /set transaction to true/ });
+  cases.push({
+    label: 'transaction',
+    answer: noTx,
+    match: /writes is not empty; set transaction to true \(the writes run inside Ports\.transaction\)/,
+  });
+
+  const readOnly = good();
+  readOnly.writes = [];
+  readOnly.transaction = false;
+  readOnly.calls = [{ usecase: 'seeOwn', args: ['id'] }];
+  const readOnlyErrors = checkStageUsecase(unit, base, readOnly);
+  assert.deepEqual(readOnlyErrors, [], `read-only with transaction false should pass: ${readOnlyErrors.join('; ')}`);
 
   const accent = good();
   accent.computes = [{ field: 'title', from: 'titleRule', formula: 'título' }];

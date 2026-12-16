@@ -23,7 +23,7 @@ A rule in `rules.calls` and a grant in `scopes` are used only by calling that us
 
 `checks[].category` and `errors[].category` are `notFound`, `conflict`, `forbidden` or `ruleViolation`. A check `code` is a fixed error code from the package or a `code` you declare in `errors`. An `errors` code is a rule id of the module. Declare one `errors` entry for each rule code you use, with `i18nKey` and `defaultTextEn`.
 
-`reads` and `writes` name a `port` and a `function` from the package. `writes.fields` are paths in that function's `writeFields`. When `writes` is not empty, `transaction` is true. Otherwise `transaction` is false.
+`reads` and `writes` name a `port` and a `function` from the package. `writes.fields` are paths in that function's `writeFields`. When `writes` is not empty, `transaction` is true. Otherwise `transaction` is false. The use case never opens or closes a transaction itself. `transaction: true` means the writes run inside `Ports.transaction(cb)`. The called internal use case receives the ports of that `cb`.
 
 `formula`, `when` and `defaultTextEn` are English without accents.
 

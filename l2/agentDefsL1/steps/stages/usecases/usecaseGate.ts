@@ -291,7 +291,7 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
     }
   }
   if (answer.writes.length > 0 && answer.transaction !== true) {
-    errors.push('writes is not empty; set transaction to true');
+    errors.push('writes is not empty; set transaction to true (the writes run inside Ports.transaction)');
   }
 
   const declared = new Set(answer.errors.map(error => error.code));
