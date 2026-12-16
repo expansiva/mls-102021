@@ -88,7 +88,7 @@ void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L
   assert.equal(note.schemaVersion, '2026-12-16-l1-domain-v1');
   assert.equal(note.status, 'pending');
   assert.equal(data.storage, 'table');
-  assert.deepEqual(data.rules, []);
+  assert.equal('rules' in data, false);
   assert.deepEqual(data.groups, [
     { path: 'details', required: true },
     { path: 'details.extra', required: false },
@@ -98,10 +98,14 @@ void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L
   assert.equal(byPath.has('details'), false);
   assert.equal(byPath.has('details.identity'), false);
   assert.equal(byPath.get('id')?.writtenBy, 'system');
-  assert.equal(byPath.get('details.stamp')?.writtenBy, 'module');
+  assert.equal(byPath.get('id')?.derived, undefined);
+  assert.equal(byPath.get('details.stamp')?.writtenBy, undefined);
+  assert.equal(byPath.get('details.stamp')?.derived, true);
   assert.equal(byPath.get('details.identity.code')?.writtenBy, 'module');
+  assert.equal(byPath.get('details.identity.code')?.derived, undefined);
   assert.equal(byPath.get('details.extra.note')?.writtenBy, 'module');
   assert.equal(byPath.get('title')?.writtenBy, 'module');
+  assert.equal(byPath.get('title')?.derived, undefined);
   assert.equal(byPath.get('title')?.required, true);
   assert.equal(byPath.get('title')?.maxLength, 80);
   assert.equal(byPath.get('score')?.min, 0);
@@ -123,13 +127,13 @@ void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L
   ]);
   assert.equal((clerk.data as DomainEntityData).storage, 'mdm');
   const errors = definition(written.find(file => file.path.endsWith('/errors.defs.ts'))?.content ?? '');
-  assert.deepEqual(errors.dependencies, [`_102099_/l4/${MODULE}/rules.defs.ts`]);
+  assert.deepEqual(errors.dependencies, []);
   assert.equal(errors.artifactType, 'l1DomainErrors');
   assert.deepEqual(errors.data, {
     errors: [
-      { code: 'NOT_FOUND', category: 'notFound', i18nKey: 'shelf.errors.NOT_FOUND' },
-      { code: 'VERSION_CONFLICT', category: 'conflict', i18nKey: 'shelf.errors.VERSION_CONFLICT' },
-      { code: 'FORBIDDEN_ACTOR', category: 'forbidden', i18nKey: 'shelf.errors.FORBIDDEN_ACTOR' },
+      { code: 'NOT_FOUND', category: 'notFound', i18nKey: 'shelf.errors.NOT_FOUND', defaultTextEn: 'Not found.' },
+      { code: 'VERSION_CONFLICT', category: 'conflict', i18nKey: 'shelf.errors.VERSION_CONFLICT', defaultTextEn: 'The record changed since it was read.' },
+      { code: 'FORBIDDEN_ACTOR', category: 'forbidden', i18nKey: 'shelf.errors.FORBIDDEN_ACTOR', defaultTextEn: 'The actor is not allowed.' },
     ],
   });
   const joined = written.map(file => file.content).join('\n');
@@ -158,12 +162,28 @@ void test('d1_480 s5d: a table entity with no filledBy takes id and version from
   const cardDef = definition(written.find(file => file.path.endsWith('/Card.defs.ts'))?.content ?? '');
   const byPath = new Map((cardDef.data as DomainEntityData).fields.map(field => [field.path, field]));
   assert.equal(byPath.get('id')?.writtenBy, 'system');
+  assert.equal(byPath.get('id')?.derived, undefined);
   assert.equal(byPath.get('version')?.writtenBy, 'system');
+  assert.equal(byPath.get('version')?.derived, undefined);
   assert.equal(byPath.get('title')?.writtenBy, 'module');
+  assert.equal(byPath.get('title')?.derived, undefined);
   assert.equal(byPath.get('details.note')?.writtenBy, 'module');
   assert.deepEqual(cardDef.dependencies, [
     '_102034_/l4/ontology/tdm.defs.ts',
     `_102099_/l4/${MODULE}/ontology/Card.defs.ts`,
+  ]);
+});
+
+void test('d1_480 s9a: buildDomain ignores a missing rules.defs.ts', () => {
+  const written = buildDomain(PROJECT, MODULE, [
+    { path: `l4/${MODULE}/ontology/Note.defs.ts`, text: NOTE },
+    { path: `l4/${MODULE}/ontology/Clerk.defs.ts`, text: ROLE },
+  ]);
+  const paths = written.map(file => file.path).sort();
+  assert.deepEqual(paths, [
+    'layer_3_domain/entities/Clerk.defs.ts',
+    'layer_3_domain/entities/Note.defs.ts',
+    'layer_3_domain/errors.defs.ts',
   ]);
 });
 

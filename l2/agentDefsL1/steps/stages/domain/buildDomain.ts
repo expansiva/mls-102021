@@ -13,7 +13,7 @@ export type WrittenBy = 'module' | 'system';
 /** Where the record lives. Read by stages 2 and 5. */
 export type DomainStorage = 'mdm' | 'table';
 
-export interface DomainField {
+export interface DomainFieldBase {
   path: string;
   type: string;
   required: boolean;
@@ -29,26 +29,23 @@ export interface DomainField {
   min?: number;
   max?: number;
   maxLength?: number;
-  /** Read by stage 5 (the adapter does not send a system field) and stage 3 (the use case does not fill it). */
-  writtenBy: WrittenBy;
-  /** The rule name, or `platform` when the platform supplies a derived field. Read by stage 3 (the use case calls the rule or asks the platform). */
-  computedBy?: string;
+  /** Optional on the base. A leaf has this or `derived`, never both. */
+  writtenBy?: WrittenBy;
 }
 
-export interface DomainRuleInput {
-  name: string;
-  type: string;
-  from: string;
-}
-
-export interface DomainRule {
-  name: string;
-  kind: 'validation' | 'computation' | 'visibility';
-  inputs: DomainRuleInput[];
-  output: { type: string };
-  /** Read by stage 3 (the use-case package cites the rule) and the materializer (the pure function). */
-  computation: string;
-}
+/** One mark per leaf: `writtenBy` or `derived`, never both. */
+export type DomainField = Omit<DomainFieldBase, 'writtenBy'> & (
+  | {
+      /** The platform writes it (catalog root or `filledBy: system`). */
+      writtenBy: WrittenBy;
+      derived?: never;
+    }
+  | {
+      /** The value is not written by the module or the platform: stage 3 says where it comes from (a rule of the route, or a platform read). Read by stage 2 (left out of the written fields) and stage 3. */
+      derived: true;
+      writtenBy?: never;
+    }
+);
 
 export interface DomainGroup {
   path: string;
@@ -60,27 +57,16 @@ export interface DomainEntityData {
   storage: DomainStorage;
   groups: DomainGroup[];
   fields: DomainField[];
-  /** Filled by s3b. Read by stage 3 (the use-case package cites the rule) and the materializer (the pure function). */
-  rules: DomainRule[];
 }
 
 export interface DomainError {
   code: string;
   /** Read by stage 4 (category becomes a status) and stage 3 (the usecase returns `code`). */
   category: 'notFound' | 'conflict' | 'forbidden' | 'ruleViolation';
-  rule?: string;
   /** Read by the materializer (message from the key). */
   i18nKey: string;
   /** Default English text next to the i18n key. Read by the materializer. */
-  defaultTextEn?: string;
-}
-
-/** A derived L4 field, read straight from the ontology. `field` is `<Entity>.<path>`. */
-export interface DerivedFieldRef {
-  field: string;
-  title: string;
-  description: string;
-  filledBy: string;
+  defaultTextEn: string;
 }
 
 export interface DomainDefinition {
@@ -105,26 +91,22 @@ export interface DomainWrittenFile {
   content: string;
 }
 
-const FIXED_ERRORS: ReadonlyArray<{ code: string; category: DomainError['category'] }> = [
-  { code: 'NOT_FOUND', category: 'notFound' },
-  { code: 'VERSION_CONFLICT', category: 'conflict' },
-  { code: 'FORBIDDEN_ACTOR', category: 'forbidden' },
+const FIXED_ERRORS: ReadonlyArray<{ code: string; category: DomainError['category']; defaultTextEn: string }> = [
+  { code: 'NOT_FOUND', category: 'notFound', defaultTextEn: 'Not found.' },
+  { code: 'VERSION_CONFLICT', category: 'conflict', defaultTextEn: 'The record changed since it was read.' },
+  { code: 'FORBIDDEN_ACTOR', category: 'forbidden', defaultTextEn: 'The actor is not allowed.' },
 ];
 
-/** Builds entity and error defs from L4 ontology files and `rules.defs.ts`. No model. */
+/** Builds entity and error defs from the L4 ontology files. No model. */
 export function buildDomain(project: number, moduleName: string, files: readonly DomainSourceFile[]): DomainWrittenFile[] {
   if (!Number.isInteger(project) || project <= 0) throw new Error('buildDomain: project is required');
   if (!moduleName || moduleName.includes('/') || moduleName.includes('.')) throw new Error('buildDomain: module name is required');
   const parsed = files.map(file => ({ path: normalizeL4Path(file.path), value: parseDefObject(file.text, file.path) }));
   const ontology = parsed.filter(file => /\/ontology\/[^/]+\.defs\.ts$/u.test(file.path) && !file.path.endsWith('/index.defs.ts'));
-  const rules = parsed.filter(file => file.path.endsWith('/rules.defs.ts'));
   if (ontology.length === 0) throw new Error('buildDomain: no ontology file');
-  if (rules.length !== 1) throw new Error(`buildDomain: expected one rules.defs.ts, found ${rules.length}`);
-  const ruleKeys = ruleKeyList(rules[0].value, rules[0].path);
-  if (ruleKeys.length === 0) throw new Error('buildDomain: rules.defs.ts has no rule key');
   const qualify = (path: string): string => `_${project}_/${path}`;
   const entities = ontology.map(file => entityFrom(file.value, file.path, moduleName, [qualify(file.path)]));
-  const errors = errorsDef(moduleName, [qualify(rules[0].path)]);
+  const errors = errorsDef(moduleName);
   return [...entities, errors].map(def => renderDomain(project, def));
 }
 
@@ -151,7 +133,6 @@ function entityFrom(value: unknown, path: string, moduleName: string, dependenci
       storage,
       groups,
       fields,
-      rules: [],
     },
   };
 }
@@ -173,14 +154,16 @@ export function catalogSystemRoots(storage: DomainStorage): ReadonlySet<string> 
   return names;
 }
 
-/** When the L4 does not name a writer, a catalog root field is `system` and the catalog def is a dependency. */
+/** A catalog root is `writtenBy: system` and drops `derived`. The catalog def is a dependency. */
 function applyCatalogRoots(storage: DomainStorage, fields: DomainField[], dependencies: string[]): void {
   const names = catalogSystemRoots(storage);
   let used = false;
-  for (const field of fields) {
+  for (let index = 0; index < fields.length; index += 1) {
+    const field = fields[index];
     if (field.path.includes('.') || !names.has(field.path)) continue;
-    if (field.writtenBy === 'module') field.writtenBy = 'system';
-    if (field.writtenBy === 'system') used = true;
+    const { derived: _derived, writtenBy: _writtenBy, ...rest } = field;
+    fields[index] = { ...rest, writtenBy: 'system' };
+    used = true;
   }
   if (used) dependencies.push(CATALOG_DEPENDENCY[storage]);
 }
@@ -213,24 +196,25 @@ function walkFields(
 function fieldOf(path: string, field: Record<string, unknown>): DomainField {
   const type = typeof field.type === 'string' ? field.type : '';
   if (!type) throw new Error(`buildDomain: field ${path} has no type`);
-  const out: DomainField = {
+  const base: Omit<DomainFieldBase, 'writtenBy'> = {
     path,
     type,
     required: field.required === true,
-    writtenBy: writtenByOf(field),
   };
   if (Array.isArray(field.values)) {
-    out.enum = field.values.map(item => enumValue(item, path));
+    base.enum = field.values.map(item => enumValue(item, path));
   }
   const to = toList(field.to, path);
-  if (to) out.to = to;
-  if (typeof field.indexed === 'boolean') out.indexed = field.indexed;
-  if (typeof field.pattern === 'string') out.pattern = field.pattern;
-  if (isDefault(field.default)) out.default = field.default;
-  if (typeof field.min === 'number') out.min = field.min;
-  if (typeof field.max === 'number') out.max = field.max;
-  if (typeof field.maxLength === 'number') out.maxLength = field.maxLength;
-  return out;
+  if (to) base.to = to;
+  if (typeof field.indexed === 'boolean') base.indexed = field.indexed;
+  if (typeof field.pattern === 'string') base.pattern = field.pattern;
+  if (isDefault(field.default)) base.default = field.default;
+  if (typeof field.min === 'number') base.min = field.min;
+  if (typeof field.max === 'number') base.max = field.max;
+  if (typeof field.maxLength === 'number') base.maxLength = field.maxLength;
+  const writtenBy = writtenByOf(field);
+  if (writtenBy) return { ...base, writtenBy };
+  return { ...base, derived: true };
 }
 
 /** The L4 `to` is a name or a list of names. The def always stores a list. */
@@ -247,8 +231,10 @@ function isDefault(value: unknown): value is string | number | boolean {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 }
 
-function writtenByOf(field: Record<string, unknown>): WrittenBy {
+/** `system` wins over `derived`. A plain derived field has no writer; the rest is `module`. */
+function writtenByOf(field: Record<string, unknown>): WrittenBy | undefined {
   if (field.filledBy === 'system') return 'system';
+  if (field.derived === true) return undefined;
   return 'module';
 }
 
@@ -259,67 +245,23 @@ function enumValue(item: unknown, path: string): string {
   throw new Error(`buildDomain: enum at ${path} is not a string`);
 }
 
-function errorsDef(moduleName: string, dependencies: string[]): DomainDefinition {
+function errorsDef(moduleName: string): DomainDefinition {
   return {
     schemaVersion: DOMAIN_SCHEMA,
     artifactType: 'l1DomainErrors',
     artifactId: 'errors',
     moduleName,
     status: 'pending',
-    dependencies: [...dependencies],
+    dependencies: [],
     data: {
       errors: FIXED_ERRORS.map(item => ({
         code: item.code,
         category: item.category,
         i18nKey: `${moduleName}.errors.${item.code}`,
+        defaultTextEn: item.defaultTextEn,
       })),
     },
   };
-}
-
-/** Derived fields of the L4 ontology, with the title and description the gate quotes. */
-export function listDerivedFields(files: readonly DomainSourceFile[]): DerivedFieldRef[] {
-  const found: DerivedFieldRef[] = [];
-  for (const file of ontologyFiles(files)) {
-    const record = asRecord(file.value, file.path);
-    const entityId = typeof record.entityId === 'string' ? record.entityId : '';
-    if (!entityId) throw new Error(`buildDomain: ${file.path} has no entityId`);
-    const storage: DomainStorage = record.kind === 'role' ? 'mdm' : 'table';
-    collectDerived(record.record, entityId, '', catalogSystemRoots(storage), found, `${file.path} record`);
-  }
-  found.sort((a, b) => a.field.localeCompare(b.field));
-  return found;
-}
-
-function ontologyFiles(files: readonly DomainSourceFile[]): Array<{ path: string; value: unknown }> {
-  return files
-    .map(file => ({ path: normalizeL4Path(file.path), value: parseDefObject(file.text, file.path) }))
-    .filter(file => /\/ontology\/[^/]+\.defs\.ts$/u.test(file.path) && !file.path.endsWith('/index.defs.ts'));
-}
-
-function collectDerived(node: unknown, entityId: string, prefix: string, roots: ReadonlySet<string>, found: DerivedFieldRef[], where: string): void {
-  const record = asRecord(node, where);
-  const bag = asRecord(record.fields, `${where}.fields`);
-  for (const [name, raw] of Object.entries(bag)) {
-    const field = asRecord(raw, `${where}.${name}`);
-    const path = prefix ? `${prefix}.${name}` : name;
-    if (!prefix && roots.has(name)) continue;
-    if (field.fields && typeof field.fields === 'object') {
-      collectDerived(field, entityId, path, roots, found, path);
-    } else if (field.derived === true) {
-      found.push({
-        field: `${entityId}.${path}`,
-        title: typeof field.title === 'string' ? field.title : '',
-        description: typeof field.description === 'string' ? field.description : '',
-        filledBy: typeof field.filledBy === 'string' ? field.filledBy : '',
-      });
-    }
-  }
-}
-
-function ruleKeyList(value: unknown, path: string): string[] {
-  const rules = asRecord(asRecord(value, path).rules, `${path} rules`);
-  return Object.keys(rules).sort();
 }
 
 export function renderDomain(project: number, def: DomainDefinition): DomainWrittenFile {

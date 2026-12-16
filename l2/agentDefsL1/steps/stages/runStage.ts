@@ -64,7 +64,7 @@ export interface StageRunResult {
 export type StageRunner = (request: StageRunRequest) => Promise<StageRunResult>;
 
 /**
- * Stage 1. The domain writer lives in `runDomain`: code files, then the `rules` model step.
+ * Stage 1. The domain writer lives in `runDomain`: code only.
  * Read by `/rebuild` and `/stage 1`.
  */
 export async function runStage1(request: StageRunRequest): Promise<StageRunResult> {
