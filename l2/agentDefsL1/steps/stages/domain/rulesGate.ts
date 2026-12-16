@@ -39,11 +39,13 @@ export const rulesToolSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['rule', 'entity', 'kind', 'inputs', 'output', 'computation', 'messageEn'],
+        required: ['rule', 'entity', 'kind', 'inputs', 'output', 'computation', 'messageEn', 'sourceField', 'l4Quote'],
         properties: {
           rule: { type: 'string' },
           entity: { type: 'string' },
           kind: { type: 'string', enum: ['validation', 'computation', 'visibility'] },
+          sourceField: { type: 'string' },
+          l4Quote: { type: 'string' },
           inputs: { type: 'array', items: inputSchema },
           output: {
             type: 'object',
@@ -87,6 +89,10 @@ export interface RuleLine {
   output: { type: string };
   computation: string;
   messageEn: string;
+  /** `<Entity>.<path>` when the rule comes from a field description. Empty for a `rules.defs.ts` key. */
+  sourceField: string;
+  /** Literal substring of that field description. Empty for a `rules.defs.ts` key. Not written to the def. */
+  l4Quote: string;
 }
 
 export interface DerivedLine {
@@ -119,16 +125,18 @@ const FIXED_TEXT: Record<string, string> = {
 interface L4View {
   rules: Map<string, string>;
   entities: Set<string>;
-  /** `<Entity>.<path>` to the L4 type. */
-  fields: Map<string, string>;
+  /** `<Entity>.<path>` to the L4 type and description. */
+  fields: Map<string, { type: string; description: string }>;
 }
 
-/** Text the model receives: rule keys and sentences, entity fields, and derived titles. */
+/** Text the model receives: rule keys and sentences, entity fields, field descriptions, and derived titles. */
 export function buildRulesPackage(files: readonly DomainSourceFile[]): string {
   const view = readL4(files);
   const derived = listDerivedFields(files);
   const ruleLines = [...view.rules.entries()].map(([key, phrase]) => `- ${key}: ${phrase}`).join('\n');
-  const fieldLines = [...view.fields.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([field, type]) => `- ${field} type=${type}`).join('\n');
+  const ordered = [...view.fields.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const fieldLines = ordered.map(([field, info]) => `- ${field} type=${info.type}`).join('\n');
+  const descriptionLines = ordered.filter(([, info]) => info.description !== '').map(([field, info]) => `- ${field} description=${json(info.description)}`).join('\n');
   const derivedLines = derived.map(field => `- ${field.field} title=${json(field.title)} description=${json(field.description)} filledBy=${json(field.filledBy)}`).join('\n');
   return [
     '# Rules',
@@ -136,6 +144,9 @@ export function buildRulesPackage(files: readonly DomainSourceFile[]): string {
     '',
     '# Fields',
     fieldLines,
+    '',
+    '# Field descriptions',
+    descriptionLines,
     '',
     '# Derived fields',
     derivedLines,
@@ -157,7 +168,18 @@ export function checkRulesAnswer(files: readonly DomainSourceFile[], answer: Rul
     if (!byKey.has(key)) errors.push(`rule ${key} is missing`);
   }
   for (const line of answer.rules) {
-    if (!view.rules.has(line.rule)) errors.push(`rule ${line.rule} is not in the L4`);
+    if (line.sourceField) {
+      if (line.rule !== line.sourceField) errors.push(`rule ${line.rule} name must be the source field`);
+      const field = view.fields.get(line.sourceField);
+      if (!field) errors.push(`sourceField ${line.sourceField} is not a field`);
+      else if (!field.description.includes(line.l4Quote) || line.l4Quote === '') {
+        errors.push(`rule ${line.rule} needs a literal l4Quote of the field description`);
+      }
+    } else if (!view.rules.has(line.rule)) {
+      errors.push(`rule ${line.rule} is not in the L4`);
+    } else if (line.l4Quote !== '') {
+      errors.push(`rule ${line.rule} from the L4 rule list must have an empty l4Quote`);
+    }
     if (!view.entities.has(line.entity)) errors.push(`entity ${line.entity} does not exist`);
     if (!KINDS.has(line.kind)) errors.push(`rule ${line.rule} has a bad kind`);
     for (const input of line.inputs) {
@@ -165,7 +187,7 @@ export function checkRulesAnswer(files: readonly DomainSourceFile[], answer: Rul
     }
     if (line.kind === 'computation' && line.messageEn !== '') errors.push(`rule ${line.rule} is a computation and messageEn must be empty`);
     if (line.kind !== 'computation' && line.messageEn === '') errors.push(`rule ${line.rule} needs messageEn`);
-    const quoted = [line.rule, line.entity, line.computation, line.messageEn, ...line.inputs.flatMap(input => [input.name, input.type, input.from])];
+    const quoted = [line.rule, line.entity, line.computation, line.messageEn, line.sourceField, ...line.inputs.flatMap(input => [input.name, input.type, input.from])];
     if (quoted.some(text => PT.test(text))) errors.push(`rule ${line.rule} has Portuguese text outside l4Quote`);
   }
   const byField = new Map<string, DerivedLine>();
@@ -351,7 +373,7 @@ function readL4(files: readonly DomainSourceFile[]): L4View {
   return { rules, entities, fields };
 }
 
-function collectFields(node: unknown, entityId: string, prefix: string, roots: ReadonlySet<string>, fields: Map<string, string>, where: string): void {
+function collectFields(node: unknown, entityId: string, prefix: string, roots: ReadonlySet<string>, fields: Map<string, { type: string; description: string }>, where: string): void {
   const record = asRecord(node, where);
   const bag = asRecord(record.fields, `${where}.fields`);
   for (const [name, raw] of Object.entries(bag)) {
@@ -359,7 +381,10 @@ function collectFields(node: unknown, entityId: string, prefix: string, roots: R
     const path = prefix ? `${prefix}.${name}` : name;
     if (!prefix && roots.has(name)) continue;
     if (field.fields && typeof field.fields === 'object') collectFields(field, entityId, path, roots, fields, path);
-    else fields.set(`${entityId}.${path}`, typeof field.type === 'string' ? field.type : '');
+    else fields.set(`${entityId}.${path}`, {
+      type: typeof field.type === 'string' ? field.type : '',
+      description: typeof field.description === 'string' ? field.description : '',
+    });
   }
 }
 

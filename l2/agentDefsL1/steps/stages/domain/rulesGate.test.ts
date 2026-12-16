@@ -28,7 +28,7 @@ const NOTE = wrap('shelfEntityNote', `{
       "id": { "type": "uuid", "required": true, "filledBy": "system", "derived": true, "title": "Identifier", "description": "System stamp" },
       "version": { "type": "integer", "required": true },
       "token": { "type": "string", "derived": true, "filledBy": "system", "title": "Token", "description": "System token" },
-      "title": { "type": "string", "required": true },
+      "title": { "type": "string", "required": true, "description": "Only an active keeper stores a title." },
       "score": { "type": "number" },
       "badge": { "type": "string", "derived": true, "title": "Badge", "description": "Filled by the platform catalog" },
       "rank": { "type": "number", "derived": true, "title": "Rank", "description": "A number on the note" },
@@ -63,6 +63,8 @@ function accepted(): RulesAnswer {
         output: { type: 'boolean' },
         computation: 'Score stays between the bounds.',
         messageEn: 'Score is out of range.',
+        sourceField: '',
+        l4Quote: '',
       },
       {
         rule: 'titleVisible',
@@ -72,6 +74,8 @@ function accepted(): RulesAnswer {
         output: { type: 'boolean' },
         computation: 'The actor may see the title.',
         messageEn: 'The note is not visible.',
+        sourceField: '',
+        l4Quote: '',
       },
       {
         rule: 'stampFromScore',
@@ -81,6 +85,8 @@ function accepted(): RulesAnswer {
         output: { type: 'string' },
         computation: 'The stamp is the score.',
         messageEn: '',
+        sourceField: '',
+        l4Quote: '',
       },
     ],
     derived: [
@@ -114,10 +120,20 @@ void test('d1_480 s5b: the prompt states the three rule kinds and keeps every L4
   assert.equal(/manutencaoFrota|Veiculo|Frota/u.test(prompt), false);
 });
 
+void test('d1_480 s5c: the prompt takes a rule from a field description and names it by that field', () => {
+  const prompt = readFileSync(new URL('./promptDomain.md', import.meta.url), 'utf8');
+  assert.match(prompt, /description of each field/u);
+  assert.match(prompt, /requirement written in a field `description` is also a rule/u);
+  assert.match(prompt, /rule name is the `sourceField` itself/u);
+  assert.match(prompt, /Do not invent a name/u);
+  assert.equal(/manutencaoFrota|Veiculo|Frota|shelf/u.test(prompt), false);
+});
+
 void test('d1_480 s3b1: the package lists rules, fields and derived titles', () => {
   const text = buildRulesPackage(files());
   assert.match(text, /scoreStaysInRange: Score stays between the bounds/u);
   assert.match(text, /Note\.score type=number/u);
+  assert.match(text, /# Field descriptions[\s\S]*Note\.title description="Only an active keeper stores a title\."/u);
   assert.match(text, /Note\.badge title="Badge"/u);
   assert.equal(text.includes('Note.id'), false);
   assert.equal(text.includes('Note.version'), false);
@@ -188,6 +204,35 @@ void test('d1_480 s3b1: the gate refuses a computation with messageEn and a vali
   const validation = accepted();
   validation.rules[0].messageEn = '';
   assert.ok(checkRulesAnswer(files(), validation).some(error => error.includes('needs messageEn')));
+});
+
+void test('d1_480 s5c: a rule from a field description is accepted and a fake quote is refused', () => {
+  const answer = accepted();
+  answer.rules.push({
+    rule: 'Note.title',
+    entity: 'Note',
+    kind: 'validation',
+    inputs: [{ name: 'title', type: 'string', from: 'Note.title' }],
+    output: { type: 'boolean' },
+    computation: 'Only an active keeper stores a title.',
+    messageEn: 'The title needs an active keeper.',
+    sourceField: 'Note.title',
+    l4Quote: 'Only an active keeper stores a title.',
+  });
+  assert.deepEqual(checkRulesAnswer(files(), answer), []);
+  const written = buildDomain(102099, MODULE, files());
+  const applied = applyRulesAnswer(written, answer, files());
+  const note = definition(applied.files.find(file => file.path.endsWith('/Note.defs.ts'))?.content ?? '');
+  const data = note.data as DomainEntityData;
+  assert.equal(data.rules.some(rule => rule.name === 'Note.title'), true);
+  const errors = (definition(applied.files.find(file => file.path.endsWith('/errors.defs.ts'))?.content ?? '').data as { errors: DomainError[] }).errors;
+  const error = errors.find(item => item.code === 'Note.title');
+  assert.equal(error?.rule, 'Note.title');
+  assert.equal(error?.defaultTextEn, 'The title needs an active keeper.');
+  assert.equal(applied.files.map(file => file.content).join('\n').includes('l4Quote'), false);
+  const fake = accepted();
+  fake.rules.push({ ...answer.rules[answer.rules.length - 1], l4Quote: 'not in the description' });
+  assert.ok(checkRulesAnswer(files(), fake).some(item => item.includes('literal l4Quote')));
 });
 
 void test('d1_480 s3b1: the gate refuses Portuguese outside l4Quote', () => {

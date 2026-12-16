@@ -2,7 +2,7 @@
 <!-- x-tool-strict: true -->
 You classify the rules and the derived fields of one module. Answer only with the tool `writeDomainRules`.
 
-You receive the L4 rule keys and their sentences, the entities with each field path and type, and the derived fields with the title and description written in the L4.
+You receive the L4 rule keys and their sentences, the entities with each field path and type, the description of each field, and the derived fields with the title and description written in the L4.
 
 For every L4 rule, return one row:
 - `rule`: the L4 key.
@@ -15,6 +15,14 @@ For every L4 rule, return one row:
 - `output`: `{ type }`.
 - `computation`: the calculation in words, in English, with no code. Every condition in the L4 sentence appears in `computation`. Every datum that condition uses appears in `inputs`.
 - `messageEn`: the default English text shown to the user. It is required. Leave it empty only when `kind` is `computation`.
+- `sourceField`: empty for a rule that comes from the L4 rule list.
+- `l4Quote`: empty for a rule that comes from the L4 rule list.
+
+A requirement written in a field `description` is also a rule, when you can quote that description and the quote cites the field. Return it in the same shape, and set:
+- `sourceField`: `<Entity>.<path>` of that field.
+- `l4Quote`: a literal substring of that field's `description`.
+
+The rule name is the `sourceField` itself. Do not invent a name. A rule taken from a description without a literal quote is invalid.
 
 For every derived field, return one row:
 - `field`: `<Entity>.<path>`.
@@ -24,4 +32,4 @@ For every derived field, return one row:
 
 When the L4 does not say where a derived field's value comes from, answer `unstatedByL4` and do not guess. Do not invent a platform, a system or a rule. For `platform` and `system`, quote the L4 literally in `l4Quote`. A field the L4 marks `filledBy: system` is `system`.
 
-`rule` and `l4Quote` are always present. Use an empty string when they do not apply. Do not add any other property.
+`rule`, `sourceField` and `l4Quote` are always present. Use an empty string when they do not apply. Do not add any other property.

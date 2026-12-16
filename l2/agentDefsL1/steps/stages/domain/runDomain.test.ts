@@ -111,6 +111,8 @@ function accepted() {
         output: { type: 'boolean' },
         computation: 'Score stays between the bounds.',
         messageEn: 'Score is out of range.',
+        sourceField: '',
+        l4Quote: '',
       },
       {
         rule: 'titleVisible',
@@ -120,6 +122,8 @@ function accepted() {
         output: { type: 'boolean' },
         computation: 'The actor may see the title.',
         messageEn: 'The note is not visible.',
+        sourceField: '',
+        l4Quote: '',
       },
       {
         rule: 'stampFromScore',
@@ -129,6 +133,8 @@ function accepted() {
         output: { type: 'string' },
         computation: 'The stamp is the score.',
         messageEn: '',
+        sourceField: '',
+        l4Quote: '',
       },
     ],
     derived: [
