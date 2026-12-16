@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/design/runRoute.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import { defsAgentInteraction, requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
+import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { routeAnswerSchema } from '/_102021_/l2/agentDefsL1/helpers/defsTypes.js';
 import { checkRouteAnswer } from '/_102021_/l2/agentDefsL1/steps/routeGate.js';
 import { findRoute, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
@@ -167,7 +167,7 @@ export function routeStep(prompt: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: defsAgentInteraction(),
+    interaction: null,
     stepTitle: 'route',
     status: 'waiting_human_input',
     nextSteps: [],

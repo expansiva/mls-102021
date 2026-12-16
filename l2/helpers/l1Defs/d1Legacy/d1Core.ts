@@ -1,6 +1,5 @@
 /// <mls fileReference="_102021_/l2/helpers/l1Defs/d1Legacy/d1Core.ts" enhancement="_blank"/>
 
-import { defsAgentInteraction } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 
 const D1_FLOW_ID = 'agentDefsL1' as const;
 
@@ -165,7 +164,7 @@ export function createD1AgentStep(
   return {
     type: 'agent',
     stepId: 0,
-    interaction: defsAgentInteraction(),
+    interaction: null,
     stepTitle: D1_STEP_TITLES[stepId],
     status: dependsOn.length ? 'waiting_dependency' : 'waiting_human_input',
     nextSteps: [],

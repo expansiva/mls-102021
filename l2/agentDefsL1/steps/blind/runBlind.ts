@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/blind/runBlind.ts" enhancement="_blank"/>
 
-import { defsAgentInteraction, requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
+import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { packageHash, routeJobPrompt, routeStep, type RouteJob } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 
 export const BLIND_TOOL = 'listDecisionPoints';
@@ -87,7 +87,7 @@ export function blindStep(prompt: string, dependsOn: string[] = []): mls.msg.AIA
   return {
     type: 'agent',
     stepId: 0,
-    interaction: defsAgentInteraction(),
+    interaction: null,
     stepTitle: 'blind',
     status: 'waiting_human_input',
     nextSteps: [],

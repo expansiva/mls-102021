@@ -28,6 +28,9 @@ const MODEL_TYPE = /<!--\s*modelType:\s*([A-Za-z0-9_]+)\s*-->/gu;
 const EFFORT = /<!--\s*reasoningEffort:\s*([A-Za-z0-9_]+)\s*-->/gu;
 const FORBIDDEN = 'reasoning_high';
 
+/** Steps planted by a hook: the host runs their prompt through `prompt_ready` (or never calls a model). */
+const WAITS_FOR_PROMPT = /status:[^,]*['"](?:waiting_human_input|waiting_dependency|failed)['"]/u;
+
 const INTERACTION_BUILDERS: Record<string, () => { input: Array<{ type: string; content: string }> }> = {
   m12AgentInteraction,
   defsAgentInteraction,
@@ -117,7 +120,13 @@ function checkAgentObject(rel: string, line: number, object: string): string | n
   const interaction = /interaction\s*:/u.exec(object);
   if (!interaction) return `${rel}:${line} agent step has no interaction`;
   const after = object.slice(interaction.index + interaction[0].length).trimStart();
-  if (after.startsWith('null')) return `${rel}:${line} agent step has interaction: null`;
+  if (after.startsWith('null')) {
+    // collab-messages tasks.ts:493 (continueBeforePrompt) refuses a waiting step whose interaction is set. The alias of such a step
+    // comes from the `prompt_ready` systemPrompt, which the require*SystemPrompt helpers check. A step that goes straight to the host must carry the marker.
+    if (WAITS_FOR_PROMPT.test(object)) return null;
+    return `${rel}:${line} agent step has interaction: null and does not wait for a prompt_ready`;
+  }
+  if (WAITS_FOR_PROMPT.test(object)) return `${rel}:${line} a step that waits for prompt_ready must have interaction: null (collab-messages tasks.ts:493 answers HTTP 409 otherwise)`;
   if (markerIn(object)) return null;
   const call = /^([A-Za-z_][A-Za-z0-9_]*)\s*\(/u.exec(after);
   if (call) {

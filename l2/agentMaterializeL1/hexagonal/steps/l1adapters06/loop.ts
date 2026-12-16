@@ -1197,7 +1197,7 @@ export function joinStep(agentName: string, planId: string, dependsOn: string, p
   return {
     type: 'agent',
     stepId: 0,
-    interaction: m12AgentInteraction(),
+    interaction: null,
     stepTitle: 'Join adapter methods',
     status: 'waiting_dependency',
     nextSteps: [],

@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/derived/runDerived.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import { DEFS_FANOUT_CONTENT, defsAgentInteraction, requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
+import { DEFS_FANOUT_CONTENT, requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { ATTEMPTS_PER_UNIT, MAX_WAVES, askUnit, planWave, waitingReason, wantsAgain, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { buildDerivedDef, derivedDefFolder, renderDerivedDef, type L1DerivedField } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
@@ -89,18 +89,18 @@ const fanoutStep = (prompt: string, planId: string, total: number): mls.msg.AIAg
 }) as unknown as mls.msg.AIAgentStep;
 
 const joinStep = (prompt: string, planId: string, dependsOn: string): mls.msg.AIAgentStep => ({
-  type: 'agent', stepId: 0, interaction: defsAgentInteraction(), stepTitle: 'derived join', status: 'waiting_dependency', nextSteps: [], agentName: 'agentDefsL1', prompt, rags: [],
+  type: 'agent', stepId: 0, interaction: null, stepTitle: 'derived join', status: 'waiting_dependency', nextSteps: [], agentName: 'agentDefsL1', prompt, rags: [],
   planning: { planId, dependsOn: dependsOn ? [dependsOn] : [], executionMode: 'sequential', executionHost: 'client' },
 }) as mls.msg.AIAgentStep;
 
 const closed = (prompt: string, trace: string): mls.msg.AIAgentStep => ({
-  type: 'agent', stepId: 0, interaction: defsAgentInteraction(), stepTitle: 'derived kept', status: 'waiting_human_input', nextSteps: [], agentName: 'agentDefsL1',
+  type: 'agent', stepId: 0, interaction: null, stepTitle: 'derived kept', status: 'waiting_human_input', nextSteps: [], agentName: 'agentDefsL1',
   prompt: JSON.stringify({ ...JSON.parse(prompt), kept: trace }), rags: [], planning: { planId: 'derived-closed', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
 }) as mls.msg.AIAgentStep;
 
 /** An empty or unreadable L4 revision is a failure of the environment, not a kept round. The reason is the title and the output. */
 const failedStop = (prompt: string, reason: string, trace: string): mls.msg.AIAgentStep => ({
-  type: 'agent', stepId: 0, interaction: defsAgentInteraction(), stepTitle: reason, status: 'failed', nextSteps: [], agentName: 'agentDefsL1',
+  type: 'agent', stepId: 0, interaction: null, stepTitle: reason, status: 'failed', nextSteps: [], agentName: 'agentDefsL1',
   prompt: JSON.stringify({ ...JSON.parse(prompt), stopped: trace }), rags: [], planning: { planId: 'derived-failed', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
 }) as mls.msg.AIAgentStep;
 

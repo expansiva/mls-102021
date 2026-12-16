@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/runFase3.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import { DEFS_FANOUT_CONTENT, defsAgentInteraction, requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
+import { DEFS_FANOUT_CONTENT, requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { missingDerived, missingDerivedText } from '/_102021_/l2/agentDefsL1/steps/derived/derivedState.js';
 import { buildAssemblyDef, checkAssemblyDef, renderAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
@@ -2305,7 +2305,7 @@ function usecaseJoinStep(prompt: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: defsAgentInteraction(),
+    interaction: null,
     stepTitle: 'fase3 use-case join',
     status: 'waiting_dependency',
     nextSteps: [],
@@ -2329,7 +2329,7 @@ function decideStep(prompt: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: defsAgentInteraction(),
+    interaction: null,
     stepTitle: 'fase3 decide',
     status: 'waiting_dependency',
     nextSteps: [],
@@ -2345,7 +2345,7 @@ function endpointsStep(prompt: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: defsAgentInteraction(),
+    interaction: null,
     stepTitle: 'fase3 endpoints',
     status: 'waiting_dependency',
     nextSteps: [],
@@ -2360,7 +2360,7 @@ function joinStep(prompt: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: defsAgentInteraction(),
+    interaction: null,
     stepTitle: 'fase3 join',
     status: 'waiting_dependency',
     nextSteps: [],
@@ -2390,7 +2390,7 @@ function closedStep(prompt: string, trace: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: defsAgentInteraction(),
+    interaction: null,
     stepTitle: 'fase3 kept',
     status: 'waiting_human_input',
     nextSteps: [],

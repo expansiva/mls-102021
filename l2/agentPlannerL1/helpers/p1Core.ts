@@ -22,7 +22,6 @@ import {
 } from '/_102035_/l2/solution/pool.js';
 import type { Ns5PipelineStatus, Ns5PipelineStepState } from '/_102035_/l2/solution/types.js';
 import { readL1Inventory, type L1Inventory } from '/_102021_/l2/agentPlannerL1/helpers/l1Inventory.js';
-import { p1AgentInteraction } from '/_102021_/l2/agentPlannerL1/helpers/p1Alias.js';
 
 export const P1_FLOW_ID = 'agentPlannerL1' as const;
 export const P1_FLOW_VERSION = '2026-09-20-p1-flow-v1' as const;
@@ -329,7 +328,7 @@ export function createP1AgentStep(
   return {
     type: 'agent',
     stepId: 0,
-    interaction: p1AgentInteraction(),
+    interaction: null,
     stepTitle: P1_STEP_TITLES[stepId],
     status: dependsOn.length ? 'waiting_dependency' : 'waiting_human_input',
     nextSteps: [],
@@ -663,7 +662,7 @@ export function createP1RetryStep(
   return {
     type: 'agent',
     stepId: 0,
-    interaction: p1AgentInteraction(),
+    interaction: null,
     stepTitle: `${P1_STEP_TITLES[stepId]} · ${suffix}`,
     status: 'waiting_human_input',
     nextSteps: [],

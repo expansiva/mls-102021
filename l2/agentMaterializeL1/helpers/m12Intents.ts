@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/helpers/m12Intents.ts" enhancement="_blank"/>
 
-import { m12AgentInteraction, requireM12SystemPrompt } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
+import { requireM12SystemPrompt } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
 
 // Intent builders. Order inside a batch matters (skills/collab_messages.md): add the next open step BEFORE
 // completing the current one, or the parent chain may auto-complete first.
@@ -65,7 +65,7 @@ export function m12WorkerStep(agentName: string, title: string, planId: string, 
   return {
     type: 'agent',
     stepId: 0,
-    interaction: m12AgentInteraction(),
+    interaction: null,
     stepTitle: title,
     status: 'waiting_human_input',
     nextSteps: [],

@@ -327,7 +327,7 @@ export function fanoutStep(agentName: string, planId: string, prompt: string, to
 
 export function joinStep(agentName: string, planId: string, dependsOn: string, prompt: string): mls.msg.AIAgentStep {
   return {
-    type: 'agent', stepId: 0, interaction: m12AgentInteraction(), stepTitle: 'Join the use cases', status: 'waiting_dependency', nextSteps: [], agentName, prompt, rags: [],
+    type: 'agent', stepId: 0, interaction: null, stepTitle: 'Join the use cases', status: 'waiting_dependency', nextSteps: [], agentName, prompt, rags: [],
     planning: { planId, dependsOn: [dependsOn], executionMode: 'sequential', executionHost: 'client' },
   } as mls.msg.AIAgentStep;
 }
