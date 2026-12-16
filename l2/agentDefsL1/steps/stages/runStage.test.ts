@@ -177,18 +177,20 @@ test('d1_480 s2: /stage 3 is not implemented, and a changed stage 1 file is name
   const host = installStudio();
   const restore = bindStageRunner(1, async () => ({ files: [{ path: 'layer_3_domain/note.txt', content: 'domain' }] }));
   const restoreTwo = bindStageRunner(2, async () => ({ files: [{ path: 'layer_2_application/ports/p.txt', content: 'port' }] }));
+  const restoreThree = bindStageRunner(3, async () => { throw new Error('stage 3 is not implemented in this test'); });
   try {
     assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
     assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 2`)).status, 'completed');
     const clean = await drive(`@@agentDefsL1 ${MODULE} /stage 3`);
     assert.equal(clean.status, 'failed');
-    assert.match(clean.text, /No v2 contract files/);
+    assert.match(clean.text, /stage 3 is not implemented in this test/);
     const note = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' })];
     note.content = 'edited';
     const dirty = await drive(`@@agentDefsL1 ${MODULE} /stage 3`);
     assert.equal(dirty.status, 'failed');
     assert.match(dirty.text, /stage 1 file changed: layer_3_domain\/note\.txt/);
   } finally {
+    restoreThree();
     restoreTwo();
     restore();
   }
