@@ -138,9 +138,9 @@ export async function beforeStage(
     const outcome = body.command === 'rebuild'
       ? await runRebuild(project, moduleName)
       : await runStage(project, moduleName, Number(body.stage), body.reopen === true);
-    const intents: mls.msg.AgentIntent[] = [updateStatus(context, parentStep, step, hookSequential, 'completed', outcome.trace)];
-    if (outcome.modelStep) intents.push(addHookStep(context, outcome.modelStep));
-    return intents;
+    const done = updateStatus(context, parentStep, step, hookSequential, 'completed', outcome.trace);
+    // The new step goes in before this one completes: once it completes with nothing pending, the host closes the root step and refuses a child (HTTP 409, measured 16/12).
+    return outcome.modelStep ? [addHookStep(context, outcome.modelStep), done] : [done];
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', message)];

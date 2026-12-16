@@ -349,6 +349,8 @@ void test('d1_480 s3b2 r1: the model step planted from a hook carries the messag
   assert.ok(rules);
   assert.equal(rules.taskId, 'task-1');
   assert.equal(rules.messageId, 'msg-1');
+  // The host closes the root step once the planted step completes with nothing pending: the new step has to come first.
+  assert.ok(prepared.indexOf(rules) < prepared.findIndex(intent => intent.type === 'update-status'));
   assert.ok(studio.files);
 });
 
