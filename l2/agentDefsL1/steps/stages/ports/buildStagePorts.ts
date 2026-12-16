@@ -44,7 +44,7 @@ export interface StagePortFunction {
   returns: string;
   /** English sentence from the platform catalog, not the L4 phrase. Read by stage 3. */
   sentence: string;
-  /** Fields this write function sends. Only on write functions. Read by stages 3 and 5. */
+  /** Stage 1 paths this write function sends, text unchanged. Only on write functions. Read by stages 3 and 5. */
   writeFields?: string[];
   /** Optional write fields that accept `null` to clear. Only on `update` and `edit_*`. Read by stage 3 and the materializer. */
   nullable?: string[];
@@ -204,7 +204,7 @@ export function buildStagePorts(
       gaps.push({ entity: entity.entityId, capability: generic.capability, generic });
     }
     const entityDef = qualify(project, `l1/${moduleName}/${folderFor('entity').folder}/${entity.entityId}.defs.ts`);
-    const functions = built.port.data.functions.map(fn => stageFunction(fn, expected, entity.fields));
+    const functions = built.port.data.functions.map(fn => stageFunction(fn, expected, entity.fields, moduleName));
     const dependencies = [
       entityDef,
       qualify(project, entity.l4Path),
@@ -236,9 +236,10 @@ export function buildStagePorts(
 }
 
 function stageFunction(
-  fn: { capability: string; function: string; params: PortParam[]; returns: string; writes?: string[] },
+  fn: { capability: string; function: string; params: PortParam[]; returns: string },
   family: 'mdm' | 'tdm',
   fields: readonly DomainField[],
+  moduleName: string,
 ): StagePortFunction {
   const out: StagePortFunction = {
     name: fn.function,
@@ -247,19 +248,38 @@ function stageFunction(
     returns: fn.returns,
     sentence: catalogSentence(fn.capability, family),
   };
-  if (fn.writes) {
-    out.writeFields = fn.writes;
+  const selected = stageWriteFields(fn, fields, moduleName);
+  if (selected) {
+    out.writeFields = selected;
     if (fn.function === 'update' || fn.function.startsWith('edit_')) {
-      out.nullable = fn.writes.filter(path => isOptionalWrite(path, fields));
+      out.nullable = selected.filter(path => isOptionalWrite(path, fields));
     }
   }
   return out;
 }
 
+/** Module paths from the stage 1 def. `roleTag:` stays out; a role assignment writes nothing. */
+function stageWriteFields(
+  fn: { function: string; params: PortParam[] },
+  fields: readonly DomainField[],
+  moduleName: string,
+): string[] | undefined {
+  const modulePaths = fields.filter(field => field.writtenBy === 'module').map(field => field.path);
+  const prefix = `details.${moduleName}.`;
+  const underModule = (path: string) => path === `details.${moduleName}` || path.startsWith(prefix);
+  if (fn.function === 'create' || fn.function === 'update') return modulePaths;
+  if (fn.function === 'register_createOrAttach' || fn.function === 'edit_platformFields') {
+    return modulePaths.filter(path => !underModule(path));
+  }
+  if (fn.function === 'edit_moduleNamespace') {
+    if (fn.params.some(param => param.name === 'assign')) return [];
+    return modulePaths.filter(underModule);
+  }
+  return undefined;
+}
+
 function isOptionalWrite(path: string, fields: readonly DomainField[]): boolean {
-  const field = fields.find(item => item.path === path)
-    ?? fields.find(item => item.path === `details.${path}`);
-  return field?.required === false;
+  return fields.find(item => item.path === path)?.required === false;
 }
 
 function portsIndex(

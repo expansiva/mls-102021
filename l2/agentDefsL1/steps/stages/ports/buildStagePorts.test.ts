@@ -205,8 +205,13 @@ void test('d1_481 s2: ports take catalog signatures, module write fields and an 
 
   const platform = clerk.data.functions.find(fn => fn.name === 'edit_platformFields');
   const namespace = clerk.data.functions.find(fn => fn.name === 'edit_moduleNamespace');
-  assert.deepEqual(platform?.writeFields, ['identification.title', 'identification.code']);
-  assert.deepEqual(platform?.nullable, ['identification.code']);
+  const clerkFieldPaths = new Set(JSON.parse(CLERK_FIELDS).map((field: { path: string }) => field.path));
+  assert.deepEqual(platform?.writeFields, ['details.identification.title', 'details.identification.code']);
+  assert.deepEqual(platform?.nullable, ['details.identification.code']);
+  for (const path of clerk.data.functions.flatMap(fn => fn.writeFields ?? [])) {
+    assert.equal(clerkFieldPaths.has(path), true);
+    assert.equal(path.startsWith('details.'), true);
+  }
   assert.equal(platform?.params.find(item => item.name === 'patch')?.type, '{ identification?: { title?: string; code?: string | null } }');
   assert.deepEqual(namespace?.writeFields, ['details.shelf.note']);
   assert.deepEqual(namespace?.nullable, ['details.shelf.note']);
@@ -253,5 +258,47 @@ void test('d1_481 s2: a family that disagrees with stage 1 storage fails', () =>
     () => buildStagePorts(PROJECT, MODULE, l4, entities),
     /Drift family is ddm, stage 1 storage says tdm/,
   );
+});
+
+const BADGE_L4 = wrap('shelfBadge', `{
+  "entityId": "Badge",
+  "kind": "role",
+  "roleTag": "badge",
+  "record": {
+    "fields": {
+      "details": {
+        "type": "object",
+        "fields": {
+          "identification": { "type": "object", "fields": { "title": { "type": "string", "required": true } } }
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "edit.platformFields": "Grava o titulo.",
+    "edit.moduleNamespace": "Atribui o papel."
+  }
+}`);
+
+void test('d1_481 s5: a role assignment writes no stage 1 path', () => {
+  const l4 = [{ path: `l4/${MODULE}/ontology/Badge.defs.ts`, text: BADGE_L4 }];
+  const entities = [{
+    path: `l1/${MODULE}/layer_3_domain/entities/Badge.defs.ts`,
+    text: entityDef('Badge', 'mdm', `[
+      { "path": "details.identification.title", "type": "string", "required": true, "writtenBy": "module" }
+    ]`),
+  }];
+  const built = buildStagePorts(PROJECT, MODULE, l4, entities);
+  const file = built.files.find(item => item.path.endsWith('BadgePort.defs.ts'));
+  assert.ok(file);
+  const port = load(file.content, file.path) as StagePortDefinition;
+  const namespace = port.data.functions.find(fn => fn.name === 'edit_moduleNamespace');
+  assert.ok(namespace);
+  assert.equal(namespace.params.some(param => param.name === 'assign'), true);
+  assert.deepEqual(namespace.writeFields, []);
+  assert.deepEqual(namespace.nullable, []);
+  const platform = port.data.functions.find(fn => fn.name === 'edit_platformFields');
+  assert.deepEqual(platform?.writeFields, ['details.identification.title']);
+  assert.deepEqual(platform?.nullable, []);
 });
 
