@@ -656,7 +656,10 @@ async function preparePrompt(
   const unit = loaded.units.find(item => item.name === job.unit);
   if (!unit) throw new Error(`runUsecases: ${job.module} has no unit ${job.unit}`);
   const system = await readAgentText('agentDefsL1/steps/stages/usecases', 'promptStageUsecase', '.md');
-  const written = await writtenBodies(job.project, job.module, calledNames(unit));
+  const written = [
+    ...await writtenBodies(job.project, job.module, calledNames(unit)),
+    ...await moduleRuleSignatures(job.project, job.module, loaded.units, unit.rules.calls),
+  ];
   return [promptReady(context, parentStep, step, hookSequential, system.trim(), humanPrompt(unit.package, written, job))];
 }
 
@@ -823,15 +826,33 @@ async function writtenBodies(project: number, moduleName: string, names: readonl
     const rel = usecaseRel(name);
     const text = await readRel(project, moduleName, rel);
     if (text === undefined) continue;
-    lines.push(`${name} output: ${outputOf(text)}`);
+    lines.push(`${name} output: ${listOf(text, 'output')}`);
   }
   return lines;
 }
 
-function outputOf(text: string): string {
+/** Signatures of module rule use cases already written, except those `rules.calls` already lists. */
+async function moduleRuleSignatures(
+  project: number,
+  moduleName: string,
+  units: readonly MappedUsecaseUnit[],
+  listed: readonly string[],
+): Promise<string[]> {
+  const skip = new Set(listed);
+  const lines: string[] = [];
+  for (const item of units) {
+    if (item.artifactType !== 'l1RuleUsecase' || skip.has(item.name)) continue;
+    const text = await readRel(project, moduleName, usecaseRel(item.name));
+    if (text === undefined) continue;
+    lines.push(`${item.name} input: ${listOf(text, 'input')} output: ${listOf(text, 'output')}`);
+  }
+  return lines;
+}
+
+function listOf(text: string, key: 'input' | 'output'): string {
   const parsed = parseDef(text);
-  const output = parsed?.output;
-  return JSON.stringify(output ?? []);
+  const value = parsed?.[key];
+  return JSON.stringify(value ?? []);
 }
 
 function parseDef(text: string): Record<string, unknown> | null {

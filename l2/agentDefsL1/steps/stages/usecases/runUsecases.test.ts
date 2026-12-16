@@ -629,6 +629,58 @@ test('d1_484 s10 item 8: redo drops only the named units, refresh rewrites code 
   assert.equal(stage3.files.find(file => file.path.endsWith('earlyRule.defs.ts'))?.sha256, await sha256Hex(rule));
 });
 
+test('d1_484 s10 r2: a business prompt lists the signature of a written module rule it does not call', async () => {
+  const host = installStudio();
+  l4(host.files);
+  seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/journeys`, shortName: 'scan', extension: '.defs.ts' }, wrap(JSON.stringify({
+    journeyId: 'scan',
+    business: { steps: [{ stepId: 'glance', kind: 'inspect', entity: 'Item', effect: 'view', title: 'Glance', description: 'Glance at the item.' }] },
+  })));
+  const map = {
+    routes: [
+      { routeId: 'shelf.desk.ping', usecases: ['ping'] },
+      { routeId: 'shelf.yard.ping', usecases: ['glance'] },
+    ],
+    rules: [
+      { ruleId: 'earlyRule', usecases: ['ping', 'glance'] },
+      { ruleId: 'lateRule', usecases: ['glance', 'seeOwn'] },
+    ],
+    scopes: [{ grantId: 'seeOwn', calledBy: ['ping'] }],
+  };
+  await recorded(host.files, ERRORS, PORTS, {
+    unitsDone: ['bffMap', 'scope:seeOwn', 'earlyRule', 'lateRule', 'glance'],
+    complete: false,
+  });
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({
+    generatedBy: 'agentDefsL1', module: MODULE, units: [], cost: 0, calls: 0, notes: [], bffMap: map, task: 'task-1', taskCalls: 0, queue: ['ping'], deferred: [],
+  }, null, 2)}\n`);
+  const earlyInput = [{ name: 'rowId', type: 'string', required: true }];
+  const earlyOutput = [{ name: 'passed', type: 'boolean', required: true }];
+  const lateInput = [{ name: 'km', type: 'number', required: true }];
+  const lateOutput = [{ name: 'ok', type: 'boolean', required: true }];
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'earlyRule', extension: '.defs.ts' }, defText({
+    name: 'earlyRule', input: earlyInput, output: earlyOutput,
+  }));
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'lateRule', extension: '.defs.ts' }, defText({
+    name: 'lateRule', input: lateInput, output: lateOutput,
+  }));
+  const agent = createAgent();
+  const ctx = context();
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 3`);
+  const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent!.step as mls.msg.AIAgentStep, 1);
+  const planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.equal(jobOf(planted!.step as mls.msg.AIAgentStep).unit, 'ping');
+  const ready = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), planted!.step as mls.msg.AIAgentStep, 2);
+  const prompt = ready.find((intent): intent is mls.msg.AgentIntentPromptReady => intent.type === 'prompt_ready');
+  const human = prompt?.humanPrompt ?? '';
+  const lines = human.split('\n');
+  assert.equal(lines.includes(`earlyRule output: ${JSON.stringify(earlyOutput)}`), true);
+  assert.equal(lines.some(line => line.startsWith('earlyRule input:')), false);
+  assert.equal(lines.includes(`lateRule input: ${JSON.stringify(lateInput)} output: ${JSON.stringify(lateOutput)}`), true);
+  assert.equal(lines.filter(line => line.startsWith('lateRule ')).length, 1);
+});
+
 function defText(body: unknown): string {
   return `export const definition = ${JSON.stringify(body, null, 2)} as const;\n`;
 }
