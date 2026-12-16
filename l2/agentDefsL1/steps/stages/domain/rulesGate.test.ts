@@ -130,9 +130,11 @@ void test('d1_480 s6a: the prompt allows a rule input when another rule calculat
   assert.equal(/shelf|todo\//u.test(prompt), false);
 });
 
-void test('d1_480 s7b: the prompt keeps a partly defined rule and reports the rest', () => {
+void test('d1_480 s8: the prompt lists an undefined part only when the L4 sentence names it', () => {
   const prompt = readFileSync(new URL('./promptDomain.md', import.meta.url), 'utf8');
-  assert.equal(prompt.includes('When only part of a rule is defined by the L4, write the defined part and report the undefined part as unstatedByL4 with the L4 citation; do not drop the whole rule.'), true);
+  assert.equal(prompt.includes('When only part of a rule is defined by the L4, write the defined part in `computation` and list the undefined part in `undefinedParts`; do not drop the whole rule.'), true);
+  assert.equal(prompt.includes('Report an undefined part only when the rule\'s own L4 sentence names a condition that nothing in the package defines.'), true);
+  assert.equal(prompt.includes('Implementation details (ordering ties, empty cases, how the actor maps to a record) are not undefined parts'), true);
   assert.equal(/shelf|todo\//u.test(prompt), false);
 });
 
@@ -447,13 +449,13 @@ void test('d1_480 s7b: a partly defined rule keeps the defined part and sends th
   const range = answer.rules.find(line => line.rule === 'scoreStaysInRange');
   if (!range) throw new Error('missing score rule');
   range.computation = 'Score stays between the bounds.';
-  range.undefinedParts = [{ part: 'the month interval is not defined', citation: 'rules.defs.ts:3' }];
+  range.undefinedParts = ['the month interval is not defined'];
   assert.deepEqual(checkRulesAnswer(files(), answer), []);
-  const missingFile = accepted();
-  const broken = missingFile.rules.find(line => line.rule === 'scoreStaysInRange');
+  const emptyPart = accepted();
+  const broken = emptyPart.rules.find(line => line.rule === 'scoreStaysInRange');
   if (!broken) throw new Error('missing score rule');
-  broken.undefinedParts = [{ part: 'the month interval is not defined', citation: 'other.defs.ts:1' }];
-  assert.ok(checkRulesAnswer(files(), missingFile).some(error => error.includes('not in the package')));
+  broken.undefinedParts = [''];
+  assert.ok(checkRulesAnswer(files(), emptyPart).some(error => error.includes('empty undefined part')));
   const written = buildDomain(102099, MODULE, files());
   const applied = applyRulesAnswer(written, answer, files());
   const note = definition(applied.files.find(file => file.path.endsWith('/Note.defs.ts'))?.content ?? '');
@@ -464,7 +466,7 @@ void test('d1_480 s7b: a partly defined rule keeps the defined part and sends th
   assert.equal(JSON.stringify(saved).includes('undefinedParts'), false);
   assert.equal(JSON.stringify(saved).includes('the month interval is not defined'), false);
   assert.deepEqual(applied.forWagner, [
-    { rule: 'scoreStaysInRange', part: 'the month interval is not defined', citation: 'rules.defs.ts:3' },
+    { rule: 'scoreStaysInRange', part: 'the month interval is not defined' },
     'Note.rank',
   ]);
 });

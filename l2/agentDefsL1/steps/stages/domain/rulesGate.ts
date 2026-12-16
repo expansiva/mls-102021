@@ -47,15 +47,7 @@ export const rulesToolSchema = {
           l4Quote: { type: 'string' },
           undefinedParts: {
             type: 'array',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: ['part', 'citation'],
-              properties: {
-                part: { type: 'string' },
-                citation: { type: 'string' },
-              },
-            },
+            items: { type: 'string' },
           },
           inputs: { type: 'array', items: inputSchema },
           output: {
@@ -92,14 +84,8 @@ export interface RuleInputAnswer {
   from: string;
 }
 
-/** One piece of a rule the L4 does not define. `citation` names an L4 file in the package. Not written to the def. */
-export interface UndefinedPart {
-  part: string;
-  citation: string;
-}
-
 /** A derived field the L4 does not source, or one undefined piece of a rule. Read by the stage report. */
-export type ForWagnerItem = string | { rule: string; part: string; citation: string };
+export type ForWagnerItem = string | { rule: string; part: string };
 
 export interface RuleLine {
   rule: string;
@@ -113,8 +99,8 @@ export interface RuleLine {
   sourceField: string;
   /** Literal substring of that field description. Empty for a `rules.defs.ts` key. Not written to the def. */
   l4Quote: string;
-  /** Empty when the whole rule is defined. Each item is an undefined piece plus an L4 file citation. */
-  undefinedParts: UndefinedPart[];
+  /** Empty when the whole rule is defined. Each item is an undefined piece. Not written to the def. */
+  undefinedParts: string[];
 }
 
 export interface DerivedLine {
@@ -219,9 +205,8 @@ export function checkRulesAnswer(files: readonly DomainSourceFile[], answer: Rul
     if (!Array.isArray(line.undefinedParts)) errors.push(`rule ${line.rule} needs undefinedParts`);
     else {
       for (const item of line.undefinedParts) {
-        if (!item.part) errors.push(`rule ${line.rule} has an empty undefined part`);
-        if (!item.citation || !citationInPackage(item.citation, files)) errors.push(`rule ${line.rule} cites an L4 file that is not in the package`);
-        if (item.part && PT.test(item.part)) errors.push(`rule ${line.rule} has Portuguese text outside l4Quote`);
+        if (typeof item !== 'string' || item === '') errors.push(`rule ${line.rule} has an empty undefined part`);
+        else if (PT.test(item)) errors.push(`rule ${line.rule} has Portuguese text outside l4Quote`);
       }
     }
     const quoted = [line.rule, line.entity, line.computation, line.messageEn, line.sourceField, ...line.inputs.flatMap(input => [input.name, input.type, input.from])];
@@ -264,14 +249,6 @@ export function checkRulesAnswer(files: readonly DomainSourceFile[], answer: Rul
   }
   errors.push(...ruleCycles(answer.rules));
   return errors;
-}
-
-/** The citation names a file whose path is one of the L4 sources. */
-function citationInPackage(citation: string, files: readonly DomainSourceFile[]): boolean {
-  return files.some(file => {
-    const base = file.path.split('/').pop() ?? '';
-    return base !== '' && citation.includes(base);
-  });
 }
 
 /** `rule:<name>` or `undefined` when `from` is a field or `actor`. */
@@ -331,7 +308,7 @@ export function applyRulesAnswer(
       output: { type: line.output.type },
       computation: line.computation,
     });
-    for (const item of line.undefinedParts) forWagner.push({ rule: line.rule, part: item.part, citation: item.citation });
+    for (const part of line.undefinedParts) forWagner.push({ rule: line.rule, part });
     rulesByEntity.set(line.entity, list);
     if (line.kind === 'computation') continue;
     extraErrors.push({
