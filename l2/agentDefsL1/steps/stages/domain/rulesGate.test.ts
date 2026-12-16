@@ -120,6 +120,13 @@ void test('d1_480 s5b: the prompt states the three rule kinds and keeps every L4
   assert.equal(/shelf|todo\//u.test(prompt), false);
 });
 
+void test('d1_480 s6a: the prompt allows a rule input when another rule calculates the value', () => {
+  const prompt = readFileSync(new URL('./promptDomain.md', import.meta.url), 'utf8');
+  assert.equal(prompt.includes('`rule:<name>` when a condition of this rule depends on a value that another rule calculates'), true);
+  assert.match(prompt, /does not read itself, directly or through other rules/u);
+  assert.equal(/shelf|todo\//u.test(prompt), false);
+});
+
 void test('d1_480 s5c: the prompt takes a rule from a field description and names it by that field', () => {
   const prompt = readFileSync(new URL('./promptDomain.md', import.meta.url), 'utf8');
   assert.match(prompt, /description of each field/u);
@@ -291,6 +298,74 @@ void test('d1_480 s3b1: apply writes rules and sources, drops l4Quote, and lists
   const keptFields = new Map((keptNote.data as DomainEntityData).fields.map(field => [field.path, field]));
   assert.equal(keptFields.get('id')?.writtenBy, 'system');
   assert.equal(keptFields.get('version')?.writtenBy, 'system');
+});
+
+void test('d1_480 s6a: a rule may read a computation, and the gate refuses a missing rule and a cycle', () => {
+  const rules = wrap('shelfRules', `{
+    "rules": {
+      "scoreStaysInRange": "Score stays between the bounds.",
+      "titleVisible": "A title the actor may see.",
+      "stampFromScore": "The stamp is the score.",
+      "markFromStamp": "The mark follows the stamp."
+    }
+  }`);
+  const sources = [
+    { path: `l4/${MODULE}/ontology/Note.defs.ts`, text: NOTE },
+    { path: `l4/${MODULE}/rules.defs.ts`, text: rules },
+  ];
+  const answer = accepted();
+  answer.rules.push({
+    rule: 'markFromStamp',
+    entity: 'Note',
+    kind: 'computation',
+    inputs: [{ name: 'stamp', type: 'string', from: 'rule:stampFromScore' }],
+    output: { type: 'string' },
+    computation: 'The mark follows the stamp.',
+    messageEn: '',
+    sourceField: '',
+    l4Quote: '',
+  });
+  answer.rules[0].inputs.push({ name: 'mark', type: 'string', from: 'rule:markFromStamp' });
+  assert.deepEqual(checkRulesAnswer(sources, answer), []);
+
+  const missing = accepted();
+  missing.rules[0].inputs[0].from = 'rule:notARule';
+  assert.ok(checkRulesAnswer(files(), missing).some(error => error.includes('rule:notARule is not a rule of the module')));
+
+  const notComputation = accepted();
+  notComputation.rules[2].inputs.push({ name: 'range', type: 'boolean', from: 'rule:scoreStaysInRange' });
+  assert.ok(checkRulesAnswer(files(), notComputation).some(error => error.includes('rule:scoreStaysInRange is not a computation')));
+
+  const self = accepted();
+  self.rules[2].inputs.push({ name: 'stamp', type: 'string', from: 'rule:stampFromScore' });
+  assert.ok(checkRulesAnswer(files(), self).some(error => error.includes('rule cycle stampFromScore -> stampFromScore')));
+
+  const cycle = accepted();
+  cycle.rules.push({
+    rule: 'markFromStamp',
+    entity: 'Note',
+    kind: 'computation',
+    inputs: [{ name: 'stamp', type: 'string', from: 'rule:stampFromScore' }],
+    output: { type: 'string' },
+    computation: 'The mark follows the stamp.',
+    messageEn: '',
+    sourceField: '',
+    l4Quote: '',
+  });
+  cycle.rules[2].inputs.push({ name: 'mark', type: 'string', from: 'rule:markFromStamp' });
+  assert.ok(checkRulesAnswer(sources, cycle).some(error => error.includes('rule cycle')));
+
+  const written = buildDomain(102099, MODULE, sources);
+  const applied = applyRulesAnswer(written, answer, sources);
+  const note = definition(applied.files.find(file => file.path.endsWith('/Note.defs.ts'))?.content ?? '');
+  const data = note.data as DomainEntityData;
+  const range = data.rules.find(rule => rule.name === 'scoreStaysInRange');
+  assert.equal(range?.inputs.some(input => input.from === 'rule:markFromStamp'), true);
+  assert.deepEqual(note.dependencies, [
+    '_102034_/l4/ontology/tdm.defs.ts',
+    `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,
+    `_102099_/l4/${MODULE}/rules.defs.ts`,
+  ]);
 });
 
 void test('d1_480 s5a: a rule that cites another entity adds that ontology, and an entity with no rule keeps only its own', () => {

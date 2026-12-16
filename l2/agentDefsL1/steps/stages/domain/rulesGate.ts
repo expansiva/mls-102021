@@ -183,6 +183,13 @@ export function checkRulesAnswer(files: readonly DomainSourceFile[], answer: Rul
     if (!view.entities.has(line.entity)) errors.push(`entity ${line.entity} does not exist`);
     if (!KINDS.has(line.kind)) errors.push(`rule ${line.rule} has a bad kind`);
     for (const input of line.inputs) {
+      const cited = ruleName(input.from);
+      if (cited !== undefined) {
+        const target = byKey.get(cited);
+        if (!target) errors.push(`from ${input.from} is not a rule of the module`);
+        else if (target.kind !== 'computation') errors.push(`from ${input.from} is not a computation`);
+        continue;
+      }
       if (input.from !== 'actor' && !view.fields.has(input.from)) errors.push(`from ${input.from} is not a field or actor`);
     }
     if (line.kind === 'computation' && line.messageEn !== '') errors.push(`rule ${line.rule} is a computation and messageEn must be empty`);
@@ -225,6 +232,46 @@ export function checkRulesAnswer(files: readonly DomainSourceFile[], answer: Rul
   for (const line of answer.derived) {
     if (!derived.some(field => field.field === line.field)) errors.push(`derived ${line.field} is not in the L4`);
   }
+  errors.push(...ruleCycles(answer.rules));
+  return errors;
+}
+
+/** `rule:<name>` or `undefined` when `from` is a field or `actor`. */
+function ruleName(from: string): string | undefined {
+  if (!from.startsWith('rule:')) return undefined;
+  return from.slice('rule:'.length);
+}
+
+/** A rule must not read itself, directly or through other `rule:` inputs. */
+function ruleCycles(rules: readonly RuleLine[]): string[] {
+  const reads = new Map<string, string[]>();
+  for (const line of rules) {
+    reads.set(line.rule, line.inputs.flatMap(input => {
+      const cited = ruleName(input.from);
+      return cited === undefined ? [] : [cited];
+    }));
+  }
+  const errors: string[] = [];
+  const seen = new Set<string>();
+  const state = new Map<string, 'visiting' | 'done'>();
+  const walk = (name: string, stack: string[]): void => {
+    if (state.get(name) === 'done') return;
+    if (state.get(name) === 'visiting') {
+      const cycle = [...stack.slice(stack.indexOf(name)), name];
+      const key = [...cycle].sort().join('|');
+      if (!seen.has(key)) {
+        seen.add(key);
+        errors.push(`rule cycle ${cycle.join(' -> ')}`);
+      }
+      return;
+    }
+    state.set(name, 'visiting');
+    for (const next of reads.get(name) ?? []) {
+      if (reads.has(next)) walk(next, [...stack, name]);
+    }
+    state.set(name, 'done');
+  };
+  for (const name of reads.keys()) walk(name, []);
   return errors;
 }
 
@@ -323,7 +370,7 @@ function errorDependencies(current: string[], rules: RuleLine[], catalog: L4Cata
 }
 
 function addCitedOntology(deps: Set<string>, from: string, catalog: L4Catalog): void {
-  if (from === 'actor') return;
+  if (from === 'actor' || from.startsWith('rule:')) return;
   const dot = from.indexOf('.');
   if (dot <= 0) return;
   const path = catalog.ontologyByEntity.get(from.slice(0, dot));
