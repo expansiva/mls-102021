@@ -1,0 +1,501 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/runStage.ts" enhancement="_blank"/>
+
+import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
+
+const V1_CONTROLLERS = 'layer_1_external/adapters/http/controllers';
+const STAGES_FOLDER = 'pipeline/agentDefsL1';
+const STAGES_NAME = 'stages';
+
+interface StorFile {
+  project?: number | string;
+  level?: number | string;
+  folder?: string;
+  shortName?: string;
+  extension?: string;
+  status?: string;
+  getValueInfo?: () => Promise<{ content?: unknown }>;
+  getContent?: () => Promise<unknown>;
+}
+
+export interface StageFileRecord {
+  path: string;
+  sha256: string;
+}
+
+export interface StageRecord {
+  n: number;
+  files: StageFileRecord[];
+  finishedAt: string;
+  /** Unit ids finished so far. Read by the next `/stage` of this same stage. */
+  unitsDone?: string[];
+  /** False while units remain. Read by `/stage` before it accepts the next stage. */
+  complete?: boolean;
+}
+
+export interface StagesDocument {
+  module: string;
+  stages: StageRecord[];
+}
+
+export interface StageWrittenFile {
+  /** Path under `l1/<module>/`, no leading slash. */
+  path: string;
+  content: string;
+}
+
+export interface StageRunRequest {
+  project: number;
+  moduleName: string;
+  /** Unit ids already stored on this stage. Empty when the stage starts over. */
+  unitsDone: readonly string[];
+}
+
+export interface StageRunResult {
+  files: StageWrittenFile[];
+  /** Set when the stage runs one unit at a time. */
+  units?: readonly string[];
+  /** Units finished in this call. Defaults to every id in `units`. */
+  finishedUnits?: readonly string[];
+}
+
+export type StageRunner = (request: StageRunRequest) => Promise<StageRunResult>;
+
+/**
+ * Stage 1 until the domain writer lands. It records the stage and writes no def.
+ * Read by `/rebuild` and `/stage 1`.
+ */
+export async function runStage1(_request: StageRunRequest): Promise<StageRunResult> {
+  return { files: [] };
+}
+
+const runners = new Map<number, StageRunner>([[1, runStage1]]);
+
+/** Tests replace a stage writer and restore it. Production keeps `runStage1` on stage 1. */
+export function bindStageRunner(stage: number, runner: StageRunner | undefined): () => void {
+  const previous = runners.get(stage);
+  if (runner) runners.set(stage, runner);
+  else runners.delete(stage);
+  return () => {
+    if (previous) runners.set(stage, previous);
+    else runners.delete(stage);
+  };
+}
+
+export function isRebuildCommand(value: string): boolean {
+  const tokens = tokenize(value);
+  return tokens[0] === '/rebuild' || tokens[1] === '/rebuild';
+}
+
+export function isStageCommand(value: string): boolean {
+  const tokens = tokenize(value);
+  return tokens[0] === '/stage' || tokens[1] === '/stage';
+}
+
+export async function startStageCommand(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
+  const text = userPrompt || '';
+  if (text.includes('agendaClinica')) {
+    return refusalIntents(agent, context, 'Refused: agendaClinica is outside /rebuild and /stage. Nothing was deleted.');
+  }
+  const parsed = parseCommand(text);
+  if (!parsed.ok) return refusalIntents(agent, context, parsed.message);
+  const project = Number(mls.actualProject || 0);
+  if (!Number.isInteger(project) || project <= 0) return refusalIntents(agent, context, 'No open project.');
+  if (parsed.command === 'rebuild') {
+    const v1 = await v1Mark(project, parsed.moduleName);
+    if (v1) return refusalIntents(agent, context, `Refused: ${parsed.moduleName} is a v1 module (${v1}). Nothing was deleted.`);
+  }
+  const step: mls.msg.AIAgentStep = {
+    type: 'agent',
+    stepId: 0,
+    interaction: null,
+    stepTitle: parsed.command,
+    status: 'waiting_human_input',
+    nextSteps: [],
+    agentName: 'agentDefsL1',
+    prompt: JSON.stringify({ ...parsed, project }),
+    rags: [],
+    onFailure: 'wait_after_prompt',
+    planning: { planId: parsed.command, dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  } as mls.msg.AIAgentStep;
+  return [opened(agent, context, parsed), addStep(context, step)];
+}
+
+export async function beforeStage(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+): Promise<mls.msg.AgentIntent[]> {
+  const raw: unknown = JSON.parse(step.prompt || '{}');
+  const body = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as StagePrompt : {};
+  const moduleName = String(body.moduleName ?? '');
+  const project = Number(body.project);
+  try {
+    const trace = body.command === 'rebuild'
+      ? await runRebuild(project, moduleName)
+      : await runStage(project, moduleName, Number(body.stage), body.reopen === true);
+    return [updateStatus(context, parentStep, step, hookSequential, 'completed', trace)];
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', message)];
+  }
+}
+
+interface StagePrompt {
+  command?: 'rebuild' | 'stage';
+  moduleName?: string;
+  project?: number;
+  stage?: number;
+  reopen?: boolean;
+}
+
+async function runRebuild(project: number, moduleName: string): Promise<string> {
+  const mark = await v1Mark(project, moduleName);
+  if (mark) throw new Error(`Refused: ${moduleName} is a v1 module (${mark}). Nothing was deleted.`);
+  await deleteModuleTree(project, moduleName);
+  await writeStages(project, moduleName, { module: moduleName, stages: [] });
+  const trace = await executeStage(project, moduleName, 1, false);
+  return `Rebuilt ${moduleName}. ${trace}`;
+}
+
+async function runStage(project: number, moduleName: string, stage: number, reopen: boolean): Promise<string> {
+  return executeStage(project, moduleName, stage, reopen);
+}
+
+async function executeStage(project: number, moduleName: string, stage: number, reopen: boolean): Promise<string> {
+  const doc = await readStages(project, moduleName);
+  if (doc.module !== moduleName) throw new Error(`stages.json module is ${doc.module}, expected ${moduleName}.`);
+  const recorded = doc.stages.filter(item => Number.isInteger(item.n));
+  const previous = recorded.filter(item => item.n < stage);
+  const expected = stage - 1;
+  if (stage > 1) {
+    const prior = previous.find(item => item.n === expected);
+    if (!prior || prior.complete === false) throw new Error(`stage ${expected} is not recorded.`);
+  }
+  const drifted = await changedFile(project, moduleName, previous);
+  if (drifted) throw new Error(`stage ${drifted.stage} file changed: ${drifted.path}`);
+  const mine = recorded.find(item => item.n === stage);
+  const last = recorded.reduce((max, item) => Math.max(max, item.n), 0);
+  if (mine && stage !== last && !reopen) {
+    throw new Error(`stage ${stage} is already recorded and is not the last stage. Pass reopen to run it again.`);
+  }
+  const runner = runners.get(stage);
+  if (!runner) throw new Error(`stage ${stage} is not implemented yet`);
+  const resume = Boolean(mine && mine.complete === false && stage === last && !reopen);
+  const removed: string[] = [];
+  if (!resume && (mine || reopen)) {
+    const falling = recorded.filter(item => item.n >= stage);
+    for (const item of falling) {
+      for (const file of item.files) {
+        if (await deleteRel(project, moduleName, file.path)) removed.push(file.path);
+      }
+    }
+    doc.stages = recorded.filter(item => item.n < stage);
+  }
+  const unitsDone = resume && mine?.unitsDone ? [...mine.unitsDone] : [];
+  const result = await runner({ project, moduleName, unitsDone });
+  const written = await writeResultFiles(project, moduleName, result.files);
+  const entry = resume && mine ? mergeEntry(mine, written, result) : freshEntry(stage, written, result);
+  const rest = doc.stages.filter(item => item.n !== stage);
+  rest.push(entry);
+  rest.sort((a, b) => a.n - b.n);
+  doc.stages = rest;
+  await writeStages(project, moduleName, doc);
+  const dropped = removed.length ? ` Removed: ${removed.join(', ')}.` : '';
+  const pending = entry.complete === false ? ` Pending units: ${pendingUnits(entry, result).join(', ')}.` : '';
+  return `Stage ${stage} written for ${moduleName}: ${entry.files.length} file(s).${dropped}${pending}`;
+}
+
+function freshEntry(stage: number, written: StageFileRecord[], result: StageRunResult): StageRecord {
+  const units = normalizeUnits(result);
+  const finished = units ? finishedNow(units, [], result) : undefined;
+  const entry: StageRecord = {
+    n: stage,
+    files: written,
+    finishedAt: new Date().toISOString(),
+  };
+  if (units && finished) {
+    entry.unitsDone = finished;
+    entry.complete = finished.length === units.length;
+  }
+  return entry;
+}
+
+function mergeEntry(current: StageRecord, written: StageFileRecord[], result: StageRunResult): StageRecord {
+  const byPath = new Map(current.files.map(file => [file.path, file]));
+  for (const file of written) byPath.set(file.path, file);
+  const units = normalizeUnits(result);
+  const done = units ? finishedNow(units, current.unitsDone ?? [], result) : undefined;
+  const entry: StageRecord = {
+    n: current.n,
+    files: [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path, 'en')),
+    finishedAt: new Date().toISOString(),
+  };
+  if (units && done) {
+    entry.unitsDone = done;
+    entry.complete = done.length === units.length;
+  }
+  return entry;
+}
+
+function normalizeUnits(result: StageRunResult): string[] | undefined {
+  if (!result.units) return undefined;
+  return [...new Set(result.units)].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+function finishedNow(units: readonly string[], already: readonly string[], result: StageRunResult): string[] {
+  const claimed = result.finishedUnits ? result.finishedUnits : units;
+  const known = new Set(units);
+  const done = new Set(already);
+  for (const id of claimed) {
+    if (!known.has(id)) throw new Error(`stage runner finished an unknown unit: ${id}`);
+    done.add(id);
+  }
+  return [...done].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+function pendingUnits(entry: StageRecord, result: StageRunResult): string[] {
+  const units = result.units ? [...result.units] : [];
+  const done = new Set(entry.unitsDone ?? []);
+  return units.filter(id => !done.has(id));
+}
+
+async function changedFile(project: number, moduleName: string, stages: readonly StageRecord[]): Promise<{ stage: number; path: string } | undefined> {
+  for (const stage of stages) {
+    if (stage.complete === false) continue;
+    for (const file of stage.files) {
+      const text = await readRel(project, moduleName, file.path);
+      if (text === undefined) return { stage: stage.n, path: file.path };
+      if (await sha256Hex(text) !== file.sha256) return { stage: stage.n, path: file.path };
+    }
+  }
+  return undefined;
+}
+
+async function writeResultFiles(project: number, moduleName: string, files: readonly StageWrittenFile[]): Promise<StageFileRecord[]> {
+  const records: StageFileRecord[] = [];
+  for (const file of files) {
+    assertRel(file.path);
+    await writeText(locate(project, moduleName, file.path), file.content);
+    records.push({ path: file.path, sha256: await sha256Hex(file.content) });
+  }
+  records.sort((a, b) => a.path.localeCompare(b.path, 'en'));
+  return records;
+}
+
+export async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function v1Mark(project: number, moduleName: string): Promise<string | undefined> {
+  const prefix = `${moduleName}/${V1_CONTROLLERS}`;
+  for (const file of moduleFiles(project, moduleName)) {
+    const folder = String(file.folder ?? '');
+    if (folder === prefix || folder.startsWith(`${prefix}/`)) return V1_CONTROLLERS;
+    if (file.extension !== '.defs.ts') continue;
+    const text = await readText(file);
+    if (/"artifactType"\s*:\s*"usecase"/u.test(text)) return 'artifactType "usecase"';
+  }
+  return undefined;
+}
+
+async function deleteModuleTree(project: number, moduleName: string): Promise<void> {
+  const { deleteFile } = await import('/_102027_/l2/libStor.js');
+  for (const file of moduleFiles(project, moduleName)) {
+    await deleteFile(file as unknown as mls.stor.IFileInfo);
+  }
+}
+
+async function deleteRel(project: number, moduleName: string, rel: string): Promise<boolean> {
+  const { deleteFile } = await import('/_102027_/l2/libStor.js');
+  const info = locate(project, moduleName, rel);
+  const existing = mls.stor.files[mls.stor.getKeyToFile(info)] as StorFile | undefined;
+  if (!existing || existing.status === 'deleted') return false;
+  await deleteFile(existing as unknown as mls.stor.IFileInfo);
+  return true;
+}
+
+function moduleFiles(project: number, moduleName: string): StorFile[] {
+  const found: StorFile[] = [];
+  for (const file of Object.values(mls.stor.files as Record<string, StorFile | undefined>)) {
+    if (!file || Number(file.project) !== project || file.status === 'deleted') continue;
+    if (Number(file.level) !== 1) continue;
+    const folder = String(file.folder ?? '');
+    if (folder !== moduleName && !folder.startsWith(`${moduleName}/`)) continue;
+    found.push(file);
+  }
+  return found;
+}
+
+async function readStages(project: number, moduleName: string): Promise<StagesDocument> {
+  const info = stagesInfo(project, moduleName);
+  const existing = mls.stor.files[mls.stor.getKeyToFile(info)] as StorFile | undefined;
+  if (!existing || existing.status === 'deleted') throw new Error(`stages.json is missing for ${moduleName}. Run /rebuild first.`);
+  const text = await readText(existing);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`stages.json is not JSON for ${moduleName}: ${message}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`stages.json is not an object for ${moduleName}.`);
+  const body = parsed as { module?: unknown; stages?: unknown };
+  if (!Array.isArray(body.stages)) throw new Error(`stages.json has no stages array for ${moduleName}.`);
+  return { module: String(body.module ?? ''), stages: body.stages as StageRecord[] };
+}
+
+async function writeStages(project: number, moduleName: string, doc: StagesDocument): Promise<void> {
+  const text = `${JSON.stringify(doc, null, 2)}\n`;
+  await writeText(stagesInfo(project, moduleName), text);
+}
+
+function stagesInfo(project: number, moduleName: string): FileInfo {
+  return { project, level: 1, folder: `${moduleName}/${STAGES_FOLDER}`, shortName: STAGES_NAME, extension: '.json' };
+}
+
+interface FileInfo {
+  project: number;
+  level: number;
+  folder: string;
+  shortName: string;
+  extension: string;
+}
+
+function locate(project: number, moduleName: string, rel: string): FileInfo {
+  assertRel(rel);
+  const slash = rel.lastIndexOf('/');
+  const dir = slash < 0 ? '' : rel.slice(0, slash);
+  const base = slash < 0 ? rel : rel.slice(slash + 1);
+  const dot = base.indexOf('.');
+  if (dot <= 0) throw new Error(`stage file needs an extension: ${rel}`);
+  return {
+    project,
+    level: 1,
+    folder: dir ? `${moduleName}/${dir}` : moduleName,
+    shortName: base.slice(0, dot),
+    extension: base.slice(dot),
+  };
+}
+
+function assertRel(rel: string): void {
+  if (!rel || rel.startsWith('/') || rel.split('/').some(part => part === '' || part === '.' || part === '..')) {
+    throw new Error(`stage file path is not under the module: ${rel}`);
+  }
+}
+
+async function readRel(project: number, moduleName: string, rel: string): Promise<string | undefined> {
+  const info = locate(project, moduleName, rel);
+  const existing = mls.stor.files[mls.stor.getKeyToFile(info)] as StorFile | undefined;
+  if (!existing || existing.status === 'deleted') return undefined;
+  return readText(existing);
+}
+
+async function writeText(info: FileInfo, text: string): Promise<void> {
+  const key = mls.stor.getKeyToFile(info);
+  let stored = mls.stor.files[key] as StorFile | undefined;
+  if (!stored || stored.status === 'deleted') {
+    const created = await mls.stor.addOrUpdateFile({ ...info, versionRef: '0' });
+    if (!created) throw new Error(`agentDefsL1 could not create ${info.folder}/${info.shortName}${info.extension}`);
+    stored = created as StorFile;
+  }
+  await mls.stor.localStor.setContent(stored as unknown as mls.stor.IFileInfo, { contentType: 'string', content: text });
+}
+
+async function readText(file: StorFile): Promise<string> {
+  if (file.getValueInfo) {
+    const local = await file.getValueInfo();
+    if (typeof local?.content === 'string') return local.content;
+  }
+  if (!file.getContent) return '';
+  const content = await file.getContent();
+  return typeof content === 'string' ? content : '';
+}
+
+type Parsed =
+  | { ok: true; command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean }
+  | { ok: false; message: string };
+
+function parseCommand(value: string): Parsed {
+  const tokens = tokenize(value);
+  const commandAt = tokens[0] === '/rebuild' || tokens[0] === '/stage' ? 0 : 1;
+  const command = tokens[commandAt];
+  const moduleName = commandAt === 0 ? '' : tokens[0];
+  if (!moduleName) return { ok: false, message: 'Module is missing. Pass @@agentDefsL1 <module> /rebuild or /stage <n>.' };
+  if (!/^[a-z][A-Za-z0-9]*$/u.test(moduleName)) return { ok: false, message: `Invalid module name: ${moduleName}` };
+  if (command === '/rebuild') {
+    if (tokens.length > 2) return { ok: false, message: `Unexpected extra argument: ${tokens.slice(2).join(' ')}.` };
+    return { ok: true, command: 'rebuild', moduleName };
+  }
+  const stageText = tokens[commandAt + 1] ?? '';
+  if (!/^[1-7]$/u.test(stageText)) return { ok: false, message: `Stage must be from 1 to 7. Got: ${stageText || '(missing)'}.` };
+  const extra = tokens.slice(commandAt + 2);
+  if (extra.length > 1 || (extra.length === 1 && extra[0] !== 'reopen')) {
+    return { ok: false, message: `Unexpected extra argument: ${extra.join(' ')}.` };
+  }
+  return { ok: true, command: 'stage', moduleName, stage: Number(stageText), reopen: extra[0] === 'reopen' };
+}
+
+function tokenize(value: string): string[] {
+  return String(value || '').replace(/@@agentDefsL1/giu, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+}
+
+function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, parsed: { command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean }): mls.msg.AgentIntentAddMessageAI {
+  const label = parsed.command === 'rebuild' ? '/rebuild' : `/stage ${parsed.stage}${parsed.reopen ? ' reopen' : ''}`;
+  return {
+    type: 'add-message-ai',
+    skipRootLLM: true,
+    request: {
+      action: 'addMessageAI',
+      agentName: agent.agentName,
+      inputAI: [
+        { type: 'system', content: 'agentDefsL1 deterministic bootstrap. The root LLM is skipped.' },
+        { type: 'human', content: `${parsed.moduleName} ${label}` },
+      ],
+      taskTitle: `defs ${parsed.moduleName} ${label}`,
+      threadId: context.message.threadId,
+      userMessage: context.message.content,
+      longTermMemory: {
+        taskName: 'agentDefsL1',
+        flowName: 'agentDefsL1',
+        moduleName: parsed.moduleName,
+        command: parsed.command,
+      },
+    },
+  };
+}
+
+function addStep(context: mls.msg.ExecutionContext, step: mls.msg.AIAgentStep): mls.msg.AgentIntentAddStep {
+  return {
+    type: 'add-step',
+    messageId: '',
+    threadId: context.message.threadId,
+    taskId: '',
+    parentStepId: 1,
+    step,
+  };
+}
+
+function updateStatus(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+  status: mls.msg.AIStepStatus,
+  traceMsg: string,
+): mls.msg.AgentIntentUpdateStatus {
+  return {
+    type: 'update-status',
+    hookSequential,
+    messageId: context.message.orderAt,
+    threadId: context.message.threadId,
+    taskId: context.task?.PK || '',
+    parentStepId: parentStep.stepId,
+    stepId: step.stepId,
+    status,
+    ...(status === 'completed' ? { cleaner: 'input' as const } : {}),
+    traceMsg,
+  };
+}

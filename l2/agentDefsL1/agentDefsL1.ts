@@ -9,13 +9,14 @@ import { beforeFase1, isFase1Command, startFase1 } from '/_102021_/l2/agentDefsL
 import { beforeFase2, isFase2Command, startFase2 } from '/_102021_/l2/agentDefsL1/steps/fase2/runFase2.js';
 import { afterFase3, beforeFase3, isFase3Command, startFase3 } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { beforePublish, continueAfterBlind, continueAfterRoute, guardCall, isPublishCommand, isRunCommand, startPublish, startRun } from '/_102021_/l2/agentDefsL1/steps/run/runModule.js';
+import { beforeStage, isRebuildCommand, isStageCommand, startStageCommand } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 
 export function createAgent(): IAgentAsync {
   return {
     agentName: 'agentDefsL1',
     agentProject: 102021,
     agentFolder: 'agentDefsL1',
-    agentDescription: 'L1 defs v2. /route runs one contract route. /run runs the module. /catalog defines the use-case catalog in one call. /publish writes defs from accepted routes and blind reads, with no model call. /fase1 writes ports. /fase2 writes table and adapter defs, with no model call. /fase3 writes endpoint needs, decides reuse, create or extend, writes the use-case defs, then closes each endpoint by code.',
+    agentDescription: 'L1 defs v2. /rebuild clears one module under l1 and runs stage 1. /stage runs one stage of that module. /route runs one contract route. /run runs the module. /catalog defines the use-case catalog in one call. /publish writes defs from accepted routes and blind reads, with no model call. /fase1 writes ports. /fase2 writes table and adapter defs, with no model call. /fase3 writes endpoint needs, decides reuse, create or extend, writes the use-case defs, then closes each endpoint by code.',
     visibility: 'public',
     beforePromptImplicit,
     beforePromptStep,
@@ -25,6 +26,7 @@ export function createAgent(): IAgentAsync {
 
 async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const text = userPrompt || context.message.content || '';
+  if (isRebuildCommand(text) || isStageCommand(text)) return startStageCommand(agent, context, text);
   if (isDerivedCommand(text)) return startDerived(agent, context, text);
   if (isFase3Command(text)) return startFase3(agent, context, text);
   if (isFase2Command(text)) return startFase2(agent, context, text);
@@ -56,6 +58,9 @@ async function beforePromptStep(
   hookSequential: number,
   args?: string,
 ): Promise<mls.msg.AgentIntent[]> {
+  if (step.planning?.planId === 'rebuild' || step.planning?.planId === 'stage') {
+    return beforeStage(context, parentStep, step, hookSequential);
+  }
   if (isDerivedPlan(parentStep, step)) return beforeDerived(context, parentStep, step, hookSequential, args);
   if (isFase3Plan(parentStep, step)) {
     return beforeFase3(context, parentStep, step, hookSequential, args);

@@ -1,0 +1,276 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/runStage.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
+import { bindStageRunner, sha256Hex, type StageRunRequest, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+
+const PROJECT = 102099;
+const MODULE = 'library';
+
+interface StoredFile {
+  project: number;
+  level: number;
+  folder: string;
+  shortName: string;
+  extension: string;
+  status: string;
+  content: string;
+  getValueInfo: () => Promise<{ content: string }>;
+  getContent: () => Promise<string>;
+}
+
+function fileKey(info: { project: number; level: number; folder: string; shortName: string; extension: string }): string {
+  return `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
+}
+
+function blankFile(params: { project: number; level: number; folder: string; shortName: string; extension: string }): StoredFile {
+  const file: StoredFile = {
+    ...params,
+    status: 'new',
+    content: '',
+    getValueInfo: async () => ({ content: file.content }),
+    getContent: async () => file.content,
+  };
+  return file;
+}
+
+function installStudio(): { files: Record<string, StoredFile> } {
+  const files: Record<string, StoredFile> = {};
+  (globalThis as { mls: unknown }).mls = {
+    actualProject: PROJECT,
+    events: { fireFileAction() {} },
+    stor: {
+      files,
+      getKeyToFile: fileKey,
+      addOrUpdateFile: async (params: StoredFile) => {
+        const file = blankFile(params);
+        files[fileKey(file)] = file;
+        return file;
+      },
+      localStor: {
+        setContent: async (file: StoredFile, value: { content?: string | null }) => {
+          file.content = value.content || '';
+          file.status = 'changed';
+          return true;
+        },
+        deleteFile: async (file: StoredFile) => {
+          file.status = 'deleted';
+        },
+      },
+    },
+  };
+  return { files };
+}
+
+function seed(files: Record<string, StoredFile>, info: { project: number; level: number; folder: string; shortName: string; extension: string }, content: string): void {
+  const stored = blankFile(info);
+  stored.content = content;
+  stored.status = 'changed';
+  files[fileKey(stored)] = stored;
+}
+
+function context(content: string): mls.msg.ExecutionContext {
+  const root: mls.msg.AIAgentStep = {
+    type: 'agent',
+    stepId: 1,
+    interaction: null,
+    stepTitle: 'defs',
+    status: 'waiting_human_input',
+    nextSteps: [],
+    agentName: 'agentDefsL1',
+    prompt: '',
+    rags: [],
+    planning: { planId: 'root', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  };
+  return {
+    message: { orderAt: 'msg-1', threadId: 'thread-1', content, senderId: 'u' },
+    task: { PK: 'task-1', iaCompressed: { nextSteps: [root], longMemory: {} } },
+  } as unknown as mls.msg.ExecutionContext;
+}
+
+function meta(): IAgentMeta {
+  return { agentName: 'agentDefsL1', agentProject: 102021, agentFolder: 'agentDefsL1', agentDescription: 'test', visibility: 'public' };
+}
+
+function live(files: Record<string, StoredFile>): StoredFile[] {
+  return Object.values(files).filter(file => file.status !== 'deleted');
+}
+
+async function drive(command: string): Promise<{ text: string; status?: string }> {
+  const agent = createAgent();
+  const ctx = context(command);
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const text = JSON.stringify(opened);
+  const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => {
+    return intent.type === 'add-step' && (intent.step.planning?.planId === 'rebuild' || intent.step.planning?.planId === 'stage');
+  });
+  if (!stepIntent) return { text };
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parent, stepIntent.step as mls.msg.AIAgentStep, 1);
+  const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  return { text: `${text}\n${status?.traceMsg || ''}`, status: status?.status };
+}
+
+function stagesDoc(files: Record<string, StoredFile>): StagesDocument {
+  const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })];
+  return JSON.parse(file.content) as StagesDocument;
+}
+
+test('d1_480 s2: /rebuild refuses three cases and deletes nothing', async () => {
+  const host = installStudio();
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'keep', extension: '.txt' }, 'stay');
+  seed(host.files, { project: PROJECT, level: 1, folder: 'other/layer_3_domain', shortName: 'keep', extension: '.txt' }, 'other');
+  const missing = await drive('@@agentDefsL1 /rebuild');
+  assert.match(missing.text, /Module is missing/);
+  assert.equal(missing.status, undefined);
+  const clinic = await drive(`@@agentDefsL1 path/agendaClinica/${MODULE} /rebuild`);
+  assert.match(clinic.text, /agendaClinica/);
+  assert.match(clinic.text, /Nothing was deleted/);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/adapters/http/controllers`, shortName: 'List', extension: '.defs.ts' }, 'export const definition = {} as const;\n');
+  const byFolder = await drive(`@@agentDefsL1 ${MODULE} /rebuild`);
+  assert.match(byFolder.text, /v1 module/);
+  assert.match(byFolder.text, /Nothing was deleted/);
+  const controllers = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/adapters/http/controllers`, shortName: 'List', extension: '.defs.ts' })];
+  assert.equal(controllers.status, 'changed');
+  delete host.files[fileKey(controllers)];
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'cancel', extension: '.defs.ts' }, 'export const definition = { "artifactType": "usecase" } as const;\n');
+  const byType = await drive(`@@agentDefsL1 ${MODULE} /rebuild`);
+  assert.match(byType.text, /artifactType/);
+  assert.match(byType.text, /usecase/);
+  assert.equal(live(host.files).length, 3);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'keep', extension: '.txt' })].content, 'stay');
+});
+
+test('d1_480 s2: /rebuild deletes only l1/<module> and records stage 1', async () => {
+  const host = installStudio();
+  const restore = bindStageRunner(1, async () => ({ files: [{ path: 'layer_3_domain/note.txt', content: 'domain' }] }));
+  try {
+    seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'old', extension: '.json' }, '{}');
+    seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}Extra/layer_3_domain`, shortName: 'keep', extension: '.txt' }, 'prefix');
+    seed(host.files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'rules', extension: '.defs.ts' }, 'l4');
+    const run = await drive(`@@agentDefsL1 ${MODULE} /rebuild`);
+    assert.equal(run.status, 'completed');
+    const active = live(host.files);
+    const under = active.filter(file => file.level === 1 && (file.folder === MODULE || file.folder.startsWith(`${MODULE}/`)));
+    assert.deepEqual(under.map(file => `${file.folder}/${file.shortName}${file.extension}`).sort(), [
+      `${MODULE}/layer_3_domain/note.txt`,
+      `${MODULE}/pipeline/agentDefsL1/stages.json`,
+    ]);
+    assert.equal(active.find(file => file.level === 4)?.content, 'l4');
+    assert.equal(active.find(file => file.folder.startsWith(`${MODULE}Extra`))?.content, 'prefix');
+    const doc = stagesDoc(host.files);
+    assert.equal(doc.module, MODULE);
+    assert.equal(doc.stages.length, 1);
+    assert.equal(doc.stages[0].n, 1);
+    assert.equal(doc.stages[0].files[0].path, 'layer_3_domain/note.txt');
+    assert.equal(doc.stages[0].files[0].sha256, await sha256Hex('domain'));
+    assert.equal(typeof doc.stages[0].finishedAt, 'string');
+  } finally {
+    restore();
+  }
+});
+
+test('d1_480 s2: /stage 2 is not implemented, and a changed stage 1 file is named', async () => {
+  const host = installStudio();
+  const restore = bindStageRunner(1, async () => ({ files: [{ path: 'layer_3_domain/note.txt', content: 'domain' }] }));
+  try {
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
+    const clean = await drive(`@@agentDefsL1 ${MODULE} /stage 2`);
+    assert.equal(clean.status, 'failed');
+    assert.match(clean.text, /stage 2 is not implemented yet/);
+    const note = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' })];
+    note.content = 'edited';
+    const dirty = await drive(`@@agentDefsL1 ${MODULE} /stage 2`);
+    assert.equal(dirty.status, 'failed');
+    assert.match(dirty.text, /stage 1 file changed: layer_3_domain\/note\.txt/);
+  } finally {
+    restore();
+  }
+});
+
+test('d1_480 s2: /stage 1 rewrites the last stage', async () => {
+  const host = installStudio();
+  let generation = 0;
+  const restore = bindStageRunner(1, async () => {
+    generation += 1;
+    return { files: [{ path: 'layer_3_domain/note.txt', content: `pass ${generation}` }] };
+  });
+  try {
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
+    const again = await drive(`@@agentDefsL1 ${MODULE} /stage 1`);
+    assert.equal(again.status, 'completed');
+    const note = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' })];
+    assert.equal(note.content, 'pass 2');
+    assert.equal(stagesDoc(host.files).stages[0].files[0].sha256, await sha256Hex('pass 2'));
+    assert.equal(live(host.files).filter(file => file.shortName === 'note').length, 1);
+  } finally {
+    restore();
+  }
+});
+
+test('d1_480 s2: reopen drops later stages and names the files', async () => {
+  const host = installStudio();
+  let generation = 0;
+  const restore1 = bindStageRunner(1, async () => {
+    generation += 1;
+    return { files: [{ path: 'layer_3_domain/note.txt', content: `pass ${generation}` }] };
+  });
+  const restore2 = bindStageRunner(2, async () => ({ files: [{ path: 'layer_2_application/ports/note.txt', content: 'port' }] }));
+  try {
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 2`)).status, 'completed');
+    const opened = await drive(`@@agentDefsL1 ${MODULE} /stage 1 reopen`);
+    assert.equal(opened.status, 'completed');
+    assert.match(opened.text, /Removed: layer_3_domain\/note\.txt, layer_2_application\/ports\/note\.txt/);
+    const doc = stagesDoc(host.files);
+    assert.deepEqual(doc.stages.map(stage => stage.n), [1]);
+    assert.equal(doc.stages[0].files[0].sha256, await sha256Hex('pass 2'));
+    const port = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'note', extension: '.txt' })];
+    assert.equal(port.status, 'deleted');
+  } finally {
+    restore1();
+    restore2();
+  }
+});
+
+test('d1_480 s2: a stopped unit resumes alone', async () => {
+  const host = installStudio();
+  const seen: string[][] = [];
+  const restore = bindStageRunner(1, async (request: StageRunRequest) => {
+    seen.push([...request.unitsDone]);
+    if (!request.unitsDone.includes('alpha')) {
+      return {
+        files: [{ path: 'layer_3_domain/alpha.txt', content: 'A' }],
+        units: ['alpha', 'beta'],
+        finishedUnits: ['alpha'],
+      };
+    }
+    return {
+      files: [{ path: 'layer_3_domain/beta.txt', content: 'B' }],
+      units: ['alpha', 'beta'],
+      finishedUnits: ['beta'],
+    };
+  });
+  try {
+    const first = await drive(`@@agentDefsL1 ${MODULE} /rebuild`);
+    assert.equal(first.status, 'completed');
+    assert.match(first.text, /Pending units: beta/);
+    assert.equal(stagesDoc(host.files).stages[0].complete, false);
+    const alpha = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'alpha', extension: '.txt' })];
+    const second = await drive(`@@agentDefsL1 ${MODULE} /stage 1`);
+    assert.equal(second.status, 'completed');
+    assert.deepEqual(seen, [[], ['alpha']]);
+    assert.equal(alpha.content, 'A');
+    assert.equal(alpha.status, 'changed');
+    const beta = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'beta', extension: '.txt' })];
+    assert.equal(beta.content, 'B');
+    const doc = stagesDoc(host.files);
+    assert.equal(doc.stages[0].complete, true);
+    assert.deepEqual(doc.stages[0].unitsDone, ['alpha', 'beta']);
+  } finally {
+    restore();
+  }
+});
