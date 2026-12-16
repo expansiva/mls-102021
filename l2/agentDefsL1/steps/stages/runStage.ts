@@ -151,7 +151,7 @@ export async function beforeStage(
   try {
     const outcome = body.command === 'rebuild'
       ? await runRebuild(project, moduleName)
-      : await runStage(project, moduleName, Number(body.stage), body.reopen === true);
+      : await runStage(project, moduleName, Number(body.stage), body.reopen === true, body.redo ?? []);
     const done = updateStatus(context, parentStep, step, hookSequential, 'completed', outcome.trace);
     // The new step goes in before this one completes: once it completes with nothing pending, the host closes the root step and refuses a child (HTTP 409, measured 16/12).
     return outcome.modelStep ? [addHookStep(context, outcome.modelStep), done] : [done];
@@ -167,6 +167,8 @@ interface StagePrompt {
   project?: number;
   stage?: number;
   reopen?: boolean;
+  /** Units `/stage <m> 3 redo` drops from `unitsDone`. Empty when the command is not redo. */
+  redo?: string[];
 }
 
 interface StageOutcome {
@@ -183,11 +185,11 @@ async function runRebuild(project: number, moduleName: string): Promise<StageOut
   return { ...outcome, trace: `Rebuilt ${moduleName}. ${outcome.trace}` };
 }
 
-async function runStage(project: number, moduleName: string, stage: number, reopen: boolean): Promise<StageOutcome> {
-  return executeStage(project, moduleName, stage, reopen);
+async function runStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = []): Promise<StageOutcome> {
+  return executeStage(project, moduleName, stage, reopen, redo);
 }
 
-async function executeStage(project: number, moduleName: string, stage: number, reopen: boolean): Promise<StageOutcome> {
+async function executeStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = []): Promise<StageOutcome> {
   const doc = await readStages(project, moduleName);
   if (doc.module !== moduleName) throw new Error(`stages.json module is ${doc.module}, expected ${moduleName}.`);
   const recorded = doc.stages.filter(item => Number.isInteger(item.n));
@@ -201,13 +203,39 @@ async function executeStage(project: number, moduleName: string, stage: number, 
   if (drifted) throw new Error(`stage ${drifted.stage} file changed: ${drifted.path}`);
   const mine = recorded.find(item => item.n === stage);
   const last = recorded.reduce((max, item) => Math.max(max, item.n), 0);
-  if (mine && stage !== last && !reopen) {
+  if (mine && stage !== last && !reopen && redo.length === 0) {
     throw new Error(`stage ${stage} is already recorded and is not the last stage. Pass reopen to run it again.`);
   }
   const runner = runners.get(stage);
   if (!runner) throw new Error(`stage ${stage} is not implemented yet`);
-  const resume = Boolean(mine && mine.complete === false && stage === last && !reopen);
   const removed: string[] = [];
+  let refreshNote = '';
+  let resume = Boolean(mine && mine.complete === false && stage === last && !reopen && redo.length === 0);
+  if (redo.length > 0) {
+    if (reopen) throw new Error('redo and reopen are different commands.');
+    if (!mine || stage !== last) throw new Error(`stage ${stage} redo is only for the last stage.`);
+    const { refreshKeptStage3 } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js');
+    const prepared = await refreshKeptStage3(project, moduleName, redo);
+    const drop = new Set(prepared.redo);
+    for (const rel of prepared.paths) {
+      if (await deleteRel(project, moduleName, rel)) removed.push(rel);
+    }
+    const keptFiles = (mine.files ?? []).filter(file => !prepared.paths.includes(file.path));
+    for (const file of prepared.written) {
+      await writeText(locate(project, moduleName, file.path), file.content);
+      const sha256 = await sha256Hex(file.content);
+      const row = keptFiles.find(item => item.path === file.path);
+      if (row) row.sha256 = sha256;
+      else keptFiles.push({ path: file.path, sha256 });
+    }
+    keptFiles.sort((a, b) => a.path.localeCompare(b.path, 'en'));
+    mine.files = keptFiles;
+    mine.unitsDone = (mine.unitsDone ?? []).filter(id => !drop.has(id));
+    mine.complete = false;
+    mine.finishedAt = new Date().toISOString();
+    refreshNote = prepared.notes.length ? ` Refresh: ${prepared.notes.join(' | ')}.` : '';
+    resume = true;
+  }
   if (!resume && (mine || reopen)) {
     const falling = recorded.filter(item => item.n >= stage);
     for (const item of falling) {
@@ -229,7 +257,7 @@ async function executeStage(project: number, moduleName: string, stage: number, 
   const dropped = removed.length ? ` Removed: ${removed.join(', ')}.` : '';
   const pending = entry.complete === false ? ` Pending units: ${pendingUnits(entry, result).join(', ')}.` : '';
   return {
-    trace: `Stage ${stage} written for ${moduleName}: ${entry.files.length} file(s).${dropped}${pending}`,
+    trace: `Stage ${stage} written for ${moduleName}: ${entry.files.length} file(s).${dropped}${refreshNote}${pending}`,
     modelStep: result.modelStep,
   };
 }
@@ -442,7 +470,7 @@ async function readText(file: StorFile): Promise<string> {
 }
 
 type Parsed =
-  | { ok: true; command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean }
+  | { ok: true; command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; redo?: string[] }
   | { ok: false; message: string };
 
 function parseCommand(value: string): Parsed {
@@ -460,6 +488,12 @@ function parseCommand(value: string): Parsed {
   const stageText = tokens[2] ?? '';
   if (!/^[1-7]$/u.test(stageText)) return { ok: false, message: `Stage must be from 1 to 7. Got: ${stageText || '(missing)'}.` };
   const extra = tokens.slice(3);
+  if (extra[0] === 'redo') {
+    if (stageText !== '3') return { ok: false, message: 'redo is only for stage 3.' };
+    const names = extra.slice(1).join(',').split(',').map(name => name.trim()).filter(Boolean);
+    if (names.length === 0) return { ok: false, message: 'redo needs the unit list: /stage <module> 3 redo <u1,u2>.' };
+    return { ok: true, command: 'stage', moduleName, stage: 3, redo: names };
+  }
   if (extra.length > 1 || (extra.length === 1 && extra[0] !== 'reopen')) {
     return { ok: false, message: `Unexpected extra argument: ${extra.join(' ')}.` };
   }
@@ -470,8 +504,9 @@ function tokenize(value: string): string[] {
   return String(value || '').replace(/@@agentDefsL1/giu, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
 }
 
-function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, parsed: { command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean }): mls.msg.AgentIntentAddMessageAI {
-  const label = parsed.command === 'rebuild' ? '/rebuild' : `/stage ${parsed.stage}${parsed.reopen ? ' reopen' : ''}`;
+function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, parsed: { command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; redo?: string[] }): mls.msg.AgentIntentAddMessageAI {
+  const redo = parsed.redo && parsed.redo.length > 0 ? ` redo ${parsed.redo.join(',')}` : '';
+  const label = parsed.command === 'rebuild' ? '/rebuild' : `/stage ${parsed.stage}${parsed.reopen ? ' reopen' : ''}${redo}`;
   return {
     type: 'add-message-ai',
     skipRootLLM: true,

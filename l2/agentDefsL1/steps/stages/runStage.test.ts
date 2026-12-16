@@ -295,4 +295,8 @@ test('d1_480 s2 r1: the command may come first (`/rebuild <module>`, `/stage <mo
   assert.match(bad.text, /Stage must be from 1 to 7/u);
   const extra = await drive(`@@agentDefsL1 /rebuild ${MODULE} now`);
   assert.match(extra.text, /Unexpected extra argument/u);
+  const redo = await drive(`@@agentDefsL1 /stage ${MODULE} 1 redo alpha`);
+  assert.match(redo.text, /redo is only for stage 3/u);
+  const bare = await drive(`@@agentDefsL1 /stage ${MODULE} 3 redo`);
+  assert.match(bare.text, /redo needs the unit list/u);
 });

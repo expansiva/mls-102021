@@ -556,3 +556,79 @@ test('d1_482 s3: a rule use case that calls one not written yet moves to the end
   assert.equal(jobOf(next).attempt, 1);
   assert.equal(report(host.files).units.find(unit => unit.name === 'earlyRule')?.gate, 'deferred');
 });
+
+test('d1_484 s10 item 8: redo drops only the named units, refresh rewrites code fields, and a kept def the gate refuses joins the list', async () => {
+  const host = installStudio();
+  l4(host.files);
+  seed(host.files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'desk', extension: '.defs.ts' }, CONTRACT.replaceAll('grants: []', "grants: ['seeOwn']"));
+  await recorded(host.files, ERRORS, PORTS, { unitsDone: ['bffMap', 'scope:seeOwn', 'earlyRule', 'lateRule', 'ping'], complete: true });
+  const seeded = stagesDoc(host.files);
+  const stage = seeded.stages.find(item => item.n === 3)!;
+  stage.files = [
+    { path: 'layer_2_application/usecases/scopes/seeOwn.defs.ts', sha256: 'old' },
+    { path: 'layer_2_application/usecases/earlyRule.defs.ts', sha256: 'old' },
+    { path: 'layer_2_application/usecases/lateRule.defs.ts', sha256: 'old' },
+    { path: 'layer_2_application/usecases/ping.defs.ts', sha256: 'old' },
+  ];
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(seeded, null, 2)}\n`);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({
+    generatedBy: 'agentDefsL1', module: MODULE, units: [], cost: 0, calls: 0, notes: ['kept note'], bffMap: GOOD_MAP, task: 'task-1', taskCalls: 0, queue: [], deferred: [],
+  }, null, 2)}\n`);
+  const formula = 'rows of actor.mdmId in records';
+  const when = 'the row fails the early check';
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases/scopes`, shortName: 'seeOwn', extension: '.defs.ts' }, defText({
+    artifactType: 'l1ScopeUsecase', name: 'seeOwn', rules: { applies: [], calls: [] }, scopes: [], events: [{ on: 'Item.stale' }], dependencies: [],
+    grant: 'seeOwn', entity: 'Item', appliesTo: ['old'], passThroughFor: ['old'],
+    input: [{ name: 'records', type: 'ItemRow[]', required: true }], output: [{ name: 'visible', type: 'ItemRow[]', required: true }],
+    reads: [], writes: [], calls: [], checks: [], computes: [{ field: 'visible', from: 'default:visible', formula }], errors: [], transaction: false,
+  }));
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'earlyRule', extension: '.defs.ts' }, defText({
+    artifactType: 'l1Usecase', name: 'earlyRule', rules: { applies: [], calls: [] }, scopes: [], events: [{ on: 'Item.stale' }], dependencies: ['stale'],
+    input: [], output: [], reads: [], writes: [], calls: [], checks: [{ code: 'earlyRule', category: 'ruleViolation', when }],
+    computes: [], errors: [{ code: 'earlyRule', category: 'ruleViolation', i18nKey: 'wrong.key', defaultTextEn: 'The row fails the early check.' }], transaction: false,
+  }));
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'lateRule', extension: '.defs.ts' }, defText({ name: 'lateRule' }));
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'ping', extension: '.defs.ts' }, defText({
+    artifactType: 'l1Usecase', name: 'ping', rules: { applies: [], calls: [] }, scopes: ['scope:seeOwn'], events: [], dependencies: [],
+    input: [{ name: 'label', type: 'string', required: true }], output: [], reads: [], writes: [],
+    calls: [{ usecase: 'scope:seeOwn', args: [] }], checks: [], computes: [], errors: [], transaction: false,
+  }));
+  const agent = createAgent();
+  const ctx = context();
+  const command = `@@agentDefsL1 ${MODULE} /stage 3 redo lateRule`;
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent!.step as mls.msg.AIAgentStep, 1);
+  const planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(status?.status, 'completed', status?.traceMsg);
+  assert.equal(planted?.step.planning?.planId, 'stage3-usecase');
+  const job = jobOf(planted!.step as mls.msg.AIAgentStep);
+  assert.equal(job.unit, 'lateRule');
+  assert.deepEqual(job.queue, ['lateRule', 'ping']);
+  const doc = stagesDoc(host.files);
+  const stage3 = doc.stages.find(item => item.n === 3)!;
+  assert.equal(stage3.complete, false);
+  assert.deepEqual(stage3.unitsDone, ['bffMap', 'earlyRule', 'scope:seeOwn']);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'lateRule', extension: '.defs.ts' })].status, 'deleted');
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'ping', extension: '.defs.ts' })].status, 'deleted');
+  const kept = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases/scopes`, shortName: 'seeOwn', extension: '.defs.ts' })].content;
+  assert.match(kept, /"appliesTo": \[\s*"clerk"\s*\]/);
+  assert.match(kept, /"passThroughFor": \[\]/);
+  assert.match(kept, /"events": \[\]/);
+  assert.match(kept, new RegExp(formula));
+  const rule = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'earlyRule', extension: '.defs.ts' })].content;
+  assert.match(rule, /"artifactType": "l1RuleUsecase"/);
+  assert.match(rule, /"applies": \[\s*"earlyRule"\s*\]/);
+  assert.match(rule, /"events": \[\]/);
+  assert.match(rule, /"i18nKey": "shelf\.errors\.earlyRule"/);
+  assert.match(rule, new RegExp(when));
+  assert.match(report(host.files).notes.join('\n'), /refresh: ping refused: input label is not used/);
+  assert.match(report(host.files).notes.join('\n'), /kept note/);
+  assert.equal(stage3.files.some(file => file.path.endsWith('lateRule.defs.ts') || file.path.endsWith('ping.defs.ts')), false);
+  assert.equal(stage3.files.find(file => file.path.endsWith('earlyRule.defs.ts'))?.sha256, await sha256Hex(rule));
+});
+
+function defText(body: unknown): string {
+  return `export const definition = ${JSON.stringify(body, null, 2)} as const;\n`;
+}

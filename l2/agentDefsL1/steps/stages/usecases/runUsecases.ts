@@ -37,6 +37,7 @@ import {
   checkStageUsecase,
   usecaseI18nKey,
   type StageUsecaseAnswer,
+  type StageUsecaseError,
   type StageUsecaseGateFacts,
 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
 
@@ -130,6 +131,71 @@ interface FileInfo {
   folder: string;
   shortName: string;
   extension: string;
+}
+
+/** Rewrites code fields of the units `/stage 3 redo` keeps, and adds a kept unit the new gate refuses to the redo list. No model call. */
+export async function refreshKeptStage3(
+  project: number,
+  moduleName: string,
+  named: readonly string[],
+): Promise<{ redo: string[]; paths: string[]; written: Array<{ path: string; content: string }>; notes: string[] }> {
+  const loaded = await load(project, moduleName);
+  const known = new Set(loaded.units.map(unit => unit.name));
+  const missing = named.filter(name => !known.has(name));
+  if (missing.length > 0) throw new Error(`redo names a unit that is not in the map: ${missing.join(', ')}`);
+  const drop = new Set(named);
+  const notes: string[] = [];
+  const written: Array<{ path: string; content: string }> = [];
+  const ruleUsecases = loaded.units.filter(item => item.artifactType === 'l1RuleUsecase').map(item => item.name);
+  for (const unit of loaded.units) {
+    if (drop.has(unit.name)) continue;
+    const rel = unitRel(unit);
+    const text = await readRel(project, moduleName, rel);
+    if (text === undefined) continue;
+    const parsed = parseDef(text);
+    const answer = parsed ? answerFromDef(parsed) : null;
+    const errors = answer
+      ? checkStageUsecase(unit as StageUsecaseUnit, gateFacts(loaded.inventory, loaded.catalog, unit, ruleUsecases), answer)
+      : ['the kept def is not a definition object'];
+    if (errors.length > 0) {
+      drop.add(unit.name);
+      notes.push(`refresh: ${unit.name} refused: ${errors.join(' | ')}`);
+      continue;
+    }
+    const content = renderDef(project, moduleName, unit, answer!, dependenciesForAnswer(loaded.catalog, unit, answer!));
+    written.push({ path: rel, content });
+  }
+  if (notes.length > 0) {
+    const prior = await readReport(project, moduleName);
+    await writeReport(project, moduleName, { ...blankReport(moduleName, prior), notes: mergeNotes(prior?.notes ?? [], notes) });
+  }
+  const redo = [...drop].sort((a, b) => a.localeCompare(b, 'en'));
+  return { redo, paths: redo.map(name => usecaseRel(name)), written, notes };
+}
+
+function answerFromDef(body: Record<string, unknown>): StageUsecaseAnswer {
+  const errors = Array.isArray(body.errors)
+    ? body.errors.flatMap(item => {
+      if (!item || typeof item !== 'object') return [];
+      const error = item as StageUsecaseError;
+      return [{ code: String(error.code ?? ''), category: String(error.category ?? ''), defaultTextEn: String(error.defaultTextEn ?? '') }];
+    })
+    : [];
+  return {
+    input: arrayOf(body.input),
+    output: arrayOf(body.output),
+    reads: arrayOf(body.reads),
+    writes: arrayOf(body.writes),
+    calls: arrayOf(body.calls),
+    checks: arrayOf(body.checks),
+    computes: arrayOf(body.computes),
+    errors,
+    transaction: body.transaction === true,
+  };
+}
+
+function arrayOf<T>(value: unknown): T[] {
+  return Array.isArray(value) ? value as T[] : [];
 }
 
 /** Stage 3 runner. The first unit is the BFF map. Bodies open after the map is accepted. No model call here. */
