@@ -105,6 +105,17 @@ export interface StagePortsIndexData {
   };
   /** Outbound L4 events. Empty when there is no integration file or no event. Read by stages 3 and 5. */
   events: StagePortsEvent[];
+  /**
+   * Runs cb inside the transaction already recorded in the context, or opens one with the platform and records it; every port inside cb is bound to it. An error anywhere in the chain rolls everything back. Read by stage 3 (a write use case calls it) and stage 6 (the assembly implements it).
+   */
+  transaction: StagePortsTransaction;
+}
+
+/** The one transaction contract on `Ports.defs.ts`. The callback receives the ports bound to that transaction. */
+export interface StagePortsTransaction {
+  name: 'transaction';
+  params: [{ name: 'cb'; type: '(ports: Ports) => Promise<T>' }];
+  returns: 'Promise<T>';
 }
 
 export interface StagePortsIndex {
@@ -308,6 +319,11 @@ function portsIndex(
       })),
       sessionActor: { mdmId: 'string | null', organization: 'string', roles: 'string[]' },
       events: eventsOf(integration),
+      transaction: {
+        name: 'transaction',
+        params: [{ name: 'cb', type: '(ports: Ports) => Promise<T>' }],
+        returns: 'Promise<T>',
+      },
     },
   };
 }

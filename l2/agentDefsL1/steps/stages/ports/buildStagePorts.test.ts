@@ -238,6 +238,29 @@ void test('d1_481 s2: ports take catalog signatures, module write fields and an 
   assert.deepEqual(checkLayerDirection(refs), []);
 });
 
+void test('d1_484 s0: Ports.defs.ts declares transaction and the entity ports stay', () => {
+  const input = sources(true);
+  const built = buildStagePorts(PROJECT, MODULE, input.l4, input.entities);
+  const byPath = new Map(built.files.map(file => [file.path, file.content]));
+  const index = load(byPath.get('layer_2_application/ports/Ports.defs.ts') ?? '', 'ports') as StagePortsIndex;
+  assert.deepEqual(index.data.transaction, {
+    name: 'transaction',
+    params: [{ name: 'cb', type: '(ports: Ports) => Promise<T>' }],
+    returns: 'Promise<T>',
+  });
+  assert.deepEqual(index.data.ports, [
+    { field: 'clerk', port: 'ClerkPort', def: `_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/ClerkPort.defs.ts` },
+    { field: 'ticket', port: 'TicketPort', def: `_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/TicketPort.defs.ts` },
+  ]);
+  const ticket = load(byPath.get('layer_2_application/ports/TicketPort.defs.ts') ?? '', 'ticket') as StagePortDefinition;
+  const clerk = load(byPath.get('layer_2_application/ports/ClerkPort.defs.ts') ?? '', 'clerk') as StagePortDefinition;
+  assert.deepEqual(ticket.data.functions.map(fn => fn.name).sort(), ['create', 'locate_byText', 'read_byId', 'update']);
+  assert.deepEqual(ticket.data.notImplemented, [{ capability: 'ghost.cap', reason: 'notInCatalog' }]);
+  assert.deepEqual(clerk.data.functions.map(fn => fn.name).sort(), ['edit_moduleNamespace', 'edit_platformFields', 'locate_byRole', 'read_byId']);
+  assert.equal(JSON.stringify(ticket).includes('transaction'), false);
+  assert.equal(JSON.stringify(clerk).includes('transaction'), false);
+});
+
 void test('d1_481 s2: no integration file leaves events empty', () => {
   const input = sources(false);
   const built = buildStagePorts(PROJECT, MODULE, input.l4, input.entities);
