@@ -9,6 +9,8 @@ A `cmd` route calls exactly one use case that writes. Every other use case that 
 
 The pre-map is already decided. Keep that use case on that route.
 
-A rule that depends on the actor is applied by the scope of the grant, not by the business use case. The business use case calls that scope.
+A rule whose sentence restricts records to the session actor is the data scope of a custom grant: list `scope:<grantId>` in that rule's `usecases`, and the business use case calls that scope.
+
+A value a rule computes reaches the route through the use case that applies the rule; do not add a list use case to compute it.
 
 Use only names from the catalog. Do not invent a name.

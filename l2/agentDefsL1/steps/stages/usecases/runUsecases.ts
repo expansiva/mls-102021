@@ -7,6 +7,7 @@ import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentD
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import {
   applyBffMap,
+  bffMapCatalogText,
   buildUsecaseCatalog,
   type BffMap,
   type MappedUsecaseUnit,
@@ -406,23 +407,7 @@ async function readJourneyFiles(project: number, moduleName: string): Promise<St
 }
 
 function mapHuman(catalog: UsecaseCatalog, job: MapJob): string {
-  const lines = ['# Catalog', '## Business use cases'];
-  for (const item of catalog.journeys) {
-    lines.push(`- ${item.name} kind ${item.kind} entity ${item.entity}${item.effect ? ` effect ${item.effect}` : ''}`);
-  }
-  for (const item of catalog.capacities) {
-    lines.push(`- ${item.name} capability ${item.entity}.${item.capability} writes ${item.writes}`);
-  }
-  lines.push('## Scopes');
-  for (const item of catalog.scopes) lines.push(`- ${item.grantId} entity ${item.entity}`);
-  lines.push('## Rules');
-  for (const item of catalog.rules) lines.push(`- ${item.ruleId}`);
-  lines.push('## Routes');
-  for (const item of catalog.routes) {
-    const grants = item.access.grants.join(', ') || '-';
-    lines.push(`- ${item.routeId} kind ${item.kind} writes ${item.writes || '-'} rules ${item.rules.join(', ') || '-'} scope ${item.access.scope} grants ${grants} pre ${item.preUsecase ?? '-'}`);
-  }
-  const pack = lines.join('\n');
+  const pack = bffMapCatalogText(catalog);
   if (!job.errors.length) return pack;
   const errors = job.errors.map(error => `- ${error}`).join('\n');
   return `${pack}\n# Previous answer (refused)\n${job.previousAnswer}\n# Repair ${job.attempt - 1}\nThe previous answer was refused. Fix every line.\n${errors}\n`;

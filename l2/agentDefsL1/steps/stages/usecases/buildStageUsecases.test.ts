@@ -6,7 +6,7 @@ import test from 'node:test';
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
 
-import { applyBffMap, buildStageUsecases, buildUsecaseCatalog, type StageRouteUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import { applyBffMap, bffMapCatalogText, buildStageUsecases, buildUsecaseCatalog, type StageRouteUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 
 const MODULE = 'shelf';
 const ORPHAN = 'ORPHAN_RULE_SENTENCE_NOT_CITED';
@@ -319,6 +319,40 @@ void test('d1_484 s1: catalog names, cmd pre-map, shared rule, scope path, unuse
   const openUnit = mapped.units.find(unit => unit.name === 'openBin');
   assert.deepEqual(openUnit?.rules.calls, ['sharedLimit']);
   assert.deepEqual(openUnit?.events, [{ name: 'itemCreated', on: 'Item.create', entity: 'Item' }]);
+});
+
+void test('d1_484 s6: the map package quotes the rule sentence and the scope, and drops an ontology rule', () => {
+  const source = inventory();
+  source.rules = [
+    ...source.rules.map(rule => rule.ruleId === 'sharedLimit' ? { ...rule, entities: ['Item'] } : rule),
+    { ruleId: 'rule-platform-refused', text: '', entities: ['Item'] },
+  ];
+  source.routes = source.routes.map(item => item.routeId === 'shelf.desk.listItem'
+    ? { ...item, route: { ...item.route, rules: [...item.route.rules, 'rule-platform-refused'] } }
+    : item);
+  const catalog = buildUsecaseCatalog(source, [
+    journey('stockBin', [
+      { stepId: 'keepBin', kind: 'act', entity: 'Item', effect: 'create', title: 'Keep', description: 'Keep the bin.' },
+    ]),
+  ], stageFiles().filter(file => file.path.includes('layer_3_domain')), [
+    stageFiles().find(file => file.path.endsWith('/Ports.defs.ts'))!,
+  ]);
+  assert.equal(catalog.rules.some(rule => rule.ruleId === 'rule-platform-refused'), false);
+  const seeOwn = catalog.scopes.find(scope => scope.grantId === 'seeOwn');
+  assert.equal(seeOwn?.scopeDescription, 'Rows of the session actor.');
+  assert.equal(seeOwn?.title, 'See own');
+  const text = bffMapCatalogText(catalog);
+  assert.equal(text.includes(`- sharedLimit entity Item sentence ${SHARED}`), true);
+  assert.equal(text.includes('- scope:seeOwn title See own description The clerk sees the rows of the session. entityRefs Item scopeDescription Rows of the session actor.'), true);
+  assert.equal(text.includes('rule-platform-refused'), false);
+
+  const mapped = applyBffMap(catalog, {
+    routes: [{ routeId: 'shelf.desk.saveItem', usecases: ['keepBin'] }],
+    rules: [{ ruleId: 'sharedLimit', usecases: ['scope:seeOwn', 'keepBin'] }],
+    scopes: [{ grantId: 'scope:seeOwn', calledBy: ['keepBin'] }],
+  });
+  assert.equal(mapped.units.some(unit => unit.artifactType === 'l1ScopeUsecase' && unit.name === 'seeOwn'), true);
+  assert.equal(mapped.units.some(unit => unit.name.startsWith('scope:')), false);
 });
 
 function journey(journeyId: string, steps: Array<Record<string, string>>): { path: string; text: string } {

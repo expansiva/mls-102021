@@ -567,6 +567,14 @@ export interface CatalogScope {
   entity: string;
   sentence: string;
   path: string;
+  /** Grant title. Read by stage 3 (the BFF map package). */
+  title: string;
+  /** Grant description. Read by stage 3 (the BFF map package). */
+  description: string;
+  /** Grant `entityRefs`. Read by stage 3 (the BFF map package). */
+  entityRefs: string[];
+  /** Grant `dataScope.description`. Read by stage 3 (the BFF map package). */
+  scopeDescription: string;
 }
 
 /** One ontology rule and the entity that lists it. */
@@ -644,8 +652,14 @@ export function buildUsecaseCatalog(
         entity: grant.entityRefs[0] ?? '',
         sentence: grantSentence(grant),
         path: `${SCOPE_FOLDER}/${grant.grantId}.defs.ts`,
+        title: grant.title,
+        description: grant.description,
+        entityRefs: grant.entityRefs,
+        scopeDescription: grant.scopeDescription,
       })),
+    // A rule with an empty sentence is an ontology id (rule-*), not a key of rules.defs.ts.
     rules: inventory.rules
+      .filter(rule => rule.text !== '')
       .slice()
       .sort((a, b) => a.ruleId.localeCompare(b.ruleId, 'en'))
       .map(rule => ({
@@ -684,14 +698,15 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
 
   const scopeCallers = new Map<string, string[]>();
   for (const row of map.scopes) {
+    const grantId = bareScopeId(row.grantId);
     const callers = row.calledBy.filter(name => businessSet.has(name));
-    if (callers.length > 0 && catalog.scopes.some(scope => scope.grantId === row.grantId)) scopeCallers.set(row.grantId, callers);
+    if (callers.length > 0 && catalog.scopes.some(scope => scope.grantId === grantId)) scopeCallers.set(grantId, callers);
   }
   const scopeIds = [...scopeCallers.keys()].sort((a, b) => a.localeCompare(b, 'en'));
 
   const ruleCallers = new Map<string, string[]>();
   for (const row of map.rules) {
-    const callers = [...new Set(row.usecases.filter(name => businessSet.has(name) || scopeCallers.has(name)))];
+    const callers = [...new Set(row.usecases.map(name => mapName(name, businessSet, scopeCallers)).filter((name): name is string => name !== ''))];
     if (callers.length > 0 && catalog.rules.some(rule => rule.ruleId === row.ruleId)) ruleCallers.set(row.ruleId, callers);
   }
   const sharedRules = [...ruleCallers.entries()]
@@ -815,6 +830,48 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
     });
   }
   return { units };
+}
+
+/** A `scope:` token is a grant. A bare name is a business use case when one exists, otherwise a grant. */
+function mapName(token: string, business: ReadonlySet<string>, scopes: ReadonlyMap<string, string[]>): string {
+  if (token.startsWith('scope:')) {
+    const grantId = token.slice('scope:'.length);
+    return scopes.has(grantId) ? grantId : '';
+  }
+  if (business.has(token) || scopes.has(token)) return token;
+  return '';
+}
+
+/** `scope:<grantId>` is the map token. The file name stays the grant id. */
+export function bareScopeId(token: string): string {
+  return token.startsWith('scope:') ? token.slice('scope:'.length) : token;
+}
+
+/** Text of the BFF map package. Rules are keys of `rules.defs.ts` (a sentence). Scopes use `scope:<grantId>`. */
+export function bffMapCatalogText(catalog: UsecaseCatalog): string {
+  const lines = ['# Catalog', '## Business use cases'];
+  for (const item of catalog.journeys) {
+    lines.push(`- ${item.name} kind ${item.kind} entity ${item.entity}${item.effect ? ` effect ${item.effect}` : ''}`);
+  }
+  for (const item of catalog.capacities) {
+    lines.push(`- ${item.name} capability ${item.entity}.${item.capability} writes ${item.writes}`);
+  }
+  lines.push('## Scopes');
+  for (const item of catalog.scopes) {
+    const refs = item.entityRefs.length ? item.entityRefs.join(', ') : '-';
+    lines.push(`- scope:${item.grantId} title ${item.title} description ${item.description} entityRefs ${refs} scopeDescription ${item.scopeDescription}`);
+  }
+  lines.push('## Rules');
+  for (const item of catalog.rules) {
+    lines.push(`- ${item.ruleId} entity ${item.entity || '-'} sentence ${item.sentence}`);
+  }
+  lines.push('## Routes');
+  for (const item of catalog.routes) {
+    const grants = item.access.grants.join(', ') || '-';
+    const ruleIds = item.rules.filter(ruleId => catalog.rules.some(rule => rule.ruleId === ruleId));
+    lines.push(`- ${item.routeId} kind ${item.kind} writes ${item.writes || '-'} rules ${ruleIds.join(', ') || '-'} scope ${item.access.scope} grants ${grants} pre ${item.preUsecase ?? '-'}`);
+  }
+  return lines.join('\n');
 }
 
 function ruleOwner(ruleId: string, inventory: ModuleInventory): string {

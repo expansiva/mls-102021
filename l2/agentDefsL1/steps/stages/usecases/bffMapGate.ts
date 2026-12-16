@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bffMapGate.ts" enhancement="_blank"/>
 
-import type { BffMap, UsecaseCatalog } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import { bareScopeId, type BffMap, type UsecaseCatalog } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 
 /** Tool the model calls once per module. Read by stage 3 (the map step). */
 export const WRITE_BFF_MAP = 'writeBffMap';
@@ -100,13 +100,14 @@ export function checkBffMap(catalog: UsecaseCatalog, answer: BffMap): BffMapChec
 
   const callersOf = new Map<string, string[]>();
   for (const row of answer.scopes) {
-    if (!scopes.has(row.grantId)) {
+    const grantId = bareScopeId(row.grantId);
+    if (!scopes.has(grantId)) {
       errors.push(`scope ${row.grantId} is not in the catalog`);
       continue;
     }
-    callersOf.set(row.grantId, row.calledBy);
+    callersOf.set(grantId, row.calledBy);
     for (const name of row.calledBy) {
-      if (!onMap.has(name)) errors.push(`scope ${row.grantId} is called by ${name}, who is not in the map`);
+      if (!onMap.has(name)) errors.push(`scope ${grantId} is called by ${name}, who is not in the map`);
     }
   }
 
@@ -123,12 +124,16 @@ export function checkBffMap(catalog: UsecaseCatalog, answer: BffMap): BffMapChec
       continue;
     }
     const names = new Set<string>();
-    for (const name of row.usecases) {
-      if (!business.has(name) && !scopes.has(name)) {
-        errors.push(`rule ${row.ruleId} use case ${name} is not in the catalog`);
+    for (const token of row.usecases) {
+      const scoped = token.startsWith('scope:');
+      const name = scoped ? bareScopeId(token) : token;
+      const isScope = scoped ? scopes.has(name) : !business.has(name) && scopes.has(name);
+      const isBusiness = !scoped && business.has(name);
+      if (!isScope && !isBusiness) {
+        errors.push(`rule ${row.ruleId} use case ${token} is not in the catalog`);
         continue;
       }
-      if (business.has(name) && !onMap.has(name)) {
+      if (isBusiness && !onMap.has(name)) {
         errors.push(`rule ${row.ruleId} is applied by ${name}, who is not in the map`);
       }
       names.add(name);
@@ -162,7 +167,11 @@ export function checkBffMap(catalog: UsecaseCatalog, answer: BffMap): BffMapChec
       }
     }
     for (const ruleId of route.rules) {
-      if (!reached.has(ruleId)) errors.push(`route ${row.routeId} rule ${ruleId} is not applied by a called use case`);
+      if (!rules.has(ruleId)) continue;
+      if (reached.has(ruleId)) continue;
+      const custom = route.access.grants.filter(grantId => scopes.has(grantId));
+      const hint = custom.length ? `; the route has custom grants: ${custom.map(grantId => `scope:${grantId}`).join(', ')}` : '';
+      errors.push(`route ${row.routeId} rule ${ruleId} is not applied by a called use case${hint}`);
     }
     if (route.access.scope === 'custom') {
       const customGrants = route.access.grants.filter(grantId => scopes.has(grantId));

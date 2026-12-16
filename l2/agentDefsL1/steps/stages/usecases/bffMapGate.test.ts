@@ -21,7 +21,16 @@ function catalog(): UsecaseCatalog {
       { name: 'itemLocateByColumn', entity: 'Item', capability: 'locate.byColumn', sentence: 'Locate rows.', writes: false },
     ],
     scopes: [
-      { grantId: 'seeOwn', entity: 'Item', sentence: 'Rows of the session.', path: 'layer_2_application/usecases/scopes/seeOwn.defs.ts' },
+      {
+        grantId: 'seeOwn',
+        entity: 'Item',
+        sentence: 'Rows of the session.',
+        path: 'layer_2_application/usecases/scopes/seeOwn.defs.ts',
+        title: 'See own',
+        description: 'Rows of the session.',
+        entityRefs: ['Item'],
+        scopeDescription: 'Rows of the session actor.',
+      },
     ],
     rules: [
       { ruleId: 'sharedLimit', sentence: 'Two routes share this limit.', entity: 'Item' },
@@ -163,10 +172,39 @@ void test('d1_484 s2: a rule applied only by the called scope counts', () => {
   assert.equal(check.errors.some(error => error.includes('actorBound')), false);
 });
 
+void test('d1_484 s6: scope:<grantId> does not collide with a business use case of the same name', () => {
+  const source = catalog();
+  source.journeys = [...source.journeys, { name: 'seeOwn', kind: 'inspect', entity: 'Item', effect: '', phrases: [] }];
+  const answer = good();
+  answer.routes = answer.routes.map(row => row.routeId === 'shelf.desk.readItem' ? { ...row, usecases: ['seeOwn'] } : row);
+  answer.rules = [
+    { ruleId: 'sharedLimit', usecases: ['keepBin', 'peekNote'] },
+    { ruleId: 'actorBound', usecases: ['scope:seeOwn'] },
+  ];
+  answer.scopes = [{ grantId: 'scope:seeOwn', calledBy: ['peekNote', 'itemLocateByColumn', 'seeOwn'] }];
+  const check = checkBffMap(source, answer);
+  assert.deepEqual(check.errors, []);
+});
+
+void test('d1_484 s6: a missing rule on a custom route names the grants', () => {
+  const answer = good();
+  answer.rules = [
+    { ruleId: 'sharedLimit', usecases: ['keepBin'] },
+    { ruleId: 'actorBound', usecases: ['scope:seeOwn'] },
+  ];
+  const check = checkBffMap(catalog(), answer);
+  assert.equal(
+    check.errors.some(error => error === 'route shelf.desk.listItem rule sharedLimit is not applied by a called use case; the route has custom grants: scope:seeOwn'),
+    true,
+  );
+});
+
 void test('d1_484 s2: the prompt is reasoning high and names only the tool', () => {
   assert.match(PROMPT, /<!-- modelType: reasoning -->/);
   assert.match(PROMPT, /<!-- reasoningEffort: high -->/);
   assert.match(PROMPT, /writeBffMap/);
+  assert.match(PROMPT, /list `scope:<grantId>` in that rule's `usecases`/);
+  assert.match(PROMPT, /do not add a list use case to compute it/);
   assert.equal(/vehicle|fleet|frota|todo\//i.test(PROMPT), false);
   assert.equal(WRITE_BFF_MAP, 'writeBffMap');
   assert.equal(WRITE_BFF_MAP_PARAMETERS.additionalProperties, false);
