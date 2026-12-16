@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentPlannerL1/steps/plan20/agentP1Plan.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { requireP1SystemPrompt } from '/_102021_/l2/agentPlannerL1/helpers/p1Alias.js';
 import {
   accessFile,
   integrationFile,
@@ -103,7 +104,10 @@ export interface P1DeliverPlanResult {
 
 export function composeP1SystemPrompt(skillText: string, stepPrompt: string): string {
   const skill = skillText.replace(/^(?:\s*<!--[\s\S]*?-->\s*)+/, '').trim();
-  return [skill, stepPrompt].filter(Boolean).join('\n\n');
+  const body = [skill, stepPrompt].filter(Boolean).join('\n\n');
+  if (/^<!-- modelType:\s*\S+\s*-->/u.test(body)) return body;
+  const marker = stepPrompt.match(/<!-- modelType:\s*\S+\s*-->/u)?.[0];
+  return marker ? `${marker}\n${body}` : body;
 }
 
 export function buildP1PlanHumanPrompt(input: {
@@ -506,6 +510,7 @@ function promptReady(
   humanPrompt: string,
   tool: mls.msg.LLMTool,
 ): mls.msg.AgentIntentPromptReady {
+  requireP1SystemPrompt(parentStep.agentName || 'agentPlannerL1', systemPrompt);
   return {
     type: 'prompt_ready',
     args,

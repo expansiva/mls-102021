@@ -162,7 +162,7 @@ function reply(step: mls.msg.AIAgentStep, tool: string, answer: unknown): void {
   step.interaction = {
     input: [],
     cost: 0.01,
-    trace: ["provider: openai model:gpt-6.2-sol alias:reasoning_high stage:primary user:'x' inputTokens:1 outputTokens:1 cost:$0.0100 llmTime: 00:00:01.000"],
+    trace: ["provider: openai model:gpt-6.2-sol alias:reasoning stage:primary user:'x' inputTokens:1 outputTokens:1 cost:$0.0100 llmTime: 00:00:01.000"],
     payload: [{ type: 'function', function: { name: tool, arguments: JSON.stringify({ answer: JSON.stringify(answer) }) } }],
   } as unknown as mls.msg.AIAgentStep['interaction'];
 }

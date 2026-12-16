@@ -2,6 +2,8 @@
 
 // Identity of a run, invocation parsing and the planned step tree. flow.json is the spec of all of it.
 
+import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
+
 export const M12_AGENT_NAME = 'agentMaterializeL1' as const;
 /**
  * Build of this agent, printed in the plan and in every phase trace: the Studio loads an agent by file name from
@@ -358,7 +360,7 @@ export function buildM12PlannedSteps(
       steps.push({
         type: 'agent',
         stepId: 0,
-        interaction: null,
+        interaction: m12AgentInteraction(),
         stepTitle: `${STEP_TITLE[stepId]} (${item.module})`,
         status: dependsOn.length ? 'waiting_dependency' : 'waiting_human_input',
         nextSteps: [],

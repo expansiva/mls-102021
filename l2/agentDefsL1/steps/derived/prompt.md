@@ -1,4 +1,5 @@
-<!-- modelType: reasoning_high -->
+<!-- modelType: reasoning -->
+<!-- reasoningEffort: high -->
 <!-- x-tool-strict: true -->
 You explain the derived fields of ONE entity. Answer only with the tool `writeDerived`.
 

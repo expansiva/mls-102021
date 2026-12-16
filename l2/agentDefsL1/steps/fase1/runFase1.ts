@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase1/runFase1.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { defsAgentInteraction } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { assemblePort, PORT_REASONS, refusePortFunctionNames, renderPort, type GenericSignature, type L1PortDef, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 
@@ -66,7 +67,7 @@ export async function startFase1(agent: IAgentMeta, context: mls.msg.ExecutionCo
   const step: mls.msg.AIAgentStep = {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: defsAgentInteraction(),
     stepTitle: 'fase1',
     status: 'waiting_human_input',
     nextSteps: [],

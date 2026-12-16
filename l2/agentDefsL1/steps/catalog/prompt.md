@@ -1,4 +1,5 @@
-<!-- modelType: reasoning_high -->
+<!-- modelType: reasoning -->
+<!-- reasoningEffort: high -->
 <!-- x-tool-strict: true -->
 
 You are the catalog step of agentDefsL1. Call the tool `writeCatalog` once. The answer is one JSON text in the `answer` argument. Do not write Markdown around it.

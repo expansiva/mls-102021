@@ -127,7 +127,6 @@ test('every agent prompt names an accepted modelType on the first line', () => {
   for (const match of skill.matchAll(/^## Alias `([^`]+)`/gmu)) accepted.add(match[1] ?? '');
   accepted.delete('');
   assert.ok(accepted.has('reasoning'));
-  assert.ok(accepted.has('reasoning_high'));
   const prompts = readdirSync(path.join(AGENT, 'steps'), { withFileTypes: true })
     .filter(entry => entry.isDirectory())
     .map(entry => path.join(AGENT, 'steps', entry.name, 'prompt.md'))

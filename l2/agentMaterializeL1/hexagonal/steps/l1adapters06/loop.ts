@@ -9,6 +9,7 @@
  * the fan-out, schedules the repair wave.
  */
 
+import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -1179,12 +1180,7 @@ export function fanoutStep(agentName: string, planId: string, prompt: string, to
   return {
     type: 'agent',
     stepId: 0,
-    interaction: {
-      input: [{ type: 'system', content: '<!-- modelType: code -->' }],
-      cost: 0,
-      trace: [`queued ${total} functions with maxParallel=${MAX_PARALLEL}`],
-      payload: null,
-    },
+    interaction: m12AgentInteraction([`queued ${total} functions with maxParallel=${MAX_PARALLEL}`]),
     stepTitle: PROGRESS_TITLE,
     status: 'in_progress',
     nextSteps: [],
@@ -1201,7 +1197,7 @@ export function joinStep(agentName: string, planId: string, dependsOn: string, p
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: m12AgentInteraction(),
     stepTitle: 'Join adapter methods',
     status: 'waiting_dependency',
     nextSteps: [],

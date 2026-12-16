@@ -197,7 +197,7 @@ void test('d1_470 s2: /catalog accepts the seven target use cases and writes cat
   const prepared = await agent.beforePromptStep!(meta(), ctx, parent, step, 1);
   const ready = prepared.find((intent): intent is mls.msg.AgentIntentPromptReady => intent.type === 'prompt_ready');
   assert.ok(ready);
-  assert.match(ready.systemPrompt, /<!-- modelType: reasoning_high -->/u);
+  assert.match(ready.systemPrompt, /<!-- modelType: reasoning -->\n<!-- reasoningEffort: high -->/u);
   assert.equal(ready.tools?.[0]?.function.name, CATALOG_TOOL);
   assert.equal(ready.humanPrompt.split('# Entities').length - 1, 1);
   assert.match(ready.humanPrompt, /# Available use cases\nA route calls one of these when it does the operation; the detail of each is under # Catalog\.\n\(none\)/u);

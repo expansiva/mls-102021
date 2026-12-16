@@ -179,7 +179,7 @@ function answer(needs: unknown[], gaps: unknown[] = []): mls.msg.AIInteraction {
   return {
     input: [],
     cost: 0.25,
-    trace: ['provider: xai model: grok-reason alias: reasoning_high cost:$0.25 llmTime: 0:0:1'],
+    trace: ['provider: xai model: grok-reason alias: reasoning cost:$0.25 llmTime: 0:0:1'],
     payload: [{ type: 'flexible', result: { toolName: 'writeNeeds', arguments: { needs, gaps } } }],
   } as mls.msg.AIInteraction;
 }
@@ -402,7 +402,7 @@ function decisionAnswer(decisions: unknown[], pairs: unknown[] = [], gapGroups: 
   return {
     input: [],
     cost: 0.4,
-    trace: ['provider: xai model: grok-reason alias: reasoning_high cost:$0.40 llmTime: 0:0:1'],
+    trace: ['provider: xai model: grok-reason alias: reasoning cost:$0.40 llmTime: 0:0:1'],
     payload: [{ type: 'flexible', result: { toolName: 'writeDecision', arguments: { decisions, samePurposePairs: pairs, gapGroups } } }],
   } as mls.msg.AIInteraction;
 }
@@ -520,7 +520,7 @@ function usecaseAnswer(raw: Record<string, unknown>): mls.msg.AIInteraction {
   return {
     input: [],
     cost: 0.15,
-    trace: ['provider: xai model: grok-reason alias: reasoning_high cost:$0.15 llmTime: 0:0:1'],
+    trace: ['provider: xai model: grok-reason alias: reasoning cost:$0.15 llmTime: 0:0:1'],
     payload: [{ type: 'flexible', result: { toolName: 'writeUsecase', arguments: raw } }],
   } as mls.msg.AIInteraction;
 }

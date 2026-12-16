@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/runFase3.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { DEFS_FANOUT_CONTENT, defsAgentInteraction, requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { missingDerived, missingDerivedText } from '/_102021_/l2/agentDefsL1/steps/derived/derivedState.js';
 import { buildAssemblyDef, checkAssemblyDef, renderAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
@@ -2259,7 +2260,7 @@ function fanoutStep(prompt: string, total: number): mls.msg.AIAgentStep {
     type: 'agent',
     stepId: 0,
     interaction: {
-      input: [{ type: 'system', content: '<!-- modelType: reasoning_high -->' }],
+      input: [{ type: 'system', content: DEFS_FANOUT_CONTENT }],
       cost: 0,
       trace: [`queued ${total} routes with maxParallel=${MAX_PARALLEL}`],
       payload: null,
@@ -2282,7 +2283,7 @@ function usecaseFanoutStep(prompt: string, total: number): mls.msg.AIAgentStep {
     type: 'agent',
     stepId: 0,
     interaction: {
-      input: [{ type: 'system', content: '<!-- modelType: reasoning_high -->' }],
+      input: [{ type: 'system', content: DEFS_FANOUT_CONTENT }],
       cost: 0,
       trace: [`queued ${total} use cases with maxParallel=${MAX_PARALLEL}`],
       payload: null,
@@ -2304,7 +2305,7 @@ function usecaseJoinStep(prompt: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: defsAgentInteraction(),
     stepTitle: 'fase3 use-case join',
     status: 'waiting_dependency',
     nextSteps: [],
@@ -2328,7 +2329,7 @@ function decideStep(prompt: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: defsAgentInteraction(),
     stepTitle: 'fase3 decide',
     status: 'waiting_dependency',
     nextSteps: [],
@@ -2344,7 +2345,7 @@ function endpointsStep(prompt: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: defsAgentInteraction(),
     stepTitle: 'fase3 endpoints',
     status: 'waiting_dependency',
     nextSteps: [],
@@ -2359,7 +2360,7 @@ function joinStep(prompt: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: defsAgentInteraction(),
     stepTitle: 'fase3 join',
     status: 'waiting_dependency',
     nextSteps: [],
@@ -2389,7 +2390,7 @@ function closedStep(prompt: string, trace: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: defsAgentInteraction(),
     stepTitle: 'fase3 kept',
     status: 'waiting_human_input',
     nextSteps: [],
@@ -2656,6 +2657,7 @@ function promptReady(
   toolName: string = WRITE_NEEDS,
   parameters: unknown = WRITE_NEEDS_PARAMETERS,
 ): mls.msg.AgentIntentPromptReady {
+  requireDefsSystemPrompt(step.agentName || 'agentDefsL1', systemPromptText);
   const description = toolName === WRITE_DECISION
     ? 'Submit reuse, create or extend for every need, and any same-purpose pair.'
     : toolName === WRITE_USECASE

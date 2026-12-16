@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/loopDerived.ts" enhancement="_blank"/>
 
+import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { ATTEMPTS_PER_UNIT, askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
@@ -302,7 +303,7 @@ export async function repairList(io: EndpointsIo, moduleName: string): Promise<{
 export function fanoutStep(agentName: string, planId: string, prompt: string, total: number): mls.msg.AIAgentStep {
   return {
     type: 'agent', stepId: 0,
-    interaction: { input: [{ type: 'system', content: '<!-- modelType: code -->' }], cost: 0, trace: [`queued ${total} derived with maxParallel=${MAX_PARALLEL}`], payload: null },
+    interaction: m12AgentInteraction([`queued ${total} derived with maxParallel=${MAX_PARALLEL}`]),
     stepTitle: PROGRESS_TITLE, status: 'in_progress', nextSteps: [], agentName, prompt, rags: [], onFailure: 'continue',
     progress: { total, completed: 0, failed: 0, templateTitle: PROGRESS_TITLE },
     planning: { planId, dependsOn: [], executionMode: 'parallel_dynamic', executionHost: 'client' },
@@ -311,7 +312,7 @@ export function fanoutStep(agentName: string, planId: string, prompt: string, to
 
 export function joinStep(agentName: string, planId: string, dependsOn: string, prompt: string): mls.msg.AIAgentStep {
   return {
-    type: 'agent', stepId: 0, interaction: null, stepTitle: 'Join the derived fields', status: 'waiting_dependency', nextSteps: [], agentName, prompt, rags: [],
+    type: 'agent', stepId: 0, interaction: m12AgentInteraction(), stepTitle: 'Join the derived fields', status: 'waiting_dependency', nextSteps: [], agentName, prompt, rags: [],
     planning: { planId, dependsOn: [dependsOn], executionMode: 'sequential', executionHost: 'client' },
   } as mls.msg.AIAgentStep;
 }

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { M12_MODEL_MARKER } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
 import { M12_USECASES_AGENT_NAME } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { modelDispatcherAgent, modelWorkerAgent, type M12ModelLayerSpec } from '/_102021_/l2/agentMaterializeL1/helpers/m12ModelUnits.js';
 import { readOptional, sha256Text, writeText, writeUnitStatus, type M12UnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
@@ -119,7 +120,7 @@ function seedDefs(previous?: string): void {
         data: { usecaseId: 'openItem', entityId: 'Item', operation: 'get', rulesApplied: [], effects: [] },
       }),
     },
-    { info: promptMd, content: 'system rules\n' },
+    { info: promptMd, content: `${M12_MODEL_MARKER}\nsystem rules\n` },
     { info: addendumMd, content: 'phase addendum\n' },
     ...(previous === undefined ? [] : [{ info: usecaseTs, content: previous }]),
   ]);
@@ -300,7 +301,7 @@ void test('d1_225: a request service whose routes only confirm an event is writt
         data: { pageId: 'repoHost', requests: [{ route: `${MODULE}.repoHost.changed`, kind: 'cmd', uses: [], transaction: 'single', output: [], params: [], rules: [], consumes: 'repoHost.changed' }] },
       }),
     },
-    { info: { ...promptMd, folder: 'agentMaterializeL1/steps/requests50' }, content: 'system rules\n' },
+    { info: { ...promptMd, folder: 'agentMaterializeL1/steps/requests50' }, content: `${M12_MODEL_MARKER}\nsystem rules\n` },
     { info: { project: 102034, level: 1, folder: 'server/layer_2_controllers', shortName: 'contracts', extension: '.ts' }, content: 'export class AppError extends Error { constructor(public code: string, message: string, public statusCode: number) { super(message); } }\nexport interface RequestContext { data: unknown }\n' },
     { info: l4('integration', MODULE), content: `export const x = ${JSON.stringify({ inbound: [{ id: 'changed', kind: 'event', from: 'repoHost', event: 'changed', writes: [], effect: 'update', description: 'The repository changed.' }] })} as const;\n` },
     { info: l4('integration', 'repoHost'), content: `export const y = ${JSON.stringify({ outbound: [{ id: 'changed', kind: 'event', on: 'Change.create', to: 'any', description: 'A change arrived.' }] })} as const;\n` },

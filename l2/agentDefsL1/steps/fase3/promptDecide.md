@@ -1,4 +1,5 @@
-<!-- modelType: reasoning_high -->
+<!-- modelType: reasoning -->
+<!-- reasoningEffort: high -->
 <!-- x-tool-strict: true -->
 You decide, for every need of the module, whether to reuse a use case, create one, or extend one. Answer only with the tool `writeDecision`.
 

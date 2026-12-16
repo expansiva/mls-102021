@@ -1,4 +1,5 @@
-<!-- modelType: reasoning_high -->
+<!-- modelType: reasoning -->
+<!-- reasoningEffort: high -->
 <!-- x-tool-strict: true -->
 You name the business needs of ONE route. Answer only with the tool `writeNeeds`.
 

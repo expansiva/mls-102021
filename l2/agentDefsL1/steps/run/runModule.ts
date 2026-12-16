@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/run/runModule.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { defsAgentInteraction } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { blindInputHash, blindStep } from '/_102021_/l2/agentDefsL1/steps/blind/runBlind.js';
 import type { BlindPoint } from '/_102021_/l2/agentDefsL1/steps/blind/runBlind.js';
 import { priorCatalog, readStoredRoute, refusalIntents, routeInputHash, routeStep } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
@@ -302,7 +303,7 @@ function publishStep(prompt: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: defsAgentInteraction(),
     stepTitle: 'publish',
     status: 'waiting_human_input',
     nextSteps: [],

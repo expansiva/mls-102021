@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/catalog/runCatalog.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { defsAgentInteraction, requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { packageHash, refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { buildRoutePackage, renderRoutePackage } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
@@ -388,7 +389,7 @@ function catalogStep(prompt: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: defsAgentInteraction(),
     stepTitle: 'catalog',
     status: 'waiting_human_input',
     nextSteps: [],
@@ -441,6 +442,7 @@ function promptReady(
   systemPromptText: string,
   humanPromptText: string,
 ): mls.msg.AgentIntentPromptReady {
+  requireDefsSystemPrompt(step.agentName || 'agentDefsL1', systemPromptText);
   return {
     type: 'prompt_ready',
     args: step.prompt || '',

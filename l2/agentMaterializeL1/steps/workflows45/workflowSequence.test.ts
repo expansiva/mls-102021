@@ -6,6 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { M12_MODEL_MARKER } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
 import { M12_USECASES_AGENT_NAME } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { readUnitStatus, writeDraft } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { buildM12Report, summarizeM12Report } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
@@ -107,7 +108,8 @@ function defSource(body: unknown): string {
 }
 
 function md(name: string): string {
-  return readFileSync(fileURLToPath(new URL(`./${name}.md`, import.meta.url)), 'utf8');
+  const text = readFileSync(fileURLToPath(new URL(`./${name}.md`, import.meta.url)), 'utf8');
+  return text.startsWith(M12_MODEL_MARKER) ? text : `${M12_MODEL_MARKER}\n${text}`;
 }
 
 const promptInfo = (shortName: string): M12FileInfo => ({
@@ -333,7 +335,7 @@ test('a usecase layer still makes one call', async () => {
         data: { usecaseId: 'openItem', entityId: 'Item', operation: 'get', rulesApplied: [], effects: [] },
       }),
     },
-    { info: promptMd, content: 'system rules\n' },
+    { info: promptMd, content: `${M12_MODEL_MARKER}\nsystem rules\n` },
   ]);
   const dispatcher = modelDispatcherAgent(M12_USECASES_AGENT_NAME, 'test', USECASE_SPEC);
   const intents = await dispatcher.beforePromptStep!(

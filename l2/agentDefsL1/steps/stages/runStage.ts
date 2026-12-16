@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/runStage.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { defsAgentInteraction } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 
 const V1_CONTROLLERS = 'layer_1_external/adapters/http/controllers';
@@ -125,7 +126,7 @@ export async function startStageCommand(agent: IAgentMeta, context: mls.msg.Exec
   const step: mls.msg.AIAgentStep = {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: defsAgentInteraction(),
     stepTitle: parsed.command,
     status: 'waiting_human_input',
     nextSteps: [],

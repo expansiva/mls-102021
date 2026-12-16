@@ -5,6 +5,7 @@
 
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_BUILD, M12_PROMPT_LIMIT, clip, errorText, parseM12StepInvocation, runArgsJson, type M12Layer, type M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
+import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
 import { addM12Step, m12PromptReady, m12ToolPayload, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import type { M12UnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { readDraft, readOptional, readUnitStatus, removeStorFile, reuseDecision, sha256Text, writeDraft, writeSource, writeText, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
@@ -171,7 +172,7 @@ function nextWaveStep(agentName: string, step: mls.msg.AIAgentStep, run: M12RunA
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: m12AgentInteraction(),
     stepTitle: `${step.stepTitle ?? agentName} (next wave)`,
     status: 'waiting_dependency',
     nextSteps: [],

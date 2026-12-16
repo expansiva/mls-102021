@@ -1,4 +1,5 @@
-<!-- modelType: reasoning_high -->
+<!-- modelType: reasoning -->
+<!-- reasoningEffort: high -->
 <!-- x-tool-strict: true -->
 You write one use-case body. Answer only with the tool `writeStageUsecase`.
 

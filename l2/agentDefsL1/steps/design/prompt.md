@@ -1,4 +1,5 @@
-<!-- modelType: reasoning_high -->
+<!-- modelType: reasoning -->
+<!-- reasoningEffort: high -->
 
 You are the route step of agentDefsL1. Call the tool `writeRouteDefs` once. The shape of the answer is in the following sections. The answer is the object in answerShape.md, as one JSON text in the `answer` argument. Do not write Markdown around it.
 

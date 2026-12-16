@@ -387,8 +387,9 @@ void test('every prompt declares a model type the Collab LLM proxy knows (no def
   const prompts = stepsDirs.flatMap(steps => readdirSync(steps).map(step => path.join(steps, step, 'prompt.md'))).filter(file => existsSync(file));
   assert.equal(prompts.length, 9, 'external15, adapter17, usecases40, workflows45, requests50, tests60, seedRows25, l1adapters06 and usecases08 call the model');
   for (const file of prompts) {
-    const second = readFileSync(file, 'utf8').split('\n')[1] ?? '';
-    assert.match(second, /^<!-- modelType: (code|design|reasoning) -->$/u, `${path.relative(HERE, file)} line 2`);
+    const lines = readFileSync(file, 'utf8').split('\n');
+    const declared = lines[0]?.startsWith('<!-- modelType:') ? lines[0] : lines[1] ?? '';
+    assert.match(declared, /^<!-- modelType: (code|design|reasoning) -->$/u, `${path.relative(HERE, file)} modelType`);
   }
 });
 

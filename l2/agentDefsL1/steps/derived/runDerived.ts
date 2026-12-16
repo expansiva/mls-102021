@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/derived/runDerived.ts" enhancement="_blank"/>
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { DEFS_FANOUT_CONTENT, defsAgentInteraction, requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { ATTEMPTS_PER_UNIT, MAX_WAVES, askUnit, planWave, waitingReason, wantsAgain, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { buildDerivedDef, derivedDefFolder, renderDerivedDef, type L1DerivedField } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
@@ -81,25 +82,25 @@ function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, moduleName
 
 const fanoutStep = (prompt: string, planId: string, total: number): mls.msg.AIAgentStep => ({
   type: 'agent', stepId: 0,
-  interaction: { input: [{ type: 'system', content: '<!-- modelType: reasoning_high -->' }], cost: 0, trace: [`queued ${total} entities with maxParallel=${MAX_PARALLEL}`], payload: null },
+  interaction: { input: [{ type: 'system', content: DEFS_FANOUT_CONTENT }], cost: 0, trace: [`queued ${total} entities with maxParallel=${MAX_PARALLEL}`], payload: null },
   stepTitle: 'derived entities', status: 'in_progress', nextSteps: [], agentName: 'agentDefsL1', prompt, rags: [], onFailure: 'continue',
   progress: { total, completed: 0, failed: 0, templateTitle: 'derived entities' },
   planning: { planId, dependsOn: [], executionMode: 'parallel_dynamic', executionHost: 'client' },
 }) as unknown as mls.msg.AIAgentStep;
 
 const joinStep = (prompt: string, planId: string, dependsOn: string): mls.msg.AIAgentStep => ({
-  type: 'agent', stepId: 0, interaction: null, stepTitle: 'derived join', status: 'waiting_dependency', nextSteps: [], agentName: 'agentDefsL1', prompt, rags: [],
+  type: 'agent', stepId: 0, interaction: defsAgentInteraction(), stepTitle: 'derived join', status: 'waiting_dependency', nextSteps: [], agentName: 'agentDefsL1', prompt, rags: [],
   planning: { planId, dependsOn: dependsOn ? [dependsOn] : [], executionMode: 'sequential', executionHost: 'client' },
 }) as mls.msg.AIAgentStep;
 
 const closed = (prompt: string, trace: string): mls.msg.AIAgentStep => ({
-  type: 'agent', stepId: 0, interaction: null, stepTitle: 'derived kept', status: 'waiting_human_input', nextSteps: [], agentName: 'agentDefsL1',
+  type: 'agent', stepId: 0, interaction: defsAgentInteraction(), stepTitle: 'derived kept', status: 'waiting_human_input', nextSteps: [], agentName: 'agentDefsL1',
   prompt: JSON.stringify({ ...JSON.parse(prompt), kept: trace }), rags: [], planning: { planId: 'derived-closed', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
 }) as mls.msg.AIAgentStep;
 
 /** An empty or unreadable L4 revision is a failure of the environment, not a kept round. The reason is the title and the output. */
 const failedStop = (prompt: string, reason: string, trace: string): mls.msg.AIAgentStep => ({
-  type: 'agent', stepId: 0, interaction: null, stepTitle: reason, status: 'failed', nextSteps: [], agentName: 'agentDefsL1',
+  type: 'agent', stepId: 0, interaction: defsAgentInteraction(), stepTitle: reason, status: 'failed', nextSteps: [], agentName: 'agentDefsL1',
   prompt: JSON.stringify({ ...JSON.parse(prompt), stopped: trace }), rags: [], planning: { planId: 'derived-failed', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
 }) as mls.msg.AIAgentStep;
 
@@ -205,11 +206,13 @@ export async function beforeDerived(context: mls.msg.ExecutionContext, parentSte
   const entity = inventory.entities.find(item => item.entityId === entityId);
   if (!entity) return [done(context, parentStep, step, hookSequential, 'completed', `${entityId} is not an entity of ${moduleName}`)];
   const { adapterSource } = await factsFor(project, moduleName, inventory, entityId);
+  const systemPrompt = await readPromptText();
+  requireDefsSystemPrompt('agentDefsL1', systemPrompt);
   let human = derivedPackage({ inventory, entity, derived: derivedOfEntity(entity, inventory.moduleName), portLines: await portLines(project, moduleName), adapterSource });
   if (record.status === 'repair' && record.problems.length) human += `\n\n# Repair. The previous answer was refused:\n${record.problems.join('\n')}`;
   return [{
     type: 'prompt_ready', args: entityId, messageId: context.message.orderAt, threadId: context.message.threadId, taskId: context.task?.PK || '', hookSequential, parentStepId: parentStep.stepId,
-    systemPrompt: await readPromptText(), humanPrompt: human,
+    systemPrompt, humanPrompt: human,
     tools: [{ type: 'function', function: { name: DERIVED_TOOL, description: 'Answer each derived field the record does not carry: computed, platform or gap.', parameters: DERIVED_SCHEMA } }],
     toolChoice: { type: 'function', function: { name: DERIVED_TOOL } },
   } as mls.msg.AgentIntentPromptReady];

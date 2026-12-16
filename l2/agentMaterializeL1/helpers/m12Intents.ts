@@ -1,5 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/helpers/m12Intents.ts" enhancement="_blank"/>
 
+import { m12AgentInteraction, requireM12SystemPrompt } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
+
 // Intent builders. Order inside a batch matters (skills/collab_messages.md): add the next open step BEFORE
 // completing the current one, or the parent chain may auto-complete first.
 
@@ -63,7 +65,7 @@ export function m12WorkerStep(agentName: string, title: string, planId: string, 
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: m12AgentInteraction(),
     stepTitle: title,
     status: 'waiting_human_input',
     nextSteps: [],
@@ -82,6 +84,7 @@ export function m12PromptReady(
   hookSequential: number,
   prompt: { system: string; human: string; toolName: string; toolDescription: string; parameters: Record<string, unknown> },
 ): mls.msg.AgentIntentPromptReady {
+  requireM12SystemPrompt(step.agentName || 'agentMaterializeL1', prompt.system);
   return {
     type: 'prompt_ready',
     // Verbatim: the server matches the waiting slot by the exact args string.

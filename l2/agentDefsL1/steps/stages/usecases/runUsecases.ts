@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.ts" enhancement="_blank"/>
 
+import { defsAgentInteraction, requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
@@ -508,7 +509,7 @@ function usecaseStep(job: UsecaseJob): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
-    interaction: null,
+    interaction: defsAgentInteraction(),
     stepTitle: PLAN_ID,
     status: 'waiting_human_input',
     nextSteps: [],
@@ -690,6 +691,7 @@ function promptReady(
   systemPrompt: string,
   humanPromptText: string,
 ): mls.msg.AgentIntentPromptReady {
+  requireDefsSystemPrompt(step.agentName || 'agentDefsL1', systemPrompt);
   return {
     type: 'prompt_ready',
     args: step.prompt || '',
