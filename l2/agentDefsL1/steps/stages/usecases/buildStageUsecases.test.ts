@@ -6,7 +6,7 @@ import test from 'node:test';
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
 
-import { applyBffMap, assembleCodeMap, bffMapCatalogText, buildBffMap, buildStageUsecases, buildUsecaseCatalog, catalogFactsOf, checkActorRules, checkCodeBffMap, dependenciesForAnswer, usecaseRel, type StageRouteUsecaseUnit, type UsecaseCatalog } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import { applyBffMap, assembleCodeMap, bffMapCatalogText, buildBffMap, buildStageUsecases, buildUsecaseCatalog, catalogFactsOf, checkActorRules, checkCodeBffMap, dependenciesForAnswer, usecaseRel, type BffMap, type StageRouteUsecaseUnit, type UsecaseCatalog } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 
 const MODULE = 'shelf';
 const ORPHAN = 'ORPHAN_RULE_SENTENCE_NOT_CITED';
@@ -407,6 +407,25 @@ void test('d1_484 s8: code map, leftover route, rule links, actor-rule gate', ()
   assert.equal(units.units.some(unit => unit.artifactType === 'l1RuleUsecase' && unit.name === 'sharedDock'), true);
   assert.deepEqual(units.units.find(unit => unit.name === 'seeDock')?.rules.applies, ['dockTitle']);
   assert.deepEqual(checkCodeBffMap(catalog, linked), []);
+  const withRoutes = (routes: BffMap['routes']): BffMap => ({ ...linked, routes });
+  const twoWrites = checkCodeBffMap(catalog, withRoutes([
+    { routeId: 'shelf.desk.saveCrate', usecases: ['crateRegisterCreateOrAttach', 'dockUpdate'] },
+    { routeId: 'shelf.desk.editDock', usecases: ['dockUpdate'] },
+    { routeId: 'shelf.desk.readDock', usecases: ['seeDock'] },
+  ]));
+  assert.equal(twoWrites.some(error => error.includes('shelf.desk.saveCrate') && error.includes('2 write use cases')), true);
+  const noWrite = checkCodeBffMap(catalog, withRoutes([
+    { routeId: 'shelf.desk.saveCrate', usecases: ['seeCrate'] },
+    { routeId: 'shelf.desk.editDock', usecases: ['dockUpdate'] },
+    { routeId: 'shelf.desk.readDock', usecases: ['seeDock'] },
+  ]));
+  assert.equal(noWrite.some(error => error.includes('shelf.desk.saveCrate') && error.includes('0 write use cases')), true);
+  const writeOnQry = checkCodeBffMap(catalog, withRoutes([
+    { routeId: 'shelf.desk.saveCrate', usecases: ['crateRegisterCreateOrAttach'] },
+    { routeId: 'shelf.desk.editDock', usecases: ['dockUpdate'] },
+    { routeId: 'shelf.desk.readDock', usecases: ['seeDock', 'dockUpdate'] },
+  ]));
+  assert.equal(writeOnQry.some(error => error.includes('shelf.desk.readDock') && error.includes('calls a write use case')), true);
 
   const otherGrant = checkActorRules(catalog, [{ grantId: 'seeOwn', rules: ['noteValue'] }]);
   assert.equal(otherGrant.some(error => error.includes('noteValue') && error.includes('entityRefs')), true);
