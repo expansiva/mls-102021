@@ -1,0 +1,136 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { buildDomain, type DomainEntityData } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+
+/** A real L4 def: an import line with braces, the object, a type and a default export. */
+function wrap(name: string, object: string): string {
+  return `import type { Ns5Thing, Ns5Readonly } from '/_102035_/l2/solution/types.js';\n\nexport const ${name} = ${object} as const;\n\nexport type ${name}Type = typeof ${name};\n\nexport default ${name};\n`;
+}
+
+const PROJECT = 102099;
+const MODULE = 'shelf';
+
+const NOTE = wrap('shelfEntityNote', `{
+  "entityId": "Note",
+  "kind": "entity",
+  "description": "Uma nota com acento que nao pode sair no def.",
+  "record": {
+    "fields": {
+      "id": { "type": "uuid", "required": true, "filledBy": "system", "derived": true, "description": "Identificador" },
+      "title": { "type": "string", "required": true, "maxLength": 80 },
+      "score": { "type": "number", "min": 0, "max": 10 },
+      "label": { "type": "enum", "values": ["open", { "value": "closed", "title": "Fechado" }] },
+      "parentId": { "type": "uuid", "to": "Note" },
+      "details": {
+        "type": "object",
+        "required": true,
+        "fields": {
+          "identity": {
+            "type": "object",
+            "owner": "platform",
+            "fields": {
+              "code": { "type": "string", "required": true, "description": "Codigo da plataforma" }
+            }
+          },
+          "extra": {
+            "type": "object",
+            "owner": "organization",
+            "fields": {
+              "note": { "type": "string" }
+            }
+          },
+          "stamp": { "type": "string", "derived": true, "description": "Calculado depois" }
+        }
+      }
+    }
+  }
+}`);
+
+const ROLE = wrap('shelfEntityClerk', `{
+  "entityId": "Clerk",
+  "kind": "role",
+  "description": "Papel da plataforma.",
+  "record": { "fields": { "id": { "type": "uuid", "required": true, "filledBy": "system" } } }
+}`);
+
+const RULES = wrap('shelfRules', `{
+  "moduleName": "shelf",
+  "rules": { "scoreStaysInRange": "Score stays between the bounds.", "titlePresent": "A title is present." }
+}`);
+
+const INDEX = wrap('shelfIndex', `{ "entities": ["Note"] }`);
+
+function files() {
+  return [
+    { path: `l4/${MODULE}/ontology/index.defs.ts`, text: INDEX },
+    { path: `l4/${MODULE}/ontology/Note.defs.ts`, text: NOTE },
+    { path: `l4/${MODULE}/rules.defs.ts`, text: RULES },
+    { path: `l4/${MODULE}/ontology/Clerk.defs.ts`, text: ROLE },
+  ];
+}
+
+void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L4 fixture', () => {
+  const written = buildDomain(PROJECT, MODULE, files());
+  const paths = written.map(file => file.path).sort();
+  assert.deepEqual(paths, [
+    'layer_3_domain/entities/Clerk.defs.ts',
+    'layer_3_domain/entities/Note.defs.ts',
+    'layer_3_domain/errors.defs.ts',
+  ]);
+  const note = definition(written.find(file => file.path.endsWith('/Note.defs.ts'))?.content ?? '');
+  const data = note.data as DomainEntityData;
+  assert.equal(note.artifactType, 'l1DomainEntity');
+  assert.equal(note.schemaVersion, '2026-12-16-l1-domain-v1');
+  assert.equal(note.status, 'pending');
+  assert.equal(data.storage, 'table');
+  assert.deepEqual(data.rules, []);
+  assert.deepEqual(data.groups, [
+    { path: 'details', required: true },
+    { path: 'details.extra', required: false },
+    { path: 'details.identity', required: true },
+  ]);
+  const byPath = new Map(data.fields.map(field => [field.path, field]));
+  assert.equal(byPath.has('details'), false);
+  assert.equal(byPath.has('details.identity'), false);
+  assert.equal(byPath.get('id')?.writtenBy, 'system');
+  assert.equal(byPath.get('details.stamp')?.writtenBy, 'computed');
+  assert.equal(byPath.get('details.identity.code')?.writtenBy, 'platform');
+  assert.equal(byPath.get('details.extra.note')?.writtenBy, 'platform');
+  assert.equal(byPath.get('title')?.writtenBy, 'module');
+  assert.equal(byPath.get('title')?.required, true);
+  assert.equal(byPath.get('title')?.maxLength, 80);
+  assert.equal(byPath.get('score')?.min, 0);
+  assert.equal(byPath.get('score')?.max, 10);
+  assert.equal(byPath.get('parentId')?.to, 'Note');
+  assert.deepEqual(byPath.get('label')?.enum, ['open', 'closed']);
+  assert.deepEqual(note.dependencies, [
+    `_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`,
+    `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,
+    `_102099_/l4/${MODULE}/ontology/index.defs.ts`,
+    `_102099_/l4/${MODULE}/rules.defs.ts`,
+  ]);
+  const clerk = definition(written.find(file => file.path.endsWith('/Clerk.defs.ts'))?.content ?? '');
+  assert.equal((clerk.data as DomainEntityData).storage, 'mdm');
+  const errors = definition(written.find(file => file.path.endsWith('/errors.defs.ts'))?.content ?? '');
+  assert.equal(errors.artifactType, 'l1DomainErrors');
+  assert.deepEqual(errors.data, {
+    errors: [
+      { code: 'NOT_FOUND', category: 'notFound', i18nKey: 'shelf.errors.NOT_FOUND' },
+      { code: 'VERSION_CONFLICT', category: 'conflict', i18nKey: 'shelf.errors.VERSION_CONFLICT' },
+      { code: 'FORBIDDEN_ACTOR', category: 'forbidden', i18nKey: 'shelf.errors.FORBIDDEN_ACTOR' },
+    ],
+  });
+  const joined = written.map(file => file.content).join('\n');
+  assert.equal(/[áàâãéêíóôõúç]/iu.test(joined), false);
+  assert.equal(joined.includes('description'), false);
+  assert.equal(joined.includes('Fechado'), false);
+});
+
+function definition(content: string): { artifactType: string; schemaVersion: string; status: string; dependencies: string[]; data: unknown } {
+  const start = content.indexOf('{');
+  const end = content.lastIndexOf('}');
+  return JSON.parse(content.slice(start, end + 1)) as { artifactType: string; schemaVersion: string; status: string; dependencies: string[]; data: unknown };
+}
