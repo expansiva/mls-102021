@@ -127,6 +127,12 @@ void test('d1_480 s6a: the prompt allows a rule input when another rule calculat
   assert.equal(/shelf|todo\//u.test(prompt), false);
 });
 
+void test('d1_480 s6b: the prompt refuses a format the field structure already declares', () => {
+  const prompt = readFileSync(new URL('./promptDomain.md', import.meta.url), 'utf8');
+  assert.equal(prompt.includes('A format already declared in the field structure (pattern, enum, maxLength, min, max) is not a rule.'), true);
+  assert.equal(/shelf|todo\//u.test(prompt), false);
+});
+
 void test('d1_480 s5c: the prompt takes a rule from a field description and names it by that field', () => {
   const prompt = readFileSync(new URL('./promptDomain.md', import.meta.url), 'utf8');
   assert.match(prompt, /description of each field/u);
@@ -393,10 +399,43 @@ void test('d1_480 s5a: a rule that cites another entity adds that ontology, and 
     `_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`,
   ]);
   assert.deepEqual(errors.dependencies, [
-    `_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`,
+    `_102099_/l4/${MODULE}/rules.defs.ts`,
+  ]);
+});
+
+void test('d1_480 s6b: error defs cite only description-rule ontologies, and a system field is refused', () => {
+  const answer = accepted();
+  answer.rules.push({
+    rule: 'Note.title',
+    entity: 'Note',
+    kind: 'validation',
+    inputs: [{ name: 'title', type: 'string', from: 'Note.title' }],
+    output: { type: 'boolean' },
+    computation: 'Only an active keeper stores a title.',
+    messageEn: 'The title needs an active keeper.',
+    sourceField: 'Note.title',
+    l4Quote: 'Only an active keeper stores a title.',
+  });
+  const written = buildDomain(102099, MODULE, files());
+  const applied = applyRulesAnswer(written, answer, files());
+  const errors = definition(applied.files.find(file => file.path.endsWith('/errors.defs.ts'))?.content ?? '');
+  assert.deepEqual(errors.dependencies, [
     `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,
     `_102099_/l4/${MODULE}/rules.defs.ts`,
   ]);
+  const system = accepted();
+  system.rules.push({
+    rule: 'Note.token',
+    entity: 'Note',
+    kind: 'validation',
+    inputs: [{ name: 'token', type: 'string', from: 'Note.token' }],
+    output: { type: 'boolean' },
+    computation: 'The token matches the system stamp.',
+    messageEn: 'The token is wrong.',
+    sourceField: 'Note.token',
+    l4Quote: 'System token',
+  });
+  assert.ok(checkRulesAnswer(files(), system).some(error => error.includes('written by the system')));
 });
 
 function definition(content: string): { data: unknown; dependencies: string[] } {

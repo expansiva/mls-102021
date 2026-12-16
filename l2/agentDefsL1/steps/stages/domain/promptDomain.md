@@ -22,7 +22,7 @@ A requirement written in a field `description` is also a rule, when you can quot
 - `sourceField`: `<Entity>.<path>` of that field.
 - `l4Quote`: a literal substring of that field's `description`.
 
-The rule name is the `sourceField` itself. Do not invent a name. A rule taken from a description without a literal quote is invalid.
+The rule name is the `sourceField` itself. Do not invent a name. A rule taken from a description without a literal quote is invalid. A field the structure marks as written by the system is not a description rule. A format already declared in the field structure (pattern, enum, maxLength, min, max) is not a rule.
 
 For every derived field, return one row:
 - `field`: `<Entity>.<path>`.

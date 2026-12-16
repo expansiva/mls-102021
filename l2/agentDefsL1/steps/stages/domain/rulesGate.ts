@@ -125,8 +125,8 @@ const FIXED_TEXT: Record<string, string> = {
 interface L4View {
   rules: Map<string, string>;
   entities: Set<string>;
-  /** `<Entity>.<path>` to the L4 type and description. */
-  fields: Map<string, { type: string; description: string }>;
+  /** `<Entity>.<path>` to the L4 type, description and writer. */
+  fields: Map<string, L4Field>;
 }
 
 /** Text the model receives: rule keys and sentences, entity fields, field descriptions, and derived titles. */
@@ -172,6 +172,7 @@ export function checkRulesAnswer(files: readonly DomainSourceFile[], answer: Rul
       if (line.rule !== line.sourceField) errors.push(`rule ${line.rule} name must be the source field`);
       const field = view.fields.get(line.sourceField);
       if (!field) errors.push(`sourceField ${line.sourceField} is not a field`);
+      else if (field.writtenBy === 'system') errors.push(`rule ${line.rule} sourceField is written by the system`);
       else if (!field.description.includes(line.l4Quote) || line.l4Quote === '') {
         errors.push(`rule ${line.rule} needs a literal l4Quote of the field description`);
       }
@@ -359,12 +360,15 @@ function entityDependencies(current: string[], rules: DomainRule[], catalog: L4C
   return [...deps].sort();
 }
 
-/** An error cites an ontology when its rule (not a computation) names that entity in `from`. */
+/** Errors depend on `rules.defs.ts` and on the ontology of each description rule (`sourceField`). */
 function errorDependencies(current: string[], rules: RuleLine[], catalog: L4Catalog): string[] {
   const deps = new Set(current);
   for (const rule of rules) {
-    if (rule.kind === 'computation') continue;
-    for (const input of rule.inputs) addCitedOntology(deps, input.from, catalog);
+    if (!rule.sourceField) continue;
+    const dot = rule.sourceField.indexOf('.');
+    if (dot <= 0) continue;
+    const path = catalog.ontologyByEntity.get(rule.sourceField.slice(0, dot));
+    if (path) deps.add(path);
   }
   return [...deps].sort();
 }
@@ -396,7 +400,7 @@ function quoteHits(quote: string, title: string, description: string): boolean {
 function readL4(files: readonly DomainSourceFile[]): L4View {
   const rules = new Map<string, string>();
   const entities = new Set<string>();
-  const fields = new Map<string, { type: string; description: string }>();
+  const fields = new Map<string, L4Field>();
   for (const file of files) {
     const path = file.path.replace(/^\/+/, '').replace(/^_\d+_\//, '');
     const value = parseDefObject(file.text, file.path);
@@ -413,26 +417,49 @@ function readL4(files: readonly DomainSourceFile[]): L4View {
       if (!entityId) throw new Error(`rulesGate: ${path} has no entityId`);
       entities.add(entityId);
       const storage: DomainStorage = record.kind === 'role' ? 'mdm' : 'table';
-      collectFields(record.record, entityId, '', catalogSystemRoots(storage), fields, `${path} record`);
+      collectFields(record.record, entityId, '', undefined, catalogSystemRoots(storage), fields, `${path} record`);
     }
   }
   if (rules.size === 0) throw new Error('rulesGate: no rule key');
   return { rules, entities, fields };
 }
 
-function collectFields(node: unknown, entityId: string, prefix: string, roots: ReadonlySet<string>, fields: Map<string, { type: string; description: string }>, where: string): void {
+interface L4Field {
+  type: string;
+  description: string;
+  writtenBy: 'system' | 'platform' | 'module' | 'computed';
+}
+
+function collectFields(
+  node: unknown,
+  entityId: string,
+  prefix: string,
+  inheritedOwner: string | undefined,
+  roots: ReadonlySet<string>,
+  fields: Map<string, L4Field>,
+  where: string,
+): void {
   const record = asRecord(node, where);
   const bag = asRecord(record.fields, `${where}.fields`);
   for (const [name, raw] of Object.entries(bag)) {
     const field = asRecord(raw, `${where}.${name}`);
     const path = prefix ? `${prefix}.${name}` : name;
+    const owner = typeof field.owner === 'string' ? field.owner : inheritedOwner;
     if (!prefix && roots.has(name)) continue;
-    if (field.fields && typeof field.fields === 'object') collectFields(field, entityId, path, roots, fields, path);
+    if (field.fields && typeof field.fields === 'object') collectFields(field, entityId, path, owner, roots, fields, path);
     else fields.set(`${entityId}.${path}`, {
       type: typeof field.type === 'string' ? field.type : '',
       description: typeof field.description === 'string' ? field.description : '',
+      writtenBy: writtenByOf(field, owner),
     });
   }
+}
+
+function writtenByOf(field: Record<string, unknown>, owner: string | undefined): L4Field['writtenBy'] {
+  if (field.filledBy === 'system') return 'system';
+  if (owner === 'platform' || owner === 'organization') return 'platform';
+  if (field.derived === true) return 'computed';
+  return 'module';
 }
 
 function asRecord(value: unknown, where: string): Record<string, unknown> {
