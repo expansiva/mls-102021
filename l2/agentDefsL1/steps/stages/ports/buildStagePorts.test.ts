@@ -1,0 +1,257 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { catalogSentence } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { checkLayerDirection } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
+import {
+  buildStagePorts,
+  STAGE_PORT_SCHEMA,
+  type StagePortDefinition,
+  type StagePortsIndex,
+} from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
+
+const PROJECT = 102099;
+const MODULE = 'shelf';
+
+function wrap(name: string, object: string): string {
+  return `import type { Ns5Thing } from '/_102035_/l2/solution/types.js';\n\nexport const ${name} = ${object} as const;\n\nexport default ${name};\n`;
+}
+
+function entityDef(id: string, storage: 'mdm' | 'table', fields: string): string {
+  return wrap('definition', `{
+    "schemaVersion": "2026-12-16-l1-domain-v1",
+    "artifactType": "l1DomainEntity",
+    "artifactId": ${JSON.stringify(id)},
+    "moduleName": ${JSON.stringify(MODULE)},
+    "status": "pending",
+    "dependencies": [],
+    "data": { "storage": ${JSON.stringify(storage)}, "groups": [], "fields": ${fields} }
+  }`);
+}
+
+const TICKET_L4 = wrap('shelfTicket', `{
+  "entityId": "Ticket",
+  "kind": "entity",
+  "record": {
+    "fields": {
+      "id": { "type": "uuid", "required": true, "filledBy": "system" },
+      "title": { "type": "string", "required": true },
+      "note": { "type": "string" },
+      "owner": { "type": "string", "required": true },
+      "stamp": { "type": "string", "derived": true }
+    }
+  },
+  "capabilities": {
+    "create": "Cria um ticket.",
+    "update": "Atualiza o titulo.",
+    "read.byId": "Le pelo id.",
+    "locate.byText": "Busca pelo texto.",
+    "ghost.cap": "Nao existe no catalogo."
+  }
+}`);
+
+const TICKET_FIELDS = `[
+  { "path": "id", "type": "string", "required": true, "writtenBy": "system" },
+  { "path": "title", "type": "string", "required": true, "writtenBy": "module" },
+  { "path": "note", "type": "string", "required": false, "writtenBy": "module" },
+  { "path": "owner", "type": "string", "required": true, "writtenBy": "organization" },
+  { "path": "stamp", "type": "string", "required": false, "derived": true }
+]`;
+
+const CLERK_L4 = wrap('shelfClerk', `{
+  "entityId": "Clerk",
+  "kind": "role",
+  "roleTag": "clerk",
+  "record": {
+    "fields": {
+      "id": { "type": "uuid", "required": true, "filledBy": "system" },
+      "details": {
+        "type": "object",
+        "fields": {
+          "identification": {
+            "type": "object",
+            "fields": {
+              "title": { "type": "string", "required": true },
+              "code": { "type": "string" }
+            }
+          },
+          "shelf": { "type": "object", "fields": { "note": { "type": "string" } } },
+          "general": { "type": "object", "fields": { "label": { "type": "string", "required": true } } }
+        }
+      },
+      "clock": { "type": "string", "required": true, "filledBy": "system" },
+      "loginEmail": { "type": "string", "derived": true }
+    }
+  },
+  "capabilities": {
+    "locate.byTag": "Acha pelo papel.",
+    "read.byId": "Le pelo id.",
+    "edit.platformFields": "Grava o crachá.",
+    "edit.moduleNamespace": "Grava a nota do módulo."
+  }
+}`);
+
+const CLERK_FIELDS = `[
+  { "path": "id", "type": "string", "required": true, "writtenBy": "system" },
+  { "path": "details.identification.title", "type": "string", "required": true, "writtenBy": "module" },
+  { "path": "details.identification.code", "type": "string", "required": false, "writtenBy": "module" },
+  { "path": "details.shelf.note", "type": "string", "required": false, "writtenBy": "module" },
+  { "path": "details.general.label", "type": "string", "required": true, "writtenBy": "organization" },
+  { "path": "clock", "type": "string", "required": true, "writtenBy": "system" },
+  { "path": "loginEmail", "type": "string", "required": false, "derived": true }
+]`;
+
+const INTEGRATION = wrap('shelfIntegration', `{
+  "moduleName": "shelf",
+  "outbound": [
+    { "kind": "event", "event": "ticketOpened", "on": "Ticket.create", "entityRefs": ["Ticket"] },
+    { "kind": "command", "event": "ignored", "on": "Ticket.create", "entityRefs": ["Ticket"] }
+  ]
+}`);
+
+const DRIFT_L4 = wrap('shelfDrift', `{
+  "entityId": "Drift",
+  "kind": "entity",
+  "class": "derived",
+  "record": { "fields": { "id": { "type": "uuid", "required": true } } },
+  "capabilities": { "read.byId": "Le." }
+}`);
+
+function sources(withIntegration: boolean) {
+  const l4 = [
+    { path: `l4/${MODULE}/ontology/Ticket.defs.ts`, text: TICKET_L4 },
+    { path: `l4/${MODULE}/ontology/Clerk.defs.ts`, text: CLERK_L4 },
+    { path: `l4/${MODULE}/ontology/index.defs.ts`, text: wrap('shelfIndex', `{ "entities": ["Ticket"] }`) },
+  ];
+  if (withIntegration) l4.push({ path: `l4/${MODULE}/integration.defs.ts`, text: INTEGRATION });
+  const entities = [
+    { path: `l1/${MODULE}/layer_3_domain/entities/Ticket.defs.ts`, text: entityDef('Ticket', 'table', TICKET_FIELDS) },
+    { path: `l1/${MODULE}/layer_3_domain/entities/Clerk.defs.ts`, text: entityDef('Clerk', 'mdm', CLERK_FIELDS) },
+    { path: `l1/${MODULE}/layer_3_domain/errors.defs.ts`, text: wrap('definition', `{ "artifactType": "l1DomainErrors", "artifactId": "errors", "data": { "errors": [] } }`) },
+  ];
+  return { l4, entities };
+}
+
+function load(content: string, path: string): StagePortDefinition | StagePortsIndex {
+  return parseDefObject(content, path) as StagePortDefinition | StagePortsIndex;
+}
+
+void test('d1_481 s2: ports take catalog signatures, module write fields and an index', () => {
+  const input = sources(true);
+  const built = buildStagePorts(PROJECT, MODULE, input.l4, input.entities);
+  const byPath = new Map(built.files.map(file => [file.path, file.content]));
+  assert.deepEqual([...byPath.keys()].sort(), [
+    'layer_2_application/ports/ClerkPort.defs.ts',
+    'layer_2_application/ports/Ports.defs.ts',
+    'layer_2_application/ports/TicketPort.defs.ts',
+  ]);
+
+  const ticket = load(byPath.get('layer_2_application/ports/TicketPort.defs.ts') ?? '', 'ticket') as StagePortDefinition;
+  assert.equal(ticket.schemaVersion, STAGE_PORT_SCHEMA);
+  assert.equal(ticket.artifactType, 'l1Port');
+  assert.equal(ticket.artifactId, 'TicketPort');
+  assert.equal(ticket.data.family, 'tdm');
+  assert.equal(ticket.data.entity, 'Ticket');
+  assert.equal(ticket.data.entityDef, `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/Ticket.defs.ts`);
+  assert.deepEqual(Object.keys(ticket.data).sort(), ['entity', 'entityDef', 'family', 'functions', 'notImplemented']);
+  assert.deepEqual(ticket.dependencies.sort(), [
+    `_${PROJECT}_/l1/${MODULE}/layer_3_domain/entities/Ticket.defs.ts`,
+    `_${PROJECT}_/l4/${MODULE}/ontology/Ticket.defs.ts`,
+    '_102034_/l4/ontology/tdm.defs.ts',
+  ].sort());
+
+  const byName = new Map(ticket.data.functions.map(fn => [fn.name, fn]));
+  const create = byName.get('create');
+  assert.ok(create);
+  assert.equal(create.sentence, catalogSentence('create', 'tdm'));
+  assert.match(create.sentence, /Writes a new row/);
+  assert.equal(create.params.find(item => item.name === 'record')?.type, '{ title: string; note?: string }');
+  assert.deepEqual(create.writeFields, ['title', 'note']);
+  assert.equal(create.nullable, undefined);
+  assert.equal('description' in create, false);
+
+  const update = byName.get('update');
+  assert.ok(update);
+  assert.deepEqual(update.writeFields, ['title', 'note']);
+  assert.deepEqual(update.nullable, ['note']);
+  assert.match(update.params.find(item => item.name === 'patch')?.type ?? '', /title\?: string/);
+  assert.match(update.params.find(item => item.name === 'patch')?.type ?? '', /note\?: string \| null/);
+  assert.equal((update.params.find(item => item.name === 'patch')?.type ?? '').includes('owner'), false);
+  assert.equal((update.params.find(item => item.name === 'patch')?.type ?? '').includes('stamp'), false);
+
+  const read = byName.get('read_byId');
+  assert.ok(read);
+  assert.deepEqual(read.params, [{ name: 'id', type: 'string' }]);
+  assert.equal(read.returns, 'Row | null');
+  assert.equal(read.writeFields, undefined);
+
+  assert.equal(byName.has('ghost_cap'), false);
+  assert.deepEqual(ticket.data.notImplemented, [{ capability: 'ghost.cap', reason: 'notInCatalog' }]);
+  assert.ok(built.gaps.some(gap => gap.entity === 'Ticket' && gap.capability === 'locate.byText' && gap.missingFromL4?.[0] === 'searchFields'));
+  assert.equal(JSON.stringify(ticket).includes('searchFields'), false);
+  assert.equal(JSON.stringify(ticket).includes('Cria um ticket'), false);
+
+  const clerk = load(byPath.get('layer_2_application/ports/ClerkPort.defs.ts') ?? '', 'clerk') as StagePortDefinition;
+  assert.equal(clerk.data.family, 'mdm');
+  const locate = clerk.data.functions.find(fn => fn.name === 'locate_byRole');
+  assert.ok(locate);
+  assert.equal(locate.capability, 'locate.byTag');
+  assert.deepEqual(locate.params, []);
+  assert.equal(locate.sentence, catalogSentence('locate.byTag', 'mdm'));
+  assert.match(locate.sentence, /Finds every record/);
+
+  const platform = clerk.data.functions.find(fn => fn.name === 'edit_platformFields');
+  const namespace = clerk.data.functions.find(fn => fn.name === 'edit_moduleNamespace');
+  assert.deepEqual(platform?.writeFields, ['identification.title', 'identification.code']);
+  assert.deepEqual(platform?.nullable, ['identification.code']);
+  assert.equal(platform?.params.find(item => item.name === 'patch')?.type, '{ identification?: { title?: string; code?: string | null } }');
+  assert.deepEqual(namespace?.writeFields, ['details.shelf.note']);
+  assert.deepEqual(namespace?.nullable, ['details.shelf.note']);
+  const clerkWrites = clerk.data.functions.flatMap(fn => fn.writeFields ?? []);
+  assert.equal(clerkWrites.includes('details.general.label'), false);
+  assert.equal(clerkWrites.includes('clock'), false);
+  assert.equal(clerkWrites.includes('loginEmail'), false);
+  assert.equal(clerkWrites.includes('id'), false);
+
+  const index = load(byPath.get('layer_2_application/ports/Ports.defs.ts') ?? '', 'ports') as StagePortsIndex;
+  assert.equal(index.artifactType, 'l1Ports');
+  assert.deepEqual(index.data.ports, [
+    { field: 'clerk', port: 'ClerkPort', def: `_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/ClerkPort.defs.ts` },
+    { field: 'ticket', port: 'TicketPort', def: `_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/TicketPort.defs.ts` },
+  ]);
+  assert.deepEqual(index.data.sessionActor, { mdmId: 'string | null', organization: 'string', roles: 'string[]' });
+  assert.deepEqual(index.data.events, [{ name: 'ticketOpened', on: 'Ticket.create', entity: 'Ticket' }]);
+  assert.ok(index.dependencies.includes(`_${PROJECT}_/l4/${MODULE}/integration.defs.ts`));
+
+  const refs = built.files.map(file => {
+    const def = load(file.content, file.path) as { dependencies?: string[] };
+    return { path: `l1/${MODULE}/${file.path}`, dependencies: def.dependencies ?? [] };
+  });
+  assert.deepEqual(checkLayerDirection(refs), []);
+});
+
+void test('d1_481 s2: no integration file leaves events empty', () => {
+  const input = sources(false);
+  const built = buildStagePorts(PROJECT, MODULE, input.l4, input.entities);
+  const indexFile = built.files.find(file => file.path.endsWith('Ports.defs.ts'));
+  assert.ok(indexFile);
+  const index = load(indexFile.content, indexFile.path) as StagePortsIndex;
+  assert.deepEqual(index.data.events, []);
+  assert.equal(index.dependencies.some(item => item.endsWith('integration.defs.ts')), false);
+});
+
+void test('d1_481 s2: a family that disagrees with stage 1 storage fails', () => {
+  const l4 = [{ path: `l4/${MODULE}/ontology/Drift.defs.ts`, text: DRIFT_L4 }];
+  const entities = [{
+    path: `l1/${MODULE}/layer_3_domain/entities/Drift.defs.ts`,
+    text: entityDef('Drift', 'table', '[{ "path": "id", "type": "string", "required": true, "writtenBy": "system" }]'),
+  }];
+  assert.throws(
+    () => buildStagePorts(PROJECT, MODULE, l4, entities),
+    /Drift family is ddm, stage 1 storage says tdm/,
+  );
+});
+
