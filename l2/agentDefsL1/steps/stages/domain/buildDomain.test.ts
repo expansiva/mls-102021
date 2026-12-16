@@ -26,6 +26,8 @@ const NOTE = wrap('shelfEntityNote', `{
       "parentId": { "type": "uuid", "to": "Note" },
       "ownerIds": { "type": "uuid", "to": ["Clerk"] },
       "code": { "type": "string", "indexed": true, "pattern": "^N-", "default": "N-0" },
+      "tags": { "type": "string", "collection": true, "of": "string", "unique": true },
+      "meta": { "type": "object", "open": true },
       "details": {
         "type": "object",
         "required": true,
@@ -41,7 +43,8 @@ const NOTE = wrap('shelfEntityNote', `{
             "type": "object",
             "owner": "organization",
             "fields": {
-              "note": { "type": "string" }
+              "note": { "type": "string" },
+              "clock": { "type": "string", "filledBy": "system" }
             }
           },
           "stamp": { "type": "string", "derived": true, "description": "Calculado depois" }
@@ -103,7 +106,7 @@ void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L
   assert.equal(byPath.get('details.stamp')?.derived, true);
   assert.equal(byPath.get('details.identity.code')?.writtenBy, 'module');
   assert.equal(byPath.get('details.identity.code')?.derived, undefined);
-  assert.equal(byPath.get('details.extra.note')?.writtenBy, 'module');
+  assert.equal(byPath.get('details.extra.note')?.writtenBy, 'organization');
   assert.equal(byPath.get('title')?.writtenBy, 'module');
   assert.equal(byPath.get('title')?.derived, undefined);
   assert.equal(byPath.get('title')?.required, true);
@@ -172,6 +175,32 @@ void test('d1_480 s5d: a table entity with no filledBy takes id and version from
     '_102034_/l4/ontology/tdm.defs.ts',
     `_102099_/l4/${MODULE}/ontology/Card.defs.ts`,
   ]);
+});
+
+void test('d1_480 s10: organization owner and copied shape', () => {
+  const written = buildDomain(PROJECT, MODULE, files());
+  const note = definition(written.find(file => file.path.endsWith('/Note.defs.ts'))?.content ?? '');
+  const byPath = new Map((note.data as DomainEntityData).fields.map(field => [field.path, field]));
+  assert.equal(byPath.get('details.extra.note')?.writtenBy, 'organization');
+  assert.equal(byPath.get('details.extra.note')?.derived, undefined);
+  assert.equal(byPath.get('details.identity.code')?.writtenBy, 'module');
+  assert.equal(byPath.get('details.extra.clock')?.writtenBy, 'system');
+  assert.equal(byPath.get('details.extra.clock')?.derived, undefined);
+  const tags = byPath.get('tags');
+  assert.equal(tags?.collection, true);
+  assert.equal(tags?.of, 'string');
+  assert.equal(tags?.unique, true);
+  assert.equal('open' in (tags ?? {}), false);
+  const meta = byPath.get('meta');
+  assert.equal(meta?.open, true);
+  assert.equal('collection' in (meta ?? {}), false);
+  assert.equal('of' in (meta ?? {}), false);
+  assert.equal('unique' in (meta ?? {}), false);
+  const title = byPath.get('title');
+  assert.equal('open' in (title ?? {}), false);
+  assert.equal('collection' in (title ?? {}), false);
+  assert.equal('of' in (title ?? {}), false);
+  assert.equal('unique' in (title ?? {}), false);
 });
 
 void test('d1_480 s9a: buildDomain ignores a missing rules.defs.ts', () => {

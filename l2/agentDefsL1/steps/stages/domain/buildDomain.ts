@@ -7,8 +7,13 @@ import { folderFor, isDefFileName } from '/_102021_/l2/agentDefsL1/steps/stages/
 
 export const DOMAIN_SCHEMA = '2026-12-16-l1-domain-v1';
 
-/** Who writes the field. */
-export type WrittenBy = 'module' | 'system';
+/**
+ * Who writes the field.
+ * `system`: The platform writes it (catalog root or `filledBy: system`).
+ * `organization`: The organization registry owns it; the module only reads it.
+ * `module`: The module writes it.
+ */
+export type WrittenBy = 'module' | 'system' | 'organization';
 
 /** Where the record lives. Read by stages 2 and 5. */
 export type DomainStorage = 'mdm' | 'table';
@@ -29,6 +34,14 @@ export interface DomainFieldBase {
   min?: number;
   max?: number;
   maxLength?: number;
+  /** Read by stage 2 (the record type), stage 5 (column and index) and the materializer. */
+  open?: true;
+  /** Read by stage 2 (the record type), stage 5 (column and index) and the materializer. */
+  collection?: true;
+  /** Read by stage 2 (the record type), stage 5 (column and index) and the materializer. */
+  of?: string;
+  /** Read by stage 2 (the record type), stage 5 (column and index) and the materializer. */
+  unique?: true;
   /** Optional on the base. A leaf has this or `derived`, never both. */
   writtenBy?: WrittenBy;
 }
@@ -36,7 +49,11 @@ export interface DomainFieldBase {
 /** One mark per leaf: `writtenBy` or `derived`, never both. */
 export type DomainField = Omit<DomainFieldBase, 'writtenBy'> & (
   | {
-      /** The platform writes it (catalog root or `filledBy: system`). */
+      /**
+       * `system`: The platform writes it (catalog root or `filledBy: system`).
+       * `organization`: The organization registry owns it; the module only reads it.
+       * `module`: The module writes it.
+       */
       writtenBy: WrittenBy;
       derived?: never;
     }
@@ -116,7 +133,7 @@ function entityFrom(value: unknown, path: string, moduleName: string, dependenci
   if (!/^[A-Za-z][A-Za-z0-9_]*$/u.test(entityId)) throw new Error(`buildDomain: ${path} has no entityId`);
   const fields: DomainField[] = [];
   const groups: DomainGroup[] = [];
-  walkFields(record.record, '', fields, groups, `${path} record`);
+  walkFields(record.record, '', fields, groups, `${path} record`, undefined);
   fields.sort((a, b) => a.path.localeCompare(b.path));
   groups.sort((a, b) => a.path.localeCompare(b.path));
   const storage: DomainStorage = record.kind === 'role' ? 'mdm' : 'table';
@@ -174,6 +191,7 @@ function walkFields(
   fields: DomainField[],
   groups: DomainGroup[],
   where: string,
+  owner: string | undefined,
 ): void {
   const record = asRecord(node, where);
   const bag = asRecord(record.fields, `${where}.fields`);
@@ -181,11 +199,12 @@ function walkFields(
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name)) throw new Error(`buildDomain: bad field name at ${where}.${name}`);
     const field = asRecord(raw, `${where}.${name}`);
     const path = prefix ? `${prefix}.${name}` : name;
+    const closest = typeof field.owner === 'string' ? field.owner : owner;
     const nested = field.fields && typeof field.fields === 'object';
-    if (!nested) fields.push(fieldOf(path, field));
+    if (!nested) fields.push(fieldOf(path, field, closest));
     if (nested) {
       const before = groups.length;
-      walkFields(field, path, fields, groups, path);
+      walkFields(field, path, fields, groups, path, closest);
       const childRequired = groups.slice(before).some(group => group.required)
         || Object.values(asRecord(field.fields, path)).some(child => asRecord(child, path).required === true);
       groups.push({ path, required: field.required === true || childRequired });
@@ -193,7 +212,7 @@ function walkFields(
   }
 }
 
-function fieldOf(path: string, field: Record<string, unknown>): DomainField {
+function fieldOf(path: string, field: Record<string, unknown>, owner: string | undefined): DomainField {
   const type = typeof field.type === 'string' ? field.type : '';
   if (!type) throw new Error(`buildDomain: field ${path} has no type`);
   const base: Omit<DomainFieldBase, 'writtenBy'> = {
@@ -212,7 +231,11 @@ function fieldOf(path: string, field: Record<string, unknown>): DomainField {
   if (typeof field.min === 'number') base.min = field.min;
   if (typeof field.max === 'number') base.max = field.max;
   if (typeof field.maxLength === 'number') base.maxLength = field.maxLength;
-  const writtenBy = writtenByOf(field);
+  if (field.open === true) base.open = true;
+  if (field.collection === true) base.collection = true;
+  if (typeof field.of === 'string' && field.of.length > 0) base.of = field.of;
+  if (field.unique === true) base.unique = true;
+  const writtenBy = writtenByOf(field, owner);
   if (writtenBy) return { ...base, writtenBy };
   return { ...base, derived: true };
 }
@@ -231,9 +254,10 @@ function isDefault(value: unknown): value is string | number | boolean {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 }
 
-/** `system` wins over `derived`. A plain derived field has no writer; the rest is `module`. */
-function writtenByOf(field: Record<string, unknown>): WrittenBy | undefined {
+/** Catalog root and `filledBy: system` win, then the nearest `owner: organization`, then `derived`. The rest is `module`. `owner: platform` and `owner: module` do not change the mark. */
+function writtenByOf(field: Record<string, unknown>, owner: string | undefined): WrittenBy | undefined {
   if (field.filledBy === 'system') return 'system';
+  if (owner === 'organization') return 'organization';
   if (field.derived === true) return undefined;
   return 'module';
 }
