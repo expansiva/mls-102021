@@ -104,6 +104,16 @@ void test('d1_480 s3b1: the prompt names the model and forbids a guess', () => {
   assert.equal(/shelf|todo\//u.test(prompt), false);
 });
 
+void test('d1_480 s5b: the prompt states the three rule kinds and keeps every L4 condition', () => {
+  const prompt = readFileSync(new URL('./promptDomain.md', import.meta.url), 'utf8');
+  assert.match(prompt, /validation[\s\S]*operation is refused when the rule fails/u);
+  assert.match(prompt, /visibility[\s\S]*which records the actor sees or acts on[\s\S]*not found/u);
+  assert.match(prompt, /computation[\s\S]*warning or a signal that does not block[\s\S]*boolean/u);
+  assert.match(prompt, /Every condition in the L4 sentence appears in `computation`/u);
+  assert.match(prompt, /Every datum that condition uses appears in `inputs`/u);
+  assert.equal(/manutencaoFrota|Veiculo|Frota/u.test(prompt), false);
+});
+
 void test('d1_480 s3b1: the package lists rules, fields and derived titles', () => {
   const text = buildRulesPackage(files());
   assert.match(text, /scoreStaysInRange: Score stays between the bounds/u);

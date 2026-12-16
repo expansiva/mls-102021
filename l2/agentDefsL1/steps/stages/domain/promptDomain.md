@@ -7,10 +7,13 @@ You receive the L4 rule keys and their sentences, the entities with each field p
 For every L4 rule, return one row:
 - `rule`: the L4 key.
 - `entity`: the entity that owns the rule.
-- `kind`: `validation`, `computation` or `visibility`.
+- `kind` is one of three:
+  - `validation`: the operation is refused when the rule fails (a value, a date, or coherence).
+  - `visibility`: the rule limits which records the actor sees or acts on (the record belongs to the actor, or it was assigned to the actor). The use case answers that the record was not found.
+  - `computation`: the rule calculates a value, including a warning or a signal that does not block the operation. When that result is the warning or the signal, `output.type` is `boolean`.
 - `inputs`: `{ name, type, from }`. `from` is `<Entity>.<path>`, or `actor` for the session actor.
 - `output`: `{ type }`.
-- `computation`: the calculation in words, in English, with no code.
+- `computation`: the calculation in words, in English, with no code. Every condition in the L4 sentence appears in `computation`. Every datum that condition uses appears in `inputs`.
 - `messageEn`: the default English text shown to the user. It is required. Leave it empty only when `kind` is `computation`.
 
 For every derived field, return one row:
