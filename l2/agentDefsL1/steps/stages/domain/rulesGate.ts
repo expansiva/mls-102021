@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/domain/rulesGate.ts" enhancement="_blank"/>
 
 import {
+  catalogSystemRoots,
   parseDefObject,
   renderDomain,
   listDerivedFields,
@@ -10,6 +11,7 @@ import {
   type DomainField,
   type DomainRule,
   type DomainSourceFile,
+  type DomainStorage,
   type DomainWrittenFile,
   type WrittenBy,
 } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
@@ -240,7 +242,7 @@ export function applyRulesAnswer(
     if (def.artifactType === 'l1DomainEntity') {
       const data = def.data as DomainEntityData;
       data.rules = rulesByEntity.get(def.artifactId) ?? [];
-      for (const field of data.fields) applyField(def.artifactId, field, sourceByField, forWagner);
+      for (const field of data.fields) applyField(def.artifactId, field, data.storage, sourceByField, forWagner);
       def.dependencies = entityDependencies(def.dependencies, data.rules, catalog);
     } else {
       const errors = (def.data as { errors: DomainError[] }).errors;
@@ -306,7 +308,8 @@ function addCitedOntology(deps: Set<string>, from: string, catalog: L4Catalog): 
   if (path) deps.add(path);
 }
 
-function applyField(entityId: string, field: DomainField, sourceByField: Map<string, DerivedLine>, forWagner: string[]): void {
+function applyField(entityId: string, field: DomainField, storage: DomainStorage, sourceByField: Map<string, DerivedLine>, forWagner: string[]): void {
+  if (!field.path.includes('.') && catalogSystemRoots(storage).has(field.path)) return;
   const line = sourceByField.get(`${entityId}.${field.path}`);
   if (!line) return;
   const writtenBy: WrittenBy = line.source === 'rule' ? 'computed' : line.source === 'unstatedByL4' ? 'unstated' : line.source;
@@ -340,20 +343,22 @@ function readL4(files: readonly DomainSourceFile[]): L4View {
       const entityId = typeof record.entityId === 'string' ? record.entityId : '';
       if (!entityId) throw new Error(`rulesGate: ${path} has no entityId`);
       entities.add(entityId);
-      collectFields(record.record, entityId, '', fields, `${path} record`);
+      const storage: DomainStorage = record.kind === 'role' ? 'mdm' : 'table';
+      collectFields(record.record, entityId, '', catalogSystemRoots(storage), fields, `${path} record`);
     }
   }
   if (rules.size === 0) throw new Error('rulesGate: no rule key');
   return { rules, entities, fields };
 }
 
-function collectFields(node: unknown, entityId: string, prefix: string, fields: Map<string, string>, where: string): void {
+function collectFields(node: unknown, entityId: string, prefix: string, roots: ReadonlySet<string>, fields: Map<string, string>, where: string): void {
   const record = asRecord(node, where);
   const bag = asRecord(record.fields, `${where}.fields`);
   for (const [name, raw] of Object.entries(bag)) {
     const field = asRecord(raw, `${where}.${name}`);
     const path = prefix ? `${prefix}.${name}` : name;
-    if (field.fields && typeof field.fields === 'object') collectFields(field, entityId, path, fields, path);
+    if (!prefix && roots.has(name)) continue;
+    if (field.fields && typeof field.fields === 'object') collectFields(field, entityId, path, roots, fields, path);
     else fields.set(`${entityId}.${path}`, typeof field.type === 'string' ? field.type : '');
   }
 }
