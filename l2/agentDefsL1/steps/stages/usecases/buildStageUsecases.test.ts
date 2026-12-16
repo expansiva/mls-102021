@@ -751,6 +751,47 @@ void test('d1_484 s9 r2: the package lists the entity port and foreign-key ports
   assert.equal(checks.some(line => /writes and checks stay empty/.test(line)), true);
 });
 
+void test('d1_484 s9 r3: a scope package names the filter, and field lines cover the linked ports', () => {
+  const entityFile = (entityId: string, fields: unknown[]) => ({
+    path: `l1/${MODULE}/layer_3_domain/entities/${entityId}.defs.ts`,
+    text: wrap(JSON.stringify({ artifactType: 'l1DomainEntity', artifactId: entityId, data: { fields } })),
+  });
+  const catalog = buildUsecaseCatalog(inventory(), [
+    journey('stockBin', [
+      { stepId: 'seeOwn', kind: 'act', entity: 'Item', effect: 'create', title: 'Keep', description: 'Keep the bin.' },
+    ]),
+  ], [
+    entityFile('Item', [{ path: 'title', type: 'string', required: true, writtenBy: 'module' }, { path: 'noteId', type: 'record', required: true, to: ['Note'] }]),
+    entityFile('Note', [{ path: 'body', type: 'string', required: false }]),
+    entityFile('Dock', [{ path: 'itemId', type: 'record', required: true, to: ['Item'], writtenBy: 'platform' }]),
+    entityFile('Bin', [{ path: 'label', type: 'string', required: true }]),
+    stageFiles().find(file => file.path.endsWith('/errors.defs.ts'))!,
+  ], [
+    stageFiles().find(file => file.path.endsWith('/Ports.defs.ts'))!,
+    portFile('Item', [{ name: 'read_byId', capability: 'read.byId', params: [], returns: 'Item', sentence: 'Read the item.' }]),
+    portFile('Note', [{ name: 'read_byId', capability: 'read.byId', params: [], returns: 'Note', sentence: 'Read the note.' }]),
+    portFile('Dock', [{ name: 'read_byId', capability: 'read.byId', params: [], returns: 'Dock', sentence: 'Read the dock.' }]),
+    portFile('Bin', [{ name: 'read_byId', capability: 'read.byId', params: [], returns: 'Bin', sentence: 'Read the bin.' }]),
+  ]);
+  const mapped = applyBffMap(catalog, {
+    routes: [{ routeId: 'shelf.desk.saveItem', usecases: ['seeOwn'] }],
+    rules: [],
+    scopes: [{ grantId: 'seeOwn', calledBy: ['seeOwn'] }],
+  });
+  const scope = mapped.units.find(unit => unit.name === 'scope:seeOwn');
+  const business = mapped.units.find(unit => unit.name === 'seeOwn');
+  assert.equal(scope?.package.includes('title: See own'), true);
+  assert.equal(scope?.package.includes('scopeDescription: Rows of the session actor.'), true);
+  assert.equal(scope?.package.includes('entityRefs: Item'), true);
+  assert.equal(scope?.package.includes('sessionActor:'), true);
+  for (const unit of [business, scope]) {
+    assert.equal(unit?.package.includes('field Item.title string required=true writtenBy=module'), true);
+    assert.equal(unit?.package.includes('field Note.body string required=false writtenBy='), true);
+    assert.equal(unit?.package.includes('field Dock.itemId record required=true writtenBy=platform'), true);
+    assert.equal(unit?.package.includes('field Bin.label'), false);
+  }
+});
+
 void test('d1_484 s9 r1: a custom grant notes an in-memory filter, or indexed fields with a filter function', () => {
   const domain = stageFiles().filter(file => file.path.includes('layer_3_domain')).map(file => file.path.endsWith('/Item.defs.ts')
     ? {

@@ -842,7 +842,15 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
       package: renderMappedPackage({
         facts,
         entity,
-        header: [`scope ${key}`, `grant: ${grantId}`, `entity: ${entity}`, scope?.sentence ?? ''],
+        header: [
+          `scope ${key}`,
+          `grant: ${grantId}`,
+          `title: ${scope?.title ?? ''}`,
+          `description: ${scope?.description ?? ''}`,
+          `entityRefs: ${(scope?.entityRefs ?? []).join(', ')}`,
+          `scopeDescription: ${scope?.scopeDescription ?? ''}`,
+          `entity: ${entity}`,
+        ],
         routeIds,
         routeById,
         applies: applies.map(ruleId => ({ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' })),
@@ -1197,7 +1205,8 @@ function renderMappedPackage(input: {
       lines.push('');
     }
   }
-  const entities = input.entity ? input.facts.entities.filter(entity => entity.entityId === input.entity) : input.facts.entities;
+  const linked = input.entity ? new Set(linkedEntityIds(input.facts.entities, input.entity)) : null;
+  const entities = linked ? input.facts.entities.filter(entity => linked.has(entity.entityId)) : input.facts.entities;
   for (const entity of entities) {
     for (const field of entity.fields) {
       const mark = field.derived ? 'derived' : `writtenBy=${field.writtenBy ?? ''}`;
