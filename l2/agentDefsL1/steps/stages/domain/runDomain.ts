@@ -117,7 +117,7 @@ export async function afterDomainRules(
     const report = await readReport(job.project, job.module);
     if (!errors.length) {
       const answer = parsedAnswer(step);
-      const applied = applyRulesAnswer(await readWritten(job.project, job.module), answer);
+      const applied = applyRulesAnswer(await readWritten(job.project, job.module), answer, sources);
       await writeModuleFiles(job.project, job.module, applied.files);
       await closeStage(job.project, job.module, applied.files);
       await writeReport(job.project, job.module, {

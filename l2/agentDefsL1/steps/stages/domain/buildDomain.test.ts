@@ -24,6 +24,8 @@ const NOTE = wrap('shelfEntityNote', `{
       "score": { "type": "number", "min": 0, "max": 10 },
       "label": { "type": "enum", "values": ["open", { "value": "closed", "title": "Fechado" }] },
       "parentId": { "type": "uuid", "to": "Note" },
+      "ownerIds": { "type": "uuid", "to": ["Clerk"] },
+      "code": { "type": "string", "indexed": true, "pattern": "^N-", "default": "N-0" },
       "details": {
         "type": "object",
         "required": true,
@@ -104,17 +106,18 @@ void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L
   assert.equal(byPath.get('title')?.maxLength, 80);
   assert.equal(byPath.get('score')?.min, 0);
   assert.equal(byPath.get('score')?.max, 10);
-  assert.equal(byPath.get('parentId')?.to, 'Note');
+  assert.deepEqual(byPath.get('parentId')?.to, ['Note']);
+  assert.deepEqual(byPath.get('ownerIds')?.to, ['Clerk']);
+  assert.equal(byPath.get('code')?.indexed, true);
+  assert.equal(byPath.get('code')?.pattern, '^N-');
+  assert.equal(byPath.get('code')?.default, 'N-0');
   assert.deepEqual(byPath.get('label')?.enum, ['open', 'closed']);
-  assert.deepEqual(note.dependencies, [
-    `_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`,
-    `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,
-    `_102099_/l4/${MODULE}/ontology/index.defs.ts`,
-    `_102099_/l4/${MODULE}/rules.defs.ts`,
-  ]);
+  assert.deepEqual(note.dependencies, [`_102099_/l4/${MODULE}/ontology/Note.defs.ts`]);
   const clerk = definition(written.find(file => file.path.endsWith('/Clerk.defs.ts'))?.content ?? '');
+  assert.deepEqual(clerk.dependencies, [`_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`]);
   assert.equal((clerk.data as DomainEntityData).storage, 'mdm');
   const errors = definition(written.find(file => file.path.endsWith('/errors.defs.ts'))?.content ?? '');
+  assert.deepEqual(errors.dependencies, [`_102099_/l4/${MODULE}/rules.defs.ts`]);
   assert.equal(errors.artifactType, 'l1DomainErrors');
   assert.deepEqual(errors.data, {
     errors: [

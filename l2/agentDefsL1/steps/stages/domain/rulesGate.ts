@@ -204,8 +204,12 @@ export function checkRulesAnswer(files: readonly DomainSourceFile[], answer: Rul
   return errors;
 }
 
-/** Writes rules, derived sources and rule errors onto the s3a files. `l4Quote` stays out of the def. */
-export function applyRulesAnswer(written: readonly DomainWrittenFile[], answer: RulesAnswer): AppliedRules {
+/** Writes rules, derived sources and rule errors onto the s3a files. `l4Quote` stays out of the def. Adds `rules.defs.ts` and ontologies cited by rule `from` values. */
+export function applyRulesAnswer(
+  written: readonly DomainWrittenFile[],
+  answer: RulesAnswer,
+  sources: readonly DomainSourceFile[],
+): AppliedRules {
   const forWagner: string[] = [];
   const rulesByEntity = new Map<string, DomainRule[]>();
   const extraErrors: DomainError[] = [];
@@ -229,6 +233,7 @@ export function applyRulesAnswer(written: readonly DomainWrittenFile[], answer: 
     });
   }
   const sourceByField = new Map(answer.derived.map(line => [line.field, line]));
+  const catalog = l4Catalog(sources, projectOf(written[0]?.content ?? ''));
   const files = written.map(file => {
     const project = projectOf(file.content);
     const def = definitionOf(file.content);
@@ -236,6 +241,7 @@ export function applyRulesAnswer(written: readonly DomainWrittenFile[], answer: 
       const data = def.data as DomainEntityData;
       data.rules = rulesByEntity.get(def.artifactId) ?? [];
       for (const field of data.fields) applyField(def.artifactId, field, sourceByField, forWagner);
+      def.dependencies = entityDependencies(def.dependencies, data.rules, catalog);
     } else {
       const errors = (def.data as { errors: DomainError[] }).errors;
       for (const error of errors) {
@@ -244,10 +250,60 @@ export function applyRulesAnswer(written: readonly DomainWrittenFile[], answer: 
       for (const error of extraErrors) {
         errors.push({ ...error, i18nKey: `${def.moduleName}.errors.${error.code}` });
       }
+      def.dependencies = errorDependencies(def.dependencies, answer.rules, catalog);
     }
     return renderDomain(project, def);
   });
   return { files, forWagner };
+}
+
+interface L4Catalog {
+  rulesPath: string;
+  ontologyByEntity: Map<string, string>;
+}
+
+function l4Catalog(sources: readonly DomainSourceFile[], project: number): L4Catalog {
+  const ontologyByEntity = new Map<string, string>();
+  let rulesPath = '';
+  for (const file of sources) {
+    const path = file.path.replace(/^\/+/, '').replace(/^_\d+_\//, '');
+    const qualified = `_${project}_/${path}`;
+    if (path.endsWith('/rules.defs.ts')) rulesPath = qualified;
+    if (/\/ontology\/[^/]+\.defs\.ts$/u.test(path) && !path.endsWith('/index.defs.ts')) {
+      const record = asRecord(parseDefObject(file.text, file.path), path);
+      const entityId = typeof record.entityId === 'string' ? record.entityId : '';
+      if (entityId) ontologyByEntity.set(entityId, qualified);
+    }
+  }
+  if (!rulesPath) throw new Error('rulesGate: sources have no rules.defs.ts');
+  return { rulesPath, ontologyByEntity };
+}
+
+function entityDependencies(current: string[], rules: DomainRule[], catalog: L4Catalog): string[] {
+  const deps = new Set(current);
+  if (rules.length > 0) deps.add(catalog.rulesPath);
+  for (const rule of rules) {
+    for (const input of rule.inputs) addCitedOntology(deps, input.from, catalog);
+  }
+  return [...deps].sort();
+}
+
+/** An error cites an ontology when its rule (not a computation) names that entity in `from`. */
+function errorDependencies(current: string[], rules: RuleLine[], catalog: L4Catalog): string[] {
+  const deps = new Set(current);
+  for (const rule of rules) {
+    if (rule.kind === 'computation') continue;
+    for (const input of rule.inputs) addCitedOntology(deps, input.from, catalog);
+  }
+  return [...deps].sort();
+}
+
+function addCitedOntology(deps: Set<string>, from: string, catalog: L4Catalog): void {
+  if (from === 'actor') return;
+  const dot = from.indexOf('.');
+  if (dot <= 0) return;
+  const path = catalog.ontologyByEntity.get(from.slice(0, dot));
+  if (path) deps.add(path);
 }
 
 function applyField(entityId: string, field: DomainField, sourceByField: Map<string, DerivedLine>, forWagner: string[]): void {

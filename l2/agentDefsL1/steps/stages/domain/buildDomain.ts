@@ -15,7 +15,14 @@ export interface DomainField {
   type: string;
   required: boolean;
   enum?: readonly string[];
-  to?: string;
+  /** Target entity names. The L4 may send a string or a list; the def stores a list. Read by stages 2, 3, 4 and 5. */
+  to?: readonly string[];
+  /** Read by stages 2, 3, 4 and 5. */
+  indexed?: boolean;
+  /** Read by stages 2, 3, 4 and 5. */
+  pattern?: string;
+  /** Read by stages 2, 3, 4 and 5. */
+  default?: string | number | boolean;
   min?: number;
   max?: number;
   maxLength?: number;
@@ -112,9 +119,9 @@ export function buildDomain(project: number, moduleName: string, files: readonly
   if (rules.length !== 1) throw new Error(`buildDomain: expected one rules.defs.ts, found ${rules.length}`);
   const ruleKeys = ruleKeyList(rules[0].value, rules[0].path);
   if (ruleKeys.length === 0) throw new Error('buildDomain: rules.defs.ts has no rule key');
-  const dependencies = parsed.map(file => `_${project}_/${file.path}`).sort();
-  const entities = ontology.map(file => entityFrom(file.value, file.path, moduleName, dependencies));
-  const errors = errorsDef(moduleName, dependencies);
+  const qualify = (path: string): string => `_${project}_/${path}`;
+  const entities = ontology.map(file => entityFrom(file.value, file.path, moduleName, [qualify(file.path)]));
+  const errors = errorsDef(moduleName, [qualify(rules[0].path)]);
   return [...entities, errors].map(def => renderDomain(project, def));
 }
 
@@ -182,11 +189,29 @@ function fieldOf(path: string, field: Record<string, unknown>, owner: string | u
   if (Array.isArray(field.values)) {
     out.enum = field.values.map(item => enumValue(item, path));
   }
-  if (typeof field.to === 'string') out.to = field.to;
+  const to = toList(field.to, path);
+  if (to) out.to = to;
+  if (typeof field.indexed === 'boolean') out.indexed = field.indexed;
+  if (typeof field.pattern === 'string') out.pattern = field.pattern;
+  if (isDefault(field.default)) out.default = field.default;
   if (typeof field.min === 'number') out.min = field.min;
   if (typeof field.max === 'number') out.max = field.max;
   if (typeof field.maxLength === 'number') out.maxLength = field.maxLength;
   return out;
+}
+
+/** The L4 `to` is a name or a list of names. The def always stores a list. */
+function toList(value: unknown, path: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  const items = typeof value === 'string' ? [value] : Array.isArray(value) ? value : null;
+  if (!items || items.some(item => typeof item !== 'string' || item.length === 0)) {
+    throw new Error(`buildDomain: field ${path} has a bad to`);
+  }
+  return items.length > 0 ? items : undefined;
+}
+
+function isDefault(value: unknown): value is string | number | boolean {
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 }
 
 function writtenByOf(field: Record<string, unknown>, owner: string | undefined): WrittenBy {

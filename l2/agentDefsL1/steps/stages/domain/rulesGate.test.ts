@@ -194,7 +194,7 @@ void test('d1_480 s3b1: apply writes rules and sources, drops l4Quote, and lists
     { path: `l4/${MODULE}/rules.defs.ts`, text: RULES },
   ];
   assert.deepEqual(checkRulesAnswer(quotedFiles, answer), []);
-  const applied = applyRulesAnswer(written, answer);
+  const applied = applyRulesAnswer(written, answer, files());
   const joined = applied.files.map(file => file.content).join('\n');
   assert.equal(joined.includes('l4Quote'), false);
   assert.equal(joined.includes(quote), false);
@@ -222,9 +222,36 @@ void test('d1_480 s3b1: apply writes rules and sources, drops l4Quote, and lists
   assert.equal(byCode.get('scoreStaysInRange')?.i18nKey, 'shelf.errors.scoreStaysInRange');
 });
 
-function definition(content: string): { data: unknown } {
+void test('d1_480 s5a: a rule that cites another entity adds that ontology, and an entity with no rule keeps only its own', () => {
+  const clerk = wrap('shelfEntityClerk', `{
+    "entityId": "Clerk",
+    "kind": "role",
+    "record": { "fields": { "id": { "type": "uuid", "required": true } } }
+  }`);
+  const sources = [...files(), { path: `l4/${MODULE}/ontology/Clerk.defs.ts`, text: clerk }];
+  const written = buildDomain(102099, MODULE, sources);
+  const answer = accepted();
+  answer.rules[0].inputs.push({ name: 'clerk', type: 'uuid', from: 'Clerk.id' });
+  const applied = applyRulesAnswer(written, answer, sources);
+  const note = definition(applied.files.find(file => file.path.endsWith('/Note.defs.ts'))?.content ?? '');
+  const clerkDef = definition(applied.files.find(file => file.path.endsWith('/Clerk.defs.ts'))?.content ?? '');
+  const errors = definition(applied.files.find(file => file.path.endsWith('/errors.defs.ts'))?.content ?? '');
+  assert.deepEqual(note.dependencies, [
+    `_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`,
+    `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,
+    `_102099_/l4/${MODULE}/rules.defs.ts`,
+  ]);
+  assert.deepEqual(clerkDef.dependencies, [`_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`]);
+  assert.deepEqual(errors.dependencies, [
+    `_102099_/l4/${MODULE}/ontology/Clerk.defs.ts`,
+    `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,
+    `_102099_/l4/${MODULE}/rules.defs.ts`,
+  ]);
+});
+
+function definition(content: string): { data: unknown; dependencies: string[] } {
   const marker = 'export const definition = ';
   const start = content.indexOf(marker);
   const end = content.lastIndexOf('}');
-  return JSON.parse(content.slice(start + marker.length, end + 1)) as { data: unknown };
+  return JSON.parse(content.slice(start + marker.length, end + 1)) as { data: unknown; dependencies: string[] };
 }
