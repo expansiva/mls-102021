@@ -9,6 +9,7 @@ import type { StageUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/use
 import {
   WRITE_STAGE_USECASE_PARAMETERS,
   checkStageUsecase,
+  usecaseI18nKey,
   type StageUsecaseAnswer,
   type StageUsecaseGateFacts,
 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
@@ -123,6 +124,7 @@ test('each refusal names what to fix', () => {
   };
   const ruleAnswer = good();
   ruleAnswer.input = [{ name: 'assetId', type: 'string', required: true }];
+  ruleAnswer.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['assetId'] }];
   ruleAnswer.calls = [];
   ruleAnswer.writes = [];
   ruleAnswer.transaction = false;
@@ -206,7 +208,7 @@ test('each refusal names what to fix', () => {
   scopeAnswer.transaction = false;
   scopeAnswer.reads = [];
   scopeAnswer.checks = [];
-  scopeAnswer.computes = [{ field: 'visible', from: 'default:visible', formula: 'rows of actor.mdmId' }];
+  scopeAnswer.computes = [{ field: 'visible', from: 'default:visible', formula: 'rows of actor.mdmId in records' }];
   scopeAnswer.errors = [];
   const scopeErrors = checkStageUsecase(scopeActor, base, scopeAnswer);
   assert.deepEqual(scopeErrors, [], `scope contract should pass: ${scopeErrors.join('; ')}`);
@@ -218,7 +220,7 @@ test('each refusal names what to fix', () => {
   scopeReads.transaction = false;
   scopeReads.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['id'] }];
   scopeReads.checks = [];
-  scopeReads.computes = [{ field: 'visible', from: 'default:visible', formula: 'keep' }];
+  scopeReads.computes = [{ field: 'visible', from: 'default:visible', formula: 'keep records' }];
   scopeReads.errors = [];
   const linkedFacts: StageUsecaseGateFacts = { ...base, unitPorts: ['ItemPort', 'NotePort'] };
   const linkedErrors = checkStageUsecase(scopeActor, linkedFacts, scopeReads);
@@ -288,4 +290,83 @@ test('each refusal names what to fix', () => {
     const found = checkStageUsecase(item.unit ?? unit, item.facts ?? base, item.answer ?? good());
     assert.equal(found.some(line => item.match.test(line)), true, `${item.label}: ${found.join('; ') || '(no error)'}`);
   }
+});
+
+test('d1_484 s10: own rule, roles, unused input, i18nKey, and a module rule call', () => {
+  const ruleUnit: StageUsecaseUnit = {
+    name: 'sharedLimit',
+    artifactType: 'l1RuleUsecase',
+    rules: { applies: ['sharedLimit'], calls: [] },
+    scopes: [],
+    events: [],
+    dependencies: [],
+    package: '',
+  };
+  const ruleFacts: StageUsecaseGateFacts = {
+    ...facts(),
+    applies: [{ ruleId: 'sharedLimit', refuses: false, calculates: true }],
+  };
+  const own = good();
+  own.writes = [];
+  own.transaction = false;
+  own.calls = [];
+  own.checks = [];
+  own.errors = [];
+  own.input = [{ name: 'id', type: 'string', required: true }];
+  own.output = [{ name: 'limit', type: 'number', required: true }];
+  own.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['id'] }];
+  own.computes = [{ field: 'limit', from: 'sharedLimit', formula: 'the shared limit' }];
+  const ownErrors = checkStageUsecase(ruleUnit, ruleFacts, own);
+  assert.deepEqual(ownErrors, [], ownErrors.join('; '));
+  const viaDefault = { ...own, computes: [{ field: 'limit', from: 'default:limit', formula: 'the shared limit' }] };
+  assert.equal(checkStageUsecase(ruleUnit, ruleFacts, viaDefault).some(line => line.includes('default:limit')), true);
+
+  const scopeUnit: StageUsecaseUnit = {
+    name: 'scope:seeOwn',
+    artifactType: 'l1ScopeUsecase',
+    grant: 'seeOwn',
+    entity: 'Item',
+    rules: { applies: [], calls: [] },
+    scopes: [],
+    events: [],
+    dependencies: [],
+    package: '',
+  };
+  const roles = good();
+  roles.input = [{ name: 'records', type: 'ItemRow[]', required: true }];
+  roles.output = [{ name: 'visible', type: 'ItemRow[]', required: true }];
+  roles.reads = [];
+  roles.writes = [];
+  roles.calls = [];
+  roles.checks = [];
+  roles.errors = [];
+  roles.transaction = false;
+  roles.computes = [{ field: 'visible', from: 'default:visible', formula: 'actor.roles keeps records' }];
+  assert.equal(checkStageUsecase(scopeUnit, facts(), roles).some(line => line.includes('cites roles')), true);
+
+  const unused = good();
+  unused.input = [...good().input, { name: 'busca', type: 'string', required: false }];
+  assert.equal(checkStageUsecase(routeUnit(), facts(), unused).some(line => line.includes('input busca is not used')), true);
+
+  const errorItem = WRITE_STAGE_USECASE_PARAMETERS.properties.errors.items as { required: string[]; properties: Record<string, unknown> };
+  assert.equal(errorItem.required.includes('i18nKey'), false);
+  assert.equal('i18nKey' in errorItem.properties, false);
+  assert.equal(usecaseI18nKey('shelf', 'titleRule'), 'shelf.errors.titleRule');
+  const wrongKey = good();
+  wrongKey.errors = [{ code: 'titleRule', category: 'ruleViolation', i18nKey: 'titleRule', defaultTextEn: 'The title is empty.' }];
+  const named = { ...facts(), moduleName: 'shelf' };
+  assert.equal(checkStageUsecase(routeUnit(), named, wrongKey).some(line => line.includes('shelf.errors.titleRule')), true);
+  const rightKey = good();
+  rightKey.errors = [{ code: 'titleRule', category: 'ruleViolation', i18nKey: 'shelf.errors.titleRule', defaultTextEn: 'The title is empty.' }];
+  const rightErrors = checkStageUsecase(routeUnit(), named, rightKey);
+  assert.deepEqual(rightErrors, [], rightErrors.join('; '));
+
+  const extra = good();
+  extra.calls = [...good().calls, { usecase: 'kmRule', args: ['id'] }];
+  const called = checkStageUsecase(routeUnit(), { ...facts(), ruleUsecases: ['kmRule'] }, extra);
+  assert.deepEqual(called, [], called.join('; '));
+
+  assert.match(PROMPT, /The condition applies to the actors in `appliesTo`/);
+  assert.match(PROMPT, /When a rule you apply depends on a value an internal rule use case computes, call it; do not copy its calculation\./);
+  assert.equal(PROMPT.includes('with `i18nKey`'), false);
 });

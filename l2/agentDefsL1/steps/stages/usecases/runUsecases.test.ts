@@ -220,7 +220,7 @@ function scopeBody(): StageUsecaseAnswer {
     writes: [],
     calls: [],
     checks: [],
-    computes: [{ field: 'visible', from: 'default:visible', formula: 'rows of actor.mdmId' }],
+    computes: [{ field: 'visible', from: 'default:visible', formula: 'rows of actor.mdmId in records' }],
     errors: [],
     transaction: false,
   };
@@ -542,7 +542,12 @@ test('d1_482 s3: a rule use case that calls one not written yet moves to the end
   const afterSee = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(seeOwn, scopeBody()), 3);
   const early = afterSee.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step')!.step as mls.msg.AIAgentStep;
   await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), early, 4);
-  const deferred = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(early, { ...emptyAnswer(), calls: [{ usecase: 'lateRule', args: [] }] }), 5);
+  const deferred = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(early, {
+    ...emptyAnswer(),
+    calls: [{ usecase: 'lateRule', args: [] }],
+    checks: [{ code: 'earlyRule', category: 'ruleViolation', when: 'the row fails the early check' }],
+    errors: [{ code: 'earlyRule', category: 'ruleViolation', defaultTextEn: 'The row fails the early check.' }],
+  }), 5);
   const status = deferred.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
   assert.match(status?.traceMsg || '', /call lateRule after it is written/);
   const next = deferred.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step')!.step as mls.msg.AIAgentStep;

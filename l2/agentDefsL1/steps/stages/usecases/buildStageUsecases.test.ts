@@ -319,7 +319,11 @@ void test('d1_484 s1: catalog names, cmd pre-map, shared rule, scope path, unuse
   assert.deepEqual(keepUnit?.events, [{ name: 'itemCreated', on: 'Item.create', entity: 'Item' }]);
   const openUnit = mapped.units.find(unit => unit.name === 'openBin');
   assert.deepEqual(openUnit?.rules.calls, ['sharedLimit']);
-  assert.deepEqual(openUnit?.events, [{ name: 'itemCreated', on: 'Item.create', entity: 'Item' }]);
+  assert.deepEqual(openUnit?.events, []);
+  const ruleUnit = mapped.units.find(unit => unit.name === 'sharedLimit');
+  assert.deepEqual(ruleUnit?.rules.applies, ['sharedLimit']);
+  assert.equal(keepUnit?.package.includes('l1RuleUsecase sharedLimit'), true);
+  assert.equal(keepUnit?.package.includes(`sentence: ${SHARED}`), true);
 });
 
 void test('d1_484 s6: the map package quotes the rule sentence and the scope, and drops an ontology rule', () => {
@@ -721,7 +725,7 @@ void test('d1_484 s9 r2: the package lists the entity port and foreign-key ports
     writes: [],
     calls: [],
     checks: [],
-    computes: [{ field: 'visible', from: 'default:visible', formula: 'rows whose note matches' }],
+    computes: [{ field: 'visible', from: 'default:visible', formula: 'rows whose note matches records' }],
     errors: [],
     transaction: false,
   };
@@ -790,6 +794,60 @@ void test('d1_484 s9 r3: a scope package names the filter, and field lines cover
     assert.equal(unit?.package.includes('field Dock.itemId record required=true writtenBy=platform'), true);
     assert.equal(unit?.package.includes('field Bin.label'), false);
   }
+});
+
+void test('d1_484 s10: scope audience from the routes, and events only on the writer', () => {
+  const source = inventory();
+  source.grants = source.grants.map(grant => grant.grantId === 'seeOwn' ? { ...grant, actorRef: 'driver' } : grant);
+  source.grants.push({
+    grantId: 'seeOrg',
+    actorRef: 'manager',
+    title: 'See org',
+    description: 'The manager sees every row.',
+    entityRefs: ['Item'],
+    scopeMode: 'organization',
+    scopeDescription: '',
+    disclosureMode: 'fullRecord',
+    disclosureDescription: '',
+  });
+  source.routes = [
+    route('shelf.desk.saveItem', {
+      kind: 'cmd',
+      writes: 'Item.create',
+      rules: [],
+      access: { actors: ['driver'], grants: ['seeOwn'], scope: 'custom' },
+    }),
+    route('shelf.desk.listItem', {
+      rules: [],
+      access: { actors: ['manager'], grants: ['seeOrg'], scope: 'organization' },
+    }),
+  ];
+  const catalog = buildUsecaseCatalog(source, [
+    journey('stockBin', [
+      { stepId: 'keepBin', kind: 'act', entity: 'Item', effect: 'create', title: 'Keep', description: 'Keep the bin.' },
+    ]),
+    journey('peekOnce', [
+      { stepId: 'peekNote', kind: 'inspect', entity: 'Note', title: 'Peek', description: 'Peek at the note.' },
+    ]),
+  ], stageFiles().filter(file => file.path.includes('layer_3_domain')), [
+    stageFiles().find(file => file.path.endsWith('/Ports.defs.ts'))!,
+  ]);
+  const mapped = applyBffMap(catalog, {
+    routes: [
+      { routeId: 'shelf.desk.saveItem', usecases: ['keepBin', 'peekNote'] },
+      { routeId: 'shelf.desk.listItem', usecases: ['keepBin'] },
+    ],
+    rules: [],
+    scopes: [{ grantId: 'seeOwn', calledBy: ['keepBin'] }],
+  });
+  const scope = mapped.units.find(unit => unit.name === 'scope:seeOwn');
+  assert.deepEqual(scope?.appliesTo, ['driver']);
+  assert.deepEqual(scope?.passThroughFor, ['manager']);
+  assert.deepEqual(scope?.events, []);
+  assert.equal(scope?.package.includes('appliesTo: driver'), true);
+  assert.equal(scope?.package.includes('passThroughFor: manager'), true);
+  assert.deepEqual(mapped.units.find(unit => unit.name === 'keepBin')?.events, [{ name: 'itemCreated', on: 'Item.create', entity: 'Item' }]);
+  assert.deepEqual(mapped.units.find(unit => unit.name === 'peekNote')?.events, []);
 });
 
 void test('d1_484 s9 r1: a custom grant notes an in-memory filter, or indexed fields with a filter function', () => {

@@ -66,6 +66,16 @@ export interface StageScopeUsecaseUnit extends StageUsecaseUnitBase {
   grant: string;
   /** `entityRefs[0]` of the grant. Read by stage 3 (the written def). */
   entity: string;
+  /**
+   * Actor refs of this custom grant on the routes that reach this scope.
+   * An actor listed here receives the filter. Stage 6 (assembly) and the materializer read this.
+   */
+  appliesTo: string[];
+  /**
+   * Actor refs of grants on those routes whose `scopeMode` is not `custom`.
+   * An actor listed here receives `visible = records`. Stage 6 (assembly) and the materializer read this.
+   */
+  passThroughFor: string[];
 }
 
 export type StageUsecaseUnit = StageRouteUsecaseUnit | StageRuleUsecaseUnit | StageScopeUsecaseUnit;
@@ -185,6 +195,8 @@ function scopeUnit(grant: InventoryGrant, baseDeps: string[], facts: StageFacts)
     artifactType: 'l1ScopeUsecase',
     grant: grant.grantId,
     entity,
+    appliesTo: [],
+    passThroughFor: [],
     rules: { applies: [], calls: [] },
     scopes: [],
     events: [],
@@ -693,6 +705,16 @@ export interface MappedUsecaseUnit extends StageUsecaseUnitBase {
   routes: string[];
   grant?: string;
   entity?: string;
+  /**
+   * Actor refs of this custom grant on the routes that reach this scope.
+   * An actor listed here receives the filter. Stage 6 (assembly) and the materializer read this.
+   */
+  appliesTo?: string[];
+  /**
+   * Actor refs of grants on those routes whose `scopeMode` is not `custom`.
+   * An actor listed here receives `visible = records`. Stage 6 (assembly) and the materializer read this.
+   */
+  passThroughFor?: string[];
 }
 
 export interface MappedUsecaseBuild {
@@ -706,7 +728,14 @@ export interface MappedUsecaseBuild {
 const SCOPE_FILTER_FUNCTIONS = ['locate_byColumn', 'listByForeignKey', 'locate_byText'] as const;
 
 const SCOPE_FOLDER = `${USECASE_FOLDER}/scopes`;
-const catalogFacts = new WeakMap<UsecaseCatalog, { facts: StageFacts; moduleName: string }>();
+
+interface CatalogGrant {
+  grantId: string;
+  actorRef: string;
+  scopeMode: string;
+}
+
+const catalogFacts = new WeakMap<UsecaseCatalog, { facts: StageFacts; moduleName: string; grants: CatalogGrant[] }>();
 
 /** Names the map may use. No model call. */
 export function buildUsecaseCatalog(
@@ -749,7 +778,11 @@ export function buildUsecaseCatalog(
     routes,
     preMap: routes.filter(route => route.preUsecase).map(route => ({ routeId: route.routeId, usecase: route.preUsecase ?? '' })),
   };
-  catalogFacts.set(catalog, { facts, moduleName: inventory.moduleName });
+  catalogFacts.set(catalog, {
+    facts,
+    moduleName: inventory.moduleName,
+    grants: inventory.grants.map(grant => ({ grantId: grant.grantId, actorRef: grant.actorRef, scopeMode: grant.scopeMode })),
+  });
   return catalog;
 }
 
@@ -757,7 +790,8 @@ export function buildUsecaseCatalog(
 export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecaseBuild {
   const stored = catalogFacts.get(catalog);
   if (!stored) throw new Error('applyBffMap: catalog was not built by buildUsecaseCatalog');
-  const { facts, moduleName } = stored;
+  const { facts, moduleName, grants } = stored;
+  const grantById = new Map(grants.map(grant => [grant.grantId, grant]));
   const known = new Set([
     ...catalog.journeys.map(item => item.name),
     ...catalog.capacities.map(item => item.name),
@@ -829,14 +863,17 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
     const applies = sortIds(appliesOf.get(key));
     const calls = sortIds(callsOf.get(key));
     const entity = scope?.entity ?? '';
+    const audience = scopeAudience(grantId, routeIds, routeById, grantById);
     units.push({
       name: key,
       artifactType: 'l1ScopeUsecase',
       grant: grantId,
       entity,
+      appliesTo: audience.appliesTo,
+      passThroughFor: audience.passThroughFor,
       rules: { applies, calls },
       scopes: [],
-      events: eventsFor(routeIds, routeById, facts),
+      events: [],
       routes: routeIds,
       dependencies: dependencyList(baseDeps, calls, []),
       package: renderMappedPackage({
@@ -850,6 +887,9 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
           `entityRefs: ${(scope?.entityRefs ?? []).join(', ')}`,
           `scopeDescription: ${scope?.scopeDescription ?? ''}`,
           `entity: ${entity}`,
+          `appliesTo: ${audience.appliesTo.join(', ')}`,
+          `passThroughFor: ${audience.passThroughFor.join(', ')}`,
+          'An actor in appliesTo receives the filter. An actor in passThroughFor receives visible = records.',
         ],
         routeIds,
         routeById,
@@ -866,7 +906,7 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
       name: ruleId,
       artifactType: 'l1RuleUsecase',
       entity,
-      rules: { applies: [], calls: [] },
+      rules: { applies: [ruleId], calls: [] },
       scopes: [],
       events: [],
       routes: routeIds,
@@ -877,11 +917,16 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
         header: [`rule ${ruleId}`, `entity: ${entity}`, ruleById.get(ruleId)?.sentence ?? ''],
         routeIds,
         routeById,
-        applies: [],
+        applies: [{ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' }],
         called: [],
+        moduleRuleUsecases: [],
       }),
     });
   }
+  const moduleRuleUsecases = sharedRules.map(ruleId => ({
+    name: ruleId,
+    sentence: ruleById.get(ruleId)?.sentence ?? '',
+  }));
   for (const name of businessNames) {
     const routeIds = usedBy.get(name) ?? [];
     const scopes = sortIds(scopeIds.filter(grantId => (scopeCallers.get(grantId) ?? []).includes(name)).map(grantId => scopeUnitKey(grantId)));
@@ -911,7 +956,7 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
       entity,
       rules: { applies, calls },
       scopes,
-      events: eventsFor(routeIds, routeById, facts),
+      events: eventsForWriter(journey, capacity, facts),
       routes: routeIds,
       dependencies: dependencyList(baseDeps, calls, scopes),
       package: renderMappedPackage({
@@ -922,6 +967,7 @@ export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecase
         routeById,
         applies: applies.map(ruleId => ({ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' })),
         called: calledLines(calls, scopes, ruleById, scopeById),
+        moduleRuleUsecases,
       }),
     });
   }
@@ -1116,17 +1162,60 @@ function capacityName(entityId: string, capability: string): string {
   return `${entity}${suffix}`;
 }
 
-function eventsFor(
+/** Actor refs for one scope, from the grants of the routes that reach it. */
+function scopeAudience(
+  grantId: string,
   routeIds: readonly string[],
   routeById: ReadonlyMap<string, CatalogRoute>,
-  facts: StageFacts,
-): StageUsecaseEvent[] {
-  const ons = new Set<string>();
+  grants: ReadonlyMap<string, CatalogGrant>,
+): { appliesTo: string[]; passThroughFor: string[] } {
+  const appliesTo = new Set<string>();
+  const passThroughFor = new Set<string>();
   for (const routeId of routeIds) {
     const route = routeById.get(routeId);
-    if (route?.kind === 'cmd' && route.writes) ons.add(route.writes);
+    if (!route) continue;
+    for (const id of route.access.grants) {
+      const grant = grants.get(id);
+      if (!grant?.actorRef) continue;
+      if (grant.scopeMode === 'custom') {
+        if (id === grantId) appliesTo.add(grant.actorRef);
+      } else {
+        passThroughFor.add(grant.actorRef);
+      }
+    }
   }
-  return facts.events.filter(event => ons.has(event.on)).map(event => ({ name: event.name, on: event.on, entity: event.entity }));
+  const sort = (ids: ReadonlySet<string>) => [...ids].sort((a, b) => a.localeCompare(b, 'en'));
+  return { appliesTo: sort(appliesTo), passThroughFor: sort(passThroughFor) };
+}
+
+/** `on` is `<entity>.<effect>`. Only the journey act or the write capability of that pair publishes it. */
+function eventsForWriter(
+  journey: CatalogJourneyUsecase | undefined,
+  capacity: CatalogCapacity | undefined,
+  facts: StageFacts,
+): StageUsecaseEvent[] {
+  return facts.events
+    .filter(event => writesEvent(journey, capacity, event))
+    .map(event => ({ name: event.name, on: event.on, entity: event.entity }));
+}
+
+function writesEvent(
+  journey: CatalogJourneyUsecase | undefined,
+  capacity: CatalogCapacity | undefined,
+  event: StagePortsEvent,
+): boolean {
+  if (journey?.kind === 'act' && journey.effect && event.entity === journey.entity && event.on === `${journey.entity}.${journey.effect}`) {
+    return true;
+  }
+  if (!capacity?.writes || event.entity !== capacity.entity) return false;
+  const effect = writeEffect(capacity.capability);
+  return effect !== '' && event.on === `${capacity.entity}.${effect}`;
+}
+
+function writeEffect(capability: string): string {
+  if (capability === 'create' || capability === 'register.createOrAttach') return 'create';
+  if (capability === 'update' || capability === 'edit.platformFields') return 'update';
+  return '';
 }
 
 function dependencyList(baseDeps: readonly string[], calls: readonly string[], scopes: readonly string[]): string[] {
@@ -1162,6 +1251,7 @@ function renderMappedPackage(input: {
   routeById: ReadonlyMap<string, CatalogRoute>;
   applies: ReadonlyArray<{ ruleId: string; sentence: string }>;
   called: ReadonlyArray<{ name: string; artifactType: StageUsecaseArtifact; sentence: string }>;
+  moduleRuleUsecases?: ReadonlyArray<{ name: string; sentence: string }>;
 }): string {
   const lines = [...input.header, `sessionActor: ${input.facts.sessionActor.join(', ')}`, ''];
   for (const routeId of input.routeIds) {
@@ -1190,6 +1280,11 @@ function renderMappedPackage(input: {
   for (const call of input.called) {
     lines.push(`call ${call.name} ${call.artifactType}`);
     lines.push(call.sentence);
+    lines.push('');
+  }
+  for (const rule of input.moduleRuleUsecases ?? []) {
+    lines.push(`l1RuleUsecase ${rule.name}`);
+    lines.push(`sentence: ${rule.sentence}`);
     lines.push('');
   }
   const allowed = new Set(portsForEntity(input.facts.entities, input.facts.ports.map(port => port.port), input.entity));

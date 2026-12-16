@@ -35,6 +35,7 @@ import {
   WRITE_STAGE_USECASE,
   WRITE_STAGE_USECASE_PARAMETERS,
   checkStageUsecase,
+  usecaseI18nKey,
   type StageUsecaseAnswer,
   type StageUsecaseGateFacts,
 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
@@ -500,7 +501,8 @@ export async function afterStageUsecase(
     const unit = loaded.units.find(item => item.name === job.unit);
     if (!unit) throw new Error(`runUsecases: ${job.module} has no unit ${job.unit}`);
     const ordering = unwrittenCalls(unit, loaded.units, await writtenNames(job.project, job.module), parsedCalls(step));
-    const gateErrors = answerGateErrors(step, unit, gateFacts(loaded.inventory, loaded.catalog, unit));
+    const ruleUsecases = loaded.units.filter(item => item.artifactType === 'l1RuleUsecase').map(item => item.name);
+    const gateErrors = answerGateErrors(step, unit, gateFacts(loaded.inventory, loaded.catalog, unit, ruleUsecases));
     const orderingOnly = isOrderingOnly(job, ordering, gateErrors);
     const errors = orderingOnly ? ordering : [...ordering, ...gateErrors];
     if (!errors.length) {
@@ -673,7 +675,7 @@ function pendingNames(names: readonly string[], done: ReadonlySet<string>, repor
   return queued;
 }
 
-function gateFacts(inventory: ModuleInventory, catalog: UsecaseCatalog, unit: MappedUsecaseUnit): StageUsecaseGateFacts {
+function gateFacts(inventory: ModuleInventory, catalog: UsecaseCatalog, unit: MappedUsecaseUnit, ruleUsecases: readonly string[]): StageUsecaseGateFacts {
   const facts = catalogFactsOf(catalog);
   const entityFields = facts?.entities.find(entity => entity.entityId === unit.entity)?.fields ?? [];
   return {
@@ -686,6 +688,8 @@ function gateFacts(inventory: ModuleInventory, catalog: UsecaseCatalog, unit: Ma
     fixedCodes: facts?.errorCodes ?? [],
     moduleRuleIds: inventory.rules.map(rule => rule.ruleId),
     sessionActor: facts?.sessionActor ?? [],
+    ruleUsecases,
+    moduleName: facts?.moduleName,
     applies: unit.rules.applies.map(ruleId => {
       const text = inventory.rules.find(rule => rule.ruleId === ruleId)?.text ?? '';
       const calculates = derivedMention(text, entityFields);
@@ -800,12 +804,14 @@ function renderDef(project: number, moduleName: string, unit: MappedUsecaseUnit,
     calls: answer.calls,
     checks: answer.checks,
     computes: answer.computes,
-    errors: answer.errors,
+    errors: answer.errors.map(error => ({ ...error, i18nKey: usecaseI18nKey(moduleName, error.code) })),
     transaction: answer.transaction,
   };
   if (unit.artifactType === 'l1ScopeUsecase') {
     body.grant = unit.grant;
     body.entity = unit.entity;
+    body.appliesTo = unit.appliesTo ?? [];
+    body.passThroughFor = unit.passThroughFor ?? [];
   }
   const rel = unitRel(unit);
   return [

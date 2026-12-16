@@ -98,11 +98,10 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['code', 'category', 'i18nKey', 'defaultTextEn'],
+        required: ['code', 'category', 'defaultTextEn'],
         properties: {
           code: { type: 'string' },
           category: { type: 'string', enum: [...CATEGORIES] },
-          i18nKey: { type: 'string' },
           defaultTextEn: { type: 'string' },
         },
       },
@@ -152,12 +151,18 @@ export interface StageUsecaseCompute {
   formula: string;
 }
 
-/** A rule refusal declared on this def. Read by stage 4. */
+/** A rule refusal declared on this def. Read by stage 4. `i18nKey` is written by the code. */
 export interface StageUsecaseError {
   code: string;
   category: string;
-  i18nKey: string;
+  /** `<module>.errors.<code>`. The model does not send it. Stage 4 and the materializer read it. */
+  i18nKey?: string;
   defaultTextEn: string;
+}
+
+/** The key stage 3 writes on each `errors` entry. The model does not choose it. */
+export function usecaseI18nKey(moduleName: string, code: string): string {
+  return `${moduleName}.errors.${code}`;
 }
 
 /** The body the model sends. Read by stage 3 (the gate) and stage 4. */
@@ -203,6 +208,10 @@ export interface StageUsecaseGateFacts {
    * A read or a write outside this list is refused. Omitted facts do not apply the check.
    */
   unitPorts?: readonly string[];
+  /** Names of the module's `l1RuleUsecase` units. A call may name one even when it is not in `rules.calls`. */
+  ruleUsecases?: readonly string[];
+  /** Module name. When set, an `errors` entry that brings `i18nKey` must be `<module>.errors.<code>`. */
+  moduleName?: string;
 }
 
 const MODEL_KEYS = ['input', 'output', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction'] as const;
@@ -235,11 +244,11 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
     }
   }
 
-  const allowedCalls = new Set([...unit.rules.calls, ...unit.scopes]);
+  const allowedCalls = new Set([...unit.rules.calls, ...unit.scopes, ...(facts.ruleUsecases ?? [])]);
   const called = new Set(answer.calls.map(call => call.usecase));
   for (const call of answer.calls) {
     if (!allowedCalls.has(call.usecase)) {
-      errors.push(`call ${call.usecase} is not in rules.calls or scopes; remove it or call one of: ${[...allowedCalls].join(', ') || '(none)'}`);
+      errors.push(`call ${call.usecase} is not in rules.calls or scopes or a module l1RuleUsecase; remove it or call one of: ${[...allowedCalls].join(', ') || '(none)'}`);
     }
   }
   if (unit.artifactType === 'l1Usecase' && unit.scopes.length > 0 && !unit.scopes.some(scope => called.has(scope))) {
@@ -251,6 +260,11 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
   if (scope) {
     if (answer.writes.length || answer.checks.length) {
       errors.push('an l1ScopeUsecase filters records; writes and checks stay empty');
+    }
+    for (const compute of answer.computes) {
+      if (/\broles\b/u.test(`${compute.from} ${compute.formula}`)) {
+        errors.push(`compute ${compute.field} cites roles; the code decides the role from appliesTo and passThroughFor`);
+      }
     }
     const contract = scopeContract(unit.artifactType === 'l1ScopeUsecase' ? unit.entity : '');
     if (!sameFields(answer.input, contract.input) || !sameFields(answer.output, contract.output)) {
@@ -339,6 +353,12 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
     }
     refuseHttp(`errors ${error.code}`, error.defaultTextEn, errors);
     if (ACCENT.test(error.defaultTextEn)) errors.push(`errors ${error.code} defaultTextEn has an accent; write English without accents`);
+    if (facts.moduleName && error.i18nKey !== undefined && error.i18nKey !== usecaseI18nKey(facts.moduleName, error.code)) {
+      errors.push(`errors ${error.code} i18nKey is ${usecaseI18nKey(facts.moduleName, error.code)}`);
+    }
+  }
+  for (const field of answer.input) {
+    if (!inputUsed(field.name, answer)) errors.push(`input ${field.name} is not used`);
   }
   for (const check of answer.checks) {
     if (ACCENT.test(check.when)) errors.push(`check ${check.code} when has an accent; write English without accents`);
@@ -408,11 +428,23 @@ function refuseActorFields(answer: StageUsecaseAnswer, allowed: ReadonlySet<stri
 }
 
 function fromIsAllowed(from: string, unit: StageUsecaseUnit, answer: StageUsecaseAnswer): boolean {
+  if (unit.artifactType === 'l1RuleUsecase' && from.startsWith('default:')) return false;
   if (unit.rules.applies.includes(from)) return true;
   if (answer.calls.some(call => call.usecase === from)) return true;
   if (!from.startsWith('default:')) return false;
   const field = from.slice('default:'.length);
   return field.length > 0 && answer.output.some(item => item.name === field);
+}
+
+function inputUsed(name: string, answer: StageUsecaseAnswer): boolean {
+  const needle = new RegExp(`(?:^|[^A-Za-z0-9_])${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?=$|[^A-Za-z0-9_])`, 'u');
+  const texts = [
+    ...answer.reads.flatMap(read => read.args),
+    ...answer.calls.flatMap(call => call.args),
+    ...answer.checks.map(check => check.when),
+    ...answer.computes.map(compute => compute.formula),
+  ];
+  return texts.some(text => needle.test(text));
 }
 
 function mentionsActor(text: string): boolean {
