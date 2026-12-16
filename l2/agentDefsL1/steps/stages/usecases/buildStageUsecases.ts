@@ -534,3 +534,479 @@ function asRecord(value: unknown, where: string): Record<string, unknown> {
 function stripProject(path: string): string {
   return path.replace(/^\/+/, '').replace(/^_\d+_\//, '');
 }
+
+/** One business step from a journey def. Read by `buildUsecaseCatalog`. */
+export interface CatalogJourneyPhrase {
+  journeyId: string;
+  title: string;
+  description: string;
+}
+
+/** One journey usecase. The name is the most frequent `stepId`; a tie takes the alphabetical one. */
+export interface CatalogJourneyUsecase {
+  name: string;
+  kind: string;
+  entity: string;
+  /** Empty when the step has no `effect` (`locate`, `inspect`). */
+  effect: string;
+  phrases: CatalogJourneyPhrase[];
+}
+
+/** One port function that implements a capability. `writes` when that function has `writeFields`. */
+export interface CatalogCapacity {
+  name: string;
+  entity: string;
+  capability: string;
+  sentence: string;
+  writes: boolean;
+}
+
+/** One grant with `scopeMode: 'custom'`. The file lives in `usecases/scopes/`. */
+export interface CatalogScope {
+  grantId: string;
+  entity: string;
+  sentence: string;
+  path: string;
+}
+
+/** One ontology rule and the entity that lists it. */
+export interface CatalogRule {
+  ruleId: string;
+  sentence: string;
+  entity: string;
+}
+
+/** One contract route, plus the usecase the code already assigned to a `cmd`. */
+export interface CatalogRoute {
+  routeId: string;
+  kind: string;
+  writes: string;
+  rules: string[];
+  access: { actors: string[]; grants: string[]; scope: string };
+  jsdoc?: { purpose?: string; input?: string; processing?: string; output?: string };
+  /** Set when `kind` is `cmd` and `writes` matches an `act` of the same entity and effect. */
+  preUsecase?: string;
+}
+
+/** What the BFF map may choose. Built with no model call. */
+export interface UsecaseCatalog {
+  journeys: CatalogJourneyUsecase[];
+  capacities: CatalogCapacity[];
+  scopes: CatalogScope[];
+  rules: CatalogRule[];
+  routes: CatalogRoute[];
+  /** `cmd` routes the code already paired with a journey `act`. */
+  preMap: Array<{ routeId: string; usecase: string }>;
+}
+
+/** The accepted map from the BFF call (s2). */
+export interface BffMap {
+  routes: Array<{ routeId: string; usecases: string[] }>;
+  rules: Array<{ ruleId: string; usecases: string[] }>;
+  scopes: Array<{ grantId: string; calledBy: string[] }>;
+}
+
+/** A unit the map kept. No `serves`: routes are context for the package. */
+export interface MappedUsecaseUnit extends StageUsecaseUnitBase {
+  routes: string[];
+  grant?: string;
+  entity?: string;
+}
+
+export interface MappedUsecaseBuild {
+  /** Scopes, then rules (alphabetical), then business. */
+  units: MappedUsecaseUnit[];
+}
+
+const SCOPE_FOLDER = `${USECASE_FOLDER}/scopes`;
+const catalogFacts = new WeakMap<UsecaseCatalog, { facts: StageFacts; moduleName: string }>();
+
+/** Names the map may use. No model call. */
+export function buildUsecaseCatalog(
+  inventory: ModuleInventory,
+  journeys: readonly StageUsecaseSourceFile[],
+  stage1: readonly StageUsecaseSourceFile[],
+  stage2: readonly StageUsecaseSourceFile[],
+): UsecaseCatalog {
+  const facts = readFacts([...stage1, ...stage2]);
+  const journeyUsecases = journeyUsecasesFrom(journeys);
+  const byAct = new Map(journeyUsecases.filter(item => item.kind === 'act' && item.effect).map(item => [`${item.entity}\0${item.effect}`, item.name]));
+  const routes = inventory.routes.map(route => catalogRoute(route, byAct));
+  const catalog: UsecaseCatalog = {
+    journeys: journeyUsecases,
+    capacities: capacitiesFrom(inventory, facts),
+    scopes: inventory.grants
+      .filter(grant => grant.scopeMode === 'custom')
+      .slice()
+      .sort((a, b) => a.grantId.localeCompare(b.grantId, 'en'))
+      .map(grant => ({
+        grantId: grant.grantId,
+        entity: grant.entityRefs[0] ?? '',
+        sentence: grantSentence(grant),
+        path: `${SCOPE_FOLDER}/${grant.grantId}.defs.ts`,
+      })),
+    rules: inventory.rules
+      .slice()
+      .sort((a, b) => a.ruleId.localeCompare(b.ruleId, 'en'))
+      .map(rule => ({
+        ruleId: rule.ruleId,
+        sentence: rule.text,
+        entity: ruleOwner(rule.ruleId, inventory),
+      })),
+    routes,
+    preMap: routes.filter(route => route.preUsecase).map(route => ({ routeId: route.routeId, usecase: route.preUsecase ?? '' })),
+  };
+  catalogFacts.set(catalog, { facts, moduleName: inventory.moduleName });
+  return catalog;
+}
+
+/** Units the accepted map uses. A name no route uses is left out. */
+export function applyBffMap(catalog: UsecaseCatalog, map: BffMap): MappedUsecaseBuild {
+  const stored = catalogFacts.get(catalog);
+  if (!stored) throw new Error('applyBffMap: catalog was not built by buildUsecaseCatalog');
+  const { facts, moduleName } = stored;
+  const known = new Set([
+    ...catalog.journeys.map(item => item.name),
+    ...catalog.capacities.map(item => item.name),
+  ]);
+  const routeById = new Map(catalog.routes.map(route => [route.routeId, route]));
+  const usedBy = new Map<string, string[]>();
+  for (const row of map.routes) {
+    for (const name of row.usecases) {
+      if (!known.has(name)) continue;
+      const list = usedBy.get(name) ?? [];
+      if (!list.includes(row.routeId)) list.push(row.routeId);
+      usedBy.set(name, list);
+    }
+  }
+  const businessNames = [...usedBy.keys()];
+  const businessSet = new Set(businessNames);
+
+  const scopeCallers = new Map<string, string[]>();
+  for (const row of map.scopes) {
+    const callers = row.calledBy.filter(name => businessSet.has(name));
+    if (callers.length > 0 && catalog.scopes.some(scope => scope.grantId === row.grantId)) scopeCallers.set(row.grantId, callers);
+  }
+  const scopeIds = [...scopeCallers.keys()].sort((a, b) => a.localeCompare(b, 'en'));
+
+  const ruleCallers = new Map<string, string[]>();
+  for (const row of map.rules) {
+    const callers = [...new Set(row.usecases.filter(name => businessSet.has(name) || scopeCallers.has(name)))];
+    if (callers.length > 0 && catalog.rules.some(rule => rule.ruleId === row.ruleId)) ruleCallers.set(row.ruleId, callers);
+  }
+  const sharedRules = [...ruleCallers.entries()]
+    .filter(([, callers]) => callers.length >= 2)
+    .map(([ruleId]) => ruleId)
+    .sort((a, b) => a.localeCompare(b, 'en'));
+
+  const appliesOf = new Map<string, string[]>();
+  const callsOf = new Map<string, string[]>();
+  for (const [ruleId, callers] of ruleCallers) {
+    const target = callers.length >= 2 ? callsOf : appliesOf;
+    for (const name of callers) {
+      const list = target.get(name) ?? [];
+      list.push(ruleId);
+      target.set(name, list);
+    }
+  }
+  const sortIds = (ids: readonly string[] | undefined) => (ids ?? []).slice().sort((a, b) => a.localeCompare(b, 'en'));
+
+  const baseDeps = baseDependencies(moduleName, facts);
+  const scopeById = new Map(catalog.scopes.map(scope => [scope.grantId, scope]));
+  const ruleById = new Map(catalog.rules.map(rule => [rule.ruleId, rule]));
+  const journeyByName = new Map(catalog.journeys.map(item => [item.name, item]));
+  const capacityByName = new Map(catalog.capacities.map(item => [item.name, item]));
+
+  const routesOf = (names: readonly string[]): string[] => {
+    const ids: string[] = [];
+    for (const name of names) {
+      for (const routeId of usedBy.get(name) ?? []) {
+        if (!ids.includes(routeId)) ids.push(routeId);
+      }
+    }
+    return ids;
+  };
+
+  const units: MappedUsecaseUnit[] = [];
+  for (const grantId of scopeIds) {
+    const scope = scopeById.get(grantId);
+    const routeIds = routesOf(scopeCallers.get(grantId) ?? []);
+    const applies = sortIds(appliesOf.get(grantId));
+    const calls = sortIds(callsOf.get(grantId));
+    units.push({
+      name: grantId,
+      artifactType: 'l1ScopeUsecase',
+      grant: grantId,
+      entity: scope?.entity ?? '',
+      rules: { applies, calls },
+      scopes: [],
+      events: eventsFor(routeIds, routeById, facts),
+      routes: routeIds,
+      dependencies: dependencyList(baseDeps, calls, []),
+      package: renderMappedPackage({
+        facts,
+        header: [`scope ${grantId}`, `entity: ${scope?.entity ?? ''}`, scope?.sentence ?? ''],
+        routeIds,
+        routeById,
+        applies: applies.map(ruleId => ({ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' })),
+        called: calledLines(calls, [], ruleById, scopeById),
+      }),
+    });
+  }
+  for (const ruleId of sharedRules) {
+    const callers = ruleCallers.get(ruleId) ?? [];
+    const routeIds = routesOf(callers.filter(name => businessSet.has(name)));
+    units.push({
+      name: ruleId,
+      artifactType: 'l1RuleUsecase',
+      rules: { applies: [], calls: [] },
+      scopes: [],
+      events: [],
+      routes: routeIds,
+      dependencies: baseDeps,
+      package: renderMappedPackage({
+        facts,
+        header: [`rule ${ruleId}`, `entity: ${ruleById.get(ruleId)?.entity ?? ''}`, ruleById.get(ruleId)?.sentence ?? ''],
+        routeIds,
+        routeById,
+        applies: [],
+        called: [],
+      }),
+    });
+  }
+  for (const name of businessNames) {
+    const routeIds = usedBy.get(name) ?? [];
+    const scopes = sortIds(scopeIds.filter(grantId => (scopeCallers.get(grantId) ?? []).includes(name)));
+    const applies = sortIds(appliesOf.get(name));
+    const calls = sortIds(callsOf.get(name));
+    const journey = journeyByName.get(name);
+    const capacity = capacityByName.get(name);
+    const header = journey
+      ? [
+        `usecase ${name}`,
+        `kind: ${journey.kind}`,
+        `entity: ${journey.entity}`,
+        `effect: ${journey.effect}`,
+        ...journey.phrases.flatMap(phrase => [`journey ${phrase.journeyId}`, `title: ${phrase.title}`, `description: ${phrase.description}`]),
+      ]
+      : [
+        `usecase ${name}`,
+        `capability: ${capacity?.capability ?? ''}`,
+        `entity: ${capacity?.entity ?? ''}`,
+        `sentence: ${capacity?.sentence ?? ''}`,
+        `writes: ${capacity?.writes ? 'true' : 'false'}`,
+      ];
+    units.push({
+      name,
+      artifactType: 'l1Usecase',
+      rules: { applies, calls },
+      scopes,
+      events: eventsFor(routeIds, routeById, facts),
+      routes: routeIds,
+      dependencies: dependencyList(baseDeps, calls, scopes),
+      package: renderMappedPackage({
+        facts,
+        header,
+        routeIds,
+        routeById,
+        applies: applies.map(ruleId => ({ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' })),
+        called: calledLines(calls, scopes, ruleById, scopeById),
+      }),
+    });
+  }
+  return { units };
+}
+
+function ruleOwner(ruleId: string, inventory: ModuleInventory): string {
+  const listed = inventory.rules.find(rule => rule.ruleId === ruleId)?.entities ?? [];
+  if (listed.length > 0) return [...listed].sort((a, b) => a.localeCompare(b, 'en'))[0] ?? '';
+  const owners = inventory.entities.filter(entity => entity.ruleIds.includes(ruleId)).map(entity => entity.entityId);
+  return owners.sort((a, b) => a.localeCompare(b, 'en'))[0] ?? '';
+}
+
+function catalogRoute(route: InventoryRoute, byAct: ReadonlyMap<string, string>): CatalogRoute {
+  const writes = route.route.writes ?? '';
+  const out: CatalogRoute = {
+    routeId: route.routeId,
+    kind: route.route.kind,
+    writes,
+    rules: route.route.rules,
+    access: route.route.access,
+    jsdoc: route.route.jsdoc
+      ? {
+        purpose: route.route.jsdoc.purpose,
+        input: route.route.jsdoc.input,
+        processing: route.route.jsdoc.processing,
+        output: route.route.jsdoc.output,
+      }
+      : undefined,
+  };
+  if (route.route.kind !== 'cmd' || !writes) return out;
+  const dot = writes.indexOf('.');
+  if (dot <= 0) return out;
+  const usecase = byAct.get(`${writes.slice(0, dot)}\0${writes.slice(dot + 1)}`);
+  if (usecase) out.preUsecase = usecase;
+  return out;
+}
+
+function journeyUsecasesFrom(files: readonly StageUsecaseSourceFile[]): CatalogJourneyUsecase[] {
+  interface StepHit { journeyId: string; stepId: string; title: string; description: string }
+  const groups = new Map<string, { kind: string; entity: string; effect: string; hits: StepHit[] }>();
+  for (const file of files) {
+    const value = tryParse(file.text);
+    if (!value) continue;
+    const journeyId = typeof value.journeyId === 'string' ? value.journeyId : '';
+    const business = value.business;
+    if (!business || typeof business !== 'object' || Array.isArray(business)) continue;
+    const steps = (business as { steps?: unknown }).steps;
+    if (!Array.isArray(steps)) continue;
+    for (const step of steps) {
+      if (!step || typeof step !== 'object' || Array.isArray(step)) continue;
+      const row = step as Record<string, unknown>;
+      if (typeof row.stepId !== 'string' || typeof row.kind !== 'string' || typeof row.entity !== 'string') continue;
+      const effect = typeof row.effect === 'string' ? row.effect : '';
+      const key = `${row.kind}\0${row.entity}\0${effect}`;
+      const found = groups.get(key) ?? { kind: row.kind, entity: row.entity, effect, hits: [] };
+      found.hits.push({
+        journeyId,
+        stepId: row.stepId,
+        title: typeof row.title === 'string' ? row.title : '',
+        description: typeof row.description === 'string' ? row.description : '',
+      });
+      groups.set(key, found);
+    }
+  }
+  const out: CatalogJourneyUsecase[] = [];
+  for (const group of groups.values()) {
+    const counts = new Map<string, number>();
+    for (const hit of group.hits) counts.set(hit.stepId, (counts.get(hit.stepId) ?? 0) + 1);
+    let best = 0;
+    for (const count of counts.values()) if (count > best) best = count;
+    const name = [...counts.entries()]
+      .filter(([, count]) => count === best)
+      .map(([stepId]) => stepId)
+      .sort((a, b) => a.localeCompare(b, 'en'))[0] ?? '';
+    out.push({
+      name,
+      kind: group.kind,
+      entity: group.entity,
+      effect: group.effect,
+      phrases: group.hits.map(hit => ({ journeyId: hit.journeyId, title: hit.title, description: hit.description })),
+    });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name, 'en') || a.kind.localeCompare(b.kind, 'en') || a.entity.localeCompare(b.entity, 'en'));
+  return out;
+}
+
+function capacitiesFrom(inventory: ModuleInventory, facts: StageFacts): CatalogCapacity[] {
+  const byEntity = new Map(inventory.entities.map(entity => [entity.entityId, entity]));
+  const out: CatalogCapacity[] = [];
+  const seen = new Set<string>();
+  for (const port of facts.ports) {
+    const entityId = portEntity(port);
+    const entity = byEntity.get(entityId);
+    if (!entity) continue;
+    for (const fn of port.functions) {
+      if (!fn.capability) continue;
+      if (!entity.capabilities.some(item => item.name === fn.capability)) continue;
+      const key = `${entityId}\0${fn.capability}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        name: capacityName(entityId, fn.capability),
+        entity: entityId,
+        capability: fn.capability,
+        sentence: fn.sentence,
+        writes: Array.isArray(fn.writeFields),
+      });
+    }
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  return out;
+}
+
+function portEntity(port: ParsedPort): string {
+  const match = /([A-Za-z0-9_]+)Port$/u.exec(port.port);
+  return match?.[1] ?? '';
+}
+
+function capacityName(entityId: string, capability: string): string {
+  const entity = entityId.slice(0, 1).toLowerCase() + entityId.slice(1);
+  const suffix = capability.split('.').filter(part => part.length > 0).map(part => part.slice(0, 1).toUpperCase() + part.slice(1)).join('');
+  return `${entity}${suffix}`;
+}
+
+function eventsFor(
+  routeIds: readonly string[],
+  routeById: ReadonlyMap<string, CatalogRoute>,
+  facts: StageFacts,
+): StageUsecaseEvent[] {
+  const ons = new Set<string>();
+  for (const routeId of routeIds) {
+    const route = routeById.get(routeId);
+    if (route?.kind === 'cmd' && route.writes) ons.add(route.writes);
+  }
+  return facts.events.filter(event => ons.has(event.on)).map(event => ({ name: event.name, on: event.on, entity: event.entity }));
+}
+
+function dependencyList(baseDeps: readonly string[], calls: readonly string[], scopes: readonly string[]): string[] {
+  const paths = [...baseDeps];
+  for (const name of calls) paths.push(`${USECASE_FOLDER}/${name}.defs.ts`);
+  for (const grantId of scopes) paths.push(`${SCOPE_FOLDER}/${grantId}.defs.ts`);
+  return [...new Set(paths)].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+function calledLines(
+  calls: readonly string[],
+  scopes: readonly string[],
+  ruleById: ReadonlyMap<string, CatalogRule>,
+  scopeById: ReadonlyMap<string, CatalogScope>,
+): Array<{ name: string; artifactType: StageUsecaseArtifact; sentence: string }> {
+  return [
+    ...calls.map(name => ({ name, artifactType: 'l1RuleUsecase' as const, sentence: ruleById.get(name)?.sentence ?? '' })),
+    ...scopes.map(name => ({ name, artifactType: 'l1ScopeUsecase' as const, sentence: scopeById.get(name)?.sentence ?? '' })),
+  ];
+}
+
+function renderMappedPackage(input: {
+  facts: StageFacts;
+  header: string[];
+  routeIds: readonly string[];
+  routeById: ReadonlyMap<string, CatalogRoute>;
+  applies: ReadonlyArray<{ ruleId: string; sentence: string }>;
+  called: ReadonlyArray<{ name: string; artifactType: StageUsecaseArtifact; sentence: string }>;
+}): string {
+  const lines = [...input.header, ''];
+  for (const routeId of input.routeIds) {
+    const route = input.routeById.get(routeId);
+    if (!route) continue;
+    lines.push(`route ${route.routeId}`);
+    lines.push(`kind: ${route.kind}`);
+    lines.push(`writes: ${route.writes}`);
+    lines.push(`rules: ${JSON.stringify(route.rules)}`);
+    lines.push(`access: ${JSON.stringify(route.access)}`);
+    if (route.jsdoc?.purpose) lines.push(`jsdoc.purpose: ${route.jsdoc.purpose}`);
+    if (route.jsdoc?.input) lines.push(`jsdoc.input: ${route.jsdoc.input}`);
+    if (route.jsdoc?.processing) lines.push(`jsdoc.processing: ${route.jsdoc.processing}`);
+    if (route.jsdoc?.output) lines.push(`jsdoc.output: ${route.jsdoc.output}`);
+    lines.push('');
+  }
+  for (const rule of input.applies) {
+    lines.push(`rule ${rule.ruleId}`);
+    lines.push(rule.sentence);
+    lines.push('');
+  }
+  for (const call of input.called) {
+    lines.push(`call ${call.name} ${call.artifactType}`);
+    lines.push(call.sentence);
+    lines.push('');
+  }
+  for (const port of input.facts.ports) {
+    for (const fn of port.functions) {
+      lines.push(`port ${port.port}.${fn.name}`);
+      lines.push(`sentence: ${fn.sentence}`);
+      lines.push('');
+    }
+  }
+  return lines.join('\n').replace(/\n+$/u, '');
+}

@@ -6,7 +6,7 @@ import test from 'node:test';
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
 
-import { buildStageUsecases, type StageRouteUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import { applyBffMap, buildStageUsecases, buildUsecaseCatalog, type StageRouteUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 
 const MODULE = 'shelf';
 const ORPHAN = 'ORPHAN_RULE_SENTENCE_NOT_CITED';
@@ -218,3 +218,112 @@ void test('d1_482 s1: names, serves, calls, scope, order, notes and package', ()
     'derived Item.stamp is in the output of shelf.desk.readItem and no rule of that route calculates it',
   ]);
 });
+
+void test('d1_484 s1: catalog names, cmd pre-map, shared rule, scope path, unused name', () => {
+  const source = inventory();
+  source.entities = [{
+    entityId: 'Item',
+    title: 'Item',
+    description: '',
+    kind: 'record',
+    className: 'Item',
+    roleTag: '',
+    fields: [],
+    capabilities: [
+      { name: 'register.createOrAttach', description: 'Register a row.' },
+      { name: 'locate.byColumn', description: 'Locate rows.' },
+    ],
+    ruleIds: ['sharedLimit'],
+    events: [],
+    references: [],
+  }];
+  source.rules = source.rules.map(rule => rule.ruleId === 'sharedLimit' ? { ...rule, entities: ['Item'] } : rule);
+  const catalog = buildUsecaseCatalog(source, [
+    journey('stockBin', [
+      { stepId: 'keepBin', kind: 'act', entity: 'Item', effect: 'create', title: 'Keep', description: 'Keep the bin.' },
+      { stepId: 'openBin', kind: 'act', entity: 'Note', effect: 'create', title: 'Open', description: 'Open the note.' },
+    ]),
+    journey('restockBin', [
+      { stepId: 'keepBin', kind: 'act', entity: 'Item', effect: 'create', title: 'Keep again', description: 'Keep another bin.' },
+    ]),
+    journey('dropOnce', [
+      { stepId: 'dropBin', kind: 'act', entity: 'Item', effect: 'create', title: 'Drop', description: 'Drop the bin.' },
+    ]),
+    journey('shutOnce', [
+      { stepId: 'shutBin', kind: 'act', entity: 'Note', effect: 'create', title: 'Shut', description: 'Shut the note.' },
+    ]),
+    journey('peekOnce', [
+      { stepId: 'peekNote', kind: 'inspect', entity: 'Note', title: 'Peek', description: 'Peek at the note.' },
+    ]),
+  ], stageFiles().filter(file => file.path.includes('layer_3_domain')), [
+    stageFiles().find(file => file.path.endsWith('/Ports.defs.ts'))!,
+    {
+      path: `l1/${MODULE}/layer_2_application/ports/ItemPort.defs.ts`,
+      text: wrap(`{
+        "artifactType": "l1Port",
+        "artifactId": "ItemPort",
+        "data": { "functions": [
+          { "name": "register_createOrAttach", "capability": "register.createOrAttach", "params": [], "returns": "Item", "sentence": "Register a row.", "writeFields": ["title"] },
+          { "name": "locate_byColumn", "capability": "locate.byColumn", "params": [], "returns": "Item[]", "sentence": "Locate rows." }
+        ] }
+      }`),
+    },
+  ]);
+
+  const keep = catalog.journeys.find(item => item.entity === 'Item' && item.effect === 'create');
+  assert.equal(keep?.name, 'keepBin');
+  assert.equal(catalog.journeys.filter(item => item.entity === 'Item' && item.kind === 'act').length, 1);
+  assert.deepEqual(keep?.phrases.map(phrase => phrase.journeyId), ['stockBin', 'restockBin', 'dropOnce']);
+  const note = catalog.journeys.find(item => item.entity === 'Note' && item.effect === 'create');
+  assert.equal(note?.name, 'openBin');
+
+  assert.deepEqual(catalog.capacities.map(item => `${item.name}:${item.writes}`), [
+    'itemLocateByColumn:false',
+    'itemRegisterCreateOrAttach:true',
+  ]);
+  assert.equal(catalog.capacities.find(item => item.name === 'itemRegisterCreateOrAttach')?.sentence, 'Register a row.');
+  assert.equal(catalog.rules.find(rule => rule.ruleId === 'sharedLimit')?.entity, 'Item');
+  assert.deepEqual(catalog.preMap, [{ routeId: 'shelf.desk.saveItem', usecase: 'keepBin' }, { routeId: 'shelf.yard.saveItem', usecase: 'keepBin' }]);
+
+  const scope = catalog.scopes.find(item => item.grantId === 'seeOwn');
+  assert.equal(scope?.path, 'layer_2_application/usecases/scopes/seeOwn.defs.ts');
+
+  const mapped = applyBffMap(catalog, {
+    routes: [
+      { routeId: 'shelf.desk.saveItem', usecases: ['keepBin'] },
+      { routeId: 'shelf.yard.saveItem', usecases: ['openBin'] },
+      { routeId: 'shelf.desk.listItem', usecases: ['keepBin'] },
+    ],
+    rules: [
+      { ruleId: 'sharedLimit', usecases: ['keepBin', 'openBin'] },
+      { ruleId: 'localTitle', usecases: ['keepBin'] },
+    ],
+    scopes: [{ grantId: 'seeOwn', calledBy: ['keepBin'] }],
+  });
+  assert.deepEqual(mapped.units.map(unit => `${unit.artifactType}:${unit.name}`), [
+    'l1ScopeUsecase:seeOwn',
+    'l1RuleUsecase:sharedLimit',
+    'l1Usecase:keepBin',
+    'l1Usecase:openBin',
+  ]);
+  assert.equal(mapped.units.some(unit => unit.name === 'peekNote' || unit.name === 'zetaScope'), false);
+  const keepUnit = mapped.units.find(unit => unit.name === 'keepBin');
+  assert.equal(keepUnit && 'serves' in keepUnit, false);
+  assert.deepEqual(keepUnit?.routes, ['shelf.desk.saveItem', 'shelf.desk.listItem']);
+  assert.deepEqual(keepUnit?.rules.calls, ['sharedLimit']);
+  assert.deepEqual(keepUnit?.rules.applies, ['localTitle']);
+  assert.deepEqual(keepUnit?.scopes, ['seeOwn']);
+  assert.equal(keepUnit?.dependencies.includes('layer_2_application/usecases/scopes/seeOwn.defs.ts'), true);
+  assert.equal(keepUnit?.dependencies.includes('layer_2_application/usecases/sharedLimit.defs.ts'), true);
+  assert.deepEqual(keepUnit?.events, [{ name: 'itemCreated', on: 'Item.create', entity: 'Item' }]);
+  const openUnit = mapped.units.find(unit => unit.name === 'openBin');
+  assert.deepEqual(openUnit?.rules.calls, ['sharedLimit']);
+  assert.deepEqual(openUnit?.events, [{ name: 'itemCreated', on: 'Item.create', entity: 'Item' }]);
+});
+
+function journey(journeyId: string, steps: Array<Record<string, string>>): { path: string; text: string } {
+  return {
+    path: `l4/${MODULE}/journeys/${journeyId}.defs.ts`,
+    text: wrap(JSON.stringify({ journeyId, business: { steps } })),
+  };
+}
