@@ -392,6 +392,7 @@ function countTest(title: string, fn: AdapterFunction, record: string, leaves: r
 
 function updateTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
   const row = rowOf(leaves, 90);
+  const conflict = rowOf(leaves, 100);
   const target = (fn.writes ?? []).find(path => path !== 'id' && path !== 'version')
     ?? leaves.find(leaf => leaf.name !== 'id' && leaf.name !== 'version')?.name
     ?? 'id';
@@ -416,7 +417,7 @@ ${unchanged}
 });
 
 test(${JSON.stringify(`${title} a second write with the same version is 409`)}, { skip: !optedIn && skipReason }, async () => {
-  const input = ${cast(record, row)};
+  const input = ${cast(record, conflict)};
   await insertSql(input as unknown as Record<string, unknown>);
   await adapter.${fn.function}(input.id, input.version, ${patchText});
   await assert.rejects(() => adapter.${fn.function}(input.id, input.version, ${patchText}), (error: unknown) => error instanceof AppError && error.statusCode === 409);

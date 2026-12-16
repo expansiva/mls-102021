@@ -129,6 +129,16 @@ test('ledger tdm adapter tests compile, skip without the database, and a second 
         assert.match(source, /a second write with the same version is 409/u);
         assert.match(source, /statusCode === 409/u);
         assert.match(source, /a missing id is 404/u);
+        const blocks = source.split(/\ntest\(/u).slice(1);
+        const seededIds = (block: string): string[] => [...block.matchAll(/"id":"(00000000-0000-4000-8000-[0-9a-f]+)"/gu)].map(match => match[1] ?? '');
+        const all = blocks.flatMap(seededIds);
+        assert.equal(new Set(all).size, all.length, `${name} repeats a seeded id: ${all.join(',')}`);
+        const conflict = blocks.find(block => block.includes('same version is 409'));
+        assert.ok(conflict, name);
+        const conflictIds = seededIds(conflict ?? '');
+        assert.equal(conflictIds.length, 1, name);
+        const others = blocks.filter(block => block !== conflict).flatMap(seededIds);
+        assert.equal(others.includes(conflictIds[0] ?? ''), false, name);
       }
       const names = [...source.matchAll(/^test\((.+),/gmu)].map(match => match[1] ?? '');
       titles.set(name, names);
