@@ -25,45 +25,10 @@ const fieldSchema = {
 export const WRITE_STAGE_USECASE_PARAMETERS = {
   type: 'object',
   additionalProperties: false,
-  required: ['input', 'output', 'serveMap', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction'],
+  required: ['input', 'output', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction'],
   properties: {
     input: { type: 'array', items: fieldSchema },
     output: { type: 'array', items: fieldSchema },
-    serveMap: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['routeId', 'args', 'output'],
-        properties: {
-          routeId: { type: 'string' },
-          args: {
-            type: 'array',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: ['param', 'field'],
-              properties: {
-                param: { type: 'string' },
-                field: { type: 'string' },
-              },
-            },
-          },
-          output: {
-            type: 'array',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: ['leaf', 'field'],
-              properties: {
-                leaf: { type: 'string' },
-                field: { type: 'string' },
-              },
-            },
-          },
-        },
-      },
-    },
     reads: {
       type: 'array',
       items: {
@@ -153,25 +118,6 @@ export interface StageUsecaseField {
   required: boolean;
 }
 
-/** One route parameter mapped to an `input` field. Read by stage 4. */
-export interface StageUsecaseServeArg {
-  param: string;
-  field: string;
-}
-
-/** One route output leaf mapped to an `output` field. Read by stage 4. */
-export interface StageUsecaseServeLeaf {
-  leaf: string;
-  field: string;
-}
-
-/** One served route. Read by stage 4. */
-export interface StageUsecaseServe {
-  routeId: string;
-  args: StageUsecaseServeArg[];
-  output: StageUsecaseServeLeaf[];
-}
-
 /** A port read. Read by stage 5. */
 export interface StageUsecaseRead {
   port: string;
@@ -218,7 +164,6 @@ export interface StageUsecaseError {
 export interface StageUsecaseAnswer {
   input: StageUsecaseField[];
   output: StageUsecaseField[];
-  serveMap: StageUsecaseServe[];
   reads: StageUsecaseRead[];
   writes: StageUsecaseWrite[];
   calls: StageUsecaseCall[];
@@ -236,13 +181,6 @@ export interface StageUsecaseGatePort {
   writeFields?: readonly string[];
 }
 
-/** Parameters and output leaves of one served route. Read by stage 3 (the gate). */
-export interface StageUsecaseGateRoute {
-  routeId: string;
-  params: readonly string[];
-  leaves: readonly string[];
-}
-
 /** Whether an `applies` rule refuses, calculates, or both. Read by stage 3 (the gate). */
 export interface StageUsecaseAppliesFact {
   ruleId: string;
@@ -257,13 +195,13 @@ export interface StageUsecaseGateFacts {
   fixedCodes: readonly string[];
   /** Rule ids of the module. */
   moduleRuleIds: readonly string[];
-  /** HTTP parameter names. A rule or scope use case cannot take one as input. */
-  routeParams: readonly string[];
-  routes: readonly StageUsecaseGateRoute[];
   applies: readonly StageUsecaseAppliesFact[];
 }
 
-const MODEL_KEYS = ['input', 'output', 'serveMap', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction'] as const;
+const MODEL_KEYS = ['input', 'output', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction'] as const;
+
+/** HTTP form on an internal use case. An id is data and is allowed. */
+const HTTP_FORM = new Set(['page', 'pageSize', 'hasMore', 'offset', 'version', 'items']);
 
 const CODE_KEYS = ['artifactType', 'name', 'serves', 'rules', 'scopes', 'grant', 'entity', 'events', 'dependencies', 'schemaVersion'] as const;
 
@@ -328,47 +266,10 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
   }
 
   if (unit.artifactType !== 'l1Usecase') {
-    if (answer.serveMap.length > 0) errors.push('serveMap must be empty; this use case serves no route');
-    const params = new Set(facts.routeParams);
-    for (const field of answer.input) {
-      if (params.has(field.name)) errors.push(`input ${field.name} is a route parameter; a rule or scope use case takes ids or data only`);
-    }
-  } else {
-    const byRoute = new Map<string, StageUsecaseServe[]>();
-    for (const entry of answer.serveMap) {
-      const list = byRoute.get(entry.routeId) ?? [];
-      list.push(entry);
-      byRoute.set(entry.routeId, list);
-    }
-    const outputNames = new Set(answer.output.map(field => field.name));
-    const inputNames = new Set(answer.input.map(field => field.name));
-    const serves = 'serves' in unit ? unit.serves : [];
-    for (const routeId of serves) {
-      const entries = byRoute.get(routeId) ?? [];
-      if (entries.length === 0) {
-        errors.push(`route ${routeId} has no serveMap entry`);
-        continue;
+    for (const field of [...answer.input, ...answer.output]) {
+      if (HTTP_FORM.has(field.name)) {
+        errors.push(`field ${field.name} is HTTP form; an internal use case takes ids or data, not page, pageSize, hasMore, offset, version or a list envelope`);
       }
-      if (entries.length > 1) errors.push(`route ${routeId} has more than one serveMap entry`);
-      const entry = entries[0];
-      if (!entry) continue;
-      const route = facts.routes.find(item => item.routeId === routeId);
-      const params = route?.params ?? [];
-      const leaves = route?.leaves ?? [];
-      if (!route) errors.push(`route ${routeId} has no parameter or leaf list in the facts`);
-      for (const param of params) {
-        const mapped = entry.args.find(item => item.param === param);
-        if (!mapped) errors.push(`route ${routeId} parameter ${param} has no args entry`);
-        else if (!inputNames.has(mapped.field)) errors.push(`route ${routeId} maps ${param} to ${mapped.field}, which is not an input field`);
-      }
-      for (const leaf of leaves) {
-        const mapped = entry.output.find(item => item.leaf === leaf);
-        if (!mapped) errors.push(`route ${routeId} leaf ${leaf} has no output entry`);
-        else if (!outputNames.has(mapped.field)) errors.push(`route ${routeId} maps ${leaf} to ${mapped.field}, which is not an output field`);
-      }
-    }
-    for (const entry of answer.serveMap) {
-      if (!serves.includes(entry.routeId)) errors.push(`serveMap route ${entry.routeId} is not a route this use case serves`);
     }
   }
 

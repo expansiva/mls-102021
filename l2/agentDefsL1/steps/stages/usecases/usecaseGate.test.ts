@@ -36,8 +36,6 @@ function facts(): StageUsecaseGateFacts {
     ],
     fixedCodes: ['missing'],
     moduleRuleIds: ['titleRule', 'sharedLimit'],
-    routeParams: ['id'],
-    routes: [{ routeId: 'shelf.desk.saveItem', params: ['id'], leaves: ['title'] }],
     applies: [{ ruleId: 'titleRule', refuses: true, calculates: true }],
   };
 }
@@ -49,11 +47,6 @@ function good(): StageUsecaseAnswer {
       { name: 'title', type: 'string', required: true },
     ],
     output: [{ name: 'title', type: 'string', required: true }],
-    serveMap: [{
-      routeId: 'shelf.desk.saveItem',
-      args: [{ param: 'id', field: 'id' }],
-      output: [{ leaf: 'title', field: 'title' }],
-    }],
     reads: [{ port: 'ItemPort', function: 'read_byId', args: ['id'] }],
     writes: [{ port: 'ItemPort', function: 'update', fields: ['title'] }],
     calls: [
@@ -124,16 +117,24 @@ test('each refusal names what to fix', () => {
     package: '',
   };
   const ruleAnswer = good();
-  ruleAnswer.serveMap = [{ routeId: 'shelf.desk.saveItem', args: [], output: [] }];
-  ruleAnswer.input = [{ name: 'id', type: 'string', required: true }];
+  ruleAnswer.input = [{ name: 'assetId', type: 'string', required: true }];
   ruleAnswer.calls = [];
   ruleAnswer.writes = [];
   ruleAnswer.transaction = false;
   ruleAnswer.checks = [{ code: 'missing', category: 'notFound', when: 'absent' }];
   ruleAnswer.computes = [];
   ruleAnswer.errors = [];
-  cases.push({ label: 'serveMap', unit: ruleUnit, answer: ruleAnswer, match: /serveMap must be empty/ });
-  cases.push({ label: 'route param', unit: ruleUnit, answer: { ...ruleAnswer, serveMap: [] }, match: /input id is a route parameter/ });
+  const idOk = checkStageUsecase(ruleUnit, base, ruleAnswer);
+  assert.deepEqual(idOk, [], `internal id should pass: ${idOk.join('; ')}`);
+  const paged = good();
+  paged.input = [{ name: 'page', type: 'number', required: true }];
+  paged.calls = [];
+  paged.writes = [];
+  paged.transaction = false;
+  paged.checks = [{ code: 'missing', category: 'notFound', when: 'absent' }];
+  paged.computes = [];
+  paged.errors = [];
+  cases.push({ label: 'page', unit: ruleUnit, answer: paged, match: /field page is HTTP form/ });
 
   const noCheck = good();
   noCheck.checks = [{ code: 'missing', category: 'notFound', when: 'the row is absent' }];
@@ -162,18 +163,6 @@ test('each refusal names what to fix', () => {
   ];
   cases.push({ label: 'http', answer: http, match: /names an HTTP status/ });
 
-  const missingRoute = good();
-  missingRoute.serveMap = [];
-  cases.push({ label: 'serve', answer: missingRoute, match: /shelf.desk.saveItem has no serveMap entry/ });
-
-  const missingArg = good();
-  missingArg.serveMap = [{ routeId: 'shelf.desk.saveItem', args: [], output: [{ leaf: 'title', field: 'title' }] }];
-  cases.push({ label: 'args', answer: missingArg, match: /parameter id has no args entry/ });
-
-  const missingLeaf = good();
-  missingLeaf.serveMap = [{ routeId: 'shelf.desk.saveItem', args: [{ param: 'id', field: 'id' }], output: [] }];
-  cases.push({ label: 'leaf', answer: missingLeaf, match: /leaf title has no output entry/ });
-
   const noTx = good();
   noTx.transaction = false;
   cases.push({ label: 'transaction', answer: noTx, match: /set transaction to true/ });
@@ -194,7 +183,6 @@ test('each refusal names what to fix', () => {
     package: '',
   };
   const scopeAnswer = good();
-  scopeAnswer.serveMap = [];
   scopeAnswer.input = [{ name: 'rowId', type: 'string', required: true }];
   scopeAnswer.calls = [];
   scopeAnswer.writes = [];

@@ -36,13 +36,22 @@ interface UsecaseJob {
   deferred: string[];
 }
 
+interface UnitAttempt {
+  n: number;
+  errors: string[];
+  cost: number;
+  model: string;
+}
+
 interface UnitRow {
   name: string;
   model: string;
   cost: number;
   calls: number;
   gate: 'accepted' | 'refused' | 'deferred';
+  /** Last attempt. Each attempt stays in `attempts`. */
   errors: string[];
+  attempts: UnitAttempt[];
 }
 
 interface Stage3Report {
@@ -273,11 +282,6 @@ function gateFacts(inventory: ModuleInventory, units: readonly StageUsecaseUnit[
     ports,
     fixedCodes: fixedCodes(unit.package),
     moduleRuleIds: inventory.rules.map(rule => rule.ruleId),
-    routeParams: [...new Set(inventory.routes.flatMap(route => typeNames(route.route.input)))],
-    routes: ('serves' in unit ? unit.serves : []).map(routeId => {
-      const route = inventory.routes.find(item => item.routeId === routeId);
-      return { routeId, params: route ? typeNames(route.route.input) : [], leaves: route ? typeNames(route.route.output) : [] };
-    }),
     applies: unit.rules.applies.map(ruleId => {
       const text = inventory.rules.find(rule => rule.ruleId === ruleId)?.text ?? '';
       const calculates = derivedMention(text, unit.package);
@@ -321,16 +325,6 @@ function derivedMention(text: string, packText: string): boolean {
     if (new RegExp(`\\b${match[1].replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\b`, 'u').test(text)) return true;
   }
   return false;
-}
-
-function typeNames(text: string): string[] {
-  const names: string[] = [];
-  const pattern = /(?:^|[{,;\n])\s*([A-Za-z_][A-Za-z0-9_]*)\s*\??\s*:/gu;
-  for (const match of text.matchAll(pattern)) {
-    const name = match[1] ?? '';
-    if (name && !names.includes(name)) names.push(name);
-  }
-  return names;
 }
 
 function unwrittenCalls(unit: StageUsecaseUnit, units: readonly StageUsecaseUnit[], written: ReadonlySet<string>, calls: readonly string[]): string[] {
@@ -417,7 +411,6 @@ function renderDef(project: number, moduleName: string, unit: StageUsecaseUnit, 
     dependencies: unit.dependencies.map(path => qualifyDependency(project, moduleName, path)),
     input: answer.input,
     output: answer.output,
-    serveMap: answer.serveMap,
     reads: answer.reads,
     writes: answer.writes,
     calls: answer.calls,
@@ -467,6 +460,7 @@ async function recordAccepted(project: number, moduleName: string, rel: string, 
 async function remember(job: UsecaseJob, model: string, spent: number, gate: UnitRow['gate'], errors: string[]): Promise<void> {
   const report = await readReport(job.project, job.module);
   const units = report?.units ? [...report.units] : [];
+  const attempt = { n: job.attempt, errors: [...errors], cost: spent, model };
   const row = units.find(item => item.name === job.unit);
   if (row) {
     row.model = model || row.model;
@@ -474,8 +468,9 @@ async function remember(job: UsecaseJob, model: string, spent: number, gate: Uni
     row.calls += 1;
     row.gate = gate;
     row.errors = errors;
+    row.attempts = [...(row.attempts ?? []), attempt];
   } else {
-    units.push({ name: job.unit, model, cost: spent, calls: 1, gate, errors });
+    units.push({ name: job.unit, model, cost: spent, calls: 1, gate, errors, attempts: [attempt] });
   }
   const cost = units.reduce((sum, item) => sum + item.cost, 0);
   await writeReport(job.project, job.module, { ...blankReport(job.module, report), units, cost });

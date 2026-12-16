@@ -157,9 +157,9 @@ function stagesDoc(files: Record<string, StoredFile>): StagesDocument {
   return JSON.parse(file.content) as StagesDocument;
 }
 
-function report(files: Record<string, StoredFile>): { cost: number; calls: number; notes: string[]; units: Array<{ name: string; gate: string; calls: number; errors: string[] }> } {
+function report(files: Record<string, StoredFile>): { cost: number; calls: number; notes: string[]; units: Array<{ name: string; gate: string; calls: number; errors: string[]; attempts?: Array<{ n: number; errors: string[]; cost: number; model: string }> }> } {
   const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })];
-  return JSON.parse(file.content) as { cost: number; calls: number; notes: string[]; units: Array<{ name: string; gate: string; calls: number; errors: string[] }> };
+  return JSON.parse(file.content) as { cost: number; calls: number; notes: string[]; units: Array<{ name: string; gate: string; calls: number; errors: string[]; attempts?: Array<{ n: number; errors: string[]; cost: number; model: string }> }> };
 }
 
 async function recorded(files: Record<string, StoredFile>, stage1: string, stage2: string, stage3?: { unitsDone: string[]; complete: boolean }): Promise<void> {
@@ -197,7 +197,6 @@ function emptyAnswer(): StageUsecaseAnswer {
   return {
     input: [],
     output: [],
-    serveMap: [],
     reads: [],
     writes: [],
     calls: [],
@@ -262,7 +261,13 @@ test('d1_482 s3: a refusal is repaired once', async () => {
   await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), repair!.step as mls.msg.AIAgentStep, 4);
   const fixed = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(repair!.step as mls.msg.AIAgentStep, emptyAnswer()), 5);
   assert.equal(fixed.find(intent => intent.type === 'update-status')?.status, 'completed');
-  assert.equal(report(host.files).units.find(unit => unit.name === 'seeOwn')?.calls, 2);
+  const seeOwnRow = report(host.files).units.find(unit => unit.name === 'seeOwn');
+  assert.equal(seeOwnRow?.calls, 2);
+  assert.equal(seeOwnRow?.attempts?.length, 2);
+  assert.equal(seeOwnRow?.attempts?.[0]?.n, 1);
+  assert.equal((seeOwnRow?.attempts?.[0]?.errors.length ?? 0) > 0, true);
+  assert.deepEqual(seeOwnRow?.attempts?.[1]?.errors, []);
+  assert.equal(seeOwnRow?.attempts?.[0]?.errors.join('\n') === seeOwnRow?.attempts?.[1]?.errors.join('\n'), false);
   assert.ok(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'seeOwn', extension: '.defs.ts' })]);
 });
 

@@ -3,11 +3,15 @@
 <!-- x-tool-strict: true -->
 You write one use-case body. Answer only with the tool `writeStageUsecase`.
 
-The package says which of the three kinds this call is.
+The package says which of the three kinds this call is. It also gives the journey step (kind, entity, effect, title, description) or the capability (sentence and whether it writes), the routes that call this use case, the rules in `applies`, the use cases in `calls` and `scopes`, the ports and the entities.
 
-- `l1Usecase`: one operation. It serves the routes in the package. `serveMap` has one entry per route. `args` is a list of `{ param, field }`: each route parameter to an `input` field. `output` is a list of `{ leaf, field }`: each route leaf to an `output` field.
-- `l1RuleUsecase`: one shared rule. It is internal. `serveMap` is empty. `input` is ids or data, never a route parameter.
-- `l1ScopeUsecase`: one custom grant. It is internal. It says which records of the grant entity the session may see. It is the only kind that reads the actor (`actor`, `actor.*` or `sessionActor`). `serveMap` is empty. `input` is ids or data, never a route parameter and never the actor.
+Routes are context for how the use case is used. Do not map a route. `input` and `output` are the business fields. The controller projects them onto the route.
+
+- `l1Usecase`: one business operation. It has no route and no page.
+- `l1RuleUsecase`: one shared rule. It is internal. `input` and `output` are ids or data.
+- `l1ScopeUsecase`: one custom grant. It is internal. It says which records of the grant entity the session may see. It is the only kind that reads the actor (`actor`, `actor.*` or `sessionActor`). `input` and `output` are ids or data, never the actor.
+
+An internal use case may take an id. It does not take HTTP form: `page`, `pageSize`, `hasMore`, `offset`, `version`, or a list envelope (`items`).
 
 A rule in `rules.applies` is applied here. When that rule refuses, add a `checks` entry whose `code` is the rule id. When that rule calculates, add a `computes` entry whose `from` is the rule id.
 
@@ -25,4 +29,4 @@ A rule in `rules.calls` and a grant in `scopes` are used only by calling that us
 
 Every list is present. An unused list is `[]`.
 
-Do not write `artifactType`, the name, `serves`, `rules`, `scopes`, `grant`, `entity`, `events`, `dependencies` or `schemaVersion`.
+Do not write `artifactType`, the name, `serves`, `serveMap`, `rules`, `scopes`, `grant`, `entity`, `events`, `dependencies` or `schemaVersion`.
