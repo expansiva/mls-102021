@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { installStudio, seed } from '/_102021_/l2/helpers/l1Defs/d1Legacy/d1TestHost.js';
 import { createAgent } from '/_102021_/l2/agentReplayDecision/agentReplayDecision.js';
-import { packMessage, parsePackNumber, parseReplayFile, replaySummary } from '/_102021_/l2/agentReplayDecision/replayPack.js';
+import { packMessage, parsePackNumber, parseReplayFile, parseReplayRequest, replaySummary } from '/_102021_/l2/agentReplayDecision/replayPack.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEXT = readFileSync(path.join(HERE, 'replay420.json'), 'utf8');
@@ -83,6 +83,25 @@ void test('the pack number of the invocation is read, and a missing or out of ra
   for (const text of ['', '@@agentReplayDecision', '0', '6', 'x', '1.5']) assert.throws(() => parsePackNumber(text, 5), /pack number from 1 to 5/u);
 });
 
+const COUNTS = { replay420: 4, replay485: 4 };
+
+void test('parseReplayRequest picks the file: a bare pack stays on replay420, and 485 <n> is replay485', () => {
+  assert.deepEqual(parseReplayRequest('2', COUNTS), { file: 'replay420', pack: 2 });
+  assert.deepEqual(parseReplayRequest('@@agentReplayDecision 2', COUNTS), { file: 'replay420', pack: 2 });
+  assert.deepEqual(parseReplayRequest('485 3', COUNTS), { file: 'replay485', pack: 3 });
+  assert.deepEqual(parseReplayRequest('@@agentReplayDecision 485 3', COUNTS), { file: 'replay485', pack: 3 });
+  for (const text of ['485', '485 0', '485 5', '0']) assert.throws(() => parseReplayRequest(text, COUNTS), /@@agentReplayDecision 485 <pack>/u);
+});
+
+void test('pack 4 of replay485.json is sent as state and questions only', () => {
+  const replay = parseReplayFile(readFileSync(path.join(HERE, 'replay485.json'), 'utf8'));
+  const message = packMessage(replay.packs[3]);
+  const sent = JSON.parse(message) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(sent).sort(), ['questions', 'state']);
+  assert.equal(message.includes('goldIndex'), false);
+  assert.equal(message.includes('"accepted"'), false);
+});
+
 function context(content: string): mls.msg.ExecutionContext {
   return { message: { orderAt: 'msg-1', threadId: 'thread-1', content, senderId: 'u' }, task: { PK: 'task-1' } } as unknown as mls.msg.ExecutionContext;
 }
@@ -99,7 +118,23 @@ void test('the agent sends the marker as system and the pack as the last user me
   assert.deepEqual(add.request.inputAI.map(item => item.type), ['system', 'human']);
   assert.equal(add.request.inputAI[0].content.split('\n')[0], '<!-- modelType: decision -->');
   assert.equal(add.request.inputAI[1].content, packMessage(REPLAY.packs[1]));
+  assert.deepEqual(add.request.longTermMemory, { pack: '2', file: 'replay420' });
   await assert.rejects(() => agent.beforePromptImplicit!(meta, context('@@agentReplayDecision'), '@@agentReplayDecision'), /pack number/u);
+});
+
+void test('485 <n> sends that pack of replay485 and remembers the file', async () => {
+  const host = installStudio(102021);
+  const text485 = readFileSync(path.join(HERE, 'replay485.json'), 'utf8');
+  const replay485 = parseReplayFile(text485);
+  seed(host, { project: 102021, level: 2, folder: 'agentReplayDecision', shortName: 'prompt', extension: '.md' }, PROMPT, 'prompt');
+  seed(host, { project: 102021, level: 2, folder: 'agentReplayDecision', shortName: 'replay485', extension: '.json' }, text485, 'replay485');
+  const agent = createAgent();
+  const meta = { agentName: 'agentReplayDecision', agentProject: 102021, agentFolder: 'agentReplayDecision', agentDescription: 'x', visibility: 'public' } as const;
+  const intents = await agent.beforePromptImplicit!(meta, context('@@agentReplayDecision 485 3'), '@@agentReplayDecision 485 3');
+  const add = intents[0] as mls.msg.AgentIntentAddMessageAI;
+  assert.equal(add.request.inputAI[1].content, packMessage(replay485.packs[2]));
+  assert.deepEqual(add.request.longTermMemory, { pack: '3', file: 'replay485' });
+  await assert.rejects(() => agent.beforePromptImplicit!(meta, context('@@agentReplayDecision 485'), '@@agentReplayDecision 485'), /485 <pack>/u);
 });
 
 void test('the summary counts the answers, the ones without an index and the refused', () => {
