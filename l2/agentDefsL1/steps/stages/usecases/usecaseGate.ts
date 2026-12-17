@@ -490,8 +490,10 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
   if (facts.internalRules) {
     for (const ruleId of facts.internalRules) {
       if (unit.artifactType === 'l1RuleUsecase' && unit.name === ruleId) continue;
+      // `computes.from` may name a use case the answer calls, and the internal of a rule is named by the rule id: when the answer calls it, that `from` uses its result and is not a copy.
+      const callsIt = answer.calls.some(call => call.usecase === ruleId);
       const copied = answer.checks.some(check => check.code === ruleId)
-        || answer.computes.some(compute => compute.from === ruleId);
+        || (!callsIt && answer.computes.some(compute => compute.from === ruleId));
       if (!copied) continue;
       // The repair must not make the model drop the rule of this unit to obey: it names what to keep and what to remove.
       if (unit.artifactType === 'l1RuleUsecase') {

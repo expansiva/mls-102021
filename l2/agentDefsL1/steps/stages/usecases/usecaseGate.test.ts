@@ -840,3 +840,23 @@ test('s9 r3: the repair for a copied rule inside an internal rule says to keep t
   assert.ok(errors.includes('keep the rule of this unit (titleRule); remove only the copy of sharedLimit, which has its own internal use case'), errors.join('; '));
   assert.equal(errors.some(line => line.includes('call it, do not copy it')), false, 'an internal rule unit gets the keep-and-remove message, not the call-it message');
 });
+
+test('s9 r4: a compute that names the internal the answer calls is not a copy; without the call it is, and a check with the rule code always is', () => {
+  const base = facts();
+  const factsWith: StageUsecaseGateFacts = { ...base, internalRules: ['sharedLimit'], fixedCodes: [...base.fixedCodes, 'sharedLimit'] };
+  const unit = routeUnit();
+  unit.rules = { applies: [], calls: ['sharedLimit'] };
+  unit.scopes = [];
+  const base1 = quiet(good());
+  base1.input = [{ name: 'id', type: 'string', required: true }];
+  base1.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['id'] }];
+  const viaCall = { ...base1, calls: [{ usecase: 'sharedLimit', args: ['id'] }], computes: [{ field: 'title', from: 'sharedLimit', formula: 'the result of the called use case' }] };
+  const accepted = checkStageUsecase(unit, factsWith, viaCall);
+  assert.equal(accepted.some(line => line.includes('has an internal use case')), false, accepted.join('; '));
+  const noCall = { ...base1, calls: [], computes: [{ field: 'title', from: 'sharedLimit', formula: 'copied calculation' }] };
+  const refused = checkStageUsecase(unit, factsWith, noCall);
+  assert.equal(refused.some(line => line === 'rule sharedLimit has an internal use case; call it, do not copy it'), true, refused.join('; '));
+  const checkCopy = { ...viaCall, checks: [{ code: 'sharedLimit', category: 'ruleViolation', when: 'copied' }] };
+  const copyErrors = checkStageUsecase(unit, factsWith, checkCopy);
+  assert.equal(copyErrors.some(line => line === 'rule sharedLimit has an internal use case; call it, do not copy it'), true, 'a check with the rule code is a copy even when the answer also calls the internal');
+});
