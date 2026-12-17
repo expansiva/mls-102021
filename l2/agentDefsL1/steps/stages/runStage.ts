@@ -74,6 +74,7 @@ export type StageRunner = (request: StageRunRequest) => Promise<StageRunResult>;
  * Stage 3 lives in `runEndpoints`: code writes the endpoint defs, then one model step per route.
  * Stage 4 lives in `runCases`: one list call, then one body call per new use case.
  * Stage 5 lives in `runPersistence`: code only.
+ * Stage 6 lives in `runAssembly`: code only.
  */
 export async function runStage1(request: StageRunRequest): Promise<StageRunResult> {
   const { runDomainStage1 } = await import('/_102021_/l2/agentDefsL1/steps/stages/domain/runDomain.js');
@@ -104,7 +105,13 @@ export async function runStage5(request: StageRunRequest): Promise<StageRunResul
   return runPersistenceStage5(request);
 }
 
-const runners = new Map<number, StageRunner>([[1, runStage1], [2, runStage2], [3, runStage3], [4, runStage4], [5, runStage5]]);
+/** Stage 6. The assembly writer lives in `runAssembly`: code only. Read by `/stage 6`. */
+export async function runStage6(request: StageRunRequest): Promise<StageRunResult> {
+  const { runAssemblyStage6 } = await import('/_102021_/l2/agentDefsL1/steps/stages/assembly/runAssembly.js');
+  return runAssemblyStage6(request);
+}
+
+const runners = new Map<number, StageRunner>([[1, runStage1], [2, runStage2], [3, runStage3], [4, runStage4], [5, runStage5], [6, runStage6]]);
 
 /** Tests replace a stage writer and restore it. Production keeps `runStage1` on stage 1. */
 export function bindStageRunner(stage: number, runner: StageRunner | undefined): () => void {
