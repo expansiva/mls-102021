@@ -24,7 +24,7 @@ export function ticketDeskFiles(project: number): StageFixtureFile[] {
   if (!('source' in table) || !('source' in adapter)) throw new Error('ticketDesk fixture did not render');
   return [
     { folder: `${moduleName}/layer_3_domain/entities`, shortName: 'Ticket', content: plain({
-      schemaVersion: '2026-12-17-l1-domain-v2', artifactType: 'l1DomainEntity', artifactId: 'Ticket', moduleName, status: 'pending', dependencies: [],
+      schemaVersion: '2026-12-17-l1-domain-v2', artifactType: 'l1DomainEntity', artifactId: 'Ticket', moduleName, status: 'pending', dependencies: [`_${project}_/l4/ontology/tdm.defs.ts`, `_${project}_/l4/${moduleName}/ontology/Ticket.defs.ts`],
       data: { storage: 'table', fields: [{ path: 'id', writtenBy: 'system' }, { path: 'version', writtenBy: 'system' }, { path: 'title', writtenBy: 'module' }] },
     }) },
     { folder: `${moduleName}/layer_3_domain`, shortName: 'errors', content: plain({
