@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import type { EndpointAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
 import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
 import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
@@ -44,8 +45,9 @@ void test('frota fixture: one endpoint def per page, a valid authority map, stab
   const stage1 = files.filter(file => file.path.includes('/layer_3_domain/') || file.path.endsWith('/access.defs.ts'));
   const stage2 = files.filter(file => file.path.includes('/ports/'));
   const plan = buildEndpointRequests(inventory, stage1, stage2);
-  const written = writeEndpointFiles(inventory.moduleName, plan, inventory.grants, stage1, stage2);
-  const again = writeEndpointFiles(inventory.moduleName, plan, inventory.grants, stage1, stage2);
+  const answers = answersFor(plan.routes.map(route => route.routeId));
+  const written = writeEndpointFiles(inventory.moduleName, plan, inventory.grants, stage1, stage2, answers);
+  const again = writeEndpointFiles(inventory.moduleName, plan, inventory.grants, stage1, stage2, answers);
   assert.deepEqual(again.map(file => file.content), written.map(file => file.content));
 
   const pages = [...new Set(plan.routes.map(route => route.pageId))].sort();
@@ -59,11 +61,14 @@ void test('frota fixture: one endpoint def per page, a valid authority map, stab
     assert.deepEqual(loaded.definition, parseDefinition(file.content));
     if (!file.path.endsWith('authorityMap.defs.ts')) {
       assert.deepEqual(validateL1Endpoint(loaded.definition), []);
+      const pageRoutes = plan.routes.filter(route => file.path.endsWith(`/${route.pageId}.defs.ts`));
+      assert.deepEqual(loaded.definition.routes.map((route: { route: string }) => route.route), pageRoutes.map(route => route.routeId));
       for (const route of loaded.definition.routes) {
-        assert.equal(route.status, 'needs');
-        assert.deepEqual(route.calls, []);
-        assert.deepEqual(route.authority, []);
-        assert.deepEqual(route.gaps, []);
+        assert.equal(route.function, route.route.replaceAll('.', '_'));
+        assert.deepEqual(route.usecases, []);
+        assert.equal(route.needs.length, 2);
+        assert.equal('gaps' in route, false);
+        assert.equal('calls' in route, false);
       }
     }
   }
@@ -101,10 +106,48 @@ void test('a module without an access file still maps the grants named on its ro
       divergences: [],
     }],
   };
-  const written = writeEndpointFiles('bins', plan, [{ grantId: 'seeBins', actorRef: 'clerk' }], stage1, []);
+  const written = writeEndpointFiles('bins', plan, [{ grantId: 'seeBins', actorRef: 'clerk' }], stage1, [], answersFor(['bins.desk.list']));
   assert.equal(written.length, 2);
   const map = parseDefinition(written[1].content) as { data: { entries: unknown[] } };
   assert.deepEqual(map.data.entries, [{ grantId: 'seeBins', actorRef: 'clerk' }]);
   const endpoint = parseDefinition(written[0].content);
   assert.deepEqual(validateL1Endpoint(endpoint), []);
+  const route = (endpoint as { routes: Array<{ function: string; needs: string[]; usecases: string[] }> }).routes[0];
+  assert.equal(route?.function, 'bins_desk_list');
+  assert.deepEqual(route?.usecases, []);
+  assert.equal(route?.needs.length, 2);
 });
+
+void test('d1_490 s1a r2: a route with no answer is left out, and an answer without needs is refused', () => {
+  const files = readTree(FROTA);
+  const inventory = inventoryFromFiles(files);
+  const stage1 = files.filter(file => file.path.includes('/layer_3_domain/') || file.path.endsWith('/access.defs.ts'));
+  const stage2 = files.filter(file => file.path.includes('/ports/'));
+  const plan = buildEndpointRequests(inventory, stage1, stage2);
+  const none = writeEndpointFiles(inventory.moduleName, plan, inventory.grants, stage1, stage2, new Map());
+  assert.deepEqual(none.map(file => file.path.includes('http_controllers/')), [false], 'no page def without an answer; only the authority map');
+  const first = plan.routes[0];
+  assert.ok(first);
+  const one = writeEndpointFiles(inventory.moduleName, plan, inventory.grants, stage1, stage2, answersFor([first.routeId]));
+  const page = one.find(file => file.path.endsWith(`/${first.pageId}.defs.ts`));
+  assert.ok(page);
+  const routes = (parseDefinition(page.content) as { routes: Array<{ route: string; needs: string[] }> }).routes;
+  assert.deepEqual(routes.map(route => route.route), [first.routeId], 'only the answered route is in the page def');
+  assert.ok(routes.every(route => route.needs.length >= 1));
+  const empty = new Map<string, EndpointAnswer>([[first.routeId, { needs: [], gaps: [] }]]);
+  assert.throws(() => writeEndpointFiles(inventory.moduleName, plan, inventory.grants, stage1, stage2, empty), /has an answer without needs/u);
+});
+
+function answersFor(routeIds: readonly string[]): Map<string, EndpointAnswer> {
+  const answers = new Map<string, EndpointAnswer>();
+  for (const routeId of routeIds) {
+    answers.set(routeId, {
+      needs: [
+        'From the record identified by input.parentId, I need the id and the label.',
+        'For the same record, I need the count given by the rule keepShape.',
+      ],
+      gaps: [],
+    });
+  }
+  return answers;
+}

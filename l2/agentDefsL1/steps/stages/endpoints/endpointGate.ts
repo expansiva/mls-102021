@@ -12,100 +12,33 @@ const STRING_ARRAY = { type: 'array', items: { type: 'string' } } as const;
 export const WRITE_ENDPOINT_NEEDS_PARAMETERS = {
   type: 'object',
   additionalProperties: false,
-  required: ['slices'],
+  required: ['needs', 'gaps'],
   properties: {
-    slices: {
+    needs: STRING_ARRAY,
+    gaps: {
       type: 'array',
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['key', 'purpose', 'filters', 'rules', 'computed', 'interpretations', 'gaps'],
+        required: ['what', 'basedOn'],
         properties: {
-          key: { type: 'string' },
-          purpose: { type: 'string' },
-          filters: {
-            type: 'array',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: ['param', 'fields', 'how'],
-              properties: {
-                param: { type: 'string' },
-                fields: STRING_ARRAY,
-                how: { type: 'string' },
-              },
-            },
-          },
-          rules: STRING_ARRAY,
-          computed: {
-            type: 'array',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: ['leaf', 'rules', 'from', 'how'],
-              properties: {
-                leaf: { type: 'string' },
-                rules: STRING_ARRAY,
-                from: STRING_ARRAY,
-                how: { type: 'string' },
-              },
-            },
-          },
-          interpretations: {
-            type: 'array',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: ['reading', 'basedOn'],
-              properties: {
-                reading: { type: 'string' },
-                basedOn: STRING_ARRAY,
-              },
-            },
-          },
-          gaps: {
-            type: 'array',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: ['what', 'basedOn'],
-              properties: {
-                what: { type: 'string' },
-                basedOn: STRING_ARRAY,
-              },
-            },
-          },
+          what: { type: 'string' },
+          basedOn: STRING_ARRAY,
         },
       },
     },
   },
 } as const;
 
-export interface EndpointFilterAnswer {
-  param: string;
-  fields: string[];
-  how: string;
-}
-
-export interface EndpointComputedAnswer {
-  leaf: string;
-  rules: string[];
-  from: string[];
-  how: string;
-}
-
-export interface EndpointSliceAnswer {
-  key: string;
-  purpose: string;
-  filters: EndpointFilterAnswer[];
-  rules: string[];
-  computed: EndpointComputedAnswer[];
-  interpretations: Array<{ reading: string; basedOn: string[] }>;
-  gaps: Array<{ what: string; basedOn: string[] }>;
+/** A name the L4 does not have. `what` says what is missing; `basedOn` cites that name. */
+export interface EndpointGapAnswer {
+  what: string;
+  basedOn: string[];
 }
 
 export interface EndpointAnswer {
-  slices: EndpointSliceAnswer[];
+  needs: string[];
+  gaps: EndpointGapAnswer[];
 }
 
 export interface EndpointFactEntity {
@@ -152,66 +85,46 @@ export function parseEndpointAnswer(payload: unknown): EndpointAnswer {
   if (typeof args === 'string') args = JSON.parse(args);
   const row = args && typeof args === 'object' ? args as Record<string, unknown> : {};
   if (root.type === 'flexible' && flexible?.toolName !== WRITE_ENDPOINT_NEEDS) throw new Error(`expected tool ${WRITE_ENDPOINT_NEEDS}`);
-  if (!Array.isArray(row.slices)) throw new Error('writeEndpointNeeds requires slices');
-  return { slices: row.slices.map((item, index) => readSlice(item, index)) };
+  if (!Array.isArray(row.needs) || !Array.isArray(row.gaps)) throw new Error('writeEndpointNeeds requires needs and gaps');
+  return {
+    needs: row.needs.map((item, index) => {
+      if (typeof item !== 'string') throw new Error(`needs ${index} must be a string`);
+      return item;
+    }),
+    gaps: row.gaps.map((item, index) => readGap(item, index)),
+  };
 }
 
-export function checkEndpointAnswer(route: EndpointRoutePlan, facts: EndpointFacts, answer: EndpointAnswer): string[] {
+const PENDING = 'pending in Improve';
+
+/**
+ * Form only. `functionName` is the name the code wrote; it must be `route` with `.` replaced by `_`.
+ * When omitted, the check uses that name, so a caller that has not written the def yet does not fail it.
+ */
+export function checkEndpointAnswer(route: EndpointRoutePlan, facts: EndpointFacts, answer: EndpointAnswer, functionName = route.routeId.replaceAll('.', '_')): string[] {
   const errors: string[] = [];
-  const expected = route.requests.map(request => request.needId);
-  const seen = new Map<string, number>();
-  for (const slice of answer.slices) {
-    seen.set(slice.key, (seen.get(slice.key) ?? 0) + 1);
-    if (!expected.includes(slice.key)) errors.push(`slice ${slice.key} key: not a request of this route`);
-    if ((seen.get(slice.key) ?? 0) > 1) errors.push(`slice ${slice.key} key: repeated`);
-  }
-  for (const key of expected) {
-    if (!seen.has(key)) errors.push(`slice ${key} key: missing`);
-  }
-  for (const slice of answer.slices) {
-    const request = route.requests.find(item => item.needId === slice.key);
-    if (!request) continue;
-    const filters = request.params.filter(param => param.dest === 'filter').map(param => param.name);
-    const named = slice.filters.map(filter => filter.param);
-    for (const name of filters) {
-      if (!named.includes(name)) errors.push(`slice ${slice.key} filters: parameter ${name} has no entry`);
+  if (functionName !== route.routeId.replaceAll('.', '_')) errors.push('function: must be the route with dots replaced by underscores');
+  if (answer.needs.length === 0) errors.push('needs: at least one sentence');
+  answer.needs.forEach((sentence, index) => {
+    if (sentence.trim() === '') errors.push(`needs ${index}: empty sentence`);
+  });
+  answer.gaps.forEach((gap, index) => {
+    if (gap.basedOn.length === 0 || gap.basedOn.some(item => item.trim() === '')) errors.push(`gaps ${index} basedOn: empty`);
+    for (const name of gap.basedOn) {
+      if (name.trim() === '') continue;
+      if (citedInL4(facts, name)) errors.push(`gaps ${index} basedOn: ${name} exists in the L4`);
+      const cited = answer.needs.some(sentence => sentence.includes(name) && sentence.includes(PENDING));
+      if (!cited) errors.push(`gaps ${index}: ${name} is not in a needs sentence with "${PENDING}"`);
     }
-    for (const filter of slice.filters) {
-      if (!filters.includes(filter.param)) errors.push(`slice ${slice.key} filters.param: ${filter.param} is not a filter`);
-      for (const field of filter.fields) {
-        if (!fieldKnown(facts, request.entity ?? '', field)) errors.push(`slice ${slice.key} filters.fields: ${field} is not a field of the slice`);
-      }
-      if (!isAscii(filter.how)) errors.push(`slice ${slice.key} filters.how: text is not English ASCII`);
-    }
-    for (const ruleId of slice.rules) {
-      if (!(request.candidateRules ?? []).includes(ruleId)) errors.push(`slice ${slice.key} rules: ${ruleId} is not a candidate`);
-    }
-    for (const computed of slice.computed) {
-      if (!request.wants.includes(computed.leaf)) errors.push(`slice ${slice.key} computed.leaf: ${computed.leaf} is not in wants`);
-      if (isDerivedLeaf(facts, request.entity ?? '', computed.leaf)) errors.push(`slice ${slice.key} computed.leaf: ${computed.leaf} is derived by an L4 rule`);
-      if (computed.from.length === 0 || computed.from.some(item => item.trim() === '')) errors.push(`slice ${slice.key} computed.from: empty`);
-      if (!isAscii(computed.how)) errors.push(`slice ${slice.key} computed.how: text is not English ASCII`);
-    }
-    for (const row of slice.interpretations) {
-      if (row.basedOn.length === 0 || row.basedOn.some(item => item.trim() === '')) errors.push(`slice ${slice.key} interpretations.basedOn: empty`);
-      if (!isAscii(row.reading)) errors.push(`slice ${slice.key} interpretations.reading: text is not English ASCII`);
-    }
-    for (const gap of slice.gaps) {
-      if (gap.basedOn.length === 0 || gap.basedOn.some(item => item.trim() === '')) errors.push(`slice ${slice.key} gaps.basedOn: empty`);
-      for (const name of gap.basedOn) {
-        if (name.trim() !== '' && citedInL4(facts, name)) {
-          errors.push(`slice ${slice.key} gaps.basedOn: ${name} exists in the L4; a reading the L4 leaves open goes to interpretations`);
-        }
-      }
-      if (!isAscii(gap.what)) errors.push(`slice ${slice.key} gaps.what: text is not English ASCII`);
-    }
-    if (!isAscii(slice.purpose)) errors.push(`slice ${slice.key} purpose: text is not English ASCII`);
-  }
+  });
   return errors;
 }
 
-/** Reuse key: the route contract and the L4 of every entity of the module. */
-export async function endpointSignature(route: EndpointRoutePlan, inventory: ModuleInventory): Promise<string> {
+/** Shape of the answer a reused row stands for. A row of another shape is never reused: its prose is not in the def. */
+export const ENDPOINT_FORMAT = 'needs-prose';
+
+/** Reuse key: the answer format, the route contract and the L4 of every entity of the module. */
+export async function endpointSignature(route: EndpointRoutePlan, inventory: ModuleInventory, format: string = ENDPOINT_FORMAT): Promise<string> {
   const facts = endpointFacts(inventory);
   const l4 = facts.entities.map(entity => ({
     entityId: entity.entityId,
@@ -224,6 +137,7 @@ export async function endpointSignature(route: EndpointRoutePlan, inventory: Mod
     ruleIds: entity.ruleIds,
   }));
   const contract = {
+    format,
     input: routeInput(route),
     output: routeOutput(route),
     access: route.access,
@@ -286,25 +200,6 @@ function parseDefinition(text: string): Record<string, unknown> | null {
   }
 }
 
-function fieldKnown(facts: EndpointFacts, entityId: string, field: string): boolean {
-  const entity = facts.entities.find(item => item.entityId === entityId);
-  if (!entity) return false;
-  const owners = [entity, ...entity.references.map(ref => facts.entities.find(item => item.entityId === ref.to)).filter((item): item is EndpointFactEntity => Boolean(item))];
-  return owners.some(owner => owner.fields.some(item => item.path === field || item.path.endsWith(`.${field}`) || field.endsWith(`.${item.path}`)));
-}
-
-function isDerivedLeaf(facts: EndpointFacts, entityId: string, leaf: string): boolean {
-  const name = leaf.replaceAll('[]', '').split('.').pop() ?? leaf;
-  const entity = facts.entities.find(item => item.entityId === entityId);
-  const field = entity?.fields.find(item => item.path === name || item.path.endsWith(`.${name}`));
-  if (!field) return false;
-  return (facts.derivedRules.get(`${entityId}.${field.path}`) ?? []).length > 0;
-}
-
-function isAscii(text: string): boolean {
-  return /^[\u0000-\u007F]*$/u.test(text);
-}
-
 function stable(value: unknown): string {
   return JSON.stringify(sortValue(value));
 }
@@ -318,51 +213,10 @@ function sortValue(value: unknown): unknown {
   return out;
 }
 
-function readSlice(value: unknown, index: number): EndpointSliceAnswer {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`slices ${index} must be an object`);
+function readGap(value: unknown, index: number): EndpointGapAnswer {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`gaps ${index} must be an object`);
   const row = value as Record<string, unknown>;
-  if (!Array.isArray(row.filters) || !Array.isArray(row.rules) || !Array.isArray(row.computed) || !Array.isArray(row.interpretations) || !Array.isArray(row.gaps)) {
-    throw new Error(`slices ${index} requires filters, rules, computed, interpretations and gaps`);
-  }
-  return {
-    key: String(row.key ?? ''),
-    purpose: String(row.purpose ?? ''),
-    filters: row.filters.map((item, itemIndex) => readFilter(item, index, itemIndex)),
-    rules: strings(row.rules),
-    computed: row.computed.map((item, itemIndex) => readComputed(item, index, itemIndex)),
-    interpretations: row.interpretations.map((item, itemIndex) => {
-      const read = readBased(item, index, 'interpretations', itemIndex);
-      return { reading: read.reading, basedOn: read.basedOn };
-    }),
-    gaps: row.gaps.map((item, itemIndex) => {
-      const read = readBased(item, index, 'gaps', itemIndex);
-      return { what: read.what, basedOn: read.basedOn };
-    }),
-  };
-}
-
-function readFilter(value: unknown, index: number, itemIndex: number): EndpointFilterAnswer {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`slices ${index} filters ${itemIndex} must be an object`);
-  const row = value as Record<string, unknown>;
-  return { param: String(row.param ?? ''), fields: strings(row.fields), how: String(row.how ?? '') };
-}
-
-function readComputed(value: unknown, index: number, itemIndex: number): EndpointComputedAnswer {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`slices ${index} computed ${itemIndex} must be an object`);
-  const row = value as Record<string, unknown>;
-  return { leaf: String(row.leaf ?? ''), rules: strings(row.rules), from: strings(row.from), how: String(row.how ?? '') };
-}
-
-function readBased(value: unknown, index: number, label: string, itemIndex: number): { reading: string; basedOn: string[]; what: string } {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`slices ${index} ${label} ${itemIndex} must be an object`);
-  const row = value as Record<string, unknown>;
-  return {
-    reading: String(row.reading ?? ''),
-    what: String(row.what ?? ''),
-    basedOn: strings(row.basedOn),
-  };
-}
-
-function strings(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  if (typeof row.what !== 'string') throw new Error(`gaps ${index} what must be a string`);
+  if (!Array.isArray(row.basedOn) || row.basedOn.some(item => typeof item !== 'string')) throw new Error(`gaps ${index} basedOn must be an array of strings`);
+  return { what: row.what, basedOn: row.basedOn };
 }

@@ -2,12 +2,12 @@
 
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
-import { stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { readL4Revision } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument, type StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { readStageFiles } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
 import { portsForEntity, scopeContract, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
-import { buildEndpointRequests, type EndpointRoutePlan } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import { buildEndpointRequests, type EndpointPlan, type EndpointRoutePlan } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
 import {
   WRITE_ENDPOINT_NEEDS,
@@ -20,7 +20,8 @@ import {
   type EndpointFacts,
 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
 import { askUnit } from '/_102021_/l2/helpers/waves/waves.js';
-import type { L1Gap, L1Need, L1NeedParam } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import type { ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
+import { writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
 
 /** Hard stop before the next endpoint call. Read by the stage 3 hooks. */
 export const ENDPOINT_COST_LIMIT = 2;
@@ -60,7 +61,6 @@ interface UnitRow {
   signature: string;
   /** Characters of the route package sent to the model. */
   packageChars?: number;
-  answer?: EndpointAnswer;
 }
 
 interface EndpointReport {
@@ -97,13 +97,11 @@ interface FileInfo {
   extension: string;
 }
 
-interface NeedFilters extends L1Need {
-  filters?: EndpointAnswer['slices'][number]['filters'];
-}
+let improveWriter: (project: number, moduleName: string, contributions: readonly ImproveContribution[]) => Promise<unknown> = writeImproveContribution;
 
-interface ParamFilter extends L1NeedParam {
-  fields?: string[];
-  how?: string;
+/** A test gives the writer of the Improve store. The default is `writeImproveContribution`. */
+export function useEndpointImproveWriter(writer: ((project: number, moduleName: string, contributions: readonly ImproveContribution[]) => Promise<unknown>) | null): void {
+  improveWriter = writer ?? writeImproveContribution;
 }
 
 /** Full route ids for `/stage <m> 3 redo`. Accepts `<module>.<page>.<route>` and `<page>.<route>`. */
@@ -127,14 +125,15 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
   const redoIds = (request.redo ?? []).map(name => canonicalRoute(name, ids, request.moduleName));
   const redo = new Set(redoIds);
   const stored = await readReport(request.project, request.moduleName);
-  // A start from the first route opens a new round: the rows stay only as the reuse key (signature and answer), with no cost, calls or attempts.
+  // A start from the first route opens a new round: the rows stay only as the reuse key (signature and gate), with no cost, calls or attempts.
   // A redo keeps the previous cost so the ceiling covers the whole stage.
   const fresh = request.unitsDone.length === 0 && redo.size === 0;
   const prior: EndpointReport | null = stored && fresh ? roundStart(stored) : stored;
-  const gaps = new Map<string, L1Gap[]>();
   const rows = new Map<string, UnitRow>((prior?.units ?? []).map(row => [row.name, row]));
   const done: string[] = [];
   const queue: string[] = [];
+  // A row stands for the prose in the def file: a row whose route has no prose there is asked again, never kept empty.
+  const writtenNeeds = await readWrittenNeeds(request.project, request.moduleName, loaded.plan);
   for (const route of loaded.plan.routes) {
     if (redo.has(route.routeId)) {
       const row = rows.get(route.routeId);
@@ -144,27 +143,26 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
         // The tries of the first round do not count against this one; the cost stays, so the ceiling covers the stage.
         row.calls = 0;
         row.attempts = [];
-        delete row.answer;
       }
       queue.push(route.routeId);
       continue;
     }
     const signature = await endpointSignature(route, loaded.inventory);
     const kept = rows.get(route.routeId);
-    if (kept?.answer && kept.signature === signature && kept.gate === 'accepted') {
-      applyAnswer(route, kept.answer, gaps);
+    const accepted = kept?.gate === 'accepted' && (writtenNeeds.get(route.routeId)?.length ?? 0) > 0;
+    if (accepted && kept.signature === signature) {
       done.push(route.routeId);
       continue;
     }
-    if (request.unitsDone.includes(route.routeId)) {
-      // A kept route stays as it was accepted, even when the package signature moved since (a generator or an L4 change): its answer goes back into the def.
-      if (kept?.answer && kept.gate === 'accepted') applyAnswer(route, kept.answer, gaps);
+    if (request.unitsDone.includes(route.routeId) && accepted) {
+      // A route the redo keeps stays accepted even when the package signature moved (an L4 change). Its prose stays in the def file.
       done.push(route.routeId);
       continue;
     }
     queue.push(route.routeId);
   }
-  const files = paintGaps(writeEndpointFiles(request.moduleName, loaded.plan, loaded.inventory.grants, loaded.stage1, loaded.stage2), gaps);
+  const answers = await answersFor(request.project, request.moduleName, loaded.plan, new Set(done));
+  const files = writeEndpointFiles(request.moduleName, loaded.plan, loaded.inventory.grants, loaded.stage1, loaded.stage2, answers);
   await writeReport(request.project, request.moduleName, {
     ...blankReport(request.moduleName, prior),
     units: [...rows.values()],
@@ -224,7 +222,8 @@ export async function afterStageEndpoint(
     const errors = parsed.answer ? checkEndpointAnswer(route, loaded.facts, parsed.answer) : parsed.errors;
     if (parsed.answer && !errors.length) {
       await acceptRoute(job, loaded, route, parsed.answer);
-      await remember(job, model, spent, elapsed, 'accepted', [], parsed.answer);
+      const improveNote = await recordGaps(job, route.routeId, parsed.answer);
+      await remember(job, model, spent, elapsed, 'accepted', [], improveNote);
       const rest = job.queue.filter(name => name !== route.routeId);
       await setQueue(job.project, job.module, rest);
       if (!rest.length) {
@@ -263,44 +262,88 @@ function roundStart(report: EndpointReport): EndpointReport {
     ...blankReport(report.module, null),
     notes: [],
     units: report.units
-      .filter(row => row.answer && row.gate === 'accepted')
-      .map(row => ({ name: row.name, model: '', cost: 0, calls: 0, ms: 0, gate: 'accepted' as const, errors: [], attempts: [], signature: row.signature, ...(row.answer ? { answer: row.answer } : {}) })),
+      .filter(row => row.gate === 'accepted')
+      .map(row => ({
+        name: row.name,
+        model: '',
+        cost: 0,
+        calls: 0,
+        ms: 0,
+        gate: 'accepted' as const,
+        errors: [],
+        attempts: [],
+        signature: row.signature,
+        ...(row.packageChars !== undefined ? { packageChars: row.packageChars } : {}),
+      })),
   };
 }
 
-function applyAnswer(route: EndpointRoutePlan, answer: EndpointAnswer, gaps: Map<string, L1Gap[]>): void {
-  const stamped: L1Gap[] = [];
-  for (const slice of answer.slices) {
-    const request = route.requests.find(item => item.needId === slice.key);
-    if (!request) continue;
-    request.purpose = slice.purpose;
-    request.rules = [...slice.rules];
-    if (slice.computed.length > 0) request.computed = slice.computed.map(item => ({ ...item, rules: [...item.rules], from: [...item.from] }));
-    else delete request.computed;
-    request.interpretations = slice.interpretations.map(row => stampInterpretationCause(row));
-    (request as NeedFilters).filters = slice.filters.map(filter => ({ param: filter.param, fields: [...filter.fields], how: filter.how }));
-    for (const filter of slice.filters) {
-      const param = request.params.find(item => item.name === filter.param) as ParamFilter | undefined;
-      if (!param) continue;
-      param.fields = [...filter.fields];
-      param.how = filter.how;
-    }
-    for (const gap of slice.gaps) stamped.push(stampGapCause(gap, request.wants));
+async function answersFor(project: number, moduleName: string, plan: EndpointPlan, keep: ReadonlySet<string>): Promise<Map<string, EndpointAnswer>> {
+  const written = await readWrittenNeeds(project, moduleName, plan);
+  const answers = new Map<string, EndpointAnswer>();
+  for (const route of plan.routes) {
+    const needs = keep.has(route.routeId) ? written.get(route.routeId) ?? [] : [];
+    if (needs.length > 0) answers.set(route.routeId, { needs, gaps: [] });
   }
-  gaps.set(route.routeId, stamped);
+  return answers;
 }
 
-function paintGaps(files: StageWrittenFile[], gaps: Map<string, L1Gap[]>): StageWrittenFile[] {
-  return files.map(file => {
-    if (!file.path.includes('/http_controllers/')) return file;
-    const match = /export const definition = (\{[\s\S]*\}) as const;\n/u.exec(file.content);
-    if (!match?.[1]) return file;
-    const body = JSON.parse(match[1]) as { routes?: Array<{ route?: string; gaps?: L1Gap[] }> };
-    for (const route of body.routes ?? []) {
-      if (typeof route.route === 'string' && gaps.has(route.route)) route.gaps = gaps.get(route.route);
+async function readWrittenNeeds(project: number, moduleName: string, plan: EndpointPlan): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const pages = new Set(plan.routes.map(route => route.pageId));
+  for (const pageId of pages) {
+    const stored = mls.stor.files[mls.stor.getKeyToFile(locate(project, moduleName, `layer_1_external/http_controllers/${pageId}.defs.ts`))] as StorFile | undefined;
+    if (!stored || stored.status === 'deleted') continue;
+    const match = /export const definition = (\{[\s\S]*\}) as const;/u.exec(await readText(stored));
+    if (!match?.[1]) continue;
+    let body: { routes?: Array<{ route?: unknown; needs?: unknown }> };
+    try {
+      body = JSON.parse(match[1]) as { routes?: Array<{ route?: unknown; needs?: unknown }> };
+    } catch {
+      continue;
     }
-    return { path: file.path, content: file.content.replace(match[1], JSON.stringify(body, null, 2)) };
-  });
+    for (const route of body.routes ?? []) {
+      if (typeof route.route !== 'string' || !Array.isArray(route.needs)) continue;
+      const needs = route.needs.filter((item): item is string => typeof item === 'string');
+      out.set(route.route, needs);
+    }
+  }
+  return out;
+}
+
+/** One Improve row per missing name. A write failure is a note, and the route still stands. */
+async function recordGaps(job: EndpointJob, routeId: string, answer: EndpointAnswer): Promise<string | undefined> {
+  if (answer.gaps.length === 0) return undefined;
+  const read = await readL4Revision(job.project, job.module);
+  if (!read.revision) return `Improve was not written for ${routeId}: ${read.reason}`;
+  const seenAt = new Date().toISOString();
+  const contributions: ImproveContribution[] = [];
+  for (const gap of answer.gaps) {
+    for (const name of gap.basedOn) {
+      const cause = `l4Gap.${name}`;
+      contributions.push({
+        moduleName: job.module,
+        seenAt,
+        baseRevision: read.revision,
+        requirement: cause,
+        target: cause,
+        cause,
+        title: gap.what,
+        motivation: gap.what,
+        priority: 'should',
+        verificationStatus: 'notMeasured',
+        classification: 'moduleGap',
+        source: { producer: 'agentDefsL1', layer: 'L1', code: cause, authorId: 'agentDefsL1', evidenceRefs: [routeId] },
+      });
+    }
+  }
+  try {
+    await improveWriter(job.project, job.module, contributions);
+    return undefined;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return `Improve was not written for ${routeId}: ${message}`;
+  }
 }
 
 async function acceptRoute(
@@ -309,15 +352,14 @@ async function acceptRoute(
   route: EndpointRoutePlan,
   answer: EndpointAnswer,
 ): Promise<void> {
-  const gaps = new Map<string, L1Gap[]>();
   const report = await readReport(job.project, job.module);
-  for (const item of loaded.plan.routes) {
-    if (item.routeId === route.routeId) continue;
-    const kept = report?.units.find(row => row.name === item.routeId && row.answer && row.gate === 'accepted');
-    if (kept?.answer) applyAnswer(item, kept.answer, gaps);
-  }
-  applyAnswer(route, answer, gaps);
-  const files = paintGaps(writeEndpointFiles(job.module, loaded.plan, loaded.inventory.grants, loaded.stage1, loaded.stage2), gaps);
+  const keep = new Set(loaded.plan.routes.filter(item => {
+    if (item.routeId === route.routeId) return false;
+    return report?.units.find(row => row.name === item.routeId)?.gate === 'accepted';
+  }).map(item => item.routeId));
+  const answers = await answersFor(job.project, job.module, loaded.plan, keep);
+  answers.set(route.routeId, answer);
+  const files = writeEndpointFiles(job.module, loaded.plan, loaded.inventory.grants, loaded.stage1, loaded.stage2, answers);
   for (const file of files) await writeText(locate(job.project, job.module, file.path), file.content);
   await recordFiles(job.project, job.module, files, route.routeId, loaded.plan.routes.map(item => item.routeId));
 }
@@ -424,7 +466,6 @@ function packageOf(route: EndpointRoutePlan, loaded: Loaded): unknown {
       slice: request.slice ?? '',
       wants: request.wants,
       params: request.params.map(param => ({ name: param.name, dest: param.dest ?? '', ...(param.path ? { path: param.path } : {}) })),
-      candidateRules: request.candidateRules ?? [],
       actorScope: actorScopeOf(request.mustCall ?? [], loaded),
       row: request.entity ? scopeContract(request.entity) : null,
     })),
@@ -448,7 +489,7 @@ async function remember(
   elapsed: number,
   gate: UnitRow['gate'],
   errors: string[],
-  answer?: EndpointAnswer,
+  note?: string,
 ): Promise<void> {
   const report = await readReport(job.project, job.module);
   const units = report?.units ? [...report.units] : [];
@@ -465,12 +506,12 @@ async function remember(
     row.attempts = [...(row.attempts ?? []), attempt];
     row.signature = signature || row.signature;
     row.packageChars = await packageCharsOf(job);
-    if (answer) row.answer = answer;
   } else {
-    units.push({ name: job.unit, model, cost: spent, calls: 1, ms: elapsed, gate, errors, attempts: [attempt], signature, packageChars: await packageCharsOf(job), ...(answer ? { answer } : {}) });
+    units.push({ name: job.unit, model, cost: spent, calls: 1, ms: elapsed, gate, errors, attempts: [attempt], signature, packageChars: await packageCharsOf(job) });
   }
   const cost = units.reduce((sum, item) => sum + item.cost, 0);
-  await writeReport(job.project, job.module, { ...blankReport(job.module, report), units, cost, openAt: undefined });
+  const notes = mergeNotes(report?.notes ?? [], note ? [note] : []);
+  await writeReport(job.project, job.module, { ...blankReport(job.module, report), units, cost, notes, openAt: undefined });
 }
 
 async function signatureOf(job: EndpointJob): Promise<string> {
@@ -642,7 +683,9 @@ async function readReport(project: number, moduleName: string): Promise<Endpoint
   const parsed: unknown = JSON.parse(text);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   if ((parsed as { stage?: unknown }).stage !== 'endpoints') return null;
-  return parsed as EndpointReport;
+  const report = parsed as EndpointReport;
+  for (const unit of report.units ?? []) delete (unit as { answer?: unknown }).answer;
+  return report;
 }
 
 async function writeReport(project: number, moduleName: string, report: EndpointReport): Promise<void> {

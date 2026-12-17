@@ -360,6 +360,47 @@ test('d1_482 s3: the cost ceiling stops before the model call', async () => {
   assert.equal(USECASE_STAGE_CALL_LIMIT, 60);
 });
 
+test('s1c: /stage 4 and redo refuse prose endpoint defs before any model call or write', async () => {
+  const prose = wrap(JSON.stringify({
+    artifactType: 'l1Endpoint',
+    routes: [{
+      route: 'shelf.desk.ping',
+      function: 'shelf_desk_ping',
+      contract: 'desk.defs.ts',
+      needs: ['From the item identified by input.parentId, I need id.'],
+      usecases: [],
+    }],
+  }));
+  const host = installStudio();
+  l4(host.files);
+  const endpoint = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'desk', extension: '.defs.ts' })];
+  endpoint.content = prose;
+  await recorded(host.files, ERRORS, PORTS);
+  const before = JSON.stringify(host.files);
+  const agent = createAgent();
+  const ctx = context();
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 4`);
+  const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent!.step as mls.msg.AIAgentStep, 1);
+  const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(status?.status, 'failed');
+  assert.equal(status?.traceMsg, 'endpoint defs are in the prose format (needs as text); stage 4 for this format is not built yet');
+  assert.equal(prepared.some(intent => intent.type === 'add-step'), false);
+  assert.equal(JSON.stringify(host.files), before);
+
+  await recorded(host.files, ERRORS, PORTS, { unitsDone: ['Item'], complete: true });
+  const beforeRedo = JSON.stringify(host.files);
+  const redoOpen = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 4 redo Item`);
+  const redoStep = redoOpen.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  const redoPrepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), redoStep!.step as mls.msg.AIAgentStep, 1);
+  const redoStatus = redoPrepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(redoStatus?.status, 'failed');
+  assert.equal(redoStatus?.traceMsg, 'endpoint defs are in the prose format (needs as text); stage 4 for this format is not built yet');
+  assert.equal(redoPrepared.some(intent => intent.type === 'add-step'), false);
+  assert.equal(endpoint.content, prose);
+  assert.equal(JSON.stringify(host.files), beforeRedo);
+});
+
 test('d1_489 s0: /stage 4 without a finished stage 3 is refused', async () => {
   const host = installStudio();
   l4(host.files);

@@ -1,10 +1,11 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.ts" enhancement="_blank"/>
 
-import { endpointFile, renderEndpoint } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import type { EndpointAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
 import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 import type { StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
-import type { L1EndpointDef, L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { L1_DEFS_SCHEMA_VERSION, type L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import type { EndpointPlan, EndpointRoutePlan } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 
 /** One controller def per page, plus the module authority map (one entry per grant of the module). No model call. */
@@ -14,43 +15,53 @@ export function writeEndpointFiles(
   grants: ReadonlyArray<{ grantId: string; actorRef: string }>,
   stage1: readonly StageUsecaseSourceFile[],
   stage2: readonly StageUsecaseSourceFile[],
+  answers: ReadonlyMap<string, EndpointAnswer>,
 ): StageWrittenFile[] {
   const project = projectOf([...stage1, ...stage2]);
   const files: StageWrittenFile[] = [];
   for (const [pageId, routes] of pagesOf(plan)) {
     const relative = `layer_1_external/http_controllers/${pageId}.defs.ts`;
     const contract = `_${project}_/l2/${moduleName}/web/contracts/${pageId}.defs.ts`;
-    const file = endpointFile(pageId, contract, routes.map(route => routeDef(route)));
-    files.push({ path: relative, content: withHeader(project, moduleName, relative, renderEndpoint(file)) });
+    // A route with no accepted answer yet is left out: the file never carries an empty `needs`. A page with no answered route is not written.
+    const written = routes.flatMap(route => {
+      const answer = answers.get(route.routeId);
+      return answer ? [routeDef(route, contract, answer)] : [];
+    });
+    if (written.length === 0) continue;
+    const file = proseFile(pageId, contract, written);
+    files.push({ path: relative, content: withHeader(project, moduleName, relative, renderProse(file)) });
   }
   files.push(authorityMapFile(project, moduleName, sortedGrants(grants)));
   return files;
 }
 
-function routeDef(route: EndpointRoutePlan): L1EndpointDef {
+function routeDef(route: EndpointRoutePlan, contract: string, answer: EndpointAnswer): L1EndpointProse {
+  if (answer.needs.length === 0) throw new Error(`writeEndpointFiles: route ${route.routeId} has an answer without needs`);
   return {
     route: route.routeId,
-    kind: route.kind,
-    status: 'needs',
-    actors: [...route.actors],
-    needs: route.requests.map(need => orderedNeed(need)),
-    calls: [],
-    authority: [],
-    gaps: [],
+    function: route.routeId.replaceAll('.', '_'),
+    contract,
+    needs: [...answer.needs],
+    usecases: [],
   };
 }
 
-/**
- * The fase-3 validator requires a non-empty `purpose`. The model writes it in the next step.
- * Until then the code keeps the request id, which is not a sentence.
- */
-function orderedNeed(need: L1Need): L1Need {
-  const copy: L1Need = { ...need, purpose: need.purpose.trim() ? need.purpose : need.needId, params: need.params.map(param => ({ ...param })), wants: [...need.wants], rules: [...need.rules], interpretations: need.interpretations.map(item => ({ ...item })) };
-  if (need.refusals) copy.refusals = { ...need.refusals };
-  if (need.mustCall) copy.mustCall = [...need.mustCall];
-  if (need.candidateRules) copy.candidateRules = [...need.candidateRules];
-  if (need.paging) copy.paging = { ...need.paging, leaves: [...need.paging.leaves] };
-  return sortKeys(copy) as L1Need;
+function proseFile(page: string, contract: string, routes: L1EndpointProse[]) {
+  const file = {
+    artifactType: 'l1Endpoint' as const,
+    schemaVersion: L1_DEFS_SCHEMA_VERSION,
+    generatedBy: 'agentDefsL1' as const,
+    page,
+    contract,
+    routes,
+  };
+  const errors = validateL1Endpoint(file);
+  if (errors.length) throw new Error(`l1Endpoint is not valid: ${errors.join('; ')}`);
+  return file;
+}
+
+function renderProse(file: { routes: L1EndpointProse[] }): string {
+  return `export const definition = ${JSON.stringify(file, null, 2)} as const;\n`;
 }
 
 function pagesOf(plan: EndpointPlan): Map<string, EndpointRoutePlan[]> {
@@ -100,12 +111,4 @@ function withHeader(project: number, moduleName: string, relative: string, body:
   return `/// <mls fileReference="_${project}_/l1/${moduleName}/${relative}" enhancement="_blank"/>\n\n${body}`;
 }
 
-function sortKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortKeys);
-  if (!value || typeof value !== 'object') return value;
-  const sorted: Record<string, unknown> = {};
-  for (const key of Object.keys(value as Record<string, unknown>).sort((a, b) => a.localeCompare(b, 'en'))) {
-    sorted[key] = sortKeys((value as Record<string, unknown>)[key]);
-  }
-  return sorted;
-}
+

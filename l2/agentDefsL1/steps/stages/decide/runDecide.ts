@@ -6,7 +6,7 @@ import { readInventoryFromStor } from '/_102021_/l2/agentDefsL1/steps/inventory.
 import type { StageRunRequest, StageRunResult } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { businessCatalog, internalsOf } from '/_102021_/l2/agentDefsL1/steps/stages/decide/catalog4.js';
 import { decideCall, checkDecisionForm, parseDecisions, WRITE_DECISION, writeDecisionParameters, type DecisionRow } from '/_102021_/l2/agentDefsL1/steps/stages/decide/decisionForm.js';
-import { readEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
+import { endpointDefsAreProse, PROSE_ENDPOINT_STAGE4, readEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
 import { candidatesFrom, filterQuestions, type FilterAnswer, type FilterQuestion } from '/_102021_/l2/agentDefsL1/steps/stages/decide/filter4.js';
 import {
   markStage4Done,
@@ -60,6 +60,8 @@ function decisionAnswers(payload: unknown): Array<Record<string, unknown>> | nul
 
 /** Stage 4 start when the module already has endpoint defs. No model call here. */
 export async function openStage4(request: StageRunRequest): Promise<StageRunResult> {
+  const stageFiles = await readStageFiles(request.project, request.moduleName);
+  if (endpointDefsAreProse(stageFiles)) throw new Error(PROSE_ENDPOINT_STAGE4);
   const loaded = await loadPack(request.project, request.moduleName);
   // An empty `unitsDone` is a new round (a reopen, or a stage that has not started). The previous report is not this round.
   const stored = await readUsecaseReport(request.project, request.moduleName);

@@ -13,7 +13,7 @@ import { closeStage4, type CloseUnit } from '/_102021_/l2/agentDefsL1/steps/stag
 import { readEndpointRequests, type EndpointRequest4 } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
-import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
+import { legacyEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/decide/fixtures/legacyEndpointFiles.js';
 import { unitsFromDecisions, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
 import { buildUsecaseCatalog, catalogBuildOf, scopeContract, type MappedUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 import type { StageUsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
@@ -78,7 +78,7 @@ test('d1_489 s5b: /stage 4 on the endpoint fixture closes with route calls and m
   const stage1 = tree.filter(file => file.path.includes('/layer_3_domain/'));
   const stage2 = tree.filter(file => file.path.includes('/ports/'));
   const inventory = inventoryFromFiles(tree);
-  const written = writeEndpointFiles(moduleName, buildEndpointRequests(inventory, stage1, stage2), inventory.grants, stage1, stage2);
+  const written = legacyEndpointFiles(moduleName, buildEndpointRequests(inventory, stage1, stage2), inventory.grants, stage1, stage2);
   const stage3Files: Array<{ path: string; sha256: string }> = [];
   for (const file of written) {
     const slash = file.path.lastIndexOf('/');

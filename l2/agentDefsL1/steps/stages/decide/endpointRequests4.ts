@@ -35,6 +35,30 @@ export interface EndpointSourceFile {
   text: string;
 }
 
+/** Stage 4 has no reader for the prose endpoint def (`needs` as text). */
+export const PROSE_ENDPOINT_STAGE4 = 'endpoint defs are in the prose format (needs as text); stage 4 for this format is not built yet';
+
+/**
+ * True when a controller route carries `needs` as text and has neither `calls`
+ * nor object needs. A name in the file is not part of the check.
+ */
+export function endpointDefsAreProse(files: readonly EndpointSourceFile[]): boolean {
+  for (const file of files) {
+    if (!file.path.includes('layer_1_external/http_controllers/') || !file.path.endsWith('.defs.ts')) continue;
+    const body = parseDefinition(file.text);
+    if (body.artifactType !== 'l1Endpoint' || !Array.isArray(body.routes)) continue;
+    for (const item of body.routes) {
+      const route = record(item);
+      if (!Array.isArray(route.needs) || route.needs.length === 0) continue;
+      const textNeeds = route.needs.every(need => typeof need === 'string');
+      const objectNeeds = route.needs.some(need => need !== null && typeof need === 'object');
+      const hasCalls = Object.prototype.hasOwnProperty.call(route, 'calls');
+      if (textNeeds && !objectNeeds && !hasCalls) return true;
+    }
+  }
+  return false;
+}
+
 /** Reads `layer_1_external/http_controllers/*.defs.ts` (`l1Endpoint`). One row per need. */
 export function readEndpointRequests(files: readonly EndpointSourceFile[]): EndpointRequest4[] {
   const out: EndpointRequest4[] = [];
@@ -51,7 +75,10 @@ export function readEndpointRequests(files: readonly EndpointSourceFile[]): Endp
       const kind = route.kind === 'qry' || route.kind === 'cmd' ? route.kind : '';
       const gaps = readGaps(route.gaps);
       const needs = Array.isArray(route.needs) ? route.needs : [];
-      for (const needItem of needs) out.push(readNeed(record(needItem), routeId, kind, gaps));
+      for (const needItem of needs) {
+        if (typeof needItem === 'string') continue;
+        out.push(readNeed(record(needItem), routeId, kind, gaps));
+      }
     }
   }
   return out;

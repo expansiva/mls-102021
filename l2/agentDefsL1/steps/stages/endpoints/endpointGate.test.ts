@@ -16,7 +16,6 @@ import {
   parseEndpointAnswer,
   type EndpointAnswer,
   type EndpointFacts,
-  type EndpointSliceAnswer,
 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -67,46 +66,38 @@ function facts(): EndpointFacts {
   };
 }
 
-function slice(partial: Partial<EndpointSliceAnswer> = {}): EndpointSliceAnswer {
+const KEY = 'page.listItems#list:Item';
+
+function prose(partial: Partial<EndpointAnswer> = {}): EndpointAnswer {
   return {
-    key: 'page.listItems#list:Item',
-    purpose: 'List the items.',
-    filters: [{ param: 'code', fields: ['label'], how: 'the text is contained in the label' }],
-    rules: ['keepShape'],
-    computed: [],
-    interpretations: [],
+    needs: [
+      'From the record identified by input.parentId, I need the id and the label.',
+      'For the same record, I need the count given by the rule keepShape.',
+    ],
     gaps: [],
     ...partial,
   };
 }
 
-const KEY = 'page.listItems#list:Item';
-
-void test('a right answer passes and each rule rejects its own mistake', () => {
-  const plan = route([need({ needId: KEY, wants: ['rows[].label', 'rows[].score'] })]);
+void test('a right answer passes and the form rejects an empty sentence, a wrong function and a gap the sentence does not cite', () => {
+  const plan = route([need({ needId: KEY })]);
   const known = facts();
-  assert.deepEqual(checkEndpointAnswer(plan, known, { slices: [slice()] }), []);
+  assert.deepEqual(checkEndpointAnswer(plan, known, prose(), 'listItems'), []);
 
-  const cases: Array<[string, EndpointAnswer, string]> = [
-    ['a-missing', { slices: [] }, 'key: missing'],
-    ['a-extra', { slices: [slice(), slice({ key: 'other' })] }, 'key: not a request'],
-    ['a-repeat', { slices: [slice(), slice()] }, 'key: repeated'],
-    ['b-missing-filter', { slices: [slice({ filters: [] })] }, 'filters: parameter code'],
-    ['b-extra-filter', { slices: [slice({ filters: [{ param: 'page', fields: ['label'], how: 'page' }] })] }, 'is not a filter'],
-    ['c-unknown-field', { slices: [slice({ filters: [{ param: 'code', fields: ['missing'], how: 'no field' }] })] }, 'filters.fields'],
-    ['c-fk-field', { slices: [slice({ filters: [{ param: 'code', fields: ['code'], how: 'the bin code' }] })] }, ''],
-    ['d-rule', { slices: [slice({ rules: ['madeUp'] })] }, 'rules:'],
-    ['e-leaf', { slices: [slice({ computed: [{ leaf: 'rows[].other', rules: [], from: ['label'], how: 'sum' }] })] }, 'computed.leaf'],
-    ['e-derived', { slices: [slice({ computed: [{ leaf: 'rows[].score', rules: [], from: ['label'], how: 'the score' }] })] }, 'derived by an L4 rule'],
-    ['e-from', { slices: [slice({ computed: [{ leaf: 'rows[].label', rules: [], from: [], how: 'copy' }] })] }, 'computed.from'],
-    ['f-gap', { slices: [slice({ gaps: [{ what: 'no port', basedOn: [] }] })] }, 'gaps.basedOn'],
-    ['f-reading', { slices: [slice({ interpretations: [{ reading: 'trim spaces', basedOn: [] }] })] }, 'interpretations.basedOn'],
-    ['g-purpose', { slices: [slice({ purpose: 'List the items for the caf\u00e9.' })] }, 'purpose:'],
+  const pending = 'The L4 does not define tint (pending in Improve).';
+  const withGap = prose({ needs: [pending], gaps: [{ what: 'no tint', basedOn: ['tint'] }] });
+  assert.deepEqual(checkEndpointAnswer(plan, known, withGap, 'listItems'), []);
+
+  const cases: Array<[string, EndpointAnswer, string | undefined, string]> = [
+    ['empty-needs', prose({ needs: [] }), undefined, 'at least one sentence'],
+    ['blank-sentence', prose({ needs: ['  '] }), undefined, 'empty sentence'],
+    ['wrong-function', prose(), 'list_items', 'function:'],
+    ['gap-not-cited', prose({ gaps: [{ what: 'no tint', basedOn: ['tint'] }] }), undefined, 'pending in Improve'],
+    ['gap-in-l4', prose({ needs: ['Item is missing (pending in Improve).'], gaps: [{ what: 'the record', basedOn: ['Item'] }] }), undefined, 'exists in the L4'],
   ];
-  for (const [name, answer, snippet] of cases) {
-    const errors = checkEndpointAnswer(plan, known, answer);
-    if (snippet === '') assert.deepEqual(errors, [], name);
-    else assert.ok(errors.some(error => error.includes(snippet)), `${name}: ${errors.join(' | ')}`);
+  for (const [name, answer, functionName, snippet] of cases) {
+    const errors = checkEndpointAnswer(plan, known, answer, functionName);
+    assert.ok(errors.some(error => error.includes(snippet)), `${name}: ${errors.join(' | ')}`);
   }
 });
 
@@ -117,6 +108,7 @@ void test('the signature changes when a field of any entity changes', async () =
   const changedUsed = inventoryOf('note', 'label changed');
   assert.notEqual(await endpointSignature(plan, base), await endpointSignature(plan, changedUnused));
   assert.notEqual(await endpointSignature(plan, base), await endpointSignature(plan, changedUsed));
+  assert.notEqual(await endpointSignature(plan, base), await endpointSignature(plan, base, 'needs-objects'), 'a row of another answer format is not reused');
 });
 
 function inventoryOf(otherNote: string, itemLabel = 'string'): ModuleInventory {
@@ -172,101 +164,18 @@ export interface ShelfContracts {
 });
 
 void test('parseEndpointAnswer reads the tool payload', () => {
-  const parsed = parseEndpointAnswer({ type: 'flexible', result: { toolName: 'writeEndpointNeeds', arguments: { slices: [slice()] } } });
-  assert.equal(parsed.slices[0]?.key, KEY);
-  assert.throws(() => parseEndpointAnswer({ type: 'flexible', result: { toolName: 'writeNeeds', arguments: { slices: [] } } }), /writeEndpointNeeds/);
+  const parsed = parseEndpointAnswer({ type: 'flexible', result: { toolName: 'writeEndpointNeeds', arguments: prose() } });
+  assert.equal(parsed.needs.length, 2);
+  assert.throws(() => parseEndpointAnswer({ type: 'flexible', result: { toolName: 'writeNeeds', arguments: prose() } }), /writeEndpointNeeds/);
 });
-
-interface V2Need {
-  purpose?: string;
-  wants?: string[];
-  rules?: string[];
-  params?: Array<{ name?: string; purpose?: string }>;
-  computed?: Array<{ leaf?: string; rules?: string[]; from?: string[]; how?: string }>;
-  interpretations?: Array<{ reading?: string; basedOn?: string[] }>;
-}
-
-void test('replay of the previous needs answers is measured, not required to pass', () => {
-  const root = path.join(HERE, 'fixtures', 'frota');
-  const files = readTree(root).filter(file => !file.path.startsWith('replay/'));
-  const inventory = inventoryFromFiles(files);
-  const stage1 = files.filter(file => file.path.includes('/layer_3_domain/'));
-  const stage2 = files.filter(file => file.path.includes('/ports/'));
-  const plan = buildEndpointRequests(inventory, stage1, stage2);
-  const known = endpointFacts(inventory, stage1, stage2);
-  const replayDir = path.join(root, 'replay');
-  const names = readdirSync(replayDir).filter(name => name.endsWith('.json')).sort((a, b) => a.localeCompare(b, 'en'));
-  assert.ok(names.length > 0);
-  for (const name of names) {
-    const parts = name.replace(/\.json$/u, '').split('--');
-    const pageId = parts[1] ?? '';
-    const action = parts[2] ?? '';
-    const routePlan = plan.routes.find(item => item.pageId === pageId && (item.routeId === action || item.routeId.endsWith(`.${action}`)));
-    if (!routePlan) throw new Error(`replay ${name} does not match a route`);
-    const raw = JSON.parse(readFileSync(path.join(replayDir, name), 'utf8')) as { needs?: V2Need[] };
-    if (!Array.isArray(raw.needs)) throw new Error(`replay ${name} has no needs`);
-    const answer = convertNeeds(raw.needs, routePlan);
-    const errors = checkEndpointAnswer(routePlan, known, answer);
-    console.log(errors.length === 0 ? `${pageId}.${action}: pass` : `${pageId}.${action}: ${errors.join(' | ')}`);
-  }
-});
-
-/** Test-only map from the previous needs answer onto the closed tool. */
-function convertNeeds(needs: readonly V2Need[], routePlan: EndpointRoutePlan): EndpointAnswer {
-  const used = new Set<string>();
-  const slices = needs.map(needRow => {
-    const request = bestRequest(needRow, routePlan, used);
-    used.add(request.needId);
-    const filterParams = request.params.filter(param => param.dest === 'filter');
-    return {
-      key: request.needId,
-      purpose: needRow.purpose ?? '',
-      filters: filterParams.map(param => ({
-        param: param.name,
-        fields: [],
-        how: needRow.params?.find(item => item.name === param.name)?.purpose ?? '',
-      })),
-      rules: (needRow.rules ?? []).filter((rule): rule is string => typeof rule === 'string'),
-      computed: (needRow.computed ?? []).map(row => ({
-        leaf: row.leaf ?? '',
-        rules: row.rules ?? [],
-        from: row.from ?? [],
-        how: row.how ?? '',
-      })),
-      interpretations: (needRow.interpretations ?? []).map(row => ({ reading: row.reading ?? '', basedOn: row.basedOn ?? [] })),
-      gaps: [],
-    };
-  });
-  return { slices };
-}
-
-function bestRequest(needRow: V2Need, routePlan: EndpointRoutePlan, used: ReadonlySet<string>): L1Need {
-  const wants = new Set((needRow.wants ?? []).map(leafName));
-  let best: L1Need | undefined;
-  let score = -1;
-  for (const request of routePlan.requests) {
-    if (used.has(request.needId)) continue;
-    const overlap = request.wants.filter(leaf => wants.has(leafName(leaf))).length;
-    const entityHit = request.entity && (needRow.wants ?? []).some(leaf => leaf.includes(request.entity ?? '')) ? 1 : 0;
-    const writeHit = request.slice === 'write' && (needRow.wants ?? []).length === 0 ? 1 : 0;
-    const total = overlap * 10 + entityHit + writeHit;
-    if (total > score) {
-      score = total;
-      best = request;
-    }
-  }
-  if (!best) throw new Error(`no slice for ${routePlan.pageId}.${routePlan.routeId}`);
-  return best;
-}
-
-function leafName(pathName: string): string {
-  return pathName.replaceAll('[]', '').split('.').pop() ?? pathName;
-}
 
 void test('a gap that cites an entity, a port or a stored field is refused; a derived field, a rule id and an unknown name are accepted', () => {
   const plan = route([need({ needId: KEY })]);
   const known = facts();
-  const gap = (basedOn: string[]): EndpointAnswer => ({ slices: [slice({ gaps: [{ what: 'missing', basedOn }] })] });
+  const gap = (basedOn: string[]): EndpointAnswer => ({
+    needs: basedOn.map(name => `The L4 does not define ${name} (pending in Improve).`),
+    gaps: [{ what: 'missing', basedOn }],
+  });
   const hit = (basedOn: string[]): boolean => checkEndpointAnswer(plan, known, gap(basedOn)).some(error => error.includes('exists in the L4'));
   assert.equal(hit(['Item']), true, 'entity id');
   assert.equal(hit(['Shelf']), false, 'unknown entity');
@@ -305,12 +214,8 @@ void test('replay of the 24 recorded gaps refuses only a name the L4 already has
       for (const gap of recorded.gaps) {
         count += 1;
         const answer: EndpointAnswer = {
-          slices: routePlan.requests.map(item => slice({
-            key: item.needId,
-            rules: [],
-            filters: item.params.filter(param => param.dest === 'filter').map(param => ({ param: param.name, fields: [], how: 'match' })),
-            gaps: item.needId === recorded.key ? [{ what: 'missing name', basedOn: gap.basedOn }] : [],
-          })),
+          needs: gap.basedOn.map(name => `The L4 does not define ${name} (pending in Improve).`),
+          gaps: [{ what: 'missing name', basedOn: gap.basedOn }],
         };
         const errors = checkEndpointAnswer(routePlan, known, answer).filter(error => error.includes('exists in the L4'));
         const refused = errors.length > 0;

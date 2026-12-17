@@ -179,3 +179,44 @@ void test('d1_474 s6b: paging is required on a need, null or with page, pageSize
   assert.deepEqual(validateL1Endpoint(base), []);
 });
 
+function proseFile(route: Record<string, unknown> = {}): L1EndpointFile {
+  return {
+    artifactType: 'l1Endpoint',
+    schemaVersion: L1_DEFS_SCHEMA_VERSION,
+    generatedBy: 'agentDefsL1',
+    page: 'items',
+    contract: 'itemsContract',
+    routes: [{
+      route: 'shelf.items.list',
+      function: 'shelf_items_list',
+      contract: 'itemsContract',
+      needs: [
+        'From the record identified by input.parentId, I need the id and the label.',
+        'For the same record, I need the count given by the rule keepShape.',
+      ],
+      usecases: [],
+      ...route,
+    } as L1EndpointFile['routes'][number]],
+  };
+}
+
+void test('d1_490 s1a: a prose endpoint has two needs and an empty usecase list', () => {
+  assert.deepEqual(validateL1Endpoint(proseFile()), []);
+});
+
+void test('d1_490 s1a r2: a prose endpoint with no sentence, or an empty one, is refused', () => {
+  const none = validateL1Endpoint(proseFile({ needs: [] }));
+  assert.ok(none.some(error => error.includes('at least one sentence')), none.join('; '));
+  const blank = validateL1Endpoint(proseFile({ needs: ['From input.x, I need the id.', '  '] }));
+  assert.ok(blank.some(error => error.includes('must be a sentence')), blank.join('; '));
+});
+
+void test('d1_490 s1a: a prose endpoint refuses calls, rules, kind and gaps', () => {
+  for (const key of ['calls', 'rules', 'kind', 'gaps'] as const) {
+    const errors = validateL1Endpoint(proseFile({ [key]: [] }));
+    assert.ok(errors.some(error => error.includes(key)), `${key}: ${errors.join('; ')}`);
+  }
+  const wrong = proseFile({ function: 'shelf.items.list' });
+  assert.ok(validateL1Endpoint(wrong).some(error => error.includes('function')), validateL1Endpoint(wrong).join('; '));
+});
+

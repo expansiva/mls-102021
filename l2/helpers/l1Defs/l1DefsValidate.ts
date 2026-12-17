@@ -59,8 +59,43 @@ export function validateL1Endpoint(def: unknown): string[] {
     errors.push('routes must be an array');
     return errors;
   }
+  if (def.routes.some(isProseRoute)) {
+    def.routes.forEach((route, index) => checkProseRoute(errors, route, index));
+    return errors;
+  }
   def.routes.forEach((route, index) => checkRoute(errors, route, index));
   return errors;
+}
+
+const PROSE_KEYS = ['route', 'function', 'contract', 'needs', 'usecases'] as const;
+
+function isProseRoute(route: unknown): boolean {
+  if (!isRecord(route)) return false;
+  if (typeof route.function === 'string') return true;
+  return Array.isArray(route.needs) && route.needs.length > 0 && route.needs.every(item => typeof item === 'string');
+}
+
+function checkProseRoute(errors: string[], route: unknown, index: number): void {
+  const at = `routes ${index}`;
+  if (!isRecord(route)) {
+    errors.push(`${at} must be an object`);
+    return;
+  }
+  for (const key of Object.keys(route)) {
+    if (!(PROSE_KEYS as readonly string[]).includes(key)) errors.push(`${at} ${key} is not a field of the endpoint def`);
+  }
+  stringField(errors, route.route, `${at} route`);
+  stringField(errors, route.function, `${at} function`);
+  stringField(errors, route.contract, `${at} contract`);
+  if (typeof route.route === 'string' && typeof route.function === 'string') {
+    need(errors, route.function === route.route.replaceAll('.', '_'), `${at} function must be the route with dots replaced by underscores`);
+  }
+  if (!Array.isArray(route.needs)) errors.push(`${at} needs must be an array of strings`);
+  else {
+    need(errors, route.needs.length >= 1, `${at} needs must have at least one sentence`);
+    route.needs.forEach((item, itemIndex) => need(errors, typeof item === 'string' && item.trim() !== '', `${at} needs ${itemIndex} must be a sentence`));
+  }
+  stringArray(errors, route.usecases, `${at} usecases`);
 }
 
 function checkRoute(errors: string[], route: unknown, index: number): void {
@@ -337,7 +372,9 @@ function checkServes(errors: string[], value: unknown): void {
 
 function endpointHasStatus(def: Record<string, unknown>): boolean {
   if (!Array.isArray(def.routes) || def.routes.length === 0) return false;
-  return def.routes.every(route => isRecord(route) && (route.status === 'needs' || route.status === 'ready' || route.status === 'unavailable'));
+  return def.routes.every(route => isRecord(route) && (
+    route.status === 'needs' || route.status === 'ready' || route.status === 'unavailable' || isProseRoute(route)
+  ));
 }
 
 /**

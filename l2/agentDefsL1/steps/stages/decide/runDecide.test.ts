@@ -12,7 +12,7 @@ import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/step
 import { readEndpointRequests, type EndpointRequest4 } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
 import { unitsFromDecisions, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
-import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
+import { legacyEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/decide/fixtures/legacyEndpointFiles.js';
 import { catalogBuildOf, buildUsecaseCatalog } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 import { USECASE_STAGE_COST_LIMIT } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
 
@@ -391,7 +391,7 @@ test('d1_489 s3c: /stage 4 on the endpoint fixture reaches the first body in uni
   const stage1 = tree.filter(file => file.path.includes('/layer_3_domain/'));
   const stage2 = tree.filter(file => file.path.includes('/ports/'));
   const inventory = inventoryFromFiles(tree);
-  const written = writeEndpointFiles(moduleName, buildEndpointRequests(inventory, stage1, stage2), inventory.grants, stage1, stage2);
+  const written = legacyEndpointFiles(moduleName, buildEndpointRequests(inventory, stage1, stage2), inventory.grants, stage1, stage2);
   for (const file of written) {
     const slash = file.path.lastIndexOf('/');
     seed(host.files, {

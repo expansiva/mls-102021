@@ -170,6 +170,19 @@ export interface L1EndpointFile {
   routes: L1EndpointDef[];
 }
 
+/**
+ * One route in a stage-3 endpoint file: prose `needs`, no use cases yet.
+ * The fields of {@link L1EndpointDef} are the earlier shape and do not belong here.
+ */
+export interface L1EndpointProse {
+  route: string;
+  /** `route` with every `.` replaced by `_`. */
+  function: string;
+  contract: string;
+  needs: string[];
+  usecases: string[];
+}
+
 export interface L1EndpointDef {
   route: string;
   kind: 'qry' | 'cmd';

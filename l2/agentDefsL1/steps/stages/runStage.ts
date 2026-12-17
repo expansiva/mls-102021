@@ -32,6 +32,8 @@ export interface StageRecord {
   unitsDone?: string[];
   /** False while units remain. Read by `/stage` before it accepts the next stage. */
   complete?: boolean;
+  /** Set by `reopen keep` on a later stage: its files stay, but it is pending and no longer counts as the last stage. Running it again rebuilds it. */
+  stale?: boolean;
 }
 
 export interface StagesDocument {
@@ -160,7 +162,7 @@ export async function beforeStage(
   try {
     const outcome = body.command === 'rebuild'
       ? await runRebuild(project, moduleName)
-      : await runStage(project, moduleName, Number(body.stage), body.reopen === true, body.redo ?? []);
+      : await runStage(project, moduleName, Number(body.stage), body.reopen === true, body.redo ?? [], body.keepNext === true);
     const done = updateStatus(context, parentStep, step, hookSequential, 'completed', outcome.trace);
     // The new step goes in before this one completes: once it completes with nothing pending, the host closes the root step and refuses a child (HTTP 409, measured 16/12).
     return outcome.modelStep ? [addHookStep(context, outcome.modelStep), done] : [done];
@@ -176,6 +178,8 @@ interface StagePrompt {
   project?: number;
   stage?: number;
   reopen?: boolean;
+  /** `reopen keep`: only the reopened stage loses its files; the later stages stay recorded and pending. */
+  keepNext?: boolean;
   /** Units `/stage <m> 3 redo` or `/stage <m> 4 redo` drops from `unitsDone`. A stage 4 name may be a body or an entity. Empty when the command is not redo. */
   redo?: string[];
 }
@@ -194,11 +198,11 @@ async function runRebuild(project: number, moduleName: string): Promise<StageOut
   return { ...outcome, trace: `Rebuilt ${moduleName}. ${outcome.trace}` };
 }
 
-async function runStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = []): Promise<StageOutcome> {
-  return executeStage(project, moduleName, stage, reopen, redo);
+async function runStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false): Promise<StageOutcome> {
+  return executeStage(project, moduleName, stage, reopen, redo, keepNext);
 }
 
-async function executeStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = []): Promise<StageOutcome> {
+async function executeStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false): Promise<StageOutcome> {
   const doc = await readStages(project, moduleName);
   if (doc.module !== moduleName) throw new Error(`stages.json module is ${doc.module}, expected ${moduleName}.`);
   const recorded = doc.stages.filter(item => Number.isInteger(item.n));
@@ -215,14 +219,21 @@ async function executeStage(project: number, moduleName: string, stage: number, 
   if (stage >= 3 && oldUsecaseStage && !(stage === 3 && reopen)) {
     throw new Error('stage 3 in this module holds use cases (the old order). Run /stage <module> 3 reopen first.');
   }
-  const mine = recorded.find(item => item.n === stage);
-  const last = recorded.reduce((max, item) => Math.max(max, item.n), 0);
+  const mine = recorded.find(item => item.n === stage && item.stale !== true);
+  const staleMine = recorded.find(item => item.n === stage && item.stale === true);
+  const last = recorded.filter(item => item.stale !== true).reduce((max, item) => Math.max(max, item.n), 0);
   if (mine && stage !== last && !reopen && redo.length === 0) {
     throw new Error(`stage ${stage} is already recorded and is not the last stage. Pass reopen to run it again.`);
   }
   const runner = runners.get(stage);
   if (!runner) throw new Error(`stage ${stage} is not implemented yet`);
+  if (stage === 4) {
+    const { readStageFiles } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js');
+    const { endpointDefsAreProse, PROSE_ENDPOINT_STAGE4 } = await import('/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js');
+    if (endpointDefsAreProse(await readStageFiles(project, moduleName))) throw new Error(PROSE_ENDPOINT_STAGE4);
+  }
   const removed: string[] = [];
+  let pendingLater: number[] = [];
   let refreshNote = '';
   let resume = Boolean(mine && mine.complete === false && stage === last && !reopen && redo.length === 0);
   let stage3Redo: string[] = [];
@@ -275,14 +286,23 @@ async function executeStage(project: number, moduleName: string, stage: number, 
       resume = true;
     }
   }
+  if (!resume && staleMine && !reopen) {
+    for (const file of staleMine.files) {
+      if (await deleteRel(project, moduleName, file.path)) removed.push(file.path);
+    }
+  }
   if (!resume && (mine || reopen)) {
     const falling = recorded.filter(item => item.n >= stage);
-    for (const item of falling) {
+    // `reopen keep`: only this stage loses its files. A later stage keeps its files and its record, marked pending (not complete).
+    for (const item of keepNext ? falling.filter(row => row.n === stage) : falling) {
       for (const file of item.files) {
         if (await deleteRel(project, moduleName, file.path)) removed.push(file.path);
       }
     }
-    doc.stages = recorded.filter(item => item.n < stage);
+    doc.stages = keepNext
+      ? recorded.filter(item => item.n !== stage).map(item => item.n > stage ? { ...item, complete: false, stale: true } : item)
+      : recorded.filter(item => item.n < stage);
+    if (keepNext) pendingLater = doc.stages.filter(item => item.n > stage).map(item => item.n);
   }
   const unitsDone = resume && mine?.unitsDone ? [...mine.unitsDone] : [];
   const result = await runner({ project, moduleName, unitsDone, ...(stage3Redo.length > 0 ? { redo: stage3Redo } : {}) });
@@ -293,7 +313,7 @@ async function executeStage(project: number, moduleName: string, stage: number, 
   rest.sort((a, b) => a.n - b.n);
   doc.stages = rest;
   await writeStages(project, moduleName, doc);
-  const dropped = removed.length ? ` Removed: ${removed.join(', ')}.` : '';
+  const dropped = (removed.length ? ` Removed: ${removed.join(', ')}.` : '') + (pendingLater.length ? ` Later stages kept and pending: ${pendingLater.join(', ')}.` : '');
   const pending = entry.complete === false ? ` Pending units: ${pendingUnits(entry, result).join(', ')}.` : '';
   return {
     trace: `Stage ${stage} written for ${moduleName}: ${entry.files.length} file(s).${dropped}${refreshNote}${pending}`,
@@ -509,7 +529,7 @@ async function readText(file: StorFile): Promise<string> {
 }
 
 type Parsed =
-  | { ok: true; command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; redo?: string[] }
+  | { ok: true; command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; keepNext?: boolean; redo?: string[] }
   | { ok: false; message: string };
 
 function parseCommand(value: string): Parsed {
@@ -538,19 +558,20 @@ function parseCommand(value: string): Parsed {
     }
     return { ok: true, command: 'stage', moduleName, stage: Number(stageText), redo: names };
   }
-  if (extra.length > 1 || (extra.length === 1 && extra[0] !== 'reopen')) {
+  const keepNext = extra[0] === 'reopen' && extra[1] === 'keep';
+  if (extra.length > (keepNext ? 2 : 1) || (extra.length >= 1 && extra[0] !== 'reopen')) {
     return { ok: false, message: `Unexpected extra argument: ${extra.join(' ')}.` };
   }
-  return { ok: true, command: 'stage', moduleName, stage: Number(stageText), reopen: extra[0] === 'reopen' };
+  return { ok: true, command: 'stage', moduleName, stage: Number(stageText), reopen: extra[0] === 'reopen', ...(keepNext ? { keepNext: true } : {}) };
 }
 
 function tokenize(value: string): string[] {
   return String(value || '').replace(/@@agentDefsL1/giu, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
 }
 
-function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, parsed: { command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; redo?: string[] }): mls.msg.AgentIntentAddMessageAI {
+function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, parsed: { command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; keepNext?: boolean; redo?: string[] }): mls.msg.AgentIntentAddMessageAI {
   const redo = parsed.redo && parsed.redo.length > 0 ? ` redo ${parsed.redo.join(',')}` : '';
-  const label = parsed.command === 'rebuild' ? '/rebuild' : `/stage ${parsed.stage}${parsed.reopen ? ' reopen' : ''}${redo}`;
+  const label = parsed.command === 'rebuild' ? '/rebuild' : `/stage ${parsed.stage}${parsed.reopen ? ' reopen' : ''}${parsed.keepNext ? ' keep' : ''}${redo}`;
   return {
     type: 'add-message-ai',
     skipRootLLM: true,

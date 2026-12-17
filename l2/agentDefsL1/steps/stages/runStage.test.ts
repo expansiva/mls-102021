@@ -241,6 +241,44 @@ test('d1_480 s2: reopen drops later stages and names the files', async () => {
   }
 });
 
+test('d1_490: reopen keep deletes only the reopened stage and leaves the later stages recorded and pending', async () => {
+  const host = installStudio();
+  let generation = 0;
+  const restore1 = bindStageRunner(1, async () => {
+    generation += 1;
+    return { files: [{ path: 'layer_3_domain/note.txt', content: `pass ${generation}` }] };
+  });
+  const restore2 = bindStageRunner(2, async () => ({ files: [{ path: 'layer_2_application/ports/note.txt', content: 'port' }] }));
+  try {
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 2`)).status, 'completed');
+    const opened = await drive(`@@agentDefsL1 ${MODULE} /stage 1 reopen keep`);
+    assert.equal(opened.status, 'completed');
+    assert.match(opened.text, /Later stages kept and pending: 2/);
+    assert.doesNotMatch(opened.text, /ports\/note/);
+    const doc = stagesDoc(host.files);
+    assert.deepEqual(doc.stages.map(stage => stage.n), [1, 2]);
+    assert.equal(doc.stages[0].files[0].sha256, await sha256Hex('pass 2'));
+    assert.equal(doc.stages[1].complete, false);
+    assert.equal(doc.stages[1].stale, true);
+    assert.equal(doc.stages[1].files.length, 1);
+    const port = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'note', extension: '.txt' })];
+    assert.notEqual(port.status, 'deleted');
+    assert.equal(port.content, 'port');
+    const bad = await drive(`@@agentDefsL1 ${MODULE} /stage 1 keep`);
+    assert.match(bad.text, /Unexpected extra argument/u);
+    const again = await drive(`@@agentDefsL1 ${MODULE} /stage 2`);
+    assert.equal(again.status, 'completed');
+    const rebuilt = stagesDoc(host.files);
+    assert.deepEqual(rebuilt.stages.map(stage => stage.n), [1, 2]);
+    assert.equal(rebuilt.stages[1].stale, undefined);
+    assert.notEqual(rebuilt.stages[1].complete, false);
+  } finally {
+    restore1();
+    restore2();
+  }
+});
+
 test('d1_480 s2: a stopped unit resumes alone', async () => {
   const host = installStudio();
   const seen: string[][] = [];

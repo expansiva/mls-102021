@@ -10,7 +10,7 @@ import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/step
 import type { EndpointRequest4 } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
 import { readEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
-import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
+import { legacyEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/decide/fixtures/legacyEndpointFiles.js';
 import { unitsFromDecisions, withoutScopeRules, type DecisionCatalogFacts, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
 import { buildUsecaseCatalog, catalogBuildOf, type StageFacts } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 
@@ -308,7 +308,7 @@ test('scope and rule packages from the endpoint fixture are longer than a header
   const stage1 = files.filter(file => file.path.includes('/layer_3_domain/'));
   const stage2 = files.filter(file => file.path.includes('/ports/'));
   const plan = buildEndpointRequests(inventory, stage1, stage2);
-  const written = writeEndpointFiles(inventory.moduleName, plan, inventory.grants, stage1, stage2);
+  const written = legacyEndpointFiles(inventory.moduleName, plan, inventory.grants, stage1, stage2);
   const requests = readEndpointRequests(written.map(file => ({ path: file.path, text: file.content })));
   const catalogBuilt = buildUsecaseCatalog(inventory, stage1, stage2);
   const stored = catalogBuildOf(catalogBuilt);

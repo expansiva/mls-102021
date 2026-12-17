@@ -205,6 +205,8 @@ export async function runUsecasesStage3(request: StageRunRequest): Promise<Stage
   const stageFiles = await readStageFiles(request.project, request.moduleName);
   const hasEndpoints = stageFiles.some(file => file.path.includes('layer_1_external/http_controllers/') && file.path.endsWith('.defs.ts'));
   if (!hasEndpoints) throw new Error('stage 4 needs the stage 3 endpoint defs');
+  const { endpointDefsAreProse, PROSE_ENDPOINT_STAGE4 } = await import('/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js');
+  if (endpointDefsAreProse(stageFiles)) throw new Error(PROSE_ENDPOINT_STAGE4);
   const done = new Set(request.unitsDone);
   const prior = done.size === 0 ? null : await readReport(request.project, request.moduleName);
   const requests = readEndpointRequests(stageFiles);

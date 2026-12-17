@@ -11,8 +11,10 @@ import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
-import { endpointFacts } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
-import { ENDPOINT_COST_LIMIT, runEndpointsStage3 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
+import { ENDPOINT_COST_LIMIT, runEndpointsStage3, useEndpointImproveWriter } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
+import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
+import { emptyImproveArtifact, mergeImproveContributions } from '/_102035_/l2/solution/improve/model.js';
+import type { ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
 
 const PROJECT = 102099;
 const MODULE = 'shelf';
@@ -197,7 +199,7 @@ function stagesDoc(files: Record<string, StoredFile>): StagesDocument {
   return JSON.parse(file.content) as StagesDocument;
 }
 
-function report(files: Record<string, StoredFile>): { cost: number; calls: number; queue?: string[]; units: Array<{ name: string; gate: string; calls: number; packageChars?: number; noModelCall?: boolean; signature: string; answer?: { slices: unknown[] } }> } {
+function report(files: Record<string, StoredFile>): { cost: number; calls: number; notes?: string[]; queue?: string[]; units: Array<{ name: string; gate: string; calls: number; packageChars?: number; noModelCall?: boolean; signature: string; answer?: unknown }> } {
   const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })];
   return JSON.parse(file.content);
 }
@@ -217,34 +219,10 @@ async function openStage(command: string): Promise<{ prepared: mls.msg.AgentInte
   return { prepared, step: planted?.step as mls.msg.AIAgentStep | undefined };
 }
 
-function answerFor(routeId: string): { slices: unknown[] } {
-  const files: DefsFile[] = [
-    { path: `l2/${MODULE}/web/contracts/bins.defs.ts`, text: CONTRACT },
-    { path: `l2/${MODULE}/web/contracts/crates.defs.ts`, text: CRATES },
-    { path: `l4/${MODULE}/ontology/Bin.defs.ts`, text: defs({ entityId: 'Bin', title: 'Bin', description: 'A bin', kind: 'record', class: 'Bin', roleTag: `${MODULE}.Bin`, rules: ['codeUnique'], record: { fields: { id: { type: 'uuid', derived: true }, code: { type: 'string' } } }, capabilities: {} }) },
-    { path: `l4/${MODULE}/rules.defs.ts`, text: defs({ rules: { codeUnique: 'The code is unique.' } }) },
-    { path: `l4/${MODULE}/access.defs.ts`, text: defs({ actors: [{ actorId: 'clerk', title: 'Clerk', description: 'A clerk', personEntity: '' }], grants: [] }) },
-    { path: `l4/${MODULE}/integration.defs.ts`, text: defs({ outbound: [] }) },
-  ];
-  const inventory = inventoryFromFiles(files);
-  const plan = buildEndpointRequests(inventory, [], [{ path: `l1/${MODULE}/layer_2_application/ports/BinPort.defs.ts`, text: PORT }]);
-  const facts = endpointFacts(inventory);
-  const route = plan.routes.find(item => item.routeId === routeId);
-  assert.ok(route);
+function answerFor(_routeId: string): { needs: string[]; gaps: Array<{ what: string; basedOn: string[] }> } {
   return {
-    slices: route.requests.map(request => {
-      const fields = facts.entities.find(entity => entity.entityId === request.entity)?.fields.map(field => field.path) ?? [];
-      const field = fields[0] ?? 'code';
-      return {
-        key: request.needId,
-        purpose: 'Read the matching rows.',
-        filters: request.params.filter(param => param.dest === 'filter').map(param => ({ param: param.name, fields: [field], how: 'The parameter matches the field.' })),
-        rules: [],
-        computed: [],
-        interpretations: [],
-        gaps: [],
-      };
-    }),
+    needs: ['From input.code, I need the code of the matching record.'],
+    gaps: [],
   };
 }
 
@@ -257,11 +235,11 @@ function withAnswer(step: mls.msg.AIAgentStep, answer: unknown, cost = 0.01): ml
   return step;
 }
 
-test('runner writes the defs and asks every route once, even a route that only writes', async () => {
+test('runner asks every route once, even a route that only writes, and writes no endpoint def before an answer', async () => {
   const { files } = installStudio();
   l4(files);
   const result = await runEndpointsStage3({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
-  assert.ok(result.files.some(file => file.path === 'layer_1_external/http_controllers/bins.defs.ts'));
+  assert.equal(result.files.some(file => file.path.includes('/http_controllers/')), false, 'no endpoint def is written before an answer');
   assert.ok(result.files.some(file => file.path === 'layer_1_external/auth/authorityMap.defs.ts'));
   assert.equal(result.modelStep?.planning?.planId, 'stage3-endpoint');
   assert.deepEqual(result.finishedUnits, []);
@@ -298,6 +276,14 @@ test('a right answer is accepted and plants the next route; the same signature i
   assert.match(readyPrompt.humanPrompt ?? '', /"contract"/u);
   assert.match(readyPrompt.humanPrompt ?? '', /The page and the code\./u, 'the Input of the L2 JSDoc is in the package');
   assert.match(readyPrompt.humanPrompt ?? '', /"inputType"/u);
+  assert.equal((readyPrompt.humanPrompt ?? '').includes('candidateRules'), false);
+  assert.match(readyPrompt.humanPrompt ?? '', /"ruleIds"/u);
+  const readyTool = ready[0] as { tools?: Array<{ function: { name: string; parameters: { required?: string[]; additionalProperties?: boolean; properties?: Record<string, unknown> } } }> };
+  const parameters = readyTool.tools?.[0]?.function.parameters;
+  assert.equal(readyTool.tools?.[0]?.function.name, 'writeEndpointNeeds');
+  assert.deepEqual(parameters?.required, ['needs', 'gaps']);
+  assert.equal(parameters?.additionalProperties, false);
+  assert.deepEqual(Object.keys(parameters?.properties ?? {}).sort(), ['gaps', 'needs']);
   const answered = withAnswer(opened.step as mls.msg.AIAgentStep, answerFor(job.unit));
   const after = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), answered, 3);
   const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
@@ -306,11 +292,29 @@ test('a right answer is accepted and plants the next route; the same signature i
   assert.equal(accepted?.gate, 'accepted');
   assert.equal(typeof accepted?.packageChars, 'number');
   assert.ok((accepted?.packageChars ?? 0) > 0, 'packageChars is on the route row');
+  assert.equal(JSON.stringify(report(files)).includes('"answer"'), false);
+  assert.match(defText(files, 'bins'), /From input\.code, I need the code of the matching record\./u);
   const again = await runEndpointsStage3({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
   assert.equal(again.finishedUnits?.includes(job.unit), true, 'the accepted route is reused by signature');
   const nextJob = JSON.parse(String(again.modelStep?.prompt)) as { unit: string; queue: string[] };
   assert.notEqual(nextJob.unit, job.unit);
   assert.equal(nextJob.queue.includes(job.unit), false, 'the reused route is not asked again');
+});
+
+test('an accepted row whose def has no prose is asked again, never kept empty', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  const agent = createAgent();
+  const ctx = context();
+  const job = JSON.parse(String(opened.step?.prompt)) as { unit: string };
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), opened.step as mls.msg.AIAgentStep, 2);
+  await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(opened.step as mls.msg.AIAgentStep, answerFor(job.unit)), 3);
+  const key = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'bins', extension: '.defs.ts' });
+  files[key]!.content = files[key]!.content.replace(/"needs": \[[^\]]*\]/u, '"needs": []');
+  const again = await runEndpointsStage3({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  assert.equal(again.finishedUnits?.includes(job.unit), false, 'an empty def is not a kept answer');
 });
 
 test('a wrong answer asks for a repair with the exact error, and the second refusal fails the route', async () => {
@@ -322,17 +326,17 @@ test('a wrong answer asks for a repair with the exact error, and the second refu
   const ctx = context();
   const step = opened.step as mls.msg.AIAgentStep;
   await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), step, 2);
-  const bad = withAnswer(step, { slices: [] });
+  const bad = withAnswer(step, { needs: [], gaps: [] });
   const repaired = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), bad, 3);
   const repair = repaired.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
   assert.ok(repair);
   const repairJob = JSON.parse(String(repair.step.prompt)) as { errors: string[]; attempt: number };
   assert.equal(repairJob.attempt, 2);
-  assert.match(repairJob.errors.join('\n'), /key: missing/u);
+  assert.match(repairJob.errors.join('\n'), /needs: at least one sentence/u);
   const repairStatus = repaired.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
-  assert.match(repairStatus?.traceMsg ?? '', /key: missing/u);
+  assert.match(repairStatus?.traceMsg ?? '', /needs: at least one sentence/u);
   await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), repair.step as mls.msg.AIAgentStep, 4);
-  const second = withAnswer(repair.step as mls.msg.AIAgentStep, { slices: [] });
+  const second = withAnswer(repair.step as mls.msg.AIAgentStep, { needs: [], gaps: [] });
   const failed = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), second, 5);
   const failedStatus = failed.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
   assert.equal(failedStatus?.status, 'failed');
@@ -390,7 +394,6 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
   const inventory = inventoryFromFiles(tree);
   const stageFiles = tree.filter(file => file.path.startsWith('l1/'));
   const plan = buildEndpointRequests(inventory, stageFiles.filter(file => file.path.includes('/layer_3_domain/')), stageFiles.filter(file => file.path.includes('/ports/')));
-  const facts = endpointFacts(inventory, stageFiles.filter(file => file.path.includes('/layer_3_domain/')), stageFiles.filter(file => file.path.includes('/ports/')));
   const agent = createAgent();
   const ctx = context();
   const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${moduleName} /stage 3`);
@@ -434,20 +437,7 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
         }
       }
     }
-    const answer = {
-      slices: route.requests.map(request => {
-        const field = facts.entities.find(entity => entity.entityId === request.entity)?.fields[0]?.path ?? 'id';
-        return {
-          key: request.needId,
-          purpose: 'Serve this slice.',
-          filters: request.params.filter(param => param.dest === 'filter').map(param => ({ param: param.name, fields: [field], how: 'The parameter matches the field.' })),
-          rules: [],
-          computed: [],
-          interpretations: [],
-          gaps: [],
-        };
-      }),
-    };
+    const answer = answerFor(job.unit);
     const after = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(planted.step as mls.msg.AIAgentStep, answer), guard * 2 + 1);
     const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
     if (status?.status === 'failed') throw new Error(status.traceMsg || 'route failed');
@@ -460,6 +450,7 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
   assert.equal(sawGrantScope, true);
   const stageReport = JSON.parse(files[fileKey({ project: PROJECT, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })].content) as { units: Array<{ packageChars?: number }> };
   assert.ok(stageReport.units.every(unit => (unit.packageChars ?? 0) > 0));
+  assert.equal(JSON.stringify(stageReport).includes('"answer"'), false);
   assert.equal(stage3?.complete, true);
   assert.ok(stage3?.files.some(file => file.path.startsWith('layer_1_external/http_controllers/')));
   assert.ok(files[fileKey({ project: PROJECT, level: 1, folder: `${moduleName}/layer_1_external/http_controllers`, shortName: 'inicio_motorista', extension: '.defs.ts' })]?.content.includes('l1Endpoint'));
@@ -489,13 +480,14 @@ test('d1_489 s10c: stage 3 redo queues only the named routes, keeps the cost, an
     planted = after.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
   }
   const before = report(files);
-  const keptAnswer = before.units.find(unit => unit.name === keptId)?.answer;
-  assert.ok(keptAnswer);
+  const keptRow = before.units.find(unit => unit.name === keptId);
+  assert.equal(keptRow?.gate, 'accepted');
+  assert.equal(keptRow?.answer, undefined);
   const keptDef = defText(files, 'crates');
   const priorCost = before.cost;
   assert.ok(priorCost > 0);
 
-  // The L4 moves after the round (a new field on an entity), so every route signature moves: a route the redo keeps must still carry its accepted answer.
+  // The L4 moves after the round (a new field on an entity), so every route signature moves: a route the redo keeps stays accepted and its def stays.
   const binKey = fileKey({ project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Bin', extension: '.defs.ts' });
   files[binKey].content = files[binKey].content.replace('"code": {', '"label": {\n            "type": "string"\n          },\n          "code": {');
   assert.ok(files[binKey].content.includes('"label"'));
@@ -503,7 +495,8 @@ test('d1_489 s10c: stage 3 redo queues only the named routes, keeps the cost, an
   const queued = report(files);
   assert.deepEqual(queued.queue, [`${MODULE}.bins.listBins`, `${MODULE}.bins.saveBin`]);
   assert.equal(queued.queue.includes(keptId), false);
-  assert.deepEqual(queued.units.find(unit => unit.name === keptId)?.answer, keptAnswer);
+  assert.equal(queued.units.find(unit => unit.name === keptId)?.gate, 'accepted');
+  assert.equal(queued.units.find(unit => unit.name === keptId)?.answer, undefined);
   assert.equal(defText(files, 'crates'), keptDef);
   assert.equal(queued.cost, priorCost);
   assert.equal(stagesDoc(files).stages.find(item => item.n === 3)?.complete, false);
@@ -534,6 +527,75 @@ test('d1_489 s10c: stage 3 redo queues only the named routes, keeps the cost, an
   const stage4 = await openStage(`@@agentDefsL1 ${MODULE} /stage 4`);
   const stage4Status = stage4.prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
   assert.doesNotMatch(stage4Status?.traceMsg ?? '', /stage \d+ file changed/u);
+});
+
+test('the endpoint prompt states prose needs and drops the old answer fields', () => {
+  assert.match(PROMPT, /pending in Improve/);
+  assert.match(PROMPT, /after the write, I need the record by the created id/);
+  assert.match(PROMPT, /not a gap/);
+  assert.match(PROMPT, /Filtering in memory/);
+  assert.match(PROMPT, /`default`/);
+  assert.doesNotMatch(PROMPT, /\bpurpose\b|\bfilters\b|\bcomputed\b|\binterpretations\b|\brules\b/u);
+});
+
+test('an accepted gap is written to Improve and a redo merges on the same key', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  const batches: ImproveContribution[][] = [];
+  useRevisionReader(async () => 'rev-1');
+  useEndpointImproveWriter(async (_project, _module, contributions) => { batches.push([...contributions]); });
+  try {
+    const agent = createAgent();
+    const ctx = context();
+    const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+    const step = opened.step as mls.msg.AIAgentStep;
+    const routeId = (JSON.parse(String(step.prompt)) as { unit: string }).unit;
+    await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), step, 2);
+    const gap = {
+      needs: ['From input.code, I need the code; the L4 does not define tint (pending in Improve).'],
+      gaps: [{ what: 'the L4 does not define tint', basedOn: ['tint'] }],
+    };
+    const after = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(step, gap), 3);
+    const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+    assert.match(status?.traceMsg ?? '', /Accepted/u);
+    assert.equal(batches.length, 1);
+    const row = batches[0]?.[0];
+    assert.equal(row?.requirement, 'l4Gap.tint');
+    assert.equal(row?.target, 'l4Gap.tint');
+    assert.equal(row?.cause, 'l4Gap.tint');
+    assert.equal(row?.priority, 'should');
+    assert.equal(row?.classification, 'moduleGap');
+    assert.equal(row?.verificationStatus, 'notMeasured');
+    assert.equal(row?.title, 'the L4 does not define tint');
+    assert.equal(row?.motivation, 'the L4 does not define tint');
+    assert.equal(row?.source?.producer, 'agentDefsL1');
+    assert.equal(row?.source?.layer, 'L1');
+    assert.deepEqual(row?.source?.evidenceRefs, [routeId]);
+
+    useEndpointImproveWriter(async () => { throw new Error('disk full'); });
+    const redo = await openStage(`@@agentDefsL1 ${MODULE} /stage 3 redo ${routeId}`);
+    const redoStep = redo.step as mls.msg.AIAgentStep;
+    await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), redoStep, 4);
+    const failedWrite = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(redoStep, gap), 5);
+    const failedStatus = failedWrite.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+    assert.match(failedStatus?.traceMsg ?? '', /Accepted/u);
+    assert.match((report(files).notes ?? []).join('\n'), /Improve was not written for .*disk full/u);
+
+    useEndpointImproveWriter(async (_project, _module, contributions) => { batches.push([...contributions]); });
+    const again = await openStage(`@@agentDefsL1 ${MODULE} /stage 3 redo ${routeId}`);
+    const againStep = again.step as mls.msg.AIAgentStep;
+    await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), againStep, 6);
+    await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(againStep, gap), 7);
+    let artifact = emptyImproveArtifact(MODULE);
+    for (const batch of batches) artifact = mergeImproveContributions(artifact, batch).artifact;
+    assert.equal(artifact.reports.length, 1);
+    assert.equal(artifact.reports[0]?.requirement, 'l4Gap.tint');
+    assert.equal(artifact.reports[0]?.source.length, 1);
+  } finally {
+    useEndpointImproveWriter(null);
+    useRevisionReader(null);
+  }
 });
 
 function defText(files: Record<string, StoredFile>, page: string): string {
