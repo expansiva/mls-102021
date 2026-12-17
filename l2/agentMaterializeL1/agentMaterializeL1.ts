@@ -10,6 +10,9 @@ import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12Routes.
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12UsecaseDts.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteFn.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteJoin.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/agentM12Seeds.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/agentM12SeedFn.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/agentM12SeedJoin.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerived.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerivedFn.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerivedJoin.js';
@@ -54,7 +57,7 @@ import '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
  * or `{"target":"<path of a .defs.ts>"}`. The root is deterministic; see flow.json.
  */
 /** Layers a `{scope, refresh, dry}` plan may schedule. Anything else writes or calls the model on the old path. */
-const HEX_DRY_LAYERS = new Set<M12Layer>(['ports', 'l1adapters', 'hexDerived', 'endpoints', 'hexUsecases']);
+const HEX_DRY_LAYERS = new Set<M12Layer>(['ports', 'l1adapters', 'hexDerived', 'endpoints', 'hexSeeds', 'hexUsecases']);
 
 export function createAgent(): IAgentAsync {
   return { agentName: M12_AGENT_NAME, agentProject: 102021, agentFolder: 'agentMaterializeL1', agentDescription: 'Materialize the L1 backend of a module from its defs v2, by scope or target', visibility: 'public', beforePromptImplicit, beforePromptStep };
@@ -122,8 +125,9 @@ export async function planModules(project: number, request: M12Request): Promise
     const hexUsecases = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_2_application/usecases` && file.extension === '.defs.ts' && file.status !== 'deleted');
     const hexRoutes = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_1_external/http_controllers` && file.extension === '.defs.ts' && file.status !== 'deleted');
     const hexDerived = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_2_application/derived` && file.shortName.endsWith('Derived') && file.extension === '.defs.ts' && file.status !== 'deleted');
+    const hexSeeds = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_1_external/persistence` && file.shortName.endsWith('Table') && file.extension === '.defs.ts' && file.status !== 'deleted');
     const stage = new Set(loaded.stageLayers);
-    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'hexUsecases' && hexUsecases) || (layer === 'routes' && hexRoutes) || (layer === 'hexDerived' && hexDerived) || stage.has(layer) || selectedLayers(units).includes(layer)) : selectedLayers(units);
+    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'hexSeeds' && hexSeeds) || (layer === 'hexUsecases' && hexUsecases) || (layer === 'routes' && hexRoutes) || (layer === 'hexDerived' && hexDerived) || stage.has(layer) || selectedLayers(units).includes(layer)) : selectedLayers(units);
     // The stage format types everything from the domain: the ports import the entity types and the use cases import both. The domain goes first.
     const ordered = hexagonal && stage.has('domain') ? ['domain' as const, ...layers.filter(layer => layer !== 'domain')] : layers;
     modules.push({ module: moduleName, layers: ordered, register: registersModule(request, moduleName), units, problems: loaded.problems });

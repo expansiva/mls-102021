@@ -36,7 +36,7 @@ void test('d1_494 s1: the plan of the stage fixture turns the hexagonal path on 
   assert.deepEqual(loaded.stageLayers, ['domain', 'ports', 'l1adapters']);
   const plan = await planModules(PROJECT, { scope: STAGE_MODULE } as never);
   assert.equal(plan.refusal, '');
-  assert.deepEqual(plan.modules.map(item => [item.module, item.layers]), [[STAGE_MODULE, ['domain', 'ports', 'l1adapters', 'endpoints']]]);
+  assert.deepEqual(plan.modules.map(item => [item.module, item.layers]), [[STAGE_MODULE, ['domain', 'ports', 'l1adapters', 'endpoints', 'hexSeeds']]]);
 });
 
 void test('d1_494 s1: an old module still plans as it does today', async () => {
@@ -60,7 +60,7 @@ void test('d1_495 s4: the stage fixture plans M5 after M4 and the declarations, 
   put(files, `${STAGE_MODULE}/layer_1_external/http_controllers`, 'desk', '.defs.ts', 'export const definition = {"artifactType":"l1Endpoint","page":"desk"} as const;\n');
   const plan = await planModules(PROJECT, { scope: STAGE_MODULE } as never);
   assert.equal(plan.refusal, '');
-  assert.deepEqual(plan.modules[0]?.layers, ['domain', 'ports', 'l1adapters', 'endpoints', 'hexUsecases', 'routes']);
+  assert.deepEqual(plan.modules[0]?.layers, ['domain', 'ports', 'l1adapters', 'endpoints', 'hexSeeds', 'hexUsecases', 'routes']);
   const steps = buildM12PlannedSteps(PROJECT, { scope: STAGE_MODULE } as never, plan.modules);
   const depends = (id: string): string[] => {
     const step = steps.find(item => item.planning?.planId === id);
@@ -76,6 +76,8 @@ void test('d1_495 s4: the stage fixture plans M5 after M4 and the declarations, 
   // The routes compile against assembly.ts (endpoints07, on the adapter branch): they wait for the declarations and for that branch.
   assert.deepEqual(depends(`routes10-${moduleName}`), [`usecaseDts-${moduleName}`, `endpoints07-${moduleName}`]);
   assert.equal(depends(`routes10-${moduleName}`).includes(`l1adapters06-${moduleName}`), false);
+  assert.deepEqual(depends(`seeds11-${moduleName}`), [`endpoints07-${moduleName}`]);
+  assert.equal(depends(`routes10-${moduleName}`).includes(`seeds11-${moduleName}`), false);
 });
 
 void test('d1_495 s4: flow.json is valid JSON and records the M5 chain', () => {

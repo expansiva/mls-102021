@@ -92,7 +92,7 @@ void test('d1_477 s4f: refresh dry plans the hexagonal steps, with derived betwe
   shelf(files, true);
   const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true, dry: true })}`);
   assert.match(JSON.stringify(intents), /\(dry\)/u);
-  assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'derived09-shelf', 'endpoints07-shelf', 'usecases08-shelf']);
+  assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'derived09-shelf', 'endpoints07-shelf', 'seeds11-shelf', 'usecases08-shelf']);
   for (const prompt of prompts(intents)) {
     const args = JSON.parse(prompt) as { dry?: boolean };
     assert.equal(args.dry, true);
@@ -103,7 +103,7 @@ void test('d1_477 s4f: the same scope without dry keeps register and the report'
   const files = install();
   shelf(files, true);
   const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true })}`);
-  assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'derived09-shelf', 'endpoints07-shelf', 'usecases08-shelf', 'register70-shelf', 'finalize80-shelf']);
+  assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'derived09-shelf', 'endpoints07-shelf', 'seeds11-shelf', 'usecases08-shelf', 'register70-shelf', 'finalize80-shelf']);
 });
 
 void test('d1_477 s4f: dry without refresh stays on the old list', async () => {
@@ -120,7 +120,7 @@ void test('d1_477 s4f: a module without a derived def has no derived step', asyn
   shelf(files, false);
   const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true, dry: true })}`);
   assert.equal(phaseIds(intents).includes('derived09-shelf'), false);
-  assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'endpoints07-shelf', 'usecases08-shelf']);
+  assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'endpoints07-shelf', 'seeds11-shelf', 'usecases08-shelf']);
 });
 
 void test('d1_477 s7e: refresh only splits adapters from units, and the plan carries onlyUnits to derived and use cases', async () => {
