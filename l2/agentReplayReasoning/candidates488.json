@@ -1,0 +1,104 @@
+{
+ "cadastro_veiculos.listarVeiculosFrota#listarVeiculosFrota": [
+  "listFleetVehicles",
+  "listFleetVehiclesForMaintenance",
+  "listFleetVehiclesSummary",
+  "getVehicleForEdit"
+ ],
+ "cadastro_veiculos.obterVeiculo#veiculoSelecionado": [
+  "getVehicleForEdit",
+  "updateVehicle",
+  "getVehicleMaintenance",
+  "getAssignedVehicleForRefueling"
+ ],
+ "cadastro_veiculos.cadastrarVeiculo#cadastroVeiculo": [
+  "createVehicle",
+  "updateVehicle",
+  "createPreventiveMaintenancePlan",
+  "getVehicleForEdit"
+ ],
+ "cadastro_veiculos.atualizarVeiculo#atualizacaoVeiculo": [
+  "updateVehicle",
+  "createVehicle",
+  "getVehicleForEdit",
+  "listFleetVehicles"
+ ],
+ "cadastro_veiculos.listMotorista#motoristasAptosParaAtribuicao": [
+  "listDriversEligibleForAssignment",
+  "listFleetDrivers",
+  "getDriverLoginEmail",
+  "listFleetVehicles"
+ ],
+ "inicio_gestor.resumoFrota#veiculosDaFrota": [
+  "listFleetVehiclesSummary",
+  "listFleetVehicles",
+  "listAssignedVehicles",
+  "listFleetDrivers"
+ ],
+ "inicio_gestor.resumoFrota#motoristasDaFrota": [
+  "listFleetDrivers",
+  "listDriversEligibleForAssignment",
+  "getDriverLoginEmail",
+  "listFleetVehiclesSummary"
+ ],
+ "inicio_motorista.listarVeiculosAtribuidos#veiculosAtribuidos": [
+  "listAssignedVehicles",
+  "listAssignedVehicleOptions",
+  "getAssignedVehicleForRefueling",
+  "listFleetVehiclesSummary"
+ ],
+ "manutencao_veiculo.getManutencaoVeiculo#fichaManutencaoVeiculo": [
+  "getVehicleMaintenance",
+  "getVehicleForEdit",
+  "listFleetVehiclesForMaintenance",
+  "listFleetVehicles"
+ ],
+ "manutencao_veiculo.cadastrarPlano#cadastroPlanoPreventivo": [
+  "createPreventiveMaintenancePlan",
+  "getVehicleMaintenance",
+  "createVehicle",
+  "registrarAbastecimentoVeiculoAtribuido"
+ ],
+ "manutencao_veiculo.listVeiculo#vehicleOptions": [
+  "listVehicleOptions",
+  "listFleetVehiclesForMaintenance",
+  "listAssignedVehicleOptions",
+  "listFleetVehicles"
+ ],
+ "meus_veiculos_selecao.listarVeiculosAtribuidos#veiculosAtribuidos": [
+  "listAssignedVehicles",
+  "listAssignedVehicleOptions",
+  "getAssignedVehicleForRefueling",
+  "listFleetVehicles"
+ ],
+ "motoristas.consultarMotorista#cadastroMotorista": [
+  "getDriverLoginEmail",
+  "listFleetDrivers",
+  "listDriversEligibleForAssignment",
+  "getVehicleForEdit"
+ ],
+ "veiculo_atribuido.carregarVeiculoAtribuido#conferenciaVeiculoAtribuido": [
+  "getAssignedVehicleForRefueling",
+  "getVehicleForEdit",
+  "listAssignedVehicles",
+  "registrarAbastecimentoVeiculoAtribuido"
+ ],
+ "veiculo_atribuido.salvarAbastecimento#registroAbastecimento": [
+  "registrarAbastecimentoVeiculoAtribuido",
+  "getAssignedVehicleForRefueling",
+  "listAssignedVehicles",
+  "createPreventiveMaintenancePlan"
+ ],
+ "veiculo_atribuido.listVeiculo#opcoesVeiculosAtribuidos": [
+  "listAssignedVehicleOptions",
+  "listAssignedVehicles",
+  "listVehicleOptions",
+  "getAssignedVehicleForRefueling"
+ ],
+ "veiculos_da_frota_selecao.listarVeiculosFrota#selecaoVeiculosFrota": [
+  "listFleetVehiclesForMaintenance",
+  "listFleetVehicles",
+  "listVehicleOptions",
+  "listFleetVehiclesSummary"
+ ]
+}
