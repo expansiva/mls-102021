@@ -13,6 +13,7 @@ import {
   WRITE_ENDPOINT_NEEDS_PARAMETERS,
   checkEndpointAnswer,
   citedInL4,
+  l2AskedNames,
   endpointFacts,
   endpointSignature,
   parseEndpointAnswer,
@@ -846,6 +847,10 @@ export async function republishEndpointGaps(project: number, moduleName: string)
     if (!source || !report.cause.startsWith('l4Gap.')) continue;
     if (have.has(improveSuggestionIdForReport(report.id))) continue;
     const name = report.cause.slice('l4Gap.'.length);
+    if (l2AskedNames(loaded.plan.routes).has(name)) {
+      skipped.push(`${report.cause} (a name the L2 asks for)`);
+      continue;
+    }
     if (citedInL4(loaded.facts, name)) {
       skipped.push(`${report.cause} (the L4 now holds it)`);
       continue;

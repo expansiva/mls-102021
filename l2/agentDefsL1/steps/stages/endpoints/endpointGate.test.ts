@@ -169,8 +169,24 @@ void test('parseEndpointAnswer reads the tool payload', () => {
   assert.throws(() => parseEndpointAnswer({ type: 'flexible', result: { toolName: 'writeNeeds', arguments: prose() } }), /writeEndpointNeeds/);
 });
 
+void test('a contract output leaf is not a gap; missing L4 data is, and a rule citation needs no gap', () => {
+  const plan = route([need({ needId: KEY, wants: ['rows[].overdueFlag'], entity: 'Ticket', candidateRules: ['ticketOverdue'], rules: ['ticketOverdue'] })]);
+  const known = facts();
+  const pending = (name: string): EndpointAnswer => ({
+    needs: [`The L4 does not define ${name} (pending in Improve).`],
+    gaps: [{ what: 'missing', basedOn: [name] }],
+  });
+  const refused = checkEndpointAnswer(plan, known, pending('overdueFlag'));
+  assert.ok(refused.some(error => error.includes('gaps 0 basedOn: overdueFlag is a name the L2 contract asks for, not L4 data; name the L4 data that is missing')), refused.join(' | '));
+  assert.deepEqual(checkEndpointAnswer(plan, known, pending('dueDate')), []);
+  assert.deepEqual(checkEndpointAnswer(plan, known, {
+    needs: ['I need overdueFlag by the rule ticketOverdue.'],
+    gaps: [],
+  }), []);
+});
+
 void test('a gap that cites an entity, a port or a stored field is refused; a derived field, a rule id and an unknown name are accepted', () => {
-  const plan = route([need({ needId: KEY })]);
+  const plan = route([need({ needId: KEY, wants: ['rows[].title'] })]);
   const known = facts();
   const gap = (basedOn: string[]): EndpointAnswer => ({
     needs: basedOn.map(name => `The L4 does not define ${name} (pending in Improve).`),

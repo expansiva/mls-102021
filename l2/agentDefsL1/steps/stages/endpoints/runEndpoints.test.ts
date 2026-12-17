@@ -538,6 +538,58 @@ test('the endpoint prompt states prose needs and drops the old answer fields', (
   assert.doesNotMatch(PROMPT, /\bpurpose\b|\bfilters\b|\bcomputed\b|\binterpretations\b|\brules\b/u);
 });
 
+test('`3 improve` leaves a contract output name alone and writes again a name the L4 does not give', async () => {
+  const { files } = installStudio();
+  l4(files);
+  seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Ticket', extension: '.defs.ts' }, defs({
+    entityId: 'Ticket', title: 'Ticket', description: 'A ticket', kind: 'record', class: 'Ticket', roleTag: `${MODULE}.Ticket`, rules: ['ticketOverdue'],
+    record: { fields: { openedAt: { type: 'string' } } }, capabilities: {},
+  }));
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'TicketPort', extension: '.defs.ts' }, defs({ artifactType: 'l1Port', artifactId: 'TicketPort', data: { functions: [{ name: 'locate', returns: 'Ticket', sentence: 'Lists tickets.' }] } }));
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'tickets', extension: '.defs.ts' }, `/// <mls fileReference="_${PROJECT}_/l2/${MODULE}/web/contracts/tickets.defs.ts" enhancement="_blank"/>
+
+export interface TicketRow { overdueFlag: boolean }
+
+export interface TicketsContracts {
+  /**
+   * Purpose: List tickets.
+   * Input: The page.
+   * Processing: Pages the rows.
+   * Output: The page of tickets.
+   */
+  '${MODULE}.tickets.listTickets': {
+    kind: 'qry';
+    input: { page: number };
+    output: { items: TicketRow[] };
+    rules: ['ticketOverdue'];
+    access: { actors: ['clerk']; grants: ['see']; scope: 'organization' };
+  };
+}
+`);
+  await recorded(files);
+  useRevisionReader(async () => 'rev-1');
+  let artifact = emptyImproveArtifact(MODULE);
+  const seen = (cause: string, title: string): ImproveContribution => ({
+    moduleName: MODULE, seenAt: '2026-12-17T10:00:00.000Z', baseRevision: 'rev-1', requirement: cause, target: cause, cause, title, motivation: title,
+    priority: 'should', verificationStatus: 'notMeasured', classification: 'moduleGap',
+    source: { producer: 'agentDefsL1', layer: 'L1', code: cause, authorId: 'agentDefsL1', evidenceRefs: [`${MODULE}.tickets.listTickets`] },
+  });
+  artifact = mergeImproveContributions(artifact, [seen('l4Gap.overdueFlag', 'overdue flag'), seen('l4Gap.dueDate', 'due date')]).artifact;
+  useEndpointImproveReader(async () => artifact);
+  useEndpointImproveWriter(async (_project, _module, contributions) => { artifact = mergeImproveContributions(artifact, contributions).artifact; });
+  try {
+    const text = await republishEndpointGaps(PROJECT, MODULE);
+    assert.match(text, /1 gap\(s\) written again as verified: l4Gap\.dueDate/u);
+    assert.match(text, /l4Gap\.overdueFlag \(a name the L2 asks for\)/u);
+    assert.equal(artifact.suggestions.length, 1);
+    assert.equal(artifact.reports.filter(report => report.verificationStatus === 'verified').map(report => report.cause).join(','), 'l4Gap.dueDate');
+  } finally {
+    useEndpointImproveReader(null);
+    useEndpointImproveWriter(null);
+    useRevisionReader(null);
+  }
+});
+
 test('`3 improve` writes again, as verified, the gaps reported as not measured; none that the L4 now holds, none twice', async () => {
   const { files } = installStudio();
   l4(files);

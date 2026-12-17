@@ -108,10 +108,15 @@ export function checkEndpointAnswer(route: EndpointRoutePlan, facts: EndpointFac
   answer.needs.forEach((sentence, index) => {
     if (sentence.trim() === '') errors.push(`needs ${index}: empty sentence`);
   });
+  const askedByL2 = l2AskedNames([route]);
   answer.gaps.forEach((gap, index) => {
     if (gap.basedOn.length === 0 || gap.basedOn.some(item => item.trim() === '')) errors.push(`gaps ${index} basedOn: empty`);
     for (const name of gap.basedOn) {
       if (name.trim() === '') continue;
+      if (askedByL2.has(name)) {
+        errors.push(`gaps ${index} basedOn: ${name} is a name the L2 contract asks for, not L4 data; name the L4 data that is missing`);
+        continue;
+      }
       if (citedInL4(facts, name)) errors.push(`gaps ${index} basedOn: ${name} exists in the L4`);
       const cited = answer.needs.some(sentence => sentence.includes(name) && sentence.includes(PENDING));
       if (!cited) errors.push(`gaps ${index}: ${name} is not in a needs sentence with "${PENDING}"`);
@@ -154,6 +159,23 @@ function routeInput(route: EndpointRoutePlan): string[] {
 
 function routeOutput(route: EndpointRoutePlan): string[] {
   return [...new Set(route.requests.flatMap(request => request.wants))].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+/** Output leaves of these routes, plus the last segment of each path. That segment is the name the L2 contract asks for. */
+export function l2AskedNames(routes: readonly EndpointRoutePlan[]): Set<string> {
+  const names = new Set<string>();
+  for (const route of routes) {
+    for (const request of route.requests) {
+      for (const want of request.wants) {
+        const path = want.trim();
+        if (path === '') continue;
+        names.add(path);
+        const leaf = path.split('.').pop()?.replace(/\[\]$/u, '') ?? '';
+        if (leaf !== '') names.add(leaf);
+      }
+    }
+  }
+  return names;
 }
 
 /** A gap name the L4 already has: an entity id, a port or port function, or a stored field path. A derived field is not stored. */
