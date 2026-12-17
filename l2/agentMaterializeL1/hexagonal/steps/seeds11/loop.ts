@@ -2,16 +2,14 @@
 
 // d1_495 s5 and s5b. One code call per table of the hexagonal path. The code joins the accepted rows into persistence/seeds.ts. The old seedRows25 is not this step.
 
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
 import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
+import { stepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { planMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
 
-const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
+const PROMPT_FOLDER = 'seeds11';
 
 export const MAX_PARALLEL = 10;
 export const MAX_WAVES = 8;
@@ -29,8 +27,9 @@ export const ANSWER_SCHEMA = {
 } as const;
 
 export function promptFor(alias: 'code' | 'reasoning'): string {
-  if (alias === 'code') return PROMPT;
-  return PROMPT.replace('<!-- modelType: code -->', '<!-- modelType: reasoning -->');
+  const prompt = stepPrompt(PROMPT_FOLDER);
+  if (alias === 'code') return prompt;
+  return prompt.replace('<!-- modelType: code -->', '<!-- modelType: reasoning -->');
 }
 
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {});

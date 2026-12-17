@@ -1,8 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.ts" enhancement="_blank"/>
 
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
+import { stepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { ATTEMPTS_PER_UNIT, askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
@@ -23,12 +22,13 @@ export const MAX_WAVES = 4;
 export const COMPILE_STOP = 4;
 export const COMPILE_REASONING_AFTER = 2;
 
-const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
+const PROMPT_FOLDER = 'usecases08';
 
 /** The fan-out child picks the alias. Two tsc refusals of a stage use case select `reasoning`. */
 export function promptFor(alias: 'code' | 'reasoning'): string {
-  if (alias === 'code') return PROMPT;
-  return PROMPT.replace('<!-- modelType: code -->', '<!-- modelType: reasoning -->');
+  const prompt = stepPrompt(PROMPT_FOLDER);
+  if (alias === 'code') return prompt;
+  return prompt.replace('<!-- modelType: code -->', '<!-- modelType: reasoning -->');
 }
 /** The cost ceiling of a round, in USD, when the command gives none. */
 export const DEFAULT_MAX_COST = 3;

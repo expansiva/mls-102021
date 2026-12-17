@@ -6,6 +6,7 @@ import { m12PromptReady, m12ToolPayload, updateM12Status } from '/_102021_/l2/ag
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { scheduleUsecaseJoinAgain } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseJoin.js';
 import { ANSWER_SCHEMA, ANSWER_TOOL, acceptUsecase, askUsecase, countUsecaseCall, gateCall, humanFor, loadUsecaseDefs, promptAlias, promptFor } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
@@ -25,6 +26,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   const name = (args || step.prompt || '').trim();
   if (parsed.kind === 'refusal' || !name) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(parsed.kind === 'refusal' ? parsed.diagnostic : `Skipped ${args || ''}`))];
   try {
+    await loadStepPrompt('usecases08');
     const io = storEndpointsIo(parsed.project);
     if (!(await loadUsecaseDefs(io, parsed.module)).defs.has(name)) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', `${name} is not a use case def of this module`)];
     // A def whose prompt is in flight (sent, answer not read) is not asked again, and one that used its calls is not asked at all.

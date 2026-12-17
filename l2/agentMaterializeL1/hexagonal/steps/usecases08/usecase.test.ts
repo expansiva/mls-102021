@@ -20,7 +20,10 @@ import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/hexa
 import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseFn.js';
 import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseJoin.js';
 import { acceptUsecase, useRealUsecaseCompiler, useUsecaseCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { ANSWER_SCHEMA, citedRulesOf, portEntitiesOf, readUsecaseAnswer, usecasePackage } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+
+useStepPrompt('usecases08', readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8'));
 
 // A library: lend a book to a member (a table), publish that it was lent.
 const PROJECT = 9003;

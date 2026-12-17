@@ -8,6 +8,7 @@ import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { planWave, wantsAgain, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { COMPILE_STOP, MAX_PARALLEL, MAX_WAVES, fanoutStep, functionCounts, functionWork, joinStep, planJoin, roundRoom, type AdapterRunMode } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
+import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { infoOfModuleRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
@@ -46,6 +47,7 @@ async function markJoinWaited(project: number, moduleName: string, wave: number)
 
 /** One new join, and only from the child that reads the last answer still in flight. The adapter round record is `adapters/run.json`. */
 export async function scheduleAdapterJoinAgain(context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, project: number, moduleName: string): Promise<mls.msg.AgentIntent | null> {
+  await loadStepPrompt('l1adapters06');
   const state = await readRun(project, moduleName);
   if (!state || typeof state.joinWaited !== 'number') return null;
   const wave = waveNumber(parentStep.planning?.planId || '');
@@ -66,6 +68,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   const parsed = parseM12StepInvocation(args || step.prompt || '', Number(mls.actualProject || 0));
   if (parsed.kind === 'refusal') return [updateM12Status(context, parentStep, step, hookSequential, 'failed', parsed.diagnostic)];
   try {
+    await loadStepPrompt('l1adapters06');
     const { selected } = await loadRun(parsed);
     const units = layerUnits(selected, 'l1adapters');
     // A function still waiting for its first answer (prompt sent, answer not read) keeps the round open: the join does not compile without it.

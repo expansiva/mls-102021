@@ -14,6 +14,9 @@ import { emitStagePort, emitStagePortsIndex } from '/_102021_/l2/agentMaterializ
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { acceptUsecase, promptAlias, promptFor, useRealUsecaseCompiler, useUsecaseCompiler, usecaseWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
+
+useStepPrompt('usecases08', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
 import { checkStageUsecase, emitStageUsecaseFile, type StageUsecaseDef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 const PROJECT = 102096;

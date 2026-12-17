@@ -5,6 +5,7 @@ import { M12_BUILD, M12_SEED_FN_AGENT_NAME, M12_SEED_JOIN_AGENT_NAME, M12_SEEDS_
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { DEFAULT_MAX_COST, MAX_PARALLEL, SEED_ATTEMPTS, fanoutStep, joinStep, openRun, repairList, resetSeedRound, seedWork, unitCounts, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
+import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
@@ -22,6 +23,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   const parsed = parseM12StepInvocation(args || step.prompt || '', Number(mls.actualProject || 0));
   if (parsed.kind === 'refusal') return [updateM12Status(context, parentStep, step, hookSequential, 'failed', parsed.diagnostic)];
   try {
+    await loadStepPrompt('seeds11');
     const io = storEndpointsIo(parsed.project);
     await writeMdmSeed(io, parsed.project, parsed.module);
     const work = await seedWork(io, parsed.module);

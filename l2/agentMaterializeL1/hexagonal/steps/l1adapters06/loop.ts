@@ -10,8 +10,7 @@
  */
 
 import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { loadStepPrompt, stepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import {
@@ -66,16 +65,17 @@ export const ANSWER_SCHEMA: Record<string, unknown> = {
   properties: { answer: { type: 'string', description: 'The method only, async, with the port signature.' } },
 };
 
-const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
+const PROMPT_FOLDER = 'l1adapters06';
 
 export function promptText(): string {
-  return PROMPT;
+  return stepPrompt(PROMPT_FOLDER);
 }
 
 /** The fan-out child picks the alias on the system prompt of that call. Two tsc refusals select `reasoning`. */
 export function promptFor(alias: 'code' | 'reasoning'): string {
-  if (alias === 'code') return PROMPT;
-  return PROMPT.replace('<!-- modelType: code -->', '<!-- modelType: reasoning -->');
+  const prompt = stepPrompt(PROMPT_FOLDER);
+  if (alias === 'code') return prompt;
+  return prompt.replace('<!-- modelType: code -->', '<!-- modelType: reasoning -->');
 }
 
 export function functionArg(artifactId: string, functionName: string): string {
@@ -297,7 +297,7 @@ function extractOf(family: 'tdm' | 'mdm'): { text: string; allowed: readonly str
 
 export function hashOf(fn: AdapterFunction, family: 'tdm' | 'mdm'): string {
   const extract = extractOf(family);
-  return inputHash(fn, extract.text, PROMPT);
+  return inputHash(fn, extract.text, stepPrompt(PROMPT_FOLDER));
 }
 
 export interface FunctionWork {
@@ -385,6 +385,7 @@ export function refreshOnlyRefusal(units: readonly M12Unit[], onlyAdapters: read
 
 /** Functions the phase would send to the model. A `.ts` already on disk is kept and is not a call, unless `refresh`. */
 export async function functionWork(project: number, moduleName: string, units: readonly M12Unit[], onlyFunction?: string, mode: AdapterRunMode = {}): Promise<FunctionWork[]> {
+  await loadStepPrompt(PROMPT_FOLDER);
   const out: FunctionWork[] = [];
   for (const unit of units) {
     const adapter = adapterDef(unit);

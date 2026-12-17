@@ -12,6 +12,9 @@ import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Nam
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { acceptSeed, promptAlias, promptFor, seedPackageText, seedWork, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
+import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
+
+useStepPrompt('seeds11', readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8'));
 import { useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
 
 const PROJECT = 102096;

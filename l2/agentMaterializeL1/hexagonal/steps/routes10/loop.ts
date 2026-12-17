@@ -5,9 +5,8 @@
  * Two tsc refusals select `reasoning`. The 4th tsc refusal writes the declared error and a note.
  */
 
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
+import { stepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
 import type { L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { ATTEMPTS_PER_UNIT, askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
@@ -27,11 +26,16 @@ export const COMPILE_REASONING_AFTER = 2;
 export const DEFAULT_MAX_COST = 3;
 export const PROGRESS_TITLE = '{{completed}}/{{total}} routes, failed {{failed}}';
 
-const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
+const PROMPT_FOLDER = 'routes10';
 
 export function promptFor(alias: 'code' | 'reasoning'): string {
-  if (alias === 'code') return PROMPT;
-  return PROMPT.replace('<!-- modelType: code -->', '<!-- modelType: reasoning -->');
+  const prompt = stepPrompt(PROMPT_FOLDER);
+  if (alias === 'code') return prompt;
+  return prompt.replace('<!-- modelType: code -->', '<!-- modelType: reasoning -->');
+}
+
+export function promptText(): string {
+  return stepPrompt(PROMPT_FOLDER);
 }
 
 type Compiler = (input: UsecaseTreeInput) => string;
@@ -289,7 +293,7 @@ async function siblingFiles(io: EndpointsIo, moduleName: string): Promise<Array<
   return files;
 }
 
-export { PROMPT as promptText };
+
 
 const runRef = (moduleName: string): string => `${moduleName}/pipeline/agentMaterializeL1/routes/_run.json`;
 

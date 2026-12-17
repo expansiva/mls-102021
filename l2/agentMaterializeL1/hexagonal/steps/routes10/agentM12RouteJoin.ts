@@ -6,6 +6,7 @@ import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/hel
 import { readOptional, writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { planWave, wantsAgain, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { COMPILE_STOP, MAX_PARALLEL, MAX_WAVES, fanoutStep, joinStep, repairList, roundRoom, routeWork, unitCounts } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { infoOfModuleRef, storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
@@ -57,6 +58,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   const parsed = parseM12StepInvocation(args || step.prompt || '', Number(mls.actualProject || 0));
   if (parsed.kind === 'refusal') return [updateM12Status(context, parentStep, step, hookSequential, 'failed', parsed.diagnostic)];
   try {
+    await loadStepPrompt('routes10');
     const io = storEndpointsIo(parsed.project);
     const work = await routeWork(io, parsed.module);
     const first = (await Promise.all(work.filter(item => item.pending).map(item => unitCounts(io, parsed.module, item.name)))).filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts);

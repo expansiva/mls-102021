@@ -14,6 +14,9 @@ import { routeAccess } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { acceptRoute, promptAlias, promptFor, routePackageText, routeWork, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
+
+useStepPrompt('routes10', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
 import { checkRouteAnswer, type RouteAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
 import type { L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 

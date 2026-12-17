@@ -1,7 +1,13 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agents.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
+
+useStepPrompt('routes10', readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8'));
 
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12Routes.js';

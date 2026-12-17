@@ -1,11 +1,16 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/dryTop.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { createAgent } from '/_102021_/l2/agentMaterializeL1/agentMaterializeL1.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
+import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
+
+useStepPrompt('l1adapters06', readFileSync(fileURLToPath(new URL('./steps/l1adapters06/prompt.md', import.meta.url)), 'utf8'));
 
 const PROJECT = 102097;
 const MODULE = 'shelf';

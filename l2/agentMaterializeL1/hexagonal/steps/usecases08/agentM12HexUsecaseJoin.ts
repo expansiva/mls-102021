@@ -6,6 +6,7 @@ import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/hel
 import { readOptional, writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { planWave, wantsAgain, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { MAX_PARALLEL, MAX_WAVES, fanoutStep, joinStep, repairList, roundRoom, unitCounts, usecaseWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { infoOfModuleRef, storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
@@ -58,6 +59,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   const parsed = parseM12StepInvocation(args || step.prompt || '', Number(mls.actualProject || 0));
   if (parsed.kind === 'refusal') return [updateM12Status(context, parentStep, step, hookSequential, 'failed', parsed.diagnostic)];
   try {
+    await loadStepPrompt('usecases08');
     const io = storEndpointsIo(parsed.project);
     const work = await usecaseWork(io, parsed.module, parsed.force === true, parsed.onlyFunction);
     // A use case still waiting for its first answer keeps the round open: the join does not close without it.

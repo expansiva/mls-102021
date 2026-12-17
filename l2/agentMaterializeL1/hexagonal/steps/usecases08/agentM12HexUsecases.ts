@@ -5,6 +5,7 @@ import { M12_BUILD, M12_HEX_USECASES_AGENT_NAME, M12_HEX_USECASE_FN_AGENT_NAME, 
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { ATTEMPTS_PER_UNIT, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { DEFAULT_MAX_COST, MAX_PARALLEL, fanoutStep, joinStep, moduleFacts, openRun, repairList, resetUsecaseRound, unitCounts, usecaseWork, type NamedUnits } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
@@ -22,6 +23,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   const parsed = parseM12StepInvocation(args || step.prompt || '', Number(mls.actualProject || 0));
   if (parsed.kind === 'refusal') return [updateM12Status(context, parentStep, step, hookSequential, 'failed', parsed.diagnostic)];
   try {
+    await loadStepPrompt('usecases08');
     const io = storEndpointsIo(parsed.project);
     const pick: NamedUnits | undefined = parsed.onlyUnits?.length ? { onlyUnits: parsed.onlyUnits, reopenNamed: true, dry: parsed.dry === true } : undefined;
     const work = await usecaseWork(io, parsed.module, parsed.force === true, parsed.onlyFunction, pick);

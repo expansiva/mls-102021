@@ -8,6 +8,7 @@ import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materiali
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { scheduleAdapterJoinAgain } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterJoin.js';
 import { ANSWER_SCHEMA, ANSWER_TOOL, acceptAnswer, askFunction, countFunctionCall, gateCall, humanFor, isAdapterFunction, parseFunctionArg, promptAlias, promptFor, readAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
+import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -31,6 +32,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   const arg = compact(args, step);
   if (parsed.kind === 'refusal' || !arg) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(parsed.kind === 'refusal' ? parsed.diagnostic : `Skipped ${args || ''}`))];
   try {
+    await loadStepPrompt('l1adapters06');
     const { selected } = await loadRun(parsed);
     const units = layerUnits(selected, 'l1adapters');
     if (!isAdapterFunction(units, arg)) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', `${arg} is not a function of this adapter`)];

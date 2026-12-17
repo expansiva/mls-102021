@@ -7,6 +7,7 @@ import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { scheduleRouteJoinAgain } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteJoin.js';
 import { ANSWER_SCHEMA, ANSWER_TOOL } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
 import { acceptRoute, askRoute, countRouteCall, gateCall, humanFor, loadRoutes, promptAlias, promptFor } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
@@ -26,6 +27,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   const name = (args || step.prompt || '').trim();
   if (parsed.kind === 'refusal' || !name) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(parsed.kind === 'refusal' ? parsed.diagnostic : `Skipped ${args || ''}`))];
   try {
+    await loadStepPrompt('routes10');
     const io = storEndpointsIo(parsed.project);
     if (!(await loadRoutes(io, parsed.module)).has(name)) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', `${name} is not a route of this module`)];
     const asked = await askRoute(io, parsed.module, name);
