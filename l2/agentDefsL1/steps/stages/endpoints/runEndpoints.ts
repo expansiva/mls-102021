@@ -319,40 +319,54 @@ async function readWrittenNeeds(project: number, moduleName: string, plan: Endpo
   return out;
 }
 
+export interface ModuleGapInput {
+  project: number;
+  module: string;
+  gaps: ReadonlyArray<{ name: string; text: string; evidenceRefs: readonly string[] }>;
+}
+
+/** One verified `moduleGap` per name. Stage 3 and stage 4 share this writer. A failure is the reason text; the caller still keeps the accepted answer. */
+export async function recordModuleGaps(input: ModuleGapInput): Promise<string | undefined> {
+  const read = await readL4Revision(input.project, input.module);
+  if (!read.revision) return read.reason;
+  const seenAt = new Date().toISOString();
+  const contributions: ImproveContribution[] = input.gaps.map(gap => ({
+    moduleName: input.module,
+    seenAt,
+    baseRevision: read.revision,
+    requirement: gap.name,
+    target: gap.name,
+    cause: gap.name,
+    title: gap.text,
+    motivation: gap.text,
+    priority: 'should',
+    // The gate has just confirmed in code that the L4 does not hold this name. Improve makes a suggestion only from a verified module gap.
+    verificationStatus: 'verified',
+    classification: 'moduleGap',
+    source: { producer: 'agentDefsL1', layer: 'L1', code: gap.name, authorId: 'agentDefsL1', evidenceRefs: [...gap.evidenceRefs] },
+  }));
+  try {
+    await improveWriter(input.project, input.module, contributions);
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 /** One Improve row per missing name. A write failure is a note, and the route still stands. */
 async function recordGaps(job: EndpointJob, routeId: string, answer: EndpointAnswer): Promise<string | undefined> {
   if (answer.gaps.length === 0) return undefined;
-  const read = await readL4Revision(job.project, job.module);
-  if (!read.revision) return `Improve was not written for ${routeId}: ${read.reason}`;
-  const seenAt = new Date().toISOString();
-  const contributions: ImproveContribution[] = [];
-  for (const gap of answer.gaps) {
-    for (const name of gap.basedOn) {
-      const cause = `l4Gap.${name}`;
-      contributions.push({
-        moduleName: job.module,
-        seenAt,
-        baseRevision: read.revision,
-        requirement: cause,
-        target: cause,
-        cause,
-        title: gap.what,
-        motivation: gap.what,
-        priority: 'should',
-        // The gate has just confirmed in code that the L4 does not hold this name, the same proof the earlier stage gave. Improve makes a suggestion only from a verified module gap.
-        verificationStatus: 'verified',
-        classification: 'moduleGap',
-        source: { producer: 'agentDefsL1', layer: 'L1', code: cause, authorId: 'agentDefsL1', evidenceRefs: [routeId] },
-      });
-    }
-  }
-  try {
-    await improveWriter(job.project, job.module, contributions);
-    return undefined;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return `Improve was not written for ${routeId}: ${message}`;
-  }
+  const reason = await recordModuleGaps({
+    project: job.project,
+    module: job.module,
+    gaps: answer.gaps.flatMap(gap => gap.basedOn.map(name => ({
+      name: `l4Gap.${name}`,
+      text: gap.what,
+      evidenceRefs: [routeId],
+    }))),
+  });
+  if (!reason) return undefined;
+  return `Improve was not written for ${routeId}: ${reason}`;
 }
 
 async function acceptRoute(
