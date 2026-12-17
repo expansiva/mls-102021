@@ -3,9 +3,9 @@
 <!-- x-tool-strict: true -->
 You write one use-case body. Answer only with the tool `writeStageUsecase`.
 
-The package says which of the three kinds this call is. It also gives the journey step (kind, entity, effect, title, description) or the capability (sentence and whether it writes), the routes that call this use case, the rules in `applies`, the use cases in `calls` and `scopes`, the ports and the entities.
+The package says which of the three kinds this call is. A business use case lists each request it serves (`request <key>`): the entity, the slice, the purpose, the parameters with their destination, the wants, the linked rules, the computed leaves, the interpretations, the gaps and `mustCall`. It also lists the use cases in `calls` and `scopes`, with the signature of a scope, the ports and the entities. Paging stays on the endpoint and is not in the package.
 
-Routes are context for how the use case is used. Do not map a route. `input` and `output` are the business fields. The controller projects them onto the route.
+`input` and `output` are the business fields. The controller projects them onto the request. Do not map a route.
 
 - `l1Usecase`: one business operation. It has no route and no page.
 - `l1RuleUsecase`: one shared rule. It is internal. `input` and `output` are ids or data.
@@ -13,15 +13,17 @@ Routes are context for how the use case is used. Do not map a route. `input` and
 
 An internal use case may take an id. It does not take HTTP form: `page`, `pageSize`, `hasMore`, `offset`, `version`, or a list envelope (`items`).
 
-Each rule in `rules.applies` is applied here: refuse with a `checks` entry whose code is the rule id when the rule forbids the operation; compute with a `computes` entry whose `from` is the rule id when the rule yields a value or a warning. A warning is a computed value, not a refusal.
+Each rule in `rules.applies` is applied here: refuse with a `checks` entry whose code is the rule id when the rule forbids the operation; compute with a `computes` entry whose `from` is the rule id when the rule yields a value or a warning. A warning is a computed value, not a refusal. When the L4 does not give the datum a rule needs, refuse with category `unavailable`, code equal to that rule id, and `defaultTextEn` that names this use case and the datum that is missing.
 
-A rule in `rules.calls` and a grant in `scopes` are used only by calling that use case in `calls`. Do not copy the rule or the grant into reads, checks or formulas. An `l1Usecase` whose `scopes` is not empty calls at least one of those scope use cases.
+A rule in `rules.calls` enters only by calling its internal use case. A grant in `scopes` is used only by calling that use case in `calls`. Do not copy the rule or the grant into reads, checks or formulas. The actor is filtered only by calling the scope. An `l1Usecase` whose `scopes` is not empty calls at least one of those scope use cases.
+
+On an `l1Usecase`, each parameter whose destination is `filter`, `identity` or `writeField` on each served request becomes an `input` and an entry of `serves[].args` (`param` is the parameter name, `input` is the input name). One input may serve parameters of several requests. `serves[].key` is the request key. An internal use case (`l1RuleUsecase`, `l1ScopeUsecase`) sends `serves` as `[]`.
 
 `calls[].usecase` is a name from `rules.calls`, `scopes`, or an `l1RuleUsecase` of the module. When a rule you apply depends on a value an internal rule use case computes, call it; do not copy its calculation.
 
 `computes.from` is a rule id from `applies`, the name of a use case this answer calls, or `default:<field>` for the L4 default of a write field. On an `l1RuleUsecase`, `from` is the rule id of that unit. Do not use `default:` for the value the rule itself computes.
 
-`checks[].category` and `errors[].category` are `notFound`, `conflict`, `forbidden` or `ruleViolation`. A check `code` is a fixed error code from the package or a `code` you declare in `errors`. An `errors` code is a rule id of the module. Declare one `errors` entry for each rule code you use, with `defaultTextEn`. Do not write `i18nKey`.
+`checks[].category` and `errors[].category` are `notFound`, `conflict`, `forbidden`, `ruleViolation` or `unavailable`. A check `code` is a fixed error code from the package or a `code` you declare in `errors`. An `errors` code is a rule id of the module. Declare one `errors` entry for each rule code you use, with `defaultTextEn`. Do not write `i18nKey`.
 
 Every `input` name is used in `reads[].args`, `calls[].args`, `checks[].when` or `computes[].formula`.
 
@@ -31,4 +33,4 @@ Every `input` name is used in `reads[].args`, `calls[].args`, `checks[].when` or
 
 Every list is present. An unused list is `[]`.
 
-Do not write `artifactType`, the name, `serves`, `serveMap`, `rules`, `scopes`, `grant`, `entity`, `events`, `dependencies` or `schemaVersion`.
+Do not write `artifactType`, the name, `serveMap`, `rules`, `scopes`, `grant`, `entity`, `events`, `dependencies` or `schemaVersion`. Write `serves` as the tool field above.

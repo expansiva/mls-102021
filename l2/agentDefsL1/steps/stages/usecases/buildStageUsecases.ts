@@ -705,6 +705,8 @@ export interface MappedUsecaseUnit extends StageUsecaseUnitBase {
   routes: string[];
   /** Request keys this business unit serves. Absent on a unit built from the BFF map. */
   serves?: string[];
+  /** `routeId` of each served request. `renderDef` writes `serves[].endpoint` from this. */
+  serveRoutes?: Readonly<Record<string, string>>;
   grant?: string;
   entity?: string;
   /**
@@ -1190,6 +1192,14 @@ export function scopeAudience(
   return { appliesTo: sort(appliesTo), passThroughFor: sort(passThroughFor) };
 }
 
+/** Events whose `on` is a served write route's `writes` (`Entity.effect`). A read publishes none. */
+export function eventsForRouteWrites(writes: readonly string[], facts: StageFacts): StageUsecaseEvent[] {
+  const ons = new Set(writes.filter(item => item.length > 0));
+  return facts.events
+    .filter(event => ons.has(event.on))
+    .map(event => ({ name: event.name, on: event.on, entity: event.entity }));
+}
+
 /** `on` is `<entity>.<effect>`. Only the journey act or the write capability of that pair publishes it. */
 function eventsForWriter(
   journey: CatalogJourneyUsecase | undefined,
@@ -1238,25 +1248,83 @@ function calledLines(
   scopes: readonly string[],
   ruleById: ReadonlyMap<string, CatalogRule>,
   scopeById: ReadonlyMap<string, CatalogScope>,
-): Array<{ name: string; artifactType: StageUsecaseArtifact; sentence: string }> {
+): PackageCall[] {
   return [
     ...calls.map(name => ({ name, artifactType: 'l1RuleUsecase' as const, sentence: ruleById.get(name)?.sentence ?? '' })),
     ...scopes.map(name => ({ name: scopeUnitKey(name), artifactType: 'l1ScopeUsecase' as const, sentence: scopeById.get(bareScopeId(name))?.sentence ?? '' })),
   ];
 }
 
-function renderMappedPackage(input: {
+/** One request the business use case serves. Paging stays on the endpoint. */
+export interface PackageRequest {
+  key: string;
+  entity: string;
+  slice: string;
+  purpose: string;
+  params: ReadonlyArray<{ name: string; dest: string; path: string; fields: readonly string[]; how: string }>;
+  wants: readonly string[];
+  rules: ReadonlyArray<{ ruleId: string; sentence: string }>;
+  computed: ReadonlyArray<{ leaf: string; rules: readonly string[]; from: readonly string[]; how: string }>;
+  interpretations: ReadonlyArray<{ reading: string; basedOn: readonly string[] }>;
+  gaps: ReadonlyArray<{ what: string; basedOn: readonly string[] }>;
+  mustCall: readonly string[];
+}
+
+interface PackageCall {
+  name: string;
+  artifactType: StageUsecaseArtifact;
+  sentence: string;
+  input?: string;
+  output?: string;
+}
+
+/** Package text. With `requests`, one section per served request replaces the route sections. */
+export function renderMappedPackage(input: {
   facts: StageFacts;
   entity: string;
   header: string[];
   routeIds: readonly string[];
   routeById: ReadonlyMap<string, CatalogRoute>;
   applies: ReadonlyArray<{ ruleId: string; sentence: string }>;
-  called: ReadonlyArray<{ name: string; artifactType: StageUsecaseArtifact; sentence: string }>;
+  called: ReadonlyArray<PackageCall>;
   moduleRuleUsecases?: ReadonlyArray<{ name: string; sentence: string }>;
+  requests?: readonly PackageRequest[];
 }): string {
   const lines = [...input.header, `sessionActor: ${input.facts.sessionActor.join(', ')}`, ''];
-  for (const routeId of input.routeIds) {
+  if (input.requests) {
+    for (const request of input.requests) {
+      lines.push(`request ${request.key}`);
+      lines.push(`entity: ${request.entity}`);
+      lines.push(`slice: ${request.slice}`);
+      lines.push(`purpose: ${request.purpose}`);
+      for (const param of request.params) {
+        if (param.dest === 'paging') continue;
+        const path = param.path ? ` path=${param.path}` : '';
+        const filter = param.dest === 'filter' ? ` fields=${JSON.stringify(param.fields)} how=${param.how}` : '';
+        lines.push(`param ${param.name} dest=${param.dest}${path}${filter}`);
+      }
+      lines.push(`wants: ${JSON.stringify(request.wants)}`);
+      for (const rule of request.rules) {
+        lines.push(`rule ${rule.ruleId}`);
+        lines.push(rule.sentence);
+      }
+      for (const computed of request.computed) {
+        lines.push(`computed ${computed.leaf} rules=${JSON.stringify(computed.rules)} from=${JSON.stringify(computed.from)}`);
+        lines.push(computed.how);
+      }
+      for (const reading of request.interpretations) {
+        lines.push(`interpretation ${reading.reading}`);
+        lines.push(`basedOn: ${JSON.stringify(reading.basedOn)}`);
+      }
+      for (const gap of request.gaps) {
+        lines.push(`gap ${gap.what}`);
+        lines.push(`basedOn: ${JSON.stringify(gap.basedOn)}`);
+      }
+      lines.push(`mustCall: ${JSON.stringify(request.mustCall)}`);
+      lines.push('');
+    }
+  }
+  for (const routeId of input.requests ? [] : input.routeIds) {
     const route = input.routeById.get(routeId);
     if (!route) continue;
     lines.push(`route ${route.routeId}`);
@@ -1282,6 +1350,8 @@ function renderMappedPackage(input: {
   for (const call of input.called) {
     lines.push(`call ${call.name} ${call.artifactType}`);
     lines.push(call.sentence);
+    if (call.input) lines.push(`input: ${call.input}`);
+    if (call.output) lines.push(`output: ${call.output}`);
     lines.push('');
   }
   for (const rule of input.moduleRuleUsecases ?? []) {

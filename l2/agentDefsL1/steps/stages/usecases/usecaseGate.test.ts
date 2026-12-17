@@ -424,3 +424,41 @@ test('d1_484 s10 r3: an applies rule is cited by a check or a compute, and the r
   assert.equal(PROMPT.includes('When that rule refuses'), false);
   assert.equal(PROMPT.includes('When that rule calculates'), false);
 });
+
+test('unavailable is a category and serves is only form', () => {
+  const unit = routeUnit();
+  const base = facts();
+  const accepted = good();
+  accepted.errors = [{ code: 'titleRule', category: 'unavailable', defaultTextEn: 'saveItem refuses because the datum is missing.' }];
+  accepted.checks = [
+    { code: 'missing', category: 'notFound', when: 'the row is absent' },
+    { code: 'titleRule', category: 'unavailable', when: 'the datum is missing' },
+  ];
+  accepted.serves = [{ key: 'shelf.desk.saveItem', args: [{ param: 'id', input: 'id' }] }];
+  assert.deepEqual(checkStageUsecase(unit, base, accepted), []);
+  const schema = WRITE_STAGE_USECASE_PARAMETERS.properties as { checks: { items: { properties: { category: { enum: string[] } } } }; serves: { type: string } };
+  assert.equal(schema.checks.items.properties.category.enum.includes('unavailable'), true);
+  assert.equal(schema.serves.type, 'array');
+  const unknownKey = good();
+  unknownKey.serves = [{ key: 'other.request', args: [] }];
+  assert.equal(checkStageUsecase(unit, base, unknownKey).some(line => line.includes('serves other.request: not a request')), true);
+  const unknownInput = good();
+  unknownInput.serves = [{ key: 'shelf.desk.saveItem', args: [{ param: 'id', input: 'missing' }] }];
+  assert.equal(checkStageUsecase(unit, base, unknownInput).some(line => line.includes('input missing is not declared')), true);
+  const internal = {
+    ...unit,
+    artifactType: 'l1RuleUsecase' as const,
+    serves: undefined,
+    scopes: [],
+    rules: { applies: ['titleRule'], calls: [] },
+  };
+  const copied = good();
+  copied.serves = [{ key: 'shelf.desk.saveItem', args: [] }];
+  copied.calls = [];
+  copied.writes = [];
+  copied.transaction = false;
+  copied.reads = [];
+  assert.equal(checkStageUsecase(internal, base, copied).some(line => line === 'an internal use case writes serves as []'), true);
+  const emptyServes = { ...copied, serves: [] as StageUsecaseAnswer['serves'] };
+  assert.equal(checkStageUsecase(internal, base, emptyServes).some(line => line.includes('serves')), false);
+});

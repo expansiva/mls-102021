@@ -8,7 +8,9 @@ export const STAGE_USECASE_SCHEMA = '2026-12-16-l1-usecase-v1';
 /** Tool the model calls once. Read by stage 3 (the prompt step). */
 export const WRITE_STAGE_USECASE = 'writeStageUsecase';
 
-const CATEGORIES = ['notFound', 'conflict', 'forbidden', 'ruleViolation'] as const;
+const CATEGORIES = ['notFound', 'conflict', 'forbidden', 'ruleViolation', 'unavailable'] as const;
+
+const CATEGORY_LIST = 'notFound, conflict, forbidden, ruleViolation or unavailable';
 
 const fieldSchema = {
   type: 'object',
@@ -25,7 +27,7 @@ const fieldSchema = {
 export const WRITE_STAGE_USECASE_PARAMETERS = {
   type: 'object',
   additionalProperties: false,
-  required: ['input', 'output', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction'],
+  required: ['input', 'output', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction', 'serves'],
   properties: {
     input: { type: 'array', items: fieldSchema },
     output: { type: 'array', items: fieldSchema },
@@ -107,6 +109,29 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
       },
     },
     transaction: { type: 'boolean' },
+    serves: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['key', 'args'],
+        properties: {
+          key: { type: 'string' },
+          args: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['param', 'input'],
+              properties: {
+                param: { type: 'string' },
+                input: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+    },
   },
 } as const;
 
@@ -165,6 +190,18 @@ export function usecaseI18nKey(moduleName: string, code: string): string {
   return `${moduleName}.errors.${code}`;
 }
 
+/** One request parameter mapped onto an input. The code writes this on the def. */
+export interface StageUsecaseServeArg {
+  param: string;
+  input: string;
+}
+
+/** One served request. An internal use case sends `[]`. */
+export interface StageUsecaseServe {
+  key: string;
+  args: StageUsecaseServeArg[];
+}
+
 /** The body the model sends. Read by stage 3 (the gate) and stage 4. */
 export interface StageUsecaseAnswer {
   input: StageUsecaseField[];
@@ -176,6 +213,8 @@ export interface StageUsecaseAnswer {
   computes: StageUsecaseCompute[];
   errors: StageUsecaseError[];
   transaction: boolean;
+  /** Request key to input. `[]` on an internal use case. Older answers omit it. */
+  serves?: StageUsecaseServe[];
 }
 
 /** One function of stage 2. Read by stage 3 (the gate). */
@@ -206,12 +245,12 @@ export interface StageUsecaseGateFacts {
   moduleName?: string;
 }
 
-const MODEL_KEYS = ['input', 'output', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction'] as const;
+const MODEL_KEYS = ['input', 'output', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction', 'serves'] as const;
 
 /** HTTP form on an internal use case. An id is data and is allowed. */
 const HTTP_FORM = new Set(['page', 'pageSize', 'hasMore', 'offset', 'version', 'items']);
 
-const CODE_KEYS = ['artifactType', 'name', 'serves', 'rules', 'scopes', 'grant', 'entity', 'events', 'dependencies', 'schemaVersion'] as const;
+const CODE_KEYS = ['artifactType', 'name', 'rules', 'scopes', 'grant', 'entity', 'events', 'dependencies', 'schemaVersion'] as const;
 
 const ACTOR = /(?:^|[^A-Za-z0-9_])(sessionActor|actor(?:\.[A-Za-z_][A-Za-z0-9_]*)?)(?=$|[^A-Za-z0-9_])/;
 
@@ -227,8 +266,21 @@ const ACTOR_INPUT = new Set(['actor', 'sessionActor']);
 export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGateFacts, answer: StageUsecaseAnswer): string[] {
   const errors: string[] = [];
   const record = answer as unknown as Record<string, unknown>;
+  const serves = Array.isArray(answer.serves) ? answer.serves : [];
   for (const key of CODE_KEYS) {
     if (key in record) errors.push(`do not write ${key}; the code writes it`);
+  }
+  if (unit.artifactType === 'l1Usecase') {
+    const served = new Set(unit.serves);
+    const inputs = new Set(answer.input.map(field => field.name));
+    for (const row of serves) {
+      if (!served.has(row.key)) errors.push(`serves ${row.key}: not a request this use case serves`);
+      for (const arg of row.args ?? []) {
+        if (!inputs.has(arg.input)) errors.push(`serves ${row.key}: input ${arg.input} is not declared`);
+      }
+    }
+  } else if (serves.length > 0) {
+    errors.push('an internal use case writes serves as []');
   }
   for (const key of Object.keys(record)) {
     if (!MODEL_KEYS.includes(key as typeof MODEL_KEYS[number]) && !CODE_KEYS.includes(key as typeof CODE_KEYS[number])) {
@@ -331,7 +383,7 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
   const moduleRules = new Set(facts.moduleRuleIds);
   for (const check of answer.checks) {
     if (!CATEGORIES.includes(check.category as typeof CATEGORIES[number])) {
-      errors.push(`check ${check.code} category ${check.category} must be notFound, conflict, forbidden or ruleViolation`);
+      errors.push(`check ${check.code} category ${check.category} must be ${CATEGORY_LIST}`);
     }
     if (!fixed.has(check.code) && !declared.has(check.code)) {
       errors.push(`check code ${check.code} is not a fixed error code and is not declared in errors`);
@@ -341,7 +393,7 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
   for (const error of answer.errors) {
     if (!moduleRules.has(error.code)) errors.push(`errors code ${error.code} is not a rule id of the module`);
     if (!CATEGORIES.includes(error.category as typeof CATEGORIES[number])) {
-      errors.push(`errors ${error.code} category ${error.category} must be notFound, conflict, forbidden or ruleViolation`);
+      errors.push(`errors ${error.code} category ${error.category} must be ${CATEGORY_LIST}`);
     }
     refuseHttp(`errors ${error.code}`, error.defaultTextEn, errors);
     if (ACCENT.test(error.defaultTextEn)) errors.push(`errors ${error.code} defaultTextEn has an accent; write English without accents`);
@@ -425,6 +477,7 @@ function inputUsed(name: string, answer: StageUsecaseAnswer): boolean {
   const texts = [
     ...answer.reads.flatMap(read => read.args),
     ...answer.calls.flatMap(call => call.args),
+    ...(answer.serves ?? []).flatMap(row => row.args.map(arg => arg.input)),
     ...answer.checks.map(check => check.when),
     ...answer.computes.map(compute => compute.formula),
   ];

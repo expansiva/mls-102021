@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
-import { STAGE3_CALL_LIMIT, STAGE3_COST_LIMIT } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
+import { STAGE3_CALL_LIMIT, STAGE3_COST_LIMIT, renderDef } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
+import type { MappedUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 import type { StageUsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
 
 const PROJECT = 102099;
@@ -680,6 +681,31 @@ test('d1_484 s10 r2: a business prompt lists the signature of a written module r
   assert.equal(lines.some(line => line.startsWith('earlyRule input:')), false);
   assert.equal(lines.includes(`lateRule input: ${JSON.stringify(lateInput)} output: ${JSON.stringify(lateOutput)}`), true);
   assert.equal(lines.filter(line => line.startsWith('lateRule ')).length, 1);
+});
+
+test('renderDef writes serves as endpoint, needId and args', () => {
+  const unit: MappedUsecaseUnit = {
+    name: 'saveItem',
+    artifactType: 'l1Usecase',
+    rules: { applies: [], calls: [] },
+    scopes: [],
+    events: [],
+    dependencies: [],
+    package: '',
+    routes: ['desk.saveItem'],
+    serves: ['desk.saveItem#write:Item'],
+    serveRoutes: { 'desk.saveItem#write:Item': 'desk.saveItem' },
+  };
+  const answer: StageUsecaseAnswer = {
+    ...emptyAnswer(),
+    serves: [{ key: 'desk.saveItem#write:Item', args: [{ param: 'title', input: 'title' }] }],
+  };
+  const text = renderDef(PROJECT, MODULE, unit, answer, []);
+  assert.match(text, /"endpoint": "desk\.saveItem"/);
+  assert.match(text, /"needId": "desk\.saveItem#write:Item"/);
+  assert.match(text, /"title": "title"/);
+  const internal: MappedUsecaseUnit = { ...unit, artifactType: 'l1RuleUsecase', name: 'keepLabel' };
+  assert.equal(renderDef(PROJECT, MODULE, internal, answer, []).includes('"serves"'), false);
 });
 
 function defText(body: unknown): string {

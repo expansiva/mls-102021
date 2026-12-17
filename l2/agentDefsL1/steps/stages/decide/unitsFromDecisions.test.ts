@@ -130,3 +130,69 @@ test('a scope cited in calls becomes a scope unit with the actor in appliesTo', 
   assert.equal(units[units.length - 1]?.scopes.includes('scope:seeOwn'), true);
   assert.equal(units[0]?.artifactType, 'l1ScopeUsecase');
 });
+
+test('a business package lists the served request and a write publishes the route event', () => {
+  const facts: StageFacts = {
+    ...FACTS,
+    events: [
+      { name: 'itemSaved', on: 'Item.save', entity: 'Item' },
+      { name: 'noteSaved', on: 'Note.save', entity: 'Note' },
+    ],
+    ports: [{
+      path: 'l1/shelf/layer_2_application/ports/ItemPort.defs.ts',
+      port: 'ItemPort',
+      functions: [{ name: 'save', capability: 'create', params: [], returns: 'Item', sentence: 'Save the item.', writeFields: ['title'] }],
+    }, {
+      path: 'l1/shelf/layer_2_application/ports/NotePort.defs.ts',
+      port: 'NotePort',
+      functions: [{ name: 'save', capability: 'create', params: [], returns: 'Note', sentence: 'Save the note.' }],
+    }],
+    entities: [
+      { path: 'l1/shelf/layer_3_domain/entities/Item.defs.ts', entityId: 'Item', fields: [{ path: 'title', type: 'string', required: true, derived: false, indexed: false }] },
+      { path: 'l1/shelf/layer_3_domain/entities/Note.defs.ts', entityId: 'Note', fields: [{ path: 'id', type: 'string', required: true, derived: false, indexed: false }] },
+    ],
+  };
+  const base = catalog();
+  base.facts = facts;
+  base.routes = [
+    { ...base.routes[0]!, routeId: 'desk.saveItem', kind: 'cmd', writes: 'Item.save' },
+    { ...base.routes[0]!, routeId: 'desk.listItems', kind: 'qry', writes: '' },
+  ];
+  base.rules = [...base.rules, { ruleId: 'otherRule', sentence: 'Other rule.', entity: 'Item' }];
+  const write = request('desk.saveItem#write:Item', ['keepLabel']);
+  write.routeId = 'desk.saveItem';
+  write.slice = 'write';
+  write.purpose = 'save the row';
+  write.params = [
+    { name: 'title', type: 'string', dest: 'writeField', path: 'title', fields: [], how: '' },
+    { name: 'page', type: 'number', dest: 'paging', path: '', fields: [], how: '' },
+    { name: 'q', type: 'string', dest: 'filter', path: '', fields: ['title'], how: 'matches the title' },
+  ];
+  write.mustCall = ['seeOwn'];
+  const other = request('desk.listItems#list:Item', ['otherRule']);
+  other.purpose = 'list the other';
+  const units = unitsFromDecisions(base, [write, other], [
+    decision('desk.saveItem#write:Item', 'saveItem', ['seeOwn']),
+    decision('desk.listItems#list:Item', 'listItem'),
+  ]);
+  const save = units.find(unit => unit.name === 'saveItem');
+  const list = units.find(unit => unit.name === 'listItem');
+  assert.match(save?.package ?? '', /request desk\.saveItem#write:Item/);
+  assert.match(save?.package ?? '', /purpose: save the row/);
+  assert.match(save?.package ?? '', /param title dest=writeField path=title/);
+  assert.match(save?.package ?? '', /param q dest=filter fields=\["title"\] how=matches the title/);
+  assert.match(save?.package ?? '', /rule keepLabel\nKeep the label\./);
+  assert.match(save?.package ?? '', /mustCall: \["seeOwn"\]/);
+  assert.match(save?.package ?? '', /call scope:seeOwn l1ScopeUsecase/);
+  assert.match(save?.package ?? '', /"name":"records"/);
+  assert.match(save?.package ?? '', /port ItemPort\.save/);
+  assert.equal((save?.package ?? '').includes('desk.listItems#list:Item'), false);
+  assert.equal((save?.package ?? '').includes('list the other'), false);
+  assert.equal((save?.package ?? '').includes('otherRule'), false);
+  assert.equal((save?.package ?? '').includes('param page'), false);
+  assert.equal((save?.package ?? '').includes('field Note.'), false);
+  assert.deepEqual(save?.events, [{ name: 'itemSaved', on: 'Item.save', entity: 'Item' }]);
+  assert.deepEqual(list?.events, []);
+  assert.match(list?.package ?? '', /request desk\.listItems#list:Item/);
+  assert.equal((list?.package ?? '').includes('save the row'), false);
+});

@@ -207,7 +207,26 @@ function answerFromDef(body: Record<string, unknown>): StageUsecaseAnswer {
     computes: arrayOf(body.computes),
     errors,
     transaction: body.transaction === true,
+    serves: servesFromDef(body.serves),
   };
+}
+
+function servesFromDef(value: unknown): StageUsecaseAnswer['serves'] {
+  if (!Array.isArray(value)) return [];
+  const rows: NonNullable<StageUsecaseAnswer['serves']> = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as { needId?: unknown; key?: unknown; args?: unknown };
+    const key = typeof row.needId === 'string' ? row.needId : typeof row.key === 'string' ? row.key : '';
+    const args: Array<{ param: string; input: string }> = [];
+    if (row.args && typeof row.args === 'object' && !Array.isArray(row.args)) {
+      for (const [param, input] of Object.entries(row.args as Record<string, unknown>)) {
+        args.push({ param, input: typeof input === 'string' ? input : '' });
+      }
+    }
+    rows.push({ key, args });
+  }
+  return rows;
 }
 
 function arrayOf<T>(value: unknown): T[] {
@@ -942,7 +961,7 @@ function unitRel(unit: MappedUsecaseUnit): string {
   return usecaseRel(unit.name);
 }
 
-function renderDef(project: number, moduleName: string, unit: MappedUsecaseUnit, answer: StageUsecaseAnswer, dependencies: readonly string[]): string {
+export function renderDef(project: number, moduleName: string, unit: MappedUsecaseUnit, answer: StageUsecaseAnswer, dependencies: readonly string[]): string {
   const scope = unit.artifactType === 'l1ScopeUsecase';
   const contract = scope ? scopeContract(unit.entity ?? '') : null;
   const body: Record<string, unknown> = {
@@ -963,6 +982,13 @@ function renderDef(project: number, moduleName: string, unit: MappedUsecaseUnit,
     errors: answer.errors.map(error => ({ ...error, i18nKey: usecaseI18nKey(moduleName, error.code) })),
     transaction: answer.transaction,
   };
+  if (unit.artifactType === 'l1Usecase') {
+    body.serves = (answer.serves ?? []).map(row => ({
+      endpoint: unit.serveRoutes?.[row.key] ?? '',
+      needId: row.key,
+      args: Object.fromEntries(row.args.map(arg => [arg.param, arg.input])),
+    }));
+  }
   if (unit.artifactType === 'l1ScopeUsecase') {
     body.grant = unit.grant;
     body.entity = unit.entity;

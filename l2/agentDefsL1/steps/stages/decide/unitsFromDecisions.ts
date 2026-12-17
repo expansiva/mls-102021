@@ -5,13 +5,17 @@ import {
   baseDependencies,
   bareScopeId,
   dependencyList,
+  eventsForRouteWrites,
+  renderMappedPackage,
   scopeAudience,
+  scopeContract,
   scopeUnitKey,
   type CatalogGrant,
   type CatalogRoute,
   type CatalogRule,
   type CatalogScope,
   type MappedUsecaseUnit,
+  type PackageRequest,
   type StageFacts,
 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 
@@ -191,22 +195,54 @@ export function unitsFromDecisions(
     const scopes = sortIds(group.calls.map(call => bareScopeId(call)).filter(grantId => scopeById.has(grantId)).map(grantId => scopeUnitKey(grantId)));
     const routeIds = routesOf([group.name]);
     const entity = mainEntity(group.requests);
+    const serveRoutes: Record<string, string> = {};
+    for (const request of group.requests) serveRoutes[request.key] = request.routeId;
+    const writeOns = group.requests
+      .filter(request => request.slice === 'write')
+      .map(request => routeById.get(request.routeId)?.writes ?? '');
     units.push({
       name: group.name,
       artifactType: 'l1Usecase',
       entity,
       rules: { applies, calls },
       scopes,
-      events: [],
+      events: eventsForRouteWrites(writeOns, catalogFacts.facts),
       routes: routeIds,
       serves: [...group.keys],
+      serveRoutes,
       dependencies: dependencyList(base, calls, scopes),
-      package: header([
-        `usecase ${group.name}`,
-        `reason: ${group.reasons.join(' | ')}`,
-        `entity: ${entity}`,
-        `serves: ${group.keys.join(', ')}`,
-      ]),
+      package: renderMappedPackage({
+        facts: catalogFacts.facts,
+        entity,
+        header: [
+          `usecase ${group.name}`,
+          `reason: ${group.reasons.join(' | ')}`,
+          `entity: ${entity}`,
+          `serves: ${group.keys.join(', ')}`,
+        ],
+        routeIds: [],
+        routeById,
+        applies: [],
+        called: [
+          ...calls.map(name => ({
+            name,
+            artifactType: 'l1RuleUsecase' as const,
+            sentence: ruleById.get(name)?.sentence ?? '',
+          })),
+          ...scopes.map(name => {
+            const scope = scopeById.get(bareScopeId(name));
+            const contract = scopeContract(scope?.entity ?? '');
+            return {
+              name,
+              artifactType: 'l1ScopeUsecase' as const,
+              sentence: scope?.sentence ?? '',
+              input: JSON.stringify(contract.input),
+              output: JSON.stringify(contract.output),
+            };
+          }),
+        ],
+        requests: group.requests.map(request => requestPack(request, ruleById)),
+      }),
     });
   }
   return units;
@@ -226,6 +262,28 @@ function mainEntity(requests: readonly EndpointRequest4[]): string {
   }
   const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en'));
   return ranked[0]?.[0] ?? '';
+}
+
+function requestPack(request: EndpointRequest4, ruleById: ReadonlyMap<string, CatalogRule>): PackageRequest {
+  return {
+    key: request.key,
+    entity: request.entity,
+    slice: request.slice,
+    purpose: request.purpose,
+    params: request.params.map(param => ({
+      name: param.name,
+      dest: param.dest,
+      path: param.path,
+      fields: param.fields,
+      how: param.how,
+    })),
+    wants: request.wants,
+    rules: request.rules.map(ruleId => ({ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' })),
+    computed: request.computed.map(item => ({ leaf: item.leaf, rules: item.rules, from: item.from, how: item.how })),
+    interpretations: request.interpretations.map(item => ({ reading: item.reading, basedOn: item.basedOn })),
+    gaps: request.gaps.map(item => ({ what: item.what, basedOn: item.basedOn })),
+    mustCall: request.mustCall,
+  };
 }
 
 function header(lines: readonly string[]): string {
