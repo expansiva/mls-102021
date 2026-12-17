@@ -72,6 +72,12 @@ void test('frota fixture: 18 routes, every input leaf has a destination, driver 
       assert.equal((request.candidateRules ?? []).some(id => id.startsWith('rule-')), false, `${request.needId}: ontology ids without a sentence are not candidates`);
     }
   }
+  const candidatesOf = (key: string): string[] => plan.routes.flatMap(route => route.requests).find(request => request.needId === key)?.candidateRules ?? [];
+  assert.ok(candidatesOf('manutencao_veiculo.abrirOrdem#write:OrdemManutencao').includes('veiculoAlemKmProximaPreventiva'), 'a slice gains the rule of the entity it points to by a foreign key');
+  const motorista = inventory.entities.find(entity => entity.entityId === 'Motorista');
+  assert.deepEqual(motorista?.references ?? [], [], 'the entity of this slice has no foreign key');
+  const ownRules = inventory.rules.filter(rule => rule.text !== '' && rule.entities.includes('Motorista')).map(rule => rule.ruleId).sort();
+  assert.deepEqual(candidatesOf('motoristas.consultarMotorista#record:Motorista'), ownRules, 'a slice with no foreign key gains nothing from another entity');
   const divergences = plan.routes.filter(route => route.divergences.length > 0).map(route => route.divergences.join(' | '));
   console.log(`rule divergences (${divergences.length})`);
   for (const line of divergences) console.log(line);

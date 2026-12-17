@@ -194,8 +194,11 @@ function candidatesFor(
 ): string[] {
   const ids = new Set<string>(route.route.rules);
   // A rule with an empty sentence is an ontology id, not a key of rules.defs.ts.
+  // The package also carries the L4 of the entities the slice entity points to by a foreign key, so the rules of those entities are candidates too.
+  const linked = new Set<string>([entity]);
+  for (const ref of inventory.entities.find(item => item.entityId === entity)?.references ?? []) linked.add(ref.to);
   for (const rule of inventory.rules.filter(item => item.text !== '')) {
-    if (ruleOwner(rule.ruleId, inventory) === entity) ids.add(rule.ruleId);
+    if (linked.has(ruleOwner(rule.ruleId, inventory))) ids.add(rule.ruleId);
   }
   const answers = derived.get(entity);
   for (const path of wants) {

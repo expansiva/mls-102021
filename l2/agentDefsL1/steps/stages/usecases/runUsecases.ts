@@ -690,7 +690,7 @@ async function readCatalog(project: number, moduleName: string): Promise<Usecase
   return buildUsecaseCatalog(inventory, await readJourneyFiles(project, moduleName), stage1, stage2);
 }
 
-async function readStageFiles(project: number, moduleName: string): Promise<StageUsecaseSourceFile[]> {
+export async function readStageFiles(project: number, moduleName: string): Promise<StageUsecaseSourceFile[]> {
   const found: StageUsecaseSourceFile[] = [];
   for (const file of levelFiles(project, 1, moduleName)) {
     const rel = relative(moduleName, file);
@@ -1204,7 +1204,7 @@ function stagesInfo(project: number, moduleName: string): FileInfo {
 }
 
 function reportInfo(project: number, moduleName: string): FileInfo {
-  return { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' };
+  return { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' };
 }
 
 async function readReport(project: number, moduleName: string): Promise<Stage3Report | null> {

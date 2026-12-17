@@ -177,7 +177,7 @@ function stagesDoc(files: Record<string, StoredFile>): StagesDocument {
 }
 
 function report(files: Record<string, StoredFile>): { cost: number; calls: number; notes: string[]; bffMap?: { routes: unknown[] }; units: Array<{ name: string; gate: string; calls: number; ms?: number; errors: string[]; attempts?: Array<{ n: number; errors: string[]; cost: number; model: string }> }> } {
-  const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })];
+  const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' })];
   return JSON.parse(file.content) as { cost: number; calls: number; notes: string[]; bffMap?: { routes: unknown[] }; units: Array<{ name: string; gate: string; calls: number; ms?: number; errors: string[]; attempts?: Array<{ n: number; errors: string[]; cost: number; model: string }> }> };
 }
 
@@ -365,7 +365,7 @@ test('d1_482 s3: the cost ceiling stops before the model call', async () => {
   await recorded(host.files, ERRORS, PORTS);
   const first = await openStage(host.files);
   assert.equal(first.planning?.planId, 'stage3-bffmap');
-  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
     generatedBy: 'agentDefsL1', module: MODULE, units: [], cost: STAGE3_COST_LIMIT, calls: 1, notes: [], task: 'task-1', taskCalls: 1, queue: jobOf(first).queue, deferred: [],
   }, null, 2)}\n`);
   const agent = createAgent();
@@ -443,7 +443,7 @@ test('d1_484 s9 r1: an accepted map keeps notes already on the report and adds t
   l4(host.files);
   await recorded(host.files, ERRORS, PORTS);
   const mapStep = await openStage(host.files);
-  const key = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' });
+  const key = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' });
   const doc = JSON.parse(host.files[key].content) as { notes: string[] };
   doc.notes = ['kept from before'];
   host.files[key].content = `${JSON.stringify(doc, null, 2)}\n`;
@@ -482,7 +482,7 @@ test('d1_484 s4: resume skips an accepted map and units already done', async () 
   const host = installStudio();
   l4(host.files);
   await recorded(host.files, ERRORS, PORTS, { unitsDone: ['bffMap', 'scope:seeOwn'], complete: false });
-  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
     generatedBy: 'agentDefsL1', module: MODULE, units: [{ name: 'bffMap', model: 'test-model', cost: 0.01, calls: 1, ms: 3, gate: 'accepted', errors: [], attempts: [] }],
     cost: 0.01, calls: 1, notes: ['rule extra has no use case'], bffMap: GOOD_MAP, task: 'task-1', taskCalls: 1, queue: ['earlyRule', 'lateRule', 'ping'], deferred: [],
   }, null, 2)}\n`);
@@ -572,7 +572,7 @@ test('d1_484 s10 item 8: redo drops only the named units, refresh rewrites code 
     { path: 'layer_2_application/usecases/ping.defs.ts', sha256: 'old' },
   ];
   seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(seeded, null, 2)}\n`);
-  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
     generatedBy: 'agentDefsL1', module: MODULE, units: [], cost: 0, calls: 0, notes: ['kept note'], bffMap: GOOD_MAP, task: 'task-1', taskCalls: 0, queue: [], deferred: [],
   }, null, 2)}\n`);
   const formula = 'rows of actor.mdmId in records';
@@ -652,7 +652,7 @@ test('d1_484 s10 r2: a business prompt lists the signature of a written module r
     unitsDone: ['bffMap', 'scope:seeOwn', 'earlyRule', 'lateRule', 'glance'],
     complete: false,
   });
-  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
     generatedBy: 'agentDefsL1', module: MODULE, units: [], cost: 0, calls: 0, notes: [], bffMap: map, task: 'task-1', taskCalls: 0, queue: ['ping'], deferred: [],
   }, null, 2)}\n`);
   const earlyInput = [{ name: 'rowId', type: 'string', required: true }];

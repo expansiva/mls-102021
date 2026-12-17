@@ -1,0 +1,440 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
+import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import { endpointFacts } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
+import { ENDPOINT_COST_LIMIT, runEndpointsStage3 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
+
+const PROJECT = 102099;
+const MODULE = 'shelf';
+const PROMPT = readFileSync(fileURLToPath(new URL('./promptStageEndpoint.md', import.meta.url)), 'utf8');
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+interface StoredFile {
+  project: number;
+  level: number;
+  folder: string;
+  shortName: string;
+  extension: string;
+  status: string;
+  content: string;
+  getValueInfo: () => Promise<{ content: string }>;
+  getContent: () => Promise<string>;
+}
+
+function fileKey(info: { project: number; level: number; folder: string; shortName: string; extension: string }): string {
+  return `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
+}
+
+function blankFile(params: { project: number; level: number; folder: string; shortName: string; extension: string }): StoredFile {
+  const file: StoredFile = {
+    ...params,
+    status: 'new',
+    content: '',
+    getValueInfo: async () => ({ content: file.content }),
+    getContent: async () => file.content,
+  };
+  return file;
+}
+
+function installStudio(): { files: Record<string, StoredFile> } {
+  const files: Record<string, StoredFile> = {};
+  (globalThis as { mls: unknown }).mls = {
+    actualProject: PROJECT,
+    events: { fireFileAction() {} },
+    stor: {
+      files,
+      getKeyToFile: fileKey,
+      addOrUpdateFile: async (params: StoredFile) => {
+        const file = blankFile(params);
+        files[fileKey(file)] = file;
+        return file;
+      },
+      localStor: {
+        setContent: async (file: StoredFile, value: { content?: string | null }) => {
+          file.content = value.content || '';
+          file.status = 'changed';
+          return true;
+        },
+        deleteFile: async (file: StoredFile) => {
+          file.status = 'deleted';
+        },
+      },
+    },
+  };
+  return { files };
+}
+
+function seed(files: Record<string, StoredFile>, info: { project: number; level: number; folder: string; shortName: string; extension: string }, content: string): void {
+  const stored = blankFile(info);
+  stored.content = content;
+  stored.status = 'changed';
+  files[fileKey(stored)] = stored;
+}
+
+function defs(value: unknown): string {
+  return `/// <mls fileReference="_${PROJECT}_/l1/${MODULE}/x.defs.ts" enhancement="_blank"/>\nexport const definition = ${JSON.stringify(value, null, 2)} as const;\n`;
+}
+
+const CONTRACT = `/// <mls fileReference="_${PROJECT}_/l2/${MODULE}/web/contracts/bins.defs.ts" enhancement="_blank"/>
+
+export interface BinRow { id: string; code: string }
+
+export interface BinsContracts {
+  /**
+   * Purpose: List bins.
+   * Input: The page and the code.
+   * Processing: Pages the rows.
+   * Output: The page of bins.
+   */
+  '${MODULE}.bins.listBins': {
+    kind: 'qry';
+    input: { page: number; pageSize: number; code: string };
+    output: { items: BinRow[]; page: number; pageSize: number; hasMore: boolean };
+    rules: ['codeUnique'];
+    access: { actors: ['clerk']; grants: ['see']; scope: 'organization' };
+  };
+  /**
+   * Purpose: Save a bin.
+   * Input: The code.
+   * Processing: Writes the code.
+   * Output: Whether the write finished.
+   */
+  '${MODULE}.bins.saveBin': {
+    kind: 'cmd';
+    writes: 'Bin.create';
+    input: { code: string };
+    output: { ok: boolean };
+    rules: ['codeUnique'];
+    access: { actors: ['clerk']; grants: ['keep']; scope: 'organization' };
+  };
+}
+`;
+
+const DOMAIN = defs({ artifactType: 'l1DomainErrors', artifactId: 'errors', data: { errors: [] } });
+const PORT = defs({ artifactType: 'l1Port', artifactId: 'BinPort', data: { functions: [{ name: 'create', returns: 'Bin', sentence: 'Creates a bin.', writeFields: ['code'] }] } });
+
+function l4(files: Record<string, StoredFile>): void {
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'bins', extension: '.defs.ts' }, CONTRACT);
+  seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Bin', extension: '.defs.ts' }, defs({
+    entityId: 'Bin', title: 'Bin', description: 'A bin', kind: 'record', class: 'Bin', roleTag: `${MODULE}.Bin`, rules: ['codeUnique'],
+    record: { fields: { id: { type: 'uuid', derived: true }, code: { type: 'string' } } }, capabilities: {},
+  }));
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'rules', extension: '.defs.ts' }, defs({ rules: { codeUnique: 'The code is unique.' } }));
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'access', extension: '.defs.ts' }, defs({
+    actors: [{ actorId: 'clerk', title: 'Clerk', description: 'A clerk', personEntity: '' }],
+    grants: [
+      { grantId: 'see', actorRef: 'clerk', title: 'See', description: 'See', entityRefs: ['Bin'], dataScope: { mode: 'organization', description: 'All' }, disclosure: { mode: 'fullRecord', description: 'All' } },
+      { grantId: 'keep', actorRef: 'clerk', title: 'Keep', description: 'Keep', entityRefs: ['Bin'], dataScope: { mode: 'organization', description: 'All' }, disclosure: { mode: 'fullRecord', description: 'All' } },
+    ],
+  }));
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'integration', extension: '.defs.ts' }, defs({ outbound: [] }));
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'errors', extension: '.defs.ts' }, DOMAIN);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'BinPort', extension: '.defs.ts' }, PORT);
+  seed(files, { project: 102021, level: 2, folder: 'agentDefsL1/steps/stages/endpoints', shortName: 'promptStageEndpoint', extension: '.md' }, PROMPT);
+}
+
+function context(): mls.msg.ExecutionContext {
+  const root: mls.msg.AIAgentStep = {
+    type: 'agent', stepId: 1, interaction: null, stepTitle: 'defs', status: 'waiting_human_input', nextSteps: [],
+    agentName: 'agentDefsL1', prompt: '', rags: [],
+    planning: { planId: 'root', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  };
+  return {
+    message: { orderAt: 'msg-1', threadId: 'thread-1', content: '', senderId: 'u' },
+    task: { PK: 'task-1', iaCompressed: { nextSteps: [root], longMemory: {} } },
+  } as unknown as mls.msg.ExecutionContext;
+}
+
+function meta(): IAgentMeta {
+  return { agentName: 'agentDefsL1', agentProject: 102021, agentFolder: 'agentDefsL1', agentDescription: 'test', visibility: 'public' };
+}
+
+async function recorded(files: Record<string, StoredFile>, stage3 = false): Promise<void> {
+  const doc = {
+    module: MODULE,
+    stages: [
+      { n: 1, files: [{ path: 'layer_3_domain/errors.defs.ts', sha256: await sha256Hex(DOMAIN) }], finishedAt: 't', complete: true },
+      { n: 2, files: [{ path: 'layer_2_application/ports/BinPort.defs.ts', sha256: await sha256Hex(PORT) }], finishedAt: 't', complete: true },
+      ...(stage3 ? [{ n: 3, files: [], finishedAt: 't', unitsDone: [], complete: true }] : []),
+    ],
+  };
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc, null, 2)}\n`);
+}
+
+function stagesDoc(files: Record<string, StoredFile>): StagesDocument {
+  const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })];
+  return JSON.parse(file.content) as StagesDocument;
+}
+
+function report(files: Record<string, StoredFile>): { cost: number; calls: number; units: Array<{ name: string; gate: string; calls: number; noModelCall?: boolean; signature: string; answer?: { slices: unknown[] } }> } {
+  const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })];
+  return JSON.parse(file.content);
+}
+
+function parentOf(ctx: mls.msg.ExecutionContext): mls.msg.AIAgentStep {
+  return ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+}
+
+async function openStage(command: string): Promise<{ prepared: mls.msg.AgentIntent[]; step?: mls.msg.AIAgentStep }> {
+  const agent = createAgent();
+  const ctx = context();
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
+  assert.ok(stepIntent);
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent.step as mls.msg.AIAgentStep, 1);
+  const planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  return { prepared, step: planted?.step as mls.msg.AIAgentStep | undefined };
+}
+
+function answerFor(routeId: string): { slices: unknown[] } {
+  const files: DefsFile[] = [
+    { path: `l2/${MODULE}/web/contracts/bins.defs.ts`, text: CONTRACT },
+    { path: `l4/${MODULE}/ontology/Bin.defs.ts`, text: defs({ entityId: 'Bin', title: 'Bin', description: 'A bin', kind: 'record', class: 'Bin', roleTag: `${MODULE}.Bin`, rules: ['codeUnique'], record: { fields: { id: { type: 'uuid', derived: true }, code: { type: 'string' } } }, capabilities: {} }) },
+    { path: `l4/${MODULE}/rules.defs.ts`, text: defs({ rules: { codeUnique: 'The code is unique.' } }) },
+    { path: `l4/${MODULE}/access.defs.ts`, text: defs({ actors: [{ actorId: 'clerk', title: 'Clerk', description: 'A clerk', personEntity: '' }], grants: [] }) },
+    { path: `l4/${MODULE}/integration.defs.ts`, text: defs({ outbound: [] }) },
+  ];
+  const inventory = inventoryFromFiles(files);
+  const plan = buildEndpointRequests(inventory, [], [{ path: `l1/${MODULE}/layer_2_application/ports/BinPort.defs.ts`, text: PORT }]);
+  const facts = endpointFacts(inventory);
+  const route = plan.routes.find(item => item.routeId === routeId);
+  assert.ok(route);
+  return {
+    slices: route.requests.map(request => {
+      const fields = facts.entities.find(entity => entity.entityId === request.entity)?.fields.map(field => field.path) ?? [];
+      const field = fields[0] ?? 'code';
+      return {
+        key: request.needId,
+        purpose: 'Read the matching rows.',
+        filters: request.params.filter(param => param.dest === 'filter').map(param => ({ param: param.name, fields: [field], how: 'The parameter matches the field.' })),
+        rules: [],
+        computed: [],
+        interpretations: [],
+        gaps: [],
+      };
+    }),
+  };
+}
+
+function withAnswer(step: mls.msg.AIAgentStep, answer: unknown, cost = 0.01): mls.msg.AIAgentStep {
+  step.interaction = {
+    model: 'test',
+    cost,
+    payload: [{ type: 'function', function: { name: 'writeEndpointNeeds', arguments: answer } }],
+  } as mls.msg.AIAgentStep['interaction'];
+  return step;
+}
+
+test('runner writes the defs and asks every route once, even a route that only writes', async () => {
+  const { files } = installStudio();
+  l4(files);
+  const result = await runEndpointsStage3({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  assert.ok(result.files.some(file => file.path === 'layer_1_external/http_controllers/bins.defs.ts'));
+  assert.ok(result.files.some(file => file.path === 'layer_1_external/auth/authorityMap.defs.ts'));
+  assert.equal(result.modelStep?.planning?.planId, 'stage3-endpoint');
+  assert.deepEqual(result.finishedUnits, []);
+  const queue = (report(files) as { queue?: string[] }).queue ?? [];
+  assert.deepEqual([...queue].sort(), [`${MODULE}.bins.listBins`, `${MODULE}.bins.saveBin`]);
+});
+
+test('a use-case report left under the same file name is not read as this stage report', async () => {
+  const { files } = installStudio();
+  l4(files);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({
+    generatedBy: 'agentDefsL1', module: MODULE, units: [{ name: 'oldCase', model: 'x', cost: 3.27, calls: 4, ms: 1, gate: 'accepted', errors: [], attempts: [] }], cost: 3.27, calls: 9, notes: ['old'], task: 't', taskCalls: 9, queue: [], deferred: [],
+  })}\n`);
+  const result = await runEndpointsStage3({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  assert.ok(result.modelStep);
+  const saved = report(files) as { cost: number; calls: number; stage?: string; units: Array<{ name: string }> };
+  assert.equal(saved.stage, 'endpoints');
+  assert.equal(saved.cost, 0);
+  assert.equal(saved.units.some(unit => unit.name === 'oldCase'), false);
+});
+
+test('a right answer is accepted and plants the next route; the same signature is not called again', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  assert.equal(opened.step?.planning?.planId, 'stage3-endpoint');
+  const agent = createAgent();
+  const ctx = context();
+  const job = JSON.parse(String(opened.step?.prompt)) as { unit: string };
+  const ready = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), opened.step as mls.msg.AIAgentStep, 2);
+  assert.equal(ready[0]?.type, 'prompt_ready');
+  const answered = withAnswer(opened.step as mls.msg.AIAgentStep, answerFor(job.unit));
+  const after = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), answered, 3);
+  const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.match(status?.traceMsg ?? '', /Accepted/u);
+  assert.equal(report(files).units.find(unit => unit.name === job.unit)?.gate, 'accepted');
+  const again = await runEndpointsStage3({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  assert.equal(again.finishedUnits?.includes(job.unit), true, 'the accepted route is reused by signature');
+  const nextJob = JSON.parse(String(again.modelStep?.prompt)) as { unit: string; queue: string[] };
+  assert.notEqual(nextJob.unit, job.unit);
+  assert.equal(nextJob.queue.includes(job.unit), false, 'the reused route is not asked again');
+});
+
+test('a wrong answer asks for a repair with the exact error, and the second refusal fails the route', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  const agent = createAgent();
+  const ctx = context();
+  const step = opened.step as mls.msg.AIAgentStep;
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), step, 2);
+  const bad = withAnswer(step, { slices: [] });
+  const repaired = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), bad, 3);
+  const repair = repaired.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.ok(repair);
+  const repairJob = JSON.parse(String(repair.step.prompt)) as { errors: string[]; attempt: number };
+  assert.equal(repairJob.attempt, 2);
+  assert.match(repairJob.errors.join('\n'), /key: missing/u);
+  const repairStatus = repaired.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.match(repairStatus?.traceMsg ?? '', /key: missing/u);
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), repair.step as mls.msg.AIAgentStep, 4);
+  const second = withAnswer(repair.step as mls.msg.AIAgentStep, { slices: [] });
+  const failed = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), second, 5);
+  const failedStatus = failed.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(failedStatus?.status, 'failed');
+  assert.equal(report(files).units.find(unit => unit.name.endsWith('listBins'))?.gate, 'failed');
+});
+
+test('cost at the limit stops before the call', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  const row = report(files);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({ ...row, cost: ENDPOINT_COST_LIMIT }, null, 2)}\n`);
+  const agent = createAgent();
+  const ctx = context();
+  const stopped = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), opened.step as mls.msg.AIAgentStep, 2);
+  const status = stopped.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(status?.status, 'failed');
+  assert.match(status?.traceMsg ?? '', /stopped before the call/u);
+});
+
+test('stage 4 starts only when stage 3 is complete', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  const missing = await openStage(`@@agentDefsL1 ${MODULE} /stage 4`);
+  const status = missing.prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.match(status?.traceMsg ?? '', /stage 3 is not recorded/u);
+  assert.equal(missing.step, undefined);
+});
+
+test('stage 3 of the fixture module closes through the agent hooks', async () => {
+  const { files } = installStudio();
+  const moduleName = 'manutencaoFrota';
+  const root = path.join(HERE, 'fixtures', 'frota');
+  const tree = readTree(root);
+  const stage1: string[] = [];
+  const stage2: string[] = [];
+  for (const file of tree) {
+    const placed = place(file.path);
+    if (!placed) continue;
+    seed(files, { project: PROJECT, ...placed }, file.text);
+    if (placed.level === 1 && file.path.includes('/layer_3_domain/')) stage1.push(relOf(file.path));
+    if (placed.level === 1 && file.path.includes('/ports/')) stage2.push(relOf(file.path));
+  }
+  seed(files, { project: 102021, level: 2, folder: 'agentDefsL1/steps/stages/endpoints', shortName: 'promptStageEndpoint', extension: '.md' }, PROMPT);
+  const doc = {
+    module: moduleName,
+    stages: [
+      { n: 1, files: await Promise.all(stage1.sort().map(async item => ({ path: item, sha256: await sha256Hex(textOf(files, 1, moduleName, item)) }))), finishedAt: 't', complete: true },
+      { n: 2, files: await Promise.all(stage2.sort().map(async item => ({ path: item, sha256: await sha256Hex(textOf(files, 1, moduleName, item)) }))), finishedAt: 't', complete: true },
+    ],
+  };
+  seed(files, { project: PROJECT, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc, null, 2)}\n`);
+  const inventory = inventoryFromFiles(tree);
+  const stageFiles = tree.filter(file => file.path.startsWith('l1/'));
+  const plan = buildEndpointRequests(inventory, stageFiles.filter(file => file.path.includes('/layer_3_domain/')), stageFiles.filter(file => file.path.includes('/ports/')));
+  const facts = endpointFacts(inventory, stageFiles.filter(file => file.path.includes('/layer_3_domain/')), stageFiles.filter(file => file.path.includes('/ports/')));
+  const agent = createAgent();
+  const ctx = context();
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${moduleName} /stage 3`);
+  const stageStep = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.ok(stageStep);
+  let prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stageStep.step as mls.msg.AIAgentStep, 1);
+  let planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  let guard = 0;
+  while (planted && guard < 30) {
+    guard += 1;
+    const job = JSON.parse(String(planted.step.prompt)) as { unit: string };
+    const route = plan.routes.find(item => item.routeId === job.unit);
+    assert.ok(route, job.unit);
+    await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), planted.step as mls.msg.AIAgentStep, guard * 2);
+    const answer = {
+      slices: route.requests.map(request => {
+        const field = facts.entities.find(entity => entity.entityId === request.entity)?.fields[0]?.path ?? 'id';
+        return {
+          key: request.needId,
+          purpose: 'Serve this slice.',
+          filters: request.params.filter(param => param.dest === 'filter').map(param => ({ param: param.name, fields: [field], how: 'The parameter matches the field.' })),
+          rules: [],
+          computed: [],
+          interpretations: [],
+          gaps: [],
+        };
+      }),
+    };
+    const after = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(planted.step as mls.msg.AIAgentStep, answer), guard * 2 + 1);
+    const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+    if (status?.status === 'failed') throw new Error(status.traceMsg || 'route failed');
+    planted = after.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+    prepared = after;
+  }
+  const stored = JSON.parse(files[fileKey({ project: PROJECT, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })].content) as StagesDocument;
+  const stage3 = stored.stages.find(item => item.n === 3);
+  assert.equal(stage3?.complete, true);
+  assert.ok(stage3?.files.some(file => file.path.startsWith('layer_1_external/http_controllers/')));
+  assert.ok(files[fileKey({ project: PROJECT, level: 1, folder: `${moduleName}/layer_1_external/http_controllers`, shortName: 'inicio_motorista', extension: '.defs.ts' })]?.content.includes('l1Endpoint'));
+});
+
+function readTree(root: string): DefsFile[] {
+  const out: DefsFile[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const full = path.join(dir, name);
+      if (statSync(full).isDirectory()) {
+        walk(full);
+        continue;
+      }
+      out.push({ path: path.relative(root, full).split(path.sep).join('/'), text: readFileSync(full, 'utf8') });
+    }
+  };
+  walk(root);
+  return out;
+}
+
+function place(rel: string): { level: number; folder: string; shortName: string; extension: string } | undefined {
+  const match = /^l(\d)\/(.+)\/([^/]+)\.defs\.ts$/u.exec(rel);
+  if (!match) return undefined;
+  return { level: Number(match[1]), folder: match[2] ?? '', shortName: match[3] ?? '', extension: '.defs.ts' };
+}
+
+function relOf(filePath: string): string {
+  const match = /^l1\/[^/]+\/(.+)$/u.exec(filePath);
+  return match?.[1] ?? filePath;
+}
+
+function textOf(files: Record<string, StoredFile>, level: number, moduleName: string, rel: string): string {
+  const slash = rel.lastIndexOf('/');
+  const dir = slash < 0 ? '' : rel.slice(0, slash);
+  const base = slash < 0 ? rel : rel.slice(slash + 1);
+  const dot = base.indexOf('.');
+  const file = files[fileKey({ project: PROJECT, level, folder: dir ? `${moduleName}/${dir}` : moduleName, shortName: base.slice(0, dot), extension: base.slice(dot) })];
+  return file?.content ?? '';
+}

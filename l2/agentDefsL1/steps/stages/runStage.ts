@@ -67,8 +67,8 @@ export type StageRunner = (request: StageRunRequest) => Promise<StageRunResult>;
 /**
  * Stage 1. The domain writer lives in `runDomain`: code only.
  * Stage 2 lives in `runPorts`: code only.
+ * Stage 3 lives in `runEndpoints`: code writes the endpoint defs, then one model step per route.
  * Stage 4 lives in `runUsecases`: code opens one model step per unit.
- * Stage 3 has no runner in this step. Read by `/rebuild` and `/stage`.
  */
 export async function runStage1(request: StageRunRequest): Promise<StageRunResult> {
   const { runDomainStage1 } = await import('/_102021_/l2/agentDefsL1/steps/stages/domain/runDomain.js');
@@ -81,13 +81,19 @@ export async function runStage2(request: StageRunRequest): Promise<StageRunResul
   return runPortsStage2(request);
 }
 
+/** Stage 3. The endpoint writer lives in `runEndpoints`. Read by `/stage 3`. */
+export async function runStage3(request: StageRunRequest): Promise<StageRunResult> {
+  const { runEndpointsStage3 } = await import('/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js');
+  return runEndpointsStage3(request);
+}
+
 /** Stage 4. The use-case writer lives in `runUsecases`. Read by `/stage 4`. */
 export async function runStage4(request: StageRunRequest): Promise<StageRunResult> {
   const { runUsecasesStage3 } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js');
   return runUsecasesStage3(request);
 }
 
-const runners = new Map<number, StageRunner>([[1, runStage1], [2, runStage2], [4, runStage4]]);
+const runners = new Map<number, StageRunner>([[1, runStage1], [2, runStage2], [3, runStage3], [4, runStage4]]);
 
 /** Tests replace a stage writer and restore it. Production keeps `runStage1` on stage 1. */
 export function bindStageRunner(stage: number, runner: StageRunner | undefined): () => void {
