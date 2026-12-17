@@ -3,7 +3,8 @@
 // l1_d1_486 s1b: one reasoning call per entity. The root call is skipped; the child step sends `writeDecision` (the fase3 decide shape). The raw reply and the check errors go to the trace. No second call.
 
 import { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import { checkDecisionForm, checkDecisions, decisionArguments, formCall, reasoningMessage, reasoningState, writeDecisionParameters, type FormReplay, type ReasoningReplay, type ReasoningState } from '/_102021_/l2/agentReplayReasoning/reasoningPack.js';
+import type { Replay488File } from '/_102021_/l2/agentReplayDecision/build488.js';
+import { checkCandidates488, checkDecisionForm, checkDecisions, decisionArguments, formCall, reasoningMessage, reasoningState, waveCall, writeDecisionParameters, type FormError, type FormReplay, type ReasoningReplay, type ReasoningState } from '/_102021_/l2/agentReplayReasoning/reasoningPack.js';
 
 const AGENT_NAME = 'agentReplayReasoning';
 const FOLDER = 'agentReplayReasoning';
@@ -12,12 +13,12 @@ const ROUNDS = ['R1', 'R3'] as const;
 const ENTITIES = ['Veiculo', 'Motorista', 'PlanoManutencao', 'Abastecimento'] as const;
 const PLAN = 'replay-reasoning';
 
-export type ReasoningRound = (typeof ROUNDS)[number] | '487';
+export type ReasoningRound = (typeof ROUNDS)[number] | '487' | '488';
 export type ReasoningEntity = (typeof ENTITIES)[number];
 export interface ReasoningCall { round: ReasoningRound; entity: ReasoningEntity }
 
 export function reasoningUsage(): string {
-  return `agentReplayReasoning needs a round and an entity: @@agentReplayReasoning <${ROUNDS.join('|')}> <${ENTITIES.join('|')}> or @@agentReplayReasoning 487 <${ENTITIES.join('|')}>.`;
+  return `agentReplayReasoning needs a round and an entity: @@agentReplayReasoning <${ROUNDS.join('|')}> <${ENTITIES.join('|')}> or @@agentReplayReasoning 487 <${ENTITIES.join('|')}> or @@agentReplayReasoning 488 <${ENTITIES.join('|')}>.`;
 }
 
 export function parseReasoningRequest(text: string): ReasoningCall {
@@ -25,7 +26,7 @@ export function parseReasoningRequest(text: string): ReasoningCall {
   const parts = body.split(/\s+/u).filter(Boolean);
   const round = parts[0];
   const entity = parts[1];
-  const known = round === '487' || (ROUNDS as readonly string[]).includes(round);
+  const known = round === '487' || round === '488' || (ROUNDS as readonly string[]).includes(round);
   if (parts.length !== 2 || !known || !ENTITIES.includes(entity as ReasoningEntity)) throw new Error(reasoningUsage());
   return { round: round as ReasoningRound, entity: entity as ReasoningEntity };
 }
@@ -47,16 +48,30 @@ async function readOwn(shortName: string, extension: '.md' | '.json'): Promise<s
   return readStored(stored, `${shortName}${extension}`);
 }
 
-async function readReplay487(): Promise<FormReplay> {
+async function readDecisionJson(shortName: string): Promise<string> {
   const stored = Object.values(mls.stor.files as Record<string, Stored | undefined>).find(file => file
     && file.status !== 'deleted'
     && Number(file.project) === 102021
     && Number(file.level) === 2
     && file.folder === 'agentReplayDecision'
-    && file.shortName === 'replay487'
+    && file.shortName === shortName
     && file.extension === '.json');
-  if (!stored) throw new Error(`${AGENT_NAME}: replay487.json is not in the project.`);
-  return JSON.parse(await readStored(stored, 'replay487.json')) as FormReplay;
+  if (!stored) throw new Error(`${AGENT_NAME}: ${shortName}.json is not in the project.`);
+  return readStored(stored, `${shortName}.json`);
+}
+
+async function readReplay487(): Promise<FormReplay> {
+  return JSON.parse(await readDecisionJson('replay487')) as FormReplay;
+}
+
+async function readReplay488(): Promise<Replay488File> {
+  return JSON.parse(await readDecisionJson('replay488')) as Replay488File;
+}
+
+async function readCandidates488(): Promise<Record<string, string[]>> {
+  const parsed = JSON.parse(await readOwn('candidates488', '.json')) as unknown;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${AGENT_NAME}: candidates488.json is not an object.`);
+  return parsed as Record<string, string[]>;
 }
 
 async function readReplay(): Promise<ReasoningReplay> {
@@ -114,7 +129,7 @@ export function createAgent(): IAgentAsync {
     agentName: AGENT_NAME,
     agentProject: 102021,
     agentFolder: FOLDER,
-    agentDescription: 'Replay reasoning: @@agentReplayReasoning <R1|R3> <entity> sends the needs of that entity and their candidates to writeDecision. @@agentReplayReasoning 487 <entity> sends the needs with the internals they may call.',
+    agentDescription: 'Replay reasoning: @@agentReplayReasoning <R1|R3> <entity> sends the needs of that entity and their candidates to writeDecision. @@agentReplayReasoning 487 <entity> sends the needs with the internals they may call. @@agentReplayReasoning 488 <entity> sends the second-wave candidates.',
     visibility: 'public',
     beforePromptImplicit,
     beforePromptStep,
@@ -157,7 +172,9 @@ async function beforePromptStep(
   if (step.planning?.planId !== PLAN) throw new Error(`${AGENT_NAME}: unexpected step.`);
   const body = JSON.parse(step.prompt || '{}') as { round?: string; entity?: string };
   const call = parseReasoningRequest(`@@agentReplayReasoning ${body.round ?? ''} ${body.entity ?? ''}`);
-  const formed = call.round === '487' ? formCall(await readReplay487(), call.entity) : null;
+  const formed = call.round === '488'
+    ? waveCall(await readReplay487(), (await readReplay488()).packs[0].state.catalog, await readCandidates488(), call.entity)
+    : call.round === '487' ? formCall(await readReplay487(), call.entity) : null;
   const state = formed ?? reasoningState(await readReplay(), (await readCandidates())[call.round] ?? {}, call.round, call.entity);
   const calls = formed ? formed.requests[0]?.callableInternals.map(item => item.name) ?? [] : undefined;
   const ready: mls.msg.AgentIntentPromptReady = {
@@ -168,7 +185,7 @@ async function beforePromptStep(
     taskId: context.task?.PK || '',
     hookSequential,
     parentStepId: parentStep.stepId,
-    systemPrompt: systemMessage(await readOwn(call.round === '487' ? 'promptReasoning487' : 'promptReasoning', '.md')),
+    systemPrompt: systemMessage(await readOwn(call.round === '488' ? 'promptReasoning488' : call.round === '487' ? 'promptReasoning487' : 'promptReasoning', '.md')),
     humanPrompt: reasoningMessage(state),
     tools: [{
       type: 'function',
@@ -187,6 +204,14 @@ function callOf(step: mls.msg.AIAgentStep): ReasoningCall | null {
   if (step.planning?.planId !== PLAN) return null;
   const body = JSON.parse(step.prompt || '{}') as { round?: string; entity?: string };
   try { return parseReasoningRequest(`@@${AGENT_NAME} ${body.round ?? ''} ${body.entity ?? ''}`); } catch { return null; }
+}
+
+async function formErrors(call: ReasoningCall, rows: readonly unknown[]): Promise<FormError[]> {
+  if (call.round === '488') {
+    const wave = waveCall(await readReplay487(), (await readReplay488()).packs[0].state.catalog, await readCandidates488(), call.entity);
+    return [...checkDecisionForm(wave.requests, rows), ...checkCandidates488(wave.requests, rows)];
+  }
+  return checkDecisionForm(formCall(await readReplay487(), call.entity).requests, rows);
 }
 
 async function stateOf(call: ReasoningCall): Promise<ReasoningState> {
@@ -219,7 +244,7 @@ async function afterPromptStep(
   const payload = step.interaction?.payload ?? null;
   const rows = decisionArguments(payload)?.decisions;
   const listed = Array.isArray(rows);
-  const form = call.round === '487' ? checkDecisionForm(formCall(await readReplay487(), call.entity).requests, listed ? rows : []) : null;
+  const form = call.round === '488' || call.round === '487' ? await formErrors(call, listed ? rows : []) : null;
   const errors = form ? form.map(item => `${item.key} (${item.rule}) ${item.message}`) : checkDecisions(await stateOf(call), payload);
   const summary = `${AGENT_NAME} ${call.round} ${call.entity}: ${!listed ? 'writeDecision has no decisions list' : errors.length ? errors.join('; ') : 'no check errors'}`;
   return [{

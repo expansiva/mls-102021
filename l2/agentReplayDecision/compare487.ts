@@ -26,7 +26,7 @@ export interface Score487 {
 export interface Mark487 {
   key: string;
   mark: 'pego pelo código' | 'só na leitura';
-  rule?: 'i' | 'ii' | 'iii';
+  rule?: 'i' | 'ii' | 'iii' | 'iv';
   message: string;
 }
 

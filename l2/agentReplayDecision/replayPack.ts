@@ -16,8 +16,8 @@ export interface ReplayFile {
   key: ReplayKey[];
 }
 
-export type ReplaySource = 'replay420' | 'replay485' | 'replay486';
-export interface ReplayCounts { replay420: number; replay485: number; replay486?: number }
+export type ReplaySource = 'replay420' | 'replay485' | 'replay486' | 'replay488';
+export interface ReplayCounts { replay420: number; replay485: number; replay486?: number; replay488?: number }
 export interface ReplayRequest { file: ReplaySource; pack: number }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -45,6 +45,7 @@ function requestBody(text: string): string {
 const NUMBERED: Array<{ token: string; file: ReplaySource; max: (counts: ReplayCounts) => number }> = [
   { token: '485', file: 'replay485', max: counts => counts.replay485 },
   { token: '486', file: 'replay486', max: counts => counts.replay486 ?? 0 },
+  { token: '488', file: 'replay488', max: counts => counts.replay488 ?? 0 },
 ];
 
 function numberedFile(body: string): (typeof NUMBERED)[number] | undefined {
@@ -52,10 +53,10 @@ function numberedFile(body: string): (typeof NUMBERED)[number] | undefined {
 }
 
 function usage(counts: ReplayCounts): string {
-  return `agentReplayDecision needs a pack number: @@agentReplayDecision <pack> (replay420, 1 to ${counts.replay420}) or @@agentReplayDecision 485 <pack> (replay485, 1 to ${counts.replay485}) or @@agentReplayDecision 486 <pack> (replay486, 1 to ${counts.replay486 ?? 0}).`;
+  return `agentReplayDecision needs a pack number: @@agentReplayDecision <pack> (replay420, 1 to ${counts.replay420}) or @@agentReplayDecision 485 <pack> (replay485, 1 to ${counts.replay485}) or @@agentReplayDecision 486 <pack> (replay486, 1 to ${counts.replay486 ?? 0}) or @@agentReplayDecision 488 <pack> (replay488, 1 to ${counts.replay488 ?? 0}).`;
 }
 
-/** `485 <n>` is pack n of `replay485.json`. `486 <n>` is pack n of `replay486.json`. Any other pack number stays on `replay420.json`. A token alone, or a pack outside 1..N of that file, throws the usage line. */
+/** `485 <n>` is pack n of `replay485.json`. `486 <n>` is pack n of `replay486.json`. `488 <n>` is pack n of `replay488.json`. Any other pack number stays on `replay420.json`. A token alone, or a pack outside 1..N of that file, throws the usage line. */
 export function parseReplayRequest(text: string, counts: ReplayCounts): ReplayRequest {
   const body = requestBody(text);
   const numbered = numberedFile(body);
@@ -71,7 +72,7 @@ export function parseReplayRequest(text: string, counts: ReplayCounts): ReplayRe
   return { file: 'replay420', pack };
 }
 
-/** Which file the text names, before the range check. `485` is `replay485` and `486` is `replay486`, with or without a pack number. */
+/** Which file the text names, before the range check. `485` is `replay485`, `486` is `replay486` and `488` is `replay488`, with or without a pack number. */
 export function replayFileIn(text: string): ReplaySource {
   return numberedFile(requestBody(text))?.file ?? 'replay420';
 }

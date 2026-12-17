@@ -153,6 +153,23 @@ void test('486 <n> sends that pack of replay486 and remembers the file', async (
   await assert.rejects(() => agent.beforePromptImplicit!(meta, context('@@agentReplayDecision 486'), '@@agentReplayDecision 486'), /486 <pack>/u);
 });
 
+void test('488 1 sends that pack of replay488 and remembers the file', async () => {
+  const host = installStudio(102021);
+  const text488 = readFileSync(path.join(HERE, 'replay488.json'), 'utf8');
+  const replay488 = parseReplayFile(text488);
+  seed(host, { project: 102021, level: 2, folder: 'agentReplayDecision', shortName: 'prompt', extension: '.md' }, PROMPT, 'prompt');
+  seed(host, { project: 102021, level: 2, folder: 'agentReplayDecision', shortName: 'replay488', extension: '.json' }, text488, 'replay488');
+  const agent = createAgent();
+  const meta = { agentName: 'agentReplayDecision', agentProject: 102021, agentFolder: 'agentReplayDecision', agentDescription: 'x', visibility: 'public' } as const;
+  const intents = await agent.beforePromptImplicit!(meta, context('@@agentReplayDecision 488 1'), '@@agentReplayDecision 488 1');
+  const add = intents[0] as mls.msg.AgentIntentAddMessageAI;
+  assert.equal(add.request.inputAI[1].content, packMessage(replay488.packs[0]));
+  assert.equal(add.request.taskTitle, 'replay decision 488 1');
+  assert.deepEqual(add.request.longTermMemory, { pack: '1', file: 'replay488' });
+  await assert.rejects(() => agent.beforePromptImplicit!(meta, context('@@agentReplayDecision 488'), '@@agentReplayDecision 488'), /488 <pack>/u);
+  await assert.rejects(() => agent.beforePromptImplicit!(meta, context('@@agentReplayDecision 488 2'), '@@agentReplayDecision 488 2'), /488 <pack>/u);
+});
+
 void test('the summary counts the answers, the ones without an index and the refused', () => {
   const pack = REPLAY.packs[0];
   const answers = pack.questions.map((question, index) => (index === 0 ? { id: question.id, index: null, refused: true } : index === 1 ? { id: question.id, index: null, error: 'timeout' } : { id: question.id, index: 0 }));

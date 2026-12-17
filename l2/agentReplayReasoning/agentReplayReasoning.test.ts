@@ -7,8 +7,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { candidatesFromAnswers, type CandidateRaw } from '/_102021_/l2/agentReplayReasoning/candidates486.js';
+import { candidatesFromAnswers488 } from '/_102021_/l2/agentReplayReasoning/candidates488.js';
 import { parseReasoningRequest } from '/_102021_/l2/agentReplayReasoning/agentReplayReasoning.js';
-import { checkDecisionForm, formCall, checkDecisions, reasoningMessage, reasoningState, writeDecisionParameters, type FormReplay, type FormRequest, type ReasoningReplay, type ReasoningState } from '/_102021_/l2/agentReplayReasoning/reasoningPack.js';
+import { checkCandidates488, checkDecisionForm, formCall, checkDecisions, reasoningMessage, reasoningState, waveCall, writeDecisionParameters, type FormReplay, type FormRequest, type ReasoningReplay, type ReasoningState } from '/_102021_/l2/agentReplayReasoning/reasoningPack.js';
+import type { Replay488File } from '/_102021_/l2/agentReplayDecision/build488.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPLAY = JSON.parse(readFileSync(path.join(HERE, '../agentReplayDecision/replay486.json'), 'utf8')) as ReasoningReplay;
@@ -113,6 +115,7 @@ void test('checkDecisions reports a missing key, a reuse that is not a candidate
 void test('the invocation rejects an unknown round and an unknown entity', () => {
   assert.deepEqual(parseReasoningRequest('@@agentReplayReasoning R3 Veiculo'), { round: 'R3', entity: 'Veiculo' });
   assert.deepEqual(parseReasoningRequest('487 Veiculo'), { round: '487', entity: 'Veiculo' });
+  assert.deepEqual(parseReasoningRequest('@@agentReplayReasoning 488 Veiculo'), { round: '488', entity: 'Veiculo' });
   assert.throws(() => parseReasoningRequest('@@agentReplayReasoning R2 Veiculo'), /@@agentReplayReasoning <R1\|R3>/u);
   assert.throws(() => parseReasoningRequest('@@agentReplayReasoning R1 Pessoa'), /@@agentReplayReasoning <R1\|R3>/u);
   assert.throws(() => parseReasoningRequest('@@agentReplayReasoning R3'), /@@agentReplayReasoning <R1\|R3>/u);
@@ -215,6 +218,48 @@ void test('a 487 call carries one entity, its internals, and none of the answer 
   assert.equal('accepted' in sent, false);
   assert.equal('key' in sent, false);
   assert.equal(JSON.stringify(sent).includes('gabarito'), false);
+});
+
+void test('candidates are the own case plus three others, never none and never the own case again', () => {
+  const replay = JSON.parse(readFileSync(path.join(HERE, '../agentReplayDecision/replay488.json'), 'utf8')) as Replay488File;
+  const questions = replay.packs[0].questions;
+  const raw = {
+    answers: questions.map(question => {
+      const own = question.options.indexOf(replay.cases[questions.indexOf(question)].ownCase);
+      const probabilities = question.options.map((_name, index) => (index === own ? 0.9 : 0.01 * (question.options.length - index)));
+      return { id: question.id, probabilities };
+    }),
+  };
+  const candidates = candidatesFromAnswers488(replay, raw);
+  for (const [key, names] of Object.entries(candidates)) {
+    const own = replay.cases.find(item => item.key === key)?.ownCase;
+    assert.equal(names[0], own);
+    assert.equal(names.slice(1).includes(own ?? ''), false);
+    assert.equal(names.includes('none'), false);
+    assert.equal(new Set(names).size, names.length);
+  }
+});
+
+void test('a second-wave call keeps one entity and only its candidates', () => {
+  const replay = JSON.parse(readFileSync(path.join(HERE, '../agentReplayDecision/replay488.json'), 'utf8')) as Replay488File;
+  const form = JSON.parse(readFileSync(path.join(HERE, '../agentReplayDecision/replay487.json'), 'utf8')) as FormReplay;
+  const candidates = Object.fromEntries(replay.cases.map(item => [item.key, [item.ownCase]]));
+  const state = waveCall(form, replay.packs[0].state.catalog, candidates, 'Veiculo');
+  assert.ok(state.requests.length > 0);
+  assert.ok(state.requests.every(item => item.entity === 'Veiculo'));
+  assert.equal(state.requests.length, form.requests.filter(item => item.entity === 'Veiculo').length);
+  const named = new Set(state.requests.flatMap(item => item.candidates));
+  assert.deepEqual(state.catalog.map(item => item.name), replay.packs[0].state.catalog.filter(item => named.has(item.name)).map(item => item.name));
+  const sent = reasoningMessage(state);
+  assert.equal(sent.includes('groupCases'), false);
+  assert.equal(sent.includes('ownCase'), false);
+  assert.equal(sent.includes('recall'), false);
+  const row = state.requests[0];
+  const errors = checkCandidates488(state.requests, [
+    { key: row.key, kind: 'reuse', usecase: 'not-a-candidate', reason: 'because' },
+    { key: row.key, kind: 'extend', usecase: row.candidates[0], reason: 'because' },
+  ]);
+  assert.equal(errors.filter(item => item.rule === 'iv').length, 1);
 });
 
 void test('module name and route ids stay in the replay file', () => {

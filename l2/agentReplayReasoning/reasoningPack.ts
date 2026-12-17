@@ -2,6 +2,7 @@
 
 // One reasoning call: the needs of one entity, and the catalog entries their candidates name. The answer key stays out.
 
+import type { Replay488CatalogItem } from '/_102021_/l2/agentReplayDecision/build488.js';
 import type { CandidateCatalogItem, CandidateNeed, CandidateReplay } from '/_102021_/l2/agentReplayReasoning/candidates486.js';
 
 export interface ReasoningNeed extends CandidateNeed {
@@ -165,7 +166,45 @@ export interface FormRequest {
   mustCall: string[];
   callableInternals: FormCallable[];
 }
-export interface FormError { key: string; rule: 'i' | 'ii' | 'iii'; message: string }
+export interface FormError { key: string; rule: 'i' | 'ii' | 'iii' | 'iv'; message: string }
+
+export interface WaveRequest extends FormRequest { candidates: string[] }
+
+/** One second-wave call: the requests of one entity, each with its candidates, and only the catalog entries those candidates name. No answer key. */
+export function waveCall(
+  replay: FormReplay,
+  catalog: readonly Replay488CatalogItem[],
+  candidates: Record<string, string[]>,
+  entity: string,
+): { requests: WaveRequest[]; catalog: Replay488CatalogItem[] } {
+  const formed = formCall(replay, entity);
+  const requests = formed.requests.map(item => ({ ...item, candidates: candidates[item.key] ?? [] }));
+  const named = new Set(requests.flatMap(item => item.candidates));
+  return { requests, catalog: catalog.filter(item => named.has(item.name)) };
+}
+
+/** (iv) reuse or extend of a name that is neither a candidate of the request nor a new case in this answer. */
+export function checkCandidates488(requests: readonly { key: string; candidates: readonly string[] }[], decisions: readonly unknown[]): FormError[] {
+  const byKey = new Map(requests.map(item => [item.key, item.candidates]));
+  const created = new Set<string>();
+  for (const item of decisions) {
+    const row = asRecord(item);
+    if (row?.kind === 'new' && typeof row.usecase === 'string' && row.usecase) created.add(row.usecase);
+  }
+  const errors: FormError[] = [];
+  for (const item of decisions) {
+    const row = asRecord(item);
+    const key = typeof row?.key === 'string' ? row.key : '';
+    const candidates = byKey.get(key);
+    if (!candidates) continue;
+    const kind = typeof row?.kind === 'string' ? row.kind : '';
+    const usecase = typeof row?.usecase === 'string' ? row.usecase : '';
+    if ((kind === 'reuse' || kind === 'extend') && !candidates.includes(usecase) && !created.has(usecase)) {
+      errors.push({ key, rule: 'iv', message: `${kind} names ${usecase || '(empty)'}, which is not a candidate of this request` });
+    }
+  }
+  return errors;
+}
 
 const NAME_FORM = /^[a-z][A-Za-z0-9]*$/u;
 

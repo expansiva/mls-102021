@@ -1,0 +1,1684 @@
+{
+  "schemaVersion": "488",
+  "source": "mls-102047@382f8d39:l1/manutencaoFrota/pipeline/agentDefsL1/fase3.json",
+  "packs": [
+    {
+      "pack": 1,
+      "state": {
+        "requests": [
+          {
+            "key": "cadastro_veiculos.listarVeiculosFrota#listarVeiculosFrota",
+            "entity": "Veiculo",
+            "purpose": "Permitir ao gestor localizar e selecionar veículos da frota de sua organização por placa ou modelo, em uma lista paginada com a identificação, o motorista responsável quando atribuído, a quilometragem atual e o aviso de preventiva vencida.",
+            "params": [
+              {
+                "name": "busca",
+                "type": "string?",
+                "from": "input.busca"
+              },
+              {
+                "name": "page",
+                "type": "number",
+                "from": "input.page"
+              },
+              {
+                "name": "pageSize",
+                "type": "number",
+                "from": "input.pageSize"
+              }
+            ],
+            "wants": [
+              "veiculos.items[].id",
+              "veiculos.items[].version",
+              "veiculos.items[].details.identification.name",
+              "veiculos.items[].details.assetVehicle.plate",
+              "veiculos.items[].details.assetVehicle.model",
+              "veiculos.items[].details.assetVehicle.year",
+              "veiculos.items[].details.manutencaoFrota.motoristaId",
+              "veiculos.items[].details.manutencaoFrota.quilometragemAtual",
+              "veiculos.items[].preventivaVencida",
+              "veiculos.page",
+              "veiculos.pageSize",
+              "veiculos.hasMore"
+            ],
+            "writes": false,
+            "rules": [
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+              "veiculoAlemKmProximaPreventiva"
+            ]
+          },
+          {
+            "key": "cadastro_veiculos.obterVeiculo#veiculoSelecionado",
+            "entity": "Veiculo",
+            "purpose": "Consultar o veículo selecionado no escopo da organização do gestor, com os dados e a versão necessários para a conferência no formulário, a quilometragem atual derivada e a indicação de preventiva vencida por quilometragem.",
+            "params": [
+              {
+                "name": "id",
+                "type": "string",
+                "from": "input.id"
+              }
+            ],
+            "wants": [
+              "veiculo.id",
+              "veiculo.version",
+              "veiculo.details.identification.name",
+              "veiculo.details.assetVehicle.plate",
+              "veiculo.details.assetVehicle.model",
+              "veiculo.details.assetVehicle.year",
+              "veiculo.details.manutencaoFrota.motoristaId",
+              "veiculo.details.manutencaoFrota.quilometragemAtual",
+              "veiculo.preventivaVencida"
+            ],
+            "writes": false,
+            "rules": [
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+              "veiculoAlemKmProximaPreventiva"
+            ]
+          },
+          {
+            "key": "cadastro_veiculos.cadastrarVeiculo#cadastroVeiculo",
+            "entity": "Veiculo",
+            "purpose": "Cadastrar o veículo na frota da organização do gestor, com nome, placa, modelo, ano inteiro e país da organização. Se informado, validar que o motorista tem o papel de Motorista, está ativo e pertence à mesma organização antes de atribuí-lo. Efetivar o cadastro e a atribuição opcional em uma única transação e devolver o estado resultante, com id e versão da plataforma.",
+            "params": [
+              {
+                "name": "details.identification.name",
+                "type": "string",
+                "from": "input.details.identification.name"
+              },
+              {
+                "name": "details.assetVehicle.plate",
+                "type": "string",
+                "from": "input.details.assetVehicle.plate"
+              },
+              {
+                "name": "details.assetVehicle.model",
+                "type": "string",
+                "from": "input.details.assetVehicle.model"
+              },
+              {
+                "name": "details.assetVehicle.year",
+                "type": "number",
+                "from": "input.details.assetVehicle.year"
+              },
+              {
+                "name": "details.manutencaoFrota.motoristaId",
+                "type": "string?",
+                "from": "input.details.manutencaoFrota.motoristaId"
+              },
+              {
+                "name": "details.identification.countryCode",
+                "type": "string",
+                "from": "session.organization.countryCode"
+              }
+            ],
+            "wants": [
+              "veiculo.id",
+              "veiculo.version",
+              "veiculo.details.identification.name",
+              "veiculo.details.assetVehicle.plate",
+              "veiculo.details.assetVehicle.model",
+              "veiculo.details.assetVehicle.year",
+              "veiculo.details.manutencaoFrota.motoristaId",
+              "veiculo.details.manutencaoFrota.quilometragemAtual",
+              "veiculo.preventivaVencida"
+            ],
+            "writes": true,
+            "rules": [
+              "rule-foreign-namespace-refused",
+              "rule-identity-never-in-namespace",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+              "veiculoAlemKmProximaPreventiva"
+            ]
+          },
+          {
+            "key": "cadastro_veiculos.atualizarVeiculo#atualizacaoVeiculo",
+            "entity": "Veiculo",
+            "purpose": "Atualizar nome, placa, modelo, ano e motorista responsável de um veículo existente na organização do gestor autenticado, preservando os demais campos e retornando o estado atualizado. Validar que o motorista indicado está ativo e pertence à mesma organização. Aplicar a versão informada como condição da escrita em uma única transação e retornar a versão resultante. Usar os campos da plataforma para nome, placa, modelo e ano e o namespace da frota apenas para a atribuição do motorista.",
+            "params": [
+              {
+                "name": "id",
+                "type": "string",
+                "from": "input.id"
+              },
+              {
+                "name": "version",
+                "type": "number",
+                "from": "input.version"
+              },
+              {
+                "name": "details.identification.name",
+                "type": "string",
+                "from": "input.details.identification.name"
+              },
+              {
+                "name": "details.assetVehicle.plate",
+                "type": "string",
+                "from": "input.details.assetVehicle.plate"
+              },
+              {
+                "name": "details.assetVehicle.model",
+                "type": "string",
+                "from": "input.details.assetVehicle.model"
+              },
+              {
+                "name": "details.assetVehicle.year",
+                "type": "number",
+                "from": "input.details.assetVehicle.year"
+              },
+              {
+                "name": "details.manutencaoFrota.motoristaId",
+                "type": "string | null | undefined",
+                "from": "input.details.manutencaoFrota.motoristaId"
+              }
+            ],
+            "wants": [
+              "veiculo.id",
+              "veiculo.version",
+              "veiculo.details.identification.name",
+              "veiculo.details.assetVehicle.plate",
+              "veiculo.details.assetVehicle.model",
+              "veiculo.details.assetVehicle.year",
+              "veiculo.details.manutencaoFrota.motoristaId",
+              "veiculo.details.manutencaoFrota.quilometragemAtual",
+              "veiculo.preventivaVencida"
+            ],
+            "writes": true,
+            "rules": [
+              "rule-foreign-namespace-refused",
+              "rule-identity-never-in-namespace",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+              "veiculoAlemKmProximaPreventiva"
+            ]
+          },
+          {
+            "key": "cadastro_veiculos.listMotorista#motoristasAptosParaAtribuicao",
+            "entity": "Motorista",
+            "purpose": "Listar os motoristas ativos da organização que o gestor está autorizado a consultar, para que possa escolher o responsável por um veículo. Retornar apenas o identificador e o nome de cada motorista.",
+            "params": [],
+            "wants": [
+              "options[].id",
+              "options[].details.identification.name"
+            ],
+            "writes": false,
+            "rules": [
+              "rule-person-privacy-consent-required-br-eu"
+            ]
+          },
+          {
+            "key": "inicio_gestor.resumoFrota#veiculosDaFrota",
+            "entity": "Veiculo",
+            "purpose": "Listar os veículos da frota da organização do gestor, com o nome de identificação e a quilometragem atual derivada. Usar o valor já fornecido pelo registro do veículo, sem ler registros individuais de abastecimento nem gravar a quilometragem. Se não houver abastecimento, manter o veículo no resumo e omitir a quilometragem.",
+            "params": [],
+            "wants": [
+              "veiculos[].id",
+              "veiculos[].details.identification.name",
+              "veiculos[].details.manutencaoFrota.quilometragemAtual"
+            ],
+            "writes": false,
+            "rules": [
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+            ]
+          },
+          {
+            "key": "inicio_gestor.resumoFrota#motoristasDaFrota",
+            "entity": "Motorista",
+            "purpose": "Listar os motoristas da organização do gestor, com o nome de identificação e, quando disponível, o e-mail de login derivado do índice da plataforma, sem gravá-lo no módulo.",
+            "params": [],
+            "wants": [
+              "motoristas[].id",
+              "motoristas[].details.identification.name",
+              "motoristas[].details.manutencaoFrota.loginEmail"
+            ],
+            "writes": false,
+            "rules": [
+              "rule-identity-never-in-namespace",
+              "rule-person-privacy-consent-required-br-eu"
+            ]
+          },
+          {
+            "key": "inicio_motorista.listarVeiculosAtribuidos#veiculosAtribuidos",
+            "entity": "Veiculo",
+            "purpose": "Listar para o motorista autenticado somente os veículos atribuídos a ele, com a placa e a quilometragem atual derivada dos abastecimentos, sem gravar esse valor.",
+            "params": [
+              {
+                "name": "motoristaId",
+                "type": "string",
+                "from": "session.person.mdmId"
+              }
+            ],
+            "wants": [
+              "veiculos[].id",
+              "veiculos[].details.assetVehicle.plate",
+              "veiculos[].details.manutencaoFrota.quilometragemAtual"
+            ],
+            "writes": false,
+            "rules": [
+              "motoristaVeApenasVeiculosAtribuidos",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+            ]
+          },
+          {
+            "key": "manutencao_veiculo.getManutencaoVeiculo#fichaManutencaoVeiculo",
+            "entity": "Veiculo",
+            "purpose": "Carregar a ficha do veículo selecionado e visível ao gestor na organização, reunindo sua identificação, a quilometragem atual derivada do veículo, os planos e as ordens vinculados por veiculoId e o aviso de preventiva. Usar a quilometragem fornecida no registro de Veiculo, sem ler registros individuais de Abastecimento.",
+            "params": [
+              {
+                "name": "veiculoId",
+                "type": "string",
+                "from": "input.veiculoId"
+              }
+            ],
+            "wants": [
+              "id",
+              "plate",
+              "model",
+              "year",
+              "quilometragemAtual",
+              "planos[].id",
+              "planos[].veiculoId",
+              "planos[].details.periodicidade.tipo",
+              "planos[].details.periodicidade.intervalo",
+              "planos[].details.kmProximaPreventiva",
+              "ordens[].id",
+              "ordens[].veiculoId",
+              "ordens[].planoManutencaoId",
+              "ordens[].motivo",
+              "ordens[].dataEntrada",
+              "ordens[].dataSaida",
+              "ordens[].details.oficina",
+              "ordens[].details.descricao",
+              "ordens[].details.custo",
+              "avisoPreventiva"
+            ],
+            "writes": false,
+            "rules": [
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+              "veiculoAlemKmProximaPreventiva"
+            ]
+          },
+          {
+            "key": "manutencao_veiculo.cadastrarPlano#cadastroPlanoPreventivo",
+            "entity": "PlanoManutencao",
+            "purpose": "Cadastrar um plano de manutenção preventiva para um veículo da organização do gestor. Validar a referência ao veículo e a periodicidade, cujo intervalo deve ser um inteiro de no mínimo 1 na unidade do tipo escolhido. Retornar o identificador, o veículo, o tipo e o intervalo do plano criado, bem como a quilometragem prevista para a próxima preventiva quando registrada.",
+            "params": [
+              {
+                "name": "veiculoId",
+                "type": "string",
+                "from": "input.veiculoId"
+              },
+              {
+                "name": "details.periodicidade.tipo",
+                "type": "'km' | 'months'",
+                "from": "input.details.periodicidade.tipo"
+              },
+              {
+                "name": "details.periodicidade.intervalo",
+                "type": "number",
+                "from": "input.details.periodicidade.intervalo"
+              },
+              {
+                "name": "details.kmProximaPreventiva",
+                "type": "number (opcional)",
+                "from": "input.details.kmProximaPreventiva"
+              }
+            ],
+            "wants": [
+              "id",
+              "veiculoId",
+              "tipo",
+              "intervalo",
+              "kmProximaPreventiva"
+            ],
+            "writes": true,
+            "rules": [
+              "planoPreventivaPeriodicidadePorKmOuMeses"
+            ]
+          },
+          {
+            "key": "manutencao_veiculo.listVeiculo#vehicleOptions",
+            "entity": "Veiculo",
+            "purpose": "Fornecer ao gestor as opções de veículos da frota que ele pode consultar na organização, para selecionar um veículo no formulário de manutenção.",
+            "params": [],
+            "wants": [
+              "options[].id",
+              "options[].details.identification.name"
+            ],
+            "writes": false,
+            "rules": []
+          },
+          {
+            "key": "meus_veiculos_selecao.listarVeiculosAtribuidos#veiculosAtribuidos",
+            "entity": "Veiculo",
+            "purpose": "Listar somente os veículos atribuídos ao motorista autenticado para que ele possa identificá-los pela placa e abrir a ficha. Informar, sem gravar, a quilometragem do painel do abastecimento mais recente de cada veículo.",
+            "params": [
+              {
+                "name": "motoristaId",
+                "type": "string",
+                "from": "session.person.mdmId"
+              }
+            ],
+            "wants": [
+              "veiculos[].id",
+              "veiculos[].details.identification.name",
+              "veiculos[].details.assetVehicle.plate",
+              "veiculos[].details.manutencaoFrota.quilometragemAtual"
+            ],
+            "writes": false,
+            "rules": [
+              "motoristaVeApenasVeiculosAtribuidos",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+            ]
+          },
+          {
+            "key": "motoristas.consultarMotorista#cadastroMotorista",
+            "entity": "Motorista",
+            "purpose": "Consultar pelo id o motorista visível ao gestor no escopo organizacional da concessão gerirCadastrosFrota e devolver ao formulário o id e, quando disponível, o e-mail de login atual, derivado do índice de login da plataforma.",
+            "params": [
+              {
+                "name": "id",
+                "type": "string",
+                "from": "input.id"
+              }
+            ],
+            "wants": [
+              "motorista.id",
+              "motorista.details.manutencaoFrota.loginEmail"
+            ],
+            "writes": false,
+            "rules": []
+          },
+          {
+            "key": "veiculo_atribuido.carregarVeiculoAtribuido#conferenciaVeiculoAtribuido",
+            "entity": "Veiculo",
+            "purpose": "Permitir que o motorista autenticado confira placa, modelo, ano e quilometragem atual antes de registrar um abastecimento. Consultar o veículo pelo identificador e retornar os dados somente se ele estiver atribuído ao motorista, sem gravar a quilometragem derivada.",
+            "params": [
+              {
+                "name": "veiculoId",
+                "type": "string",
+                "from": "input.veiculoId"
+              },
+              {
+                "name": "motoristaId",
+                "type": "string",
+                "from": "session.person.mdmId"
+              }
+            ],
+            "wants": [
+              "veiculo.details.assetVehicle.plate",
+              "veiculo.details.assetVehicle.model",
+              "veiculo.details.assetVehicle.year",
+              "veiculo.details.manutencaoFrota.quilometragemAtual"
+            ],
+            "writes": false,
+            "rules": [
+              "motoristaVeApenasVeiculosAtribuidos",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+            ]
+          },
+          {
+            "key": "veiculo_atribuido.salvarAbastecimento#registroAbastecimento",
+            "entity": "Abastecimento",
+            "purpose": "Registrar o abastecimento para o veículo atribuído ao motorista autenticado, validando os valores e a quilometragem do painel. Na mesma operação, manter a quilometragem atual derivada do abastecimento mais recente, publicar o evento de registro e devolver o abastecimento criado.",
+            "params": [
+              {
+                "name": "veiculoId",
+                "type": "string",
+                "from": "input.veiculoId"
+              },
+              {
+                "name": "data",
+                "type": "string",
+                "from": "input.data"
+              },
+              {
+                "name": "details.litros",
+                "type": "number",
+                "from": "input.details.litros"
+              },
+              {
+                "name": "details.valor",
+                "type": "Money",
+                "from": "input.details.valor"
+              },
+              {
+                "name": "details.kmPainel",
+                "type": "number",
+                "from": "input.details.kmPainel"
+              },
+              {
+                "name": "motoristaId",
+                "type": "string",
+                "from": "session.person.mdmId"
+              }
+            ],
+            "wants": [
+              "abastecimento.id",
+              "abastecimento.version",
+              "abastecimento.veiculoId",
+              "abastecimento.data",
+              "abastecimento.details.litros",
+              "abastecimento.details.valor",
+              "abastecimento.details.kmPainel"
+            ],
+            "writes": true,
+            "rules": [
+              "abastecimentoValoresPositivos",
+              "abastecimentoKmMonotono",
+              "abastecimentoVeiculoAtribuidoAoMotorista",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+            ]
+          },
+          {
+            "key": "veiculo_atribuido.listVeiculo#opcoesVeiculosAtribuidos",
+            "entity": "Veiculo",
+            "purpose": "Listar os veículos atribuídos ao motorista autenticado para seleção no formulário, retornando apenas o identificador e o nome de exibição de cada veículo.",
+            "params": [
+              {
+                "name": "motoristaId",
+                "type": "string",
+                "from": "session.person.mdmId"
+              }
+            ],
+            "wants": [
+              "options[].id",
+              "options[].details.identification.name"
+            ],
+            "writes": false,
+            "rules": [
+              "motoristaVeApenasVeiculosAtribuidos"
+            ]
+          },
+          {
+            "key": "veiculos_da_frota_selecao.listarVeiculosFrota#selecaoVeiculosFrota",
+            "entity": "Veiculo",
+            "purpose": "Listar os veículos com o papel manutencaoFrota.Veiculo na organização do gestor autenticado para que ele selecione um veículo e prossiga para a manutenção preventiva ou por defeito. Quando o texto da placa for informado e não estiver vazio, listar apenas os veículos cuja placa o contenha.",
+            "params": [
+              {
+                "name": "plate",
+                "type": "string | undefined",
+                "from": "input.details.assetVehicle.plate"
+              },
+              {
+                "name": "page",
+                "type": "number",
+                "from": "input.page"
+              },
+              {
+                "name": "pageSize",
+                "type": "number",
+                "from": "input.pageSize"
+              }
+            ],
+            "wants": [
+              "items.items[].id",
+              "items.items[].details.identification.name",
+              "items.items[].details.assetVehicle.plate",
+              "items.items[].details.assetVehicle.model",
+              "items.items[].details.assetVehicle.year",
+              "items.page",
+              "items.pageSize",
+              "items.hasMore"
+            ],
+            "writes": false,
+            "rules": []
+          }
+        ],
+        "catalog": [
+          {
+            "name": "listFleetVehicles",
+            "entity": "Veiculo",
+            "kind": "business",
+            "purpose": "Manager locates and selects fleet vehicles by plate or model, paginated, with assigned driver, mileage and preventive warning.",
+            "serves": [
+              {
+                "key": "cadastro_veiculos.listarVeiculosFrota#listarVeiculosFrota",
+                "params": [
+                  {
+                    "name": "busca",
+                    "type": "string?",
+                    "from": "input.busca"
+                  },
+                  {
+                    "name": "page",
+                    "type": "number",
+                    "from": "input.page"
+                  },
+                  {
+                    "name": "pageSize",
+                    "type": "number",
+                    "from": "input.pageSize"
+                  }
+                ],
+                "wants": [
+                  "veiculos.items[].id",
+                  "veiculos.items[].version",
+                  "veiculos.items[].details.identification.name",
+                  "veiculos.items[].details.assetVehicle.plate",
+                  "veiculos.items[].details.assetVehicle.model",
+                  "veiculos.items[].details.assetVehicle.year",
+                  "veiculos.items[].details.manutencaoFrota.motoristaId",
+                  "veiculos.items[].details.manutencaoFrota.quilometragemAtual",
+                  "veiculos.items[].preventivaVencida",
+                  "veiculos.page",
+                  "veiculos.pageSize",
+                  "veiculos.hasMore"
+                ]
+              }
+            ],
+            "calls": []
+          },
+          {
+            "name": "getVehicleForEdit",
+            "entity": "Veiculo",
+            "kind": "business",
+            "purpose": "Loads the selected vehicle with its version and derived mileage for form conferral before editing.",
+            "serves": [
+              {
+                "key": "cadastro_veiculos.obterVeiculo#veiculoSelecionado",
+                "params": [
+                  {
+                    "name": "id",
+                    "type": "string",
+                    "from": "input.id"
+                  }
+                ],
+                "wants": [
+                  "veiculo.id",
+                  "veiculo.version",
+                  "veiculo.details.identification.name",
+                  "veiculo.details.assetVehicle.plate",
+                  "veiculo.details.assetVehicle.model",
+                  "veiculo.details.assetVehicle.year",
+                  "veiculo.details.manutencaoFrota.motoristaId",
+                  "veiculo.details.manutencaoFrota.quilometragemAtual",
+                  "veiculo.preventivaVencida"
+                ]
+              }
+            ],
+            "calls": []
+          },
+          {
+            "name": "createVehicle",
+            "entity": "Veiculo",
+            "kind": "business",
+            "purpose": "Creates a fleet vehicle and optional driver assignment in a single transaction.",
+            "serves": [
+              {
+                "key": "cadastro_veiculos.cadastrarVeiculo#cadastroVeiculo",
+                "params": [
+                  {
+                    "name": "details.identification.name",
+                    "type": "string",
+                    "from": "input.details.identification.name"
+                  },
+                  {
+                    "name": "details.assetVehicle.plate",
+                    "type": "string",
+                    "from": "input.details.assetVehicle.plate"
+                  },
+                  {
+                    "name": "details.assetVehicle.model",
+                    "type": "string",
+                    "from": "input.details.assetVehicle.model"
+                  },
+                  {
+                    "name": "details.assetVehicle.year",
+                    "type": "number",
+                    "from": "input.details.assetVehicle.year"
+                  },
+                  {
+                    "name": "details.manutencaoFrota.motoristaId",
+                    "type": "string?",
+                    "from": "input.details.manutencaoFrota.motoristaId"
+                  },
+                  {
+                    "name": "details.identification.countryCode",
+                    "type": "string",
+                    "from": "session.organization.countryCode"
+                  }
+                ],
+                "wants": [
+                  "veiculo.id",
+                  "veiculo.version",
+                  "veiculo.details.identification.name",
+                  "veiculo.details.assetVehicle.plate",
+                  "veiculo.details.assetVehicle.model",
+                  "veiculo.details.assetVehicle.year",
+                  "veiculo.details.manutencaoFrota.motoristaId",
+                  "veiculo.details.manutencaoFrota.quilometragemAtual",
+                  "veiculo.preventivaVencida"
+                ]
+              }
+            ],
+            "calls": []
+          },
+          {
+            "name": "updateVehicle",
+            "entity": "Veiculo",
+            "kind": "business",
+            "purpose": "Updates vehicle data and driver assignment using the informed version as an optimistic write condition.",
+            "serves": [
+              {
+                "key": "cadastro_veiculos.atualizarVeiculo#atualizacaoVeiculo",
+                "params": [
+                  {
+                    "name": "id",
+                    "type": "string",
+                    "from": "input.id"
+                  },
+                  {
+                    "name": "version",
+                    "type": "number",
+                    "from": "input.version"
+                  },
+                  {
+                    "name": "details.identification.name",
+                    "type": "string",
+                    "from": "input.details.identification.name"
+                  },
+                  {
+                    "name": "details.assetVehicle.plate",
+                    "type": "string",
+                    "from": "input.details.assetVehicle.plate"
+                  },
+                  {
+                    "name": "details.assetVehicle.model",
+                    "type": "string",
+                    "from": "input.details.assetVehicle.model"
+                  },
+                  {
+                    "name": "details.assetVehicle.year",
+                    "type": "number",
+                    "from": "input.details.assetVehicle.year"
+                  },
+                  {
+                    "name": "details.manutencaoFrota.motoristaId",
+                    "type": "string | null | undefined",
+                    "from": "input.details.manutencaoFrota.motoristaId"
+                  }
+                ],
+                "wants": [
+                  "veiculo.id",
+                  "veiculo.version",
+                  "veiculo.details.identification.name",
+                  "veiculo.details.assetVehicle.plate",
+                  "veiculo.details.assetVehicle.model",
+                  "veiculo.details.assetVehicle.year",
+                  "veiculo.details.manutencaoFrota.motoristaId",
+                  "veiculo.details.manutencaoFrota.quilometragemAtual",
+                  "veiculo.preventivaVencida"
+                ]
+              }
+            ],
+            "calls": []
+          },
+          {
+            "name": "listFleetVehiclesSummary",
+            "entity": "Veiculo",
+            "kind": "business",
+            "purpose": "Lists the manager's fleet vehicles with identification name and derived mileage for the fleet summary.",
+            "serves": [
+              {
+                "key": "inicio_gestor.resumoFrota#veiculosDaFrota",
+                "params": [],
+                "wants": [
+                  "veiculos[].id",
+                  "veiculos[].details.identification.name",
+                  "veiculos[].details.manutencaoFrota.quilometragemAtual"
+                ]
+              }
+            ],
+            "calls": []
+          },
+          {
+            "name": "listAssignedVehicles",
+            "entity": "Veiculo",
+            "kind": "business",
+            "purpose": "Lists only the authenticated driver's assigned vehicles by calling the assigned-vehicles scope, with plate and derived mileage.",
+            "serves": [
+              {
+                "key": "inicio_motorista.listarVeiculosAtribuidos#veiculosAtribuidos",
+                "params": [
+                  {
+                    "name": "motoristaId",
+                    "type": "string",
+                    "from": "session.person.mdmId"
+                  }
+                ],
+                "wants": [
+                  "veiculos[].id",
+                  "veiculos[].details.assetVehicle.plate",
+                  "veiculos[].details.manutencaoFrota.quilometragemAtual"
+                ]
+              },
+              {
+                "key": "meus_veiculos_selecao.listarVeiculosAtribuidos#veiculosAtribuidos",
+                "params": [
+                  {
+                    "name": "motoristaId",
+                    "type": "string",
+                    "from": "session.person.mdmId"
+                  }
+                ],
+                "wants": [
+                  "veiculos[].id",
+                  "veiculos[].details.identification.name",
+                  "veiculos[].details.assetVehicle.plate",
+                  "veiculos[].details.manutencaoFrota.quilometragemAtual"
+                ]
+              }
+            ],
+            "calls": [
+              "consultarVeiculosAtribuidos"
+            ]
+          },
+          {
+            "name": "getVehicleMaintenance",
+            "entity": "Veiculo",
+            "kind": "business",
+            "purpose": "Loads the maintenance ficha of a vehicle with its data, plans, orders and preventive warning.",
+            "serves": [
+              {
+                "key": "manutencao_veiculo.getManutencaoVeiculo#fichaManutencaoVeiculo",
+                "params": [
+                  {
+                    "name": "veiculoId",
+                    "type": "string",
+                    "from": "input.veiculoId"
+                  }
+                ],
+                "wants": [
+                  "id",
+                  "plate",
+                  "model",
+                  "year",
+                  "quilometragemAtual",
+                  "planos[].id",
+                  "planos[].veiculoId",
+                  "planos[].details.periodicidade.tipo",
+                  "planos[].details.periodicidade.intervalo",
+                  "planos[].details.kmProximaPreventiva",
+                  "ordens[].id",
+                  "ordens[].veiculoId",
+                  "ordens[].planoManutencaoId",
+                  "ordens[].motivo",
+                  "ordens[].dataEntrada",
+                  "ordens[].dataSaida",
+                  "ordens[].details.oficina",
+                  "ordens[].details.descricao",
+                  "ordens[].details.custo",
+                  "avisoPreventiva"
+                ]
+              }
+            ],
+            "calls": []
+          },
+          {
+            "name": "listVehicleOptions",
+            "entity": "Veiculo",
+            "kind": "business",
+            "purpose": "Provides vehicle id and name options of the manager's fleet for selection in the maintenance form.",
+            "serves": [
+              {
+                "key": "manutencao_veiculo.listVeiculo#vehicleOptions",
+                "params": [],
+                "wants": [
+                  "options[].id",
+                  "options[].details.identification.name"
+                ]
+              }
+            ],
+            "calls": []
+          },
+          {
+            "name": "getAssignedVehicleForRefueling",
+            "entity": "Veiculo",
+            "kind": "business",
+            "purpose": "Loads the assigned vehicle for the driver to confirm plate, model, year and mileage before refueling, via the assigned-vehicles scope.",
+            "serves": [
+              {
+                "key": "veiculo_atribuido.carregarVeiculoAtribuido#conferenciaVeiculoAtribuido",
+                "params": [
+                  {
+                    "name": "veiculoId",
+                    "type": "string",
+                    "from": "input.veiculoId"
+                  },
+                  {
+                    "name": "motoristaId",
+                    "type": "string",
+                    "from": "session.person.mdmId"
+                  }
+                ],
+                "wants": [
+                  "veiculo.details.assetVehicle.plate",
+                  "veiculo.details.assetVehicle.model",
+                  "veiculo.details.assetVehicle.year",
+                  "veiculo.details.manutencaoFrota.quilometragemAtual"
+                ]
+              }
+            ],
+            "calls": [
+              "consultarVeiculosAtribuidos"
+            ]
+          },
+          {
+            "name": "listAssignedVehicleOptions",
+            "entity": "Veiculo",
+            "kind": "business",
+            "purpose": "Lists only id and display name of the driver's assigned vehicles for form selection, via the assigned-vehicles scope.",
+            "serves": [
+              {
+                "key": "veiculo_atribuido.listVeiculo#opcoesVeiculosAtribuidos",
+                "params": [
+                  {
+                    "name": "motoristaId",
+                    "type": "string",
+                    "from": "session.person.mdmId"
+                  }
+                ],
+                "wants": [
+                  "options[].id",
+                  "options[].details.identification.name"
+                ]
+              }
+            ],
+            "calls": [
+              "consultarVeiculosAtribuidos"
+            ]
+          },
+          {
+            "name": "listFleetVehiclesForMaintenance",
+            "entity": "Veiculo",
+            "kind": "business",
+            "purpose": "Lists fleet vehicles with optional plate filter and pagination for the manager to select one for maintenance.",
+            "serves": [
+              {
+                "key": "veiculos_da_frota_selecao.listarVeiculosFrota#selecaoVeiculosFrota",
+                "params": [
+                  {
+                    "name": "plate",
+                    "type": "string | undefined",
+                    "from": "input.details.assetVehicle.plate"
+                  },
+                  {
+                    "name": "page",
+                    "type": "number",
+                    "from": "input.page"
+                  },
+                  {
+                    "name": "pageSize",
+                    "type": "number",
+                    "from": "input.pageSize"
+                  }
+                ],
+                "wants": [
+                  "items.items[].id",
+                  "items.items[].details.identification.name",
+                  "items.items[].details.assetVehicle.plate",
+                  "items.items[].details.assetVehicle.model",
+                  "items.items[].details.assetVehicle.year",
+                  "items.page",
+                  "items.pageSize",
+                  "items.hasMore"
+                ]
+              }
+            ],
+            "calls": []
+          },
+          {
+            "name": "registrarAbastecimentoVeiculoAtribuido",
+            "entity": "Abastecimento",
+            "kind": "business",
+            "purpose": "No existing business use case covers registering a refueling for the vehicle assigned to the authenticated driver while validating values, mileage, and keeping the current mileage updated. It calls the registrarAbastecimento scope for actor filtering.",
+            "serves": [
+              {
+                "key": "veiculo_atribuido.salvarAbastecimento#registroAbastecimento",
+                "params": [
+                  {
+                    "name": "veiculoId",
+                    "type": "string",
+                    "from": "input.veiculoId"
+                  },
+                  {
+                    "name": "data",
+                    "type": "string",
+                    "from": "input.data"
+                  },
+                  {
+                    "name": "details.litros",
+                    "type": "number",
+                    "from": "input.details.litros"
+                  },
+                  {
+                    "name": "details.valor",
+                    "type": "Money",
+                    "from": "input.details.valor"
+                  },
+                  {
+                    "name": "details.kmPainel",
+                    "type": "number",
+                    "from": "input.details.kmPainel"
+                  },
+                  {
+                    "name": "motoristaId",
+                    "type": "string",
+                    "from": "session.person.mdmId"
+                  }
+                ],
+                "wants": [
+                  "abastecimento.id",
+                  "abastecimento.version",
+                  "abastecimento.veiculoId",
+                  "abastecimento.data",
+                  "abastecimento.details.litros",
+                  "abastecimento.details.valor",
+                  "abastecimento.details.kmPainel"
+                ]
+              }
+            ],
+            "calls": [
+              "registrarAbastecimento"
+            ]
+          },
+          {
+            "name": "createPreventiveMaintenancePlan",
+            "entity": "PlanoManutencao",
+            "kind": "business",
+            "purpose": "New business use case to register a preventive maintenance plan for a vehicle, validating the vehicle reference and the periodicity; no existing use case covers this.",
+            "serves": [
+              {
+                "key": "manutencao_veiculo.cadastrarPlano#cadastroPlanoPreventivo",
+                "params": [
+                  {
+                    "name": "veiculoId",
+                    "type": "string",
+                    "from": "input.veiculoId"
+                  },
+                  {
+                    "name": "details.periodicidade.tipo",
+                    "type": "'km' | 'months'",
+                    "from": "input.details.periodicidade.tipo"
+                  },
+                  {
+                    "name": "details.periodicidade.intervalo",
+                    "type": "number",
+                    "from": "input.details.periodicidade.intervalo"
+                  },
+                  {
+                    "name": "details.kmProximaPreventiva",
+                    "type": "number (opcional)",
+                    "from": "input.details.kmProximaPreventiva"
+                  }
+                ],
+                "wants": [
+                  "id",
+                  "veiculoId",
+                  "tipo",
+                  "intervalo",
+                  "kmProximaPreventiva"
+                ]
+              }
+            ],
+            "calls": []
+          },
+          {
+            "name": "listDriversEligibleForAssignment",
+            "entity": "Motorista",
+            "kind": "business",
+            "purpose": "Lists active drivers the manager is authorized to consult so a vehicle responsible can be chosen, returning only id and name.",
+            "serves": [
+              {
+                "key": "cadastro_veiculos.listMotorista#motoristasAptosParaAtribuicao",
+                "params": [],
+                "wants": [
+                  "options[].id",
+                  "options[].details.identification.name"
+                ]
+              }
+            ],
+            "calls": []
+          },
+          {
+            "name": "listFleetDrivers",
+            "entity": "Motorista",
+            "kind": "business",
+            "purpose": "Lists the manager's organization drivers with identification name and, when available, the platform-derived login email for the fleet summary.",
+            "serves": [
+              {
+                "key": "inicio_gestor.resumoFrota#motoristasDaFrota",
+                "params": [],
+                "wants": [
+                  "motoristas[].id",
+                  "motoristas[].details.identification.name",
+                  "motoristas[].details.manutencaoFrota.loginEmail"
+                ]
+              }
+            ],
+            "calls": []
+          },
+          {
+            "name": "getDriverLoginEmail",
+            "entity": "Motorista",
+            "kind": "business",
+            "purpose": "Consults a driver by id within the manager's gerirCadastrosFrota scope and returns the id and current platform-derived login email for the form.",
+            "serves": [
+              {
+                "key": "motoristas.consultarMotorista#cadastroMotorista",
+                "params": [
+                  {
+                    "name": "id",
+                    "type": "string",
+                    "from": "input.id"
+                  }
+                ],
+                "wants": [
+                  "motorista.id",
+                  "motorista.details.manutencaoFrota.loginEmail"
+                ]
+              }
+            ],
+            "calls": []
+          }
+        ]
+      },
+      "questions": [
+        {
+          "id": "r4_0",
+          "instructions": "Need cadastro_veiculos.listarVeiculosFrota#listarVeiculosFrota. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_1",
+          "instructions": "Need cadastro_veiculos.obterVeiculo#veiculoSelecionado. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_2",
+          "instructions": "Need cadastro_veiculos.cadastrarVeiculo#cadastroVeiculo. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_3",
+          "instructions": "Need cadastro_veiculos.atualizarVeiculo#atualizacaoVeiculo. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_4",
+          "instructions": "Need cadastro_veiculos.listMotorista#motoristasAptosParaAtribuicao. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_5",
+          "instructions": "Need inicio_gestor.resumoFrota#veiculosDaFrota. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_6",
+          "instructions": "Need inicio_gestor.resumoFrota#motoristasDaFrota. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_7",
+          "instructions": "Need inicio_motorista.listarVeiculosAtribuidos#veiculosAtribuidos. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_8",
+          "instructions": "Need manutencao_veiculo.getManutencaoVeiculo#fichaManutencaoVeiculo. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_9",
+          "instructions": "Need manutencao_veiculo.cadastrarPlano#cadastroPlanoPreventivo. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_10",
+          "instructions": "Need manutencao_veiculo.listVeiculo#vehicleOptions. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_11",
+          "instructions": "Need meus_veiculos_selecao.listarVeiculosAtribuidos#veiculosAtribuidos. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_12",
+          "instructions": "Need motoristas.consultarMotorista#cadastroMotorista. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_13",
+          "instructions": "Need veiculo_atribuido.carregarVeiculoAtribuido#conferenciaVeiculoAtribuido. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_14",
+          "instructions": "Need veiculo_atribuido.salvarAbastecimento#registroAbastecimento. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_15",
+          "instructions": "Need veiculo_atribuido.listVeiculo#opcoesVeiculosAtribuidos. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        },
+        {
+          "id": "r4_16",
+          "instructions": "Need veiculos_da_frota_selecao.listarVeiculosFrota#selecaoVeiculosFrota. Which use case is closest to this request?",
+          "options": [
+            "listFleetVehicles",
+            "getVehicleForEdit",
+            "createVehicle",
+            "updateVehicle",
+            "listFleetVehiclesSummary",
+            "listAssignedVehicles",
+            "getVehicleMaintenance",
+            "listVehicleOptions",
+            "getAssignedVehicleForRefueling",
+            "listAssignedVehicleOptions",
+            "listFleetVehiclesForMaintenance",
+            "registrarAbastecimentoVeiculoAtribuido",
+            "createPreventiveMaintenancePlan",
+            "listDriversEligibleForAssignment",
+            "listFleetDrivers",
+            "getDriverLoginEmail",
+            "none"
+          ]
+        }
+      ]
+    }
+  ],
+  "internals": [
+    {
+      "name": "consultarVeiculosAtribuidos",
+      "entity": "Veiculo",
+      "kind": "scope",
+      "purpose": "keep the vehicles assigned to the driver actor",
+      "input": "records: Vehicle[]",
+      "output": "visible: Vehicle[]"
+    },
+    {
+      "name": "registrarAbastecimento",
+      "entity": "Abastecimento",
+      "kind": "scope",
+      "purpose": "keep refuelings of vehicles assigned to the driver actor",
+      "input": "records",
+      "output": "visible"
+    },
+    {
+      "name": "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+      "entity": "Veiculo",
+      "kind": "rule",
+      "purpose": "current mileage = dashboard km of the latest refueling",
+      "input": "vehicleId",
+      "output": "quilometragemAtual?"
+    }
+  ],
+  "cases": [
+    {
+      "key": "cadastro_veiculos.listarVeiculosFrota#listarVeiculosFrota",
+      "ownCase": "listFleetVehicles"
+    },
+    {
+      "key": "cadastro_veiculos.obterVeiculo#veiculoSelecionado",
+      "ownCase": "getVehicleForEdit"
+    },
+    {
+      "key": "cadastro_veiculos.cadastrarVeiculo#cadastroVeiculo",
+      "ownCase": "createVehicle"
+    },
+    {
+      "key": "cadastro_veiculos.atualizarVeiculo#atualizacaoVeiculo",
+      "ownCase": "updateVehicle"
+    },
+    {
+      "key": "cadastro_veiculos.listMotorista#motoristasAptosParaAtribuicao",
+      "ownCase": "listDriversEligibleForAssignment"
+    },
+    {
+      "key": "inicio_gestor.resumoFrota#veiculosDaFrota",
+      "ownCase": "listFleetVehiclesSummary"
+    },
+    {
+      "key": "inicio_gestor.resumoFrota#motoristasDaFrota",
+      "ownCase": "listFleetDrivers"
+    },
+    {
+      "key": "inicio_motorista.listarVeiculosAtribuidos#veiculosAtribuidos",
+      "ownCase": "listAssignedVehicles"
+    },
+    {
+      "key": "manutencao_veiculo.getManutencaoVeiculo#fichaManutencaoVeiculo",
+      "ownCase": "getVehicleMaintenance"
+    },
+    {
+      "key": "manutencao_veiculo.cadastrarPlano#cadastroPlanoPreventivo",
+      "ownCase": "createPreventiveMaintenancePlan"
+    },
+    {
+      "key": "manutencao_veiculo.listVeiculo#vehicleOptions",
+      "ownCase": "listVehicleOptions"
+    },
+    {
+      "key": "meus_veiculos_selecao.listarVeiculosAtribuidos#veiculosAtribuidos",
+      "ownCase": "listAssignedVehicles"
+    },
+    {
+      "key": "motoristas.consultarMotorista#cadastroMotorista",
+      "ownCase": "getDriverLoginEmail"
+    },
+    {
+      "key": "veiculo_atribuido.carregarVeiculoAtribuido#conferenciaVeiculoAtribuido",
+      "ownCase": "getAssignedVehicleForRefueling"
+    },
+    {
+      "key": "veiculo_atribuido.salvarAbastecimento#registroAbastecimento",
+      "ownCase": "registrarAbastecimentoVeiculoAtribuido"
+    },
+    {
+      "key": "veiculo_atribuido.listVeiculo#opcoesVeiculosAtribuidos",
+      "ownCase": "listAssignedVehicleOptions"
+    },
+    {
+      "key": "veiculos_da_frota_selecao.listarVeiculosFrota#selecaoVeiculosFrota",
+      "ownCase": "listFleetVehiclesForMaintenance"
+    }
+  ],
+  "recall": [
+    {
+      "key": "cadastro_veiculos.listarVeiculosFrota#listarVeiculosFrota",
+      "ownCase": "listFleetVehicles",
+      "groupCases": [
+        "listFleetVehiclesSummary",
+        "listAssignedVehicles",
+        "listVehicleOptions",
+        "listAssignedVehicleOptions",
+        "listFleetVehiclesForMaintenance"
+      ]
+    },
+    {
+      "key": "inicio_gestor.resumoFrota#veiculosDaFrota",
+      "ownCase": "listFleetVehiclesSummary",
+      "groupCases": [
+        "listFleetVehicles",
+        "listAssignedVehicles",
+        "listVehicleOptions",
+        "listAssignedVehicleOptions",
+        "listFleetVehiclesForMaintenance"
+      ]
+    },
+    {
+      "key": "inicio_motorista.listarVeiculosAtribuidos#veiculosAtribuidos",
+      "ownCase": "listAssignedVehicles",
+      "groupCases": [
+        "listFleetVehicles",
+        "listFleetVehiclesSummary",
+        "listVehicleOptions",
+        "listAssignedVehicleOptions",
+        "listFleetVehiclesForMaintenance"
+      ]
+    },
+    {
+      "key": "manutencao_veiculo.listVeiculo#vehicleOptions",
+      "ownCase": "listVehicleOptions",
+      "groupCases": [
+        "listFleetVehicles",
+        "listFleetVehiclesSummary",
+        "listAssignedVehicles",
+        "listAssignedVehicleOptions",
+        "listFleetVehiclesForMaintenance"
+      ]
+    },
+    {
+      "key": "meus_veiculos_selecao.listarVeiculosAtribuidos#veiculosAtribuidos",
+      "ownCase": "listAssignedVehicles",
+      "groupCases": [
+        "listFleetVehicles",
+        "listFleetVehiclesSummary",
+        "listVehicleOptions",
+        "listAssignedVehicleOptions",
+        "listFleetVehiclesForMaintenance"
+      ]
+    },
+    {
+      "key": "veiculo_atribuido.listVeiculo#opcoesVeiculosAtribuidos",
+      "ownCase": "listAssignedVehicleOptions",
+      "groupCases": [
+        "listFleetVehicles",
+        "listFleetVehiclesSummary",
+        "listAssignedVehicles",
+        "listVehicleOptions",
+        "listFleetVehiclesForMaintenance"
+      ]
+    },
+    {
+      "key": "veiculos_da_frota_selecao.listarVeiculosFrota#selecaoVeiculosFrota",
+      "ownCase": "listFleetVehiclesForMaintenance",
+      "groupCases": [
+        "listFleetVehicles",
+        "listFleetVehiclesSummary",
+        "listAssignedVehicles",
+        "listVehicleOptions",
+        "listAssignedVehicleOptions"
+      ]
+    },
+    {
+      "key": "cadastro_veiculos.obterVeiculo#veiculoSelecionado",
+      "ownCase": "getVehicleForEdit",
+      "groupCases": [
+        "getAssignedVehicleForRefueling"
+      ]
+    },
+    {
+      "key": "veiculo_atribuido.carregarVeiculoAtribuido#conferenciaVeiculoAtribuido",
+      "ownCase": "getAssignedVehicleForRefueling",
+      "groupCases": [
+        "getVehicleForEdit"
+      ]
+    },
+    {
+      "key": "cadastro_veiculos.listMotorista#motoristasAptosParaAtribuicao",
+      "ownCase": "listDriversEligibleForAssignment",
+      "groupCases": [
+        "listFleetDrivers"
+      ]
+    },
+    {
+      "key": "inicio_gestor.resumoFrota#motoristasDaFrota",
+      "ownCase": "listFleetDrivers",
+      "groupCases": [
+        "listDriversEligibleForAssignment"
+      ]
+    }
+  ],
+  "key": []
+}

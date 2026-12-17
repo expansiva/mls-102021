@@ -2,7 +2,8 @@
 
 // l1_d1_420 s1: a sibling of agentProvaDecision (l1_d1_419). `@@agentReplayDecision <n>` sends pack n of `replay420.json` to the alias `decision` and records the raw reply in the trace
 // message of the step. l1_d1_485 s1 r2: `@@agentReplayDecision 485 <n>` sends pack n of `replay485.json`.
-// l1_d1_486 s1a: `@@agentReplayDecision 486 <n>` sends pack n of `replay486.json`. Outside every generator. No `add-step` (the host refuses it, 419).
+// l1_d1_486 s1a: `@@agentReplayDecision 486 <n>` sends pack n of `replay486.json`.
+// l1_d1_488 s1: `@@agentReplayDecision 488 <n>` sends pack n of `replay488.json`. Outside every generator. No `add-step` (the host refuses it, 419).
 
 import { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { decisionAnswers, decisionSystemMessage } from '/_102021_/l2/agentProvaDecision/decisionProof.js';
@@ -16,7 +17,7 @@ export function createAgent(): IAgentAsync {
     agentName: AGENT_NAME,
     agentProject: 102021,
     agentFolder: FOLDER,
-    agentDescription: 'Replay in the alias decision: @@agentReplayDecision <n> sends one pack of replay420.json; @@agentReplayDecision 485 <n> sends one pack of replay485.json; @@agentReplayDecision 486 <n> sends one pack of replay486.json. Records the raw answer.',
+    agentDescription: 'Replay in the alias decision: @@agentReplayDecision <n> sends one pack of replay420.json; @@agentReplayDecision 485 <n> sends one pack of replay485.json; @@agentReplayDecision 486 <n> sends one pack of replay486.json; @@agentReplayDecision 488 <n> sends one pack of replay488.json. Records the raw answer.',
     visibility: 'public',
     beforePromptImplicit,
     afterPromptStep,
@@ -39,7 +40,7 @@ async function replayOf(file: ReplaySource): Promise<ReplayFile> {
 }
 
 function countsFor(file: ReplaySource, packs: number): ReplayCounts {
-  return { replay420: file === 'replay420' ? packs : 0, replay485: file === 'replay485' ? packs : 0, replay486: file === 'replay486' ? packs : 0 };
+  return { replay420: file === 'replay420' ? packs : 0, replay485: file === 'replay485' ? packs : 0, replay486: file === 'replay486' ? packs : 0, replay488: file === 'replay488' ? packs : 0 };
 }
 
 /** The file and pack written in `longTermMemory`, when both are present and the pack is inside that file. Otherwise undefined (the caller reads the message again). */
@@ -89,7 +90,7 @@ async function afterPromptStep(
   const raw = JSON.stringify(payload ?? null);
   const text = context.message.content || '';
   const memory = context.task?.iaCompressed?.longMemory as Record<string, unknown> | undefined;
-  const hinted = memory?.file === 'replay420' || memory?.file === 'replay485' || memory?.file === 'replay486' ? memory.file : replayFileIn(text);
+  const hinted = memory?.file === 'replay420' || memory?.file === 'replay485' || memory?.file === 'replay486' || memory?.file === 'replay488' ? memory.file : replayFileIn(text);
   let replay = await replayOf(hinted);
   let request = requestFromMemory(memory, replay, hinted);
   if (!request) {
