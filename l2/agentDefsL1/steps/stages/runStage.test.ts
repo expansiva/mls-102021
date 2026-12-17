@@ -267,6 +267,8 @@ test('d1_490: reopen keep deletes only the reopened stage and leaves the later s
     assert.equal(port.content, 'port');
     const bad = await drive(`@@agentDefsL1 ${MODULE} /stage 1 keep`);
     assert.match(bad.text, /Unexpected extra argument/u);
+    const notThree = await drive(`@@agentDefsL1 ${MODULE} /stage 4 improve`);
+    assert.match(notThree.text, /improve is only for stage 3/u);
     const again = await drive(`@@agentDefsL1 ${MODULE} /stage 2`);
     assert.equal(again.status, 'completed');
     const rebuilt = stagesDoc(host.files);

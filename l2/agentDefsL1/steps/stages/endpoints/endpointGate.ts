@@ -157,7 +157,7 @@ function routeOutput(route: EndpointRoutePlan): string[] {
 }
 
 /** A gap name the L4 already has: an entity id, a port or port function, or a stored field path. A derived field is not stored. */
-function citedInL4(facts: EndpointFacts, name: string): boolean {
+export function citedInL4(facts: EndpointFacts, name: string): boolean {
   if (facts.entities.some(entity => entity.entityId === name)) return true;
   if (facts.portNames.includes(name) || facts.portFunctions.includes(name)) return true;
   for (const entity of facts.entities) {

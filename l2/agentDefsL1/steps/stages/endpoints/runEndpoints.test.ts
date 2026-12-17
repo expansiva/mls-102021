@@ -11,7 +11,7 @@ import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
-import { ENDPOINT_COST_LIMIT, runEndpointsStage3, useEndpointImproveWriter } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
+import { ENDPOINT_COST_LIMIT, republishEndpointGaps, runEndpointsStage3, useEndpointImproveReader, useEndpointImproveWriter } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { emptyImproveArtifact, mergeImproveContributions } from '/_102035_/l2/solution/improve/model.js';
 import type { ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
@@ -538,6 +538,39 @@ test('the endpoint prompt states prose needs and drops the old answer fields', (
   assert.doesNotMatch(PROMPT, /\bpurpose\b|\bfilters\b|\bcomputed\b|\binterpretations\b|\brules\b/u);
 });
 
+test('`3 improve` writes again, as verified, the gaps reported as not measured; none that the L4 now holds, none twice', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  useRevisionReader(async () => 'rev-1');
+  let artifact = emptyImproveArtifact(MODULE);
+  const seen = (cause: string, title: string): ImproveContribution => ({
+    moduleName: MODULE, seenAt: '2026-12-17T10:00:00.000Z', baseRevision: 'rev-1', requirement: cause, target: cause, cause, title, motivation: `${title} (motivation)`,
+    priority: 'should', verificationStatus: 'notMeasured', classification: 'moduleGap',
+    source: { producer: 'agentDefsL1', layer: 'L1', code: cause, authorId: 'agentDefsL1', evidenceRefs: [`${MODULE}.bins.listBins`] },
+  });
+  artifact = mergeImproveContributions(artifact, [seen('l4Gap.tint', 'tint is not defined'), seen('l4Gap.Bin', 'Bin exists')]).artifact;
+  assert.equal(artifact.suggestions.length, 0, 'a not measured gap is a report only');
+  useEndpointImproveReader(async () => artifact);
+  useEndpointImproveWriter(async (_project, _module, contributions) => { artifact = mergeImproveContributions(artifact, contributions).artifact; });
+  try {
+    const text = await republishEndpointGaps(PROJECT, MODULE);
+    assert.match(text, /1 gap\(s\) written again as verified: l4Gap\.tint/u);
+    assert.match(text, /l4Gap\.Bin \(the L4 now holds it\)/u);
+    assert.equal(artifact.suggestions.length, 1);
+    assert.equal(artifact.suggestions[0]?.priority, 'should');
+    assert.equal(artifact.suggestions[0]?.title, 'tint is not defined');
+    assert.equal(artifact.suggestions[0]?.motivation, 'tint is not defined (motivation)', 'the text stays as it was written');
+    const again = await republishEndpointGaps(PROJECT, MODULE);
+    assert.match(again, /0 gap\(s\)/u);
+    assert.equal(artifact.suggestions.length, 1);
+  } finally {
+    useEndpointImproveReader(null);
+    useEndpointImproveWriter(null);
+    useRevisionReader(null);
+  }
+});
+
 test('an accepted gap is written to Improve and a redo merges on the same key', async () => {
   const { files } = installStudio();
   l4(files);
@@ -566,7 +599,7 @@ test('an accepted gap is written to Improve and a redo merges on the same key', 
     assert.equal(row?.cause, 'l4Gap.tint');
     assert.equal(row?.priority, 'should');
     assert.equal(row?.classification, 'moduleGap');
-    assert.equal(row?.verificationStatus, 'notMeasured');
+    assert.equal(row?.verificationStatus, 'verified');
     assert.equal(row?.title, 'the L4 does not define tint');
     assert.equal(row?.motivation, 'the L4 does not define tint');
     assert.equal(row?.source?.producer, 'agentDefsL1');
@@ -592,6 +625,9 @@ test('an accepted gap is written to Improve and a redo merges on the same key', 
     assert.equal(artifact.reports.length, 1);
     assert.equal(artifact.reports[0]?.requirement, 'l4Gap.tint');
     assert.equal(artifact.reports[0]?.source.length, 1);
+    assert.equal(artifact.suggestions.length, 1, 'a verified module gap gets its suggestion');
+    assert.equal(artifact.suggestions[0]?.priority, 'should');
+    assert.equal(artifact.suggestions[0]?.title, 'the L4 does not define tint');
   } finally {
     useEndpointImproveWriter(null);
     useRevisionReader(null);

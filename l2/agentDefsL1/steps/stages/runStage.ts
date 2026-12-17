@@ -162,7 +162,7 @@ export async function beforeStage(
   try {
     const outcome = body.command === 'rebuild'
       ? await runRebuild(project, moduleName)
-      : await runStage(project, moduleName, Number(body.stage), body.reopen === true, body.redo ?? [], body.keepNext === true);
+      : await runStage(project, moduleName, Number(body.stage), body.reopen === true, body.redo ?? [], body.keepNext === true, body.improve === true);
     const done = updateStatus(context, parentStep, step, hookSequential, 'completed', outcome.trace);
     // The new step goes in before this one completes: once it completes with nothing pending, the host closes the root step and refuses a child (HTTP 409, measured 16/12).
     return outcome.modelStep ? [addHookStep(context, outcome.modelStep), done] : [done];
@@ -180,6 +180,8 @@ interface StagePrompt {
   reopen?: boolean;
   /** `reopen keep`: only the reopened stage loses its files; the later stages stay recorded and pending. */
   keepNext?: boolean;
+  /** `/stage <m> 3 improve`: no model; writes the gaps of stage 3 to Improve again. */
+  improve?: boolean;
   /** Units `/stage <m> 3 redo` or `/stage <m> 4 redo` drops from `unitsDone`. A stage 4 name may be a body or an entity. Empty when the command is not redo. */
   redo?: string[];
 }
@@ -198,13 +200,19 @@ async function runRebuild(project: number, moduleName: string): Promise<StageOut
   return { ...outcome, trace: `Rebuilt ${moduleName}. ${outcome.trace}` };
 }
 
-async function runStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false): Promise<StageOutcome> {
-  return executeStage(project, moduleName, stage, reopen, redo, keepNext);
+async function runStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false, improve = false): Promise<StageOutcome> {
+  return executeStage(project, moduleName, stage, reopen, redo, keepNext, improve);
 }
 
-async function executeStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false): Promise<StageOutcome> {
+async function executeStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false, improve = false): Promise<StageOutcome> {
   const doc = await readStages(project, moduleName);
   if (doc.module !== moduleName) throw new Error(`stages.json module is ${doc.module}, expected ${moduleName}.`);
+  if (improve) {
+    const done = doc.stages.find(item => item.n === stage && item.stale !== true && item.complete !== false);
+    if (!done) throw new Error(`stage ${stage} is not recorded as complete; run it before /stage ${stage} improve.`);
+    const { republishEndpointGaps } = await import('/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js');
+    return { trace: await republishEndpointGaps(project, moduleName) };
+  }
   const recorded = doc.stages.filter(item => Number.isInteger(item.n));
   const previous = recorded.filter(item => item.n < stage);
   const expected = stage - 1;
@@ -529,7 +537,7 @@ async function readText(file: StorFile): Promise<string> {
 }
 
 type Parsed =
-  | { ok: true; command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; keepNext?: boolean; redo?: string[] }
+  | { ok: true; command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; keepNext?: boolean; improve?: boolean; redo?: string[] }
   | { ok: false; message: string };
 
 function parseCommand(value: string): Parsed {
@@ -558,6 +566,10 @@ function parseCommand(value: string): Parsed {
     }
     return { ok: true, command: 'stage', moduleName, stage: Number(stageText), redo: names };
   }
+  if (extra[0] === 'improve') {
+    if (stageText !== '3' || extra.length > 1) return { ok: false, message: 'improve is only for stage 3: /stage <module> 3 improve.' };
+    return { ok: true, command: 'stage', moduleName, stage: 3, improve: true };
+  }
   const keepNext = extra[0] === 'reopen' && extra[1] === 'keep';
   if (extra.length > (keepNext ? 2 : 1) || (extra.length >= 1 && extra[0] !== 'reopen')) {
     return { ok: false, message: `Unexpected extra argument: ${extra.join(' ')}.` };
@@ -569,9 +581,9 @@ function tokenize(value: string): string[] {
   return String(value || '').replace(/@@agentDefsL1/giu, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
 }
 
-function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, parsed: { command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; keepNext?: boolean; redo?: string[] }): mls.msg.AgentIntentAddMessageAI {
+function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, parsed: { command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; keepNext?: boolean; improve?: boolean; redo?: string[] }): mls.msg.AgentIntentAddMessageAI {
   const redo = parsed.redo && parsed.redo.length > 0 ? ` redo ${parsed.redo.join(',')}` : '';
-  const label = parsed.command === 'rebuild' ? '/rebuild' : `/stage ${parsed.stage}${parsed.reopen ? ' reopen' : ''}${parsed.keepNext ? ' keep' : ''}${redo}`;
+  const label = parsed.command === 'rebuild' ? '/rebuild' : `/stage ${parsed.stage}${parsed.reopen ? ' reopen' : ''}${parsed.keepNext ? ' keep' : ''}${parsed.improve ? ' improve' : ''}${redo}`;
   return {
     type: 'add-message-ai',
     skipRootLLM: true,

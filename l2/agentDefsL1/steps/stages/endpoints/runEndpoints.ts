@@ -13,6 +13,7 @@ import {
   WRITE_ENDPOINT_NEEDS,
   WRITE_ENDPOINT_NEEDS_PARAMETERS,
   checkEndpointAnswer,
+  citedInL4,
   endpointFacts,
   endpointSignature,
   parseEndpointAnswer,
@@ -20,8 +21,9 @@ import {
   type EndpointFacts,
 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
 import { askUnit } from '/_102021_/l2/helpers/waves/waves.js';
-import type { ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
-import { writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
+import type { ImproveArtifact, ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
+import { readImproveStore, writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
+import { improveSuggestionIdForReport } from '/_102035_/l2/solution/improve/model.js';
 
 /** Hard stop before the next endpoint call. Read by the stage 3 hooks. */
 export const ENDPOINT_COST_LIMIT = 2;
@@ -95,6 +97,13 @@ interface FileInfo {
   folder: string;
   shortName: string;
   extension: string;
+}
+
+let improveReader: (project: number, moduleName: string) => Promise<ImproveArtifact> = readImproveStore;
+
+/** A test gives the reader of the Improve store. The default is `readImproveStore`. */
+export function useEndpointImproveReader(reader: ((project: number, moduleName: string) => Promise<ImproveArtifact>) | null): void {
+  improveReader = reader ?? readImproveStore;
 }
 
 let improveWriter: (project: number, moduleName: string, contributions: readonly ImproveContribution[]) => Promise<unknown> = writeImproveContribution;
@@ -331,7 +340,8 @@ async function recordGaps(job: EndpointJob, routeId: string, answer: EndpointAns
         title: gap.what,
         motivation: gap.what,
         priority: 'should',
-        verificationStatus: 'notMeasured',
+        // The gate has just confirmed in code that the L4 does not hold this name, the same proof the earlier stage gave. Improve makes a suggestion only from a verified module gap.
+        verificationStatus: 'verified',
         classification: 'moduleGap',
         source: { producer: 'agentDefsL1', layer: 'L1', code: cause, authorId: 'agentDefsL1', evidenceRefs: [routeId] },
       });
@@ -789,4 +799,46 @@ function updateStatus(
     ...(status === 'completed' ? { cleaner: 'input' as const } : {}),
     traceMsg,
   };
+}
+
+/**
+ * `/stage <module> 3 improve`: no model. Writes again, as verified module gaps, the L4 gaps this stage reported earlier as not measured, so each one gets its suggestion.
+ * Only a report of this producer whose name the L4 still does not hold, and that has no suggestion yet. Title and motivation stay as the model wrote them.
+ */
+export async function republishEndpointGaps(project: number, moduleName: string): Promise<string> {
+  const read = await readL4Revision(project, moduleName);
+  if (!read.revision) throw new Error(`Improve was not written: ${read.reason}`);
+  const loaded = await loadModule(project, moduleName);
+  const artifact = await improveReader(project, moduleName);
+  const have = new Set(artifact.suggestions.map(suggestion => suggestion.id));
+  const seenAt = new Date().toISOString();
+  const contributions: ImproveContribution[] = [];
+  const skipped: string[] = [];
+  for (const report of artifact.reports) {
+    const source = report.source.find(item => item.producer === 'agentDefsL1' && item.layer === 'L1');
+    if (!source || !report.cause.startsWith('l4Gap.')) continue;
+    if (have.has(improveSuggestionIdForReport(report.id))) continue;
+    const name = report.cause.slice('l4Gap.'.length);
+    if (citedInL4(loaded.facts, name)) {
+      skipped.push(`${report.cause} (the L4 now holds it)`);
+      continue;
+    }
+    contributions.push({
+      moduleName,
+      seenAt,
+      baseRevision: read.revision,
+      requirement: report.requirement,
+      target: report.target,
+      cause: report.cause,
+      title: report.title,
+      motivation: report.motivation,
+      priority: 'should',
+      verificationStatus: 'verified',
+      classification: 'moduleGap',
+      source,
+    });
+  }
+  if (contributions.length > 0) await improveWriter(project, moduleName, contributions);
+  const skippedText = skipped.length ? ` Left alone: ${skipped.join(', ')}.` : '';
+  return `Improve: ${contributions.length} gap(s) written again as verified: ${contributions.map(row => row.cause).join(', ') || '(none)'}.${skippedText}`;
 }
