@@ -137,6 +137,22 @@ void test('485 <n> sends that pack of replay485 and remembers the file', async (
   await assert.rejects(() => agent.beforePromptImplicit!(meta, context('@@agentReplayDecision 485'), '@@agentReplayDecision 485'), /485 <pack>/u);
 });
 
+void test('486 <n> sends that pack of replay486 and remembers the file', async () => {
+  const host = installStudio(102021);
+  const text486 = readFileSync(path.join(HERE, 'replay486.json'), 'utf8');
+  const replay486 = parseReplayFile(text486);
+  seed(host, { project: 102021, level: 2, folder: 'agentReplayDecision', shortName: 'prompt', extension: '.md' }, PROMPT, 'prompt');
+  seed(host, { project: 102021, level: 2, folder: 'agentReplayDecision', shortName: 'replay486', extension: '.json' }, text486, 'replay486');
+  const agent = createAgent();
+  const meta = { agentName: 'agentReplayDecision', agentProject: 102021, agentFolder: 'agentReplayDecision', agentDescription: 'x', visibility: 'public' } as const;
+  const intents = await agent.beforePromptImplicit!(meta, context('@@agentReplayDecision 486 2'), '@@agentReplayDecision 486 2');
+  const add = intents[0] as mls.msg.AgentIntentAddMessageAI;
+  assert.equal(add.request.inputAI[1].content, packMessage(replay486.packs[1]));
+  assert.equal(add.request.taskTitle, 'replay decision 486 2');
+  assert.deepEqual(add.request.longTermMemory, { pack: '2', file: 'replay486' });
+  await assert.rejects(() => agent.beforePromptImplicit!(meta, context('@@agentReplayDecision 486'), '@@agentReplayDecision 486'), /486 <pack>/u);
+});
+
 void test('the summary counts the answers, the ones without an index and the refused', () => {
   const pack = REPLAY.packs[0];
   const answers = pack.questions.map((question, index) => (index === 0 ? { id: question.id, index: null, refused: true } : index === 1 ? { id: question.id, index: null, error: 'timeout' } : { id: question.id, index: 0 }));

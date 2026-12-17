@@ -16,8 +16,8 @@ export interface ReplayFile {
   key: ReplayKey[];
 }
 
-export type ReplaySource = 'replay420' | 'replay485';
-export interface ReplayCounts { replay420: number; replay485: number }
+export type ReplaySource = 'replay420' | 'replay485' | 'replay486';
+export interface ReplayCounts { replay420: number; replay485: number; replay486?: number }
 export interface ReplayRequest { file: ReplaySource; pack: number }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -42,18 +42,28 @@ function requestBody(text: string): string {
   return text.trim().replace(/^@@agentReplayDecision\b/u, '').trim();
 }
 
-function usage(counts: ReplayCounts): string {
-  return `agentReplayDecision needs a pack number: @@agentReplayDecision <pack> (replay420, 1 to ${counts.replay420}) or @@agentReplayDecision 485 <pack> (replay485, 1 to ${counts.replay485}).`;
+const NUMBERED: Array<{ token: string; file: ReplaySource; max: (counts: ReplayCounts) => number }> = [
+  { token: '485', file: 'replay485', max: counts => counts.replay485 },
+  { token: '486', file: 'replay486', max: counts => counts.replay486 ?? 0 },
+];
+
+function numberedFile(body: string): (typeof NUMBERED)[number] | undefined {
+  return NUMBERED.find(item => new RegExp(`^${item.token}(?:\\s|$)`, 'u').test(body));
 }
 
-/** `485 <n>` (after the agent name) is pack n of `replay485.json`. Any other pack number stays on `replay420.json`. `485` alone, or a pack outside 1..N of that file, throws the usage line. */
+function usage(counts: ReplayCounts): string {
+  return `agentReplayDecision needs a pack number: @@agentReplayDecision <pack> (replay420, 1 to ${counts.replay420}) or @@agentReplayDecision 485 <pack> (replay485, 1 to ${counts.replay485}) or @@agentReplayDecision 486 <pack> (replay486, 1 to ${counts.replay486 ?? 0}).`;
+}
+
+/** `485 <n>` is pack n of `replay485.json`. `486 <n>` is pack n of `replay486.json`. Any other pack number stays on `replay420.json`. A token alone, or a pack outside 1..N of that file, throws the usage line. */
 export function parseReplayRequest(text: string, counts: ReplayCounts): ReplayRequest {
   const body = requestBody(text);
-  if (/^485(?:\s|$)/u.test(body)) {
-    const match = /^485\s+(\d+)$/u.exec(body);
+  const numbered = numberedFile(body);
+  if (numbered) {
+    const match = new RegExp(`^${numbered.token}\\s+(\\d+)$`, 'u').exec(body);
     const pack = match ? Number(match[1]) : 0;
-    if (!match || !Number.isInteger(pack) || pack < 1 || pack > counts.replay485) throw new Error(usage(counts));
-    return { file: 'replay485', pack };
+    if (!match || !Number.isInteger(pack) || pack < 1 || pack > numbered.max(counts)) throw new Error(usage(counts));
+    return { file: numbered.file, pack };
   }
   const found = /(?:^|\s)(\d+)(?:\s|$)/u.exec(body);
   const pack = found ? Number(found[1]) : 0;
@@ -61,9 +71,9 @@ export function parseReplayRequest(text: string, counts: ReplayCounts): ReplayRe
   return { file: 'replay420', pack };
 }
 
-/** Which file the text names, before the range check. `485` with or without a pack number is `replay485`. */
+/** Which file the text names, before the range check. `485` is `replay485` and `486` is `replay486`, with or without a pack number. */
 export function replayFileIn(text: string): ReplaySource {
-  return /^485(?:\s|$)/u.test(requestBody(text)) ? 'replay485' : 'replay420';
+  return numberedFile(requestBody(text))?.file ?? 'replay420';
 }
 
 /** The last user message of a request: exactly `{ state, questions }`, compact, and nothing else (the key is never sent). */
