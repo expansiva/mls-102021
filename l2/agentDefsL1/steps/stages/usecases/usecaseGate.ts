@@ -492,7 +492,13 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
       if (unit.artifactType === 'l1RuleUsecase' && unit.name === ruleId) continue;
       const copied = answer.checks.some(check => check.code === ruleId)
         || answer.computes.some(compute => compute.from === ruleId);
-      if (copied) errors.push(`rule ${ruleId} has an internal use case; call it, do not copy it`);
+      if (!copied) continue;
+      // The repair must not make the model drop the rule of this unit to obey: it names what to keep and what to remove.
+      if (unit.artifactType === 'l1RuleUsecase') {
+        errors.push(`keep the rule of this unit (${unit.name}); remove only the copy of ${ruleId}, which has its own internal use case`);
+      } else {
+        errors.push(`rule ${ruleId} has an internal use case; call it, do not copy it`);
+      }
     }
   }
   if (facts.calleeInputs) {

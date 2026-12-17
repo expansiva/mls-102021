@@ -808,3 +808,35 @@ test('s12: the derived field of a stage 3 request with no rule linked is refused
   const linked = checkStageUsecase(linkedUnit, { ...gateFacts, served: [{ ...served, rules: ['emailRule'] }], moduleRuleIds: [...gateFacts.moduleRuleIds, 'emailRule'] }, { ...answer, computes: [{ field: 'loginEmail', from: 'emailRule', formula: 'the login email per the rule' }] });
   assert.equal(linked.some(line => line.includes('derived field')), false, linked.join('; '));
 });
+
+test('s9 r3: the repair for a copied rule inside an internal rule says to keep the rule of the unit and remove only the copy', () => {
+  const base = facts();
+  const factsWith: StageUsecaseGateFacts = { ...base, internalRules: ['titleRule', 'sharedLimit'], moduleRuleIds: [...base.moduleRuleIds, 'titleRule', 'sharedLimit'] };
+  const unit: StageUsecaseUnit = {
+    name: 'titleRule',
+    artifactType: 'l1RuleUsecase',
+    rules: { applies: ['titleRule'], calls: [] },
+    scopes: [],
+    events: [],
+    routes: [],
+    serves: [],
+    dependencies: [],
+    package: '',
+  } as unknown as StageUsecaseUnit;
+  const answer = quiet(good());
+  answer.input = [{ name: 'id', type: 'string', required: true }];
+  answer.output = [{ name: 'ok', type: 'boolean', required: true }];
+  answer.reads = [];
+  answer.serves = [];
+  answer.checks = [
+    { code: 'titleRule', category: 'ruleViolation', when: 'the title is empty' },
+    { code: 'sharedLimit', category: 'ruleViolation', when: 'the limit is passed' },
+  ];
+  answer.errors = [
+    { code: 'titleRule', category: 'ruleViolation', defaultTextEn: 'The title is required.' },
+    { code: 'sharedLimit', category: 'ruleViolation', defaultTextEn: 'The limit was passed.' },
+  ];
+  const errors = checkStageUsecase(unit, factsWith, answer);
+  assert.ok(errors.includes('keep the rule of this unit (titleRule); remove only the copy of sharedLimit, which has its own internal use case'), errors.join('; '));
+  assert.equal(errors.some(line => line.includes('call it, do not copy it')), false, 'an internal rule unit gets the keep-and-remove message, not the call-it message');
+});
