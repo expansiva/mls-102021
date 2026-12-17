@@ -17,7 +17,10 @@ import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { handlerFor } from '/_102021_/l2/agentMaterializeL1/emitters/registry.js';
 import { checkAdapterMethod, extractRuntimeSignatures, joinAdapter, methodCheckContext, methodHead } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
 import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterTestEmitter.js';
-import { emitPort, materializePortFile, shouldWritePort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
+import { emitPort, emitStagePort, emitStagePortsIndex, materializePortFile, shouldWritePort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
+import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import type { StagePortDefinition, StagePortsIndex } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
+import { ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
 
@@ -647,4 +650,37 @@ test('d1_479 s4: the JSDoc keeps the business phrase and drops the middle of exa
   assert.match(emitPort(port, 102099), /Lists crates · for the yard clerk/u);
   fn.description = 'Lists crates for the yard clerk';
   assert.match(emitPort(port, 102099), /Lists crates for the yard clerk/u);
+});
+
+test('d1_494 s3: a stage port uses the sentence as JSDoc and Row is the M1 type; the old port still emits its record', () => {
+  const project = 102096;
+  const files = ticketDeskFiles(project);
+  const portFile = files.find(file => file.shortName === 'TicketPort');
+  const indexFile = files.find(file => file.shortName === 'Ports');
+  assert.ok(portFile && indexFile);
+  const port = parseDefObject(portFile.content, 'TicketPort.defs.ts') as StagePortDefinition;
+  const index = parseDefObject(indexFile.content, 'Ports.defs.ts') as StagePortsIndex;
+  const source = emitStagePort(port, project);
+  assert.match(source, /Reads one ticket by id\./u);
+  assert.match(source, /import type \{ Ticket \} from '\.\.\/\.\.\/layer_3_domain\/entities\/Ticket\.js'/u);
+  assert.match(source, /read_byId\(id: string\): Promise<Ticket \| null>;/u);
+  assert.equal(source.includes('TicketRecord'), false);
+  const ports = emitStagePortsIndex(index, project);
+  assert.match(ports, /import type \{ TicketPort \} from '\.\/TicketPort\.js'/u);
+  assert.match(ports, /ticket: TicketPort;/u);
+  assert.match(ports, /transaction<T>\(cb: \(ports: Ports\) => Promise<T>\): Promise<T>;/u);
+  const old = emitPort(syntheticPort(), project);
+  assert.match(old, /export interface SampleRecord \{/u);
+  assert.match(old, /Reads one row\./u);
+  assert.match(old, /read_byId\(id: string, limit\?: number\): Promise<SampleRecord \| null>;/u);
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-ports-'));
+  try {
+    mkdirSync(path.join(dir, 'entities'), { recursive: true });
+    writeFileSync(path.join(dir, 'entities', 'Ticket.ts'), 'export type Ticket = { id: string; version: number; title: string };\n');
+    writeFileSync(path.join(dir, 'TicketPort.ts'), source.replace('../../layer_3_domain/entities/Ticket.js', './entities/Ticket.js'));
+    writeFileSync(path.join(dir, 'Ports.ts'), ports);
+    assert.equal(typecheckStrict(dir), '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

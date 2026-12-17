@@ -6,6 +6,7 @@
  */
 
 import type { L1PortDef, PortField, PortFunction, PortParam } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { STAGE_PORT_SCHEMA, type StagePortDefinition, type StagePortsIndex } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 
 const IDENT = /^[A-Za-z_$][\w$]*$/u;
 
@@ -197,4 +198,97 @@ function paramOf(param: PortParam | string, recordName: string): string {
 function returnOf(returns: string, recordName: string): string {
   const inner = returns ? returns.replace(/\bRow\b/gu, recordName) : 'unknown';
   return `Promise<${inner}>`;
+}
+
+const STAGE_PORT_SCHEMA_MARK: string = STAGE_PORT_SCHEMA;
+
+/** A stage-2 port (`entity`, `sentence`, `name`). The v2 envelope stays on `emitPort`. */
+export function isStagePort(port: { schemaVersion?: string; data?: { entity?: unknown } }): boolean {
+  return port.schemaVersion === STAGE_PORT_SCHEMA_MARK && typeof port.data?.entity === 'string';
+}
+
+/**
+ * d1_494 s3. One `<Entity>Port.ts` from a stage port.
+ * `Row` is the M1 type of the entity. The JSDoc of each function is its `sentence`.
+ */
+export function emitStagePort(port: StagePortDefinition, project: number): string {
+  const entity = port.data.entity;
+  if (!IDENT.test(entity) || !IDENT.test(port.artifactId)) throw new Error(`stage port name is not an identifier: ${port.artifactId}`);
+  const foreign = new Set<string>();
+  const methods: string[] = [];
+  for (const fn of port.data.functions) {
+    if (!IDENT.test(fn.name)) throw new Error(`stage port function is not an identifier: ${fn.name}`);
+    const params = fn.params.map(param => stageParam(param, entity, foreign)).join(', ');
+    const returns = stageType(fn.returns || 'unknown', entity, foreign);
+    methods.push(stageJsDoc(fn.sentence), `  ${fn.name}(${params}): Promise<${returns}>;`);
+  }
+  const folder = `${port.moduleName}/layer_2_application/ports`;
+  return [
+    `/// <mls fileReference="_${project}_/l1/${folder}/${port.artifactId}.ts" enhancement="_blank"/>`,
+    '',
+    ...domainImports([entity, ...foreign]),
+    `export interface ${port.artifactId} {`,
+    ...methods,
+    '}',
+    '',
+  ].join('\n');
+}
+
+/** d1_494 s3. `Ports.ts` from the stage index. One defs file, one ts file. */
+export function emitStagePortsIndex(index: StagePortsIndex, project: number): string {
+  const actor = index.data.sessionActor;
+  const fields = index.data.ports.map(entry => {
+    if (!IDENT.test(entry.field) || !IDENT.test(entry.port)) throw new Error(`stage ports entry is not an identifier: ${entry.field}`);
+    return `  ${entry.field}: ${entry.port};`;
+  });
+  const imports = index.data.ports.map(entry => `import type { ${entry.port} } from './${entry.port}.js';`);
+  const events = index.data.events.map(event => `  { name: ${JSON.stringify(event.name)}, on: ${JSON.stringify(event.on)}, entity: ${JSON.stringify(event.entity)} },`);
+  const folder = `${index.moduleName}/layer_2_application/ports`;
+  return [
+    `/// <mls fileReference="_${project}_/l1/${folder}/${index.artifactId}.ts" enhancement="_blank"/>`,
+    '',
+    ...imports,
+    '',
+    'export interface SessionActor {',
+    `  mdmId: ${actor.mdmId};`,
+    `  organization: ${actor.organization};`,
+    `  roles: ${actor.roles};`,
+    '}',
+    '',
+    'export interface Ports {',
+    ...fields,
+    '  readonly sessionActor: SessionActor;',
+    '  /** Runs the callback inside the transaction recorded on the context, or opens one. */',
+    '  transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>;',
+    '}',
+    '',
+    'export const events = [',
+    ...events,
+    '] as const;',
+    '',
+  ].join('\n');
+}
+
+function domainImports(names: readonly string[]): string[] {
+  const unique = [...new Set(names)].sort();
+  return unique.map(name => `import type { ${name} } from '../../layer_3_domain/entities/${name}.js';`);
+}
+
+function stageType(text: string, entity: string, foreign: Set<string>): string {
+  const named = text.replace(/\b([A-Z][A-Za-z0-9]*)Record\b/gu, (_match, name: string) => {
+    foreign.add(name);
+    return name;
+  });
+  return named.replace(/\bRow\b/gu, entity);
+}
+
+function stageParam(param: PortParam, entity: string, foreign: Set<string>): string {
+  const name = IDENT.test(param.name) ? param.name : 'arg';
+  return `${name}${param.optional ? '?' : ''}: ${stageType(param.type, entity, foreign)}`;
+}
+
+function stageJsDoc(sentence: string): string {
+  const body = (sentence || '').replace(/\*\//gu, '* /');
+  const inner = body.split('\n').map(line => `   * ${line}`.trimEnd());
+  return ['  /**', ...inner, '   */'].join('\n');
 }
