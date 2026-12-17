@@ -82,7 +82,7 @@ function input(): BodyPackageInput {
   };
 }
 
-void test('a suggestion on another L4 id is marked and one on the current id is not', () => {
+void test('d1_496 s5: a suggestion recorded on another L4 id is left out, even a must, and without an id every open one enters', () => {
   const pkg = input();
   const improve = pkg.l4Files.find(file => file.path.endsWith('improve.defs.ts'));
   if (!improve) throw new Error('missing improve');
@@ -95,8 +95,11 @@ void test('a suggestion on another L4 id is marked and one on the current id is 
   pkg.l4Revision = 'base-bbbb';
   const text = renderBodyPackage(pkg);
   assert.match(text, /MARK_CURRENT \| should \| Still open\./u);
-  assert.equal(text.includes('MARK_CURRENT | should | Still open. | recorded'), false);
-  assert.match(text, /MARK_OLDER \| must \| Maybe solved\. \| recorded on an older L4: check the L4, it decides/u);
+  assert.equal(text.includes('MARK_OLDER'), false);
+  pkg.l4Revision = '';
+  const all = renderBodyPackage(pkg);
+  assert.match(all, /MARK_CURRENT \| should \| Still open\./u);
+  assert.match(all, /MARK_OLDER \| must \| Maybe solved\./u);
 });
 
 void test('d1_491 s4b: the package shows the L4 text, the lean model and only open suggestions', () => {

@@ -561,11 +561,11 @@ void test('a failed L4 id read leaves every suggestion unmarked and notes stage4
     const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list'] });
     const ready = await beforeStageCases(context(), parentOf(context()), opened.modelStep as mls.msg.AIAgentStep, 1);
     const prompt = (ready[0] as { humanPrompt?: string }).humanPrompt ?? '';
+    // The read of the id failed: every open suggestion enters, and the reason is in the notes.
     assert.match(prompt, /MARK_OLDER \| must \| Maybe solved\./u);
     assert.match(prompt, /MARK_CURRENT \| should \| Still open\./u);
-    assert.equal(prompt.includes('recorded on an older L4'), false);
     assert.match(reportFile(files).notes?.join('\n') ?? '', /the current L4 revision could not be read: revision unreadable/u);
-    assert.match(BODY_PROMPT, /An Improve suggestion recorded on an older L4 may already be solved by the L4 you have: check the L4 before reusing it\./u);
+    assert.equal(BODY_PROMPT.includes('recorded on an older L4'), false);
   } finally {
     useRevisionReader(null);
     useEndpointImproveReader(null);
