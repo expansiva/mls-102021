@@ -75,9 +75,54 @@ function request(key: string, rules: string[]): EndpointRequest4 {
   };
 }
 
-function decision(key: string, usecase: string, calls: string[] = [], kind = 'new'): KeptDecision {
-  return { key, kind, usecase, calls, reason: `Reason for ${usecase}.` };
+function decision(key: string, usecase: string, calls: string[] = [], kind = 'new', scopeRules: string[] = []): KeptDecision {
+  return { key, kind, usecase, calls, reason: `Reason for ${usecase}.`, scopeRules };
 }
+
+test('a scope rule stays on the scope of its request and never becomes a rule internal', () => {
+  const facts = catalog();
+  facts.rules = [
+    { ruleId: 'keepLabel', sentence: 'Keep the label.', entity: 'Item' },
+    { ruleId: 'keepDesk', sentence: 'Keep the desk.', entity: 'Item' },
+  ];
+  facts.scopes = [
+    ...facts.scopes,
+    {
+      grantId: 'seeDesk',
+      entity: 'Item',
+      sentence: 'Desk rows.',
+      path: 'layer_2_application/usecases/scopes/seeDesk.defs.ts',
+      title: 'See desk',
+      description: 'Desk rows.',
+      entityRefs: ['Item'],
+      scopeDescription: 'Rows of the desk.',
+    },
+  ];
+  const clerk = request('desk.listItems#list:Item', ['keepLabel']);
+  clerk.mustCall = ['seeOwn'];
+  const lead = request('desk.listItems#list:Item~2', ['keepDesk']);
+  lead.mustCall = ['seeDesk'];
+  const many = [1, 2, 3, 4].map(index => {
+    const row = request(`desk.listItems#list:Item~${index + 2}`, ['keepLabel']);
+    row.mustCall = ['seeOwn'];
+    return row;
+  });
+  const units = unitsFromDecisions(facts, [clerk, lead, ...many], [
+    decision(clerk.key, 'showClerk', ['seeOwn'], 'new', ['keepLabel']),
+    decision(lead.key, 'showLead', ['seeDesk'], 'new', ['keepDesk']),
+    ...many.map((row, index) => decision(row.key, `showMore${index}`, ['seeOwn'], 'new', ['keepLabel'])),
+  ]);
+  const own = units.find(unit => unit.grant === 'seeOwn');
+  const desk = units.find(unit => unit.grant === 'seeDesk');
+  assert.deepEqual(own?.rules.applies, ['keepLabel']);
+  assert.match(own?.package ?? '', /Keep the label\./);
+  assert.deepEqual(desk?.rules.applies, ['keepDesk']);
+  assert.equal(units.some(unit => unit.artifactType === 'l1RuleUsecase'), false);
+  for (const unit of units.filter(unit => unit.artifactType === 'l1Usecase')) {
+    assert.deepEqual(unit.rules.applies, []);
+    assert.deepEqual(unit.rules.calls, []);
+  }
+});
 
 test('a rule used by two use cases becomes one internal and is added to both calls', () => {
   const units = unitsFromDecisions(catalog(), [

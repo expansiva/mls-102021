@@ -26,6 +26,8 @@ export interface KeptDecision {
   usecase: string;
   calls: readonly string[];
   reason: string;
+  /** Rules this request's must-call scope implements. They leave the business use case. */
+  scopeRules?: readonly string[];
 }
 
 /** What the decision units need from the catalog. Built with no model call. */
@@ -74,12 +76,29 @@ export function unitsFromDecisions(
   const grantById = new Map(catalogFacts.grants.map(grant => [grant.grantId, grant]));
   const routeById = new Map(catalogFacts.routes.map(route => [route.routeId, route]));
   const derived = new Set(catalogFacts.derivedRuleIds);
+  const scopeRuleIds = new Set<string>();
+  const appliesByScope = new Map<string, Set<string>>();
+  for (const row of decisions) {
+    const request = requestByKey.get(row.key);
+    if (!request) continue;
+    for (const ruleId of row.scopeRules ?? []) {
+      if (!request.rules.includes(ruleId) || !ruleById.has(ruleId)) continue;
+      scopeRuleIds.add(ruleId);
+      for (const call of row.calls) {
+        const grantId = bareScopeId(call);
+        if (!scopeById.has(grantId)) continue;
+        const applied = appliesByScope.get(grantId) ?? new Set<string>();
+        applied.add(ruleId);
+        appliesByScope.set(grantId, applied);
+      }
+    }
+  }
 
   const users = new Map<string, Set<string>>();
   for (const group of business) {
     for (const request of group.requests) {
       for (const ruleId of request.rules) {
-        if (!ruleById.has(ruleId)) continue;
+        if (!ruleById.has(ruleId) || scopeRuleIds.has(ruleId)) continue;
         const names = users.get(ruleId) ?? new Set<string>();
         names.add(group.name);
         users.set(ruleId, names);
@@ -88,12 +107,13 @@ export function unitsFromDecisions(
   }
   const internalRules = new Set<string>();
   for (const [ruleId, names] of users) {
+    if (scopeRuleIds.has(ruleId)) continue;
     if (names.size >= 2 || derived.has(ruleId)) internalRules.add(ruleId);
   }
   for (const group of business) {
     for (const call of group.calls) {
       const id = bareScopeId(call);
-      if (!scopeById.has(id) && ruleById.has(id)) internalRules.add(id);
+      if (!scopeById.has(id) && ruleById.has(id) && !scopeRuleIds.has(id) && !scopeRuleIds.has(call)) internalRules.add(id);
     }
   }
 
@@ -157,7 +177,7 @@ export function unitsFromDecisions(
       entity,
       appliesTo: audience.appliesTo,
       passThroughFor: audience.passThroughFor,
-      rules: { applies: [], calls: [] },
+      rules: { applies: sortIds(appliesByScope.get(grantId) ?? []), calls: [] },
       scopes: [],
       events: [],
       routes: routeIds,
@@ -180,7 +200,7 @@ export function unitsFromDecisions(
         ],
         routeIds,
         routeById,
-        applies: [],
+        applies: sortIds(appliesByScope.get(grantId) ?? []).map(ruleId => ({ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' })),
         called: [],
         requests: requestsOf(callers).map(request => requestPack(request, ruleById)),
       }),
@@ -217,10 +237,12 @@ export function unitsFromDecisions(
 
   for (const group of business) {
     const citedRules = new Set<string>();
-    for (const request of group.requests) for (const ruleId of request.rules) if (ruleById.has(ruleId)) citedRules.add(ruleId);
+    for (const request of group.requests) {
+      for (const ruleId of request.rules) if (ruleById.has(ruleId) && !scopeRuleIds.has(ruleId)) citedRules.add(ruleId);
+    }
     for (const call of group.calls) {
       const id = bareScopeId(call);
-      if (ruleById.has(id)) citedRules.add(id);
+      if (ruleById.has(id) && !scopeRuleIds.has(id) && !scopeRuleIds.has(call)) citedRules.add(id);
     }
     const applies = sortIds([...citedRules].filter(ruleId => !internalRules.has(ruleId)));
     const calls = sortIds([...citedRules].filter(ruleId => internalRules.has(ruleId)));

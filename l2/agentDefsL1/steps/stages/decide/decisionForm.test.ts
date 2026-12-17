@@ -39,8 +39,8 @@ const ASSET: DecisionRequest[] = [
 
 void test('a well formed decision has no form error', () => {
   const errors = checkDecisionForm(ASSET, [
-    { key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls: ['keepOwn'], reason: 'because' },
-    { key: 'home.openOne#two', kind: 'reuse', usecase: 'getItem', calls: [], reason: 'because' },
+    { key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls: ['keepOwn'], reason: 'because', scopeRules: [], scopeRulesNone: 'no chosen rule is the data scope' },
+    { key: 'home.openOne#two', kind: 'reuse', usecase: 'getItem', calls: [], reason: 'because', scopeRules: [], scopeRulesNone: '' },
   ]);
   assert.deepEqual(errors, []);
 });
@@ -96,11 +96,12 @@ function schemaNode(schema: Record<string, unknown>, value: unknown): boolean {
 
 void test('writeDecision rejects a calls name that is not an internal of the call', () => {
   const schema = writeDecisionParameters(['home.openList#one'], ['keepOwn']) as Record<string, unknown>;
-  const row = (calls: string[]) => ({ decisions: [{ key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls, reason: 'because' }] });
+  const row = (calls: string[]) => ({ decisions: [{ key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls, reason: 'because', scopeRules: [], scopeRulesNone: '' }] });
   assert.equal(schemaNode(schema, row(['keepOwn'])), true);
   assert.equal(schemaNode(schema, row(['keepOther'])), false);
   assert.equal(schemaNode(schema, row([])), true);
-  assert.deepEqual(parseDecisions(row(['keepOwn'])), [{ key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls: ['keepOwn'], reason: 'because' }]);
+  assert.equal(schemaNode(schema, { decisions: [{ key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls: [], reason: 'because' }] }), false);
+  assert.deepEqual(parseDecisions(row(['keepOwn'])), [{ key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls: ['keepOwn'], reason: 'because', scopeRules: [], scopeRulesNone: '' }]);
 });
 
 void test('decideCall keeps one entity and its internals', () => {
@@ -112,9 +113,44 @@ void test('decideCall keeps one entity and its internals', () => {
     { kind: 'scope', name: 'keepOwn', entity: 'Asset', purpose: 'keep', input: 'records: AssetRow[]', output: 'visible: AssetRow[]' },
     { kind: 'scope', name: 'keepOther', entity: 'Other', purpose: 'keep', input: '', output: '' },
   ];
-  const call = decideCall(requests, { 'home.open#list:Asset': ['listItems', 'none'] }, internals, 'Asset');
+  const call = decideCall(requests, { 'home.open#list:Asset': ['listItems', 'none'] }, internals, 'Asset', {
+    rules: [{ ruleId: 'keepLabel', sentence: 'Keep the label.' }],
+    scopes: [{ grantId: 'keepOwn', scopeDescription: 'Rows of the actor.' }],
+  });
   assert.equal(call.requests.length, 1);
   assert.deepEqual(call.requests[0]?.candidates, ['listItems', 'none']);
   assert.deepEqual(call.requests[0]?.callableInternals.map(item => item.name), ['keepOwn']);
   assert.deepEqual(call.requests[0]?.mustCall, ['keepOwn']);
+  assert.deepEqual(call.requests[0]?.scopeDescriptions, [{ name: 'keepOwn', scopeDescription: 'Rows of the actor.' }]);
+  assert.deepEqual(call.requests[0]?.ruleTexts, []);
+});
+
+void test('scopeRules must be a chosen rule of a must-call request, and the declaration is required', () => {
+  const withRule = ASSET.map(item => item.key.endsWith('#one') ? { ...item, rules: ['keepLabel'] } : item);
+  const named = { key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls: ['keepOwn'], reason: 'because', scopeRules: ['keepLabel'], scopeRulesNone: '' };
+  const silent = { ...named, scopeRules: [] as string[], scopeRulesNone: '' };
+  const none = { ...named, scopeRules: [] as string[], scopeRulesNone: 'the scope filters by the actor, not by a rule' };
+  const outside = { ...named, scopeRules: ['otherRule'] };
+  const noScope = { key: 'home.openOne#two', kind: 'new', usecase: 'readItem', calls: [], reason: 'because', scopeRules: ['keepLabel'], scopeRulesNone: '' };
+  assert.deepEqual(checkDecisionForm(withRule, [named, { key: 'home.openOne#two', kind: 'reuse', usecase: 'getItem', calls: [], reason: 'because', scopeRules: [], scopeRulesNone: '' }]), []);
+  assert.ok(checkDecisionForm(withRule, [silent, none]).some(item => item.rule === 'viii' && item.message.includes('say scopeRules or scopeRulesNone')));
+  assert.deepEqual(checkDecisionForm(withRule, [none, { key: 'home.openOne#two', kind: 'reuse', usecase: 'getItem', calls: [], reason: 'because', scopeRules: [], scopeRulesNone: '' }]), []);
+  assert.ok(checkDecisionForm(withRule, [outside, none]).some(item => item.rule === 'vi' && item.message.includes('scopeRules names otherRule')));
+  assert.ok(checkDecisionForm(ASSET, [none, noScope]).some(item => item.rule === 'vi' && item.message.includes('no mustCall')));
+});
+
+void test('a rule cannot be a scope rule in one request and a business rule in another', () => {
+  const requests = [
+    { ...ASSET[0], rules: ['keepLabel'] },
+    { ...ASSET[1], key: 'home.openMore#three', rules: ['keepLabel'], mustCall: ['keepOwn'] },
+  ];
+  const scope = { key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls: ['keepOwn'], reason: 'because', scopeRules: ['keepLabel'], scopeRulesNone: '' };
+  const business = { key: 'home.openMore#three', kind: 'new', usecase: 'listMore', calls: ['keepOwn'], reason: 'because', scopeRules: [], scopeRulesNone: 'not the data scope' };
+  const errors = checkDecisionForm(requests, [scope, business]);
+  assert.ok(errors.some(item => item.rule === 'vii' && item.message === 'rule keepLabel is a scope rule in home.openList#one and a business rule in home.openMore#three'));
+  const prior = checkDecisionForm([requests[1]], [business], {
+    requests: [{ key: 'home.openList#one', rules: ['keepLabel'] }],
+    decisions: [{ key: 'home.openList#one', scopeRules: ['keepLabel'] }],
+  });
+  assert.ok(prior.some(item => item.rule === 'vii' && item.message.includes('keepLabel')));
 });

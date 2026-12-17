@@ -14,6 +14,10 @@ export interface DecisionRow {
   usecase: string;
   calls: string[];
   reason: string;
+  /** Rules of this request that the must-call scope implements. Empty when none apply. */
+  scopeRules: string[];
+  /** Why no rule of this request is a scope rule. Empty when `scopeRules` is used, or when the request has no must-call scope. */
+  scopeRulesNone: string;
 }
 
 export interface DecisionCallable {
@@ -35,11 +39,26 @@ export interface DecisionRequest {
   mustCall: string[];
   candidates: string[];
   callableInternals: DecisionCallable[];
+  /** `scopeDescription` of each grant in `mustCall`. Empty when the request has no must-call scope. */
+  scopeDescriptions: Array<{ name: string; scopeDescription: string }>;
+  /** Sentence of each chosen rule of this request. Empty when the request has no must-call scope. */
+  ruleTexts: Array<{ ruleId: string; sentence: string }>;
+}
+
+export interface DecisionFacts {
+  rules?: readonly { ruleId: string; sentence: string }[];
+  scopes?: readonly { grantId: string; scopeDescription: string }[];
+}
+
+/** Decisions already accepted for other entities. A scope rule there cannot be a business rule here. */
+export interface PriorDecisions {
+  requests: readonly { key: string; rules: readonly string[] }[];
+  decisions: readonly { key: string; scopeRules?: readonly string[] }[];
 }
 
 export interface FormError {
   key: string;
-  rule: 'i' | 'ii' | 'iii' | 'iv' | 'v';
+  rule: 'i' | 'ii' | 'iii' | 'iv' | 'v' | 'vi' | 'vii' | 'viii';
   message: string;
 }
 
@@ -55,13 +74,15 @@ export function writeDecisionParameters(keys: readonly string[], calls: readonly
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['key', 'kind', 'usecase', 'calls', 'reason'],
+          required: ['key', 'kind', 'usecase', 'calls', 'reason', 'scopeRules', 'scopeRulesNone'],
           properties: {
             key: { type: 'string', enum: [...keys] },
             kind: { type: 'string', enum: ['reuse', 'extend', 'new'] },
             usecase: { type: 'string' },
             calls: { type: 'array', items: { type: 'string', enum: [...calls] } },
             reason: { type: 'string' },
+            scopeRules: { type: 'array', items: { type: 'string' } },
+            scopeRulesNone: { type: 'string' },
           },
         },
       },
@@ -88,6 +109,8 @@ export function parseDecisions(payload: unknown): DecisionRow[] {
       usecase: text(decision.usecase),
       calls: strings(decision.calls),
       reason: text(decision.reason),
+      scopeRules: strings(decision.scopeRules),
+      scopeRulesNone: text(decision.scopeRulesNone),
     };
   });
 }
@@ -98,8 +121,11 @@ export function decideCall(
   candidates: Readonly<Record<string, readonly string[]>>,
   internals: readonly CallableInternal[],
   entity: string,
+  facts: DecisionFacts = {},
 ): { requests: DecisionRequest[] } {
   const callable = internals.filter(item => item.entity === entity).map(callableOf);
+  const sentenceOf = new Map((facts.rules ?? []).map(rule => [rule.ruleId, rule.sentence]));
+  const scopeOf = new Map((facts.scopes ?? []).map(scope => [scope.grantId, scope.scopeDescription]));
   return {
     requests: requests.filter(item => item.entity === entity).map(item => ({
       key: item.key,
@@ -111,6 +137,11 @@ export function decideCall(
       mustCall: item.mustCall,
       candidates: [...(candidates[item.key] ?? [])],
       callableInternals: callable,
+      scopeDescriptions: item.mustCall.length === 0 ? [] : item.mustCall.map(name => ({
+        name,
+        scopeDescription: scopeOf.get(name) || callable.find(internal => internal.name === name)?.purpose || '',
+      })),
+      ruleTexts: item.mustCall.length === 0 ? [] : item.rules.map(ruleId => ({ ruleId, sentence: sentenceOf.get(ruleId) ?? '' })),
     })),
   };
 }
@@ -122,8 +153,16 @@ export function decideCall(
  * (iii) a new name off lowerCamel ASCII, or equal to an internal, a page or a route.
  * (iv) reuse or extend of a name that is not a candidate of the request.
  * (v) a missing request, a repeated key, or a key that is not a request.
+ * (vi) `scopeRules` names a rule this request did not choose, or is set when the request has no must-call scope.
+ * (vii) one rule is a scope rule in one request and a business rule in another, including decisions already accepted.
+ * (viii) a must-call request names neither `scopeRules` nor `scopeRulesNone`.
+ * A scope rule applies only to the scopes in `mustCall` of its request. `calls` outside that list is already (ii).
  */
-export function checkDecisionForm(requests: readonly DecisionRequest[], decisions: readonly unknown[]): FormError[] {
+export function checkDecisionForm(
+  requests: readonly DecisionRequest[],
+  decisions: readonly unknown[],
+  prior?: PriorDecisions,
+): FormError[] {
   const byKey = new Map(requests.map(item => [item.key, item]));
   const internals = new Set(requests.flatMap(item => item.callableInternals.map(internal => internal.name)));
   const internalsFolded = new Set([...internals].map(name => name.toLowerCase()));
@@ -165,9 +204,70 @@ export function checkDecisionForm(requests: readonly DecisionRequest[], decision
     if ((kind === 'reuse' || kind === 'extend') && !request.candidates.includes(usecase)) {
       errors.push({ key, rule: 'iv', message: `${kind} names ${usecase || '(empty)'}, which is not a candidate of this request` });
     }
+    const scopeRules = strings(row.scopeRules);
+    const scopeRulesNone = text(row.scopeRulesNone).trim();
+    if (request.mustCall.length === 0) {
+      if (scopeRules.length > 0 || scopeRulesNone !== '') {
+        errors.push({ key, rule: 'vi', message: 'scopeRules on a request with no mustCall' });
+      }
+    } else if (scopeRules.length === 0 && scopeRulesNone === '') {
+      errors.push({ key, rule: 'viii', message: `request ${key} has a must-call scope: say scopeRules or scopeRulesNone` });
+    }
+    for (const ruleId of scopeRules) {
+      if (!request.rules.includes(ruleId)) {
+        errors.push({ key, rule: 'vi', message: `scopeRules names ${ruleId}, which is not a rule of this request` });
+      }
+    }
   });
   for (const key of byKey.keys()) {
     if (!seen.has(key)) errors.push({ key, rule: 'v', message: 'missing decision' });
+  }
+  errors.push(...scopeRuleConflicts(requests, decisions, prior));
+  return errors;
+}
+
+function scopeRuleConflicts(
+  requests: readonly DecisionRequest[],
+  decisions: readonly unknown[],
+  prior: PriorDecisions | undefined,
+): FormError[] {
+  const rulesOf = new Map<string, readonly string[]>();
+  for (const item of requests) rulesOf.set(item.key, item.rules);
+  for (const item of prior?.requests ?? []) if (!rulesOf.has(item.key)) rulesOf.set(item.key, item.rules);
+  const currentKeys = new Set(decisions.map(item => text(record(item).key)));
+  const rows: Array<{ key: string; scopeRules: string[] }> = [];
+  for (const item of decisions) {
+    const row = record(item);
+    const key = text(row.key);
+    if (!rulesOf.has(key)) continue;
+    rows.push({ key, scopeRules: strings(row.scopeRules) });
+  }
+  for (const item of prior?.decisions ?? []) {
+    if (currentKeys.has(item.key) || !rulesOf.has(item.key)) continue;
+    rows.push({ key: item.key, scopeRules: [...(item.scopeRules ?? [])] });
+  }
+  const scopeKeys = new Map<string, string[]>();
+  const businessKeys = new Map<string, string[]>();
+  const add = (map: Map<string, string[]>, ruleId: string, key: string): void => {
+    const keys = map.get(ruleId) ?? [];
+    if (!keys.includes(key)) keys.push(key);
+    map.set(ruleId, keys);
+  };
+  for (const row of rows) {
+    const rules = rulesOf.get(row.key) ?? [];
+    for (const ruleId of row.scopeRules) add(scopeKeys, ruleId, row.key);
+    for (const ruleId of rules) if (!row.scopeRules.includes(ruleId)) add(businessKeys, ruleId, row.key);
+  }
+  const errors: FormError[] = [];
+  for (const [ruleId, scopes] of scopeKeys) {
+    const business = businessKeys.get(ruleId) ?? [];
+    if (scopes.length === 0 || business.length === 0) continue;
+    const here = [...scopes, ...business].find(key => currentKeys.has(key)) ?? scopes[0] ?? '';
+    errors.push({
+      key: here,
+      rule: 'vii',
+      message: `rule ${ruleId} is a scope rule in ${scopes[0]} and a business rule in ${business[0]}`,
+    });
   }
   return errors;
 }

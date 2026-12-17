@@ -42,6 +42,7 @@ interface Loaded {
   state: ReturnType<typeof filterQuestions>['state'];
   internals: ReturnType<typeof internalsOf>;
   entities: string[];
+  facts: { rules: Array<{ ruleId: string; sentence: string }>; scopes: Array<{ grantId: string; scopeDescription: string }> };
 }
 
 /** The `answers` list of a `decision` reply. The host wraps it as a string, a `result` or a `content`. */
@@ -169,7 +170,7 @@ export async function beforeStageDecide(
     if (stopped) return stopped;
     const loaded = await loadPack(job.project, job.module);
     const report = await readUsecaseReport(job.project, job.module);
-    const pack = decideCall(loaded.requests, report?.candidates ?? {}, loaded.internals, job.unit);
+    const pack = decideCall(loaded.requests, report?.candidates ?? {}, loaded.internals, job.unit, loaded.facts);
     if (pack.requests.length === 0) throw new Error(`runDecide: ${job.module} has no request for ${job.unit}.`);
     const system = await readAgentText('agentDefsL1/steps/stages/decide', 'promptStageDecide', '.md');
     const names = pack.requests.flatMap(item => item.callableInternals.map(internal => internal.name));
@@ -196,9 +197,12 @@ export async function afterStageDecide(
   try {
     const loaded = await loadPack(job.project, job.module);
     const report = await readUsecaseReport(job.project, job.module);
-    const pack = decideCall(loaded.requests, report?.candidates ?? {}, loaded.internals, job.unit);
+    const pack = decideCall(loaded.requests, report?.candidates ?? {}, loaded.internals, job.unit, loaded.facts);
     const parsed = readDecisions(step);
-    const form = parsed.rows ? checkDecisionForm(pack.requests, parsed.rows) : [];
+    const form = parsed.rows ? checkDecisionForm(pack.requests, parsed.rows, {
+      requests: loaded.requests.map(item => ({ key: item.key, rules: item.rules })),
+      decisions: (report?.decisions ?? []).filter(row => !pack.requests.some(item => item.key === row.key)),
+    }) : [];
     const errors = parsed.rows ? form.map(error => `${error.key}: ${error.message}`) : parsed.errors;
     if (parsed.rows && errors.length === 0) {
       const kept = mergeDecisions(report?.decisions ?? [], parsed.rows);
@@ -258,7 +262,17 @@ async function loadPack(project: number, moduleName: string): Promise<Loaded> {
   const catalog = businessCatalog(files);
   const pack = filterQuestions(requests, catalog);
   const entities = [...new Set(requests.map(item => item.entity).filter(entity => entity !== ''))].sort((a, b) => a.localeCompare(b, 'en'));
-  return { requests, questions: pack.questions, state: pack.state, internals: internalsOf(inventory, stage1, stage2), entities };
+  return {
+    requests,
+    questions: pack.questions,
+    state: pack.state,
+    internals: internalsOf(inventory, stage1, stage2),
+    entities,
+    facts: {
+      rules: inventory.rules.map(rule => ({ ruleId: rule.ruleId, sentence: rule.text })),
+      scopes: inventory.grants.map(grant => ({ grantId: grant.grantId, scopeDescription: grant.scopeDescription })),
+    },
+  };
 }
 
 function humanOf(pack: ReturnType<typeof decideCall>, job: DecideJob): string {

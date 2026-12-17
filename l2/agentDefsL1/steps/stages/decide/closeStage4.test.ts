@@ -96,6 +96,7 @@ test('d1_489 s5b: /stage 4 on the endpoint fixture closes with route calls and m
     ],
   }, null, 2)}\n`);
   const requests = readEndpointRequests(written.map(file => ({ path: file.path, text: file.content })));
+  const picked = soleScopeRule(requests);
   const agent = createAgent();
   const ctx = context();
   const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${moduleName} /stage 4`);
@@ -110,6 +111,7 @@ test('d1_489 s5b: /stage 4 on the endpoint fixture closes with route calls and m
     const job = JSON.parse(step.prompt || '{}') as { unit: string };
     const rows = requests.filter(item => item.entity === job.unit).map(item => ({
       key: item.key, kind: 'new' as const, usecase: `serveRequest${serial++}`, calls: [...item.mustCall], reason: 'One use case for this request.',
+      ...scopeDeclaration(item, picked),
     }));
     accepted.push(...rows);
     await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), step, guard + 2);
@@ -171,7 +173,10 @@ function bodyFor(unit: MappedUsecaseUnit, requests: readonly EndpointRequest4[])
       ...empty,
       input: contract.input.map(field => ({ ...field })),
       output: contract.output.map(field => ({ ...field })),
-      computes: [{ field: 'visible', from: 'default:visible', formula: 'Keep the records the grant allows.' }],
+      computes: [
+        { field: 'visible', from: 'default:visible', formula: 'Keep the records the grant allows.' },
+        ...unit.rules.applies.map(ruleId => ({ field: 'visible', from: ruleId, formula: 'The scope applies the rule.' })),
+      ],
     };
   }
   if (unit.artifactType !== 'l1Usecase') return empty;
@@ -203,6 +208,27 @@ function bodyFor(unit: MappedUsecaseUnit, requests: readonly EndpointRequest4[])
     }
   }
   return { ...empty, input, calls, checks, errors, serves };
+}
+
+function soleScopeRule(requests: EndpointRequest4[]): { ruleId: string; keys: ReadonlySet<string> } | null {
+  const users = new Map<string, EndpointRequest4[]>();
+  for (const item of requests) {
+    for (const ruleId of item.rules) {
+      const rows = users.get(ruleId) ?? [];
+      rows.push(item);
+      users.set(ruleId, rows);
+    }
+  }
+  for (const [ruleId, rows] of users) {
+    if (rows.length > 0 && rows.every(item => item.mustCall.length > 0)) return { ruleId, keys: new Set(rows.map(item => item.key)) };
+  }
+  return null;
+}
+
+function scopeDeclaration(item: EndpointRequest4, picked: { ruleId: string; keys: ReadonlySet<string> } | null): { scopeRules: string[]; scopeRulesNone: string } {
+  if (item.mustCall.length === 0) return { scopeRules: [], scopeRulesNone: '' };
+  if (picked && picked.keys.has(item.key)) return { scopeRules: [picked.ruleId], scopeRulesNone: '' };
+  return { scopeRules: [], scopeRulesNone: 'no chosen rule is the data scope of the actor' };
 }
 
 function req(key: string, routeId: string, kind: 'qry' | 'cmd', wants: string[] = ['id']): EndpointRequest4 {

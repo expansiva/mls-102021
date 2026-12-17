@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
-import { readEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
+import { readEndpointRequests, type EndpointRequest4 } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
 import { unitsFromDecisions, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
@@ -317,7 +317,7 @@ test('the last accepted entity plants the first body, scopes and rules first', a
   assert.deepEqual(stageMid.stages.find(row => row.n === 4)?.unitsDone, ['Bin']);
   await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), item!.step as mls.msg.AIAgentStep, 4);
   const done = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), decision(item!.step as mls.msg.AIAgentStep, [{
-    key: 'desk.listItems#list:Item', kind: 'new', usecase: 'showItems', calls: ['seeOwn'], reason: 'A new list.',
+    key: 'desk.listItems#list:Item', kind: 'new', usecase: 'showItems', calls: ['seeOwn'], reason: 'A new list.', scopeRules: [], scopeRulesNone: 'no chosen rule is the data scope',
   }]), 5);
   const body = done.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
   const refused = done.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
@@ -408,6 +408,8 @@ test('d1_489 s3c: /stage 4 on the endpoint fixture reaches the first body in uni
     ],
   }, null, 2)}\n`);
   const requests = readEndpointRequests(written.map(file => ({ path: file.path, text: file.content })));
+  const picked = soleScopeRule(requests);
+  assert.ok(picked, 'the fixture has a rule chosen only by must-call requests');
   const agent = createAgent();
   const ctx = context();
   const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${moduleName} /stage 4`);
@@ -428,6 +430,7 @@ test('d1_489 s3c: /stage 4 on the endpoint fixture reaches the first body in uni
         usecase: `serveRequest${serial}`,
         calls: [...item.mustCall],
         reason: 'One use case for this request.',
+        ...scopeDeclaration(item, picked),
       };
       serial += 1;
       return row;
@@ -455,7 +458,52 @@ test('d1_489 s3c: /stage 4 on the endpoint fixture reaches the first body in uni
   assert.deepEqual(job.queue, expected);
   assert.equal(job.unit, expected[0]);
   assert.equal(job.queue[0]?.startsWith('scope:'), true);
+  const rank: Record<string, number> = { l1ScopeUsecase: 0, l1RuleUsecase: 1, l1Usecase: 2 };
+  let previous = 0;
+  const built = unitsFromDecisions({
+    moduleName: stored.moduleName,
+    facts: stored.facts,
+    grants: stored.grants,
+    routes: catalog.routes,
+    rules: catalog.rules,
+    scopes: catalog.scopes,
+    derivedRuleIds: [],
+  }, requests, accepted);
+  for (const name of job.queue) {
+    const kind = built.find(unit => unit.name === name)?.artifactType ?? '';
+    const order = rank[kind] ?? -1;
+    assert.ok(order >= previous, name);
+    previous = order;
+  }
+  const scope = built.find(unit => unit.artifactType === 'l1ScopeUsecase' && unit.rules.applies.includes(picked.ruleId));
+  assert.ok(scope);
+  assert.equal(job.queue[0], built.find(unit => unit.artifactType === 'l1ScopeUsecase')?.name);
+  for (const unit of built.filter(unit => unit.artifactType === 'l1Usecase')) {
+    assert.equal(unit.rules.applies.includes(picked.ruleId), false);
+    assert.equal(unit.rules.calls.includes(picked.ruleId), false);
+  }
 });
+
+function soleScopeRule(requests: EndpointRequest4[]): { ruleId: string; keys: ReadonlySet<string> } | null {
+  const users = new Map<string, EndpointRequest4[]>();
+  for (const item of requests) {
+    for (const ruleId of item.rules) {
+      const rows = users.get(ruleId) ?? [];
+      rows.push(item);
+      users.set(ruleId, rows);
+    }
+  }
+  for (const [ruleId, rows] of users) {
+    if (rows.length > 0 && rows.every(item => item.mustCall.length > 0)) return { ruleId, keys: new Set(rows.map(item => item.key)) };
+  }
+  return null;
+}
+
+function scopeDeclaration(item: EndpointRequest4, picked: { ruleId: string; keys: ReadonlySet<string> } | null): { scopeRules: string[]; scopeRulesNone: string } {
+  if (item.mustCall.length === 0) return { scopeRules: [], scopeRulesNone: '' };
+  if (picked && picked.keys.has(item.key)) return { scopeRules: [picked.ruleId], scopeRulesNone: '' };
+  return { scopeRules: [], scopeRulesNone: 'no chosen rule is the data scope of the actor' };
+}
 
 function readDefs(root: string): DefsFile[] {
   const out: DefsFile[] = [];
