@@ -294,11 +294,6 @@ async function executeStage(project: number, moduleName: string, stage: number, 
       resume = true;
     }
   }
-  if (!resume && staleMine && !reopen) {
-    for (const file of staleMine.files) {
-      if (await deleteRel(project, moduleName, file.path)) removed.push(file.path);
-    }
-  }
   if (!resume && (mine || reopen)) {
     const falling = recorded.filter(item => item.n >= stage);
     // `reopen keep`: only this stage loses its files. A later stage keeps its files and its record, marked pending (not complete).
@@ -315,6 +310,14 @@ async function executeStage(project: number, moduleName: string, stage: number, 
   const unitsDone = resume && mine?.unitsDone ? [...mine.unitsDone] : [];
   const result = await runner({ project, moduleName, unitsDone, ...(stage3Redo.length > 0 ? { redo: stage3Redo } : {}) });
   const written = await writeResultFiles(project, moduleName, result.files);
+  // A stale rerun keeps the old files through the runner (it reuses them by signature). Drop only paths the new output left out. A throw above leaves the stale record untouched.
+  if (!resume && staleMine && !reopen) {
+    const kept = new Set(written.map(file => file.path));
+    for (const file of staleMine.files) {
+      if (kept.has(file.path)) continue;
+      if (await deleteRel(project, moduleName, file.path)) removed.push(file.path);
+    }
+  }
   const entry = resume && mine ? mergeEntry(mine, written, result) : freshEntry(stage, written, result);
   const rest = doc.stages.filter(item => item.n !== stage);
   rest.push(entry);

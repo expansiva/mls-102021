@@ -111,7 +111,8 @@ async function drive(command: string): Promise<{ text: string; status?: string }
   const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
   const prepared = await agent.beforePromptStep!(meta(), ctx, parent, stepIntent.step as mls.msg.AIAgentStep, 1);
   const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
-  return { text: `${text}\n${status?.traceMsg || ''}`, status: status?.status };
+  const modelSteps = prepared.filter(intent => intent.type === 'add-step').length;
+  return { text: `${text}\n${status?.traceMsg || ''}`, status: status?.status, modelSteps };
 }
 
 function stagesDoc(files: Record<string, StoredFile>): StagesDocument {
@@ -278,6 +279,100 @@ test('d1_490: reopen keep deletes only the reopened stage and leaves the later s
   } finally {
     restore1();
     restore2();
+  }
+});
+
+test('d1_491 s2: a stale stage reruns with its files and drops only what the new output omits', async () => {
+  const host = installStudio();
+  const same = 'same-bytes';
+  const drop = 'drop-bytes';
+  const aPath = 'layer_1_external/http_controllers/a.txt';
+  const bPath = 'layer_1_external/http_controllers/b.txt';
+  let stage3Pass = 0;
+  let sawLive = false;
+  const restore1 = bindStageRunner(1, async () => ({ files: [{ path: 'layer_3_domain/note.txt', content: 'note' }] }));
+  const restore2 = bindStageRunner(2, async () => ({ files: [{ path: 'layer_2_application/ports/note.txt', content: 'port' }] }));
+  const restore3 = bindStageRunner(3, async () => {
+    stage3Pass += 1;
+    if (stage3Pass === 1) {
+      return {
+        files: [
+          { path: aPath, content: same },
+          { path: bPath, content: drop },
+        ],
+      };
+    }
+    const oldA = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'a', extension: '.txt' })];
+    const oldB = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'b', extension: '.txt' })];
+    sawLive = oldA.status !== 'deleted' && oldB.status !== 'deleted' && oldA.content === same && oldB.content === drop;
+    return { files: [{ path: aPath, content: same }] };
+  });
+  const restore4 = bindStageRunner(4, async () => ({ files: [{ path: 'layer_2_application/usecases/note.txt', content: 'case' }] }));
+  try {
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 2`)).status, 'completed');
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 3`)).status, 'completed');
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 4`)).status, 'completed');
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 1 reopen keep`)).status, 'completed');
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 2`)).status, 'completed');
+    const stage3 = await drive(`@@agentDefsL1 ${MODULE} /stage 3`);
+    assert.equal(stage3.status, 'completed');
+    assert.equal(sawLive, true);
+    assert.equal(stage3.modelSteps, 0);
+    const fileA = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'a', extension: '.txt' })];
+    const fileB = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'b', extension: '.txt' })];
+    assert.equal(fileA.content, same);
+    assert.notEqual(fileA.status, 'deleted');
+    assert.equal(fileB.status, 'deleted');
+    assert.match(stage3.text, /Removed: layer_1_external\/http_controllers\/b\.txt/);
+    const doc = stagesDoc(host.files);
+    for (const n of [1, 2, 3]) {
+      const row = doc.stages.find(stage => stage.n === n);
+      assert.ok(row);
+      assert.notEqual(row.complete, false);
+      assert.equal(row.stale, undefined);
+    }
+    const four = doc.stages.find(stage => stage.n === 4);
+    assert.equal(four?.complete, false);
+    assert.equal(four?.stale, true);
+    const kept = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'note', extension: '.txt' })];
+    assert.equal(kept.content, 'case');
+    assert.notEqual(kept.status, 'deleted');
+  } finally {
+    restore1();
+    restore2();
+    restore3();
+    restore4();
+  }
+});
+
+test('d1_491 s2: a stale stage that throws keeps the old files', async () => {
+  const host = installStudio();
+  const body = 'keep-me';
+  const note = 'note';
+  const doc: StagesDocument = {
+    module: MODULE,
+    stages: [
+      { n: 1, files: [{ path: 'layer_3_domain/note.txt', sha256: await sha256Hex(note) }], finishedAt: 't', complete: true },
+      { n: 2, files: [{ path: 'layer_2_application/ports/note.txt', sha256: await sha256Hex(body) }], finishedAt: 't', complete: false, stale: true },
+    ],
+  };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc)}\n`);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' }, note);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'note', extension: '.txt' }, body);
+  const restore = bindStageRunner(2, async () => {
+    throw new Error('stage stopped');
+  });
+  try {
+    const ran = await drive(`@@agentDefsL1 ${MODULE} /stage 2`);
+    assert.equal(ran.status, 'failed');
+    assert.match(ran.text, /stage stopped/);
+    const file = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'note', extension: '.txt' })];
+    assert.equal(file.content, body);
+    assert.notEqual(file.status, 'deleted');
+    assert.equal(stagesDoc(host.files).stages[1].stale, true);
+  } finally {
+    restore();
   }
 });
 
