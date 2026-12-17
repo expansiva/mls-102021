@@ -240,7 +240,7 @@ export async function executeStage(project: number, moduleName: string, stage: n
   if (stage >= 3 && oldUsecaseStage && !(stage === 3 && reopen)) {
     throw new Error('stage 3 in this module holds use cases (the old order). Run /stage <module> 3 reopen first.');
   }
-  const mine = recorded.find(item => item.n === stage && item.stale !== true);
+  let mine = recorded.find(item => item.n === stage && item.stale !== true);
   const staleMine = recorded.find(item => item.n === stage && item.stale === true);
   const last = recorded.filter(item => item.stale !== true).reduce((max, item) => Math.max(max, item.n), 0);
   if (mine && stage !== last && !reopen && redo.length === 0) {
@@ -254,7 +254,12 @@ export async function executeStage(project: number, moduleName: string, stage: n
   let redoNames: string[] = [];
   if (redo.length > 0) {
     if (reopen) throw new Error('redo and reopen are different commands.');
-    if (!mine || stage !== last) throw new Error(`stage ${stage} redo is only for the last stage.`);
+    // A stage the stage before it made stale can still redo named units: the other units stay (the runner keeps them by signature or `unitsDone`).
+    if (!mine && staleMine) {
+      delete staleMine.stale;
+      mine = staleMine;
+    }
+    if (!mine) throw new Error(`stage ${stage} is not recorded as complete; run it before /stage ${stage} redo.`);
     if (stage === 3) {
       const { canonicalRedoRoutes } = await import('/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js');
       redoNames = await canonicalRedoRoutes(project, moduleName, redo);
@@ -268,6 +273,7 @@ export async function executeStage(project: number, moduleName: string, stage: n
     mine.unitsDone = (mine.unitsDone ?? []).filter(id => !drop.has(id));
     mine.complete = false;
     mine.finishedAt = new Date().toISOString();
+    staleLaterStages(recorded, stage);
     resume = true;
   }
   if (!resume && (mine || reopen)) {
@@ -309,6 +315,15 @@ export async function executeStage(project: number, moduleName: string, stage: n
     trace: `Stage ${stage} written for ${moduleName}: ${entry.files.length} file(s).${dropped}${pending}`,
     modelStep: result.modelStep,
   };
+}
+
+/** The stages after `stage` keep their files and their record but are marked stale: they run again from what `stage` writes. */
+export function staleLaterStages(recorded: StageRecord[], stage: number): void {
+  for (const item of recorded) {
+    if (item.n <= stage) continue;
+    item.complete = false;
+    item.stale = true;
+  }
 }
 
 function freshEntry(stage: number, written: StageFileRecord[], result: StageRunResult): StageRecord {
