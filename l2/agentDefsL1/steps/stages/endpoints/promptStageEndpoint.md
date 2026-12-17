@@ -17,7 +17,7 @@ Write only what the tool asks. Do not rename a slice. Do not write parameters, d
 - `filters` covers every parameter whose destination is `filter`, and no other parameter. `fields` are field paths of the slice entity, or of an entity it references. `how` is prose that says how the parameter matches those fields. There is no enum for the match.
 - `rules` is the subset of the candidate rules that apply to this slice.
 - `computed` is only for a `wants` leaf that is not a field derived by an L4 rule. `from` names the fields the value comes from. A derived field is not computed here.
-- `interpretations` hold what the L4 does not say (letter case, spaces, a tie, an order, which stored value a rule applies to, or what a status value means). Each one has `reading` and `basedOn`. That open reading is an interpretation, not a gap.
+- `interpretations` hold what the L4 does not say (letter case, spaces, a tie, an order, or what a status value means). Each one has `reading` and `basedOn`. That open reading is an interpretation, not a gap.
 - `gaps` name what is missing. `basedOn` cites the missing name. Do not cite a name the L4 already has.
 
 Every list is present. An unused list is `[]`. `purpose`, `how`, `reading` and `what` are English without accents.

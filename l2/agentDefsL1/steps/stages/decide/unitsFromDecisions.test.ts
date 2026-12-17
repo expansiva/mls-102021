@@ -377,6 +377,7 @@ test('s9 r2: an internal rule package lists only its own rule, never the other r
   assert.match(own.package, /Keep the label\./);
   assert.doesNotMatch(own.package, /The other order must hold\./, 'the package of one rule does not carry the sentence of another');
   assert.doesNotMatch(own.package, /"ruleId": "otherOrder"/u);
+  assert.doesNotMatch(own.package, /interpretation /);
   assert.match(other.package, /The other order must hold\./);
   assert.doesNotMatch(other.package, /"ruleId": "keepLabel"/u);
 });

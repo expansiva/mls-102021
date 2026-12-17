@@ -78,6 +78,22 @@ void test('filter fields written on the need are copied onto the parameter', () 
   assert.deepEqual(request?.gaps.map(gap => gap.what), ['missing order']);
 });
 
+void test('stage 4 does not carry interpretations written on the endpoint', () => {
+  const text = `export const definition = ${JSON.stringify({
+    artifactType: 'l1Endpoint',
+    routes: [{
+      route: 'home.open',
+      kind: 'qry',
+      needs: [{
+        needId: 'home.open#list:Item',
+        interpretations: [{ reading: 'the latest row wins', basedOn: ['kept'], cause: 'ambiguity.kept' }],
+      }],
+    }],
+  })} as const;\n`;
+  const [request] = readEndpointRequests([{ path: 'layer_1_external/http_controllers/home.defs.ts', text }]);
+  assert.deepEqual(request?.interpretations, []);
+});
+
 void test('the endpoint fixture yields one request per need the writer emitted', () => {
   const files = readTree(FROTA);
   const inventory = inventoryFromFiles(files);

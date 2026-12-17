@@ -223,6 +223,15 @@ export interface StageUsecaseGatePort {
   function: string;
   /** Present on a write function. A write may use only these paths. */
   writeFields?: readonly string[];
+  /** When present, `reads[].args` must follow these params in order. Omitted facts skip the check. */
+  params?: readonly StageUsecasePortParam[];
+}
+
+/** One parameter of a stage 2 port function. A quoted `type` is a literal the read must pass. */
+export interface StageUsecasePortParam {
+  name: string;
+  type: string;
+  optional?: boolean;
 }
 
 /** One parameter of a request this use case serves. Read by the stage 4 gate. */
@@ -247,6 +256,14 @@ export interface StageUsecaseServed {
 export interface StageUsecaseCalleeInput {
   name: string;
   type: string;
+  /** Absent means required, so older facts keep the previous check. */
+  required?: boolean;
+}
+
+/** One output of an internal use case already written. Read by the stage 4 gate. */
+export interface StageUsecaseCalleeOutput {
+  name: string;
+  required: boolean;
 }
 
 /** Facts stage 3 passes to the gate. Read by stage 3. */
@@ -275,6 +292,10 @@ export interface StageUsecaseGateFacts {
   internalRules?: readonly string[];
   /** Inputs of internal use cases already written, keyed by the call name. Omitted facts skip the argument check. */
   calleeInputs?: Readonly<Record<string, readonly StageUsecaseCalleeInput[]>>;
+  /** Outputs of internal use cases already written. Omitted facts skip the absent-value checks. */
+  calleeOutputs?: Readonly<Record<string, readonly StageUsecaseCalleeOutput[]>>;
+  /** How many `checks` each written internal has. Used only to tell a check-only internal from one that returns a value. */
+  calleeCheckCounts?: Readonly<Record<string, number>>;
 }
 
 const MODEL_KEYS = ['input', 'output', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction', 'serves'] as const;
@@ -388,7 +409,9 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
       continue;
     }
     const key = `${read.port}.${read.function}`;
-    if (!ports.has(key)) errors.push(`read ${key} is not a function of stage 2`);
+    const port = ports.get(key);
+    if (!port) errors.push(`read ${key} is not a function of stage 2`);
+    else if (port.params) checkReadArgs(read, port.params, errors);
   }
   for (const write of answer.writes) {
     if (unitPorts && !unitPorts.has(write.port)) {
@@ -503,6 +526,16 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
       }
     }
   }
+  if (unit.artifactType === 'l1Usecase') {
+    const called = new Set(answer.calls.map(call => call.usecase));
+    const readOnly = readOnlyBody(facts);
+    for (const name of unit.rules.calls) {
+      if (called.has(name)) continue;
+      // The only way out of `rules.calls`: a read leaves out a check-only rule. The renderer then drops it from `rules.calls`.
+      if (readOnly && checkOnlyInternal(facts, name)) continue;
+      errors.push(`rules.calls ${name} has no call`);
+    }
+  }
   if (facts.calleeInputs) {
     for (const call of answer.calls) {
       const inputs = facts.calleeInputs[call.usecase];
@@ -513,12 +546,106 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
         if (!names.has(arg)) errors.push(`call ${call.usecase} arg ${arg} is not an input of ${call.usecase}; args are the input names of the called use case: ${[...names].join(', ')}`);
       }
       for (const input of inputs) {
+        if (input.required === false) continue;
         if (!passed.has(input.name)) errors.push(`call ${call.usecase} misses ${input.name}`);
       }
     }
   }
+  if (unit.artifactType === 'l1Usecase' && readOnlyBody(facts)) {
+    for (const call of answer.calls) {
+      if (checkOnlyInternal(facts, call.usecase)) errors.push(`call ${call.usecase} runs the validation of a write; a read does not run the validation of a write`);
+    }
+  }
+  refusePreparedInput(answer, facts, errors);
+  refuseAbsentValue(answer, facts, errors);
 
   return errors;
+}
+
+/** Every request the body serves is a read slice (`list`, `record` or `loose`). */
+function readOnlyBody(facts: StageUsecaseGateFacts): boolean {
+  const served = facts.served ?? [];
+  return served.length > 0 && served.every(request => request.slice === 'list' || request.slice === 'record' || request.slice === 'loose');
+}
+
+/** A read-only body may skip a rule whose internal only checks and returns nothing. The shape comes from the written def. */
+function checkOnlyInternal(facts: StageUsecaseGateFacts, name: string): boolean {
+  const checks = facts.calleeCheckCounts?.[name];
+  const output = facts.calleeOutputs?.[name];
+  if (checks === undefined || output === undefined) return false;
+  return checks > 0 && output.length === 0;
+}
+
+/** The caller must not compute a field that is an input of a use case it calls. The internal reads that value. */
+function refusePreparedInput(answer: StageUsecaseAnswer, facts: StageUsecaseGateFacts, errors: string[]): void {
+  if (!facts.calleeInputs) return;
+  for (const call of answer.calls) {
+    // A scope takes the rows from its caller by contract: `records` is the caller's to build.
+    if (call.usecase.startsWith('scope:')) continue;
+    const inputs = facts.calleeInputs[call.usecase];
+    if (!inputs) continue;
+    const names = new Set(inputs.map(input => input.name));
+    for (const compute of answer.computes) {
+      if (!names.has(compute.field)) continue;
+      errors.push(`compute ${compute.field} prepares an input of ${call.usecase}; the internal reads the value itself`);
+    }
+  }
+}
+
+const ABSENT = 'an absent value stays absent';
+
+/** An optional output or input must not fill a required input, and must not become a required output. */
+function refuseAbsentValue(answer: StageUsecaseAnswer, facts: StageUsecaseGateFacts, errors: string[]): void {
+  const outputs = facts.calleeOutputs;
+  if (!outputs) return;
+  const optionalInputs = new Set(answer.input.filter(field => field.required === false).map(field => field.name));
+  for (const call of answer.calls) {
+    const inputs = facts.calleeInputs?.[call.usecase] ?? [];
+    const requiredInputs = new Set(inputs.filter(input => input.required !== false).map(input => input.name));
+    const optionalOut = new Set<string>();
+    for (const other of answer.calls) {
+      if (other.usecase === call.usecase) continue;
+      for (const field of outputs[other.usecase] ?? []) if (!field.required) optionalOut.add(field.name);
+    }
+    for (const arg of call.args) {
+      if (!requiredInputs.has(arg)) continue;
+      if (!optionalOut.has(arg) && !optionalInputs.has(arg)) continue;
+      errors.push(`call ${call.usecase} arg ${arg} fills a required input from an absent value; ${ABSENT}`);
+    }
+  }
+  for (const field of answer.output) {
+    if (!field.required) continue;
+    for (const call of answer.calls) {
+      const match = (outputs[call.usecase] ?? []).find(item => item.name === field.name && !item.required);
+      if (!match) continue;
+      errors.push(`output ${field.name} is required but ${call.usecase} returns it absent; ${ABSENT}`);
+    }
+  }
+}
+
+/** `reads[].args` follow the port params in order. A trailing optional param may be left out; a required one and a literal one may not. */
+function checkReadArgs(read: StageUsecaseRead, params: readonly StageUsecasePortParam[], errors: string[]): void {
+  const listed = params.map(param => `${param.name}${param.optional ? '?' : ''}: ${param.type}`).join(', ') || '(none)';
+  let needed = 0;
+  params.forEach((param, index) => { if (!param.optional) needed = index + 1; });
+  if (read.args.length < needed || read.args.length > params.length) {
+    errors.push(`read ${read.port}.${read.function} args must match params in order: ${listed}`);
+    return;
+  }
+  read.args.forEach((arg, index) => {
+    const param = params[index];
+    if (!param) return;
+    if (literalOf(param.type) === null) return;
+    if (arg !== param.type) {
+      errors.push(`read ${read.port}.${read.function} arg ${index + 1} must be the literal ${param.type}; params: ${listed}`);
+    }
+  });
+}
+
+/** A type that is one quoted literal, such as `"veiculoId"`. A union is not a literal. */
+function literalOf(type: string): string | null {
+  const match = /^"([^"]+)"$/u.exec(type.trim());
+  return match?.[1] ?? null;
 }
 
 /** A rule is cited by a check, a compute, or an unavailable refusal that names it. */

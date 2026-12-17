@@ -176,7 +176,7 @@ test('each refusal names what to fix', () => {
   const readOnly = good();
   readOnly.writes = [];
   readOnly.transaction = false;
-  readOnly.calls = [{ usecase: 'scope:seeOwn', args: ['id'] }];
+  readOnly.calls = [{ usecase: 'sharedLimit', args: ['id'] }, { usecase: 'scope:seeOwn', args: ['id'] }];
   const readOnlyErrors = checkStageUsecase(unit, base, readOnly);
   assert.deepEqual(readOnlyErrors, [], `read-only with transaction false should pass: ${readOnlyErrors.join('; ')}`);
 
@@ -377,7 +377,7 @@ test('d1_484 s10 r1: a write field path counts as using the input', () => {
     { name: 'details', type: 'string', required: true },
   ];
   written.reads = [];
-  written.calls = [{ usecase: 'scope:seeOwn', args: [] }];
+  written.calls = [{ usecase: 'sharedLimit', args: ['id'] }, { usecase: 'scope:seeOwn', args: [] }];
   written.checks = [{ code: 'titleRule', category: 'ruleViolation', when: 'the row fails the rule' }];
   written.computes = [{ field: 'title', from: 'titleRule', formula: 'the shared limit' }];
   written.writes = [{ port: 'ItemPort', function: 'update', fields }];
@@ -859,4 +859,221 @@ test('s9 r4: a compute that names the internal the answer calls is not a copy; w
   const checkCopy = { ...viaCall, checks: [{ code: 'sharedLimit', category: 'ruleViolation', when: 'copied' }] };
   const copyErrors = checkStageUsecase(unit, factsWith, checkCopy);
   assert.equal(copyErrors.some(line => line === 'rule sharedLimit has an internal use case; call it, do not copy it'), true, 'a check with the rule code is a copy even when the answer also calls the internal');
+});
+
+test('s15: an internal may call another internal, and a body must not compute that internal input', () => {
+  const base = facts();
+  const gate: StageUsecaseGateFacts = {
+    ...base,
+    ruleUsecases: ['sharedLimit', 'titleRule'],
+    internalRules: ['sharedLimit', 'titleRule'],
+    moduleRuleIds: ['titleRule', 'sharedLimit'],
+    calleeInputs: { sharedLimit: [{ name: 'limit', type: 'number', required: true }] },
+  };
+  const internal: StageUsecaseUnit = {
+    name: 'titleRule',
+    artifactType: 'l1RuleUsecase',
+    rules: { applies: ['titleRule'], calls: [] },
+    scopes: [],
+    events: [],
+    routes: [],
+    serves: [],
+    dependencies: [],
+    package: '',
+  } as unknown as StageUsecaseUnit;
+  const answer = quiet(good());
+  answer.input = [{ name: 'limit', type: 'number', required: true }];
+  answer.output = [{ name: 'ok', type: 'boolean', required: true }];
+  answer.reads = [];
+  answer.writes = [];
+  answer.transaction = false;
+  answer.serves = [];
+  answer.calls = [{ usecase: 'sharedLimit', args: ['limit'] }];
+  answer.computes = [{ field: 'ok', from: 'titleRule', formula: 'the rule holds' }];
+  answer.checks = [];
+  answer.errors = [];
+  const accepted = checkStageUsecase(internal, gate, answer);
+  assert.deepEqual(accepted, [], accepted.join('; '));
+  const business = routeUnit();
+  business.rules = { applies: [], calls: ['sharedLimit'] };
+  business.scopes = [];
+  const prepared = { ...answer, serves: [{ key: 'shelf.desk.saveItem', args: [] }], computes: [{ field: 'limit', from: 'sharedLimit', formula: 'built for the call' }] };
+  const refused = checkStageUsecase(business, gate, prepared);
+  assert.equal(refused.some(line => line === 'compute limit prepares an input of sharedLimit; the internal reads the value itself'), true, refused.join('; '));
+  const scoped: StageUsecaseGateFacts = { ...gate, calleeInputs: { ...gate.calleeInputs, 'scope:seeOwn': [{ name: 'records', type: 'ItemRow[]', required: true }] } };
+  const viaScope = { ...prepared, calls: [{ usecase: 'scope:seeOwn', args: ['records'] }], computes: [{ field: 'records', from: 'scope:seeOwn', formula: 'the proposed row' }] };
+  const scopeErrors = checkStageUsecase(business, scoped, viaScope);
+  assert.equal(scopeErrors.some(line => line.includes('prepares an input of')), false, scopeErrors.join('; '));
+});
+
+test('s15: an absent value stays absent', () => {
+  const unit = routeUnit();
+  unit.rules = { applies: [], calls: ['sharedLimit'] };
+  unit.scopes = [];
+  const gate: StageUsecaseGateFacts = {
+    ...facts(),
+    calleeInputs: { sharedLimit: [{ name: 'id', type: 'string', required: true }, { name: 'note', type: 'string', required: false }] },
+    calleeOutputs: { sharedLimit: [{ name: 'title', required: false }] },
+  };
+  const answer = quiet(good());
+  answer.writes = [];
+  answer.transaction = false;
+  answer.calls = [{ usecase: 'sharedLimit', args: ['id'] }];
+  answer.computes = [];
+  answer.checks = [];
+  answer.errors = [];
+  answer.input = [{ name: 'id', type: 'string', required: true }];
+  answer.output = [{ name: 'title', type: 'string', required: false }];
+  const accepted = checkStageUsecase(unit, gate, answer);
+  assert.equal(accepted.some(line => line.includes('absent value')), false, accepted.join('; '));
+  const fromOptional = { ...answer, input: [{ name: 'id', type: 'string', required: false }], calls: [{ usecase: 'sharedLimit', args: ['id'] }] };
+  const refusedArg = checkStageUsecase(unit, gate, fromOptional);
+  assert.equal(refusedArg.some(line => line.includes('call sharedLimit arg id fills a required input from an absent value')), true, refusedArg.join('; '));
+  const requiredOut = { ...answer, output: [{ name: 'title', type: 'string', required: true }] };
+  const refusedOut = checkStageUsecase(unit, gate, requiredOut);
+  assert.equal(refusedOut.some(line => line.includes('output title is required but sharedLimit returns it absent')), true, refusedOut.join('; '));
+});
+
+test('s15: a read follows the port params, and a literal param receives the literal', () => {
+  const unit = routeUnit();
+  unit.rules = { applies: [], calls: [] };
+  unit.scopes = [];
+  const gate: StageUsecaseGateFacts = {
+    ...facts(),
+    ports: [{
+      port: 'ItemPort',
+      function: 'listByForeignKey',
+      params: [{ name: 'field', type: '"ownerId"' }, { name: 'value', type: 'string' }],
+    }],
+  };
+  const answer = quiet(good());
+  answer.writes = [];
+  answer.transaction = false;
+  answer.calls = [];
+  answer.computes = [];
+  answer.checks = [];
+  answer.errors = [];
+  answer.reads = [{ port: 'ItemPort', function: 'listByForeignKey', args: ['"ownerId"', 'id'] }];
+  const accepted = checkStageUsecase(unit, gate, answer);
+  assert.equal(accepted.some(line => line.includes('params')), false, accepted.join('; '));
+  const wrong = { ...answer, reads: [{ port: 'ItemPort', function: 'listByForeignKey', args: ['id'] }] };
+  const refused = checkStageUsecase(unit, gate, wrong);
+  assert.equal(refused.some(line => line.includes('read ItemPort.listByForeignKey args must match params in order')), true, refused.join('; '));
+  const optionalGate: StageUsecaseGateFacts = {
+    ...facts(),
+    ports: [{
+      port: 'ItemPort',
+      function: 'locate',
+      params: [{ name: 'name', type: 'string', optional: true }, { name: 'status', type: '"Active" | "all"', optional: true }, { name: 'cursor', type: 'string', optional: true }],
+    }],
+  };
+  const leftOut = { ...answer, reads: [{ port: 'ItemPort', function: 'locate', args: ['id'] }] };
+  const omitted = checkStageUsecase(unit, optionalGate, leftOut);
+  assert.equal(omitted.some(line => line.includes('params')), false, omitted.join('; '));
+  const tooMany = { ...answer, reads: [{ port: 'ItemPort', function: 'locate', args: ['id', 'a', 'b', 'c'] }] };
+  const surplus = checkStageUsecase(unit, optionalGate, tooMany);
+  assert.equal(surplus.some(line => line.includes('read ItemPort.locate args must match params in order')), true, surplus.join('; '));
+});
+
+test('s15: rules.calls needs a call, except a check-only internal on a read', () => {
+  const unit = routeUnit();
+  unit.scopes = [];
+  unit.serves = ['shelf.desk.saveItem'];
+  unit.rules = { applies: [], calls: ['sharedLimit'] };
+  const answer = quiet(good());
+  answer.writes = [];
+  answer.transaction = false;
+  answer.calls = [];
+  answer.computes = [];
+  answer.checks = [];
+  answer.errors = [];
+  const missing = checkStageUsecase(unit, facts(), answer);
+  assert.equal(missing.some(line => line === 'rules.calls sharedLimit has no call'), true, missing.join('; '));
+  const called = { ...answer, calls: [{ usecase: 'sharedLimit', args: ['id'] }] };
+  const present = checkStageUsecase(unit, facts(), called);
+  assert.equal(present.some(line => line.includes('rules.calls')), false, present.join('; '));
+  const readFacts: StageUsecaseGateFacts = {
+    ...facts(),
+    served: [{ key: 'shelf.desk.saveItem', params: [], rules: ['sharedLimit'], mustCall: [], entity: 'Item', slice: 'list' }],
+    calleeOutputs: { sharedLimit: [] },
+    calleeCheckCounts: { sharedLimit: 1 },
+  };
+  const skipped = checkStageUsecase(unit, readFacts, answer);
+  assert.equal(skipped.some(line => line.includes('rules.calls')), false, skipped.join('; '));
+});
+
+test('s15: the prompt states the internal, the port arity, the absent value and the read', () => {
+  assert.match(PROMPT, /reads or calls the rest itself/);
+  assert.match(PROMPT, /A read does not run the validation of a write/);
+  assert.match(PROMPT, /in the same order, and a trailing optional param may be left out/);
+  assert.match(PROMPT, /An absent value stays absent/);
+});
+
+test('s15 r2: a read that calls a check-only internal is refused; a write may call it', () => {
+  const unit = routeUnit();
+  unit.scopes = [];
+  unit.serves = ['shelf.desk.saveItem'];
+  unit.rules = { applies: [], calls: ['sharedLimit'] };
+  const answer = quiet(good());
+  answer.input = [{ name: 'id', type: 'string', required: true }];
+  answer.calls = [{ usecase: 'sharedLimit', args: ['id'] }];
+  answer.errors = [];
+  const readFacts: StageUsecaseGateFacts = {
+    ...facts(),
+    served: [{ key: 'shelf.desk.saveItem', params: [], rules: ['sharedLimit'], mustCall: [], entity: 'Item', slice: 'list' }],
+    calleeInputs: { sharedLimit: [{ name: 'id', type: 'string', required: true }] },
+    calleeOutputs: { sharedLimit: [] },
+    calleeCheckCounts: { sharedLimit: 1 },
+  };
+  const refused = checkStageUsecase(unit, readFacts, answer);
+  assert.equal(refused.some(line => line.includes('a read does not run the validation of a write')), true, refused.join('; '));
+  const writeFacts: StageUsecaseGateFacts = {
+    ...readFacts,
+    served: [{ key: 'shelf.desk.saveItem', params: [], rules: ['sharedLimit'], mustCall: [], entity: 'Item', slice: 'write' }],
+  };
+  const accepted = checkStageUsecase(unit, writeFacts, answer);
+  assert.equal(accepted.some(line => line.includes('a read does not run the validation of a write')), false, accepted.join('; '));
+});
+
+test('s15 r2: a literal read arg is the quoted literal, one form only', () => {
+  const unit = routeUnit();
+  unit.rules = { applies: [], calls: [] };
+  unit.scopes = [];
+  const gate: StageUsecaseGateFacts = {
+    ...facts(),
+    ports: [{ port: 'ItemPort', function: 'listByForeignKey', params: [{ name: 'field', type: '"ownerId"' }, { name: 'value', type: 'string' }] }],
+  };
+  const answer = quiet(good());
+  answer.errors = [];
+  const quoted = { ...answer, reads: [{ port: 'ItemPort', function: 'listByForeignKey', args: ['"ownerId"', 'id'] }] };
+  assert.equal(checkStageUsecase(unit, gate, quoted).some(line => line.includes('must be the literal')), false);
+  const bare = { ...answer, reads: [{ port: 'ItemPort', function: 'listByForeignKey', args: ['ownerId', 'id'] }] };
+  const refused = checkStageUsecase(unit, gate, bare);
+  assert.equal(refused.some(line => line.includes('arg 1 must be the literal "ownerId"')), true, refused.join('; '));
+});
+
+test('s15 r2: a rule internal that rewrites the logic of another rule instead of calling it is refused (f)', () => {
+  const gate: StageUsecaseGateFacts = {
+    ...facts(),
+    ruleUsecases: ['titleRule', 'sharedLimit'],
+    internalRules: ['titleRule', 'sharedLimit'],
+    moduleRuleIds: ['titleRule', 'sharedLimit'],
+    calleeInputs: { sharedLimit: [{ name: 'limit', type: 'number', required: true }] },
+  };
+  const internal = {
+    name: 'titleRule', artifactType: 'l1RuleUsecase', rules: { applies: ['titleRule'], calls: [] },
+    scopes: [], events: [], routes: [], serves: [], dependencies: [], package: '',
+  } as unknown as StageUsecaseUnit;
+  const answer = quiet(good());
+  answer.input = [{ name: 'limit', type: 'number', required: true }];
+  answer.output = [{ name: 'ok', type: 'boolean', required: true }];
+  answer.reads = [];
+  answer.serves = [];
+  answer.errors = [];
+  const copied = { ...answer, checks: [{ code: 'sharedLimit', when: 'limit > 10', category: 'ruleViolation' as const }], computes: [{ field: 'ok', from: 'titleRule', formula: 'the rule holds' }] };
+  const refused = checkStageUsecase(internal, gate, copied);
+  assert.equal(refused.some(line => line.includes('keep the rule of this unit (titleRule); remove only the copy of sharedLimit')), true, refused.join('; '));
+  const called = { ...answer, calls: [{ usecase: 'sharedLimit', args: ['limit'] }], computes: [{ field: 'ok', from: 'titleRule', formula: 'the rule holds' }] };
+  const accepted = checkStageUsecase(internal, gate, called);
+  assert.equal(accepted.some(line => line.includes('remove only the copy')), false, accepted.join('; '));
 });

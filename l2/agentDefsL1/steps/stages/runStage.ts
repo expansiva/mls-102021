@@ -176,7 +176,7 @@ interface StagePrompt {
   project?: number;
   stage?: number;
   reopen?: boolean;
-  /** Units `/stage <m> 3 redo` or `/stage <m> 4 redo` drops from `unitsDone`. Empty when the command is not redo. */
+  /** Units `/stage <m> 3 redo` or `/stage <m> 4 redo` drops from `unitsDone`. A stage 4 name may be a body or an entity. Empty when the command is not redo. */
   redo?: string[];
 }
 
@@ -238,9 +238,23 @@ async function executeStage(project: number, moduleName: string, stage: number, 
       mine.finishedAt = new Date().toISOString();
       resume = true;
     } else {
-      const { refreshKeptStage3 } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js');
-      const prepared = await refreshKeptStage3(project, moduleName, redo);
+      const { refreshKeptStage3, decisionEntityNames, releaseEntityDecisions } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js');
+      const knownEntities = await decisionEntityNames(project, moduleName);
+      const entityRedo = redo.filter(name => knownEntities.has(name));
+      const bodyNames = redo.filter(name => !knownEntities.has(name));
+      if (bodyNames.length === 0 && entityRedo.length === 0) {
+        throw new Error(`redo names a unit that is not in the map: ${redo.join(', ')}`);
+      }
+      // Body names first: the refresh reads the decisions still on disk. An entity name is not a body.
+      const prepared = bodyNames.length > 0
+        ? await refreshKeptStage3(project, moduleName, bodyNames)
+        : { redo: [] as string[], paths: [] as string[], written: [] as Array<{ path: string; content: string }>, notes: [] as string[] };
       const drop = new Set(prepared.redo);
+      if (entityRedo.length > 0) {
+        await releaseEntityDecisions(project, moduleName, entityRedo);
+        for (const name of entityRedo) drop.add(name);
+        drop.add('decisions');
+      }
       for (const rel of prepared.paths) {
         if (await deleteRel(project, moduleName, rel)) removed.push(rel);
       }

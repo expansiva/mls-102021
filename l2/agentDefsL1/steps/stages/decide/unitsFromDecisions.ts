@@ -344,7 +344,7 @@ function requestPack(request: EndpointRequest4, ruleById: ReadonlyMap<string, Ca
     wants: request.wants,
     rules: request.rules.map(ruleId => ({ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' })),
     computed: request.computed.map(item => ({ leaf: item.leaf, rules: item.rules, from: item.from, how: item.how })),
-    interpretations: request.interpretations.map(item => ({ reading: item.reading, basedOn: item.basedOn })),
+    interpretations: [],
     gaps: request.gaps.map(item => ({ what: item.what, basedOn: item.basedOn })),
     mustCall: request.mustCall,
   };

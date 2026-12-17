@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.ts" enhancement="_blank"/>
 
-import type { L1Gap, L1Interpretation, L1NeedComputed, L1NeedDest, L1NeedSlice } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import type { L1Gap, L1NeedComputed, L1NeedDest, L1NeedSlice } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 /** One request read from an endpoint def the previous stage wrote. Absent fields stay empty. */
 export interface EndpointRequest4 {
@@ -14,7 +14,8 @@ export interface EndpointRequest4 {
   rules: string[];
   candidateRules: string[];
   computed: L1NeedComputed[];
-  interpretations: L1Interpretation[];
+  /** Stage 3 may still write these on the endpoint. Stage 4 does not read them: a rule is read once, on its internal. */
+  interpretations: [];
   gaps: L1Gap[];
   mustCall: string[];
   purpose: string;
@@ -70,7 +71,7 @@ function readNeed(need: Record<string, unknown>, routeId: string, kind: 'qry' | 
     rules: strings(need.rules),
     candidateRules: strings(need.candidateRules),
     computed: readComputed(need.computed),
-    interpretations: readInterpretations(need.interpretations),
+    interpretations: [],
     gaps,
     mustCall: strings(need.mustCall),
     purpose: text(need.purpose),
@@ -108,14 +109,6 @@ function readComputed(value: unknown): L1NeedComputed[] {
   return value.map(item => {
     const row = record(item);
     return { leaf: text(row.leaf), rules: strings(row.rules), from: strings(row.from), how: text(row.how) };
-  });
-}
-
-function readInterpretations(value: unknown): L1Interpretation[] {
-  if (!Array.isArray(value)) return [];
-  return value.map(item => {
-    const row = record(item);
-    return { reading: text(row.reading), basedOn: strings(row.basedOn), cause: text(row.cause) };
   });
 }
 

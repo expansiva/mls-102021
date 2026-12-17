@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
-import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
-import { USECASE_STAGE_CALL_LIMIT, USECASE_STAGE_COST_LIMIT, renderDef } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
+import { bindStageRunner, sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+import { USECASE_STAGE_CALL_LIMIT, USECASE_STAGE_COST_LIMIT, openDecisionBodies, renderDef } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
 import type { MappedUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 import type { StageUsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
 
@@ -341,7 +341,7 @@ test('d1_482 s3: two refusals stop the stage and keep what was already written',
 });
 
 test('d1_482 s3: the cost ceiling stops before the model call', async () => {
-  assert.equal(USECASE_STAGE_COST_LIMIT, 4.5);
+  assert.equal(USECASE_STAGE_COST_LIMIT, 5.0);
   assert.equal(USECASE_STAGE_CALL_LIMIT, 60);
   const host = installStudio();
   l4(host.files);
@@ -535,9 +535,9 @@ test('d1_484 s10 r2: a business prompt lists the signature of a written module r
   const prompt = ready.find((intent): intent is mls.msg.AgentIntentPromptReady => intent.type === 'prompt_ready');
   const human = prompt?.humanPrompt ?? '';
   const lines = human.split('\n');
-  assert.equal(lines.includes(`earlyRule output: ${JSON.stringify(earlyOutput)}`), true);
-  assert.equal(lines.some(line => line.startsWith('earlyRule input:')), false);
-  assert.equal(lines.includes(`lateRule input: ${JSON.stringify(lateInput)} output: ${JSON.stringify(lateOutput)}`), true);
+  assert.equal(lines.includes(`earlyRule input: ${JSON.stringify(earlyInput)} output: ${JSON.stringify(earlyOutput)} returns passed (boolean, always present)`), true);
+  assert.equal(lines.filter(line => line.startsWith('earlyRule ')).length, 1);
+  assert.equal(lines.includes(`lateRule input: ${JSON.stringify(lateInput)} output: ${JSON.stringify(lateOutput)} returns ok (boolean, always present)`), true);
   assert.equal(lines.filter(line => line.startsWith('lateRule ')).length, 1);
 });
 
@@ -569,3 +569,152 @@ test('renderDef writes serves as endpoint, needId and args', () => {
 function defText(body: unknown): string {
   return `export const definition = ${JSON.stringify(body, null, 2)} as const;\n`;
 }
+
+test('s15 r2: renderDef keeps in rules.calls only the rules the answer calls', () => {
+  const unit: MappedUsecaseUnit = {
+    name: 'listItems',
+    artifactType: 'l1Usecase',
+    rules: { applies: [], calls: ['earlyRule', 'lateRule'] },
+    scopes: [],
+    events: [],
+    dependencies: [],
+    package: '',
+    routes: ['desk.ping'],
+    serves: ['desk.ping#list:Item'],
+    serveRoutes: { 'desk.ping#list:Item': 'desk.ping' },
+  };
+  const answer: StageUsecaseAnswer = { ...emptyAnswer(), calls: [{ usecase: 'earlyRule', args: ['id'] }] };
+  const text = renderDef(PROJECT, MODULE, unit, answer, []);
+  assert.match(text, /"calls": \[\s*"earlyRule"\s*\]/u);
+  assert.doesNotMatch(text, /"lateRule"/u);
+});
+
+function bodyFile(name: string, needIds: string[]): string {
+  return defText({
+    artifactType: 'l1Usecase',
+    name,
+    serves: needIds.map(needId => ({ endpoint: 'desk.ping', needId, args: {} })),
+    input: [], output: [], reads: [], writes: [], calls: [], checks: [], computes: [], errors: [], transaction: false,
+  });
+}
+
+function twoNeeds(): string {
+  return wrap(JSON.stringify({
+    artifactType: 'l1Endpoint',
+    routes: [{
+      route: 'shelf.desk.ping', kind: 'qry', gaps: [],
+      needs: [
+        { needId: 'desk.ping#list:Item', entity: 'Item', slice: 'list', rules: [], mustCall: [], wants: [], params: [] },
+        { needId: 'desk.ping#record:Item', entity: 'Item', slice: 'record', rules: [], mustCall: [], wants: [], params: [] },
+      ],
+    }],
+  }));
+}
+
+test('s15b: /stage 4 redo accepts an entity and refuses an unknown name', async () => {
+  const host = installStudio();
+  l4(host.files);
+  await recorded(host.files, ERRORS, PORTS, { unitsDone: ['Bin', 'Item', 'decisions', 'ping'], complete: true });
+  const kept = 'kept-body';
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'ping', extension: '.defs.ts' }, kept);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
+    generatedBy: 'agentDefsL1', module: MODULE, stage: 'usecases', units: [], cost: 1.25, calls: 3, notes: [],
+    decisions: [
+      { key: 'desk.ping#list:Item~2', kind: 'new', usecase: 'ping', calls: [], reason: 'item' },
+      { key: 'desk.ping#record:Bin', kind: 'new', usecase: 'other', calls: [], reason: 'bin' },
+    ],
+    task: 'task-1', taskCalls: 0, queue: [], deferred: [],
+  })}\n`);
+  const seen: string[][] = [];
+  const restore = bindStageRunner(4, async request => {
+    seen.push([...request.unitsDone]);
+    return { files: [], units: ['Bin', 'Item'], finishedUnits: ['Bin'] };
+  });
+  try {
+    const agent = createAgent();
+    const ctx = context();
+    const command = `@@agentDefsL1 ${MODULE} /stage 4 redo Item`;
+    const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+    const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
+    assert.ok(stepIntent);
+    const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent.step as mls.msg.AIAgentStep, 1);
+    assert.equal(prepared.find(intent => intent.type === 'update-status')?.status, 'completed');
+    assert.deepEqual(seen[0], ['Bin', 'ping']);
+    const decisions = (report(host.files) as { decisions?: Array<{ key: string }>; cost: number }).decisions ?? [];
+    assert.deepEqual(decisions.map(row => row.key), ['desk.ping#record:Bin']);
+    assert.equal((report(host.files) as { cost: number }).cost, 1.25);
+    const pingFile = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'ping', extension: '.defs.ts' })];
+    assert.equal(pingFile.status, 'changed');
+    assert.equal(pingFile.content, kept);
+    const unknown = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 4 redo NoSuch`);
+    const unknownStep = unknown.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
+    assert.ok(unknownStep);
+    const refused = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), unknownStep.step as mls.msg.AIAgentStep, 2);
+    assert.match(refused.find(intent => intent.type === 'update-status')?.traceMsg || '', /redo names a unit that is not in the map: NoSuch/u);
+  } finally {
+    restore();
+  }
+});
+
+test('s15b: a renamed body leaves and a body whose serves changed returns to the queue', async () => {
+  const host = installStudio();
+  l4(host.files);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'desk', extension: '.defs.ts' }, twoNeeds());
+  const showOne = bodyFile('showOne', ['desk.ping#list:Item']);
+  const showTwo = bodyFile('showTwo', ['desk.ping#record:Item']);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'showOne', extension: '.defs.ts' }, showOne);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'showTwo', extension: '.defs.ts' }, showTwo);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'goneRule', extension: '.defs.ts' }, defText({ artifactType: 'l1RuleUsecase', name: 'goneRule' }));
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases/scopes`, shortName: 'oldGrant', extension: '.defs.ts' }, defText({ artifactType: 'l1ScopeUsecase', name: 'oldGrant' }));
+  const doc = {
+    module: MODULE,
+    stages: [{
+      n: 4,
+      files: [
+        { path: 'layer_2_application/usecases/showOne.defs.ts', sha256: 'a' },
+        { path: 'layer_2_application/usecases/showTwo.defs.ts', sha256: 'b' },
+        { path: 'layer_2_application/usecases/goneRule.defs.ts', sha256: 'c' },
+        { path: 'layer_2_application/usecases/scopes/oldGrant.defs.ts', sha256: 'd' },
+      ],
+      finishedAt: 't',
+      unitsDone: ['Item', 'decisions', 'goneRule', 'scope:oldGrant', 'showOne', 'showTwo'],
+      complete: true,
+    }],
+  };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc)}\n`);
+  const renamed = [
+    { key: 'desk.ping#list:Item', kind: 'new', usecase: 'showOne', calls: [], reason: 'same' },
+    { key: 'desk.ping#record:Item', kind: 'new', usecase: 'showThree', calls: [], reason: 'renamed' },
+  ];
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
+    generatedBy: 'agentDefsL1', module: MODULE, stage: 'usecases', units: [], cost: 2, calls: 4, notes: ['kept'], decisions: renamed,
+    task: 'task-1', taskCalls: 0, queue: [], deferred: [],
+  })}\n`);
+  const step = await openDecisionBodies(PROJECT, MODULE);
+  assert.equal(JSON.parse(step?.prompt || '{}').unit, 'showThree');
+  assert.deepEqual(JSON.parse(step?.prompt || '{}').queue, ['showThree']);
+  const showOneFile = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'showOne', extension: '.defs.ts' })];
+  assert.equal(showOneFile.status, 'changed');
+  assert.equal(showOneFile.content, showOne);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'showTwo', extension: '.defs.ts' })].status, 'deleted');
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'goneRule', extension: '.defs.ts' })].status, 'deleted');
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases/scopes`, shortName: 'oldGrant', extension: '.defs.ts' })].status, 'deleted');
+  const stage = stagesDoc(host.files).stages.find(item => item.n === 4);
+  assert.deepEqual(stage?.unitsDone, ['Item', 'decisions', 'showOne'].sort((a, b) => a.localeCompare(b, 'en')));
+  assert.deepEqual(stage?.files.map(file => file.path), ['layer_2_application/usecases/showOne.defs.ts']);
+  const notes = (report(host.files) as { notes: string[] }).notes;
+  assert.equal(notes.includes('stale body removed: showTwo'), true);
+  assert.equal(notes.includes('stale body removed: goneRule'), true);
+  assert.equal(notes.includes('stale body removed: scope:oldGrant'), true);
+  assert.equal((report(host.files) as { cost: number }).cost, 2);
+
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
+    generatedBy: 'agentDefsL1', module: MODULE, stage: 'usecases', units: [], cost: 2, calls: 4, notes: [],
+    decisions: [{ key: 'desk.ping#list:Item', kind: 'new', usecase: 'showOne', calls: [], reason: 'both' }, { key: 'desk.ping#record:Item', kind: 'new', usecase: 'showOne', calls: [], reason: 'both' }],
+    task: 'task-1', taskCalls: 0, queue: [], deferred: [],
+  })}\n`);
+  const again = await openDecisionBodies(PROJECT, MODULE);
+  assert.deepEqual(JSON.parse(again?.prompt || '{}').queue, ['showOne']);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'showOne', extension: '.defs.ts' })].status, 'deleted');
+  assert.equal(stagesDoc(host.files).stages.find(item => item.n === 4)?.unitsDone?.includes('showOne'), false);
+});

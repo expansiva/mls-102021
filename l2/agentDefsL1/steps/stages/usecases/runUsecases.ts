@@ -34,7 +34,7 @@ import {
 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
 
 /** Hard stop before the next model call of stage 4. Read by the stage 4 hooks. */
-export const USECASE_STAGE_COST_LIMIT = 4.5;
+export const USECASE_STAGE_COST_LIMIT = 5.0;
 
 /** Model calls of one stage 4 task. */
 export const USECASE_STAGE_CALL_LIMIT = 60;
@@ -394,18 +394,51 @@ export async function markStage4Done(project: number, moduleName: string, name: 
   await writeStages(project, moduleName, doc);
 }
 
+/** Entity of a decision key: the text after `:`, without a `~N` suffix. */
+export function entityOfDecisionKey(key: string): string {
+  const colon = key.lastIndexOf(':');
+  const after = colon < 0 ? '' : key.slice(colon + 1);
+  return after.replace(/~\d+$/u, '');
+}
+
+/** Entity names stored on the stage 4 decisions. */
+export async function decisionEntityNames(project: number, moduleName: string): Promise<Set<string>> {
+  const report = await readReport(project, moduleName);
+  const names = new Set<string>();
+  for (const row of report?.stage === 'usecases' ? report.decisions ?? [] : []) {
+    const entity = entityOfDecisionKey(row.key);
+    if (entity) names.add(entity);
+  }
+  return names;
+}
+
+/** Drops the decision rows of these entities. Bodies, files and cost stay. */
+export async function releaseEntityDecisions(project: number, moduleName: string, entities: readonly string[]): Promise<void> {
+  const drop = new Set(entities);
+  const report = await readReport(project, moduleName);
+  if (!report) return;
+  const decisions = (report.decisions ?? []).filter(row => !drop.has(entityOfDecisionKey(row.key)));
+  await writeReport(project, moduleName, { ...blankReport(moduleName, report), decisions });
+}
+
 /** Writes the body queue from the accepted decisions and plants the first body step. */
 export async function openDecisionBodies(project: number, moduleName: string): Promise<mls.msg.AIAgentStep | undefined> {
   const loaded = await load(project, moduleName);
+  const removed = await dropStaleBodies(project, moduleName, loaded.units);
   const names = loaded.units.map(unit => unit.name);
   const prior = await readReport(project, moduleName);
+  const stage = (await readStages(project, moduleName)).stages.find(item => item.n === 4);
+  const done = new Set(stage?.unitsDone ?? []);
+  const queue = names.filter(name => !done.has(name));
+  const notes = removed.map(name => `stale body removed: ${name}`);
   await writeReport(project, moduleName, {
     ...blankReport(moduleName, prior),
     stage: 'usecases',
-    queue: names,
+    notes: mergeNotes(prior?.notes ?? [], notes),
+    queue,
   });
   await markStage4Done(project, moduleName, DECISIONS_UNIT);
-  const first = names[0];
+  const first = queue[0];
   if (!first) return undefined;
   return usecaseStep({
     project,
@@ -415,9 +448,50 @@ export async function openDecisionBodies(project: number, moduleName: string): P
     cost: 0,
     errors: [],
     previousAnswer: '',
-    queue: names,
+    queue,
     deferred: prior?.deferred ?? [],
   });
+}
+
+/** Deletes a written body the new decisions no longer name, or whose `serves` need ids changed. */
+async function dropStaleBodies(project: number, moduleName: string, units: readonly MappedUsecaseUnit[]): Promise<string[]> {
+  const byName = new Map(units.map(unit => [unit.name, unit]));
+  const removed: string[] = [];
+  const paths: string[] = [];
+  for (const file of levelFiles(project, 1, moduleName)) {
+    const rel = relative(moduleName, file);
+    if (!rel.startsWith(`${USECASE_FOLDER}/`) || !rel.endsWith('.defs.ts')) continue;
+    const base = rel.slice(USECASE_FOLDER.length + 1, -'.defs.ts'.length);
+    const name = base.startsWith('scopes/') ? `scope:${base.slice('scopes/'.length)}` : base;
+    const unit = byName.get(name);
+    const parsed = parseDef(await readText(file));
+    const recorded = servesFromDef(parsed?.serves) ?? [];
+    const wanted = new Set(unit?.serves ?? []);
+    const servesDiffer = recorded.length > 0 && !sameIds(recorded.map(row => row.key), wanted);
+    if (unit && !servesDiffer) continue;
+    const { deleteFile } = await import('/_102027_/l2/libStor.js');
+    await deleteFile(file as unknown as mls.stor.IFileInfo);
+    removed.push(name);
+    paths.push(rel);
+  }
+  if (removed.length === 0) return removed;
+  const doc = await readStages(project, moduleName);
+  const stage = doc.stages.find(item => item.n === 4);
+  if (stage) {
+    const drop = new Set(removed);
+    const gone = new Set(paths);
+    stage.files = stage.files.filter(file => !gone.has(file.path));
+    stage.unitsDone = (stage.unitsDone ?? []).filter(id => !drop.has(id));
+    stage.complete = false;
+    stage.finishedAt = new Date().toISOString();
+    await writeStages(project, moduleName, doc);
+  }
+  return removed.sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+function sameIds(recorded: readonly string[], wanted: ReadonlySet<string>): boolean {
+  if (recorded.length !== wanted.size) return false;
+  return recorded.every(id => wanted.has(id));
 }
 
 async function load(project: number, moduleName: string): Promise<{ inventory: ModuleInventory; catalog: UsecaseCatalog; units: MappedUsecaseUnit[] }> {
@@ -491,18 +565,23 @@ async function gateFacts(
   const facts = catalogFactsOf(catalog);
   const ruleUsecases = units.filter(item => item.artifactType === 'l1RuleUsecase').map(item => item.name);
   const served = unit.artifactType === 'l1Usecase' ? await servedOf(project, moduleName, unit.serves ?? []) : undefined;
-  const calleeInputs: Record<string, Array<{ name: string; type: string }>> = {};
+  const calleeInputs: Record<string, Array<{ name: string; type: string; required?: boolean }>> = {};
+  const calleeOutputs: Record<string, Array<{ name: string; required: boolean }>> = {};
+  const calleeCheckCounts: Record<string, number> = {};
   for (const item of units) {
     if (item.artifactType !== 'l1RuleUsecase' && item.artifactType !== 'l1ScopeUsecase') continue;
     const text = await readRel(project, moduleName, unitRel(item));
     if (text === undefined) continue;
     const key = item.artifactType === 'l1ScopeUsecase' ? `scope:${item.grant ?? item.name}` : item.name;
     calleeInputs[key] = inputFields(text);
+    calleeOutputs[key] = outputFields(text);
+    calleeCheckCounts[key] = checkCount(text);
   }
   return {
     ports: (facts?.ports ?? []).flatMap(port => port.functions.map(fn => ({
       port: port.port,
       function: fn.name,
+      params: fn.params.map(param => ({ name: param.name, type: param.type, ...(param.optional ? { optional: true } : {}) })),
       ...(fn.writeFields ? { writeFields: fn.writeFields } : {}),
     }))),
     unitPorts: portsForEntity(facts?.entities ?? [], (facts?.ports ?? []).map(port => port.port), unit.entity ?? ''),
@@ -515,6 +594,8 @@ async function gateFacts(
     internalRules: ruleUsecases,
     derivedFields: inventory.entities.flatMap(entity => entity.fields.filter(field => field.derived).map(field => field.path)),
     calleeInputs,
+    calleeOutputs,
+    calleeCheckCounts,
   };
 }
 
@@ -542,15 +623,29 @@ async function servedOf(project: number, moduleName: string, keys: readonly stri
   return withoutScopeRules(served, report?.stage === 'usecases' ? report.decisions ?? [] : []);
 }
 
-function inputFields(text: string): Array<{ name: string; type: string }> {
+function inputFields(text: string): Array<{ name: string; type: string; required?: boolean }> {
+  return bodyFields(text, 'input');
+}
+
+function outputFields(text: string): Array<{ name: string; required: boolean }> {
+  return bodyFields(text, 'output').map(field => ({ name: field.name, required: field.required !== false }));
+}
+
+function checkCount(text: string): number {
   const parsed = parseDef(text);
-  if (!Array.isArray(parsed?.input)) return [];
-  const fields: Array<{ name: string; type: string }> = [];
-  for (const item of parsed.input) {
+  return Array.isArray(parsed?.checks) ? parsed.checks.length : 0;
+}
+
+function bodyFields(text: string, key: 'input' | 'output'): Array<{ name: string; type: string; required?: boolean }> {
+  const parsed = parseDef(text);
+  const list = parsed?.[key];
+  if (!Array.isArray(list)) return [];
+  const fields: Array<{ name: string; type: string; required?: boolean }> = [];
+  for (const item of list) {
     if (!item || typeof item !== 'object') continue;
     const row = item as Record<string, unknown>;
     if (typeof row.name !== 'string' || typeof row.type !== 'string') continue;
-    fields.push({ name: row.name, type: row.type });
+    fields.push({ name: row.name, type: row.type, ...(row.required === false ? { required: false } : {}) });
   }
   return fields;
 }
@@ -605,9 +700,23 @@ async function writtenBodies(project: number, moduleName: string, names: readonl
     const rel = usecaseRel(name);
     const text = await readRel(project, moduleName, rel);
     if (text === undefined) continue;
-    lines.push(`${name} output: ${listOf(text, 'output')}`);
+    // A rule internal is described by its signature only: never its sentence, `when`, formula or checks.
+    lines.push(name.startsWith('scope:') ? `${name} output: ${listOf(text, 'output')}` : ruleSignature(name, text));
   }
   return lines;
+}
+
+/** One line for a callable rule internal: its name, input and output, and what the output returns. Built from the written def. */
+function ruleSignature(name: string, text: string): string {
+  return `${name} input: ${listOf(text, 'input')} output: ${listOf(text, 'output')} ${returnsLine(text)}`;
+}
+
+function returnsLine(text: string): string {
+  const output = parseDef(text)?.output;
+  const fields = Array.isArray(output) ? output.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object') : [];
+  if (fields.length === 0) return 'returns nothing; it only checks';
+  const parts = fields.map(field => `${String(field.name)} (${String(field.type)}, ${field.required === false ? 'may be absent' : 'always present'})`);
+  return `returns ${parts.join('; ')}`;
 }
 
 /** Signatures of module rule use cases already written, except those `rules.calls` already lists. */
@@ -623,7 +732,7 @@ async function moduleRuleSignatures(
     if (item.artifactType !== 'l1RuleUsecase' || skip.has(item.name)) continue;
     const text = await readRel(project, moduleName, usecaseRel(item.name));
     if (text === undefined) continue;
-    lines.push(`${item.name} input: ${listOf(text, 'input')} output: ${listOf(text, 'output')}`);
+    lines.push(ruleSignature(item.name, text));
   }
   return lines;
 }
@@ -659,7 +768,7 @@ export function renderDef(project: number, moduleName: string, unit: MappedUseca
     schemaVersion: STAGE_USECASE_SCHEMA,
     artifactType: unit.artifactType,
     name: scope ? (unit.grant ?? unit.name) : unit.name,
-    rules: unit.rules,
+    rules: { ...unit.rules, calls: unit.rules.calls.filter(name => answer.calls.some(call => call.usecase === name)) },
     scopes: unit.scopes,
     events: unit.events,
     dependencies: dependencies.map(path => qualifyDependency(project, moduleName, path)),
