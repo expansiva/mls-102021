@@ -19,7 +19,7 @@ A rule in `rules.calls` enters only by calling its internal use case. A grant in
 
 On an `l1Usecase`, each parameter whose destination is `filter`, `identity` or `writeField` on each served request becomes an `input` and an entry of `serves[].args` (`param` is the parameter name, `input` is the input name). One input may serve parameters of several requests. `serves[].key` is the request key. An internal use case (`l1RuleUsecase`, `l1ScopeUsecase`) sends `serves` as `[]`.
 
-`calls[].usecase` is a name from `rules.calls`, `scopes`, or an `l1RuleUsecase` of the module. When a rule you apply depends on a value an internal rule use case computes, call it; do not copy its calculation.
+`calls[].usecase` is a name from `rules.calls`, `scopes`, or an `l1RuleUsecase` of the module. `calls[].args` lists the input names of the called use case, each one exactly as the called use case names it, and all of its required inputs; the value of each comes from your own `input` or `reads`. When a rule you apply depends on a value an internal rule use case computes, call it; do not copy its calculation.
 
 `computes.from` is a rule id from `applies`, the name of a use case this answer calls, or `default:<field>` for the L4 default of a write field. On an `l1RuleUsecase`, `from` is the rule id of that unit. Do not use `default:` for the value the rule itself computes.
 

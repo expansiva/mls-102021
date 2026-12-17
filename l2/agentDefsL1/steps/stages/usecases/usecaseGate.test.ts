@@ -551,7 +551,7 @@ test('stage 4 conferences (a) (b) (c) (f): one pass and one refusal each', () =>
   const wrongArgs = { ...covered, calls: [{ usecase: 'scope:seeOwn', args: ['id'] }, { usecase: 'sharedLimit', args: [] }] };
   unit.rules = { applies: [], calls: ['sharedLimit'] };
   const argErrors = checkStageUsecase(unit, passFacts, wrongArgs);
-  assert.equal(argErrors.some(line => line === 'call scope:seeOwn arg id is not an input of scope:seeOwn'), true, argErrors.join('; '));
+  assert.equal(argErrors.some(line => line === 'call scope:seeOwn arg id is not an input of scope:seeOwn; args are the input names of the called use case: records'), true, argErrors.join('; '));
   assert.equal(argErrors.some(line => line === 'call scope:seeOwn misses records'), true, argErrors.join('; '));
 
   const copied = { ...covered, checks: [{ code: 'sharedLimit', category: 'ruleViolation', when: 'the limit is past' }, ...covered.checks] };
@@ -712,7 +712,7 @@ test('round 5 bodies are refused by (a), (b) and (c)', () => {
     fixedCodes: ['NOT_FOUND'],
     calleeInputs: { 'scope:consultarVeiculosAtribuidos': scopeInput },
   }, answerOf(readBody));
-  assert.equal(readErrors.some(line => line === 'call scope:consultarVeiculosAtribuidos arg id is not an input of scope:consultarVeiculosAtribuidos'), true, readErrors.join('; '));
+  assert.equal(readErrors.some(line => line.startsWith('call scope:consultarVeiculosAtribuidos arg id is not an input of scope:consultarVeiculosAtribuidos;')), true, readErrors.join('; '));
   assert.equal(readErrors.some(line => line === 'call scope:consultarVeiculosAtribuidos misses records'), true, readErrors.join('; '));
 });
 

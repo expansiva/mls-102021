@@ -510,7 +510,7 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
       const names = new Set(inputs.map(input => input.name));
       const passed = new Set(call.args);
       for (const arg of call.args) {
-        if (!names.has(arg)) errors.push(`call ${call.usecase} arg ${arg} is not an input of ${call.usecase}`);
+        if (!names.has(arg)) errors.push(`call ${call.usecase} arg ${arg} is not an input of ${call.usecase}; args are the input names of the called use case: ${[...names].join(', ')}`);
       }
       for (const input of inputs) {
         if (!passed.has(input.name)) errors.push(`call ${call.usecase} misses ${input.name}`);
