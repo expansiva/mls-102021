@@ -513,6 +513,7 @@ async function gateFacts(
     moduleName: facts?.moduleName,
     ...(served ? { served } : {}),
     internalRules: ruleUsecases,
+    derivedFields: inventory.entities.flatMap(entity => entity.fields.filter(field => field.derived).map(field => field.path)),
     calleeInputs,
   };
 }
@@ -531,6 +532,7 @@ async function servedOf(project: number, moduleName: string, keys: readonly stri
       key: request.key,
       params: request.params.map(param => ({ name: param.name, dest: param.dest })),
       rules: request.rules,
+      computedRules: [...new Set(request.computed.flatMap(item => item.rules))],
       mustCall: request.mustCall,
       entity: request.entity,
       slice: request.slice,

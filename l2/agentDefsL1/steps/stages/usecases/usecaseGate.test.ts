@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import { readEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
 import type { StageUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 import {
   WRITE_STAGE_USECASE_PARAMETERS,
@@ -713,4 +714,97 @@ test('round 5 bodies are refused by (a), (b) and (c)', () => {
   }, answerOf(readBody));
   assert.equal(readErrors.some(line => line === 'call scope:consultarVeiculosAtribuidos arg id is not an input of scope:consultarVeiculosAtribuidos'), true, readErrors.join('; '));
   assert.equal(readErrors.some(line => line === 'call scope:consultarVeiculosAtribuidos misses records'), true, readErrors.join('; '));
+});
+
+test('s12: a compute of a derived field passes only with a rule the served requests link; never by name', () => {
+  const served: StageUsecaseServed = { key: 'shelf.desk.saveItem', params: [], rules: [], computedRules: [], mustCall: [], entity: 'Item', slice: 'list' };
+  const base: StageUsecaseGateFacts = { ...facts(), served: [served], derivedFields: ['details.card.email'], moduleRuleIds: ['titleRule', 'sharedLimit', 'emailRule'] };
+  const unit = routeUnit();
+  unit.rules = { applies: [], calls: [] };
+  unit.scopes = [];
+  const answer = quiet(good());
+  answer.calls = [];
+  answer.input = [{ name: 'id', type: 'string', required: true }];
+  answer.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['id'] }];
+  answer.writes = [];
+  answer.transaction = false;
+  answer.output = [{ name: 'email', type: 'string', required: false }];
+  answer.computes = [{ field: 'email', from: 'default:email', formula: 'email stays empty' }];
+  const refused = checkStageUsecase(unit, base, answer);
+  assert.equal(refused.some(line => line.includes('compute email is a derived field and no rule linked')), true, refused.join('; '));
+
+  const linkedUnit = routeUnit();
+  linkedUnit.rules = { applies: ['emailRule'], calls: [] };
+  linkedUnit.scopes = [];
+  const linkedFacts: StageUsecaseGateFacts = { ...base, served: [{ ...served, rules: ['emailRule'] }] };
+  const accepted = quiet(good());
+  accepted.calls = [];
+  accepted.input = [{ name: 'id', type: 'string', required: true }];
+  accepted.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['id'] }];
+  accepted.writes = [];
+  accepted.transaction = false;
+  accepted.output = [{ name: 'email', type: 'string', required: false }];
+  accepted.computes = [{ field: 'email', from: 'emailRule', formula: 'the card email per the rule' }];
+  const passes = checkStageUsecase(linkedUnit, linkedFacts, accepted);
+  assert.equal(passes.some(line => line.includes('derived field')), false, passes.join('; '));
+
+  const viaComputed: StageUsecaseGateFacts = { ...base, served: [{ ...served, computedRules: ['emailRule'] }] };
+  const computedUnit = routeUnit();
+  computedUnit.rules = { applies: ['emailRule'], calls: [] };
+  computedUnit.scopes = [];
+  const computedPass = checkStageUsecase(computedUnit, viaComputed, accepted);
+  assert.equal(computedPass.some(line => line.includes('derived field')), false, computedPass.join('; '));
+
+  const notDerived: StageUsecaseGateFacts = { ...base, derivedFields: ['details.card.other'] };
+  const plain = checkStageUsecase(unit, notDerived, answer);
+  assert.equal(plain.some(line => line.includes('derived field')), false, 'a field the L4 does not mark derived is not checked here');
+});
+
+test('s12: the two general sentences are in the body prompt', () => {
+  assert.match(PROMPT, /A value the L4 does not give is absent; never invent a value for it \(no zero or empty default\)\./u);
+  assert.match(PROMPT, /A field marked derived with no rule in the L4 that computes it is returned absent; do not compute it and do not read it from another source\./u);
+});
+
+test('s12: the derived field of a stage 3 request with no rule linked is refused, and passes with a linked rule (real stage 3 def of round 8)', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const stage3 = readFileSync(path.join(here, 'fixtures', 'stage3_925bf81f', 'inicio_gestor.defs.ts'), 'utf8');
+  const request = readEndpointRequests([{ path: 'layer_1_external/http_controllers/inicio_gestor.defs.ts', text: stage3 }])
+    .find(item => item.key === 'inicio_gestor.resumoFrota#list:Motorista');
+  assert.ok(request);
+  assert.deepEqual(request.rules, []);
+  const inventory = inventoryFromFiles(readTree(path.join(here, '..', 'endpoints', 'fixtures', 'frota')));
+  const derivedFields = inventory.entities.flatMap(entity => entity.fields.filter(field => field.derived).map(field => field.path));
+  assert.ok(derivedFields.some(field => field.endsWith('loginEmail')));
+  const served: StageUsecaseServed = {
+    key: request.key,
+    params: request.params.map(param => ({ name: param.name, dest: param.dest ?? '' })),
+    rules: request.rules,
+    computedRules: request.computed.flatMap(item => item.rules),
+    mustCall: request.mustCall,
+    entity: request.entity,
+    slice: request.slice,
+  };
+  const unit = routeUnit();
+  unit.name = 'listItems';
+  unit.serves = [request.key];
+  unit.rules = { applies: [], calls: [] };
+  unit.scopes = [];
+  const gateFacts: StageUsecaseGateFacts = { ...facts(), served: [served], derivedFields };
+  const answer = quiet(good());
+  answer.calls = [];
+  answer.input = [{ name: 'id', type: 'string', required: true }];
+  answer.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['id'] }];
+  answer.writes = [];
+  answer.transaction = false;
+  answer.output = [{ name: 'loginEmail', type: 'string', required: false }];
+  answer.computes = [{ field: 'loginEmail', from: 'default:loginEmail', formula: 'the login email from the identity' }];
+  const refused = checkStageUsecase(unit, gateFacts, answer);
+  assert.equal(refused.some(line => line.includes('compute loginEmail is a derived field and no rule linked')), true, refused.join('; '));
+  const linkedUnit = routeUnit();
+  linkedUnit.name = 'listItems';
+  linkedUnit.serves = [request.key];
+  linkedUnit.rules = { applies: ['emailRule'], calls: [] };
+  linkedUnit.scopes = [];
+  const linked = checkStageUsecase(linkedUnit, { ...gateFacts, served: [{ ...served, rules: ['emailRule'] }], moduleRuleIds: [...gateFacts.moduleRuleIds, 'emailRule'] }, { ...answer, computes: [{ field: 'loginEmail', from: 'emailRule', formula: 'the login email per the rule' }] });
+  assert.equal(linked.some(line => line.includes('derived field')), false, linked.join('; '));
 });

@@ -236,6 +236,8 @@ export interface StageUsecaseServed {
   key: string;
   params: readonly StageUsecaseServedParam[];
   rules: readonly string[];
+  /** Rules the request lists in its `computed` entries (the stage 3 answer). They are linked to the request too. */
+  computedRules?: readonly string[];
   mustCall: readonly string[];
   entity: string;
   slice: string;
@@ -267,6 +269,8 @@ export interface StageUsecaseGateFacts {
   moduleName?: string;
   /** Requests this use case serves. Omitted facts skip the coverage checks. */
   served?: readonly StageUsecaseServed[];
+  /** Paths of the fields the L4 marks `derived`. Omitted facts skip the derived check. */
+  derivedFields?: readonly string[];
   /** Rule ids that have an internal use case. Omitted facts skip the copy check. */
   internalRules?: readonly string[];
   /** Inputs of internal use cases already written, keyed by the call name. Omitted facts skip the argument check. */
@@ -441,6 +445,20 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
       errors.push(`compute ${compute.field} from ${compute.from} must be an applies rule, a called use case, or default:<field>`);
     }
   }
+  if (facts.derivedFields && facts.served && unit.artifactType === 'l1Usecase') {
+    // "The derived field has a rule" is what stage 3 linked to the served requests, never a match by name.
+    const linked = new Set<string>([
+      ...facts.served.flatMap(request => [...request.rules, ...(request.computedRules ?? [])]),
+      ...unit.rules.applies,
+      ...unit.rules.calls,
+    ]);
+    for (const compute of answer.computes) {
+      if (!isDerivedField(compute.field, facts.derivedFields)) continue;
+      if (!linked.has(compute.from)) {
+        errors.push(`compute ${compute.field} is a derived field and no rule linked to the served requests computes it (from ${compute.from}); return the field absent, do not compute it and do not read it from another source`);
+      }
+    }
+  }
 
   refuseActorFields(answer, actorFields, errors);
 
@@ -531,6 +549,13 @@ function refuseActorFields(answer: StageUsecaseAnswer, allowed: ReadonlySet<stri
       errors.push(`actor.${field} is not on sessionActor (${listed})`);
     }
   }
+}
+
+/** The compute names a derived field of the L4: the whole path, or its last segment. */
+function isDerivedField(field: string, derived: readonly string[]): boolean {
+  const name = field.trim();
+  if (!name) return false;
+  return derived.some(path => path === name || path.split('.').at(-1) === name.split('.').at(-1));
 }
 
 function fromIsAllowed(from: string, unit: StageUsecaseUnit, answer: StageUsecaseAnswer): boolean {

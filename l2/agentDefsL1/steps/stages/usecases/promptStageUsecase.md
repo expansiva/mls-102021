@@ -34,3 +34,7 @@ Every `input` name is used in `reads[].args`, `calls[].args`, `checks[].when` or
 Every list is present. An unused list is `[]`.
 
 Do not write `artifactType`, the name, `serveMap`, `rules`, `scopes`, `grant`, `entity`, `events`, `dependencies` or `schemaVersion`. Write `serves` as the tool field above.
+
+A value the L4 does not give is absent; never invent a value for it (no zero or empty default).
+
+A field marked derived with no rule in the L4 that computes it is returned absent; do not compute it and do not read it from another source.
