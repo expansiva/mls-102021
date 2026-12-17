@@ -41,11 +41,17 @@ import {
   type StageUsecaseGateFacts,
 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
 
-/** Hard stop before the next model call. Read by the stage 3 hooks. */
-export const STAGE3_COST_LIMIT = 4;
+/** Hard stop before the next model call of stage 4. Read by the stage 4 hooks. */
+export const USECASE_STAGE_COST_LIMIT = 3.5;
 
-/** Model calls of one task. Read by the stage 3 hooks. */
-export const STAGE3_CALL_LIMIT = 40;
+/** Model calls of one stage 4 task. */
+export const USECASE_STAGE_CALL_LIMIT = 40;
+
+/** Same ceiling as `USECASE_STAGE_COST_LIMIT`. The old name stays so existing readers compile. */
+export const STAGE3_COST_LIMIT = USECASE_STAGE_COST_LIMIT;
+
+/** Same ceiling as `USECASE_STAGE_CALL_LIMIT`. */
+export const STAGE3_CALL_LIMIT = USECASE_STAGE_CALL_LIMIT;
 
 const PLAN_ID = 'stage3-usecase';
 const MAP_PLAN_ID = 'stage3-bffmap';
@@ -96,7 +102,7 @@ interface UnitRow {
   attempts: UnitAttempt[];
 }
 
-interface Stage3Report {
+export interface Stage3Report {
   generatedBy: 'agentDefsL1';
   module: string;
   units: UnitRow[];
@@ -105,6 +111,12 @@ interface Stage3Report {
   notes: string[];
   /** Accepted map. A resume that already has it does not call the model again. */
   bffMap?: BffMap;
+  /** Set on reports written by the decision start. A file without it is not this stage. */
+  stage?: 'usecases';
+  /** Candidates the filter kept, one list per request key. */
+  candidates?: Record<string, string[]>;
+  /** Accepted decisions. The body units are built from these. */
+  decisions?: Array<{ key: string }>;
   /** Step that is in flight. Cleared when the step ends. */
   openAt?: { name: string; at: number };
   /** Task that owns `taskCalls`. A new task starts that count again. */
@@ -198,8 +210,14 @@ function arrayOf<T>(value: unknown): T[] {
   return Array.isArray(value) ? value as T[] : [];
 }
 
-/** Stage 3 runner. The first unit is the BFF map. Bodies open after the map is accepted. No model call here. */
+/** Stage 4 runner. Endpoint defs open the filter and the decision. A module without them still opens the BFF map. */
 export async function runUsecasesStage3(request: StageRunRequest): Promise<StageRunResult> {
+  const stageFiles = await readStageFiles(request.project, request.moduleName);
+  const hasEndpoints = stageFiles.some(file => file.path.includes('layer_1_external/http_controllers/') && file.path.endsWith('.defs.ts'));
+  if (hasEndpoints) {
+    const { openStage4 } = await import('/_102021_/l2/agentDefsL1/steps/stages/decide/runDecide.js');
+    return openStage4(request);
+  }
   const done = new Set(request.unitsDone);
   const prior = done.size === 0 ? null : await readReport(request.project, request.moduleName);
   if (!prior?.bffMap) return openMapOrCode(request);
@@ -629,10 +647,10 @@ async function guardCall(
   const sameTask = !report?.task || report.task === taskId;
   const taskCalls = sameTask ? report?.taskCalls ?? 0 : 0;
   const cost = report?.cost ?? 0;
-  if (cost >= STAGE3_COST_LIMIT || taskCalls >= STAGE3_CALL_LIMIT) {
-    const reason = cost >= STAGE3_COST_LIMIT
-      ? `cost ${cost} reached the limit ${STAGE3_COST_LIMIT}`
-      : `calls ${taskCalls} reached the limit ${STAGE3_CALL_LIMIT}`;
+  if (cost >= USECASE_STAGE_COST_LIMIT || taskCalls >= USECASE_STAGE_CALL_LIMIT) {
+    const reason = cost >= USECASE_STAGE_COST_LIMIT
+      ? `cost ${cost} reached the limit ${USECASE_STAGE_COST_LIMIT}`
+      : `calls ${taskCalls} reached the limit ${USECASE_STAGE_CALL_LIMIT}`;
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', `stage 3 stopped before the call: ${reason}.`)];
   }
   await writeReport(project, moduleName, {
@@ -977,6 +995,9 @@ function blankReport(moduleName: string, report: Stage3Report | null): Stage3Rep
     calls: report?.calls ?? 0,
     notes: report?.notes ?? [],
     ...(report?.bffMap ? { bffMap: report.bffMap } : {}),
+    ...(report?.stage ? { stage: report.stage } : {}),
+    ...(report?.candidates ? { candidates: report.candidates } : {}),
+    ...(report?.decisions ? { decisions: report.decisions } : {}),
     ...(report?.openAt ? { openAt: report.openAt } : {}),
     task: report?.task ?? '',
     taskCalls: report?.taskCalls ?? 0,
@@ -1205,6 +1226,18 @@ function stagesInfo(project: number, moduleName: string): FileInfo {
 
 function reportInfo(project: number, moduleName: string): FileInfo {
   return { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' };
+}
+
+/** A `stage4.json` without `stage: 'usecases'` is ignored. The previous report of this file is not this stage. */
+export async function readUsecaseReport(project: number, moduleName: string): Promise<Stage3Report | null> {
+  const report = await readReport(project, moduleName);
+  if (!report || report.stage !== 'usecases') return null;
+  return report;
+}
+
+/** Writes the stage 4 report and marks it as this stage. */
+export async function writeUsecaseReport(project: number, moduleName: string, report: Stage3Report): Promise<void> {
+  await writeReport(project, moduleName, { ...report, stage: 'usecases' });
 }
 
 async function readReport(project: number, moduleName: string): Promise<Stage3Report | null> {
