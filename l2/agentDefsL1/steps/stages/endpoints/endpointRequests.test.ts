@@ -1,0 +1,166 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const FROTA = path.join(HERE, 'fixtures', 'frota');
+
+function readTree(root: string): DefsFile[] {
+  const out: DefsFile[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const full = path.join(dir, name);
+      if (statSync(full).isDirectory()) {
+        walk(full);
+        continue;
+      }
+      const rel = path.relative(root, full).split(path.sep).join('/');
+      out.push({ path: rel, text: readFileSync(full, 'utf8') });
+    }
+  };
+  walk(root);
+  return out;
+}
+
+const DRIVER_SCOPES: Record<string, string> = {
+  'inicio_motorista.listarVeiculosAtribuidos': 'consultarVeiculosAtribuidos',
+  'meus_veiculos_selecao.listarVeiculosAtribuidos': 'consultarVeiculosAtribuidos',
+  'veiculo_atribuido.listVeiculo': 'consultarVeiculosAtribuidos',
+  'veiculo_atribuido.carregarVeiculoAtribuido': 'consultarVeiculosAtribuidos',
+  'veiculo_atribuido.salvarAbastecimento': 'registrarAbastecimento',
+};
+
+void test('frota fixture: 18 routes, every input leaf has a destination, driver scopes match the table', () => {
+  const files = readTree(FROTA);
+  const inventory = inventoryFromFiles(files);
+  const stage1 = files.filter(file => file.path.includes('/layer_3_domain/'));
+  const stage2 = files.filter(file => file.path.includes('/ports/'));
+  const plan = buildEndpointRequests(inventory, stage1, stage2);
+  assert.equal(plan.routes.length, 18);
+  const missing: string[] = [];
+  for (const route of plan.routes) {
+    for (const request of route.requests) {
+      for (const param of request.params) {
+        if (!param.dest) missing.push(`${route.routeId} ${param.name}`);
+      }
+    }
+  }
+  assert.deepEqual(missing, []);
+  for (const [key, scope] of Object.entries(DRIVER_SCOPES)) {
+    const route = plan.routes.find(item => item.requests.some(request => request.needId.startsWith(`${key}#`)));
+    assert.ok(route, key);
+    for (const request of route.requests) {
+      assert.deepEqual(request.mustCall, [scope], request.needId);
+    }
+  }
+  for (const route of plan.routes) {
+    if (!route.pageId.includes('gestor')) continue;
+    for (const request of route.requests) assert.deepEqual(request.mustCall, [], request.needId);
+  }
+  const search = plan.routes.find(route => route.requests.some(request => request.needId.startsWith('veiculos_da_frota_selecao.listarVeiculosFrota#')));
+  assert.equal(search?.requests[0]?.params.find(param => param.name === 'plate')?.dest, 'filter', 'a query input is a filter even when a port write has a field of the same name');
+  for (const route of plan.routes) {
+    for (const request of route.requests) {
+      assert.equal((request.candidateRules ?? []).some(id => id.startsWith('rule-')), false, `${request.needId}: ontology ids without a sentence are not candidates`);
+    }
+  }
+  const divergences = plan.routes.filter(route => route.divergences.length > 0).map(route => route.divergences.join(' | '));
+  console.log(`rule divergences (${divergences.length})`);
+  for (const line of divergences) console.log(line);
+});
+
+const defs = (value: unknown): string => `export const definition = ${JSON.stringify(value, null, 2)} as const;\n`;
+
+void test('paged query: page and pageSize are paging and the list request carries them', () => {
+  const moduleName = 'shelf';
+  const routeId = `${moduleName}.bins.listBins`;
+  const contract = `/// <mls fileReference="_1_/l2/${moduleName}/web/contracts/bins.defs.ts" enhancement="_blank"/>
+
+export interface BinRow { id: string; code: string }
+
+export interface BinsContracts {
+  /**
+   * Purpose: List bins.
+   * Input: The page and the code.
+   * Processing: Pages the rows.
+   * Output: The page of bins.
+   */
+  '${routeId}': {
+    kind: 'qry';
+    input: { page: number; pageSize: number; code: string };
+    output: { items: BinRow[]; page: number; pageSize: number; hasMore: boolean };
+    rules: [];
+    access: { actors: ['clerk']; grants: ['see']; scope: 'organization' };
+  };
+}
+`;
+  const files: DefsFile[] = [
+    { path: `l2/${moduleName}/web/contracts/bins.defs.ts`, text: contract },
+    { path: `l4/${moduleName}/ontology/Bin.defs.ts`, text: defs({ entityId: 'Bin', title: 'Bin', description: 'A bin', kind: 'record', class: 'Bin', roleTag: `${moduleName}.Bin`, rules: ['codeUnique'], record: { fields: { id: { type: 'uuid', derived: true }, code: { type: 'string' } } }, capabilities: {} }) },
+    { path: `l4/${moduleName}/rules.defs.ts`, text: defs({ rules: { codeUnique: 'The code is unique.' } }) },
+    { path: `l4/${moduleName}/access.defs.ts`, text: defs({ actors: [{ actorId: 'clerk', title: 'Clerk', description: 'A clerk', personEntity: '' }], grants: [{ grantId: 'see', actorRef: 'clerk', title: 'See', description: 'See', entityRefs: ['Bin'], dataScope: { mode: 'organization', description: 'All' }, disclosure: { mode: 'fullRecord', description: 'All' } }] }) },
+    { path: `l4/${moduleName}/integration.defs.ts`, text: defs({ outbound: [] }) },
+  ];
+  const plan = buildEndpointRequests(inventoryFromFiles(files), [], []);
+  const request = plan.routes[0]?.requests.find(item => item.slice === 'list');
+  assert.ok(request);
+  assert.equal(request.params.find(param => param.name === 'page')?.dest, 'paging');
+  assert.equal(request.params.find(param => param.name === 'pageSize')?.dest, 'paging');
+  assert.equal(request.params.find(param => param.name === 'code')?.dest, 'filter');
+  assert.deepEqual(request.paging, { page: 'input.page', pageSize: 'input.pageSize', leaves: ['page', 'pageSize', 'hasMore'] });
+  assert.ok(plan.routes[0]?.divergences.some(line => line.includes('codeUnique')));
+});
+
+void test('command: a write field of the port is writeField and the write slice writes', () => {
+  const moduleName = 'shelf';
+  const routeId = `${moduleName}.bins.saveBin`;
+  const contract = `/// <mls fileReference="_1_/l2/${moduleName}/web/contracts/bins.defs.ts" enhancement="_blank"/>
+
+export interface BinRow { id: string; code: string }
+
+export interface BinsContracts {
+  /**
+   * Purpose: Save a bin.
+   * Input: The code and the note.
+   * Processing: Refuses a repeated code.
+   * Output: The bin.
+   */
+  '${routeId}': {
+    kind: 'cmd';
+    writes: 'Bin.create';
+    input: { code: string; note: string };
+    output: { bin: BinRow };
+    rules: ['codeUnique'];
+    access: { actors: ['clerk']; grants: ['keep']; scope: 'organization' };
+  };
+}
+`;
+  const files: DefsFile[] = [
+    { path: `l2/${moduleName}/web/contracts/bins.defs.ts`, text: contract },
+    { path: `l4/${moduleName}/ontology/Bin.defs.ts`, text: defs({ entityId: 'Bin', title: 'Bin', description: 'A bin', kind: 'record', class: 'Bin', roleTag: `${moduleName}.Bin`, rules: ['codeUnique'], record: { fields: { id: { type: 'uuid', derived: true }, code: { type: 'string' }, note: { type: 'string' } } }, capabilities: {} }) },
+    { path: `l4/${moduleName}/rules.defs.ts`, text: defs({ rules: { codeUnique: 'The code is unique.' } }) },
+    { path: `l4/${moduleName}/access.defs.ts`, text: defs({ actors: [{ actorId: 'clerk', title: 'Clerk', description: 'A clerk', personEntity: '' }], grants: [{ grantId: 'keep', actorRef: 'clerk', title: 'Keep', description: 'Keep', entityRefs: ['Bin'], dataScope: { mode: 'organization', description: 'All' }, disclosure: { mode: 'fullRecord', description: 'All' } }] }) },
+    { path: `l4/${moduleName}/integration.defs.ts`, text: defs({ outbound: [] }) },
+  ];
+  const stage2: StageUsecaseSourceFile[] = [{
+    path: `l1/${moduleName}/layer_2_application/ports/BinPort.defs.ts`,
+    text: defs({ artifactType: 'l1Port', artifactId: 'BinPort', data: { functions: [{ name: 'create', returns: 'Bin', sentence: 'Creates a bin.', writeFields: ['code'] }] } }),
+  }];
+  const plan = buildEndpointRequests(inventoryFromFiles(files), [], stage2);
+  const write = plan.routes[0]?.requests.find(item => item.slice === 'write');
+  assert.ok(write);
+  assert.equal(write.writes, true);
+  assert.equal(write.entity, 'Bin');
+  assert.equal(write.params.find(param => param.name === 'code')?.dest, 'writeField');
+  assert.equal(write.params.find(param => param.name === 'code')?.path, 'code');
+  assert.equal(write.params.find(param => param.name === 'note')?.dest, 'filter');
+  assert.equal(plan.routes[0]?.divergences.length, 0);
+});

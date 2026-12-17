@@ -190,8 +190,20 @@ export interface L1Interpretation {
   cause: string;
 }
 
+export type L1NeedSlice = 'list' | 'record' | 'loose' | 'write';
+
 export interface L1Need {
   needId: string;
+  /** Slice entity. The code fills it; the model does not. */
+  entity?: string;
+  /** `list`, `record` or `loose` for an output group; `write` for the route's write. */
+  slice?: L1NeedSlice;
+  /** Custom grant ids the slice must call. The code fills them from the actor scope. */
+  mustCall?: string[];
+  /** Closed list the model may pick `rules` from. The code fills it. */
+  candidateRules?: string[];
+  /** Refusal category to HTTP status. The code copies the fixed map. */
+  refusals?: Record<string, number>;
   purpose: string;
   params: L1NeedParam[];
   wants: string[];
@@ -225,11 +237,17 @@ export interface L1NeedPaging {
   leaves: string[];
 }
 
+export type L1NeedDest = 'paging' | 'identity' | 'writeField' | 'filter';
+
 export interface L1NeedParam {
   name: string;
   type: string;
   /** `input.<path>`, `session.<x>`, or `<needId>.<field>`. */
   from: string;
+  /** Where the leaf goes. The code fills it for every input leaf. */
+  dest?: L1NeedDest;
+  /** Set when `dest` is `writeField`: the port `writeFields` path the name matched. */
+  path?: string;
 }
 
 export interface L1Call {

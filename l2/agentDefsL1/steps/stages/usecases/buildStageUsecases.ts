@@ -87,7 +87,7 @@ export interface StageUsecaseBuild {
   notes: string[];
 }
 
-interface EntityFieldMark {
+export interface EntityFieldMark {
   path: string;
   type: string;
   required: boolean;
@@ -99,25 +99,25 @@ interface EntityFieldMark {
   writtenBy?: string;
 }
 
-interface ParsedEntity {
+export interface ParsedEntity {
   path: string;
   entityId: string;
   fields: EntityFieldMark[];
 }
 
-interface ParsedPort {
+export interface ParsedPort {
   path: string;
   port: string;
   functions: StagePortFunction[];
 }
 
-interface ParsedError {
+export interface ParsedError {
   code: string;
   category: string;
   defaultTextEn: string;
 }
 
-interface StageFacts {
+export interface StageFacts {
   errorsPath: string;
   errors: ParsedError[];
   portsPath: string;
@@ -209,7 +209,7 @@ function scopeUnit(grant: InventoryGrant, baseDeps: string[], facts: StageFacts)
   };
 }
 
-function ruleUnit(ruleId: string, sentence: string, baseDeps: string[], facts: StageFacts): StageRuleUsecaseUnit {
+export function ruleUnit(ruleId: string, sentence: string, baseDeps: string[], facts: StageFacts): StageRuleUsecaseUnit {
   return {
     name: ruleId,
     artifactType: 'l1RuleUsecase',
@@ -729,7 +729,7 @@ const SCOPE_FILTER_FUNCTIONS = ['locate_byColumn', 'listByForeignKey', 'locate_b
 
 const SCOPE_FOLDER = `${USECASE_FOLDER}/scopes`;
 
-interface CatalogGrant {
+export interface CatalogGrant {
   grantId: string;
   actorRef: string;
   scopeMode: string;
@@ -1041,7 +1041,7 @@ export function bffMapCatalogText(catalog: UsecaseCatalog): string {
   return lines.join('\n');
 }
 
-function ruleOwner(ruleId: string, inventory: ModuleInventory): string {
+export function ruleOwner(ruleId: string, inventory: ModuleInventory): string {
   const listed = inventory.rules.find(rule => rule.ruleId === ruleId)?.entities ?? [];
   if (listed.length > 0) return [...listed].sort((a, b) => a.localeCompare(b, 'en'))[0] ?? '';
   const owners = inventory.entities.filter(entity => entity.ruleIds.includes(ruleId)).map(entity => entity.entityId);
@@ -1163,7 +1163,7 @@ function capacityName(entityId: string, capability: string): string {
 }
 
 /** Actor refs for one scope, from the grants of the routes that reach it. */
-function scopeAudience(
+export function scopeAudience(
   grantId: string,
   routeIds: readonly string[],
   routeById: ReadonlyMap<string, CatalogRoute>,
@@ -1410,33 +1410,33 @@ export const WRITE_ACTOR_RULES_PARAMETERS = {
   },
 } as const;
 
-interface StageField {
+export interface StageField {
   path: string;
   derived: boolean;
 }
 
-interface StageEntityFields {
+export interface StageEntityFields {
   id: string;
   fields: StageField[];
 }
 
-interface TypeField {
+export interface TypeField {
   name: string;
   readonly: boolean;
   type: TypeNode;
 }
 
-interface TypeNode {
+export interface TypeNode {
   kind: 'name' | 'array' | 'object' | 'other';
   name: string;
   fields: TypeField[];
 }
 
-interface ProjectionShape {
+export interface ProjectionShape {
   leaves: ReadonlyArray<{ name: string; readonly: boolean; type: string }>;
 }
 
-interface OutputSlot {
+export interface OutputSlot {
   kind: 'list' | 'record' | 'loose';
   entity: string;
   leaves: ReadonlyArray<{ name: string; readonly: boolean }>;
@@ -1706,7 +1706,7 @@ function slotNeedsInspect(slot: OutputSlot, entities: readonly StageEntityFields
   });
 }
 
-function outputSlots(
+export function outputSlots(
   output: TypeNode,
   inputNames: readonly string[],
   entities: readonly StageEntityFields[],
@@ -1807,7 +1807,7 @@ function expandLeaves(
   return out;
 }
 
-function listSlot(
+export function listSlot(
   typeName: string,
   leaves: ReadonlyArray<{ name: string; readonly: boolean }>,
   inputNames: readonly string[],
@@ -1837,7 +1837,7 @@ function namedEntity(typeName: string, entities: readonly StageEntityFields[]): 
   return named.length === 1 ? named[0] ?? '' : '';
 }
 
-function decideEntity(typeName: string, leaves: readonly string[], entities: readonly StageEntityFields[]): { entity: string } | { fail: 'conflict' | 'none' } {
+export function decideEntity(typeName: string, leaves: readonly string[], entities: readonly StageEntityFields[]): { entity: string } | { fail: 'conflict' | 'none' } {
   const byName = namedEntity(typeName, entities);
   const owners = new Set<string>();
   for (const leaf of leaves) {
@@ -1917,7 +1917,7 @@ function contractRoutes(files: readonly StageUsecaseSourceFile[]): Map<string, {
   return out;
 }
 
-function parseTypeExpr(source: string): TypeNode {
+export function parseTypeExpr(source: string): TypeNode {
   const cursor = { s: source, i: 0 };
   return readTypeNode(cursor);
 }
@@ -1981,7 +1981,7 @@ function withArray(cursor: { s: string; i: number }, node: TypeNode): TypeNode {
   return { kind: 'array', name: node.kind === 'name' ? node.name : '', fields: node.kind === 'object' ? node.fields : [] };
 }
 
-function readTypeFields(cursor: { s: string; i: number }): TypeField[] {
+export function readTypeFields(cursor: { s: string; i: number }): TypeField[] {
   cursor.i += 1;
   const fields: TypeField[] = [];
   while (cursor.i < cursor.s.length) {
