@@ -1,0 +1,275 @@
+{
+  "routes": [
+    {
+      "name": "manutencaoFrota.cadastro_veiculos.listarVeiculosFrota",
+      "slices": [
+        {
+          "key": "cadastro_veiculos.listarVeiculosFrota#list:Veiculo",
+          "gaps": [
+            {
+              "basedOn": [
+                "preventivaVencida"
+              ]
+            },
+            {
+              "basedOn": [
+                "PlanoManutencao.details.kmProximaPreventiva"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.cadastro_veiculos.obterVeiculo",
+      "slices": [
+        {
+          "key": "cadastro_veiculos.obterVeiculo#record:Veiculo",
+          "gaps": [
+            {
+              "basedOn": [
+                "Abastecimento.details.kmPainel"
+              ]
+            },
+            {
+              "basedOn": [
+                "PlanoManutencao.details.kmProximaPreventiva"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.cadastro_veiculos.cadastrarVeiculo",
+      "slices": [
+        {
+          "key": "cadastro_veiculos.cadastrarVeiculo#record:Veiculo",
+          "gaps": [
+            {
+              "basedOn": [
+                "veiculo.preventivaVencida"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "cadastro_veiculos.cadastrarVeiculo#write:Veiculo",
+          "gaps": [
+            {
+              "basedOn": [
+                "details.identification.countryCode"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.cadastro_veiculos.atualizarVeiculo",
+      "slices": [
+        {
+          "key": "cadastro_veiculos.atualizarVeiculo#record:Veiculo",
+          "gaps": [
+            {
+              "basedOn": [
+                "preventivaVencida"
+              ]
+            },
+            {
+              "basedOn": [
+                "Abastecimento"
+              ]
+            },
+            {
+              "basedOn": [
+                "PlanoManutencao"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.inicio_gestor.resumoFrota",
+      "slices": [
+        {
+          "key": "inicio_gestor.resumoFrota#list:Veiculo",
+          "gaps": [
+            {
+              "basedOn": [
+                "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+                "details.manutencaoFrota.quilometragemAtual"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "inicio_gestor.resumoFrota#list:Motorista",
+          "gaps": [
+            {
+              "basedOn": [
+                "details.manutencaoFrota.loginEmail"
+              ]
+            },
+            {
+              "basedOn": [
+                "Motorista.references",
+                "veiculos"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos",
+      "slices": [
+        {
+          "key": "inicio_motorista.listarVeiculosAtribuidos#list:Veiculo",
+          "gaps": [
+            {
+              "basedOn": [
+                "Abastecimento"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.manutencao_veiculo.getManutencaoVeiculo",
+      "slices": [
+        {
+          "key": "manutencao_veiculo.getManutencaoVeiculo#loose:Veiculo",
+          "gaps": [
+            {
+              "basedOn": [
+                "veiculoAlemKmProximaPreventiva",
+                "avisoPreventiva"
+              ]
+            },
+            {
+              "basedOn": [
+                "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+                "Abastecimento"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.manutencao_veiculo.abrirOrdem",
+      "slices": [
+        {
+          "key": "manutencao_veiculo.abrirOrdem#write:OrdemManutencao",
+          "gaps": [
+            {
+              "basedOn": [
+                "motivoCoerenteComPlano"
+              ]
+            },
+            {
+              "basedOn": [
+                "motivo"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.motoristas.localizarMotoristas",
+      "slices": [
+        {
+          "key": "motoristas.localizarMotoristas#list:Motorista",
+          "gaps": [
+            {
+              "basedOn": [
+                "details.identification.status"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.veiculo_atribuido.carregarVeiculoAtribuido",
+      "slices": [
+        {
+          "key": "veiculo_atribuido.carregarVeiculoAtribuido#record:Veiculo",
+          "gaps": [
+            {
+              "basedOn": [
+                "Abastecimento",
+                "data",
+                "details.kmPainel"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.veiculo_atribuido.salvarAbastecimento",
+      "slices": [
+        {
+          "key": "veiculo_atribuido.salvarAbastecimento#record:Abastecimento",
+          "gaps": [
+            {
+              "basedOn": [
+                "Motorista"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "veiculo_atribuido.salvarAbastecimento#write:Abastecimento",
+          "gaps": [
+            {
+              "basedOn": [
+                "Motorista"
+              ]
+            },
+            {
+              "basedOn": [
+                "PlanoManutencao"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.veiculo_atribuido.listVeiculo",
+      "slices": [
+        {
+          "key": "veiculo_atribuido.listVeiculo#list:Veiculo",
+          "gaps": [
+            {
+              "basedOn": [
+                "motoristaVeApenasVeiculosAtribuidos"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "manutencaoFrota.veiculos_da_frota_selecao.listarVeiculosFrota",
+      "slices": [
+        {
+          "key": "veiculos_da_frota_selecao.listarVeiculosFrota#list:Veiculo",
+          "gaps": [
+            {
+              "basedOn": [
+                "VeiculoPort"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

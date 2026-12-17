@@ -62,6 +62,8 @@ function facts(): EndpointFacts {
       references: [],
     }],
     derivedRules: new Map([['Item.score', ['keepShape']]]),
+    portNames: ['ItemPort'],
+    portFunctions: ['locate_byName'],
   };
 }
 
@@ -260,6 +262,73 @@ function bestRequest(needRow: V2Need, routePlan: EndpointRoutePlan, used: Readon
 function leafName(pathName: string): string {
   return pathName.replaceAll('[]', '').split('.').pop() ?? pathName;
 }
+
+void test('a gap that cites an entity, a port or a stored field is refused; a derived field, a rule id and an unknown name are accepted', () => {
+  const plan = route([need({ needId: KEY })]);
+  const known = facts();
+  const gap = (basedOn: string[]): EndpointAnswer => ({ slices: [slice({ gaps: [{ what: 'missing', basedOn }] })] });
+  const hit = (basedOn: string[]): boolean => checkEndpointAnswer(plan, known, gap(basedOn)).some(error => error.includes('exists in the L4'));
+  assert.equal(hit(['Item']), true, 'entity id');
+  assert.equal(hit(['Shelf']), false, 'unknown entity');
+  assert.equal(hit(['ItemPort']), true, 'port name');
+  assert.equal(hit(['locate_byName']), true, 'port function');
+  assert.equal(hit(['read_byId']), false, 'unknown function');
+  assert.equal(hit(['label']), true, 'stored field');
+  assert.equal(hit(['Item.label']), true, 'stored field with the entity prefix');
+  assert.equal(hit(['Item.details.label']), false, 'suffix is not the path');
+  assert.equal(hit(['score']), false, 'derived field');
+  assert.equal(hit(['Item.score']), false, 'derived field with the entity prefix');
+  assert.equal(hit(['keepShape']), false, 'rule id alone');
+  assert.equal(hit(['missingLeaf']), false, 'name the L4 does not have');
+});
+
+interface ReplayGapFile {
+  routes: Array<{ name: string; slices: Array<{ key: string; gaps: Array<{ what?: string; basedOn: string[] }> }> }>;
+}
+
+void test('replay of the 24 recorded gaps refuses only a name the L4 already has', () => {
+  const root = path.join(HERE, 'fixtures', 'frota');
+  const files = readTree(root).filter(file => !file.path.startsWith('replay'));
+  const inventory = inventoryFromFiles(files);
+  const stage1 = files.filter(file => file.path.includes('/layer_3_domain/'));
+  const stage2 = files.filter(file => file.path.includes('/ports/'));
+  const plan = buildEndpointRequests(inventory, stage1, stage2);
+  const known = endpointFacts(inventory, stage1, stage2);
+  const replay = JSON.parse(readFileSync(path.join(root, 'replay784428d5.json'), 'utf8')) as ReplayGapFile;
+  let count = 0;
+  for (const row of replay.routes) {
+    const routePlan = plan.routes.find(item => item.routeId === row.name);
+    if (!routePlan) throw new Error(`replay route ${row.name} does not match a route`);
+    for (const recorded of row.slices) {
+      const request = routePlan.requests.find(item => item.needId === recorded.key);
+      if (!request) throw new Error(`replay slice ${recorded.key} is not a request`);
+      for (const gap of recorded.gaps) {
+        count += 1;
+        const answer: EndpointAnswer = {
+          slices: routePlan.requests.map(item => slice({
+            key: item.needId,
+            rules: [],
+            filters: item.params.filter(param => param.dest === 'filter').map(param => ({ param: param.name, fields: [], how: 'match' })),
+            gaps: item.needId === recorded.key ? [{ what: 'missing name', basedOn: gap.basedOn }] : [],
+          })),
+        };
+        const errors = checkEndpointAnswer(routePlan, known, answer).filter(error => error.includes('exists in the L4'));
+        const refused = errors.length > 0;
+        console.log(`${refused ? 'refuse' : 'accept'}\t${recorded.key}\t${gap.basedOn.join(', ')}`);
+        const expected = REPLAY_REFUSED[count - 1];
+        assert.equal(refused, expected, `${recorded.key} ${gap.basedOn.join(', ')}: ${errors.join(' | ')}`);
+      }
+    }
+  }
+  assert.equal(count, 24);
+});
+
+/** Written verdicts for the 24 recorded gaps, in report order. */
+const REPLAY_REFUSED = [
+  false, true, true, true, false, true, false, true, true, false,
+  false, false, true, false, true, false, true, true, true, true,
+  true, true, false, true,
+];
 
 function readTree(root: string): Array<{ path: string; text: string }> {
   const out: Array<{ path: string; text: string }> = [];

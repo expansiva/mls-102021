@@ -119,6 +119,10 @@ export interface EndpointFacts {
   entities: EndpointFactEntity[];
   /** Rule ids of a derived field, keyed `entityId.fieldPath`. */
   derivedRules: ReadonlyMap<string, readonly string[]>;
+  /** `artifactId` of each stage-2 `l1Port`. */
+  portNames: string[];
+  /** `name` of each function of those ports. */
+  portFunctions: string[];
 }
 
 export function endpointFacts(inventory: ModuleInventory, stage1: readonly StageUsecaseSourceFile[] = [], stage2: readonly StageUsecaseSourceFile[] = []): EndpointFacts {
@@ -135,6 +139,7 @@ export function endpointFacts(inventory: ModuleInventory, stage1: readonly Stage
       references: entity.references.map(ref => ({ field: ref.field, to: ref.to })).sort((a, b) => a.field.localeCompare(b.field, 'en')),
     })).sort((a, b) => a.entityId.localeCompare(b.entityId, 'en')),
     derivedRules: derivedRulesOf(stage1, stage2),
+    ...portsOf(stage2),
   };
 }
 
@@ -193,6 +198,11 @@ export function checkEndpointAnswer(route: EndpointRoutePlan, facts: EndpointFac
     }
     for (const gap of slice.gaps) {
       if (gap.basedOn.length === 0 || gap.basedOn.some(item => item.trim() === '')) errors.push(`slice ${slice.key} gaps.basedOn: empty`);
+      for (const name of gap.basedOn) {
+        if (name.trim() !== '' && citedInL4(facts, name)) {
+          errors.push(`slice ${slice.key} gaps.basedOn: ${name} exists in the L4; a reading the L4 leaves open goes to interpretations`);
+        }
+      }
       if (!isAscii(gap.what)) errors.push(`slice ${slice.key} gaps.what: text is not English ASCII`);
     }
     if (!isAscii(slice.purpose)) errors.push(`slice ${slice.key} purpose: text is not English ASCII`);
@@ -230,6 +240,50 @@ function routeInput(route: EndpointRoutePlan): string[] {
 
 function routeOutput(route: EndpointRoutePlan): string[] {
   return [...new Set(route.requests.flatMap(request => request.wants))].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+/** A gap name the L4 already has: an entity id, a port or port function, or a stored field path. A derived field is not stored. */
+function citedInL4(facts: EndpointFacts, name: string): boolean {
+  if (facts.entities.some(entity => entity.entityId === name)) return true;
+  if (facts.portNames.includes(name) || facts.portFunctions.includes(name)) return true;
+  for (const entity of facts.entities) {
+    for (const field of entity.fields) {
+      if (field.derived) continue;
+      if (name === field.path || name === `${entity.entityId}.${field.path}`) return true;
+    }
+  }
+  return false;
+}
+
+function portsOf(files: readonly StageUsecaseSourceFile[]): { portNames: string[]; portFunctions: string[] } {
+  const portNames: string[] = [];
+  const portFunctions: string[] = [];
+  for (const file of files) {
+    const value = parseDefinition(file.text);
+    if (!value || value.artifactType !== 'l1Port') continue;
+    if (typeof value.artifactId === 'string' && value.artifactId !== '') portNames.push(value.artifactId);
+    const data = value.data && typeof value.data === 'object' && !Array.isArray(value.data) ? value.data as Record<string, unknown> : {};
+    const functions = Array.isArray(data.functions) ? data.functions : [];
+    for (const item of functions) {
+      const fn = item && typeof item === 'object' && !Array.isArray(item) ? item as Record<string, unknown> : {};
+      if (typeof fn.name === 'string' && fn.name !== '') portFunctions.push(fn.name);
+    }
+  }
+  portNames.sort((a, b) => a.localeCompare(b, 'en'));
+  portFunctions.sort((a, b) => a.localeCompare(b, 'en'));
+  return { portNames, portFunctions };
+}
+
+function parseDefinition(text: string): Record<string, unknown> | null {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const value = JSON.parse(text.slice(start, end + 1)) as unknown;
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
 }
 
 function fieldKnown(facts: EndpointFacts, entityId: string, field: string): boolean {
