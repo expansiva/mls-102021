@@ -851,6 +851,11 @@ export interface OutputSlot {
   leaves: ReadonlyArray<{ name: string; readonly: boolean }>;
   /** Shared with the route input, and present on the list item. */
   foreignKey: boolean;
+  /**
+   * Path of the output node this slice reads, in the same shape as `flattenLeaves`
+   * (`rows[]`, `card.items[]`, `row`). Empty on a loose slice: its leaves are the ones under no list and no record.
+   */
+  nodePath: string;
 }
 
 /** Route → use cases, from the contract types and the catalog. No model call. A route that does not decide is `leftover`. */
@@ -864,18 +869,18 @@ export function outputSlots(
   const loose: Array<{ name: string; readonly: boolean }> = [];
   const slots: OutputSlot[] = [];
   const keys = output.kind === 'object' ? output.fields : [];
-  const pushNode = (node: TypeNode, readonly: boolean): boolean => {
+  const pushNode = (node: TypeNode, readonly: boolean, nodePath: string): boolean => {
     if (node.kind === 'array') {
       const shape = node.name ? projections.get(node.name) : undefined;
       const leaves = shape ? expandLeaves(node.name, projections, readonly) : flattenFields(node.fields, readonly);
       const slot = listSlot(node.name, leaves, inputNames, entities);
       if (!slot) return false;
-      slots.push(slot);
+      slots.push({ ...slot, nodePath: nodePath.endsWith('[]') ? nodePath : `${nodePath}[]` });
       return true;
     }
     if (node.kind === 'object') {
       const items = node.fields.find(field => field.name === 'items' && field.type.kind === 'array');
-      if (items && items.type.kind === 'array') return pushNode(items.type, false);
+      if (items && items.type.kind === 'array') return pushNode(items.type, false, joinNode(nodePath, 'items'));
       if (node.fields.every(field => field.type.kind !== 'array' && field.type.kind !== 'name')) {
         loose.push(...flattenFields(node.fields, readonly));
         return true;
@@ -889,7 +894,7 @@ export function outputSlots(
           loose.push(...flattenFields(field.type.fields, field.readonly || readonly));
           continue;
         }
-        if (!pushNode(field.type, field.readonly || readonly)) return false;
+        if (!pushNode(field.type, field.readonly || readonly, joinNode(nodePath, field.name))) return false;
       }
       return true;
     }
@@ -901,7 +906,7 @@ export function outputSlots(
         ? decided.entity
         : (acceptWriteEntity && named === acceptWriteEntity ? acceptWriteEntity : '');
       if (!entity) return false;
-      slots.push({ kind: 'record', entity, leaves, foreignKey: false });
+      slots.push({ kind: 'record', entity, leaves, foreignKey: false, nodePath });
       return true;
     }
     return false;
@@ -912,18 +917,22 @@ export function outputSlots(
         loose.push({ name: field.name, readonly: field.readonly });
         continue;
       }
-      if (!pushNode(field.type, field.readonly)) return null;
+      if (!pushNode(field.type, field.readonly, field.name)) return null;
     }
-  } else if (!pushNode(output, false)) return null;
+  } else if (!pushNode(output, false, '')) return null;
   if (loose.length) {
     const idEntity = entityFromInputId(inputNames, entities);
     const decided = decideEntity('', loose.map(leaf => leaf.name), entities);
     const entity = 'entity' in decided ? decided.entity : idEntity;
     if (!entity || (idEntity && 'entity' in decided && decided.entity !== idEntity)) return null;
     if (!idEntity && !('entity' in decided)) return null;
-    slots.unshift({ kind: 'loose', entity, leaves: loose, foreignKey: false });
+    slots.unshift({ kind: 'loose', entity, leaves: loose, foreignKey: false, nodePath: '' });
   }
   return slots;
+}
+
+function joinNode(prefix: string, name: string): string {
+  return prefix ? `${prefix}.${name}` : name;
 }
 
 function flattenFields(fields: readonly TypeField[], readonly: boolean): Array<{ name: string; readonly: boolean }> {
@@ -964,7 +973,7 @@ export function listSlot(
   const decided = decideEntity(typeName, leaves.map(leaf => leaf.name), entities);
   if (!('entity' in decided)) return null;
   const foreignKey = inputNames.some(name => name.endsWith('Id') && name !== 'id' && leaves.some(leaf => leaf.name === name));
-  return { kind: 'list', entity: decided.entity, leaves, foreignKey };
+  return { kind: 'list', entity: decided.entity, leaves, foreignKey, nodePath: '' };
 }
 
 function entityFromInputId(inputNames: readonly string[], entities: readonly StageEntityFields[]): string {

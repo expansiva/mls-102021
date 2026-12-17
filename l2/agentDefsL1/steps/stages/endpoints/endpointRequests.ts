@@ -86,9 +86,17 @@ function planRoute(
   const paging = pagingOf(route, params);
   const slots = outputGroups(route, entities);
   if (slots === null) divergences.push(`route ${route.routeId} output does not decide a slice`);
+  const outputLeaves = outputLeafPaths(route);
   const slices: Array<{ slice: L1NeedSlice; entity: string; wants: string[] }> = [];
+  const placed = new Map<string, number>();
   for (const slot of slots ?? []) {
-    slices.push({ slice: slot.kind, entity: slot.entity, wants: wantsOf(route, slot) });
+    const wants = wantsOf(route, slot, slots ?? []);
+    slices.push({ slice: slot.kind, entity: slot.entity, wants });
+    for (const leaf of wants) placed.set(leaf, (placed.get(leaf) ?? 0) + 1);
+  }
+  for (const leaf of outputLeaves) {
+    const count = placed.get(leaf) ?? 0;
+    if (count !== 1) divergences.push(`output leaf ${leaf} is in ${count} slices`);
   }
   for (const entity of writtenEntities(route.route.writes)) {
     slices.push({ slice: 'write', entity, wants: [] });
@@ -165,14 +173,28 @@ function dropEnvelope(node: TypeNode): TypeNode {
   };
 }
 
-function wantsOf(route: InventoryRoute, slot: OutputSlot): string[] {
-  const names = new Set(slot.leaves.map(leaf => leaf.name));
+function outputLeafPaths(route: InventoryRoute): string[] {
   const projections = route.projections.map(item => ({ name: item.name, body: item.body }));
-  return flattenLeaves(route.route.output, projections).filter(path => {
-    const name = path.split('.').pop()?.replace(/\[\]$/u, '') ?? path;
-    if (ENVELOPE_NAMES.has(name) && !path.includes('[]')) return false;
-    return names.has(name);
-  });
+  return flattenLeaves(route.route.output, projections).filter(path => !isPagingEnvelope(path));
+}
+
+/** Leaves of this slice only: under its node, or, for a loose slice, under no list and no record. */
+function wantsOf(route: InventoryRoute, slot: OutputSlot, slots: readonly OutputSlot[]): string[] {
+  const covered = slots.filter(item => item.kind !== 'loose' && item.nodePath).map(item => item.nodePath);
+  const leaves = outputLeafPaths(route).filter(path => (
+    slot.kind === 'loose' ? !covered.some(nodePath => underNode(path, nodePath)) : underNode(path, slot.nodePath)
+  ));
+  return [...new Set(leaves)];
+}
+
+function underNode(path: string, nodePath: string): boolean {
+  if (!nodePath) return false;
+  return path === nodePath || path.startsWith(`${nodePath}.`);
+}
+
+function isPagingEnvelope(path: string): boolean {
+  const name = path.split('.').pop()?.replace(/\[\]$/u, '') ?? path;
+  return ENVELOPE_NAMES.has(name) && !path.includes('[]');
 }
 
 function writtenEntities(writes: string | undefined): string[] {
