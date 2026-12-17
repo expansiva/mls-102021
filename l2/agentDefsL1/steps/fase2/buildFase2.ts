@@ -234,7 +234,7 @@ function stateOf(entity: Record<string, unknown>, columns: readonly TableColumn[
   return { state: { column: status.name, values: status.enum }, gap: false };
 }
 
-function adapterFunction(
+export function adapterFunction(
   fn: PortFunction,
   family: 'tdm' | 'ddm' | 'mdm',
   entity: Record<string, unknown>,
@@ -427,7 +427,7 @@ export function buildFase2(
   };
 }
 
-function tableDef(moduleName: string, entityId: string, source: string, entity: Record<string, unknown>, project: number): L1TableDef {
+export function tableDef(moduleName: string, entityId: string, source: string, entity: Record<string, unknown>, project: number): L1TableDef {
   const storage = record(entity.storage);
   const gaps: string[] = [];
   const tableName = typeof storage?.table === 'string' ? storage.table : '';
@@ -608,7 +608,7 @@ function scalarOf(type: string): MdmFieldMapEntry['type'] | null {
   return null;
 }
 
-function mdmTargetsOf(moduleName: string, entity: Record<string, unknown>, entities: readonly Record<string, unknown>[]): MdmTargetMap[] {
+export function mdmTargetsOf(moduleName: string, entity: Record<string, unknown>, entities: readonly Record<string, unknown>[]): MdmTargetMap[] {
   const byId = new Map(entities.map(item => [item.entityId, item]));
   const entityId = typeof entity.entityId === 'string' ? entity.entityId : '';
   const targets: MdmTargetMap[] = [];
