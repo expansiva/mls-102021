@@ -390,7 +390,8 @@ export function buildM12PlannedSteps(
         dependsOn = [adapterTail];
         adapterTail = planId;
       } else if (stepId === 'usecaseDts' || stepId === 'routes10') {
-        dependsOn = usecaseTail ? [usecaseTail] : fork;
+        // The routes compile against `assembly.ts`, which endpoints07 writes on the adapter branch: they wait for both branches.
+        dependsOn = stepId === 'routes10' ? [usecaseTail || fork[0] || '', adapterTail].filter(Boolean) : (usecaseTail ? [usecaseTail] : fork);
         usecaseTail = planId;
       } else if (branched) {
         dependsOn = [adapterTail, usecaseTail].filter(Boolean);

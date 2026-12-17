@@ -393,6 +393,8 @@ export async function repairList(io: EndpointsIo, moduleName: string): Promise<{
 
 /** Candidate `.d.ts`, once, before the first wave. A candidate with no `.ts` refuses the step. */
 export async function prepareDeclarations(io: EndpointsIo, project: number, moduleName: string): Promise<void> {
+  // The page imports the helpers of the assembly. Without that file the compiler refuses every route for a reason that is not the answer.
+  if ((await io.read(`${moduleName}/layer_1_external/assembly.ts`)) === null) throw new Error(`${moduleName}/layer_1_external/assembly.ts is absent: the endpoints step writes it before the routes`);
   const names = new Set<string>();
   for (const loaded of (await loadRoutes(io, moduleName)).values()) {
     for (const name of loaded.route.usecases) names.add(name);

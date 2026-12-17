@@ -175,3 +175,17 @@ void test('d1_477 s2ccb r2: an unreadable l1Derived stops with the file name; a 
   const empty: ModuleReader = { read: async () => null, list: async () => [] };
   assert.deepEqual(await derivedFieldRefs(empty, 'shelf'), []);
 });
+
+void test('d1_495 s6: the adapter defs of the stage format are read from persistence, and the old folder still counts', async () => {
+  const stage = ADAPTERS.map(ref => ref.replace('/adapters/', '/persistence/'));
+  const base = reader();
+  const read = async (ref: string): Promise<string | null> => base.read(ref.replace('/persistence/', '/adapters/'));
+  const assembly = renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: stage, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [] }));
+  const moved: ModuleReader = {
+    read: async ref => ref === 'library/layer_1_external/assembly.defs.ts' ? assembly : read(ref),
+    list: async folder => folder.endsWith('/persistence') ? stage : [],
+  };
+  const { input, errors } = await loadAssemblyInput(moved, 9002, 'library');
+  assert.deepEqual(errors, []);
+  assert.deepEqual(input?.entities.map(item => item.entityId), ['Book', 'Member']);
+});

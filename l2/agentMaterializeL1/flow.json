@@ -122,8 +122,8 @@
       "planId": "routes10-<module>",
       "agentName": "agentM12Routes",
       "llm": "one call per route (parallel_dynamic, maxParallel 10); the page file is code",
-      "dependsOn": ["usecaseDts-<module>"],
-      "goal": "M5. Starts only after every use case of M4 and the .d.ts. One model call per route; code joins the routes of a page under http_controllers."
+      "dependsOn": ["usecaseDts-<module>", "endpoints07-<module>"],
+      "goal": "M5. Starts only after every use case of M4, the .d.ts and the assembly of endpoints07. One model call per route; code joins the routes of a page under http_controllers."
     },
     {
       "planId": "usecases40-<module>",

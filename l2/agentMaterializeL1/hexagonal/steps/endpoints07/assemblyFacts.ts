@@ -86,7 +86,11 @@ export async function loadAssemblyInput(reader: ModuleReader, project: number, m
   const integration = record(parseDefsText((await reader.read(integrationRef)) ?? ''));
   const grantRows = Array.isArray(access.grants) ? access.grants.map(record) : [];
   const outbound = (Array.isArray(integration.outbound) ? integration.outbound.map(record) : []).filter(item => item.kind === 'event');
-  const adapterRefs = (await reader.list(`${moduleName}/layer_1_external/adapters`)).filter(ref => ref.endsWith('Adapter.defs.ts'));
+  // The adapter defs of the stage format are in `persistence`; the older path keeps `adapters`.
+  const adapterRefs = [...new Set([
+    ...(await reader.list(`${moduleName}/layer_1_external/adapters`)),
+    ...(await reader.list(`${moduleName}/layer_1_external/persistence`)),
+  ])].filter(ref => ref.endsWith('Adapter.defs.ts'));
   const errors = checkAssemblyDef(def, moduleName, {
     adapterDefs: adapterRefs,
     grantIds: grantRows.map(item => text(item.grantId)).filter(Boolean),
