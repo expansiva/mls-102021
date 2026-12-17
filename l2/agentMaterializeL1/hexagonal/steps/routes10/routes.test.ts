@@ -1,0 +1,263 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/routes.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import type { DomainEntityData, DomainError } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import type { StagePortDefinition, StagePortsIndex } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
+import { emitDomainEntity, emitDomainErrors } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
+import { emitStagePort, emitStagePortsIndex } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
+import { routeAccess } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/pageEmitter.js';
+import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
+import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
+import { acceptRoute, promptAlias, promptFor, routePackageText, routeWork, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { checkRouteAnswer, type RouteAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
+import type { L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+
+const PROJECT = 102096;
+const here = dirname(fileURLToPath(import.meta.url));
+
+const ONTOLOGY = `export const ticketDeskEntityTicket = {
+  "entityId": "Ticket",
+  "record": { "fields": {
+    "id": { "type": "uuid", "required": true, "description": "Identifier." },
+    "version": { "type": "integer", "required": true, "description": "Version." },
+    "title": { "type": "string", "required": true, "description": "Title." }
+  } }
+} as const;
+`;
+
+const CONTRACT = `export const deskContracts = {
+  'desk.readTicket': {
+    access: { actors: ['clerk'], grants: ['readTickets'], scope: 'organization' }
+  },
+  'desk.saveTicket': {
+    access: { actors: ['clerk'], grants: ['saveTickets'], scope: 'organization' }
+  }
+} as const;
+export type DeskContracts = typeof deskContracts;
+`;
+
+const AUTHORITY = `export const entries = [
+  { "grantId": "readTickets", "actorRef": "clerk" },
+  { "grantId": "saveTickets", "actorRef": "clerk" }
+] as const;
+`;
+
+const ASSEMBLY = `import type { IRequestEnvelope, RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
+import type { Ports } from '/_${PROJECT}_/l1/${STAGE_MODULE}/layer_2_application/ports/Ports.js';
+
+export interface SessionActor {
+  mdmId: string | null;
+  organization: string;
+  roles: string[];
+}
+export interface RouteAccess {
+  actors: readonly string[];
+  grants: readonly string[];
+}
+export type LeafSpec = 'string' | 'number' | 'integer' | 'decimal' | 'boolean' | 'object' | { list: LeafSpec } | { union: string[] };
+export interface InputShape {
+  allowed: readonly string[];
+  required: readonly string[];
+  types: Readonly<Record<string, LeafSpec>>;
+  nullable: readonly string[];
+}
+
+export function authorizeRoute(input: IRequestEnvelope, route: RouteAccess): string[] {
+  void input;
+  return [...route.actors];
+}
+export function actorOf(ctx: RequestContext, roles: readonly string[]): SessionActor {
+  void ctx;
+  return { mdmId: null, organization: '', roles: [...roles] };
+}
+export function pick(value: unknown, path: string): unknown {
+  void path;
+  return value;
+}
+export function checkInput(params: unknown, shape: InputShape): Record<string, unknown> {
+  void shape;
+  return params as Record<string, unknown>;
+}
+export function projectOutput(results: Record<string, unknown>, map: Readonly<Record<string, string>>): Record<string, unknown> {
+  void map;
+  return results;
+}
+export async function callRead<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput, fills?: readonly string[]): Promise<TOutput> {
+  void ctx;
+  void fills;
+  return run(input, {} as Ports);
+}
+export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput, fills?: readonly string[]): Promise<TOutput> {
+  void ctx;
+  void fills;
+  return run(input, {} as Ports);
+}
+`;
+
+function parse(content: string): Record<string, unknown> {
+  const start = content.indexOf('= {');
+  const end = content.lastIndexOf(' as const');
+  return JSON.parse(content.slice(start + 2, end)) as Record<string, unknown>;
+}
+
+const route = (functionName: string, usecases: string[], routeName = functionName): L1EndpointProse => ({
+  route: routeName,
+  function: functionName,
+  contract: `l2/${STAGE_MODULE}/web/contracts/desk.ts`,
+  needs: [`The page asks for ${functionName}.`],
+  usecases,
+});
+
+const READ_BODY = `const id = pick(input.request.params, 'id') as string;
+const data = await callRead(input.ctx, readTicket, { id });
+return { ok: true, data, error: null };`;
+
+const SAVE_BODY = `const data = await callWrite(input.ctx, saveTicket, { id: '', version: 1, title: '' });
+return { ok: true, data, error: null };`;
+
+const READ_KINDS = { ReadTicket: 'read' as const };
+const SAVE_KINDS = { SaveTicket: 'write' as const };
+
+const answer = (body: string, note = ''): RouteAnswer => ({ body, note });
+
+function files(): Record<string, string> {
+  const stored: Record<string, string> = {};
+  for (const file of ticketDeskFiles(PROJECT)) stored[`${file.folder}/${file.shortName}.defs.ts`] = file.content;
+  const entity = parse(stored[`${STAGE_MODULE}/layer_3_domain/entities/Ticket.defs.ts`] ?? '') as { moduleName: string; artifactId: string; data: DomainEntityData };
+  const port = parse(stored[`${STAGE_MODULE}/layer_2_application/ports/TicketPort.defs.ts`] ?? '') as unknown as StagePortDefinition;
+  const index = parse(stored[`${STAGE_MODULE}/layer_2_application/ports/Ports.defs.ts`] ?? '') as unknown as StagePortsIndex;
+  const errors = parse(stored[`${STAGE_MODULE}/layer_3_domain/errors.defs.ts`] ?? '') as { data: { errors: DomainError[] } };
+  stored[`${STAGE_MODULE}/layer_3_domain/entities/Ticket.ts`] = emitDomainEntity({
+    project: PROJECT, moduleName: entity.moduleName, artifactId: entity.artifactId, data: entity.data, ontology: parse(ONTOLOGY),
+  });
+  stored[`${STAGE_MODULE}/layer_3_domain/errors.ts`] = emitDomainErrors(PROJECT, STAGE_MODULE, errors.data.errors);
+  stored[`${STAGE_MODULE}/layer_2_application/ports/TicketPort.ts`] = emitStagePort(port, PROJECT);
+  stored[`${STAGE_MODULE}/layer_2_application/ports/Ports.ts`] = emitStagePortsIndex(index, PROJECT);
+  const usecase = (call: string, input: string) => `import type { Ports } from '/_${PROJECT}_/l1/${STAGE_MODULE}/layer_2_application/ports/Ports.js';
+export async function ${call}(input: ${input}, ports: Ports): Promise<{ id: string }> {
+  void input;
+  void ports;
+  return { id: '' };
+}
+`;
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.defs.ts`] = 'export const definition = { "artifactType": "l1Usecase", "name": "ReadTicket", "transaction": false } as const;\n';
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.defs.ts`] = 'export const definition = { "artifactType": "l1Usecase", "name": "SaveTicket", "transaction": true } as const;\n';
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.ts`] = usecase('readTicket', '{ id: string }');
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`] = usecase('saveTicket', '{ id: string; version: number; title: string }');
+  stored[`${STAGE_MODULE}/pipeline/agentMaterializeL1/declarations/ReadTicket.d.ts`] = '/** Reads one ticket. */\nexport function readTicket(input: { id: string }, ports: unknown): Promise<{ id: string }>;\n';
+  stored[`${STAGE_MODULE}/pipeline/agentMaterializeL1/declarations/SaveTicket.d.ts`] = '/** Saves one ticket. */\nexport function saveTicket(input: { id: string; version: number; title: string }, ports: unknown): Promise<{ id: string }>;\n';
+  stored[`l2/${STAGE_MODULE}/web/contracts/desk.ts`] = CONTRACT;
+  stored[`${STAGE_MODULE}/layer_1_external/auth/authorityMap.defs.ts`] = AUTHORITY;
+  stored[`${STAGE_MODULE}/layer_1_external/assembly.ts`] = ASSEMBLY;
+  const page = {
+    artifactType: 'l1Endpoint',
+    page: 'desk',
+    routes: [route('desk_readTicket', ['ReadTicket'], 'desk.readTicket'), route('desk_saveTicket', ['SaveTicket'], 'desk.saveTicket')],
+  };
+  stored[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.defs.ts`] = `export const definition = ${JSON.stringify(page)} as const;\n`;
+  return stored;
+}
+
+void test('d1_495 s3: the prompt header is code, in English, and names no module', () => {
+  const prompt = readFileSync(join(here, 'prompt.md'), 'utf8');
+  const header = prompt.split('\n').slice(0, 3).join('\n');
+  assert.match(header, /<!-- modelType: code -->/);
+  assert.equal(/ticketDesk|manutencao|frota/iu.test(prompt), false);
+  assert.match(promptFor('code'), /<!-- modelType: code -->/);
+  assert.match(promptFor('reasoning'), /<!-- modelType: reasoning -->/);
+});
+
+void test('d1_495 s3 r1: the page calls authorizeRoute with the contract access, then the model body', async () => {
+  useRealRouteCompiler();
+  const io = memoryIo(files());
+  const list = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(READ_BODY));
+  assert.deepEqual(list.problems, [], list.problems.join('\n'));
+  const page = io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] ?? '';
+  assert.match(page, /authorizeRoute\(input, \{ actors: \["clerk"\], grants: \["readTickets"\] \}\)/);
+  assert.match(page, /const actor = actorOf\(input\.ctx, roles\)/);
+  const authAt = page.indexOf('authorizeRoute');
+  const bodyAt = page.indexOf('callRead');
+  assert.ok(authAt >= 0 && bodyAt > authAt);
+  const pack = await routePackageText(io, STAGE_MODULE, 'desk.desk_readTicket');
+  assert.match(pack, /kind: read/);
+  const savePack = await routePackageText(io, STAGE_MODULE, 'desk.desk_saveTicket');
+  assert.match(savePack, /kind: write/);
+});
+
+void test('d1_495 s3 r1: two routes join in the page file and compile, and the next round asks nothing', async () => {
+  useRealRouteCompiler();
+  const io = memoryIo(files());
+  const list = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(READ_BODY));
+  assert.deepEqual(list.problems, [], list.problems.join('\n'));
+  const save = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_saveTicket', answer(SAVE_BODY));
+  assert.deepEqual(save.problems, [], save.problems.join('\n'));
+  const page = io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] ?? '';
+  assert.match(page, /function desk_readTicket/);
+  assert.match(page, /function desk_saveTicket/);
+  assert.match(page, /layer_1_external\/assembly\.js/);
+  assert.equal(page.includes('callUsecase'), false);
+  const again = await routeWork(io, STAGE_MODULE);
+  assert.equal(again.filter(row => row.pending).length, 0);
+});
+
+void test('d1_495 s3 r1: authorizeRoute, roles, a port, and callRead on a write are refused', () => {
+  const listed = route('desk_readTicket', ['ReadTicket'], 'desk.readTicket');
+  const saving = route('desk_saveTicket', ['SaveTicket'], 'desk.saveTicket');
+  const auth = checkRouteAnswer(listed, answer(`${READ_BODY}\nauthorizeRoute(input, { actors: [], grants: [] });`), ['NOT_FOUND'], READ_KINDS);
+  assert.ok(auth.some(line => /authorization is written by the code/u.test(line)));
+  const roles = checkRouteAnswer(listed, answer(`const roles = ['clerk'];\n${READ_BODY}`), ['NOT_FOUND'], READ_KINDS);
+  assert.ok(roles.some(line => /authorization is written by the code/u.test(line)));
+  const port = checkRouteAnswer(listed, answer(`${READ_BODY}\nvoid ports;`), ['NOT_FOUND'], READ_KINDS);
+  assert.ok(port.some(line => /does not use a port/u.test(line)));
+  const wrong = checkRouteAnswer(saving, answer(SAVE_BODY.replace('callWrite', 'callRead')), ['NOT_FOUND'], SAVE_KINDS);
+  assert.ok(wrong.some(line => /callRead is for a use case that only reads/u.test(line)));
+  const outside = checkRouteAnswer(listed, answer(READ_BODY.replace('readTicket', 'inventTicket')), ['NOT_FOUND'], READ_KINDS);
+  assert.ok(outside.some(line => /inventTicket is not a candidate/u.test(line)));
+});
+
+void test('d1_495 s3 r1: a route without access, and a grant outside the authority map, throw', () => {
+  assert.throws(() => routeAccess('export const desk = { "desk.other": { input: {} } } as const;\n', 'desk.other', AUTHORITY), /has no access in the contract/u);
+  const contract = CONTRACT.replace("grants: ['readTickets']", "grants: ['missingGrant']");
+  assert.throws(() => routeAccess(contract, 'desk.readTicket', AUTHORITY), /missingGrant is not in the authority map/u);
+});
+
+void test('d1_495 s3: a route that cannot be calculated is written with the declared error and a note', async () => {
+  useRealRouteCompiler();
+  const stored = files();
+  const def = parse(stored[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.defs.ts`] ?? '') as { routes: L1EndpointProse[] };
+  def.routes.push(route('countOpen', ['ReadTicket'], 'desk.countOpen'));
+  stored[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.defs.ts`] = `export const definition = ${JSON.stringify(def)} as const;\n`;
+  stored[`l2/${STAGE_MODULE}/web/contracts/desk.ts`] = `${CONTRACT}\nexport const extra = { 'desk.countOpen': { access: { actors: ['clerk'], grants: ['readTickets'], scope: 'organization' } } };\n`;
+  const io = memoryIo(stored);
+  const note = 'the candidates do not say how to count open tickets';
+  const body = `throw new AppError('NOT_FOUND', 'The candidates do not say how to count open tickets.', STATUS.unavailable);`;
+  const gap = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.countOpen', answer(body, note));
+  assert.equal(gap.outcome, 'accepted');
+  assert.ok(gap.problems.includes(note));
+  const page = io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] ?? '';
+  assert.match(page, /NOT_FOUND/);
+  const again = await routeWork(io, STAGE_MODULE);
+  assert.equal(again.find(row => row.name === 'desk.countOpen')?.pending, false);
+});
+
+void test('d1_495 s3: two tsc refusals select reasoning, and the fourth writes the declared error', async () => {
+  useRouteCompiler(() => 'http_controllers/desk.ts(1,1): error TS2322: Type number is not assignable to type string.');
+  const io = memoryIo(files());
+  const aliases: Array<'code' | 'reasoning'> = [];
+  for (let call = 0; call < 4; call += 1) {
+    aliases.push(await promptAlias(io, STAGE_MODULE, 'desk.desk_readTicket'));
+    await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(READ_BODY));
+  }
+  assert.deepEqual(aliases, ['code', 'code', 'reasoning', 'reasoning']);
+  const page = io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] ?? '';
+  assert.match(page, /NOT_FOUND/);
+  assert.match(page, /TS2322/);
+  const again = await routeWork(io, STAGE_MODULE);
+  assert.equal(again.find(row => row.name === 'desk.desk_readTicket')?.pending, false);
+  useRealRouteCompiler();
+});

@@ -1,0 +1,139 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.ts" enhancement="_blank"/>
+
+import { REFUSALS } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import type { L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { usecaseCallName } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/pageEmitter.js';
+
+export type RouteKind = 'read' | 'write';
+
+export interface RoutePackageInput {
+  route: L1EndpointProse;
+  page: string;
+  /** The L2 contract of the route. */
+  contractText: string;
+  /** `.d.ts` of each candidate, with the JSDoc, by use case name. */
+  declarations: Readonly<Record<string, string>>;
+  /** `read` when the use case has no transaction; `write` when it does. */
+  kinds: Readonly<Record<string, RouteKind>>;
+  /** The authority map text. */
+  authorityText: string;
+  /** Error codes the module declares. A route that cannot calculate throws one of these. */
+  errorCodes: readonly string[];
+}
+
+const section = (title: string, body: string): string => `## ${title}\n${body}`;
+
+/** `transaction: true` (or `one` / `write`) is a write. Anything else only reads. */
+export function kindOfDef(value: unknown): RouteKind {
+  if (!value || typeof value !== 'object') return 'read';
+  const transaction = (value as Record<string, unknown>).transaction;
+  if (transaction === true || transaction === 'write' || transaction === 'one') return 'write';
+  return 'read';
+}
+
+/** What the model receives for one route. */
+export function routePackage(input: RoutePackageInput): string {
+  const { route } = input;
+  const declarations = route.usecases.map(name => {
+    const text = input.declarations[name]?.trim();
+    const kind = input.kinds[name] ?? 'read';
+    return `### ${name}\nkind: ${kind}\n\`\`\`ts\n${text || '(declaration missing)'}\n\`\`\``;
+  });
+  return [
+    section('Route', `${input.page} ${route.route}\nfunction: ${route.function}`),
+    section('Needs', route.needs.map(line => `- ${line}`).join('\n') || '(none)'),
+    section('L2 contract', input.contractText.trim() ? `\`\`\`ts\n${input.contractText.trim()}\n\`\`\`` : '(none)'),
+    section('Candidate use cases', declarations.join('\n\n') || '(none)'),
+    section('Error category to status', Object.entries(REFUSALS).map(([category, status]) => `- ${category}: ${status}`).join('\n')),
+    section('Authority map', input.authorityText.trim() || '(none)'),
+    section('Declared errors', input.errorCodes.map(code => `- ${code}`).join('\n') || '(none)'),
+    section('What you return', 'The tool `writeRoute`: `body` (the statements of the function) and `note` (empty, or why the candidates are not enough).'),
+  ].join('\n\n');
+}
+
+export interface RouteAnswer {
+  body: string;
+  /** Set when the candidates are not enough. The body then throws a declared error. */
+  note: string;
+}
+
+export const ANSWER_TOOL = 'writeRoute';
+export const ANSWER_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['body', 'note'],
+  properties: {
+    body: { type: 'string' },
+    note: { type: 'string' },
+  },
+} as const;
+
+/** The answer of the tool. A shape that is not this one is not an answer. */
+export function readRouteAnswer(payload: unknown): RouteAnswer {
+  const call = Array.isArray(payload) ? payload[0] : payload;
+  const root = call && typeof call === 'object' ? call as Record<string, unknown> : {};
+  const flexible = root.result as { arguments?: unknown } | undefined;
+  let args: unknown = root.type === 'flexible' ? flexible?.arguments : root.arguments ?? root;
+  if (typeof args === 'string') args = JSON.parse(args);
+  const row = args && typeof args === 'object' ? args as Record<string, unknown> : {};
+  if (typeof row.body !== 'string' || typeof row.note !== 'string') throw new Error('the answer needs body and note');
+  return { body: row.body, note: row.note };
+}
+
+const ALLOWED_CALLS = new Set(['callRead', 'callWrite', 'pick', 'projectOutput', 'AppError']);
+const NUMERIC_STATUS = /\b(400|401|403|404|409|422|500|501|502)\b/u;
+const CALL = /\b(callRead|callWrite)\s*\(\s*input\.ctx\s*,\s*([A-Za-z_][A-Za-z0-9_]*)/gu;
+
+/** Use case names the body passes to `callRead` or `callWrite`, in source order. */
+export function calledUsecases(body: string, candidates: readonly string[]): string[] {
+  const byCall = new Map(candidates.map(name => [usecaseCallName(name), name]));
+  const found: string[] = [];
+  for (const match of body.matchAll(CALL)) {
+    const name = byCall.get(match[2] ?? '');
+    if (name && !found.includes(name)) found.push(name);
+  }
+  return found;
+}
+
+/**
+ * The conference of a route, before the compiler.
+ * The body calls only candidates, through `callRead` or `callWrite` matching the kind.
+ * Authorization is already written by the code, so the body does not choose it.
+ * A note means the body throws a declared error with `STATUS.unavailable`.
+ */
+export function checkRouteAnswer(route: L1EndpointProse, answer: RouteAnswer, errorCodes: readonly string[], kinds: Readonly<Record<string, RouteKind>>): string[] {
+  const errors: string[] = [];
+  const text = answer.body;
+  if (!text.trim()) errors.push('the body is empty');
+  if (/\bauthorizeRoute\b/u.test(text)) errors.push('authorization is written by the code');
+  if (/\bactorOf\b/u.test(text)) errors.push('authorization is written by the code');
+  if (/\broles\s*=/u.test(text)) errors.push('authorization is written by the code');
+  if (/\bports\b/u.test(text)) errors.push('a route does not use a port');
+  if (/\brules\b/u.test(text)) errors.push('a route does not use a rule');
+  if (/\bsessionContext\b/u.test(text)) errors.push('the actor comes from the code, not from sessionContext');
+  if (NUMERIC_STATUS.test(text)) errors.push('a route uses the status map, not a numeric status');
+  const calls = [...text.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/gu)].map(match => match[1] ?? '');
+  for (const name of calls) {
+    if (ALLOWED_CALLS.has(name)) continue;
+    errors.push(`${name} is not allowed in a route`);
+  }
+  const candidates = new Map(route.usecases.map(name => [usecaseCallName(name), name]));
+  for (const match of text.matchAll(CALL)) {
+    const call = match[1] ?? '';
+    const callName = match[2] ?? '';
+    const usecase = candidates.get(callName);
+    if (!usecase) {
+      errors.push(`${callName} is not a candidate use case`);
+      continue;
+    }
+    const kind = kinds[usecase] ?? 'read';
+    if (call === 'callRead' && kind === 'write') errors.push(`callRead is for a use case that only reads: ${usecase} writes`);
+    if (call === 'callWrite' && kind === 'read') errors.push(`callWrite is for a use case that writes: ${usecase} only reads`);
+  }
+  if (answer.note.trim()) {
+    if (!/\bthrow\b/u.test(text) || !/\bnew\s+AppError\b/u.test(text)) errors.push('a route that cannot be calculated throws the declared error');
+    if (!errorCodes.some(code => text.includes(code))) errors.push('a route that cannot be calculated throws a declared error code');
+    if (!/STATUS\.unavailable/u.test(text)) errors.push('a route that cannot be calculated uses STATUS.unavailable');
+  }
+  return errors;
+}

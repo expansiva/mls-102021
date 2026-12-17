@@ -1,0 +1,25 @@
+<!-- modelType: code -->
+<!-- mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/prompt.md" enhancement="_blank" -->
+
+# The body of one route
+
+You write the body of ONE route, through the tool, in `body` (the statements inside the function). Nothing else is yours.
+
+The code already wrote the file of the page: the imports, the status map, and the signature `async function <function>(input: IRequestEnvelope): Promise<BffResponse>`. It also already wrote, before your statements:
+
+```
+const roles = authorizeRoute(input, { actors, grants });
+const actor = actorOf(input.ctx, roles);
+```
+
+Do not write the signature, an `import`, an `export`, `authorizeRoute`, `actorOf`, or `roles`. `actor` and `roles` are already in scope. You may read them. You may read `input`.
+
+The package gives the needs of the route (prose), the L2 contract of the route, the `.d.ts` of each candidate use case (with its JSDoc and `kind: read` or `kind: write`), the map from an error category to an HTTP status, and the authority map.
+
+- Call a candidate that only reads with `callRead(input.ctx, <name>, <args>)`. Call a candidate that writes with `callWrite(input.ctx, <name>, <args>)`. `<name>` is the function in that candidate's `.d.ts`. Pass the arguments that signature asks for. Call no other use case.
+- Read a parameter with `pick(input.request.params, '<path>')`. Shape a result with `projectOutput` when the contract asks for it.
+- Do not call a port, a repository, or a rule. Do not mention `ports`, `rules`, or `sessionContext`.
+- End with `return { ok: true, data, error: null }`.
+- Map a business error to a status with `STATUS.<category>` (the map in the package). Do not write a numeric status.
+
+When the candidates are not enough to calculate the route, do not invent a rule. Set `note` to one sentence that says what is missing, and make the body throw `new AppError` with a code from the module errors and `STATUS.unavailable`. The route is still written. When the route can be calculated, `note` is an empty text.
