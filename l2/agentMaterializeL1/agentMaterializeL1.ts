@@ -6,6 +6,9 @@ import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/agentM12Endp
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecases.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseFn.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseJoin.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12Routes.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteFn.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteJoin.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerived.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerivedFn.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerivedJoin.js';

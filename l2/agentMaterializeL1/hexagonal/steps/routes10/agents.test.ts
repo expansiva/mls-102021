@@ -1,0 +1,173 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agents.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
+import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12Routes.js';
+import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteFn.js';
+import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteJoin.js';
+import { useDeclarationBuilder, useRealDeclarationBuilder, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+
+interface FakeFile extends M12FileInfo {
+  status: string;
+  content: string;
+  getContent(): Promise<string>;
+  getValueInfo(): Promise<{ content: string }>;
+}
+
+const MODULE = 'ticketDesk';
+const keyOf = (info: M12FileInfo): string => `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
+
+const READ_BODY = `const id = pick(input.request.params, 'id') as string;
+const data = await callRead(input.ctx, readTicket, { id });
+return { ok: true, data, error: null };`;
+
+const CONTRACT = `export const deskContracts = {
+  'desk.readTicket': { access: { actors: ['clerk'], grants: ['readTickets'], scope: 'organization' } },
+  'board.readTicket': { access: { actors: ['clerk'], grants: ['readTickets'], scope: 'organization' } }
+} as const;
+`;
+
+function install(project: number, withUsecaseTs: boolean): Record<string, FakeFile> {
+  const files: Record<string, FakeFile> = {};
+  const add = (folder: string, shortName: string, extension: string, content: string, level = 1): void => {
+    const info = { project, level, folder, shortName, extension };
+    const stored: FakeFile = {
+      ...info, status: 'changed', content,
+      getContent: async () => stored.content,
+      getValueInfo: async () => ({ content: stored.content }),
+    };
+    files[keyOf(info)] = stored;
+  };
+  const page = (name: string, fn: string, route: string): string => `export const definition = ${JSON.stringify({
+    artifactType: 'l1Endpoint', page: name,
+    routes: [{ route, function: fn, contract: `l2/${MODULE}/web/contracts/desk.ts`, needs: ['The page asks for the ticket.'], usecases: ['ReadTicket'] }],
+  })} as const;\n`;
+  add(`${MODULE}/layer_1_external/http_controllers`, 'desk', '.defs.ts', page('desk', 'desk_readTicket', 'desk.readTicket'));
+  add(`${MODULE}/layer_1_external/http_controllers`, 'board', '.defs.ts', page('board', 'board_readTicket', 'board.readTicket'));
+  add(`${MODULE}/layer_3_domain`, 'errors', '.defs.ts', 'export const definition = { "data": { "errors": [{ "code": "NOT_FOUND" }] } } as const;\n');
+  add(`${MODULE}/layer_1_external/auth`, 'authorityMap', '.defs.ts', 'export const entries = [{ "grantId": "readTickets", "actorRef": "clerk" }] as const;\n');
+  add(`${MODULE}/layer_2_application/usecases`, 'ReadTicket', '.defs.ts', 'export const definition = { "artifactType": "l1Usecase", "name": "ReadTicket", "transaction": false } as const;\n');
+  if (withUsecaseTs) {
+    add(`${MODULE}/layer_2_application/usecases`, 'ReadTicket', '.ts', `export async function readTicket(input: { id: string }): Promise<{ id: string }> {\n  void input;\n  return { id: '' };\n}\n`);
+  }
+  add(`l2/${MODULE}/web/contracts`, 'desk', '.ts', CONTRACT, 1);
+  add(`${MODULE}/layer_1_external`, 'assembly', '.ts', 'export function authorizeRoute(): string[] { return []; }\n');
+  (globalThis as { mls: unknown }).mls = {
+    actualProject: project,
+    stor: {
+      files,
+      getKeyToFile: keyOf,
+      addOrUpdateFile: async (info: M12FileInfo & { source?: string }) => {
+        const existing = files[keyOf(info)];
+        if (existing) return existing;
+        add(info.folder, info.shortName, info.extension, info.source ?? '', info.level);
+        return files[keyOf(info)];
+      },
+      localStor: { setContent: async (file: FakeFile, value: { content?: string | null }) => { file.content = value.content ?? ''; return true; } },
+      server: { loadProjectInfoIfNeeded: async () => undefined },
+    },
+  };
+  return files;
+}
+
+function context(): mls.msg.ExecutionContext {
+  return { message: { orderAt: 'm1', threadId: 'th' }, task: { PK: 'task-route' } } as mls.msg.ExecutionContext;
+}
+
+function step(id: number, prompt: string, planId: string): mls.msg.AIAgentStep {
+  return { type: 'agent', stepId: id, interaction: null, stepTitle: 's', status: 'waiting_human_input', nextSteps: [], agentName: 'a', prompt, rags: [], planning: { planId, dependsOn: [], executionMode: 'sequential', executionHost: 'client' } } as mls.msg.AIAgentStep;
+}
+
+const plans = (items: mls.msg.AgentIntent[]): string[] => items.filter(item => item.type === 'add-step').map(item => (item as { step?: mls.msg.AIAgentStep }).step?.planning?.planId ?? '');
+
+function recorded(body: string, note = ''): mls.msg.AIAgentStep['interaction'] {
+  return { payload: [{ type: 'flexible', result: { toolName: 'writeRoute', arguments: { body, note } } }], trace: [], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+}
+
+void test('d1_495 s3b: two routes of two pages become two files, the next round asks nothing, a refusal returns, and an early join waits', async () => {
+  useRouteCompiler(() => '');
+  let built = 0;
+  useDeclarationBuilder(input => {
+    built += 1;
+    return input.usecases.map(file => ({ rel: file.rel, dts: 'export {};\n' }));
+  });
+  try {
+    const project = 9041;
+    const files = install(project, true);
+    const phase = createPhase();
+    const worker = createFn();
+    const join = createJoin();
+    const ctx = context();
+    const run = JSON.stringify({ project, module: MODULE, scope: MODULE, target: '', force: false });
+    const phaseStep = step(4, run, 'routes10-alpha');
+    const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+    const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+    assert.ok(fan && fan.type === 'add-step');
+    const parent = fan.step as mls.msg.AIAgentStep;
+    parent.stepId = 8;
+    const names = [...(fan.executionMode?.args ?? [])];
+    assert.deepEqual([...names].sort(), ['board.board_readTicket', 'desk.desk_readTicket']);
+    assert.equal(built, 1);
+    const dts = files[keyOf({ project, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/declarations`, shortName: 'ReadTicket', extension: '.d.ts' })];
+    assert.equal(dts?.content.includes('export {};'), true);
+
+    const children = names.map((name, index) => step(20 + index, name, `fn-${index}`));
+    for (const [index, child] of children.entries()) {
+      const sent = await worker.beforePromptStep!(worker, ctx, parent, child, index, names[index]);
+      assert.equal(sent.some(item => item.type === 'prompt_ready'), true);
+    }
+    const runKey = keyOf({ project, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/routes`, shortName: '_run', extension: '.json' });
+    const mark = (): number | undefined => (JSON.parse(files[runKey].content) as { joinWaited?: number }).joinWaited;
+    const early = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, `routes10-join-${MODULE}-1`), 3);
+    assert.equal(early.some(item => item.type === 'add-step'), false);
+    assert.equal(mark(), 1);
+
+    const answers: mls.msg.AgentIntent[][] = [];
+    for (const [index, child] of children.entries()) {
+      child.interaction = recorded(READ_BODY);
+      answers.push(await worker.afterPromptStep!(worker, ctx, parent, child, 4 + index));
+    }
+    assert.ok(answers.flatMap(plans).includes(`routes10-join-${MODULE}-1-again`));
+    assert.equal(mark(), undefined);
+    const pageOf = (shortName: string): string => files[keyOf({ project, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName, extension: '.ts' })]?.content ?? '';
+    assert.match(pageOf('desk'), /function desk_readTicket/);
+    assert.match(pageOf('board'), /function board_readTicket/);
+
+    const second = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(30, run, 'routes10-again'), 9);
+    assert.equal(second.some(item => item.type === 'add-step'), false);
+    assert.equal(built, 1);
+
+    const repairProject = 9043;
+    install(repairProject, true);
+    const repairRun = JSON.stringify({ project: repairProject, module: MODULE, scope: MODULE, target: '', force: false });
+    const repairPhase = step(40, repairRun, 'routes10-repair');
+    const repairOpened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), repairPhase, 10);
+    const repairFan = repairOpened.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+    assert.ok(repairFan && repairFan.type === 'add-step');
+    const repairParent = repairFan.step as mls.msg.AIAgentStep;
+    repairParent.stepId = 41;
+    const repairNames = [...(repairFan.executionMode?.args ?? [])];
+    const repairChildren = repairNames.map((name, index) => step(50 + index, name, `repair-fn-${index}`));
+    for (const [index, child] of repairChildren.entries()) {
+      await worker.beforePromptStep!(worker, ctx, repairParent, child, 11 + index, repairNames[index]);
+      child.interaction = repairNames[index] === 'board.board_readTicket'
+        ? recorded('authorizeRoute(input, { actors: [], grants: [] });')
+        : recorded(READ_BODY);
+      await worker.afterPromptStep!(worker, ctx, repairParent, child, 13 + index);
+    }
+    const repairClosed = await join.beforePromptStep!(join, ctx, repairPhase, step(60, repairRun, `routes10-join-${MODULE}-1`), 16);
+    const repair = repairClosed.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+    assert.deepEqual((repair as { executionMode?: { args?: string[] } }).executionMode?.args, ['board.board_readTicket']);
+
+    const bare = install(9042, false);
+    void bare;
+    const missing = await createPhase().beforePromptStep!(createPhase(), context(), step(1, '', 'root'), step(4, JSON.stringify({ project: 9042, module: MODULE, scope: MODULE, target: '', force: false }), 'routes10-miss'), 1);
+    assert.equal(missing.some(item => item.type === 'add-step'), false);
+    assert.match(JSON.stringify(missing), /has no \.ts/);
+  } finally {
+    useRealRouteCompiler();
+    useRealDeclarationBuilder();
+  }
+});

@@ -8,17 +8,24 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
+import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
 import type { L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
+import { ATTEMPTS_PER_UNIT, askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { compileUsecaseTree, type UsecaseTreeInput } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
+import { emitUsecaseDeclarations, type UsecaseDeclarationsInput, type UsecaseDeclaration } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseDeclarations.js';
 import { emitPage, routeAccess, type PageRouteEmit } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/pageEmitter.js';
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { calledUsecases, checkRouteAnswer, kindOfDef, readRouteAnswer, routePackage, type RouteAnswer, type RouteKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
 
 export const MAX_PARALLEL = 10;
+/** Four waves so the 4th tsc refusal of a route still runs. */
+export const MAX_WAVES = 4;
 /** tsc refusals on one route. The 3rd call uses `reasoning`; the 4th refusal is `notGenerated`. */
 export const COMPILE_STOP = 4;
 export const COMPILE_REASONING_AFTER = 2;
+export const DEFAULT_MAX_COST = 3;
+export const PROGRESS_TITLE = '{{completed}}/{{total}} routes, failed {{failed}}';
 
 const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
 
@@ -56,7 +63,8 @@ interface LoadedRoute {
   hash: string;
 }
 
-const unitRef = (moduleName: string, name: string): string => `${moduleName}/pipeline/agentMaterializeL1/routes/${name}.json`;
+/** The route key is `page.function`. A stor short name cannot contain a dot. */
+const unitRef = (moduleName: string, name: string): string => `${moduleName}/pipeline/agentMaterializeL1/routes/${name.replaceAll('.', '--')}.json`;
 const pageRef = (moduleName: string, page: string): string => `${moduleName}/layer_1_external/http_controllers/${page}.ts`;
 const declarationRef = (moduleName: string, name: string): string => `${moduleName}/pipeline/agentMaterializeL1/declarations/${name}.d.ts`;
 
@@ -282,3 +290,146 @@ async function siblingFiles(io: EndpointsIo, moduleName: string): Promise<Array<
 }
 
 export { PROMPT as promptText };
+
+const runRef = (moduleName: string): string => `${moduleName}/pipeline/agentMaterializeL1/routes/_run.json`;
+
+interface RunFile {
+  taskId: string;
+  active: boolean;
+  limit: number;
+  calls: number;
+  cost: number;
+  maxCost: number;
+  stoppedBy: string;
+}
+
+type DeclarationBuilder = (input: UsecaseDeclarationsInput) => UsecaseDeclaration[];
+let declarationBuilder: DeclarationBuilder = emitUsecaseDeclarations;
+export function useDeclarationBuilder(fn: DeclarationBuilder): void { declarationBuilder = fn; }
+export function useRealDeclarationBuilder(): void { declarationBuilder = emitUsecaseDeclarations; }
+
+export function waveUnit(name: string, unit: RouteUnit): WaveUnit {
+  return { name, status: unit.status, calls: unit.calls, attempts: unit.attempts };
+}
+
+export async function openRun(io: EndpointsIo, moduleName: string, taskId: string, limit: number, maxCost: number): Promise<void> {
+  await writeJson(io, runRef(moduleName), { taskId, active: true, limit, calls: 0, cost: 0, maxCost, stoppedBy: '' } satisfies RunFile);
+}
+
+export async function roundRoom(io: EndpointsIo, moduleName: string): Promise<number> {
+  const run = await readJson<RunFile>(io, runRef(moduleName));
+  return run ? run.limit - run.calls : Number.MAX_SAFE_INTEGER;
+}
+
+export type CallGate = 'call' | 'limit' | 'cost' | 'idle';
+
+export async function gateCall(io: EndpointsIo, moduleName: string, taskId: string): Promise<CallGate> {
+  const read = await readJson<RunFile>(io, runRef(moduleName));
+  if (!read || !read.active) return read?.stoppedBy === 'cost' ? 'cost' : read?.stoppedBy === 'callLimit' ? 'limit' : 'idle';
+  if (read.taskId && taskId && read.taskId !== taskId) return 'idle';
+  const run = read.taskId || !taskId ? read : { ...read, taskId };
+  if (run.cost >= run.maxCost) { await writeJson(io, runRef(moduleName), { ...run, active: false, stoppedBy: 'cost' }); return 'cost'; }
+  if (run.calls >= run.limit) { await writeJson(io, runRef(moduleName), { ...run, active: false, stoppedBy: 'callLimit' }); return 'limit'; }
+  await writeJson(io, runRef(moduleName), { ...run, calls: run.calls + 1 });
+  return 'call';
+}
+
+export async function unitCounts(io: EndpointsIo, moduleName: string, name: string): Promise<WaveUnit | null> {
+  const loaded = (await loadRoutes(io, moduleName)).get(name);
+  return loaded ? waveUnit(name, await readUnit(io, moduleName, name, loaded.hash)) : null;
+}
+
+export async function askRoute(io: EndpointsIo, moduleName: string, name: string): Promise<'ask' | 'waiting' | 'exhausted'> {
+  const loaded = (await loadRoutes(io, moduleName)).get(name);
+  if (!loaded) return 'ask';
+  const unit = await readUnit(io, moduleName, name, loaded.hash);
+  const cap = (unit.compileAttempts ?? 0) > 0 ? COMPILE_STOP : ATTEMPTS_PER_UNIT;
+  const verdict = askUnit(waveUnit(name, unit), cap);
+  return verdict.ask ? 'ask' : verdict.why;
+}
+
+export async function countRouteCall(io: EndpointsIo, moduleName: string, name: string): Promise<void> {
+  const loaded = (await loadRoutes(io, moduleName)).get(name);
+  if (!loaded) return;
+  const unit = await readUnit(io, moduleName, name, loaded.hash);
+  await writeJson(io, unitRef(moduleName, name), { ...unit, calls: unit.calls + 1 });
+}
+
+/** A route asked on purpose starts from zero. A repair keeps its history. A call still in flight is not reset. */
+export async function resetRouteRound(io: EndpointsIo, moduleName: string, name: string, reopen: boolean): Promise<void> {
+  const loaded = (await loadRoutes(io, moduleName)).get(name);
+  if (!loaded || !reopen) return;
+  const unit = await readUnit(io, moduleName, name, loaded.hash);
+  if (unit.calls > unit.attempts) return;
+  await writeJson(io, unitRef(moduleName, name), { defHash: loaded.hash, calls: 0, attempts: 0, status: 'pending', problems: [], body: '', note: '' } satisfies RouteUnit);
+}
+
+export const REPAIR_HEAD = 'Repair. The previous answer was refused:';
+
+/** The package, and on a repair the exact errors and the body that earned them. */
+export async function humanFor(io: EndpointsIo, moduleName: string, name: string): Promise<string> {
+  const text = await routePackageText(io, moduleName, name);
+  const loaded = (await loadRoutes(io, moduleName)).get(name);
+  if (!loaded) return text;
+  const unit = await readUnit(io, moduleName, name, loaded.hash);
+  if (unit.status !== 'repair' || !unit.problems.length) return text;
+  return `${text}\n\n# ${REPAIR_HEAD}\n${unit.problems.join('\n')}\n\n# The previous body\n\`\`\`ts\n${unit.body}\n\`\`\``;
+}
+
+/** Routes the round asks again, and the report (including `notGenerated` and a note that the candidates were not enough). */
+export async function repairList(io: EndpointsIo, moduleName: string): Promise<{ repair: string[]; report: string }> {
+  const routes = await loadRoutes(io, moduleName);
+  const lines: string[] = [];
+  const repair: string[] = [];
+  for (const [name, loaded] of [...routes].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
+    const unit = await readUnit(io, moduleName, name, loaded.hash);
+    const cap = (unit.compileAttempts ?? 0) > 0 ? COMPILE_STOP : ATTEMPTS_PER_UNIT;
+    const note = unit.reportNote ? `\n    ${unit.reportNote}` : '';
+    lines.push(`${name}: ${unit.status} (calls ${unit.calls}, answers ${unit.attempts})${unit.problems.length && unit.status !== 'accepted' ? `\n    ${unit.problems.join('\n    ')}` : ''}${note}`);
+    if (unit.status === 'repair' && unit.attempts < cap) repair.push(name);
+  }
+  return { repair, report: lines.join('\n') };
+}
+
+/** Candidate `.d.ts`, once, before the first wave. A candidate with no `.ts` refuses the step. */
+export async function prepareDeclarations(io: EndpointsIo, project: number, moduleName: string): Promise<void> {
+  const names = new Set<string>();
+  for (const loaded of (await loadRoutes(io, moduleName)).values()) {
+    for (const name of loaded.route.usecases) names.add(name);
+  }
+  const missing: string[] = [];
+  const usecases: Array<{ rel: string; text: string }> = [];
+  for (const name of [...names].sort()) {
+    const rel = `layer_2_application/usecases/${name}.ts`;
+    const text = await io.read(`${moduleName}/${rel}`);
+    if (text === null) missing.push(name);
+    else usecases.push({ rel, text });
+  }
+  if (missing.length) throw new Error(`a candidate use case has no .ts: ${missing.join(', ')}`);
+  if (!usecases.length) return;
+  const siblings = (await siblingFiles(io, moduleName)).filter(file => !file.rel.startsWith('.'));
+  const built = declarationBuilder({ project, moduleName, usecases, siblings });
+  if (built.length !== usecases.length) throw new Error('declaration emit did not return every candidate use case');
+  for (const item of built) {
+    const base = item.rel.split('/').pop()?.replace(/\.d\.ts$/u, '').replace(/\.ts$/u, '');
+    if (!base) throw new Error(`declaration rel has no name: ${item.rel}`);
+    await io.write(declarationRef(moduleName, base), item.dts);
+  }
+}
+
+export function fanoutStep(agentName: string, planId: string, prompt: string, total: number): mls.msg.AIAgentStep {
+  return {
+    type: 'agent', stepId: 0,
+    interaction: m12AgentInteraction([`queued ${total} routes with maxParallel=${MAX_PARALLEL}`]),
+    stepTitle: PROGRESS_TITLE, status: 'in_progress', nextSteps: [], agentName, prompt, rags: [], onFailure: 'continue',
+    progress: { total, completed: 0, failed: 0, templateTitle: PROGRESS_TITLE },
+    planning: { planId, dependsOn: [], executionMode: 'parallel_dynamic', executionHost: 'client' },
+  } as unknown as mls.msg.AIAgentStep;
+}
+
+export function joinStep(agentName: string, planId: string, dependsOn: string, prompt: string): mls.msg.AIAgentStep {
+  return {
+    type: 'agent', stepId: 0, interaction: null, stepTitle: 'Join the routes', status: 'waiting_dependency', nextSteps: [], agentName, prompt, rags: [],
+    planning: { planId, dependsOn: [dependsOn], executionMode: 'sequential', executionHost: 'client' },
+  } as mls.msg.AIAgentStep;
+}
