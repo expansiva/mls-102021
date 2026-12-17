@@ -37,7 +37,7 @@ import {
 export const USECASE_STAGE_COST_LIMIT = 3.5;
 
 /** Model calls of one stage 4 task. */
-export const USECASE_STAGE_CALL_LIMIT = 40;
+export const USECASE_STAGE_CALL_LIMIT = 60;
 
 const PLAN_ID = 'stage3-usecase';
 const USECASE_FOLDER = folderFor('usecase').folder;
