@@ -160,6 +160,18 @@ void test('create new on the actor lists misses and the desk lists stay right', 
   assert.equal(score.right, 13);
 });
 
+void test('a neighbor round where one need names the sheet still joins by pairs', () => {
+  const choices = new Map<string, string>([
+    ...GESTOR.map(key => [key, GESTOR[(GESTOR.indexOf(key) + 1) % GESTOR.length]] as const),
+    ...ACTOR.map(key => [key, ACTOR[(ACTOR.indexOf(key) + 1) % ACTOR.length]] as const),
+    ...READS.map(key => [key, READS[(READS.indexOf(key) + 1) % READS.length]] as const),
+    ...ALONE.map(key => [key, 'none: alone'] as const),
+  ]);
+  choices.set('a1', FICHA);
+  const score = partitionFromChoices486(REPLAY, choices);
+  assert.equal(score.right, 16);
+});
+
 void test('a reason about the assigned driver is a candidate when it cites no scope', () => {
   const findings = reasoningFindings486([
     { key: 'd1', kind: 'new', usecase: 'listDesks', reason: 'assigned to the driver' },

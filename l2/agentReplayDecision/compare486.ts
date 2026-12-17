@@ -204,7 +204,7 @@ export function partitionScore486(
 }
 
 function isNeighborChoice(replay: Replay486File, choices: ReadonlyMap<string, string>): boolean {
-  const scored = new Set(noteKeys(replay));
+  const scored = new Set([...noteKeys(replay), ...fichaKeys(replay)]);
   const marks = new Set(['none: alone', 'no other option']);
   if (choices.size === 0) return false;
   for (const choice of choices.values()) {
