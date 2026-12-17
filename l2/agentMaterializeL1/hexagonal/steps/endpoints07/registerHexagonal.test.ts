@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { projectLockRef, reconcileL5Backend, roleFromArtifactType, type L5CommitIo } from '/_102021_/l2/agentMaterializeL1/helpers/reconcileL5.js';
+import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { MODULE, PROJECT, libraryFiles, memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { registerHexagonal } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/registerHexagonal.js';
 import { runEndpoints } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
@@ -76,6 +77,31 @@ void test('d1_477 s3: a page of only unavailable routes needs no use case and no
   const backend = (JSON.parse(w.l5[PROJECT_JSON] as string) as { modules: Array<{ backend: Record<string, unknown> }> }).modules[0]?.backend as Record<string, unknown>;
   assert.deepEqual(backend.routeKeys, [`${MODULE}.loans.fine`]);
   assert.equal('persistence' in backend, false);
+});
+
+void test('d1_495 s5: the registration finds the pages in http_controllers', async () => {
+  const files: Record<string, string> = {};
+  for (const file of ticketDeskFiles(PROJECT)) files[`${file.folder}/${file.shortName}.defs.ts`] = file.content;
+  files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.defs.ts`] = 'export const definition = {"artifactType":"l1Endpoint","page":"desk"} as const;\n';
+  files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] = `export const routes: ControllerRoute[] = [{ key: '${STAGE_MODULE}.desk.read', handler: read }];\n`;
+  files[`${STAGE_MODULE}/layer_1_external/persistence/TicketTable.ts`] = 'export const tableDefinition = { repositoryName: "ticket" } as const;\n';
+  files[`${STAGE_MODULE}/layer_1_external/assembly.ts`] = 'export const assembly = 1;\n';
+  const io = memoryIo(files);
+  const l5: Record<string, string> = { [PROJECT_JSON]: `${JSON.stringify({ modules: [] }, null, 2)}\n` };
+  const commit: L5CommitIo = {
+    claim: async () => true,
+    release: async () => undefined,
+    read: async ref => l5[ref] ?? null,
+    compareAndSwap: async (ref, expected, next) => { if ((l5[ref] ?? null) !== expected) return 'conflict'; l5[ref] = next; return 'ok'; },
+  };
+  const text = await registerHexagonal({
+    project: PROJECT, moduleName: STAGE_MODULE, allowStructureStub: true, reader: io,
+    read: async ref => io.files[ref.replace(`${L1}/`, '')] ?? null, commit,
+  });
+  assert.match(text, /^patch:/u);
+  const backend = (JSON.parse(l5[PROJECT_JSON] as string) as { modules: Array<{ backend: Record<string, unknown> }> }).modules[0]?.backend as Record<string, unknown>;
+  assert.equal(backend.backendControllers, `./${L1}/${STAGE_MODULE}/layer_1_external/http_controllers`);
+  assert.deepEqual(backend.routeKeys, [`${STAGE_MODULE}.desk.read`]);
 });
 
 void test('d1_477 s3: the registration of the old path is the same function and is not changed: a module with tables and no registration file is still withheld', () => {

@@ -21,7 +21,9 @@ export interface RegisterDeps {
 export async function registerHexagonal(deps: RegisterDeps): Promise<string> {
   const { project, moduleName } = deps;
   const base = `_${project}_/l1`;
-  const endpoints = (await deps.reader.list(`${moduleName}/layer_2_application/endpoints`)).filter(ref => ref.endsWith('.defs.ts'));
+  // The new path is one page file under http_controllers. A module that still has only the old folder keeps that folder.
+  const pages = (await deps.reader.list(`${moduleName}/layer_1_external/http_controllers`)).filter(ref => ref.endsWith('.defs.ts'));
+  const endpoints = pages.length > 0 ? pages : (await deps.reader.list(`${moduleName}/layer_2_application/endpoints`)).filter(ref => ref.endsWith('.defs.ts'));
   const tables = (await deps.reader.list(`${moduleName}/layer_1_external/persistence`)).filter(ref => ref.endsWith('Table.defs.ts'));
   const units = [
     ...endpoints.map(ref => ({ defPath: `${base}/${ref}`, artifactType: 'l1Endpoint' })),
