@@ -249,6 +249,53 @@ test('d1_496 s2: /stage newRelease touches the body that reads TicketPort and th
   }
 });
 
+test('d1_496 s4: the routes stage 3 sent to the model are kept in stage4.json and reach the body check of the next run', async () => {
+  const host = installStudio();
+  await seedModule(host.files);
+  const reportKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' });
+  const cases = JSON.parse(host.files[reportKey].content) as { list: { candidates: Array<{ route: string; usecases: string[] }> } };
+  cases.list.candidates.push({ route: 'desk.notes', usecases: ['otherCase'] });
+  host.files[reportKey].content = `${JSON.stringify(cases)}\n`;
+  const queueKey = { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' };
+  seed(host.files, queueKey, `${JSON.stringify({ queue: [`${MODULE}.desk.notes`] })}\n`);
+  const redos: string[][] = [];
+  const stage3Step = {
+    type: 'agent', stepId: 0, interaction: null, stepTitle: 'stage3-endpoint', status: 'waiting_human_input', nextSteps: [],
+    agentName: 'agentDefsL1', prompt: '{}', rags: [],
+    planning: { planId: 'stage3-endpoint', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  } as mls.msg.AIAgentStep;
+  let askModel = true;
+  const restore = [
+    bindStageRunner(1, async () => ({ files: [{ path: 'layer_3_domain/note.txt', content: DOMAIN }] })),
+    bindStageRunner(2, async () => ({ files: [{ path: 'layer_2_application/ports/p.txt', content: PORTS }] })),
+    bindStageRunner(3, async () => ({ files: [{ path: 'layer_1_external/http_controllers/desk.defs.ts', content: CONTROLLER }], ...(askModel ? { modelStep: stage3Step } : {}) })),
+    bindStageRunner(4, async (request: StageRunRequest) => {
+      redos.push([...(request.redo ?? [])]);
+      return { files: [] };
+    }),
+  ];
+  try {
+    const first = await drive(`@@agentDefsL1 /stage ${MODULE} newRelease`);
+    assert.equal(first.status, 'completed');
+    assert.match(first.text, /waits for stage 3/u);
+    assert.deepEqual(redos, []);
+    const kept = JSON.parse(host.files[reportKey].content) as { newRelease?: { routes?: string[] } };
+    assert.deepEqual(kept.newRelease?.routes, [`${MODULE}.desk.notes`]);
+
+    // Stage 3 closed: its queue is empty now. The route comes from stage4.json.
+    host.files[fileKey(queueKey)].content = `${JSON.stringify({ queue: [] })}\n`;
+    askModel = false;
+    const second = await drive(`@@agentDefsL1 /stage ${MODULE} newRelease`);
+    assert.equal(second.status, 'completed');
+    assert.deepEqual(redos, [['readDue', 'otherCase']]);
+    const saved = JSON.parse(host.files[reportKey].content) as { newRelease?: { routes?: string[]; touched: Array<{ units: string[] }> } };
+    assert.equal(saved.newRelease?.routes, undefined);
+    assert.deepEqual(saved.newRelease?.touched[0]?.units, ['otherCase', 'readDue']);
+  } finally {
+    for (const stop of restore) stop();
+  }
+});
+
 test('d1_496 s2: a missing diff and an unknown kind fail before any stage runs', async () => {
   const host = installStudio();
   const seen: number[] = [];

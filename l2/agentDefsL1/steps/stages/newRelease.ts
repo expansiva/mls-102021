@@ -41,7 +41,7 @@ interface Stage4Report {
     candidates?: Array<{ route?: string; usecases?: string[] }>;
   };
   units?: Array<{ name?: string; gate?: string }>;
-  newRelease?: { diff?: L4DiffItem[] };
+  newRelease?: { diff?: L4DiffItem[]; routes?: string[] };
   [key: string]: unknown;
 }
 
@@ -52,6 +52,8 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
   await hooks.executeStage(project, moduleName, 2, false);
   const stage3 = await hooks.executeStage(project, moduleName, 3, false);
   if (stage3.modelStep) {
+    // The next run finds stage 3 closed with an empty queue. The routes it redid stay in stage4.json until a run uses them.
+    await rememberRoutes(project, moduleName, await readStage3Queue(project, moduleName));
     return { ...stage3, trace: `${stage3.trace} New release waits for stage 3 before any body.` };
   }
   const report = await readStage4(project, moduleName);
@@ -63,7 +65,7 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
     await hooks.restoreStaleStage(project, moduleName, 4);
     return { trace: `New release for ${moduleName}: 0 unit(s). The same diff is already recorded.` };
   }
-  const routes = await readStage3Queue(project, moduleName);
+  const routes = new Set([...await readStage3Queue(project, moduleName), ...(report?.newRelease?.routes ?? [])]);
   const bodies = await readBodies(project, moduleName);
   const touched = touchItems(diff, bodies, report, routes);
   const units = [...new Set(touched.flatMap(item => item.units))];
@@ -222,6 +224,19 @@ async function readStage4(project: number, moduleName: string): Promise<Stage4Re
   return parsed as Stage4Report;
 }
 
+/** Adds the routes stage 3 sent to the model to `stage4.json`. Without a stage 4 report there is nothing to attach them to. */
+async function rememberRoutes(project: number, moduleName: string, queued: ReadonlySet<string>): Promise<void> {
+  const current = await readStage4(project, moduleName);
+  if (!current || queued.size === 0) return;
+  const routes = [...new Set([...(current.newRelease?.routes ?? []), ...queued])].sort((a, b) => a.localeCompare(b, 'en'));
+  const next = { ...current, newRelease: { ...current.newRelease, routes } };
+  await writeStored(
+    { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' },
+    `${JSON.stringify(next, null, 2)}\n`,
+  );
+}
+
+/** The routes are consumed with the diff: they were used for this `touched`. */
 async function writeNewRelease(project: number, moduleName: string, diff: readonly L4DiffItem[], touched: readonly Touch[]): Promise<void> {
   const current = await readStage4(project, moduleName) ?? {};
   const next = { ...current, newRelease: { diff, touched } };
