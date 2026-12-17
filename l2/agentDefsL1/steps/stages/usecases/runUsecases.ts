@@ -7,7 +7,7 @@ import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentD
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { closeStage4, type CloseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/decide/closeStage4.js';
 import { readEndpointRequests, type EndpointSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
-import { unitsFromDecisions, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
+import { unitsFromDecisions, withoutScopeRules, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
 import { derivedRulesOf } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import {
   buildUsecaseCatalog,
@@ -526,7 +526,8 @@ async function servedOf(project: number, moduleName: string, keys: readonly stri
     if (!rel.includes('layer_1_external/http_controllers/') || !rel.endsWith('.defs.ts')) continue;
     files.push({ path: rel, text: await readText(file) });
   }
-  return readEndpointRequests(files)
+  const report = await readReport(project, moduleName);
+  const served = readEndpointRequests(files)
     .filter(request => wanted.has(request.key))
     .map(request => ({
       key: request.key,
@@ -537,6 +538,8 @@ async function servedOf(project: number, moduleName: string, keys: readonly stri
       entity: request.entity,
       slice: request.slice,
     }));
+  // A scope rule is applied by the scope: the body of the business use case is not asked to cite it.
+  return withoutScopeRules(served, report?.stage === 'usecases' ? report.decisions ?? [] : []);
 }
 
 function inputFields(text: string): Array<{ name: string; type: string }> {

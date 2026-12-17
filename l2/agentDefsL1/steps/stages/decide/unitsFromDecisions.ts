@@ -351,3 +351,21 @@ function requestPack(request: EndpointRequest4, ruleById: ReadonlyMap<string, Ca
 }
 
 
+
+
+/** What the gate of a business body expects to see applied: the rules of the served requests minus the scope rules, which the scope applies. */
+export function withoutScopeRules<T extends { key: string; rules: readonly string[]; computedRules?: readonly string[] }>(
+  served: readonly T[],
+  decisions: readonly { key: string; scopeRules?: readonly string[] }[],
+): T[] {
+  const byKey = new Map(decisions.map(row => [row.key, new Set(row.scopeRules ?? [])]));
+  return served.map(item => {
+    const moved = byKey.get(item.key);
+    if (!moved || moved.size === 0) return { ...item };
+    return {
+      ...item,
+      rules: item.rules.filter(ruleId => !moved.has(ruleId)),
+      computedRules: (item.computedRules ?? []).filter(ruleId => !moved.has(ruleId)),
+    };
+  });
+}

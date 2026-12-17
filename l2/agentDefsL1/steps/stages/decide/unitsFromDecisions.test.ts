@@ -11,7 +11,7 @@ import type { EndpointRequest4 } from '/_102021_/l2/agentDefsL1/steps/stages/dec
 import { readEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
-import { unitsFromDecisions, type DecisionCatalogFacts, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
+import { unitsFromDecisions, withoutScopeRules, type DecisionCatalogFacts, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
 import { buildUsecaseCatalog, catalogBuildOf, type StageFacts } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 
 const FACTS: StageFacts = {
@@ -384,4 +384,20 @@ test('s9 r2: an internal rule package lists only its own rule, never the other r
 test('s9 r2: a prompt sentence says that a rule internal applies only its own rule', () => {
   const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'usecases', 'promptStageUsecase.md'), 'utf8');
   assert.match(prompt, /It applies only the rule its package names\./u);
+});
+
+test('s9 r5: the served rules a business body must cite leave out the scope rules of its decision', () => {
+  const served = [
+    { key: 'desk.listItems#list:Item', rules: ['scopeLabel', 'keepLabel'], computedRules: ['scopeLabel'] },
+    { key: 'desk.openItem#record:Item', rules: ['keepLabel'], computedRules: [] as string[] },
+  ];
+  const out = withoutScopeRules(served, [
+    { key: 'desk.listItems#list:Item', scopeRules: ['scopeLabel'] },
+    { key: 'desk.openItem#record:Item', scopeRules: [] },
+  ]);
+  assert.deepEqual(out[0]?.rules, ['keepLabel']);
+  assert.deepEqual(out[0]?.computedRules, []);
+  assert.deepEqual(out[1]?.rules, ['keepLabel']);
+  assert.deepEqual(served[0]?.rules, ['scopeLabel', 'keepLabel'], 'the input is not changed');
+  assert.deepEqual(withoutScopeRules(served, [])[0]?.rules, ['scopeLabel', 'keepLabel']);
 });
