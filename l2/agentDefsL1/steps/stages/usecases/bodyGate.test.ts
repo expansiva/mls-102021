@@ -47,6 +47,8 @@ function facts(): BodyGateFacts {
     entityIds: ['Ticket'],
     derivedPaths: ['details.shelf.stock'],
     optionalLeaves: {},
+    actorPersons: [],
+    recordLeaves: {},
   };
 }
 
@@ -215,7 +217,90 @@ test('the body prompt states the s7a rules and the L4 gap rule, and not output r
   assert.match(prompt, /Decide a gap from the L4 alone/u);
   assert.match(prompt, /A note in a route need that something is pending in Improve is not a gap by itself/u);
   assert.match(prompt, /return the gap error only for the case the L4 leaves undefined/u);
+  assert.match(prompt, /The acting user comes from the context: an input never carries the id of the acting user unless the use case writes that field/u);
   assert.equal(prompt.includes('A derived field in `output` is `required: false`'), false);
+});
+
+test('s8 B: an output matches an optional leaf by the full name or the last segment', () => {
+  const base = facts();
+  base.optionalLeaves = { Ticket: ['counter'] };
+  const body = answer({
+    output: [
+      { name: 'details.ext.counter', type: 'number', required: true },
+      { name: 'counter', type: 'number', required: true },
+    ],
+  });
+  const normalized = normalizeUsecaseBody(base, body);
+  assert.equal(normalized.output[0].required, false);
+  assert.equal(normalized.output[0].name, 'details.ext.counter');
+  assert.equal(normalized.output[1].required, false);
+  assert.equal(normalized.output[1].name, 'counter');
+});
+
+test('s8 B2: a required input that is an optional leaf of a written entity becomes optional', () => {
+  const base = facts();
+  base.optionalLeaves = { Ticket: ['agentId', 'counter'] };
+  const body = answer({
+    input: [
+      { name: 'details.ext.counter', type: 'number', required: true },
+      { name: 'id', type: 'string', required: true },
+      { name: 'version', type: 'number', required: true },
+    ],
+  });
+  const normalized = normalizeUsecaseBody(base, body);
+  assert.equal(normalized.input[0].required, false);
+  assert.equal(normalized.input[1].required, true);
+  assert.equal(normalized.input[2].required, true);
+  const reading = answer({
+    input: [{ name: 'agentId', type: 'string', required: true }],
+    writes: [],
+  });
+  assert.equal(normalizeUsecaseBody(base, reading).input[0].required, true);
+});
+
+test('s8 C: the session actor is refused as an input unless the use case writes that field', () => {
+  const base = facts();
+  base.actorIds = ['agent', 'guest'];
+  base.actorPersons = [{ actorId: 'agent', personEntity: 'Agent' }];
+  base.entityIds = ['Ticket', 'Agent'];
+  base.recordLeaves = { Ticket: [{ name: 'agentId', to: ['Agent'] }] };
+  base.ports = base.ports.map(port => port.function === 'save'
+    ? { ...port, writeFields: ['title', 'agentId'] }
+    : port);
+  const refused = answer({
+    input: [{ name: 'agentId', type: 'string', required: true }],
+    access: [{ actor: 'agent', how: 'The agent comes from the context.' }],
+    writes: [],
+  });
+  assert.ok(checkUsecaseBody(base, refused).some(line =>
+    line === 'input agentId is the session actor agent; the actor comes from the context'));
+  const dotted = answer({
+    input: [{ name: 'details.ext.agentId', type: 'string', required: true }],
+    access: [{ actor: 'agent', how: 'The agent comes from the context.' }],
+    writes: [],
+  });
+  assert.ok(checkUsecaseBody(base, dotted).some(line => line.includes('is the session actor agent')));
+  const writing = answer({
+    input: [{ name: 'agentId', type: 'string', required: true }],
+    access: [{ actor: 'agent', how: 'The agent comes from the context.' }],
+    writes: [{ port: 'TicketPort', function: 'save', fields: ['agentId'] }],
+  });
+  assert.deepEqual(checkUsecaseBody(base, writing), []);
+  const mixed = answer({
+    input: [{ name: 'agentId', type: 'string', required: true }],
+    access: [
+      { actor: 'agent', how: 'The agent comes from the context.' },
+      { actor: 'guest', how: 'The guest comes from the context.' },
+    ],
+    writes: [],
+  });
+  assert.deepEqual(checkUsecaseBody(base, mixed), []);
+  const guest = answer({
+    input: [{ name: 'agentId', type: 'string', required: true }],
+    access: [{ actor: 'guest', how: 'The guest comes from the context.' }],
+    writes: [],
+  });
+  assert.deepEqual(checkUsecaseBody(base, guest), []);
 });
 
 test('(h) refuses an empty output', () => {

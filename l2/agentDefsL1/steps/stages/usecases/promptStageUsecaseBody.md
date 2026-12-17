@@ -9,7 +9,7 @@ You write one business use case. Answer only with the tool `writeStageUsecase`.
 
 `rules` names a rule from the L4 rules that this operation uses. `how` is English prose adapted to this operation. The rule lives here. Repeating a rule across use cases is accepted. There is no separate rule use case.
 
-`access` says how each actor may use this operation. The actor comes from the context.
+`access` says how each actor may use this operation. The actor comes from the context. The acting user comes from the context: an input never carries the id of the acting user unless the use case writes that field.
 
 When the L4 does not say how to calculate a value, return the error and write the gap in `gaps`. The gap name is `l4Gap.<camelCase>`. Add an `errors` entry with the same `code` and category `unavailable`. There is no partial output. When an open suggestion in `improve` is the same gap, use that suggestion's name. Write a gap only when it is real.
 

@@ -91,6 +91,8 @@ export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
     entityIds: ontologyFiles(input.l4Files).map(file => file.entityId).sort((a, b) => a.localeCompare(b, 'en')),
     derivedPaths: models.flatMap(model => model.derived).sort((a, b) => a.localeCompare(b, 'en')),
     optionalLeaves: optionalLeaves(input.l4Files, models),
+    actorPersons: actorPersons(input.l4Files),
+    recordLeaves: recordLeaves(input.l4Files),
   };
 }
 
@@ -261,6 +263,59 @@ function optionalLeaves(
     out[entity] = [...names].sort((a, b) => a.localeCompare(b, 'en'));
   }
   return out;
+}
+
+function actorPersons(files: BodySourceFile[]): Array<{ actorId: string; personEntity: string }> {
+  const rows: Array<{ actorId: string; personEntity: string }> = [];
+  for (const file of files.filter(item => isAccessPath(item.path))) {
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    if (!Array.isArray(value.actors)) continue;
+    for (const item of value.actors) {
+      const actor = asRecord(item, `${file.path} actor`);
+      const person = actor.personEntity;
+      if (typeof person !== 'string' || person === '') continue;
+      rows.push({ actorId: requiredString(actor, 'actorId', file.path), personEntity: person });
+    }
+  }
+  rows.sort((a, b) => a.actorId.localeCompare(b.actorId, 'en'));
+  return rows;
+}
+
+function recordLeaves(files: BodySourceFile[]): Record<string, Array<{ name: string; to: string[] }>> {
+  const out: Record<string, Array<{ name: string; to: string[] }>> = {};
+  for (const file of files) {
+    if (!isOntologyEntityPath(file.path)) continue;
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    const entityId = requiredString(value, 'entityId', file.path);
+    const record = asRecord(value.record, `${file.path} record`);
+    const leaves: Array<{ name: string; to: string[] }> = [];
+    collectRecordLeaves(record.fields, leaves);
+    leaves.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+    out[entityId] = leaves;
+  }
+  return out;
+}
+
+function collectRecordLeaves(fields: unknown, leaves: Array<{ name: string; to: string[] }>): void {
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return;
+  for (const [key, value] of Object.entries(fields)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const field = value as Record<string, unknown>;
+    if (field.fields && typeof field.fields === 'object') {
+      collectRecordLeaves(field.fields, leaves);
+      continue;
+    }
+    if (field.type !== 'record') continue;
+    const to = linkTargets(field.to);
+    if (to.length === 0) continue;
+    leaves.push({ name: key, to });
+  }
+}
+
+function linkTargets(value: unknown): string[] {
+  if (typeof value === 'string') return value === '' ? [] : [value];
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string' && item !== '');
 }
 
 function collectOptionalLeaves(fields: unknown, names: Set<string>): void {

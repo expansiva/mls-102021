@@ -26,6 +26,10 @@ export interface BodyGateFacts {
   derivedPaths: string[];
   /** Leaf names, by entity, that are derived or not required in the L4. */
   optionalLeaves: Record<string, string[]>;
+  /** Actors whose L4 access sets a non-empty `personEntity`. */
+  actorPersons: Array<{ actorId: string; personEntity: string }>;
+  /** Record leaves, by entity. `to` lists the entity ids the leaf points at. */
+  recordLeaves: Record<string, Array<{ name: string; to: string[] }>>;
 }
 
 const SCALAR = new Set(['string', 'number', 'boolean']);
@@ -55,6 +59,8 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): s
       errors.push(`input ${field.name} is a derived field and cannot be required`);
     }
     if (HTTP_INPUT.has(field.name)) errors.push(`input ${field.name} is an HTTP form`);
+    const actor = sessionActor(facts, answer, field.name);
+    if (actor) errors.push(`input ${field.name} is the session actor ${actor}; the actor comes from the context`);
   }
   const seenCode = new Set<string>();
   for (const error of answer.errors) {
@@ -146,21 +152,27 @@ function checkReadArgs(read: UsecaseRead, params: readonly BodyGateParam[], erro
 }
 
 /**
- * Quotes the arg of a literal param or a union of literals, and sets
- * `required: false` on an output whose name is an optional leaf of an entity
- * this use case reads or writes. Only for an answer the gate already accepted.
+ * Quotes the arg of a literal param or a union of literals.
+ * Sets `required: false` on an output whose name, or its last segment, is an
+ * optional leaf of an entity this use case reads or writes.
+ * Does the same for a required input of an entity this use case writes.
+ * `id` and `version` are not L4 leaves, so they stay as the model sent them.
+ * Only for an answer the gate already accepted.
  */
 export function normalizeUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): UsecaseAnswer {
-  const leaves = new Set<string>();
-  for (const call of [...answer.reads, ...answer.writes]) {
-    const port = findPort(facts, call.port, call.function);
-    if (!port) continue;
-    for (const leaf of facts.optionalLeaves[port.entity] ?? []) leaves.add(leaf);
-  }
+  const readLeaves = leavesOf(facts, answer.reads);
+  const writtenLeaves = leavesOf(facts, answer.writes);
+  const outputLeaves = new Set([...readLeaves, ...writtenLeaves]);
   let outputChanged = false;
   const output = answer.output.map(field => {
-    if (!field.required || !leaves.has(field.name)) return field;
+    if (!field.required || !hitsLeaf(field.name, outputLeaves)) return field;
     outputChanged = true;
+    return { ...field, required: false };
+  });
+  let inputChanged = false;
+  const input = answer.input.map(field => {
+    if (!field.required || !hitsLeaf(field.name, writtenLeaves)) return field;
+    inputChanged = true;
     return { ...field, required: false };
   });
   return {
@@ -179,8 +191,57 @@ export function normalizeUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer
         }),
       };
     }),
+    input: inputChanged ? input : answer.input,
     output: outputChanged ? output : answer.output,
   };
+}
+
+function leavesOf(
+  facts: BodyGateFacts,
+  calls: ReadonlyArray<{ port: string; function: string }>,
+): Set<string> {
+  const leaves = new Set<string>();
+  for (const call of calls) {
+    const port = findPort(facts, call.port, call.function);
+    if (!port) continue;
+    for (const leaf of facts.optionalLeaves[port.entity] ?? []) leaves.add(leaf);
+  }
+  return leaves;
+}
+
+/** The name is the leaf, or its last segment after `.` is the leaf. */
+function hitsLeaf(name: string, leaves: ReadonlySet<string>): boolean {
+  return leaves.has(name) || leaves.has(lastSegment(name));
+}
+
+function lastSegment(name: string): string {
+  return name.split('.').at(-1) ?? name;
+}
+
+/**
+ * The actor id when this input is the signed-in person and the use case does
+ * not write that field. Empty when any condition fails.
+ */
+function sessionActor(facts: BodyGateFacts, answer: UsecaseAnswer, inputName: string): string {
+  if (answer.access.length === 0) return '';
+  const persons: string[] = [];
+  for (const access of answer.access) {
+    const person = facts.actorPersons.find(row => row.actorId === access.actor)?.personEntity ?? '';
+    if (person === '') return '';
+    persons.push(person);
+  }
+  if (new Set(persons).size !== 1) return '';
+  const person = persons[0];
+  const leaf = lastSegment(inputName);
+  const linked = Object.values(facts.recordLeaves).some(rows => rows.some(row =>
+    (row.name === inputName || row.name === leaf) && row.to.includes(person),
+  ));
+  if (!linked) return '';
+  const written = answer.writes.some(write => write.fields.some(field =>
+    field === inputName || field === leaf || lastSegment(field) === leaf,
+  ));
+  if (written) return '';
+  return answer.access.map(access => access.actor).join(', ');
 }
 
 /** One quoted literal, or a union of quoted literals. Any other type is unchecked. */
