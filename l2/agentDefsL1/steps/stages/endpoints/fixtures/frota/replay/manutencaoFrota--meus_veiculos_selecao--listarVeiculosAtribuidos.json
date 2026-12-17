@@ -1,0 +1,132 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.0248,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "veiculosAtribuidos",
+      "purpose": "Listar somente os veículos atribuídos ao motorista autenticado para que ele possa identificá-los pela placa e abrir a ficha. Informar, sem gravar, a quilometragem do painel do abastecimento mais recente de cada veículo.",
+      "params": [
+        {
+          "name": "motoristaId",
+          "type": "string",
+          "from": "session.person.mdmId"
+        }
+      ],
+      "wants": [
+        "veiculos[].id",
+        "veiculos[].details.identification.name",
+        "veiculos[].details.assetVehicle.plate",
+        "veiculos[].details.manutencaoFrota.quilometragemAtual"
+      ],
+      "writes": false,
+      "rules": [
+        "motoristaVeApenasVeiculosAtribuidos",
+        "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+      ],
+      "interpretations": [
+        {
+          "reading": "Considerar mais recente o abastecimento com a maior data. Em caso de empate, selecionar o maior id em ordem lexicográfica para obter um resultado determinístico, sem tratá-lo como indicação da ordem de registro.",
+          "basedOn": [
+            "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+            "Abastecimento.data",
+            "Abastecimento.id"
+          ],
+          "cause": "ambiguity.quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+        },
+        {
+          "reading": "Omitir a quilometragem atual quando o veículo não tiver abastecimentos, sem substituir a ausência por zero.",
+          "basedOn": [
+            "Veiculo.details.manutencaoFrota.quilometragemAtual",
+            "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+          ],
+          "cause": "ambiguity.Veiculo.details.manutencaoFrota.quilometragemAtual"
+        }
+      ],
+      "paging": null
+    }
+  ],
+  "gaps": [],
+  "ready": false,
+  "key": "992965b0611c0860:db3d903174ca6771",
+  "prior": {
+    "needs": [
+      {
+        "needId": "veiculosAtribuidos",
+        "purpose": "Listar somente os veículos atribuídos ao motorista autenticado para que ele possa identificá-los pela placa e abrir a ficha. Informar, sem gravar, a quilometragem do painel do abastecimento mais recente de cada veículo.",
+        "params": [
+          {
+            "name": "motoristaId",
+            "type": "string",
+            "from": "session.person.mdmId"
+          }
+        ],
+        "wants": [
+          "veiculos[].id",
+          "veiculos[].details.identification.name",
+          "veiculos[].details.assetVehicle.plate",
+          "veiculos[].details.manutencaoFrota.quilometragemAtual"
+        ],
+        "writes": false,
+        "rules": [
+          "motoristaVeApenasVeiculosAtribuidos",
+          "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+        ],
+        "interpretations": [
+          {
+            "reading": "Considerar mais recente o abastecimento com a maior data. Em caso de empate, selecionar o maior id em ordem lexicográfica para obter um resultado determinístico, sem tratá-lo como indicação da ordem de registro.",
+            "basedOn": [
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+              "Abastecimento.data",
+              "Abastecimento.id"
+            ],
+            "cause": "ambiguity.quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+          },
+          {
+            "reading": "Omitir a quilometragem atual quando o veículo não tiver abastecimentos, sem substituir a ausência por zero.",
+            "basedOn": [
+              "Veiculo.details.manutencaoFrota.quilometragemAtual",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+            ],
+            "cause": "ambiguity.Veiculo.details.manutencaoFrota.quilometragemAtual"
+          }
+        ],
+        "paging": null
+      }
+    ],
+    "gaps": [],
+    "slice": {
+      "entity:Abastecimento": "f8d140b215dcbcee",
+      "entity:Veiculo": "d497a38cd80a89ac",
+      "rule:motoristaVeApenasVeiculosAtribuidos": "d0ad1e04f9b96fb4",
+      "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+      "grant:consultarVeiculosAtribuidos": "1a15bf8e48448dd2"
+    },
+    "shape": "cdc6c67e521cebc6",
+    "contractKey": "992965b0611c0860",
+    "revision": "base-5646bccacae58db1"
+  },
+  "slice": {
+    "entity:Abastecimento": "f8d140b215dcbcee",
+    "entity:Veiculo": "f6b46a85386ee631",
+    "rule:motoristaVeApenasVeiculosAtribuidos": "d0ad1e04f9b96fb4",
+    "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+    "grant:consultarVeiculosAtribuidos": "1a15bf8e48448dd2"
+  },
+  "shape": "cdc6c67e521cebc6",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true,
+  "settle": {
+    "keep": "prior",
+    "contentSame": true,
+    "hadGap": false,
+    "directChanges": [],
+    "withoutDirectCause": false,
+    "changedNeeds": [],
+    "before": "copy",
+    "contract": "same"
+  }
+}

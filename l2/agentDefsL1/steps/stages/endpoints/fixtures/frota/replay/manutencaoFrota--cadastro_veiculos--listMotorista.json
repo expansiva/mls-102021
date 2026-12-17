@@ -1,0 +1,56 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.022,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "motoristasAptosParaAtribuicao",
+      "purpose": "Listar os motoristas ativos da organização que o gestor está autorizado a consultar, para que possa escolher o responsável por um veículo. Retornar apenas o identificador e o nome de cada motorista.",
+      "params": [],
+      "wants": [
+        "options[].id",
+        "options[].details.identification.name"
+      ],
+      "writes": false,
+      "rules": [
+        "rule-person-privacy-consent-required-br-eu"
+      ],
+      "interpretations": [
+        {
+          "reading": "O seletor lista usuários com o papel Motorista já atribuído, não candidatos a receber o papel. Consultar com status Active e filtro de presença da tag do papel Motorista; percorrer os cursores internamente até o fim, pois o contrato não expõe paginação.",
+          "basedOn": [
+            "MotoristaPort.locate_users",
+            "Motorista.details.identification.status",
+            "Veiculo.details.manutencaoFrota.motoristaId"
+          ],
+          "cause": "ambiguity.MotoristaPort.locate_users"
+        },
+        {
+          "reading": "O grant que autoriza a leitura de Motorista nesta rota é gerirCadastrosFrota. gerirManutencao não concede acesso a Motorista e não pode autorizar esta consulta por si só.",
+          "basedOn": [
+            "gerirCadastrosFrota",
+            "gerirManutencao"
+          ],
+          "cause": "ambiguity.gerirCadastrosFrota"
+        }
+      ],
+      "paging": null
+    }
+  ],
+  "gaps": [],
+  "ready": false,
+  "key": "dc6c5957681d1eef:db3d903174ca6771",
+  "slice": {
+    "entity:Motorista": "4db536b7c951fab3",
+    "entity:Veiculo": "f6b46a85386ee631",
+    "rule:rule-person-privacy-consent-required-br-eu": "ffcaaa85df3bf125",
+    "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe",
+    "grant:gerirManutencao": "42e91665fd99a9e1"
+  },
+  "shape": "1c38797974b98b81",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true
+}

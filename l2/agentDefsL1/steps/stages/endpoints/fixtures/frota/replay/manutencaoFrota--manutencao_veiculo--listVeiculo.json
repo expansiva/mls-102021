@@ -1,0 +1,92 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.0217,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "vehicleOptions",
+      "purpose": "Fornecer ao gestor as opções de veículos da frota que ele pode consultar na organização, para selecionar um veículo no formulário de manutenção.",
+      "params": [],
+      "wants": [
+        "options[].id",
+        "options[].details.identification.name"
+      ],
+      "writes": false,
+      "rules": [],
+      "interpretations": [
+        {
+          "reading": "A seleção usa os registros com a tag de Veiculo no escopo da organização, sem busca por texto ou filtro adicional por status. O rótulo da opção é o nome de identificação do veículo, não a placa.",
+          "basedOn": [
+            "VeiculoPort.locate_byTag",
+            "Veiculo.details.identification.name",
+            "gerirCadastrosFrota"
+          ],
+          "cause": "ambiguity.VeiculoPort.locate_byTag"
+        }
+      ],
+      "paging": null
+    }
+  ],
+  "gaps": [],
+  "ready": false,
+  "key": "f809050c03f9c14c:db3d903174ca6771",
+  "prior": {
+    "needs": [
+      {
+        "needId": "vehicleOptions",
+        "purpose": "Fornecer ao gestor as opções de veículos da frota que ele pode consultar na organização, para selecionar um veículo no formulário de manutenção.",
+        "params": [],
+        "wants": [
+          "options[].id",
+          "options[].details.identification.name"
+        ],
+        "writes": false,
+        "rules": [],
+        "interpretations": [
+          {
+            "reading": "A seleção usa os registros com a tag de Veiculo no escopo da organização, sem busca por texto ou filtro adicional por status. O rótulo da opção é o nome de identificação do veículo, não a placa.",
+            "basedOn": [
+              "VeiculoPort.locate_byTag",
+              "Veiculo.details.identification.name",
+              "gerirCadastrosFrota"
+            ],
+            "cause": "ambiguity.VeiculoPort.locate_byTag"
+          }
+        ],
+        "paging": null
+      }
+    ],
+    "gaps": [],
+    "slice": {
+      "entity:Veiculo": "d497a38cd80a89ac",
+      "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+      "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe",
+      "grant:gerirManutencao": "42e91665fd99a9e1"
+    },
+    "shape": "28f8d021defb4bd1",
+    "contractKey": "f809050c03f9c14c",
+    "revision": "base-5646bccacae58db1"
+  },
+  "slice": {
+    "entity:Veiculo": "f6b46a85386ee631",
+    "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+    "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe",
+    "grant:gerirManutencao": "42e91665fd99a9e1"
+  },
+  "shape": "28f8d021defb4bd1",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true,
+  "settle": {
+    "keep": "prior",
+    "contentSame": true,
+    "hadGap": false,
+    "directChanges": [],
+    "withoutDirectCause": false,
+    "changedNeeds": [],
+    "before": "copy",
+    "contract": "same"
+  }
+}

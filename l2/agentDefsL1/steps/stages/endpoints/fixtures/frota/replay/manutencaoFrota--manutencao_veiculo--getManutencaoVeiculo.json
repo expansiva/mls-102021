@@ -1,0 +1,184 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.0271,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "fichaManutencaoVeiculo",
+      "purpose": "Carregar a ficha do veículo selecionado e visível ao gestor na organização, reunindo sua identificação, a quilometragem atual derivada do veículo, os planos e as ordens vinculados por veiculoId e o aviso de preventiva. Usar a quilometragem fornecida no registro de Veiculo, sem ler registros individuais de Abastecimento.",
+      "params": [
+        {
+          "name": "veiculoId",
+          "type": "string",
+          "from": "input.veiculoId"
+        }
+      ],
+      "wants": [
+        "id",
+        "plate",
+        "model",
+        "year",
+        "quilometragemAtual",
+        "planos[].id",
+        "planos[].veiculoId",
+        "planos[].details.periodicidade.tipo",
+        "planos[].details.periodicidade.intervalo",
+        "planos[].details.kmProximaPreventiva",
+        "ordens[].id",
+        "ordens[].veiculoId",
+        "ordens[].planoManutencaoId",
+        "ordens[].motivo",
+        "ordens[].dataEntrada",
+        "ordens[].dataSaida",
+        "ordens[].details.oficina",
+        "ordens[].details.descricao",
+        "ordens[].details.custo",
+        "avisoPreventiva"
+      ],
+      "writes": false,
+      "rules": [
+        "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+        "veiculoAlemKmProximaPreventiva"
+      ],
+      "computed": [
+        {
+          "leaf": "avisoPreventiva",
+          "rules": [
+            "veiculoAlemKmProximaPreventiva"
+          ],
+          "from": [
+            "Veiculo.details.manutencaoFrota.quilometragemAtual",
+            "PlanoManutencao.details.periodicidade.tipo",
+            "PlanoManutencao.details.kmProximaPreventiva"
+          ],
+          "how": "avisoPreventiva é verdadeiro se algum PlanoManutencao vinculado tiver details.periodicidade.tipo igual a km, tiver details.kmProximaPreventiva informado e Veiculo.details.manutencaoFrota.quilometragemAtual for estritamente maior que esse limite, conforme veiculoAlemKmProximaPreventiva; caso contrário, é falso."
+        }
+      ],
+      "interpretations": [
+        {
+          "reading": "Com vários planos, basta um plano por km com limite ultrapassado para ativar o aviso. Planos em meses e planos sem limite informado não ativam este aviso. Sem quilometragem atual, omitir quilometragemAtual e retornar avisoPreventiva falso, sem presumir km zero.",
+          "basedOn": [
+            "avisoPreventiva",
+            "veiculoAlemKmProximaPreventiva",
+            "PlanoManutencao.details.periodicidade.tipo",
+            "PlanoManutencao.details.kmProximaPreventiva",
+            "Veiculo.details.manutencaoFrota.quilometragemAtual"
+          ],
+          "cause": "ambiguity.avisoPreventiva"
+        }
+      ],
+      "paging": null
+    }
+  ],
+  "gaps": [],
+  "ready": false,
+  "key": "eefa5bdb1acf6033:db3d903174ca6771",
+  "prior": {
+    "needs": [
+      {
+        "needId": "fichaManutencao",
+        "purpose": "Carregar para o gestor a ficha de manutenção do veículo selecionado, restrita à sua organização, com identificação, quilometragem atual, planos e ordens vinculados.",
+        "params": [
+          {
+            "name": "veiculoId",
+            "type": "string",
+            "from": "input.veiculoId"
+          }
+        ],
+        "wants": [
+          "id",
+          "plate",
+          "model",
+          "year",
+          "quilometragemAtual",
+          "planos[].id",
+          "planos[].veiculoId",
+          "planos[].details.periodicidade.tipo",
+          "planos[].details.periodicidade.intervalo",
+          "ordens[].id",
+          "ordens[].veiculoId",
+          "ordens[].planoManutencaoId",
+          "ordens[].motivo",
+          "ordens[].dataEntrada",
+          "ordens[].dataSaida",
+          "ordens[].details.oficina",
+          "ordens[].details.descricao",
+          "ordens[].details.custo"
+        ],
+        "writes": false,
+        "rules": [
+          "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+          "veiculoAlemKmProximaPreventiva"
+        ],
+        "interpretations": [
+          {
+            "reading": "Usar a quilometragem derivada do registro do veículo sem consultar registros individuais de abastecimento. Se o valor estiver ausente, omitir quilometragemAtual em vez de assumir zero.",
+            "basedOn": [
+              "VeiculoPort.read_byId",
+              "details.manutencaoFrota.quilometragemAtual",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+            ],
+            "cause": "ambiguity.VeiculoPort.read_byId"
+          }
+        ],
+        "paging": null
+      }
+    ],
+    "gaps": [
+      {
+        "what": "Falta o quilômetro previsto para a próxima preventiva de cada plano por quilometragem, ou um marco em km a partir do qual calculá-lo. O plano informa apenas o intervalo entre manutenções, e a ordem não registra quilometragem. Sem esse dado, não é possível calcular avisoPreventiva de forma confiável; o intervalo não é o limiar absoluto.",
+        "basedOn": [
+          "avisoPreventiva",
+          "kmProximaPreventiva",
+          "veiculoAlemKmProximaPreventiva",
+          "PlanoManutencao.details.periodicidade.intervalo"
+        ],
+        "cause": "l4Gap.avisoPreventiva"
+      }
+    ],
+    "slice": {
+      "entity:PlanoManutencao": "bcfcd95394de66d7",
+      "entity:Veiculo": "d497a38cd80a89ac",
+      "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+      "rule:veiculoAlemKmProximaPreventiva": "b48cc5f1a46a4c19",
+      "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe",
+      "grant:gerirManutencao": "42e91665fd99a9e1"
+    },
+    "shape": "2e6bbde310334677",
+    "contractKey": "d7906695f0256a31",
+    "revision": "base-5646bccacae58db1"
+  },
+  "slice": {
+    "entity:PlanoManutencao": "d4a977387b00419c",
+    "entity:Veiculo": "f6b46a85386ee631",
+    "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+    "rule:veiculoAlemKmProximaPreventiva": "b48cc5f1a46a4c19",
+    "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe",
+    "grant:gerirManutencao": "42e91665fd99a9e1"
+  },
+  "shape": "4b6b15ecce434f6c",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true,
+  "settle": {
+    "keep": "new",
+    "contentSame": false,
+    "hadGap": true,
+    "directChanges": [
+      "entity:PlanoManutencao",
+      "contract:shape"
+    ],
+    "withoutDirectCause": false,
+    "changedNeeds": [
+      "fichaManutencaoVeiculo"
+    ],
+    "before": "copy",
+    "contract": "changed",
+    "diff": [
+      "need fichaManutencaoVeiculo is new (wants id, plate, model, year, quilometragemAtual, planos[].id, planos[].veiculoId, planos[].details.periodicidade.tipo, planos[].details.periodicidade.intervalo, planos[].details.kmProximaPreventiva, ordens[].id, ordens[].veiculoId, ordens[].planoManutencaoId, ordens[].motivo, ordens[].dataEntrada, ordens[].dataSaida, ordens[].details.oficina, ordens[].details.descricao, ordens[].details.custo, avisoPreventiva)",
+      "need fichaManutencao is gone"
+    ]
+  }
+}

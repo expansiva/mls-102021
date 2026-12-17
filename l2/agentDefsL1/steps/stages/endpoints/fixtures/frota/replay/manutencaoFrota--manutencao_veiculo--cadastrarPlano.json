@@ -1,0 +1,140 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.0239,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "cadastroPlanoPreventivo",
+      "purpose": "Cadastrar um plano de manutenção preventiva para um veículo da organização do gestor. Validar a referência ao veículo e a periodicidade, cujo intervalo deve ser um inteiro de no mínimo 1 na unidade do tipo escolhido. Retornar o identificador, o veículo, o tipo e o intervalo do plano criado, bem como a quilometragem prevista para a próxima preventiva quando registrada.",
+      "params": [
+        {
+          "name": "veiculoId",
+          "type": "string",
+          "from": "input.veiculoId"
+        },
+        {
+          "name": "details.periodicidade.tipo",
+          "type": "'km' | 'months'",
+          "from": "input.details.periodicidade.tipo"
+        },
+        {
+          "name": "details.periodicidade.intervalo",
+          "type": "number",
+          "from": "input.details.periodicidade.intervalo"
+        },
+        {
+          "name": "details.kmProximaPreventiva",
+          "type": "number (opcional)",
+          "from": "input.details.kmProximaPreventiva"
+        }
+      ],
+      "wants": [
+        "id",
+        "veiculoId",
+        "tipo",
+        "intervalo",
+        "kmProximaPreventiva"
+      ],
+      "writes": true,
+      "rules": [
+        "planoPreventivaPeriodicidadePorKmOuMeses"
+      ],
+      "interpretations": [
+        {
+          "reading": "O contrato não explicita como tratar uma quilometragem prevista enviada para um plano em meses. Rejeitar essa combinação, em vez de descartar o valor silenciosamente. Para o tipo 'km', o campo permanece opcional e não é calculado quando omitido.",
+          "basedOn": [
+            "details.periodicidade.tipo",
+            "details.kmProximaPreventiva",
+            "planoPreventivaPeriodicidadePorKmOuMeses"
+          ],
+          "cause": "ambiguity.details.periodicidade.tipo"
+        }
+      ],
+      "paging": null
+    }
+  ],
+  "gaps": [],
+  "ready": false,
+  "key": "3fd41c6da49df535:db3d903174ca6771",
+  "prior": {
+    "needs": [
+      {
+        "needId": "cadastroPlanoPreventivo",
+        "purpose": "Cadastrar um plano de manutenção preventiva para um veículo da organização do gestor, validando a referência ao veículo e o intervalo inteiro de pelo menos 1 na unidade correspondente ao tipo de periodicidade. Retornar os dados do plano criado.",
+        "params": [
+          {
+            "name": "veiculoId",
+            "type": "string",
+            "from": "input.veiculoId"
+          },
+          {
+            "name": "details.periodicidade.tipo",
+            "type": "'km' | 'months'",
+            "from": "input.details.periodicidade.tipo"
+          },
+          {
+            "name": "details.periodicidade.intervalo",
+            "type": "number",
+            "from": "input.details.periodicidade.intervalo"
+          }
+        ],
+        "wants": [
+          "id",
+          "veiculoId",
+          "tipo",
+          "intervalo"
+        ],
+        "writes": true,
+        "rules": [
+          "planoPreventivaPeriodicidadePorKmOuMeses"
+        ],
+        "interpretations": [],
+        "paging": null
+      }
+    ],
+    "gaps": [],
+    "slice": {
+      "entity:PlanoManutencao": "bcfcd95394de66d7",
+      "entity:Veiculo": "d497a38cd80a89ac",
+      "rule:planoPreventivaPeriodicidadePorKmOuMeses": "dc0834bc680e0d9c",
+      "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe",
+      "grant:gerirManutencao": "42e91665fd99a9e1",
+      "event:planoManutencaoCadastrado": "4d350b82a8dbd142"
+    },
+    "shape": "73fd7664fde7a230",
+    "contractKey": "0d8dd7e4a22e67d4",
+    "revision": "base-5646bccacae58db1"
+  },
+  "slice": {
+    "entity:PlanoManutencao": "d4a977387b00419c",
+    "entity:Veiculo": "f6b46a85386ee631",
+    "rule:planoPreventivaPeriodicidadePorKmOuMeses": "dc0834bc680e0d9c",
+    "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe",
+    "grant:gerirManutencao": "42e91665fd99a9e1",
+    "event:planoManutencaoCadastrado": "4d350b82a8dbd142"
+  },
+  "shape": "303cd992c2fcd262",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true,
+  "settle": {
+    "keep": "new",
+    "contentSame": false,
+    "hadGap": false,
+    "directChanges": [
+      "entity:PlanoManutencao",
+      "contract:shape"
+    ],
+    "withoutDirectCause": false,
+    "changedNeeds": [
+      "cadastroPlanoPreventivo"
+    ],
+    "before": "copy",
+    "contract": "changed",
+    "diff": [
+      "need cadastroPlanoPreventivo: wants +kmProximaPreventiva; params +input.details.kmProximaPreventiva"
+    ]
+  }
+}

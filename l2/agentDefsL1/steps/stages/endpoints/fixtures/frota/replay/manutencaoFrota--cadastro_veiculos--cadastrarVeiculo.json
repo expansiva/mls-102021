@@ -1,0 +1,120 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.031,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "cadastroVeiculo",
+      "purpose": "Cadastrar o veículo na frota da organização do gestor, com nome, placa, modelo, ano inteiro e país da organização. Se informado, validar que o motorista tem o papel de Motorista, está ativo e pertence à mesma organização antes de atribuí-lo. Efetivar o cadastro e a atribuição opcional em uma única transação e devolver o estado resultante, com id e versão da plataforma.",
+      "params": [
+        {
+          "name": "details.identification.name",
+          "type": "string",
+          "from": "input.details.identification.name"
+        },
+        {
+          "name": "details.assetVehicle.plate",
+          "type": "string",
+          "from": "input.details.assetVehicle.plate"
+        },
+        {
+          "name": "details.assetVehicle.model",
+          "type": "string",
+          "from": "input.details.assetVehicle.model"
+        },
+        {
+          "name": "details.assetVehicle.year",
+          "type": "number",
+          "from": "input.details.assetVehicle.year"
+        },
+        {
+          "name": "details.manutencaoFrota.motoristaId",
+          "type": "string?",
+          "from": "input.details.manutencaoFrota.motoristaId"
+        },
+        {
+          "name": "details.identification.countryCode",
+          "type": "string",
+          "from": "session.organization.countryCode"
+        }
+      ],
+      "wants": [
+        "veiculo.id",
+        "veiculo.version",
+        "veiculo.details.identification.name",
+        "veiculo.details.assetVehicle.plate",
+        "veiculo.details.assetVehicle.model",
+        "veiculo.details.assetVehicle.year",
+        "veiculo.details.manutencaoFrota.motoristaId",
+        "veiculo.details.manutencaoFrota.quilometragemAtual",
+        "veiculo.preventivaVencida"
+      ],
+      "writes": true,
+      "rules": [
+        "rule-foreign-namespace-refused",
+        "rule-identity-never-in-namespace",
+        "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+        "veiculoAlemKmProximaPreventiva"
+      ],
+      "computed": [
+        {
+          "leaf": "veiculo.preventivaVencida",
+          "rules": [
+            "veiculoAlemKmProximaPreventiva"
+          ],
+          "from": [
+            "Veiculo.id",
+            "PlanoManutencao.veiculoId",
+            "PlanoManutencao.details.periodicidade.tipo",
+            "Veiculo.details.manutencaoFrota.quilometragemAtual",
+            "PlanoManutencao.details.kmProximaPreventiva"
+          ],
+          "how": "veiculo.preventivaVencida é calculado relacionando Veiculo.id a PlanoManutencao.veiculoId. Selecione os planos com PlanoManutencao.details.periodicidade.tipo igual a km e compare Veiculo.details.manutencaoFrota.quilometragemAtual com PlanoManutencao.details.kmProximaPreventiva. Retorne verdadeiro se a quilometragem atual ultrapassar o limite de algum desses planos, como diz veiculoAlemKmProximaPreventiva; sem quilometragem atual ou sem plano por km com limite definido, retorne falso."
+        }
+      ],
+      "interpretations": [
+        {
+          "reading": "A quilometragem ausente e a preventiva não vencida são o estado inicial de um veículo novo, não valores a gravar nem a impor se a plataforma vincular um registro existente. O contrato não explicita se uma placa já cadastrada na frota deve resultar em rejeição ou devolver o registro existente.",
+          "basedOn": [
+            "VeiculoPort.register_createOrAttach",
+            "Veiculo.details.assetVehicle.plate",
+            "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+            "veiculoAlemKmProximaPreventiva"
+          ],
+          "cause": "ambiguity.VeiculoPort.register_createOrAttach"
+        },
+        {
+          "reading": "Se houver mais de um plano por km, basta ultrapassar o limite de um deles para sinalizar preventiva vencida; um plano sem limite definido não produz aviso.",
+          "basedOn": [
+            "veiculo.preventivaVencida",
+            "veiculoAlemKmProximaPreventiva",
+            "PlanoManutencao.details.kmProximaPreventiva"
+          ],
+          "cause": "ambiguity.veiculo.preventivaVencida"
+        }
+      ],
+      "paging": null
+    }
+  ],
+  "gaps": [],
+  "ready": false,
+  "key": "787ac30872db3e20:db3d903174ca6771",
+  "slice": {
+    "entity:Abastecimento": "f8d140b215dcbcee",
+    "entity:Motorista": "4db536b7c951fab3",
+    "entity:OrdemManutencao": "b58f8b5bccf9e443",
+    "entity:PlanoManutencao": "d4a977387b00419c",
+    "entity:Veiculo": "f6b46a85386ee631",
+    "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+    "rule:rule-foreign-namespace-refused": "ffcaaa85df3bf125",
+    "rule:rule-identity-never-in-namespace": "ffcaaa85df3bf125",
+    "rule:veiculoAlemKmProximaPreventiva": "b48cc5f1a46a4c19",
+    "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe"
+  },
+  "shape": "131f8e062b2dc7b6",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true
+}

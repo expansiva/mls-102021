@@ -1,0 +1,240 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.028,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "aberturaOrdem",
+      "purpose": "Registrar a entrada de um veículo da organização na oficina, por defeito ou por preventiva vencida, com descrição, datas e custo quando conhecido. Conferir o veículo e, quando aplicável, o plano no escopo da organização, validar a ordem, devolver os dados do registro criado e publicar o evento de abertura na mesma transação.",
+      "params": [
+        {
+          "name": "veiculoId",
+          "type": "string",
+          "from": "input.veiculoId"
+        },
+        {
+          "name": "planoManutencaoId",
+          "type": "string | undefined",
+          "from": "input.planoManutencaoId"
+        },
+        {
+          "name": "motivo",
+          "type": "'preventivaVencida' | 'defeito'",
+          "from": "input.motivo"
+        },
+        {
+          "name": "dataEntrada",
+          "type": "string",
+          "from": "input.dataEntrada"
+        },
+        {
+          "name": "dataSaida",
+          "type": "string | undefined",
+          "from": "input.dataSaida"
+        },
+        {
+          "name": "details.oficina",
+          "type": "string",
+          "from": "input.details.oficina"
+        },
+        {
+          "name": "details.descricao",
+          "type": "string",
+          "from": "input.details.descricao"
+        },
+        {
+          "name": "details.custo",
+          "type": "Money | undefined",
+          "from": "input.details.custo"
+        }
+      ],
+      "wants": [
+        "id",
+        "veiculoId",
+        "planoManutencaoId",
+        "motivo",
+        "dataEntrada",
+        "dataSaida",
+        "oficina",
+        "descricao",
+        "custo"
+      ],
+      "writes": true,
+      "rules": [
+        "dataSaidaAposDataEntrada",
+        "motivoCoerenteComPlano",
+        "veiculoAlemKmProximaPreventiva"
+      ],
+      "interpretations": [
+        {
+          "reading": "O plano referenciado por uma ordem de preventiva vencida deve pertencer ao mesmo veículo da ordem.",
+          "basedOn": [
+            "OrdemManutencao.veiculoId",
+            "PlanoManutencao.veiculoId",
+            "motivoCoerenteComPlano"
+          ],
+          "cause": "ambiguity.OrdemManutencao.veiculoId"
+        },
+        {
+          "reading": "Para validar uma ordem por vencimento de plano em km, usar o mesmo critério do aviso: a quilometragem atual deve ser estritamente superior ao km da próxima preventiva. Se um dos valores estiver indisponível, o vencimento não está confirmado.",
+          "basedOn": [
+            "veiculoAlemKmProximaPreventiva",
+            "motivoCoerenteComPlano",
+            "Veiculo.details.manutencaoFrota.quilometragemAtual",
+            "PlanoManutencao.details.kmProximaPreventiva"
+          ],
+          "cause": "ambiguity.veiculoAlemKmProximaPreventiva"
+        }
+      ],
+      "paging": null
+    }
+  ],
+  "gaps": [
+    {
+      "what": "Para confirmar o vencimento de um plano com periodicidade em meses, falta a data da próxima preventiva ou uma data-base definida para calculá-la. O plano fornece o intervalo em meses, mas não fornece nenhuma dessas datas.",
+      "basedOn": [
+        "PlanoManutencao.details.dataProximaPreventiva",
+        "PlanoManutencao.details.periodicidade.intervalo",
+        "motivoCoerenteComPlano",
+        "planoPreventivaPeriodicidadePorKmOuMeses"
+      ],
+      "cause": "l4Gap.PlanoManutencao.details.dataProximaPreventiva"
+    }
+  ],
+  "ready": false,
+  "key": "f6ed574da30a5b65:db3d903174ca6771",
+  "prior": {
+    "needs": [
+      {
+        "needId": "aberturaOrdemManutencao",
+        "purpose": "Registrar, para o gestor e no escopo da organização, uma ordem de manutenção por defeito ou por preventiva vencida, com oficina, descrição, datas e custo quando conhecido. Validar as referências e as regras da ordem antes de gravá-la, publicar a abertura na mesma transação e devolver os dados gravados.",
+        "params": [
+          {
+            "name": "veiculoId",
+            "type": "string",
+            "from": "input.veiculoId"
+          },
+          {
+            "name": "planoManutencaoId",
+            "type": "string | undefined",
+            "from": "input.planoManutencaoId"
+          },
+          {
+            "name": "motivo",
+            "type": "'preventivaVencida' | 'defeito'",
+            "from": "input.motivo"
+          },
+          {
+            "name": "dataEntrada",
+            "type": "string",
+            "from": "input.dataEntrada"
+          },
+          {
+            "name": "dataSaida",
+            "type": "string | undefined",
+            "from": "input.dataSaida"
+          },
+          {
+            "name": "details.oficina",
+            "type": "string",
+            "from": "input.details.oficina"
+          },
+          {
+            "name": "details.descricao",
+            "type": "string",
+            "from": "input.details.descricao"
+          },
+          {
+            "name": "details.custo",
+            "type": "Money | undefined",
+            "from": "input.details.custo"
+          }
+        ],
+        "wants": [
+          "id",
+          "veiculoId",
+          "planoManutencaoId",
+          "motivo",
+          "dataEntrada",
+          "dataSaida",
+          "oficina",
+          "descricao",
+          "custo"
+        ],
+        "writes": true,
+        "rules": [
+          "dataSaidaAposDataEntrada",
+          "motivoCoerenteComPlano"
+        ],
+        "interpretations": [
+          {
+            "reading": "Na abertura por preventiva vencida, o plano referenciado deve pertencer ao mesmo veículo da ordem.",
+            "basedOn": [
+              "motivoCoerenteComPlano",
+              "PlanoManutencao.veiculoId",
+              "OrdemManutencao.veiculoId"
+            ],
+            "cause": "ambiguity.motivoCoerenteComPlano"
+          }
+        ],
+        "paging": null
+      }
+    ],
+    "gaps": [
+      {
+        "what": "Falta uma referência para comprovar o vencimento do plano: o intervalo em km ou meses, sozinho, não informa o km ou a data da próxima preventiva. O L4 não fornece esses marcos nem uma base inicial para calculá-los quando ainda não há histórico.",
+        "basedOn": [
+          "kmProximaPreventiva",
+          "dataProximaPreventiva",
+          "marcoInicialPreventiva"
+        ],
+        "cause": "l4Gap.kmProximaPreventiva"
+      }
+    ],
+    "slice": {
+      "entity:OrdemManutencao": "b58f8b5bccf9e443",
+      "entity:PlanoManutencao": "bcfcd95394de66d7",
+      "rule:dataSaidaAposDataEntrada": "54124bd15ed1705d",
+      "rule:motivoCoerenteComPlano": "b7c632567c7ec6ca",
+      "grant:gerirManutencao": "42e91665fd99a9e1"
+    },
+    "shape": "7db3a8cb5bcdd257",
+    "contractKey": "e537a2b5a5f0f235",
+    "revision": "base-5646bccacae58db1"
+  },
+  "slice": {
+    "entity:OrdemManutencao": "b58f8b5bccf9e443",
+    "entity:PlanoManutencao": "d4a977387b00419c",
+    "entity:Veiculo": "f6b46a85386ee631",
+    "rule:dataSaidaAposDataEntrada": "54124bd15ed1705d",
+    "rule:motivoCoerenteComPlano": "b7c632567c7ec6ca",
+    "rule:planoPreventivaPeriodicidadePorKmOuMeses": "dc0834bc680e0d9c",
+    "rule:veiculoAlemKmProximaPreventiva": "b48cc5f1a46a4c19",
+    "grant:gerirManutencao": "42e91665fd99a9e1"
+  },
+  "shape": "7db3a8cb5bcdd257",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true,
+  "settle": {
+    "keep": "new",
+    "contentSame": false,
+    "hadGap": true,
+    "directChanges": [
+      "entity:PlanoManutencao"
+    ],
+    "withoutDirectCause": false,
+    "changedNeeds": [
+      "aberturaOrdem"
+    ],
+    "before": "copy",
+    "contract": "same",
+    "contractText": true,
+    "diff": [
+      "need aberturaOrdem is new (wants id, veiculoId, planoManutencaoId, motivo, dataEntrada, dataSaida, oficina, descricao, custo)",
+      "need aberturaOrdemManutencao is gone"
+    ]
+  }
+}

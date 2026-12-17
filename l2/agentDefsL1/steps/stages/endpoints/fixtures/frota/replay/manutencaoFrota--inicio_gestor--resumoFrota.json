@@ -1,0 +1,165 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.0267,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "veiculosDaFrota",
+      "purpose": "Listar os veículos da frota da organização do gestor, com o nome de identificação e a quilometragem atual derivada. Usar o valor já fornecido pelo registro do veículo, sem ler registros individuais de abastecimento nem gravar a quilometragem. Se não houver abastecimento, manter o veículo no resumo e omitir a quilometragem.",
+      "params": [],
+      "wants": [
+        "veiculos[].id",
+        "veiculos[].details.identification.name",
+        "veiculos[].details.manutencaoFrota.quilometragemAtual"
+      ],
+      "writes": false,
+      "rules": [
+        "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+      ],
+      "interpretations": [],
+      "paging": null
+    },
+    {
+      "needId": "motoristasDaFrota",
+      "purpose": "Listar os motoristas da organização do gestor, com o nome de identificação e, quando disponível, o e-mail de login derivado do índice da plataforma, sem gravá-lo no módulo.",
+      "params": [],
+      "wants": [
+        "motoristas[].id",
+        "motoristas[].details.identification.name",
+        "motoristas[].details.manutencaoFrota.loginEmail"
+      ],
+      "writes": false,
+      "rules": [
+        "rule-identity-never-in-namespace",
+        "rule-person-privacy-consent-required-br-eu"
+      ],
+      "interpretations": [
+        {
+          "reading": "Na consulta ao índice de usuários, exigir a tag do papel Motorista, sem busca por nome nem filtro adicional de status. Percorrer os cursores internamente para consolidar a lista, sem expor paginação na resposta.",
+          "basedOn": [
+            "MotoristaPort.locate_users",
+            "motoristas[].id",
+            "motoristas[].details.manutencaoFrota.loginEmail"
+          ],
+          "cause": "ambiguity.MotoristaPort.locate_users"
+        }
+      ],
+      "paging": null
+    }
+  ],
+  "gaps": [],
+  "ready": false,
+  "key": "74259b61143ff585:db3d903174ca6771",
+  "prior": {
+    "needs": [
+      {
+        "needId": "veiculosDoResumo",
+        "purpose": "Listar os veículos da organização com a quilometragem atual derivada do km do painel do abastecimento mais recente de cada veículo, sem gravar o valor.",
+        "params": [],
+        "wants": [
+          "veiculos[].id",
+          "veiculos[].details.manutencaoFrota.quilometragemAtual"
+        ],
+        "writes": false,
+        "rules": [
+          "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+        ],
+        "interpretations": [
+          {
+            "reading": "Consumir a quilometragem derivada já presente no registro do veículo. O L4 não define se a recência é dada pela data do abastecimento ou pela ordem de registro, nem como desempatar; a consulta não impõe um critério próprio.",
+            "basedOn": [
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+              "Abastecimento.data",
+              "VeiculoPort.locate_byTag",
+              "Veiculo.details.manutencaoFrota.quilometragemAtual"
+            ],
+            "cause": "ambiguity.quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+          },
+          {
+            "reading": "Quando não houver abastecimento, manter o veículo na lista e omitir a quilometragem atual, sem assumir zero.",
+            "basedOn": [
+              "Veiculo.details.manutencaoFrota.quilometragemAtual",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+            ],
+            "cause": "ambiguity.Veiculo.details.manutencaoFrota.quilometragemAtual"
+          }
+        ],
+        "paging": null
+      },
+      {
+        "needId": "motoristasDoResumo",
+        "purpose": "Listar os motoristas da organização com o e-mail de login derivado do índice da plataforma, sem armazená-lo no módulo.",
+        "params": [],
+        "wants": [
+          "motoristas[].id",
+          "motoristas[].details.manutencaoFrota.loginEmail"
+        ],
+        "writes": false,
+        "rules": [
+          "rule-identity-never-in-namespace",
+          "rule-person-privacy-consent-required-br-eu"
+        ],
+        "interpretations": [
+          {
+            "reading": "Usar o papel de Motorista para distinguir os motoristas dos demais usuários da organização, sem filtro de nome ou status. A paginação interna não limita a lista devolvida e, se o e-mail não estiver disponível em um registro de motorista, o campo é omitido.",
+            "basedOn": [
+              "MotoristaPort.locate_users",
+              "Motorista.details.identification.status",
+              "Motorista.details.manutencaoFrota.loginEmail"
+            ],
+            "cause": "ambiguity.MotoristaPort.locate_users"
+          }
+        ],
+        "paging": null
+      }
+    ],
+    "gaps": [],
+    "slice": {
+      "entity:Abastecimento": "f8d140b215dcbcee",
+      "entity:Motorista": "4db536b7c951fab3",
+      "entity:Veiculo": "d497a38cd80a89ac",
+      "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+      "rule:rule-identity-never-in-namespace": "ffcaaa85df3bf125",
+      "rule:rule-person-privacy-consent-required-br-eu": "ffcaaa85df3bf125",
+      "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe"
+    },
+    "shape": "18499b54b57a49b0",
+    "contractKey": "5e3e5c8478e4cfd4",
+    "revision": "base-5646bccacae58db1"
+  },
+  "slice": {
+    "entity:Motorista": "4db536b7c951fab3",
+    "entity:Veiculo": "f6b46a85386ee631",
+    "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+    "rule:rule-identity-never-in-namespace": "ffcaaa85df3bf125",
+    "rule:rule-person-privacy-consent-required-br-eu": "ffcaaa85df3bf125",
+    "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe"
+  },
+  "shape": "c949352865361ecc",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true,
+  "settle": {
+    "keep": "new",
+    "contentSame": false,
+    "hadGap": false,
+    "directChanges": [
+      "contract:shape"
+    ],
+    "withoutDirectCause": false,
+    "changedNeeds": [
+      "veiculosDaFrota",
+      "motoristasDaFrota"
+    ],
+    "before": "copy",
+    "contract": "changed",
+    "diff": [
+      "need veiculosDaFrota is new (wants veiculos[].id, veiculos[].details.identification.name, veiculos[].details.manutencaoFrota.quilometragemAtual)",
+      "need motoristasDaFrota is new (wants motoristas[].id, motoristas[].details.identification.name, motoristas[].details.manutencaoFrota.loginEmail)",
+      "need veiculosDoResumo is gone",
+      "need motoristasDoResumo is gone"
+    ]
+  }
+}

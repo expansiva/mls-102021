@@ -1,0 +1,172 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.0272,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "veiculoSelecionado",
+      "purpose": "Consultar o veículo selecionado no escopo da organização do gestor, com os dados e a versão necessários para a conferência no formulário, a quilometragem atual derivada e a indicação de preventiva vencida por quilometragem.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "from": "input.id"
+        }
+      ],
+      "wants": [
+        "veiculo.id",
+        "veiculo.version",
+        "veiculo.details.identification.name",
+        "veiculo.details.assetVehicle.plate",
+        "veiculo.details.assetVehicle.model",
+        "veiculo.details.assetVehicle.year",
+        "veiculo.details.manutencaoFrota.motoristaId",
+        "veiculo.details.manutencaoFrota.quilometragemAtual",
+        "veiculo.preventivaVencida"
+      ],
+      "writes": false,
+      "rules": [
+        "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente",
+        "veiculoAlemKmProximaPreventiva"
+      ],
+      "computed": [
+        {
+          "leaf": "veiculo.preventivaVencida",
+          "rules": [
+            "veiculoAlemKmProximaPreventiva"
+          ],
+          "from": [
+            "Veiculo.id",
+            "Veiculo.details.manutencaoFrota.quilometragemAtual",
+            "PlanoManutencao.veiculoId",
+            "PlanoManutencao.details.periodicidade.tipo",
+            "PlanoManutencao.details.kmProximaPreventiva"
+          ],
+          "how": "veiculo.preventivaVencida é a comparação da quilometragem atual derivada (Veiculo.details.manutencaoFrota.quilometragemAtual) com o limite da próxima preventiva: selecionar os planos cujo PlanoManutencao.veiculoId corresponda a Veiculo.id, considerar apenas aqueles com PlanoManutencao.details.periodicidade.tipo igual a km e verificar se a quilometragem atual é estritamente maior que PlanoManutencao.details.kmProximaPreventiva, conforme veiculoAlemKmProximaPreventiva."
+        }
+      ],
+      "interpretations": [
+        {
+          "reading": "Usar a quilometragem derivada já retornada no registro do veículo, sem ler registros individuais de abastecimento. Se o valor derivado estiver ausente, omitir o campo opcional em vez de assumir zero.",
+          "basedOn": [
+            "VeiculoPort.read_byId",
+            "Veiculo.details.manutencaoFrota.quilometragemAtual",
+            "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+          ],
+          "cause": "ambiguity.VeiculoPort.read_byId"
+        },
+        {
+          "reading": "Se houver vários planos por quilometragem, basta ultrapassar o limite de um deles para sinalizar preventiva vencida. Ignorar planos sem limite informado e retornar falso se não houver quilometragem atual ou se nenhum plano puder ser confirmado como vencido.",
+          "basedOn": [
+            "veiculo.preventivaVencida",
+            "PlanoManutencao.listByForeignKey",
+            "PlanoManutencao.details.kmProximaPreventiva",
+            "veiculoAlemKmProximaPreventiva"
+          ],
+          "cause": "ambiguity.veiculo.preventivaVencida"
+        }
+      ],
+      "paging": null
+    }
+  ],
+  "gaps": [],
+  "ready": false,
+  "key": "a7e003d92bfdba89:db3d903174ca6771",
+  "prior": {
+    "needs": [
+      {
+        "needId": "dadosDoVeiculoParaConferencia",
+        "purpose": "Consultar, pelo identificador, um veículo da frota no escopo da organização do gestor para conferir nome, placa, modelo, ano e quilometragem atual.",
+        "params": [
+          {
+            "name": "id",
+            "type": "string",
+            "from": "input.id"
+          }
+        ],
+        "wants": [
+          "veiculo.id",
+          "veiculo.details.identification.name",
+          "veiculo.details.assetVehicle.plate",
+          "veiculo.details.assetVehicle.model",
+          "veiculo.details.assetVehicle.year",
+          "veiculo.details.manutencaoFrota.quilometragemAtual"
+        ],
+        "writes": false,
+        "rules": [
+          "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+        ],
+        "interpretations": [
+          {
+            "reading": "Usar a quilometragem derivada já fornecida no registro do veículo, sem ler registros de abastecimento. Se ainda não houver abastecimento, omitir a quilometragem em vez de assumir zero.",
+            "basedOn": [
+              "VeiculoPort.read_byId",
+              "Veiculo.details.manutencaoFrota.quilometragemAtual",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+            ],
+            "cause": "ambiguity.VeiculoPort.read_byId"
+          }
+        ],
+        "paging": null
+      }
+    ],
+    "gaps": [
+      {
+        "what": "O L4 não fornece o indicador preventivaVencida nem o km previsto para a próxima preventiva. O plano informa o intervalo em km, mas não fornece uma quilometragem de referência para calcular o próximo vencimento e compará-lo com a quilometragem atual.",
+        "basedOn": [
+          "veiculo.preventivaVencida",
+          "veiculoAlemKmProximaPreventiva",
+          "PlanoManutencao.details.periodicidade.intervalo"
+        ],
+        "cause": "l4Gap.veiculo.preventivaVencida"
+      }
+    ],
+    "slice": {
+      "entity:PlanoManutencao": "bcfcd95394de66d7",
+      "entity:Veiculo": "d497a38cd80a89ac",
+      "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+      "rule:veiculoAlemKmProximaPreventiva": "b48cc5f1a46a4c19",
+      "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe",
+      "grant:gerirManutencao": "42e91665fd99a9e1"
+    },
+    "shape": "3d761830142a6a50",
+    "contractKey": "d9d7c8fb1e6806eb",
+    "revision": "base-5646bccacae58db1"
+  },
+  "slice": {
+    "entity:Abastecimento": "f8d140b215dcbcee",
+    "entity:Motorista": "4db536b7c951fab3",
+    "entity:OrdemManutencao": "b58f8b5bccf9e443",
+    "entity:PlanoManutencao": "d4a977387b00419c",
+    "entity:Veiculo": "f6b46a85386ee631",
+    "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+    "rule:veiculoAlemKmProximaPreventiva": "b48cc5f1a46a4c19",
+    "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe",
+    "grant:gerirManutencao": "42e91665fd99a9e1"
+  },
+  "shape": "f7d42b5ea1c84dfe",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true,
+  "settle": {
+    "keep": "new",
+    "contentSame": false,
+    "hadGap": true,
+    "directChanges": [
+      "entity:PlanoManutencao",
+      "contract:shape"
+    ],
+    "withoutDirectCause": false,
+    "changedNeeds": [
+      "veiculoSelecionado"
+    ],
+    "before": "copy",
+    "contract": "changed",
+    "diff": [
+      "need veiculoSelecionado is new (wants veiculo.id, veiculo.version, veiculo.details.identification.name, veiculo.details.assetVehicle.plate, veiculo.details.assetVehicle.model, veiculo.details.assetVehicle.year, veiculo.details.manutencaoFrota.motoristaId, veiculo.details.manutencaoFrota.quilometragemAtual, veiculo.preventivaVencida)",
+      "need dadosDoVeiculoParaConferencia is gone"
+    ]
+  }
+}

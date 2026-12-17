@@ -1,0 +1,110 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.0235,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "veiculosAtribuidos",
+      "purpose": "Listar para o motorista autenticado somente os veículos atribuídos a ele, com a placa e a quilometragem atual derivada dos abastecimentos, sem gravar esse valor.",
+      "params": [
+        {
+          "name": "motoristaId",
+          "type": "string",
+          "from": "session.person.mdmId"
+        }
+      ],
+      "wants": [
+        "veiculos[].id",
+        "veiculos[].details.assetVehicle.plate",
+        "veiculos[].details.manutencaoFrota.quilometragemAtual"
+      ],
+      "writes": false,
+      "rules": [
+        "motoristaVeApenasVeiculosAtribuidos",
+        "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+      ],
+      "interpretations": [
+        {
+          "reading": "Se o veículo não tiver abastecimentos, manter o veículo na lista e omitir a quilometragem atual, sem substituí-la por zero.",
+          "basedOn": [
+            "details.manutencaoFrota.quilometragemAtual",
+            "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+          ],
+          "cause": "ambiguity.details.manutencaoFrota.quilometragemAtual"
+        }
+      ],
+      "paging": null
+    }
+  ],
+  "gaps": [],
+  "ready": false,
+  "key": "bf0d281e03300662:db3d903174ca6771",
+  "prior": {
+    "needs": [
+      {
+        "needId": "veiculosAtribuidos",
+        "purpose": "Listar para o motorista autenticado somente os veículos atribuídos a ele, com a placa e a quilometragem atual derivada dos abastecimentos, sem gravar esse valor.",
+        "params": [
+          {
+            "name": "motoristaId",
+            "type": "string",
+            "from": "session.person.mdmId"
+          }
+        ],
+        "wants": [
+          "veiculos[].id",
+          "veiculos[].details.assetVehicle.plate",
+          "veiculos[].details.manutencaoFrota.quilometragemAtual"
+        ],
+        "writes": false,
+        "rules": [
+          "motoristaVeApenasVeiculosAtribuidos",
+          "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+        ],
+        "interpretations": [
+          {
+            "reading": "Se o veículo não tiver abastecimentos, manter o veículo na lista e omitir a quilometragem atual, sem substituí-la por zero.",
+            "basedOn": [
+              "details.manutencaoFrota.quilometragemAtual",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+            ],
+            "cause": "ambiguity.details.manutencaoFrota.quilometragemAtual"
+          }
+        ],
+        "paging": null
+      }
+    ],
+    "gaps": [],
+    "slice": {
+      "entity:Veiculo": "d497a38cd80a89ac",
+      "rule:motoristaVeApenasVeiculosAtribuidos": "d0ad1e04f9b96fb4",
+      "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+      "grant:consultarVeiculosAtribuidos": "1a15bf8e48448dd2"
+    },
+    "shape": "6f06112022e29284",
+    "contractKey": "bf0d281e03300662",
+    "revision": "base-5646bccacae58db1"
+  },
+  "slice": {
+    "entity:Veiculo": "f6b46a85386ee631",
+    "rule:motoristaVeApenasVeiculosAtribuidos": "d0ad1e04f9b96fb4",
+    "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+    "grant:consultarVeiculosAtribuidos": "1a15bf8e48448dd2"
+  },
+  "shape": "6f06112022e29284",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true,
+  "settle": {
+    "keep": "prior",
+    "contentSame": true,
+    "hadGap": false,
+    "directChanges": [],
+    "withoutDirectCause": false,
+    "changedNeeds": [],
+    "before": "copy",
+    "contract": "same"
+  }
+}

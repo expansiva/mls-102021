@@ -57,7 +57,7 @@ export function buildEndpointRequests(
 ): EndpointPlan {
   const writeFields = writeFieldNames(stage2);
   const derived = explainedDerived(derivedDefs(stage1, stage2));
-  const derivedRules = derivedRuleIndex(stage1, stage2);
+  const derivedRules = derivedRulesOf(stage1, stage2);
   const grants = new Map<string, CatalogGrant>(inventory.grants.map(grant => [grant.grantId, {
     grantId: grant.grantId,
     actorRef: grant.actorRef,
@@ -300,7 +300,8 @@ function derivedDefs(stage1: readonly StageUsecaseSourceFile[], stage2: readonly
   });
 }
 
-function derivedRuleIndex(stage1: readonly StageUsecaseSourceFile[], stage2: readonly StageUsecaseSourceFile[]): Map<string, string[]> {
+/** Rule ids that explain a derived field, keyed `entity.field`. Read from the stage derived defs. */
+export function derivedRulesOf(stage1: readonly StageUsecaseSourceFile[], stage2: readonly StageUsecaseSourceFile[]): Map<string, string[]> {
   const index = new Map<string, string[]>();
   for (const file of [...stage1, ...stage2]) {
     const value = parseDefinition(file.text);

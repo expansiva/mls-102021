@@ -1,0 +1,185 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.03,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "motoristasVisiveisPorNome",
+      "purpose": "Localizar os registros com o papel de Motorista na organização que o gestor pode consultar pela concessão gerirCadastrosFrota. Quando o nome for informado e não estiver vazio, buscar por trecho de details.identification.name sem distinguir maiúsculas de minúsculas. Devolver a página de resumos com id, nome e o e-mail de login derivado já presente no registro, quando disponível.",
+      "params": [
+        {
+          "name": "nome",
+          "type": "string | undefined",
+          "from": "input.nome"
+        },
+        {
+          "name": "page",
+          "type": "number",
+          "from": "input.page"
+        },
+        {
+          "name": "pageSize",
+          "type": "number",
+          "from": "input.pageSize"
+        }
+      ],
+      "wants": [
+        "items.items[].id",
+        "items.items[].details.identification.name",
+        "items.items[].details.manutencaoFrota.loginEmail",
+        "items.page",
+        "items.pageSize",
+        "items.hasMore"
+      ],
+      "writes": false,
+      "rules": [],
+      "interpretations": [
+        {
+          "reading": "Não restringir a consulta a motoristas ativos: o contrato não pede filtro de status. Na porta locate_users, usar status all e roleTagMode with para a tag manutencaoFrota.Motorista.",
+          "basedOn": [
+            "MotoristaPort.locate_users",
+            "Motorista.details.identification.status"
+          ],
+          "cause": "ambiguity.MotoristaPort.locate_users"
+        },
+        {
+          "reading": "Como o contrato não fixa ordem, ordenar os registros filtrados por nome e desempatar por id antes de recortar a página.",
+          "basedOn": [
+            "Motorista.details.identification.name",
+            "Motorista.id"
+          ],
+          "cause": "ambiguity.Motorista.details.identification.name"
+        },
+        {
+          "reading": "Ecoar page e pageSize. Depois de aplicar o escopo, a visibilidade, o filtro e a ordenação, pular (page − 1) × pageSize registros e devolver até pageSize. Marcar hasMore somente se houver mais um registro elegível após a página. Ao usar locate_users, percorrer os cursores conforme necessário; nextCursor sozinho não comprova que há outro resultado elegível.",
+          "basedOn": [
+            "items.page",
+            "items.pageSize",
+            "items.hasMore",
+            "MotoristaPort.locate_users"
+          ],
+          "cause": "ambiguity.items.page"
+        }
+      ],
+      "paging": {
+        "page": "input.page",
+        "pageSize": "input.pageSize",
+        "leaves": [
+          "items.page",
+          "items.pageSize",
+          "items.hasMore"
+        ]
+      }
+    }
+  ],
+  "gaps": [
+    {
+      "what": "O L4 não oferece uma listagem de Motorista pela tag que seja independente da existência de login. MotoristaPort.locate_users cobre apenas pessoas com login; se um registro mantiver a tag sem login, essa porta não permite incluí-lo na busca, embora o contrato permita retornar o motorista sem loginEmail.",
+      "basedOn": [
+        "Motorista.locate.byTag",
+        "MotoristaPort.locate_users",
+        "Motorista.details.manutencaoFrota.loginEmail"
+      ],
+      "cause": "l4Gap.Motorista.locate.byTag"
+    }
+  ],
+  "ready": false,
+  "key": "a7dff0528694ff82:db3d903174ca6771",
+  "prior": {
+    "needs": [
+      {
+        "needId": "localizacaoMotoristas",
+        "purpose": "Listar para o gestor os motoristas da organização visíveis pela concessão gerirCadastrosFrota. Buscar por trecho do nome sem distinguir maiúsculas de minúsculas; se o termo estiver ausente ou vazio, não filtrar por nome. Retornar a página solicitada, numerada a partir de 1, com o ID, o nome e, quando disponível, o e-mail de login que a plataforma fornece no registro, sem gravá-lo no módulo.",
+        "params": [
+          {
+            "name": "nome",
+            "type": "string opcional",
+            "from": "input.nome"
+          },
+          {
+            "name": "page",
+            "type": "number",
+            "from": "input.page"
+          },
+          {
+            "name": "pageSize",
+            "type": "number",
+            "from": "input.pageSize"
+          }
+        ],
+        "wants": [
+          "items.items[].id",
+          "items.items[].details.identification.name",
+          "items.items[].details.manutencaoFrota.loginEmail",
+          "items.page",
+          "items.pageSize"
+        ],
+        "writes": false,
+        "rules": [],
+        "interpretations": [
+          {
+            "reading": "Selecionar registros com a tag manutencaoFrota.Motorista, sem acrescentar filtro de status: a restrição a motoristas ativos diz respeito à atribuição de veículos, não a esta consulta.",
+            "basedOn": [
+              "MotoristaPort.locate_users",
+              "Motorista.details.identification.status"
+            ],
+            "cause": "ambiguity.MotoristaPort.locate_users"
+          }
+        ],
+        "paging": {
+          "page": "input.page",
+          "pageSize": "input.pageSize",
+          "leaves": [
+            "items.page",
+            "items.pageSize",
+            "items.hasMore"
+          ]
+        }
+      }
+    ],
+    "gaps": [
+      {
+        "what": "Determinar items.hasMore, indicando se existe ao menos um motorista correspondente depois da página retornada.",
+        "basedOn": [
+          "items.hasMore",
+          "MotoristaPort.locate_users.items",
+          "MotoristaPort.locate_users.nextCursor"
+        ],
+        "cause": "l4Gap.items.hasMore"
+      }
+    ],
+    "slice": {
+      "entity:Motorista": "4db536b7c951fab3",
+      "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe"
+    },
+    "shape": "f353491644b28996",
+    "contractKey": "a7dff0528694ff82",
+    "revision": "base-209861e6d8bcf36a"
+  },
+  "slice": {
+    "entity:Motorista": "4db536b7c951fab3",
+    "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe"
+  },
+  "shape": "f353491644b28996",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true,
+  "settle": {
+    "keep": "new",
+    "contentSame": false,
+    "hadGap": true,
+    "directChanges": [],
+    "withoutDirectCause": true,
+    "changedNeeds": [
+      "motoristasVisiveisPorNome"
+    ],
+    "before": "same L4",
+    "contract": "same",
+    "diff": [
+      "need motoristasVisiveisPorNome is new (wants items.items[].id, items.items[].details.identification.name, items.items[].details.manutencaoFrota.loginEmail, items.page, items.pageSize, items.hasMore)",
+      "need localizacaoMotoristas is gone"
+    ]
+  }
+}

@@ -1,0 +1,186 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.0298,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "registroAbastecimento",
+      "purpose": "Registrar o abastecimento para o veículo atribuído ao motorista autenticado, validando os valores e a quilometragem do painel. Na mesma operação, manter a quilometragem atual derivada do abastecimento mais recente, publicar o evento de registro e devolver o abastecimento criado.",
+      "params": [
+        {
+          "name": "veiculoId",
+          "type": "string",
+          "from": "input.veiculoId"
+        },
+        {
+          "name": "data",
+          "type": "string",
+          "from": "input.data"
+        },
+        {
+          "name": "details.litros",
+          "type": "number",
+          "from": "input.details.litros"
+        },
+        {
+          "name": "details.valor",
+          "type": "Money",
+          "from": "input.details.valor"
+        },
+        {
+          "name": "details.kmPainel",
+          "type": "number",
+          "from": "input.details.kmPainel"
+        },
+        {
+          "name": "motoristaId",
+          "type": "string",
+          "from": "session.person.mdmId"
+        }
+      ],
+      "wants": [
+        "abastecimento.id",
+        "abastecimento.version",
+        "abastecimento.veiculoId",
+        "abastecimento.data",
+        "abastecimento.details.litros",
+        "abastecimento.details.valor",
+        "abastecimento.details.kmPainel"
+      ],
+      "writes": true,
+      "rules": [
+        "abastecimentoValoresPositivos",
+        "abastecimentoKmMonotono",
+        "abastecimentoVeiculoAtribuidoAoMotorista",
+        "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+      ],
+      "interpretations": [
+        {
+          "reading": "Considerar mais recente o abastecimento com a maior data de realização. Na mesma data, ordenar pelo km do painel; se também for igual, a escolha entre os registros não altera a quilometragem atual. Admitir lançamento retroativo desde que seu km não seja inferior ao do predecessor nem superior ao do sucessor, quando existirem.",
+          "basedOn": [
+            "Abastecimento.data",
+            "Abastecimento.details.kmPainel",
+            "abastecimentoKmMonotono",
+            "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+          ],
+          "cause": "ambiguity.Abastecimento.data"
+        }
+      ],
+      "paging": null
+    }
+  ],
+  "gaps": [],
+  "ready": false,
+  "key": "2a15b456379a05a6:db3d903174ca6771",
+  "prior": {
+    "needs": [
+      {
+        "needId": "registroAbastecimento",
+        "purpose": "Registrar o abastecimento para o veículo atribuído ao motorista autenticado, validando os valores e a quilometragem do painel. Na mesma operação, manter a quilometragem atual derivada do abastecimento mais recente, publicar o evento de registro e devolver o abastecimento criado.",
+        "params": [
+          {
+            "name": "veiculoId",
+            "type": "string",
+            "from": "input.veiculoId"
+          },
+          {
+            "name": "data",
+            "type": "string",
+            "from": "input.data"
+          },
+          {
+            "name": "details.litros",
+            "type": "number",
+            "from": "input.details.litros"
+          },
+          {
+            "name": "details.valor",
+            "type": "Money",
+            "from": "input.details.valor"
+          },
+          {
+            "name": "details.kmPainel",
+            "type": "number",
+            "from": "input.details.kmPainel"
+          },
+          {
+            "name": "motoristaId",
+            "type": "string",
+            "from": "session.person.mdmId"
+          }
+        ],
+        "wants": [
+          "abastecimento.id",
+          "abastecimento.version",
+          "abastecimento.veiculoId",
+          "abastecimento.data",
+          "abastecimento.details.litros",
+          "abastecimento.details.valor",
+          "abastecimento.details.kmPainel"
+        ],
+        "writes": true,
+        "rules": [
+          "abastecimentoValoresPositivos",
+          "abastecimentoKmMonotono",
+          "abastecimentoVeiculoAtribuidoAoMotorista",
+          "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+        ],
+        "interpretations": [
+          {
+            "reading": "Considerar mais recente o abastecimento com a maior data de realização. Na mesma data, ordenar pelo km do painel; se também for igual, a escolha entre os registros não altera a quilometragem atual. Admitir lançamento retroativo desde que seu km não seja inferior ao do predecessor nem superior ao do sucessor, quando existirem.",
+            "basedOn": [
+              "Abastecimento.data",
+              "Abastecimento.details.kmPainel",
+              "abastecimentoKmMonotono",
+              "quilometragemAtualIgualKmPainelAbastecimentoMaisRecente"
+            ],
+            "cause": "ambiguity.Abastecimento.data"
+          }
+        ],
+        "paging": null
+      }
+    ],
+    "gaps": [],
+    "slice": {
+      "entity:Abastecimento": "f8d140b215dcbcee",
+      "entity:Veiculo": "d497a38cd80a89ac",
+      "rule:abastecimentoKmMonotono": "4ffd938036160268",
+      "rule:abastecimentoValoresPositivos": "41af41689cbabb50",
+      "rule:abastecimentoVeiculoAtribuidoAoMotorista": "04d6af8975538591",
+      "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+      "grant:consultarVeiculosAtribuidos": "1a15bf8e48448dd2",
+      "grant:registrarAbastecimento": "47f192114b4b502d",
+      "event:abastecimentoRegistrado": "0ac1caf831ec7a88"
+    },
+    "shape": "91f2811aaee571fa",
+    "contractKey": "2a15b456379a05a6",
+    "revision": "base-5646bccacae58db1"
+  },
+  "slice": {
+    "entity:Abastecimento": "f8d140b215dcbcee",
+    "entity:Veiculo": "f6b46a85386ee631",
+    "rule:abastecimentoKmMonotono": "4ffd938036160268",
+    "rule:abastecimentoValoresPositivos": "41af41689cbabb50",
+    "rule:abastecimentoVeiculoAtribuidoAoMotorista": "04d6af8975538591",
+    "rule:quilometragemAtualIgualKmPainelAbastecimentoMaisRecente": "7968986d63bee939",
+    "grant:consultarVeiculosAtribuidos": "1a15bf8e48448dd2",
+    "grant:registrarAbastecimento": "47f192114b4b502d",
+    "event:abastecimentoRegistrado": "0ac1caf831ec7a88"
+  },
+  "shape": "91f2811aaee571fa",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true,
+  "settle": {
+    "keep": "prior",
+    "contentSame": true,
+    "hadGap": false,
+    "directChanges": [],
+    "withoutDirectCause": false,
+    "changedNeeds": [],
+    "before": "copy",
+    "contract": "same"
+  }
+}

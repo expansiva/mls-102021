@@ -1,0 +1,80 @@
+{
+  "attempts": 1,
+  "calls": 1,
+  "errors": [],
+  "status": "accepted",
+  "cost": 0.0216,
+  "model": "gpt-6.2-sol",
+  "needs": [
+    {
+      "needId": "cadastroMotorista",
+      "purpose": "Consultar pelo id o motorista visível ao gestor no escopo organizacional da concessão gerirCadastrosFrota e devolver ao formulário o id e, quando disponível, o e-mail de login atual, derivado do índice de login da plataforma.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "from": "input.id"
+        }
+      ],
+      "wants": [
+        "motorista.id",
+        "motorista.details.manutencaoFrota.loginEmail"
+      ],
+      "writes": false,
+      "rules": [],
+      "interpretations": [],
+      "paging": null
+    }
+  ],
+  "gaps": [],
+  "ready": false,
+  "key": "49ff2e2d2cf41dd5:db3d903174ca6771",
+  "prior": {
+    "needs": [
+      {
+        "needId": "cadastroMotorista",
+        "purpose": "Consultar pelo id o motorista visível ao gestor no escopo organizacional da concessão gerirCadastrosFrota e devolver ao formulário o id e, quando disponível, o e-mail de login atual, derivado do índice de login da plataforma.",
+        "params": [
+          {
+            "name": "id",
+            "type": "string",
+            "from": "input.id"
+          }
+        ],
+        "wants": [
+          "motorista.id",
+          "motorista.details.manutencaoFrota.loginEmail"
+        ],
+        "writes": false,
+        "rules": [],
+        "interpretations": [],
+        "paging": null
+      }
+    ],
+    "gaps": [],
+    "slice": {
+      "entity:Motorista": "4db536b7c951fab3",
+      "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe"
+    },
+    "shape": "b911cfade9b0efb5",
+    "contractKey": "49ff2e2d2cf41dd5",
+    "revision": "base-5646bccacae58db1"
+  },
+  "slice": {
+    "entity:Motorista": "4db536b7c951fab3",
+    "grant:gerirCadastrosFrota": "3a85c4bada5dcfbe"
+  },
+  "shape": "b911cfade9b0efb5",
+  "l4Revision": "base-209861e6d8bcf36a",
+  "settled": true,
+  "settle": {
+    "keep": "prior",
+    "contentSame": true,
+    "hadGap": false,
+    "directChanges": [],
+    "withoutDirectCause": false,
+    "changedNeeds": [],
+    "before": "copy",
+    "contract": "same"
+  }
+}
