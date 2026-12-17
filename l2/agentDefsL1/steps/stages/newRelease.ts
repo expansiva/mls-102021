@@ -1,0 +1,272 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/newRelease.ts" enhancement="_blank"/>
+
+import { L4_DIFF_KINDS, L4_DIFF_OPS, L4_DIFF_SCHEMA, type L4DiffItem, type L4DiffKind, type L4DiffOp } from '/_102035_/l2/solution/poolPlan.js';
+import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import type { StageOutcome } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+
+const DIFF_SCHEMA = L4_DIFF_SCHEMA;
+const ENTITY_KINDS = new Set<L4DiffKind>(['entity', 'field', 'transition']);
+
+export interface NewReleaseHooks {
+  executeStage: (
+    project: number,
+    moduleName: string,
+    stage: number,
+    reopen: boolean,
+    redo?: readonly string[],
+    keepNext?: boolean,
+  ) => Promise<StageOutcome>;
+  restoreStaleStage: (project: number, moduleName: string, stage: number) => Promise<void>;
+}
+
+interface StoredFile {
+  project?: number | string;
+  level?: number | string;
+  folder?: string;
+  shortName?: string;
+  extension?: string;
+  status?: string;
+  getValueInfo?: () => Promise<{ content?: unknown }>;
+  getContent?: () => Promise<unknown>;
+}
+
+interface Touch {
+  item: string;
+  units: string[];
+}
+
+interface Stage4Report {
+  list?: {
+    create?: Array<{ name?: string }>;
+    candidates?: Array<{ route?: string; usecases?: string[] }>;
+  };
+  units?: Array<{ name?: string; gate?: string }>;
+  newRelease?: { diff?: L4DiffItem[] };
+  [key: string]: unknown;
+}
+
+/** `/stage <module> newRelease`. Stages 1–3 run by the existing stage command. Stage 4 redoes only the touched bodies. */
+export async function runNewReleaseStages(project: number, moduleName: string, hooks: NewReleaseHooks): Promise<StageOutcome> {
+  const diff = await readDiff(project, moduleName);
+  await hooks.executeStage(project, moduleName, 1, true, [], true);
+  await hooks.executeStage(project, moduleName, 2, false);
+  const stage3 = await hooks.executeStage(project, moduleName, 3, false);
+  if (stage3.modelStep) {
+    return { ...stage3, trace: `${stage3.trace} New release waits for stage 3 before any body.` };
+  }
+  const report = await readStage4(project, moduleName);
+  if (!listAccepted(report)) {
+    const listed = await hooks.executeStage(project, moduleName, 4, false);
+    return { ...listed, trace: `${listed.trace} New release opened the use-case list once.` };
+  }
+  if (sameDiff(report?.newRelease?.diff, diff)) {
+    await hooks.restoreStaleStage(project, moduleName, 4);
+    return { trace: `New release for ${moduleName}: 0 unit(s). The same diff is already recorded.` };
+  }
+  const routes = await readStage3Queue(project, moduleName);
+  const bodies = await readBodies(project, moduleName);
+  const touched = touchItems(diff, bodies, report, routes);
+  const units = [...new Set(touched.flatMap(item => item.units))];
+  await hooks.restoreStaleStage(project, moduleName, 4);
+  const outcome = units.length > 0
+    ? await hooks.executeStage(project, moduleName, 4, false, units)
+    : { trace: `Stage 4 of ${moduleName} has no touched body.` };
+  await writeNewRelease(project, moduleName, diff, touched);
+  const listed = units.length ? units.join(', ') : 'none';
+  return { ...outcome, trace: `${outcome.trace} New release touched: ${listed}.` };
+}
+
+function listAccepted(report: Stage4Report | undefined): boolean {
+  if (!report?.list || !Array.isArray(report.list.create)) return false;
+  return report.units?.some(row => row.name === 'list' && row.gate === 'accepted') === true;
+}
+
+function sameDiff(stored: L4DiffItem[] | undefined, diff: readonly L4DiffItem[]): boolean {
+  if (!stored) return false;
+  return JSON.stringify(stored) === JSON.stringify(diff);
+}
+
+function touchItems(
+  diff: readonly L4DiffItem[],
+  bodies: ReadonlyMap<string, Record<string, unknown>>,
+  report: Stage4Report | undefined,
+  routes: ReadonlySet<string>,
+): Touch[] {
+  const listed = new Set((report?.list?.create ?? []).map(item => item.name).filter((name): name is string => typeof name === 'string'));
+  const byRoute = new Set<string>();
+  for (const candidate of report?.list?.candidates ?? []) {
+    if (typeof candidate.route !== 'string' || !routeHit(candidate.route, routes)) continue;
+    for (const name of candidate.usecases ?? []) {
+      if (typeof name === 'string' && listed.has(name)) byRoute.add(name);
+    }
+  }
+  return diff.map(item => {
+    const ports = itemPorts(item);
+    const rules = itemRules(item);
+    const units = [...listed].filter(name => byRoute.has(name) || bodyHit(bodies.get(name), ports, rules)).sort((a, b) => a.localeCompare(b, 'en'));
+    return { item: item.changeId, units };
+  });
+}
+
+function itemPorts(item: L4DiffItem): Set<string> {
+  if (!ENTITY_KINDS.has(item.kind) || item.entity === '') return new Set();
+  return new Set([`${item.entity}Port`]);
+}
+
+function itemRules(item: L4DiffItem): Set<string> {
+  if (item.kind !== 'rule' || !item.changeId.startsWith('rule:')) return new Set();
+  const id = item.changeId.slice('rule:'.length);
+  return id ? new Set([id]) : new Set();
+}
+
+function bodyHit(body: Record<string, unknown> | undefined, ports: ReadonlySet<string>, rules: ReadonlySet<string>): boolean {
+  if (!body) return false;
+  for (const row of rows(body.reads).concat(rows(body.writes))) {
+    if (typeof row.port === 'string' && ports.has(row.port)) return true;
+  }
+  for (const row of rows(body.rules)) {
+    if (typeof row.rule === 'string' && rules.has(row.rule)) return true;
+  }
+  return false;
+}
+
+function rows(value: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item));
+}
+
+function routeHit(route: string, routes: ReadonlySet<string>): boolean {
+  for (const queued of routes) {
+    if (queued === route || queued.endsWith(`.${route}`) || route.endsWith(`.${queued}`)) return true;
+  }
+  return false;
+}
+
+async function readDiff(project: number, moduleName: string): Promise<L4DiffItem[]> {
+  const text = await readStored({ project, level: 4, folder: `${moduleName}/pool/l1/web`, shortName: 'l4diff', extension: '.json' });
+  if (text === undefined) throw new Error(`l4diff.json is missing for ${moduleName}. Nothing was run.`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`l4diff.json is not JSON for ${moduleName}: ${message}. Nothing was run.`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`l4diff.json is not an object for ${moduleName}. Nothing was run.`);
+  }
+  const body = parsed as { schemaVersion?: unknown; items?: unknown };
+  if (body.schemaVersion !== DIFF_SCHEMA) {
+    throw new Error(`l4diff.json schema is ${String(body.schemaVersion)}, expected ${DIFF_SCHEMA}. Nothing was run.`);
+  }
+  if (!Array.isArray(body.items)) throw new Error(`l4diff.json has no items array for ${moduleName}. Nothing was run.`);
+  return body.items.map((item, index) => readItem(item, index));
+}
+
+function readItem(value: unknown, index: number): L4DiffItem {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`l4diff.json item ${index} is not an object. Nothing was run.`);
+  }
+  const row = value as { changeId?: unknown; kind?: unknown; op?: unknown; entity?: unknown; source?: unknown };
+  const kind = asKind(row.kind);
+  if (!kind) throw new Error(`l4diff.json has an unknown kind: ${String(row.kind)}. Nothing was run.`);
+  const op = asOp(row.op);
+  if (!op) throw new Error(`l4diff.json item ${index} has an unknown op: ${String(row.op)}. Nothing was run.`);
+  if (typeof row.changeId !== 'string' || typeof row.entity !== 'string' || typeof row.source !== 'string') {
+    throw new Error(`l4diff.json item ${index} needs changeId, entity and source. Nothing was run.`);
+  }
+  return { changeId: row.changeId, kind, op, entity: row.entity, source: row.source };
+}
+
+function asKind(value: unknown): L4DiffKind | undefined {
+  return typeof value === 'string' && (L4_DIFF_KINDS as readonly string[]).includes(value) ? value as L4DiffKind : undefined;
+}
+
+function asOp(value: unknown): L4DiffOp | undefined {
+  return typeof value === 'string' && (L4_DIFF_OPS as readonly string[]).includes(value) ? value as L4DiffOp : undefined;
+}
+
+async function readBodies(project: number, moduleName: string): Promise<Map<string, Record<string, unknown>>> {
+  const found = new Map<string, Record<string, unknown>>();
+  const prefix = `${moduleName}/layer_2_application/usecases`;
+  for (const file of Object.values(mls.stor.files as Record<string, StoredFile | undefined>)) {
+    if (!file || Number(file.project) !== project || Number(file.level) !== 1 || file.status === 'deleted') continue;
+    const folder = String(file.folder ?? '');
+    if (folder !== prefix && !folder.startsWith(`${prefix}/`)) continue;
+    if (folder.includes('/scopes')) continue;
+    if (file.extension !== '.defs.ts') continue;
+    const text = await readText(file);
+    const path = `${folder}/${file.shortName}${file.extension}`;
+    const body = asRecord(parseDefObject(text, path));
+    if (body.artifactType !== 'l1Usecase' || typeof body.name !== 'string' || body.name === '') continue;
+    found.set(body.name, body);
+  }
+  return found;
+}
+
+async function readStage3Queue(project: number, moduleName: string): Promise<Set<string>> {
+  const text = await readStored({ project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' });
+  if (text === undefined) return new Set();
+  const parsed: unknown = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return new Set();
+  const queue = (parsed as { queue?: unknown }).queue;
+  if (!Array.isArray(queue)) return new Set();
+  return new Set(queue.filter((item): item is string => typeof item === 'string'));
+}
+
+async function readStage4(project: number, moduleName: string): Promise<Stage4Report | undefined> {
+  const text = await readStored({ project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' });
+  if (text === undefined) return undefined;
+  const parsed: unknown = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+  return parsed as Stage4Report;
+}
+
+async function writeNewRelease(project: number, moduleName: string, diff: readonly L4DiffItem[], touched: readonly Touch[]): Promise<void> {
+  const current = await readStage4(project, moduleName) ?? {};
+  const next = { ...current, newRelease: { diff, touched } };
+  await writeStored(
+    { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' },
+    `${JSON.stringify(next, null, 2)}\n`,
+  );
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return value as Record<string, unknown>;
+}
+
+interface FileInfo {
+  project: number;
+  level: number;
+  folder: string;
+  shortName: string;
+  extension: string;
+}
+
+async function readStored(info: FileInfo): Promise<string | undefined> {
+  const existing = mls.stor.files[mls.stor.getKeyToFile(info)] as StoredFile | undefined;
+  if (!existing || existing.status === 'deleted') return undefined;
+  return readText(existing);
+}
+
+async function writeStored(info: FileInfo, text: string): Promise<void> {
+  const key = mls.stor.getKeyToFile(info);
+  let stored = mls.stor.files[key] as StoredFile | undefined;
+  if (!stored || stored.status === 'deleted') {
+    const created = await mls.stor.addOrUpdateFile({ ...info, versionRef: '0' });
+    if (!created) throw new Error(`agentDefsL1 could not create ${info.folder}/${info.shortName}${info.extension}`);
+    stored = created as StoredFile;
+  }
+  await mls.stor.localStor.setContent(stored as unknown as mls.stor.IFileInfo, { contentType: 'string', content: text });
+}
+
+async function readText(file: StoredFile): Promise<string> {
+  if (file.getValueInfo) {
+    const local = await file.getValueInfo();
+    if (typeof local?.content === 'string') return local.content;
+  }
+  if (!file.getContent) return '';
+  const content = await file.getContent();
+  return typeof content === 'string' ? content : '';
+}

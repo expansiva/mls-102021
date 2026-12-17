@@ -1,0 +1,276 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/newRelease.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
+import { bindStageRunner, sha256Hex, type StageRunRequest, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+
+const PROJECT = 102099;
+const MODULE = 'library';
+
+interface StoredFile {
+  project: number;
+  level: number;
+  folder: string;
+  shortName: string;
+  extension: string;
+  status: string;
+  content: string;
+  getValueInfo: () => Promise<{ content: string }>;
+  getContent: () => Promise<string>;
+}
+
+function fileKey(info: { project: number; level: number; folder: string; shortName: string; extension: string }): string {
+  return `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
+}
+
+function blankFile(params: { project: number; level: number; folder: string; shortName: string; extension: string }): StoredFile {
+  const file: StoredFile = {
+    ...params,
+    status: 'new',
+    content: '',
+    getValueInfo: async () => ({ content: file.content }),
+    getContent: async () => file.content,
+  };
+  return file;
+}
+
+function installStudio(): { files: Record<string, StoredFile> } {
+  const files: Record<string, StoredFile> = {};
+  (globalThis as { mls: unknown }).mls = {
+    actualProject: PROJECT,
+    events: { fireFileAction() {} },
+    stor: {
+      files,
+      getKeyToFile: fileKey,
+      addOrUpdateFile: async (params: StoredFile) => {
+        const file = blankFile(params);
+        files[fileKey(file)] = file;
+        return file;
+      },
+      localStor: {
+        setContent: async (file: StoredFile, value: { content?: string | null }) => {
+          file.content = value.content || '';
+          file.status = 'changed';
+          return true;
+        },
+        deleteFile: async (file: StoredFile) => {
+          file.status = 'deleted';
+        },
+      },
+    },
+  };
+  return { files };
+}
+
+function seed(files: Record<string, StoredFile>, info: { project: number; level: number; folder: string; shortName: string; extension: string }, content: string): void {
+  const stored = blankFile(info);
+  stored.content = content;
+  stored.status = 'changed';
+  files[fileKey(stored)] = stored;
+}
+
+function context(content: string): mls.msg.ExecutionContext {
+  const root: mls.msg.AIAgentStep = {
+    type: 'agent',
+    stepId: 1,
+    interaction: null,
+    stepTitle: 'defs',
+    status: 'waiting_human_input',
+    nextSteps: [],
+    agentName: 'agentDefsL1',
+    prompt: '',
+    rags: [],
+    planning: { planId: 'root', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  };
+  return {
+    message: { orderAt: 'msg-1', threadId: 'thread-1', content, senderId: 'u' },
+    task: { PK: 'task-1', iaCompressed: { nextSteps: [root], longMemory: {} } },
+  } as unknown as mls.msg.ExecutionContext;
+}
+
+function meta(): IAgentMeta {
+  return { agentName: 'agentDefsL1', agentProject: 102021, agentFolder: 'agentDefsL1', agentDescription: 'test', visibility: 'public' };
+}
+
+async function drive(command: string): Promise<{ text: string; status?: string; planId?: string }> {
+  const agent = createAgent();
+  const ctx = context(command);
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
+  const text = JSON.stringify(opened);
+  const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => {
+    return intent.type === 'add-step' && (intent.step.planning?.planId === 'rebuild' || intent.step.planning?.planId === 'stage');
+  });
+  if (!stepIntent) return { text };
+  const parent = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parent, stepIntent.step as mls.msg.AIAgentStep, 1);
+  const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  const planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  return { text: `${text}\n${status?.traceMsg || ''}`, status: status?.status, planId: planted?.step.planning?.planId };
+}
+
+function usecase(name: string, port: string): string {
+  return [
+    'export const definition = {',
+    '  "artifactType": "l1Usecase",',
+    `  "name": "${name}",`,
+    '  "description": "Reads one port.",',
+    `  "reads": [{ "port": "${port}", "function": "locate" }],`,
+    '  "writes": [],',
+    '  "rules": []',
+    '} as const',
+    '',
+  ].join('\n');
+}
+
+const DOMAIN = 'domain-bytes';
+const PORTS = 'port-bytes';
+const CONTROLLER = 'controller-bytes';
+const READ_DUE = usecase('readDue', 'TicketPort');
+const OTHER = usecase('otherCase', 'NotePort');
+
+function diffFile(): string {
+  return `${JSON.stringify({
+    schemaVersion: '2026-09-21-p4-l4diff-v1',
+    moduleName: MODULE,
+    items: [{
+      changeId: 'field:Ticket.details.dueDate',
+      kind: 'field',
+      op: 'added',
+      entity: 'Ticket',
+      source: 'ontology/Ticket.defs.ts',
+    }],
+  })}\n`;
+}
+
+async function seedModule(files: Record<string, StoredFile>): Promise<void> {
+  const doc: StagesDocument = {
+    module: MODULE,
+    stages: [
+      { n: 1, files: [{ path: 'layer_3_domain/note.txt', sha256: await sha256Hex(DOMAIN) }], finishedAt: 't', complete: true },
+      { n: 2, files: [{ path: 'layer_2_application/ports/p.txt', sha256: await sha256Hex(PORTS) }], finishedAt: 't', complete: true },
+      { n: 3, files: [{ path: 'layer_1_external/http_controllers/desk.defs.ts', sha256: await sha256Hex(CONTROLLER) }], finishedAt: 't', complete: true },
+      {
+        n: 4,
+        files: [
+          { path: 'layer_2_application/usecases/readDue.defs.ts', sha256: await sha256Hex(READ_DUE) },
+          { path: 'layer_2_application/usecases/otherCase.defs.ts', sha256: await sha256Hex(OTHER) },
+        ],
+        finishedAt: 't',
+        unitsDone: ['list', 'readDue', 'otherCase'],
+        complete: true,
+      },
+    ],
+  };
+  const cases = {
+    generatedBy: 'agentDefsL1',
+    stage: 'cases',
+    module: MODULE,
+    units: [
+      { name: 'list', model: 'x', cost: 0, calls: 1, ms: 1, gate: 'accepted', errors: [], attempts: [] },
+      { name: 'readDue', model: 'x', cost: 0, calls: 1, ms: 1, gate: 'accepted', errors: [], attempts: [] },
+      { name: 'otherCase', model: 'x', cost: 0, calls: 1, ms: 1, gate: 'accepted', errors: [], attempts: [] },
+    ],
+    list: {
+      create: [
+        { name: 'readDue', description: 'Reads the due date.' },
+        { name: 'otherCase', description: 'Reads a note.' },
+      ],
+      candidates: [{ route: 'desk.readDue', usecases: ['readDue'] }],
+    },
+    notGenerated: [],
+    cost: 0,
+    calls: 3,
+    notes: [],
+    task: 't',
+    taskCalls: 3,
+    queue: [],
+  };
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc)}\n`);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify(cases)}\n`);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' }, DOMAIN);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'p', extension: '.txt' }, PORTS);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'desk', extension: '.defs.ts' }, CONTROLLER);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'readDue', extension: '.defs.ts' }, READ_DUE);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'otherCase', extension: '.defs.ts' }, OTHER);
+  seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/pool/l1/web`, shortName: 'l4diff', extension: '.json' }, diffFile());
+}
+
+function bindEcho(): Array<() => void> {
+  return [
+    bindStageRunner(1, async () => ({ files: [{ path: 'layer_3_domain/note.txt', content: DOMAIN }] })),
+    bindStageRunner(2, async () => ({ files: [{ path: 'layer_2_application/ports/p.txt', content: PORTS }] })),
+    bindStageRunner(3, async () => ({ files: [{ path: 'layer_1_external/http_controllers/desk.defs.ts', content: CONTROLLER }] })),
+  ];
+}
+
+test('d1_496 s2: /stage newRelease touches the body that reads TicketPort and the opened label says newRelease', async () => {
+  const host = installStudio();
+  await seedModule(host.files);
+  const redos: string[][] = [];
+  const restore = [
+    ...bindEcho(),
+    bindStageRunner(4, async (request: StageRunRequest) => {
+      redos.push([...(request.redo ?? [])]);
+      const step = {
+        type: 'agent',
+        stepId: 0,
+        interaction: null,
+        stepTitle: 'stage4-body',
+        status: 'waiting_human_input',
+        nextSteps: [],
+        agentName: 'agentDefsL1',
+        prompt: '{}',
+        rags: [],
+        planning: { planId: 'stage4-body', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+      } as mls.msg.AIAgentStep;
+      return { files: [], modelStep: step };
+    }),
+  ];
+  try {
+    const ran = await drive(`@@agentDefsL1 /stage ${MODULE} newRelease`);
+    assert.equal(ran.status, 'completed');
+    assert.match(ran.text, /newRelease/);
+    assert.equal(ran.planId, 'stage4-body');
+    assert.deepEqual(redos, [['readDue']]);
+    const saved = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' })].content) as {
+      newRelease?: { touched: Array<{ item: string; units: string[] }> };
+    };
+    assert.deepEqual(saved.newRelease?.touched, [{ item: 'field:Ticket.details.dueDate', units: ['readDue'] }]);
+    const again = await drive(`@@agentDefsL1 ${MODULE} /stage newRelease`);
+    assert.equal(again.status, 'completed');
+    assert.match(again.text, /0 unit\(s\)/);
+    assert.equal(again.planId, undefined);
+    assert.deepEqual(redos, [['readDue']]);
+  } finally {
+    for (const stop of restore) stop();
+  }
+});
+
+test('d1_496 s2: a missing diff and an unknown kind fail before any stage runs', async () => {
+  const host = installStudio();
+  const seen: number[] = [];
+  const restore = bindStageRunner(1, async () => {
+    seen.push(1);
+    return { files: [] };
+  });
+  try {
+    const missing = await drive(`@@agentDefsL1 /stage ${MODULE} newRelease`);
+    assert.equal(missing.status, 'failed');
+    assert.match(missing.text, /l4diff.json is missing/);
+    assert.match(missing.text, /Nothing was run/);
+    seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/pool/l1/web`, shortName: 'l4diff', extension: '.json' }, `${JSON.stringify({
+      schemaVersion: '2026-09-21-p4-l4diff-v1',
+      items: [{ changeId: 'x', kind: 'widget', op: 'added', entity: '', source: 'x' }],
+    })}\n`);
+    const unknown = await drive(`@@agentDefsL1 /stage ${MODULE} newRelease`);
+    assert.equal(unknown.status, 'failed');
+    assert.match(unknown.text, /unknown kind: widget/);
+    assert.match(unknown.text, /Nothing was run/);
+    assert.deepEqual(seen, []);
+  } finally {
+    restore();
+  }
+});
