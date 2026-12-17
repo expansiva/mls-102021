@@ -78,17 +78,19 @@ export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
         if (param.optional === true) row.optional = true;
         return row;
       });
-      const item: BodyGatePort = { port: port.artifactId, function: fn.name, params };
+      const item: BodyGatePort = { port: port.artifactId, entity: port.entity, function: fn.name, params };
       if (fn.writeFields) item.writeFields = fn.writeFields;
       ports.push(item);
     }
   }
+  const models = modelRows(input.modelFiles);
   return {
     ports,
     ruleIds: ruleIds(input.l4Files),
     actorIds: actorIds(input.l4Files),
     entityIds: ontologyFiles(input.l4Files).map(file => file.entityId).sort((a, b) => a.localeCompare(b, 'en')),
-    derivedPaths: modelRows(input.modelFiles).flatMap(model => model.derived).sort((a, b) => a.localeCompare(b, 'en')),
+    derivedPaths: models.flatMap(model => model.derived).sort((a, b) => a.localeCompare(b, 'en')),
+    optionalLeaves: optionalLeaves(input.l4Files, models),
   };
 }
 
@@ -108,7 +110,7 @@ function ontologyFiles(files: BodySourceFile[]): Array<{ entityId: string; text:
   return out;
 }
 
-function modelRows(files: BodySourceFile[]): Array<{ lines: string[]; derived: string[] }> {
+function modelRows(files: BodySourceFile[]): Array<{ name: string; lines: string[]; derived: string[] }> {
   const rows: Array<{ name: string; lines: string[]; derived: string[] }> = [];
   for (const file of files) {
     const value = asRecord(parseDefObject(file.text, file.path), file.path);
@@ -138,8 +140,8 @@ function modelRows(files: BodySourceFile[]): Array<{ lines: string[]; derived: s
   return rows;
 }
 
-function portRows(files: BodySourceFile[]): Array<{ artifactId: string; lines: string[]; functions: PortFunctionRow[] }> {
-  const rows: Array<{ artifactId: string; lines: string[]; functions: PortFunctionRow[] }> = [];
+function portRows(files: BodySourceFile[]): Array<{ artifactId: string; entity: string; lines: string[]; functions: PortFunctionRow[] }> {
+  const rows: Array<{ artifactId: string; entity: string; lines: string[]; functions: PortFunctionRow[] }> = [];
   for (const file of files) {
     const loaded = loadPort(file);
     if (!loaded) continue;
@@ -150,7 +152,7 @@ function portRows(files: BodySourceFile[]): Array<{ artifactId: string; lines: s
       if (fn.writeFields) lines.push(`writeFields=[${fn.writeFields.join(', ')}]`);
       if (fn.nullable) lines.push(`nullable=[${fn.nullable.join(', ')}]`);
     }
-    rows.push({ artifactId: loaded.artifactId, lines, functions: loaded.functions });
+    rows.push({ artifactId: loaded.artifactId, entity: loaded.entity, lines, functions: loaded.functions });
   }
   rows.sort((a, b) => a.artifactId.localeCompare(b.artifactId, 'en'));
   return rows;
@@ -229,6 +231,49 @@ function actorIds(files: BodySourceFile[]): string[] {
 
 function fileTexts(files: BodySourceFile[], match: (path: string) => boolean): string[] {
   return files.filter(file => match(file.path)).map(file => file.text.trimEnd()).sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+/** Last segment of a derived model path, or an L4 leaf that is not required. Groups are skipped. */
+function optionalLeaves(
+  files: BodySourceFile[],
+  models: ReadonlyArray<{ name: string; derived: string[] }>,
+): Record<string, string[]> {
+  const byEntity = new Map<string, Set<string>>();
+  for (const file of files) {
+    if (!isOntologyEntityPath(file.path)) continue;
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    const entityId = requiredString(value, 'entityId', file.path);
+    const record = asRecord(value.record, `${file.path} record`);
+    const names = new Set<string>();
+    collectOptionalLeaves(record.fields, names);
+    byEntity.set(entityId, names);
+  }
+  for (const model of models) {
+    const names = byEntity.get(model.name) ?? new Set<string>();
+    for (const path of model.derived) {
+      const leaf = path.split('.').at(-1);
+      if (leaf) names.add(leaf);
+    }
+    byEntity.set(model.name, names);
+  }
+  const out: Record<string, string[]> = {};
+  for (const [entity, names] of byEntity) {
+    out[entity] = [...names].sort((a, b) => a.localeCompare(b, 'en'));
+  }
+  return out;
+}
+
+function collectOptionalLeaves(fields: unknown, names: Set<string>): void {
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return;
+  for (const [key, value] of Object.entries(fields)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const field = value as Record<string, unknown>;
+    if (field.fields && typeof field.fields === 'object') {
+      collectOptionalLeaves(field.fields, names);
+      continue;
+    }
+    if (field.required !== true) names.add(key);
+  }
 }
 
 function isOntologyEntityPath(filePath: string): boolean {

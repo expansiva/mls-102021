@@ -1,7 +1,10 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   WRITE_STAGE_USECASE,
@@ -9,28 +12,32 @@ import {
   parseUsecaseAnswer,
   type UsecaseAnswer,
 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
-import { checkUsecaseBody, type BodyGateFacts } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
+import { checkUsecaseBody, normalizeUsecaseBody, type BodyGateFacts } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
 
 function facts(): BodyGateFacts {
   return {
     ports: [
       {
         port: 'TicketPort',
+        entity: 'Ticket',
         function: 'locate_byOwner',
         params: [
           { name: 'ownerId', type: 'string' },
           { name: 'kind', type: '"parentId"' },
+          { name: 'status', type: '"Active" | "Inactive" | "all"', optional: true },
           { name: 'note', type: 'string', optional: true },
         ],
       },
       {
         port: 'TicketPort',
+        entity: 'Ticket',
         function: 'save',
         params: [],
         writeFields: ['title'],
       },
       {
         port: 'TicketPort',
+        entity: 'Ticket',
         function: 'touch',
         params: [],
       },
@@ -39,6 +46,7 @@ function facts(): BodyGateFacts {
     actorIds: ['Clerk'],
     entityIds: ['Ticket'],
     derivedPaths: ['details.shelf.stock'],
+    optionalLeaves: {},
   };
 }
 
@@ -69,9 +77,9 @@ test('(a) refuses a missing required arg, a wrong literal and extra args', () =>
   const short = answer({ reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId'] }] });
   assert.ok(checkUsecaseBody(base, short).some(line => line.includes('args must match params')));
   const literal = answer({ reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', 'other'] }] });
-  assert.ok(checkUsecaseBody(base, literal).some(line => line.includes('must be the literal')));
+  assert.ok(checkUsecaseBody(base, literal).some(line => line.includes('must be one of "parentId"')));
   const extra = answer({
-    reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', '"parentId"', 'note', 'more'] }],
+    reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', '"parentId"', '"Active"', 'note', 'more'] }],
   });
   assert.ok(checkUsecaseBody(base, extra).some(line => line.includes('args must match params')));
 });
@@ -130,10 +138,89 @@ test('(f) refuses a required input named after a derived path or its last segmen
   assert.ok(checkUsecaseBody(facts(), leaf).some(line => line.includes('derived field')));
 });
 
-test('(g) refuses an HTTP form input', () => {
-  assert.deepEqual(checkUsecaseBody(facts(), answer()), []);
+test('(a) accepts a literal or a union member with or without quotes and refuses any other value', () => {
+  const base = facts();
+  const bare = answer({ reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', 'parentId'] }] });
+  assert.deepEqual(checkUsecaseBody(base, bare), []);
+  const quoted = answer({ reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', '"parentId"'] }] });
+  assert.deepEqual(checkUsecaseBody(base, quoted), []);
+  const wrong = answer({ reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', 'other'] }] });
+  assert.ok(checkUsecaseBody(base, wrong).some(line => line.includes('must be one of "parentId"')));
+  const unionBare = answer({
+    reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', '"parentId"', 'Active'] }],
+  });
+  assert.deepEqual(checkUsecaseBody(base, unionBare), []);
+  const unionQuoted = answer({
+    reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', 'parentId', '"Inactive"'] }],
+  });
+  assert.deepEqual(checkUsecaseBody(base, unionQuoted), []);
+  const unionWrong = answer({
+    reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', '"parentId"', 'with'] }],
+  });
+  const refused = checkUsecaseBody(base, unionWrong);
+  assert.ok(refused.some(line => line.includes('must be one of "Active", "Inactive", "all"')));
+});
+
+test('normalizeUsecaseBody quotes only literal and union args', () => {
+  const body = answer({
+    reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', 'parentId', 'Active', 'a note'] }],
+  });
+  const normalized = normalizeUsecaseBody(facts(), body);
+  assert.deepEqual(normalized.reads[0].args, ['ownerId', '"parentId"', '"Active"', 'a note']);
+  assert.equal(normalized.input, body.input);
+  assert.equal(normalized.output, body.output);
+  assert.equal(normalized.writes, body.writes);
+  assert.equal(normalized.rules, body.rules);
+  assert.equal(normalized.access, body.access);
+  assert.equal(normalized.gaps, body.gaps);
+  assert.equal(normalized.errors, body.errors);
+  assert.deepEqual(body.reads[0].args, ['ownerId', 'parentId', 'Active', 'a note']);
+});
+
+test('(g) accepts version and refuses an HTTP form input', () => {
+  const version = answer({ input: [{ name: 'version', type: 'number', required: true }] });
+  assert.deepEqual(checkUsecaseBody(facts(), version), []);
   const page = answer({ input: [{ name: 'page', type: 'number', required: false }] });
   assert.ok(checkUsecaseBody(facts(), page).some(line => line.includes('HTTP form')));
+});
+
+test('normalizeUsecaseBody clears required on optional leaves of entities the use case reads or writes', () => {
+  const base = facts();
+  base.optionalLeaves = { Ticket: ['stock', 'note'], Clerk: ['badge'] };
+  const kept = { name: 'note', type: 'string', required: false };
+  const body = answer({
+    output: [
+      { name: 'stock', type: 'number', required: true },
+      kept,
+      { name: 'badge', type: 'string', required: true },
+      { name: 'title', type: 'string', required: true },
+    ],
+    writes: [],
+  });
+  assert.deepEqual(checkUsecaseBody(base, body), []);
+  const normalized = normalizeUsecaseBody(base, body);
+  assert.equal(normalized.output[0].required, false);
+  assert.equal(normalized.output[0].name, 'stock');
+  assert.equal(normalized.output[1], kept);
+  assert.equal(normalized.output[2].name, 'badge');
+  assert.equal(normalized.output[2].required, true);
+  assert.equal(normalized.output[3].required, true);
+});
+
+test('the body prompt states the s7a rules and the L4 gap rule, and not output required false', () => {
+  const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'promptStageUsecaseBody.md'), 'utf8');
+  assert.match(prompt, /A field marked derived with no rule in the L4 rules that computes it is returned absent/u);
+  assert.match(prompt, /A param typed as a literal or as a union of literals receives one of its members/u);
+  assert.match(prompt, /`output` is never empty/u);
+  assert.match(prompt, /Decide a gap from the L4 alone/u);
+  assert.match(prompt, /A note in a route need that something is pending in Improve is not a gap by itself/u);
+  assert.match(prompt, /return the gap error only for the case the L4 leaves undefined/u);
+  assert.equal(prompt.includes('A derived field in `output` is `required: false`'), false);
+});
+
+test('(h) refuses an empty output', () => {
+  const empty = answer({ output: [] });
+  assert.ok(checkUsecaseBody(facts(), empty).some(line => line === 'output is empty: a use case returns something'));
 });
 
 test('parseUsecaseAnswer reads the host payload, a direct object and a JSON string', () => {

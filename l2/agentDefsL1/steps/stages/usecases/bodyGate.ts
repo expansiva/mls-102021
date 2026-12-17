@@ -10,6 +10,8 @@ export interface BodyGateParam {
 
 export interface BodyGatePort {
   port: string;
+  /** `data.entity` of the port def. */
+  entity: string;
   function: string;
   params: BodyGateParam[];
   writeFields?: string[];
@@ -22,15 +24,18 @@ export interface BodyGateFacts {
   actorIds: string[];
   entityIds: string[];
   derivedPaths: string[];
+  /** Leaf names, by entity, that are derived or not required in the L4. */
+  optionalLeaves: Record<string, string[]>;
 }
 
 const SCALAR = new Set(['string', 'number', 'boolean']);
-const HTTP_INPUT = new Set(['page', 'pageSize', 'hasMore', 'offset', 'items', 'version']);
+const HTTP_INPUT = new Set(['page', 'pageSize', 'hasMore', 'offset', 'items']);
 const GAP_NAME = /^l4Gap\.[a-z][A-Za-z0-9]*$/u;
 
 /** Empty list means the answer is accepted. One line per violation. */
 export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): string[] {
   const errors: string[] = [];
+  if (answer.output.length === 0) errors.push('output is empty: a use case returns something');
   for (const read of answer.reads) checkRead(facts, read, errors);
   for (const write of answer.writes) checkWrite(facts, write, errors);
   checkUnique(answer.rules.map(item => item.rule), 'rules', 'rule', errors);
@@ -131,15 +136,70 @@ function checkReadArgs(read: UsecaseRead, params: readonly BodyGateParam[], erro
   read.args.forEach((arg, index) => {
     const param = params[index];
     if (!param) return;
-    if (literalOf(param.type) === null) return;
-    if (arg !== param.type) {
-      errors.push(`read ${read.port}.${read.function} arg ${index + 1} must be the literal ${param.type}; params: ${listed}`);
-    }
+    const members = literalMembers(param.type);
+    if (!members) return;
+    const bare = bareLiteral(arg);
+    if (bare !== null && members.includes(bare)) return;
+    const listedMembers = members.map(member => `"${member}"`).join(', ');
+    errors.push(`read ${read.port}.${read.function} arg ${index + 1} must be one of ${listedMembers}; params: ${listed}`);
   });
 }
 
-/** A type that is one quoted literal, such as `"parentId"`. A union is not a literal. */
-function literalOf(type: string): string | null {
-  const match = /^"([^"]+)"$/u.exec(type.trim());
-  return match?.[1] ?? null;
+/**
+ * Quotes the arg of a literal param or a union of literals, and sets
+ * `required: false` on an output whose name is an optional leaf of an entity
+ * this use case reads or writes. Only for an answer the gate already accepted.
+ */
+export function normalizeUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): UsecaseAnswer {
+  const leaves = new Set<string>();
+  for (const call of [...answer.reads, ...answer.writes]) {
+    const port = findPort(facts, call.port, call.function);
+    if (!port) continue;
+    for (const leaf of facts.optionalLeaves[port.entity] ?? []) leaves.add(leaf);
+  }
+  let outputChanged = false;
+  const output = answer.output.map(field => {
+    if (!field.required || !leaves.has(field.name)) return field;
+    outputChanged = true;
+    return { ...field, required: false };
+  });
+  return {
+    ...answer,
+    reads: answer.reads.map(read => {
+      const port = findPort(facts, read.port, read.function);
+      if (!port) return { ...read, args: [...read.args] };
+      return {
+        ...read,
+        args: read.args.map((arg, index) => {
+          const members = literalMembers(port.params[index]?.type ?? '');
+          if (!members) return arg;
+          const bare = bareLiteral(arg);
+          if (bare !== null && members.includes(bare)) return `"${bare}"`;
+          return arg;
+        }),
+      };
+    }),
+    output: outputChanged ? output : answer.output,
+  };
+}
+
+/** One quoted literal, or a union of quoted literals. Any other type is unchecked. */
+function literalMembers(type: string): string[] | null {
+  const parts = type.split('|').map(part => part.trim()).filter(part => part.length > 0);
+  if (parts.length === 0) return null;
+  const members: string[] = [];
+  for (const part of parts) {
+    const match = /^"([^"]*)"$/u.exec(part);
+    if (!match) return null;
+    members.push(match[1]);
+  }
+  return members;
+}
+
+/** The member inside optional quotes. `null` when the arg is not a plain token. */
+function bareLiteral(arg: string): string | null {
+  const quoted = /^"([^"]*)"$/u.exec(arg);
+  if (quoted) return quoted[1];
+  if (arg.includes('"')) return null;
+  return arg;
 }

@@ -108,6 +108,36 @@ void test('d1_491 s4b: the package shows the L4 text, the lean model and only op
   assert.equal(facts.ports[0].function, 'locate_byOwner');
   assert.deepEqual(facts.ports[0].params[1], { name: 'note', type: 'string', optional: true });
   assert.deepEqual(facts.ports[0].writeFields, ['details.title']);
+  assert.equal(facts.ports[0].entity, 'Ticket');
+});
+
+void test('d1_491 s7c: optional leaves are derived or not required, by last segment', () => {
+  const pkg = input();
+  pkg.l4Files = pkg.l4Files.map(file => file.path.endsWith('/Ticket.defs.ts')
+    ? source('l4/shelf/ontology/Ticket.defs.ts', {
+      entityId: 'Ticket',
+      description: 'MARK_ENTITY_TICKET',
+      record: {
+        fields: {
+          title: { type: 'string', required: true },
+          details: {
+            type: 'object',
+            required: true,
+            fields: {
+              age: { type: 'number', required: true },
+              left: { type: 'object', fields: { note: { type: 'string' } } },
+              right: { type: 'object', fields: { note: { type: 'string' } } },
+            },
+          },
+        },
+      },
+    })
+    : file);
+  const facts = bodyGateFacts(pkg);
+  assert.equal(facts.ports[0].entity, 'Ticket');
+  assert.deepEqual(facts.optionalLeaves.Ticket, ['age', 'note']);
+  assert.equal(facts.optionalLeaves.Ticket.includes('title'), false);
+  assert.equal(facts.optionalLeaves.Ticket.includes('details'), false);
 });
 
 const FROTA = path.join(path.dirname(fileURLToPath(import.meta.url)), '../endpoints/fixtures/frota');
