@@ -5,7 +5,10 @@ import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
 
 import { folderFor, isDefFileName } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 
-export const DOMAIN_SCHEMA = '2026-12-16-l1-domain-v1';
+export const DOMAIN_SCHEMA = '2026-12-17-l1-domain-v2';
+
+/** The error list did not change with the lean model. */
+const ERRORS_SCHEMA = '2026-12-16-l1-domain-v1';
 
 /**
  * Who writes the field.
@@ -18,36 +21,11 @@ export type WrittenBy = 'module' | 'system' | 'organization';
 /** Where the record lives. Read by stages 2 and 5. */
 export type DomainStorage = 'mdm' | 'table';
 
-export interface DomainFieldBase {
-  path: string;
-  type: string;
-  required: boolean;
-  enum?: readonly string[];
-  /** Target entity names. The L4 may send a string or a list; the def stores a list. Read by stages 2, 3, 4 and 5. */
-  to?: readonly string[];
-  /** Read by stages 2, 3, 4 and 5. */
-  indexed?: boolean;
-  /** Read by stages 2, 3, 4 and 5. */
-  pattern?: string;
-  /** Read by stages 2, 3, 4 and 5. */
-  default?: string | number | boolean;
-  min?: number;
-  max?: number;
-  maxLength?: number;
-  /** Read by stage 2 (the record type), stage 5 (column and index) and the materializer. */
-  open?: true;
-  /** Read by stage 2 (the record type), stage 5 (column and index) and the materializer. */
-  collection?: true;
-  /** Read by stage 2 (the record type), stage 5 (column and index) and the materializer. */
-  of?: string;
-  /** Read by stage 2 (the record type), stage 5 (column and index) and the materializer. */
-  unique?: true;
-  /** Optional on the base. A leaf has this or `derived`, never both. */
-  writtenBy?: WrittenBy;
-}
-
-/** One mark per leaf: `writtenBy` or `derived`, never both. */
-export type DomainField = Omit<DomainFieldBase, 'writtenBy'> & (
+/**
+ * One mark per leaf: `writtenBy` or `derived`, never both.
+ * Type, required and the other L4 constraints stay on the ontology. Stage 2 reads `required` from there.
+ */
+export type DomainField = { path: string } & (
   | {
       /**
        * `system`: The platform writes it (catalog root or `filledBy: system`).
@@ -58,21 +36,14 @@ export type DomainField = Omit<DomainFieldBase, 'writtenBy'> & (
       derived?: never;
     }
   | {
-      /** The value is not written by the module or the platform: stage 3 says where it comes from (a rule of the route, or a platform read). Read by stage 2 (left out of the written fields) and stage 3. */
+      /** The value is not written by the module or the platform. Read by stage 2 (left out of the written fields). */
       derived: true;
       writtenBy?: never;
     }
 );
 
-export interface DomainGroup {
-  path: string;
-  /** True when the group has at least one required L4 field. Read by stage 2 (record type) and the materializer. */
-  required: boolean;
-}
-
 export interface DomainEntityData {
   storage: DomainStorage;
-  groups: DomainGroup[];
   fields: DomainField[];
 }
 
@@ -87,7 +58,7 @@ export interface DomainError {
 }
 
 export interface DomainDefinition {
-  schemaVersion: typeof DOMAIN_SCHEMA;
+  schemaVersion: typeof DOMAIN_SCHEMA | typeof ERRORS_SCHEMA;
   artifactType: 'l1DomainEntity' | 'l1DomainErrors';
   artifactId: string;
   moduleName: string;
@@ -132,10 +103,8 @@ function entityFrom(value: unknown, path: string, moduleName: string, dependenci
   const entityId = typeof record.entityId === 'string' ? record.entityId : '';
   if (!/^[A-Za-z][A-Za-z0-9_]*$/u.test(entityId)) throw new Error(`buildDomain: ${path} has no entityId`);
   const fields: DomainField[] = [];
-  const groups: DomainGroup[] = [];
-  walkFields(record.record, '', fields, groups, `${path} record`, undefined);
-  fields.sort((a, b) => a.path.localeCompare(b.path));
-  groups.sort((a, b) => a.path.localeCompare(b.path));
+  walkFields(record.record, '', fields, `${path} record`, undefined);
+  fields.sort((a, b) => a.path.localeCompare(b.path, 'en'));
   const storage: DomainStorage = record.kind === 'role' ? 'mdm' : 'table';
   const deps = [...dependencies];
   applyCatalogRoots(storage, fields, deps);
@@ -145,12 +114,8 @@ function entityFrom(value: unknown, path: string, moduleName: string, dependenci
     artifactId: entityId,
     moduleName,
     status: 'pending',
-    dependencies: deps.sort((a, b) => a.localeCompare(b)),
-    data: {
-      storage,
-      groups,
-      fields,
-    },
+    dependencies: deps.sort((a, b) => a.localeCompare(b, 'en')),
+    data: { storage, fields },
   };
 }
 
@@ -178,8 +143,7 @@ function applyCatalogRoots(storage: DomainStorage, fields: DomainField[], depend
   for (let index = 0; index < fields.length; index += 1) {
     const field = fields[index];
     if (field.path.includes('.') || !names.has(field.path)) continue;
-    const { derived: _derived, writtenBy: _writtenBy, ...rest } = field;
-    fields[index] = { ...rest, writtenBy: 'system' };
+    fields[index] = { path: field.path, writtenBy: 'system' };
     used = true;
   }
   if (used) dependencies.push(CATALOG_DEPENDENCY[storage]);
@@ -189,7 +153,6 @@ function walkFields(
   node: unknown,
   prefix: string,
   fields: DomainField[],
-  groups: DomainGroup[],
   where: string,
   owner: string | undefined,
 ): void {
@@ -202,56 +165,16 @@ function walkFields(
     const closest = typeof field.owner === 'string' ? field.owner : owner;
     const nested = field.fields && typeof field.fields === 'object';
     if (!nested) fields.push(fieldOf(path, field, closest));
-    if (nested) {
-      const before = groups.length;
-      walkFields(field, path, fields, groups, path, closest);
-      const childRequired = groups.slice(before).some(group => group.required)
-        || Object.values(asRecord(field.fields, path)).some(child => asRecord(child, path).required === true);
-      groups.push({ path, required: field.required === true || childRequired });
-    }
+    else walkFields(field, path, fields, path, closest);
   }
 }
 
 function fieldOf(path: string, field: Record<string, unknown>, owner: string | undefined): DomainField {
   const type = typeof field.type === 'string' ? field.type : '';
   if (!type) throw new Error(`buildDomain: field ${path} has no type`);
-  const base: Omit<DomainFieldBase, 'writtenBy'> = {
-    path,
-    type,
-    required: field.required === true,
-  };
-  if (Array.isArray(field.values)) {
-    base.enum = field.values.map(item => enumValue(item, path));
-  }
-  const to = toList(field.to, path);
-  if (to) base.to = to;
-  if (typeof field.indexed === 'boolean') base.indexed = field.indexed;
-  if (typeof field.pattern === 'string') base.pattern = field.pattern;
-  if (isDefault(field.default)) base.default = field.default;
-  if (typeof field.min === 'number') base.min = field.min;
-  if (typeof field.max === 'number') base.max = field.max;
-  if (typeof field.maxLength === 'number') base.maxLength = field.maxLength;
-  if (field.open === true) base.open = true;
-  if (field.collection === true) base.collection = true;
-  if (typeof field.of === 'string' && field.of.length > 0) base.of = field.of;
-  if (field.unique === true) base.unique = true;
   const writtenBy = writtenByOf(field, owner);
-  if (writtenBy) return { ...base, writtenBy };
-  return { ...base, derived: true };
-}
-
-/** The L4 `to` is a name or a list of names. The def always stores a list. */
-function toList(value: unknown, path: string): string[] | undefined {
-  if (value === undefined) return undefined;
-  const items = typeof value === 'string' ? [value] : Array.isArray(value) ? value : null;
-  if (!items || items.some(item => typeof item !== 'string' || item.length === 0)) {
-    throw new Error(`buildDomain: field ${path} has a bad to`);
-  }
-  return items.length > 0 ? items : undefined;
-}
-
-function isDefault(value: unknown): value is string | number | boolean {
-  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+  if (writtenBy) return { path, writtenBy };
+  return { path, derived: true };
 }
 
 /** Catalog root and `filledBy: system` win, then the nearest `owner: organization`, then `derived`. The rest is `module`. `owner: platform` and `owner: module` do not change the mark. */
@@ -262,16 +185,9 @@ function writtenByOf(field: Record<string, unknown>, owner: string | undefined):
   return 'module';
 }
 
-function enumValue(item: unknown, path: string): string {
-  if (typeof item === 'string') return item;
-  const record = asRecord(item, path);
-  if (typeof record.value === 'string') return record.value;
-  throw new Error(`buildDomain: enum at ${path} is not a string`);
-}
-
 function errorsDef(moduleName: string): DomainDefinition {
   return {
-    schemaVersion: DOMAIN_SCHEMA,
+    schemaVersion: ERRORS_SCHEMA,
     artifactType: 'l1DomainErrors',
     artifactId: 'errors',
     moduleName,

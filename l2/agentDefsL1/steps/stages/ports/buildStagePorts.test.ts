@@ -1,10 +1,13 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { catalogSentence } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
-import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { DOMAIN_SCHEMA, buildDomain, parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { checkLayerDirection } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 import {
   buildStagePorts,
@@ -22,7 +25,7 @@ function wrap(name: string, object: string): string {
 
 function entityDef(id: string, storage: 'mdm' | 'table', fields: string): string {
   return wrap('definition', `{
-    "schemaVersion": "2026-12-16-l1-domain-v1",
+    "schemaVersion": "2026-12-17-l1-domain-v2",
     "artifactType": "l1DomainEntity",
     "artifactId": ${JSON.stringify(id)},
     "moduleName": ${JSON.stringify(MODULE)},
@@ -323,5 +326,53 @@ void test('d1_481 s5: a role assignment writes no stage 1 path', () => {
   const platform = port.data.functions.find(fn => fn.name === 'edit_platformFields');
   assert.deepEqual(platform?.writeFields, ['details.identification.title']);
   assert.deepEqual(platform?.nullable, []);
+});
+
+void test('d1_491 s1: a v1 model is refused', () => {
+  const input = sources(false);
+  const ticket = input.entities[0].text.replace(DOMAIN_SCHEMA, '2026-12-16-l1-domain-v1');
+  assert.throws(
+    () => buildStagePorts(PROJECT, MODULE, input.l4, [{ ...input.entities[0], text: ticket }, input.entities[1]]),
+    /model schema is 2026-12-16-l1-domain-v1, expected 2026-12-17-l1-domain-v2/,
+  );
+});
+
+const FROTA = path.join(path.dirname(fileURLToPath(import.meta.url)), '../endpoints/fixtures/frota');
+const DROPPED = ['type', 'required', 'indexed', 'pattern', 'default', 'min', 'max', 'maxLength', 'enum', 'to', 'open', 'collection', 'of', 'unique'];
+
+function readDefs(dir: string): Array<{ path: string; text: string }> {
+  const out: Array<{ path: string; text: string }> = [];
+  for (const name of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, name.name);
+    if (name.isDirectory()) out.push(...readDefs(full));
+    else if (name.name.endsWith('.defs.ts')) out.push({ path: full, text: readFileSync(full, 'utf8') });
+  }
+  return out;
+}
+
+void test('d1_491 s1: the frota model is lean and the six port defs match the fixture', () => {
+  const l4Root = path.join(FROTA, 'l4/manutencaoFrota');
+  const l4 = readDefs(l4Root).map(file => ({
+    path: `l4/manutencaoFrota/${path.relative(l4Root, file.path).split(path.sep).join('/')}`,
+    text: file.text,
+  }));
+  const domain = buildDomain(102047, 'manutencaoFrota', l4);
+  const entities = domain.filter(file => file.path.includes('/entities/'));
+  assert.equal(entities.length, 5);
+  for (const file of entities) {
+    const value = parseDefObject(file.content, file.path) as { schemaVersion: string; data: { groups?: unknown; fields: Array<Record<string, unknown>> } };
+    assert.equal(value.schemaVersion, DOMAIN_SCHEMA);
+    assert.equal(value.data.groups, undefined);
+    for (const field of value.data.fields) {
+      for (const key of DROPPED) assert.equal(key in field, false, `${file.path} ${String(field.path)} has ${key}`);
+    }
+  }
+  const built = buildStagePorts(102047, 'manutencaoFrota', l4, entities.map(file => ({ path: `l1/manutencaoFrota/${file.path}`, text: file.content })));
+  assert.equal(built.files.length, 6);
+  const golden = path.join(FROTA, 'l1/manutencaoFrota/layer_2_application/ports');
+  for (const file of built.files) {
+    const expected = readFileSync(path.join(golden, path.basename(file.path)), 'utf8');
+    assert.equal(file.content, expected, file.path);
+  }
 });
 

@@ -81,7 +81,7 @@ function wrap(name: string, object: string): string {
 
 function entityDef(id: string, storage: 'mdm' | 'table', fields: string): string {
   return wrap('definition', `{
-    "schemaVersion": "2026-12-16-l1-domain-v1",
+    "schemaVersion": "2026-12-17-l1-domain-v2",
     "artifactType": "l1DomainEntity",
     "artifactId": ${JSON.stringify(id)},
     "moduleName": ${JSON.stringify(MODULE)},

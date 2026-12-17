@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildDomain, type DomainEntityData } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { buildDomain, DOMAIN_SCHEMA, type DomainEntityData, type DomainField } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 
 /** A real L4 def: an import line with braces, the object, a type and a default export. */
 function wrap(name: string, object: string): string {
@@ -88,16 +88,13 @@ void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L
   const note = definition(written.find(file => file.path.endsWith('/Note.defs.ts'))?.content ?? '');
   const data = note.data as DomainEntityData;
   assert.equal(note.artifactType, 'l1DomainEntity');
-  assert.equal(note.schemaVersion, '2026-12-16-l1-domain-v1');
+  assert.equal(note.schemaVersion, DOMAIN_SCHEMA);
   assert.equal(note.status, 'pending');
   assert.equal(data.storage, 'table');
   assert.equal('rules' in data, false);
-  assert.deepEqual(data.groups, [
-    { path: 'details', required: true },
-    { path: 'details.extra', required: false },
-    { path: 'details.identity', required: true },
-  ]);
+  assert.equal('groups' in data, false);
   const byPath = new Map(data.fields.map(field => [field.path, field]));
+  for (const field of data.fields) assertLean(field);
   assert.equal(byPath.has('details'), false);
   assert.equal(byPath.has('details.identity'), false);
   assert.equal(byPath.get('id')?.writtenBy, 'system');
@@ -109,16 +106,6 @@ void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L
   assert.equal(byPath.get('details.extra.note')?.writtenBy, 'organization');
   assert.equal(byPath.get('title')?.writtenBy, 'module');
   assert.equal(byPath.get('title')?.derived, undefined);
-  assert.equal(byPath.get('title')?.required, true);
-  assert.equal(byPath.get('title')?.maxLength, 80);
-  assert.equal(byPath.get('score')?.min, 0);
-  assert.equal(byPath.get('score')?.max, 10);
-  assert.deepEqual(byPath.get('parentId')?.to, ['Note']);
-  assert.deepEqual(byPath.get('ownerIds')?.to, ['Clerk']);
-  assert.equal(byPath.get('code')?.indexed, true);
-  assert.equal(byPath.get('code')?.pattern, '^N-');
-  assert.equal(byPath.get('code')?.default, 'N-0');
-  assert.deepEqual(byPath.get('label')?.enum, ['open', 'closed']);
   assert.deepEqual(note.dependencies, [
     '_102034_/l4/ontology/tdm.defs.ts',
     `_102099_/l4/${MODULE}/ontology/Note.defs.ts`,
@@ -130,6 +117,7 @@ void test('d1_480 s3a: types, groups, writtenBy and dependencies come from the L
   ]);
   assert.equal((clerk.data as DomainEntityData).storage, 'mdm');
   const errors = definition(written.find(file => file.path.endsWith('/errors.defs.ts'))?.content ?? '');
+  assert.equal(errors.schemaVersion, '2026-12-16-l1-domain-v1');
   assert.deepEqual(errors.dependencies, []);
   assert.equal(errors.artifactType, 'l1DomainErrors');
   assert.deepEqual(errors.data, {
@@ -186,21 +174,7 @@ void test('d1_480 s10: organization owner and copied shape', () => {
   assert.equal(byPath.get('details.identity.code')?.writtenBy, 'module');
   assert.equal(byPath.get('details.extra.clock')?.writtenBy, 'system');
   assert.equal(byPath.get('details.extra.clock')?.derived, undefined);
-  const tags = byPath.get('tags');
-  assert.equal(tags?.collection, true);
-  assert.equal(tags?.of, 'string');
-  assert.equal(tags?.unique, true);
-  assert.equal('open' in (tags ?? {}), false);
-  const meta = byPath.get('meta');
-  assert.equal(meta?.open, true);
-  assert.equal('collection' in (meta ?? {}), false);
-  assert.equal('of' in (meta ?? {}), false);
-  assert.equal('unique' in (meta ?? {}), false);
-  const title = byPath.get('title');
-  assert.equal('open' in (title ?? {}), false);
-  assert.equal('collection' in (title ?? {}), false);
-  assert.equal('of' in (title ?? {}), false);
-  assert.equal('unique' in (title ?? {}), false);
+  for (const field of byPath.values()) assertLean(field);
 });
 
 void test('d1_480 s9a: buildDomain ignores a missing rules.defs.ts', () => {
@@ -215,6 +189,14 @@ void test('d1_480 s9a: buildDomain ignores a missing rules.defs.ts', () => {
     'layer_3_domain/errors.defs.ts',
   ]);
 });
+
+const DROPPED = ['type', 'required', 'indexed', 'pattern', 'default', 'min', 'max', 'maxLength', 'enum', 'to', 'open', 'collection', 'of', 'unique', 'groups'];
+
+function assertLean(field: DomainField): void {
+  for (const key of DROPPED) assert.equal(key in field, false, `${field.path} still has ${key}`);
+  const keys = Object.keys(field).sort();
+  assert.deepEqual(keys, field.derived === true ? ['derived', 'path'] : ['path', 'writtenBy']);
+}
 
 function definition(content: string): { artifactType: string; schemaVersion: string; status: string; dependencies: string[]; data: unknown } {
   const start = content.indexOf('{');

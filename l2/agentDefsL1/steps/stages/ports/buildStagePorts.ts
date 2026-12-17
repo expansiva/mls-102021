@@ -8,7 +8,7 @@ import {
   type GenericSignature,
   type PortGap,
 } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
-import { parseDefObject, type DomainField, type DomainStorage } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { DOMAIN_SCHEMA, parseDefObject, type DomainField, type DomainStorage } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { folderFor, isDefFileName } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 
 export const STAGE_PORT_SCHEMA = '2026-12-16-l1-port-v1';
@@ -176,6 +176,9 @@ export function buildStagePorts(
     const value = asRecord(parseDefObject(file.text, path), path);
     if (value.artifactType !== 'l1DomainEntity') continue;
     const entityId = typeof value.artifactId === 'string' ? value.artifactId : '';
+    if (value.schemaVersion !== DOMAIN_SCHEMA) {
+      throw new Error(`buildStagePorts: ${entityId || path} model schema is ${String(value.schemaVersion)}, expected ${DOMAIN_SCHEMA}`);
+    }
     const data = asRecord(value.data, `${path} data`);
     const storage = data.storage;
     if (storage !== 'mdm' && storage !== 'table') throw new Error(`buildStagePorts: ${entityId || path} has no storage`);
@@ -215,7 +218,7 @@ export function buildStagePorts(
       gaps.push({ entity: entity.entityId, capability: generic.capability, generic });
     }
     const entityDef = qualify(project, `l1/${moduleName}/${folderFor('entity').folder}/${entity.entityId}.defs.ts`);
-    const functions = built.port.data.functions.map(fn => stageFunction(fn, expected, entity.fields, moduleName));
+    const functions = built.port.data.functions.map(fn => stageFunction(fn, expected, entity.fields, entity.l4, moduleName));
     const dependencies = [
       entityDef,
       qualify(project, entity.l4Path),
@@ -250,6 +253,7 @@ function stageFunction(
   fn: { capability: string; function: string; params: PortParam[]; returns: string },
   family: 'mdm' | 'tdm',
   fields: readonly DomainField[],
+  l4: Record<string, unknown>,
   moduleName: string,
 ): StagePortFunction {
   const out: StagePortFunction = {
@@ -263,7 +267,7 @@ function stageFunction(
   if (selected) {
     out.writeFields = selected;
     if (fn.function === 'update' || fn.function.startsWith('edit_')) {
-      out.nullable = selected.filter(path => isOptionalWrite(path, fields));
+      out.nullable = selected.filter(path => isOptionalWrite(path, l4));
     }
   }
   return out;
@@ -289,8 +293,20 @@ function stageWriteFields(
   return undefined;
 }
 
-function isOptionalWrite(path: string, fields: readonly DomainField[]): boolean {
-  return fields.find(item => item.path === path)?.required === false;
+/** Optional when the L4 leaf is present and not `required: true`. A path the L4 does not have is not optional. */
+function isOptionalWrite(path: string, l4: Record<string, unknown>): boolean {
+  const record = asRecord(l4.record, 'l4 record');
+  let bag = asRecord(record.fields, 'l4 record.fields');
+  const parts = path.split('.');
+  for (let index = 0; index < parts.length; index += 1) {
+    const raw = bag[parts[index]];
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+    const field = raw as Record<string, unknown>;
+    if (index === parts.length - 1) return field.required !== true;
+    if (!field.fields || typeof field.fields !== 'object' || Array.isArray(field.fields)) return false;
+    bag = field.fields as Record<string, unknown>;
+  }
+  return false;
 }
 
 function portsIndex(
