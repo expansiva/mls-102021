@@ -117,6 +117,10 @@ export function checkEndpointAnswer(route: EndpointRoutePlan, facts: EndpointFac
         errors.push(`gaps ${index} basedOn: ${name} is a name the L2 contract asks for, not L4 data; name the L4 data that is missing`);
         continue;
       }
+      if (l1PortBasedOn(facts, name)) {
+        errors.push(`gaps ${index} basedOn: ${name} is a port of the L1, not L4 data; use the port functions listed`);
+        continue;
+      }
       if (citedInL4(facts, name)) errors.push(`gaps ${index} basedOn: ${name} exists in the L4`);
       const cited = answer.needs.some(sentence => sentence.includes(name) && sentence.includes(PENDING));
       if (!cited) errors.push(`gaps ${index}: ${name} is not in a needs sentence with "${PENDING}"`);
@@ -159,6 +163,13 @@ function routeInput(route: EndpointRoutePlan): string[] {
 
 function routeOutput(route: EndpointRoutePlan): string[] {
   return [...new Set(route.requests.flatMap(request => request.wants))].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+/** `<Port>.<rest>`, where `<Port>` is a stage-2 port. A missing port function is not L4 data. */
+export function l1PortBasedOn(facts: EndpointFacts, name: string): boolean {
+  const dot = name.indexOf('.');
+  if (dot <= 0 || dot === name.length - 1) return false;
+  return facts.portNames.includes(name.slice(0, dot));
 }
 
 /** Output leaves of these routes, plus the last segment of each path. That segment is the name the L2 contract asks for. */

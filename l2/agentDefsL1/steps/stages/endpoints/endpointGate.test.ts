@@ -169,6 +169,23 @@ void test('parseEndpointAnswer reads the tool payload', () => {
   assert.throws(() => parseEndpointAnswer({ type: 'flexible', result: { toolName: 'writeNeeds', arguments: prose() } }), /writeEndpointNeeds/);
 });
 
+void test('a port function is not a gap; missing L4 data is, and an answer with no gap stays accepted', () => {
+  const plan = route([need({ needId: KEY, wants: ['rows[].label'], entity: 'Ticket' })]);
+  const known = facts();
+  known.portNames = ['TicketPort'];
+  const pending = (name: string): EndpointAnswer => ({
+    needs: [`The L4 does not define ${name} (pending in Improve).`],
+    gaps: [{ what: 'missing', basedOn: [name] }],
+  });
+  const refused = checkEndpointAnswer(plan, known, pending('TicketPort.update'));
+  assert.ok(refused.some(error => error.includes('gaps 0 basedOn: TicketPort.update is a port of the L1, not L4 data; use the port functions listed')), refused.join(' | '));
+  assert.deepEqual(checkEndpointAnswer(plan, known, pending('dueDate')), []);
+  assert.deepEqual(checkEndpointAnswer(plan, known, {
+    needs: ['I need the label from the record.'],
+    gaps: [],
+  }), []);
+});
+
 void test('a contract output leaf is not a gap; missing L4 data is, and a rule citation needs no gap', () => {
   const plan = route([need({ needId: KEY, wants: ['rows[].overdueFlag'], entity: 'Ticket', candidateRules: ['ticketOverdue'], rules: ['ticketOverdue'] })]);
   const known = facts();

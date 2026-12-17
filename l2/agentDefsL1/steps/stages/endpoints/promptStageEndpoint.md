@@ -10,7 +10,7 @@ The package gives the slices of this route. Each slice has a `key` the code alre
 - It does not say how many use cases there are, and it does not say how to calculate a value.
 - An L4 rule is cited only by its name, with no reading of what the rule does. The name is one of the rule ids on the entity in `l4`.
 - A dependency between needs goes in the sentence, for example: "after the write, I need the record by the created id".
-- A gap is L4 data that this route needs and the L4 does not give: a field, a rule or a port function. A name that the L2 contract asks for is never a gap by itself. When an L4 rule computes it, cite the rule. When nothing in the L4 computes it, the gap names the L4 data that is missing. The sentence ends with "pending in Improve".
+- A gap is L4 data that this route needs and the L4 does not give: a field or a rule of the L4. A name that the L2 contract asks for is never a gap by itself. When an L4 rule computes it, cite the rule. When nothing in the L4 computes it, the gap names the L4 data that is missing. The sentence ends with "pending in Improve". A port is built by the L1 from the L4; a port function that does not exist is never a gap: use the functions the package lists.
 - `gaps` cites only a name the L4 does not have. `what` says what is missing. `basedOn` lists that name.
 
 Do not rename a slice. Do not write parameters, destinations, session paths, actors or paging.

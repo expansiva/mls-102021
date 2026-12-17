@@ -574,13 +574,14 @@ export interface TicketsContracts {
     priority: 'should', verificationStatus: 'notMeasured', classification: 'moduleGap',
     source: { producer: 'agentDefsL1', layer: 'L1', code: cause, authorId: 'agentDefsL1', evidenceRefs: [`${MODULE}.tickets.listTickets`] },
   });
-  artifact = mergeImproveContributions(artifact, [seen('l4Gap.overdueFlag', 'overdue flag'), seen('l4Gap.dueDate', 'due date')]).artifact;
+  artifact = mergeImproveContributions(artifact, [seen('l4Gap.overdueFlag', 'overdue flag'), seen('l4Gap.dueDate', 'due date'), seen('l4Gap.TicketPort.update', 'port update')]).artifact;
   useEndpointImproveReader(async () => artifact);
   useEndpointImproveWriter(async (_project, _module, contributions) => { artifact = mergeImproveContributions(artifact, contributions).artifact; });
   try {
     const text = await republishEndpointGaps(PROJECT, MODULE);
     assert.match(text, /1 gap\(s\) written again as verified: l4Gap\.dueDate/u);
     assert.match(text, /l4Gap\.overdueFlag \(a name the L2 asks for\)/u);
+    assert.match(text, /l4Gap\.TicketPort\.update \(a port of the L1\)/u);
     assert.equal(artifact.suggestions.length, 1);
     assert.equal(artifact.reports.filter(report => report.verificationStatus === 'verified').map(report => report.cause).join(','), 'l4Gap.dueDate');
   } finally {

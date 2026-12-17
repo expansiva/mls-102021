@@ -13,6 +13,7 @@ import {
   WRITE_ENDPOINT_NEEDS_PARAMETERS,
   checkEndpointAnswer,
   citedInL4,
+  l1PortBasedOn,
   l2AskedNames,
   endpointFacts,
   endpointSignature,
@@ -872,6 +873,10 @@ export async function republishEndpointGaps(project: number, moduleName: string)
     const name = report.cause.slice('l4Gap.'.length);
     if (l2AskedNames(loaded.plan.routes).has(name)) {
       skipped.push(`${report.cause} (a name the L2 asks for)`);
+      continue;
+    }
+    if (l1PortBasedOn(loaded.facts, name)) {
+      skipped.push(`${report.cause} (a port of the L1)`);
       continue;
     }
     if (citedInL4(loaded.facts, name)) {
