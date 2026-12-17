@@ -153,6 +153,11 @@ test('promptStageEndpoint declares reasoning with high effort', () => {
   assert.match(text, /<!-- modelType: reasoning -->\n<!-- reasoningEffort: high -->\n<!-- x-tool-strict: true -->/u);
 });
 
+test('promptStageDecide declares reasoning with high effort', () => {
+  const text = readFileSync(join(L2, 'agentDefsL1/steps/stages/decide/promptStageDecide.md'), 'utf8');
+  assert.match(text, /<!-- modelType: reasoning -->\n<!-- reasoningEffort: high -->\n<!-- x-tool-strict: true -->/u);
+});
+
 test('prompt files declare an alias the host can resolve', () => {
   const prompts = walk(L2).filter(path => {
     const rel = relative(L2, path);
