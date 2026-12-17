@@ -36,15 +36,19 @@ void test('the catalog is the sixteen first-wave cases, and each purpose is that
   assert.equal(shared?.kind, 'business');
 });
 
-void test('each request is one question of seventeen options, and the recall matches the groups', () => {
+void test('each request is one question of the other fifteen cases plus none, and the recall matches the groups', () => {
   const pack = BUILT.packs[0];
   assert.equal(pack.state.requests.length, 17);
   assert.equal(pack.questions.length, 17);
   const names = pack.state.catalog.map(item => item.name);
-  for (const question of pack.questions) {
-    assert.equal(question.options.length, 17);
-    assert.deepEqual(question.options, [...names, 'none']);
-  }
+  const ask = 'Which use case, other than the one this request already has, is closest to this request?';
+  pack.questions.forEach((question, index) => {
+    const own = BUILT.cases[index].ownCase;
+    assert.equal(question.options.length, 16);
+    assert.equal(question.options.includes(own), false);
+    assert.deepEqual(question.options, [...names.filter(name => name !== own), 'none']);
+    assert.equal(question.instructions.endsWith(ask), true);
+  });
   assert.deepEqual(pack.questions.map(item => item.id), pack.state.requests.map((_item, index) => `r4_${index}`));
   const byCase = new Map(BUILT.cases.map(item => [item.key, item.ownCase]));
   const recall = new Map(BUILT.recall.map(item => [item.key, item]));

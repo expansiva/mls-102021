@@ -1085,9 +1085,8 @@
       "questions": [
         {
           "id": "r4_0",
-          "instructions": "Need cadastro_veiculos.listarVeiculosFrota#listarVeiculosFrota. Which use case is closest to this request?",
+          "instructions": "Need cadastro_veiculos.listarVeiculosFrota#listarVeiculosFrota. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
-            "listFleetVehicles",
             "getVehicleForEdit",
             "createVehicle",
             "updateVehicle",
@@ -1108,10 +1107,9 @@
         },
         {
           "id": "r4_1",
-          "instructions": "Need cadastro_veiculos.obterVeiculo#veiculoSelecionado. Which use case is closest to this request?",
+          "instructions": "Need cadastro_veiculos.obterVeiculo#veiculoSelecionado. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
-            "getVehicleForEdit",
             "createVehicle",
             "updateVehicle",
             "listFleetVehiclesSummary",
@@ -1131,11 +1129,10 @@
         },
         {
           "id": "r4_2",
-          "instructions": "Need cadastro_veiculos.cadastrarVeiculo#cadastroVeiculo. Which use case is closest to this request?",
+          "instructions": "Need cadastro_veiculos.cadastrarVeiculo#cadastroVeiculo. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
-            "createVehicle",
             "updateVehicle",
             "listFleetVehiclesSummary",
             "listAssignedVehicles",
@@ -1154,12 +1151,11 @@
         },
         {
           "id": "r4_3",
-          "instructions": "Need cadastro_veiculos.atualizarVeiculo#atualizacaoVeiculo. Which use case is closest to this request?",
+          "instructions": "Need cadastro_veiculos.atualizarVeiculo#atualizacaoVeiculo. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
             "createVehicle",
-            "updateVehicle",
             "listFleetVehiclesSummary",
             "listAssignedVehicles",
             "getVehicleMaintenance",
@@ -1177,7 +1173,7 @@
         },
         {
           "id": "r4_4",
-          "instructions": "Need cadastro_veiculos.listMotorista#motoristasAptosParaAtribuicao. Which use case is closest to this request?",
+          "instructions": "Need cadastro_veiculos.listMotorista#motoristasAptosParaAtribuicao. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
@@ -1192,7 +1188,6 @@
             "listFleetVehiclesForMaintenance",
             "registrarAbastecimentoVeiculoAtribuido",
             "createPreventiveMaintenancePlan",
-            "listDriversEligibleForAssignment",
             "listFleetDrivers",
             "getDriverLoginEmail",
             "none"
@@ -1200,13 +1195,12 @@
         },
         {
           "id": "r4_5",
-          "instructions": "Need inicio_gestor.resumoFrota#veiculosDaFrota. Which use case is closest to this request?",
+          "instructions": "Need inicio_gestor.resumoFrota#veiculosDaFrota. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
             "createVehicle",
             "updateVehicle",
-            "listFleetVehiclesSummary",
             "listAssignedVehicles",
             "getVehicleMaintenance",
             "listVehicleOptions",
@@ -1223,7 +1217,7 @@
         },
         {
           "id": "r4_6",
-          "instructions": "Need inicio_gestor.resumoFrota#motoristasDaFrota. Which use case is closest to this request?",
+          "instructions": "Need inicio_gestor.resumoFrota#motoristasDaFrota. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
@@ -1239,21 +1233,19 @@
             "registrarAbastecimentoVeiculoAtribuido",
             "createPreventiveMaintenancePlan",
             "listDriversEligibleForAssignment",
-            "listFleetDrivers",
             "getDriverLoginEmail",
             "none"
           ]
         },
         {
           "id": "r4_7",
-          "instructions": "Need inicio_motorista.listarVeiculosAtribuidos#veiculosAtribuidos. Which use case is closest to this request?",
+          "instructions": "Need inicio_motorista.listarVeiculosAtribuidos#veiculosAtribuidos. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
             "createVehicle",
             "updateVehicle",
             "listFleetVehiclesSummary",
-            "listAssignedVehicles",
             "getVehicleMaintenance",
             "listVehicleOptions",
             "getAssignedVehicleForRefueling",
@@ -1269,7 +1261,7 @@
         },
         {
           "id": "r4_8",
-          "instructions": "Need manutencao_veiculo.getManutencaoVeiculo#fichaManutencaoVeiculo. Which use case is closest to this request?",
+          "instructions": "Need manutencao_veiculo.getManutencaoVeiculo#fichaManutencaoVeiculo. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
@@ -1277,7 +1269,6 @@
             "updateVehicle",
             "listFleetVehiclesSummary",
             "listAssignedVehicles",
-            "getVehicleMaintenance",
             "listVehicleOptions",
             "getAssignedVehicleForRefueling",
             "listAssignedVehicleOptions",
@@ -1292,7 +1283,7 @@
         },
         {
           "id": "r4_9",
-          "instructions": "Need manutencao_veiculo.cadastrarPlano#cadastroPlanoPreventivo. Which use case is closest to this request?",
+          "instructions": "Need manutencao_veiculo.cadastrarPlano#cadastroPlanoPreventivo. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
@@ -1306,7 +1297,6 @@
             "listAssignedVehicleOptions",
             "listFleetVehiclesForMaintenance",
             "registrarAbastecimentoVeiculoAtribuido",
-            "createPreventiveMaintenancePlan",
             "listDriversEligibleForAssignment",
             "listFleetDrivers",
             "getDriverLoginEmail",
@@ -1315,7 +1305,7 @@
         },
         {
           "id": "r4_10",
-          "instructions": "Need manutencao_veiculo.listVeiculo#vehicleOptions. Which use case is closest to this request?",
+          "instructions": "Need manutencao_veiculo.listVeiculo#vehicleOptions. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
@@ -1324,7 +1314,6 @@
             "listFleetVehiclesSummary",
             "listAssignedVehicles",
             "getVehicleMaintenance",
-            "listVehicleOptions",
             "getAssignedVehicleForRefueling",
             "listAssignedVehicleOptions",
             "listFleetVehiclesForMaintenance",
@@ -1338,14 +1327,13 @@
         },
         {
           "id": "r4_11",
-          "instructions": "Need meus_veiculos_selecao.listarVeiculosAtribuidos#veiculosAtribuidos. Which use case is closest to this request?",
+          "instructions": "Need meus_veiculos_selecao.listarVeiculosAtribuidos#veiculosAtribuidos. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
             "createVehicle",
             "updateVehicle",
             "listFleetVehiclesSummary",
-            "listAssignedVehicles",
             "getVehicleMaintenance",
             "listVehicleOptions",
             "getAssignedVehicleForRefueling",
@@ -1361,7 +1349,7 @@
         },
         {
           "id": "r4_12",
-          "instructions": "Need motoristas.consultarMotorista#cadastroMotorista. Which use case is closest to this request?",
+          "instructions": "Need motoristas.consultarMotorista#cadastroMotorista. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
@@ -1378,13 +1366,12 @@
             "createPreventiveMaintenancePlan",
             "listDriversEligibleForAssignment",
             "listFleetDrivers",
-            "getDriverLoginEmail",
             "none"
           ]
         },
         {
           "id": "r4_13",
-          "instructions": "Need veiculo_atribuido.carregarVeiculoAtribuido#conferenciaVeiculoAtribuido. Which use case is closest to this request?",
+          "instructions": "Need veiculo_atribuido.carregarVeiculoAtribuido#conferenciaVeiculoAtribuido. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
@@ -1394,7 +1381,6 @@
             "listAssignedVehicles",
             "getVehicleMaintenance",
             "listVehicleOptions",
-            "getAssignedVehicleForRefueling",
             "listAssignedVehicleOptions",
             "listFleetVehiclesForMaintenance",
             "registrarAbastecimentoVeiculoAtribuido",
@@ -1407,7 +1393,7 @@
         },
         {
           "id": "r4_14",
-          "instructions": "Need veiculo_atribuido.salvarAbastecimento#registroAbastecimento. Which use case is closest to this request?",
+          "instructions": "Need veiculo_atribuido.salvarAbastecimento#registroAbastecimento. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
@@ -1420,7 +1406,6 @@
             "getAssignedVehicleForRefueling",
             "listAssignedVehicleOptions",
             "listFleetVehiclesForMaintenance",
-            "registrarAbastecimentoVeiculoAtribuido",
             "createPreventiveMaintenancePlan",
             "listDriversEligibleForAssignment",
             "listFleetDrivers",
@@ -1430,7 +1415,7 @@
         },
         {
           "id": "r4_15",
-          "instructions": "Need veiculo_atribuido.listVeiculo#opcoesVeiculosAtribuidos. Which use case is closest to this request?",
+          "instructions": "Need veiculo_atribuido.listVeiculo#opcoesVeiculosAtribuidos. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
@@ -1441,7 +1426,6 @@
             "getVehicleMaintenance",
             "listVehicleOptions",
             "getAssignedVehicleForRefueling",
-            "listAssignedVehicleOptions",
             "listFleetVehiclesForMaintenance",
             "registrarAbastecimentoVeiculoAtribuido",
             "createPreventiveMaintenancePlan",
@@ -1453,7 +1437,7 @@
         },
         {
           "id": "r4_16",
-          "instructions": "Need veiculos_da_frota_selecao.listarVeiculosFrota#selecaoVeiculosFrota. Which use case is closest to this request?",
+          "instructions": "Need veiculos_da_frota_selecao.listarVeiculosFrota#selecaoVeiculosFrota. Which use case, other than the one this request already has, is closest to this request?",
           "options": [
             "listFleetVehicles",
             "getVehicleForEdit",
@@ -1465,7 +1449,6 @@
             "listVehicleOptions",
             "getAssignedVehicleForRefueling",
             "listAssignedVehicleOptions",
-            "listFleetVehiclesForMaintenance",
             "registrarAbastecimentoVeiculoAtribuido",
             "createPreventiveMaintenancePlan",
             "listDriversEligibleForAssignment",

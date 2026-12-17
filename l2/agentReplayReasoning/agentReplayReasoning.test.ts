@@ -220,23 +220,30 @@ void test('a 487 call carries one entity, its internals, and none of the answer 
   assert.equal(JSON.stringify(sent).includes('gabarito'), false);
 });
 
-void test('candidates are the own case plus three others, never none and never the own case again', () => {
+void test('candidates are the own case plus the three highest options of that question, never none', () => {
   const replay = JSON.parse(readFileSync(path.join(HERE, '../agentReplayDecision/replay488.json'), 'utf8')) as Replay488File;
   const questions = replay.packs[0].questions;
+  const expected = new Map<string, string[]>();
   const raw = {
-    answers: questions.map(question => {
-      const own = question.options.indexOf(replay.cases[questions.indexOf(question)].ownCase);
-      const probabilities = question.options.map((_name, index) => (index === own ? 0.9 : 0.01 * (question.options.length - index)));
+    answers: questions.map((question, request) => {
+      const choices = question.options.filter(name => name !== 'none');
+      const start = request % (choices.length - 2);
+      const top = [choices[start], choices[start + 1], choices[start + 2]];
+      const probabilities = question.options.map(name => {
+        const rank = top.indexOf(name);
+        return rank === -1 ? 0.01 : 0.9 - rank * 0.1;
+      });
+      if (request === 0) probabilities[1] = probabilities[0];
+      const row = replay.cases[request];
+      const tied = request === 0 ? [row.ownCase, question.options[0], question.options[1], question.options[2]] : [row.ownCase, ...top];
+      expected.set(row.key, tied);
       return { id: question.id, probabilities };
     }),
   };
   const candidates = candidatesFromAnswers488(replay, raw);
   for (const [key, names] of Object.entries(candidates)) {
-    const own = replay.cases.find(item => item.key === key)?.ownCase;
-    assert.equal(names[0], own);
-    assert.equal(names.slice(1).includes(own ?? ''), false);
+    assert.deepEqual(names, expected.get(key));
     assert.equal(names.includes('none'), false);
-    assert.equal(new Set(names).size, names.length);
   }
 });
 

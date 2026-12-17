@@ -10,7 +10,7 @@ import type { NeedView } from '/_102021_/l2/agentReplayDecision/build485.js';
 import type { Replay486File, Replay486Group } from '/_102021_/l2/agentReplayDecision/build486.js';
 import type { Replay487File, Replay487Internal } from '/_102021_/l2/agentReplayDecision/build487.js';
 
-const ASK = 'Which use case is closest to this request?';
+const ASK = 'Which use case, other than the one this request already has, is closest to this request?';
 const NONE = 'none';
 
 export interface FirstWaveRow { entity: string; key: string; kind: string; usecase: string; calls: string[]; reason: string }
@@ -98,13 +98,13 @@ function recallOf(needs: readonly NeedView[], rows: readonly FirstWaveRow[], gro
 export function buildReplay488(wave: FirstWaveFile, replay486: Replay486File, replay487: Replay487File): Replay488File {
   const needs = needsOf(replay486);
   const catalog = catalogOf(wave.rows, needs);
-  const options = [...catalog.map(item => item.name), NONE];
+  const names = catalog.map(item => item.name);
+  const { cases, recall } = recallOf(needs, wave.rows, replay486.groups);
   const questions = needs.map((need, index) => ({
     id: `r4_${index}`,
     instructions: `Need ${need.key}. ${ASK}`,
-    options,
+    options: [...names.filter(name => name !== cases[index].ownCase), NONE],
   }));
-  const { cases, recall } = recallOf(needs, wave.rows, replay486.groups);
   return {
     schemaVersion: '488',
     source: replay486.source,
