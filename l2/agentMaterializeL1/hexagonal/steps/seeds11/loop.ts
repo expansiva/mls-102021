@@ -9,6 +9,7 @@ import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import { planMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
 
 const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
 
@@ -141,20 +142,23 @@ async function writeUnit(io: EndpointsIo, moduleName: string, tableId: string, u
   await io.write(unitRef(moduleName, tableId), `${JSON.stringify(unit, null, 2)}\n`);
 }
 
-/** A required column that points at an entity with no table in this module (a record of the MDM): no seed of this module creates that record, so the table is not asked. */
-function blockedBy(table: SeedTable, tables: readonly SeedTable[]): string {
+/** A required column that points at an entity with no table in this module and no MDM seed (Person, or an entity the seed does not cover). */
+function blockedBy(table: SeedTable, tables: readonly SeedTable[], covered: ReadonlySet<string>): string {
   for (const key of table.foreignKeys) {
     const column = table.columns.find(item => item.name === key.column);
     if (!column?.required) continue;
-    if (!tables.some(item => pointsAt(item, key))) return `the required column ${key.column} points at ${key.to}, which is not a table of the module (a record of the MDM): a table seed cannot create it`;
+    if (tables.some(item => pointsAt(item, key))) continue;
+    if (covered.has(key.to)) continue;
+    return `the required column ${key.column} points at ${key.to}, which is not a table of the module (a record of the MDM): a table seed cannot create it`;
   }
   return '';
 }
 
-function fkReady(table: SeedTable, tables: readonly SeedTable[], existing: string): boolean {
+function fkReady(table: SeedTable, tables: readonly SeedTable[], existing: string, covered: ReadonlySet<string>): boolean {
   return table.foreignKeys.every(key => {
     const target = tables.find(item => pointsAt(item, key));
-    return Boolean(target && existing.includes(`"seedFor":${JSON.stringify(target.tableName)}`));
+    if (!target) return covered.has(key.to);
+    return existing.includes(`"seedFor":${JSON.stringify(target.tableName)}`);
   });
 }
 
@@ -166,12 +170,13 @@ export async function tablesReady(io: EndpointsIo, moduleName: string): Promise<
 export async function seedWork(io: EndpointsIo, moduleName: string): Promise<SeedWorkRow[]> {
   const existing = (await io.read(seedsRef(moduleName))) ?? '';
   const tables = await tablesOf(io, moduleName);
+  const covered = new Set((await planMdmSeed(io, moduleName)).targets);
   const rows: SeedWorkRow[] = [];
   for (const table of tables) {
     const unit = await readUnit(io, moduleName, table.tableId);
     const present = existing.includes(`"seedFor":${JSON.stringify(table.tableName)}`);
-    const blocked = blockedBy(table, tables);
-    const pending = !present && !blocked && unit.status !== 'failed' && unit.status !== 'accepted' && fkReady(table, tables, existing);
+    const blocked = blockedBy(table, tables, covered);
+    const pending = !present && !blocked && unit.status !== 'failed' && unit.status !== 'accepted' && fkReady(table, tables, existing, covered);
     const reason = present || unit.status === 'accepted' ? 'kept' : blocked ? `notGenerated: ${table.tableId}: ${blocked}` : unit.status === 'failed' ? 'failed: not asked again' : pending ? 'pending' : 'waits for the tables it points at';
     rows.push({ tableId: table.tableId, pending, reason });
   }
@@ -205,9 +210,10 @@ export async function seedPackageText(io: EndpointsIo, moduleName: string, table
   const rules = await io.read(`l4/${moduleName}/rules.defs.ts`);
   const domain = table.entityId ? await io.read(`${moduleName}/layer_3_domain/entities/${table.entityId}.ts`) : null;
   const existing = (await io.read(seedsRef(moduleName))) ?? '';
+  const planned = await planMdmSeed(io, moduleName);
   const pointed = table.foreignKeys.map(key => {
     const target = tables.find(item => pointsAt(item, key));
-    const rows = target ? acceptedRows(existing, target.tableName) : [];
+    const rows = target ? acceptedRows(existing, target.tableName) : [...(planned.rowsByTarget.get(key.to) ?? [])];
     return `${key.column} -> ${key.to}: ${JSON.stringify(rows)}`;
   });
   return [
@@ -340,6 +346,7 @@ async function checkOf(io: EndpointsIo, moduleName: string, table: SeedTable): P
   }
   const existing = (await io.read(seedsRef(moduleName))) ?? '';
   const tables = await tablesOf(io, moduleName);
+  const planned = await planMdmSeed(io, moduleName);
   const foreignIds: Record<string, ReadonlySet<string>> = {};
   for (const key of table.foreignKeys) {
     const target = tables.find(item => pointsAt(item, key));
@@ -347,6 +354,10 @@ async function checkOf(io: EndpointsIo, moduleName: string, table: SeedTable): P
     if (target) {
       for (const row of acceptedRows(existing, target.tableName)) {
         if (typeof row.id === 'string') ids.add(row.id);
+      }
+    } else {
+      for (const row of planned.rowsByTarget.get(key.to) ?? []) {
+        if (typeof row.mdmId === 'string') ids.add(row.mdmId);
       }
     }
     foreignIds[key.column] = ids;
@@ -387,6 +398,20 @@ export async function acceptSeed(io: EndpointsIo, project: number, moduleName: s
   await io.write(ref, renderSeeds(project, moduleName, datasets));
   await writeUnit(io, moduleName, tableId, { ...base, status: 'accepted', problems: [], rows: parsed.rows, reportNote: '' });
   return { problems: [], written: true };
+}
+
+/** Writes the MDM index and document rows once. A file that already holds both sets is left as it is. */
+export async function writeMdmSeed(io: EndpointsIo, project: number, moduleName: string): Promise<void> {
+  const planned = await planMdmSeed(io, moduleName);
+  if (!planned.datasets.length) return;
+  const ref = seedsRef(moduleName);
+  const current = (await io.read(ref)) ?? '';
+  const present = new Set(datasetsOf(current).map(dataset => dataset.tableName));
+  const missing = planned.datasets.filter(dataset => !present.has(dataset.tableName));
+  if (!missing.length) return;
+  const datasets = current ? datasetsOf(current) : [];
+  datasets.push(...missing);
+  await io.write(ref, renderSeeds(project, moduleName, datasets));
 }
 
 export async function promptAlias(io: EndpointsIo, moduleName: string, tableId: string): Promise<'code' | 'reasoning'> {

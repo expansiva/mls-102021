@@ -11,10 +11,16 @@ import { buildM12PlannedSteps } from '/_102021_/l2/agentMaterializeL1/helpers/m1
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
-import { acceptSeed, promptAlias, promptFor, seedPackageText, seedWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
+import { acceptSeed, promptAlias, promptFor, seedPackageText, seedWork, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
+import { useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
 
 const PROJECT = 102096;
 const here = fileURLToPath(new URL('.', import.meta.url));
+// The Studio reads the MDM table and ontology from the stor; the test reads the same two files from the disk.
+useMdmSources(async () => ({
+  table: readFileSync(`${here}../../../../../../mls-102034/l1/mdm/persistence.ts`, 'utf8'),
+  ontology: readFileSync(`${here}../../../../../../mls-102034/l1/mdm/defs/ontology.ts`, 'utf8'),
+}));
 
 function files(): Record<string, string> {
   const stored: Record<string, string> = {};
@@ -152,6 +158,36 @@ void test('d1_495 s5b: the fixture plan puts seeds11 after endpoints07 and route
   const depends = (id: string) => steps.find(item => item.planning?.planId === id)?.planning?.dependsOn ?? [];
   assert.deepEqual(depends(`seeds11-${STAGE_MODULE}`), [`endpoints07-${STAGE_MODULE}`]);
   assert.equal(depends(`routes10-${STAGE_MODULE}`).includes(`seeds11-${STAGE_MODULE}`), false);
+});
+
+function withAsset(person: boolean): Record<string, string> {
+  const stored = files();
+  const key = `${STAGE_MODULE}/layer_1_external/persistence/TicketTable.defs.ts`;
+  const text = stored[key] ?? '';
+  const start = text.indexOf('= {');
+  const end = text.lastIndexOf(' as const');
+  const def = JSON.parse(text.slice(start + 2, end)) as { data: { columns: Array<{ name: string; type: string; required?: boolean }>; foreignKeys?: Array<{ column: string; to: string }> } };
+  const target = person ? 'Person' : 'Asset';
+  const column = person ? 'personId' : 'assetId';
+  def.data.columns.push({ name: column, type: 'uuid', required: true });
+  def.data.foreignKeys = [{ column, to: target }];
+  stored[key] = `export const definition = ${JSON.stringify(def)} as const;\n`;
+  const adapter = { data: { family: 'mdm', entityId: target, roleTag: person ? 'person' : 'asset', subtype: target } };
+  stored[`${STAGE_MODULE}/layer_1_external/persistence/${target}Adapter.defs.ts`] = `export const definition = ${JSON.stringify(adapter)} as const;\n`;
+  stored[`l4/${STAGE_MODULE}/ontology/${target}.defs.ts`] = `export const definition = ${JSON.stringify({ record: { fields: { details: { type: 'object', fields: { label: { type: 'string', required: true }, kind: { type: 'enum', required: true, values: ['box', 'bag'] }, aside: { type: 'string' } } } } } })} as const;\n`;
+  return stored;
+}
+
+void test('d1_495 s5c: the ticket package lists the three MDM ids and the gate accepts one of them', async () => {
+  const io = memoryIo(withAsset(false));
+  await writeMdmSeed(io, PROJECT, STAGE_MODULE);
+  const pack = await seedPackageText(io, STAGE_MODULE, 'TicketTable');
+  const ids = [...pack.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu)].map(match => match[0]);
+  assert.equal(new Set(ids).size, 3);
+  const refused = await acceptSeed(io, PROJECT, STAGE_MODULE, 'TicketTable', JSON.stringify({ rows: [{ id: TICKET_ID, title: 'Open', assetId: 'missing' }] }));
+  assert.ok(refused.problems.some(line => /accepted id/.test(line)));
+  const accepted = await acceptSeed(io, PROJECT, STAGE_MODULE, 'TicketTable', JSON.stringify({ rows: [{ id: TICKET_ID, title: 'Open', assetId: ids[0] }] }));
+  assert.deepEqual(accepted.problems, []);
 });
 
 void test('d1_495 s5b: a table with a required column that points at an entity with no table is named, not skipped in silence', async () => {

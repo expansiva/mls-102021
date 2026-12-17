@@ -651,9 +651,9 @@ export function roleTagOf(ontologySource: string | null): string {
   return literal && typeof literal.roleTag === 'string' ? literal.roleTag : '';
 }
 
-/** UUID derived from `<module>:actor:<actorId>`. Same input, same id. No random. */
-export async function stableActorMdmId(moduleName: string, actorId: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${moduleName}:actor:${actorId}`)));
+/** UUID derived from `text`. Same input, same id. No random. */
+export async function stableUuid(text: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
   const bytes = digest.slice(0, 16);
   bytes[6] = (bytes[6] & 0x0f) | 0x50;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
@@ -661,7 +661,66 @@ export async function stableActorMdmId(moduleName: string, actorId: string): Pro
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-interface MdmColumn {
+/** UUID derived from `<module>:actor:<actorId>`. Same input, same id. No random. */
+export async function stableActorMdmId(moduleName: string, actorId: string): Promise<string> {
+  return stableUuid(`${moduleName}:actor:${actorId}`);
+}
+
+/**
+ * One row in `mdmEntityIndex` and the same row in `mdmDocumentCache` per record.
+ * Columns come from the MDM table definition. A column the record does not set takes the ontology default.
+ */
+export function buildMdmSeedRows(
+  indexColumns: readonly MdmColumn[],
+  documentColumns: readonly MdmColumn[],
+  records: readonly MdmSeedRecord[],
+  defaults: ReadonlyMap<string, string>,
+): { seedFor: string; rows: Record<string, unknown>[] }[] {
+  const index: Record<string, unknown>[] = [];
+  const documents: Record<string, unknown>[] = [];
+  for (const record of records) {
+    const known = new Map<string, unknown>(Object.entries(record.extra ?? {}));
+    known.set('mdmId', record.mdmId);
+    known.set('dynamoPk', record.mdmId);
+    known.set('subtype', record.subtype);
+    known.set('name', record.name);
+    known.set('tags', record.tags);
+    const cell = (name: string, nullable: boolean, postgresType: string, field?: OntologyField): unknown => {
+      if (known.has(name)) return known.get(name);
+      const fallback = field?.defaultValue ?? defaults.get(name);
+      if (fallback !== undefined) return fallback;
+      if (field?.collection || postgresType.includes('[]')) return [];
+      if (field?.type === 'object' || postgresType === 'JSONB') return {};
+      if (field?.values.length) return field.values[0];
+      if (nullable || field?.required === false || !field) return null;
+      return null;
+    };
+    if (record.details) {
+      known.set('details', record.details);
+    } else {
+      const details: Record<string, unknown> = {};
+      for (const field of record.detailFields ?? []) {
+        details[field.name] = cell(field.name, !field.required, '', field);
+      }
+      details.mdmId = record.mdmId;
+      if (record.extra && 'actorId' in record.extra) details.actorId = record.extra.actorId;
+      known.set('details', details);
+    }
+    const rowFor = (columns: readonly MdmColumn[]) => {
+      const row: Record<string, unknown> = {};
+      for (const column of columns) row[column.name] = cell(column.name, column.nullable, column.postgresType);
+      return row;
+    };
+    index.push(rowFor(indexColumns));
+    documents.push(rowFor(documentColumns));
+  }
+  return [
+    { seedFor: 'mdmEntityIndex', rows: index },
+    { seedFor: 'mdmDocumentCache', rows: documents },
+  ];
+}
+
+export interface MdmColumn {
   name: string;
   nullable: boolean;
   postgresType: string;
@@ -721,6 +780,15 @@ function fieldDefaults(source: unknown): Map<string, string> {
   return out;
 }
 
+/** Column defaults from an MDM ontology source, then the platform ontology for any name still missing. */
+export function mdmColumnDefaults(ontologySource: string): Map<string, string> {
+  const defaults = defaultsFromOntologyText(ontologySource);
+  for (const [key, value] of fieldDefaults(mdm)) {
+    if (!defaults.has(key)) defaults.set(key, value);
+  }
+  return defaults;
+}
+
 function defaultsFromOntologyText(source: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const match of source.matchAll(/(\w+)\s*:\s*\{([^{}]*)\}/g)) {
@@ -732,13 +800,25 @@ function defaultsFromOntologyText(source: string): Map<string, string> {
   return out;
 }
 
-interface OntologyField {
+export interface OntologyField {
   name: string;
   collection: boolean;
   type: string;
   required: boolean;
   values: string[];
   defaultValue: string | null;
+}
+
+/** One MDM row the column filler turns into `mdmEntityIndex` and `mdmDocumentCache`. */
+export interface MdmSeedRecord {
+  mdmId: string;
+  subtype: string;
+  name: string;
+  tags: string[];
+  /** When set, this object is the `details` column. Otherwise `detailFields` fills it. */
+  details?: Record<string, unknown>;
+  detailFields?: readonly OntologyField[];
+  extra?: Readonly<Record<string, unknown>>;
 }
 
 function fieldsOf(group: unknown): OntologyField[] {
@@ -778,63 +858,33 @@ export async function actorMdmSeedRows(input: {
   if (!input.ontologySource) throw new Error('mdm ontology source was not read');
   const indexColumns = definedColumns('mdmEntityIndex', input.tableSource);
   const documentColumns = definedColumns('mdmDocumentCache', input.tableSource);
-  const defaults = defaultsFromOntologyText(input.ontologySource);
-  for (const [key, value] of fieldDefaults(mdm)) {
-    if (!defaults.has(key)) defaults.set(key, value);
-  }
+  const defaults = mdmColumnDefaults(input.ontologySource);
   const identification = fieldsOf(mdm.groups.identification);
   const base = fieldsOf(mdm.groups.base);
   const statusValues = identification.find(field => field.name === 'status')?.values ?? [];
-  const index: Record<string, unknown>[] = [];
-  const documents: Record<string, unknown>[] = [];
+  const records: MdmSeedRecord[] = [];
   for (const actor of actors) {
     const roleTag = actor.personEntity ? roleTagOf(await input.roleSource(actor.personEntity)) : '';
     const tags = [`${input.moduleName}.Person`, input.moduleName, 'actor', actor.actorId];
     if (roleTag && !tags.includes(roleTag)) tags.push(roleTag);
     const mdmId = await stableActorMdmId(input.moduleName, actor.actorId);
-    const searchVector = `${actor.name} ${actor.actorId} ${input.moduleName}`.toLowerCase();
-    const known = new Map<string, unknown>([
-      ['mdmId', mdmId],
-      ['dynamoPk', mdmId],
-      ['subtype', 'Person'],
-      ['name', actor.name],
-      ['tags', tags],
-      ['searchVector', searchVector],
-      ['status', statusValues[0] ?? null],
-      ['createdAt', ACTOR_SEED_AT],
-      ['updatedAt', ACTOR_SEED_AT],
-      ['version', 1],
-      ['actorId', actor.actorId],
-    ]);
-    const cell = (name: string, nullable: boolean, postgresType: string, field?: OntologyField): unknown => {
-      if (known.has(name)) return known.get(name);
-      const fallback = field?.defaultValue ?? defaults.get(name);
-      if (fallback !== undefined) return fallback;
-      if (field?.collection || postgresType.includes('[]')) return [];
-      if (field?.type === 'object' || postgresType === 'JSONB') return {};
-      if (field?.values.length) return field.values[0];
-      if (nullable || field?.required === false || !field) return null;
-      return null;
-    };
-    const details: Record<string, unknown> = {};
-    for (const field of [...identification, ...base]) {
-      details[field.name] = cell(field.name, !field.required, '', field);
-    }
-    details.mdmId = mdmId;
-    details.actorId = actor.actorId;
-    known.set('details', details);
-    const rowFor = (columns: MdmColumn[]) => {
-      const row: Record<string, unknown> = {};
-      for (const column of columns) row[column.name] = cell(column.name, column.nullable, column.postgresType);
-      return row;
-    };
-    index.push(rowFor(indexColumns));
-    documents.push(rowFor(documentColumns));
+    records.push({
+      mdmId,
+      subtype: 'Person',
+      name: actor.name,
+      tags,
+      detailFields: [...identification, ...base],
+      extra: {
+        searchVector: `${actor.name} ${actor.actorId} ${input.moduleName}`.toLowerCase(),
+        status: statusValues[0] ?? null,
+        createdAt: ACTOR_SEED_AT,
+        updatedAt: ACTOR_SEED_AT,
+        version: 1,
+        actorId: actor.actorId,
+      },
+    });
   }
-  return [
-    { seedFor: 'mdmEntityIndex', rows: index },
-    { seedFor: 'mdmDocumentCache', rows: documents },
-  ];
+  return buildMdmSeedRows(indexColumns, documentColumns, records, defaults);
 }
 
 /** Parse the tool `code` value. Problems are a refusal, not rows. */
