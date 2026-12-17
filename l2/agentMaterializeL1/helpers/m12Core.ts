@@ -357,8 +357,10 @@ export function buildM12PlannedSteps(
   let carried: string[] = [];
   for (const item of modules) {
     const args: M12RunArgs = { project, module: item.module, scope: request.scope, target: request.target, force: request.force, ...(request.scratch === undefined ? {} : { scratch: request.scratch }), ...(request.asserted ? { asserted: true } : {}), ...(request.onlyFunction ? { onlyFunction: request.onlyFunction } : {}), ...(request.onlyAdapters?.length ? { onlyAdapters: request.onlyAdapters } : {}), ...(request.onlyUnits?.length ? { onlyUnits: request.onlyUnits } : {}), ...(request.maxCost !== undefined ? { maxCost: request.maxCost } : {}), ...(request.calls !== undefined ? { calls: request.calls } : {}), ...(request.lost !== undefined ? { lost: request.lost } : {}), ...(request.refresh ? { refresh: true } : {}), ...(request.dry ? { dry: true } : {}) };
+    // The plan puts the domain first when the module has the stage format (the ports import its types): the steps follow that order.
+    const layerOrder: readonly M12Layer[] = item.layers[0] === 'domain' && item.layers.includes('ports') ? ['domain', ...M12_LAYERS.filter(layer => layer !== 'domain')] : M12_LAYERS;
     const stepIds: M12StepId[] = [
-      ...M12_LAYERS.filter(layer => item.layers.includes(layer)).map(layer => LAYER_STEP[layer]),
+      ...layerOrder.filter(layer => item.layers.includes(layer)).map(layer => LAYER_STEP[layer]),
       // d1_477 s4f: a dry plan lists the work and writes nothing. register70 and finalize80 write.
       ...(request.dry ? [] : [...(item.register ? ['register70' as const] : []), 'finalize80' as const]),
     ];

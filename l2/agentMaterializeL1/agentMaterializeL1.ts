@@ -124,7 +124,9 @@ export async function planModules(project: number, request: M12Request): Promise
     const hexDerived = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_2_application/derived` && file.shortName.endsWith('Derived') && file.extension === '.defs.ts' && file.status !== 'deleted');
     const stage = new Set(loaded.stageLayers);
     const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'hexUsecases' && hexUsecases) || (layer === 'routes' && hexRoutes) || (layer === 'hexDerived' && hexDerived) || stage.has(layer) || selectedLayers(units).includes(layer)) : selectedLayers(units);
-    modules.push({ module: moduleName, layers, register: registersModule(request, moduleName), units, problems: loaded.problems });
+    // The stage format types everything from the domain: the ports import the entity types and the use cases import both. The domain goes first.
+    const ordered = hexagonal && stage.has('domain') ? ['domain' as const, ...layers.filter(layer => layer !== 'domain')] : layers;
+    modules.push({ module: moduleName, layers: ordered, register: registersModule(request, moduleName), units, problems: loaded.problems });
   }
   if (!modules.length) return { modules: [], refusal: `Nothing selected: ${request.target || request.scope || 'the project'} matches no l1 def${request.target ? ` or emitted unit. Accepted: ${EMITTER_TARGET_FORMS}` : ''}.` };
   if (request.onlyUnits?.length) {
