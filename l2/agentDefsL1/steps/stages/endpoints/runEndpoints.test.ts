@@ -176,7 +176,7 @@ function stagesDoc(files: Record<string, StoredFile>): StagesDocument {
   return JSON.parse(file.content) as StagesDocument;
 }
 
-function report(files: Record<string, StoredFile>): { cost: number; calls: number; units: Array<{ name: string; gate: string; calls: number; noModelCall?: boolean; signature: string; answer?: { slices: unknown[] } }> } {
+function report(files: Record<string, StoredFile>): { cost: number; calls: number; units: Array<{ name: string; gate: string; calls: number; packageChars?: number; noModelCall?: boolean; signature: string; answer?: { slices: unknown[] } }> } {
   const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })];
   return JSON.parse(file.content);
 }
@@ -276,7 +276,10 @@ test('a right answer is accepted and plants the next route; the same signature i
   const after = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), answered, 3);
   const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
   assert.match(status?.traceMsg ?? '', /Accepted/u);
-  assert.equal(report(files).units.find(unit => unit.name === job.unit)?.gate, 'accepted');
+  const accepted = report(files).units.find(unit => unit.name === job.unit);
+  assert.equal(accepted?.gate, 'accepted');
+  assert.equal(typeof accepted?.packageChars, 'number');
+  assert.ok((accepted?.packageChars ?? 0) > 0, 'packageChars is on the route row');
   const again = await runEndpointsStage3({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
   assert.equal(again.finishedUnits?.includes(job.unit), true, 'the accepted route is reused by signature');
   const nextJob = JSON.parse(String(again.modelStep?.prompt)) as { unit: string; queue: string[] };
@@ -370,12 +373,41 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
   let prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stageStep.step as mls.msg.AIAgentStep, 1);
   let planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
   let guard = 0;
+  let sawOpenScope = false;
+  let sawGrantScope = false;
   while (planted && guard < 30) {
     guard += 1;
     const job = JSON.parse(String(planted.step.prompt)) as { unit: string };
     const route = plan.routes.find(item => item.routeId === job.unit);
     assert.ok(route, job.unit);
-    await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), planted.step as mls.msg.AIAgentStep, guard * 2);
+    const ready = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), planted.step as mls.msg.AIAgentStep, guard * 2);
+    const prompt = ready.find((intent): intent is mls.msg.AgentIntentPromptReady => intent.type === 'prompt_ready');
+    const pack = JSON.parse(prompt?.humanPrompt ?? '{}') as {
+      context?: string;
+      l4?: Array<{ entityId: string; fields: Array<{ values?: string[] }> }>;
+      slices?: Array<{ key: string; actorScope: Array<{ grantId: string; description: string }> | string }>;
+    };
+    if (guard === 1) {
+      assert.equal(pack.context, 'actor and session come from ctx');
+      assert.deepEqual((pack.l4 ?? []).map(entity => entity.entityId).sort(), inventory.entities.map(entity => entity.entityId).sort());
+      const values = (pack.l4 ?? []).flatMap(entity => entity.fields.flatMap(field => field.values ?? []));
+      assert.ok(values.includes('preventivaVencida'), 'an enum field carries its L4 values');
+    }
+    for (const request of route.requests) {
+      const slice = pack.slices?.find(item => item.key === request.needId);
+      const mustCall = request.mustCall ?? [];
+      if (mustCall.length === 0) {
+        assert.equal(slice?.actorScope, 'the whole organization: no actor restriction');
+        sawOpenScope = true;
+      } else {
+        assert.ok(Array.isArray(slice?.actorScope));
+        sawGrantScope = true;
+        for (const grantId of mustCall) {
+          const row = (slice?.actorScope as Array<{ grantId: string; description: string }>).find(item => item.grantId === grantId);
+          assert.equal(row?.description, inventory.grants.find(grant => grant.grantId === grantId)?.scopeDescription);
+        }
+      }
+    }
     const answer = {
       slices: route.requests.map(request => {
         const field = facts.entities.find(entity => entity.entityId === request.entity)?.fields[0]?.path ?? 'id';
@@ -398,6 +430,10 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
   }
   const stored = JSON.parse(files[fileKey({ project: PROJECT, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })].content) as StagesDocument;
   const stage3 = stored.stages.find(item => item.n === 3);
+  assert.equal(sawOpenScope, true);
+  assert.equal(sawGrantScope, true);
+  const stageReport = JSON.parse(files[fileKey({ project: PROJECT, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })].content) as { units: Array<{ packageChars?: number }> };
+  assert.ok(stageReport.units.every(unit => (unit.packageChars ?? 0) > 0));
   assert.equal(stage3?.complete, true);
   assert.ok(stage3?.files.some(file => file.path.startsWith('layer_1_external/http_controllers/')));
   assert.ok(files[fileKey({ project: PROJECT, level: 1, folder: `${moduleName}/layer_1_external/http_controllers`, shortName: 'inicio_motorista', extension: '.defs.ts' })]?.content.includes('l1Endpoint'));

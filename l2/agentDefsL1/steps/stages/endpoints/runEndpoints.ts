@@ -58,6 +58,8 @@ interface UnitRow {
   errors: string[];
   attempts: UnitAttempt[];
   signature: string;
+  /** Characters of the route package sent to the model. */
+  packageChars?: number;
   answer?: EndpointAnswer;
 }
 
@@ -353,26 +355,23 @@ function humanPrompt(route: EndpointRoutePlan, loaded: Loaded, job: EndpointJob)
   return `${pack}\n# Previous answer (refused)\n${job.previousAnswer}\n# Repair ${job.attempt - 1}\nThe previous answer was refused. Fix every line.\n${errors}\n`;
 }
 
+const ACTOR_SESSION = 'actor and session come from ctx';
+const WHOLE_ORGANIZATION = 'the whole organization: no actor restriction';
+
 function packageOf(route: EndpointRoutePlan, loaded: Loaded): unknown {
-  const ids = new Set<string>();
-  for (const request of route.requests) {
-    const entityId = request.entity ?? '';
-    if (!entityId) continue;
-    ids.add(entityId);
-    for (const ref of loaded.facts.entities.find(entity => entity.entityId === entityId)?.references ?? []) ids.add(ref.to);
-  }
-  const entities = loaded.facts.entities.filter(entity => ids.has(entity.entityId));
-  const portNames = [...new Set(entities.flatMap(entity => portsForEntity(
-    loaded.inventory.entities.map(item => ({
-      entityId: item.entityId,
-      fields: item.references.map(ref => ({ to: [ref.to] })),
-    })),
+  const linked = loaded.inventory.entities.map(item => ({
+    entityId: item.entityId,
+    fields: item.references.map(ref => ({ to: [ref.to] })),
+  }));
+  const portNames = [...new Set(loaded.facts.entities.flatMap(entity => portsForEntity(
+    linked,
     loaded.stage2.map(file => file.path.split('/').pop()?.replace(/\.defs\.ts$/u, '') ?? ''),
     entity.entityId,
   )))];
   return {
     routeId: route.routeId,
     kind: route.kind,
+    context: ACTOR_SESSION,
     slices: route.requests.map(request => ({
       key: request.needId,
       entity: request.entity ?? '',
@@ -380,11 +379,20 @@ function packageOf(route: EndpointRoutePlan, loaded: Loaded): unknown {
       wants: request.wants,
       params: request.params.map(param => ({ name: param.name, dest: param.dest ?? '', ...(param.path ? { path: param.path } : {}) })),
       candidateRules: request.candidateRules ?? [],
+      actorScope: actorScopeOf(request.mustCall ?? [], loaded),
       row: request.entity ? scopeContract(request.entity) : null,
     })),
-    l4: entities,
+    l4: loaded.facts.entities,
     ports: loaded.stage2.filter(file => portNames.some(name => file.path.endsWith(`/${name}.defs.ts`))).map(file => ({ path: file.path, text: file.text })),
   };
+}
+
+function actorScopeOf(mustCall: readonly string[], loaded: Loaded): Array<{ grantId: string; description: string }> | string {
+  if (mustCall.length === 0) return WHOLE_ORGANIZATION;
+  return mustCall.map(grantId => ({
+    grantId,
+    description: loaded.inventory.grants.find(grant => grant.grantId === grantId)?.scopeDescription ?? '',
+  }));
 }
 
 async function remember(
@@ -410,9 +418,10 @@ async function remember(
     row.errors = errors;
     row.attempts = [...(row.attempts ?? []), attempt];
     row.signature = signature || row.signature;
+    row.packageChars = await packageCharsOf(job);
     if (answer) row.answer = answer;
   } else {
-    units.push({ name: job.unit, model, cost: spent, calls: 1, ms: elapsed, gate, errors, attempts: [attempt], signature, ...(answer ? { answer } : {}) });
+    units.push({ name: job.unit, model, cost: spent, calls: 1, ms: elapsed, gate, errors, attempts: [attempt], signature, packageChars: await packageCharsOf(job), ...(answer ? { answer } : {}) });
   }
   const cost = units.reduce((sum, item) => sum + item.cost, 0);
   await writeReport(job.project, job.module, { ...blankReport(job.module, report), units, cost, openAt: undefined });
@@ -423,6 +432,13 @@ async function signatureOf(job: EndpointJob): Promise<string> {
   const route = loaded.plan.routes.find(item => item.routeId === job.unit);
   if (!route) return '';
   return endpointSignature(route, loaded.inventory);
+}
+
+async function packageCharsOf(job: EndpointJob): Promise<number> {
+  const loaded = await loadModule(job.project, job.module);
+  const route = loaded.plan.routes.find(item => item.routeId === job.unit);
+  if (!route) return 0;
+  return JSON.stringify(packageOf(route, loaded), null, 2).length;
 }
 
 async function setQueue(project: number, moduleName: string, queue: string[]): Promise<void> {

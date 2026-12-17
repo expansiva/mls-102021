@@ -108,12 +108,12 @@ void test('a right answer passes and each rule rejects its own mistake', () => {
   }
 });
 
-void test('the signature ignores an entity the route does not use', async () => {
+void test('the signature changes when a field of any entity changes', async () => {
   const plan = route([need({ needId: KEY })]);
   const base = inventoryOf('note');
   const changedUnused = inventoryOf('note changed');
   const changedUsed = inventoryOf('note', 'label changed');
-  assert.equal(await endpointSignature(plan, base), await endpointSignature(plan, changedUnused));
+  assert.notEqual(await endpointSignature(plan, base), await endpointSignature(plan, changedUnused));
   assert.notEqual(await endpointSignature(plan, base), await endpointSignature(plan, changedUsed));
 });
 
@@ -130,6 +130,44 @@ function inventoryOf(otherNote: string, itemLabel = 'string'): ModuleInventory {
     ],
   };
 }
+
+void test('inventory reads enum values and leaves a field without values undefined', () => {
+  const contract = `/// <mls fileReference="_1_/l2/shelf/web/contracts/bins.defs.ts" enhancement="_blank"/>
+
+export interface ItemRow { id: string }
+export interface ShelfContracts {
+  /**
+   * Purpose: List items.
+   * Input: The page.
+   * Processing: Pages the rows.
+   * Output: The page.
+   */
+  'shelf.bins.listItems': {
+    kind: 'qry';
+    input: { page: number };
+    output: { items: ItemRow[] };
+    rules: [];
+    access: { actors: ['clerk']; grants: ['see']; scope: 'organization' };
+  };
+}
+`;
+  const entity = {
+    entityId: 'Item', title: 'Item', description: '', kind: 'record', class: 'Item', roleTag: '',
+    rules: [],
+    record: { fields: {
+      status: { type: 'enum', required: true, values: [{ value: 'open', title: 'Open' }, { value: 'shut', title: 'Shut' }] },
+      label: { type: 'string', required: true },
+    } },
+    capabilities: {},
+  };
+  const inventory = inventoryFromFiles([
+    { path: 'l2/shelf/web/contracts/bins.defs.ts', text: contract },
+    { path: 'l4/shelf/ontology/Item.defs.ts', text: `export const definition = ${JSON.stringify(entity)} as const;\n` },
+  ]);
+  const fields = inventory.entities.find(item => item.entityId === 'Item')?.fields ?? [];
+  assert.deepEqual(fields.find(field => field.path === 'status')?.values, ['open', 'shut']);
+  assert.equal(fields.find(field => field.path === 'label')?.values, undefined);
+});
 
 void test('parseEndpointAnswer reads the tool payload', () => {
   const parsed = parseEndpointAnswer({ type: 'flexible', result: { toolName: 'writeEndpointNeeds', arguments: { slices: [slice()] } } });

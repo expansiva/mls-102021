@@ -110,7 +110,7 @@ export interface EndpointAnswer {
 
 export interface EndpointFactEntity {
   entityId: string;
-  fields: Array<{ path: string; type: string; derived: boolean }>;
+  fields: Array<{ path: string; type: string; derived: boolean; values?: string[] }>;
   ruleIds: string[];
   references: Array<{ field: string; to: string }>;
 }
@@ -125,7 +125,12 @@ export function endpointFacts(inventory: ModuleInventory, stage1: readonly Stage
   return {
     entities: inventory.entities.map(entity => ({
       entityId: entity.entityId,
-      fields: entity.fields.map(field => ({ path: field.path, type: field.type, derived: field.derived })).sort((a, b) => a.path.localeCompare(b.path, 'en')),
+      fields: entity.fields.map(field => ({
+        path: field.path,
+        type: field.type,
+        derived: field.derived,
+        ...(field.values ? { values: [...field.values] } : {}),
+      })).sort((a, b) => a.path.localeCompare(b.path, 'en')),
       ruleIds: [...entity.ruleIds].sort((a, b) => a.localeCompare(b, 'en')),
       references: entity.references.map(ref => ({ field: ref.field, to: ref.to })).sort((a, b) => a.field.localeCompare(b.field, 'en')),
     })).sort((a, b) => a.entityId.localeCompare(b.entityId, 'en')),
@@ -195,23 +200,19 @@ export function checkEndpointAnswer(route: EndpointRoutePlan, facts: EndpointFac
   return errors;
 }
 
-/** Reuse key: the route contract and the L4 of the slice entities and their foreign keys. */
+/** Reuse key: the route contract and the L4 of every entity of the module. */
 export async function endpointSignature(route: EndpointRoutePlan, inventory: ModuleInventory): Promise<string> {
   const facts = endpointFacts(inventory);
-  const byId = new Map(facts.entities.map(entity => [entity.entityId, entity]));
-  const ids = new Set<string>();
-  for (const request of route.requests) {
-    const entityId = request.entity ?? '';
-    if (!entityId) continue;
-    ids.add(entityId);
-    for (const ref of byId.get(entityId)?.references ?? []) ids.add(ref.to);
-  }
-  const l4 = [...ids].sort((a, b) => a.localeCompare(b, 'en')).map(id => byId.get(id)).filter((entity): entity is EndpointFactEntity => Boolean(entity))
-    .map(entity => ({
-      entityId: entity.entityId,
-      fields: entity.fields.map(field => ({ path: field.path, type: field.type, derived: field.derived })),
-      ruleIds: entity.ruleIds,
-    }));
+  const l4 = facts.entities.map(entity => ({
+    entityId: entity.entityId,
+    fields: entity.fields.map(field => ({
+      path: field.path,
+      type: field.type,
+      derived: field.derived,
+      ...(field.values ? { values: field.values } : {}),
+    })),
+    ruleIds: entity.ruleIds,
+  }));
   const contract = {
     input: routeInput(route),
     output: routeOutput(route),
