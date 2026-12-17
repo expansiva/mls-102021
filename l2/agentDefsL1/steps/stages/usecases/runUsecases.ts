@@ -34,7 +34,7 @@ import {
 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
 
 /** Hard stop before the next model call of stage 4. Read by the stage 4 hooks. */
-export const USECASE_STAGE_COST_LIMIT = 3.5;
+export const USECASE_STAGE_COST_LIMIT = 4.5;
 
 /** Model calls of one stage 4 task. */
 export const USECASE_STAGE_CALL_LIMIT = 60;
