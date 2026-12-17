@@ -22,7 +22,7 @@ export const REFUSALS: Record<string, number> = {
   notFound: 404,
   conflict: 409,
   forbidden: 403,
-  validation: 422,
+  ruleViolation: 422,
   unavailable: 501,
 };
 

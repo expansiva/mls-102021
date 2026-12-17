@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
-import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import { buildEndpointRequests, REFUSALS } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import { CATEGORIES } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FROTA = path.join(HERE, 'fixtures', 'frota');
@@ -169,4 +170,9 @@ export interface BinsContracts {
   assert.equal(write.params.find(param => param.name === 'code')?.path, 'code');
   assert.equal(write.params.find(param => param.name === 'note')?.dest, 'filter');
   assert.equal(plan.routes[0]?.divergences.length, 0);
+});
+
+void test('every refusal category the use case gate accepts has a status in the table, and the table has no other category', () => {
+  assert.deepEqual([...CATEGORIES].sort(), Object.keys(REFUSALS).sort());
+  assert.equal(REFUSALS.ruleViolation, 422);
 });

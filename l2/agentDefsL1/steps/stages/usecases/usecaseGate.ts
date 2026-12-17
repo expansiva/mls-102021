@@ -8,7 +8,7 @@ export const STAGE_USECASE_SCHEMA = '2026-12-16-l1-usecase-v1';
 /** Tool the model calls once. Read by stage 3 (the prompt step). */
 export const WRITE_STAGE_USECASE = 'writeStageUsecase';
 
-const CATEGORIES = ['notFound', 'conflict', 'forbidden', 'ruleViolation', 'unavailable'] as const;
+export const CATEGORIES = ['notFound', 'conflict', 'forbidden', 'ruleViolation', 'unavailable'] as const;
 
 const CATEGORY_LIST = 'notFound, conflict, forbidden, ruleViolation or unavailable';
 
