@@ -80,6 +80,8 @@ interface CasesReport {
   queue: string[];
   /** Written by `/stage <m> newRelease`. The runner keeps it on every rewrite of this file. */
   newRelease?: unknown;
+  /** Set when the current L4 revision could not be read: every open Improve suggestion entered the packages. Cleared when a redo opens. */
+  improveRead?: { ok: false; reason: string };
 }
 
 interface FileInfo {
@@ -186,6 +188,7 @@ async function openRedo(request: StageRunRequest, redo: readonly string[]): Prom
     units,
     notGenerated: report.notGenerated.filter(item => !wanted.has(item.name)),
     queue: [...names],
+    improveRead: undefined,
   });
   const all = report.list.create.map(item => item.name);
   return {
@@ -380,7 +383,7 @@ async function closeStage(
   const tail = pending.length
     ? ` Not generated: ${pending.map(item => `${item.name} (${item.reason})`).join('; ')}`
     : '';
-  return [updateStatus(context, parentStep, step, hookSequential, 'completed', `${trace} Stage 4 of ${job.module} is closed.${tail}`)];
+  return [updateStatus(context, parentStep, step, hookSequential, 'completed', `${trace} Stage 4 of ${job.module} is closed.${tail}${improveReadNote(report)}`)];
 }
 
 async function repairOrFail(
@@ -645,8 +648,8 @@ async function revisionForPackage(project: number, moduleName: string): Promise<
 async function noteRevisionFailure(project: number, moduleName: string, reason: string): Promise<void> {
   const report = await readReport(project, moduleName);
   const notes = mergeNotes(report?.notes ?? [], [reason]);
-  if (report && notes.length === report.notes.length && notes.every((note, index) => note === report.notes[index])) return;
-  await writeReport(project, moduleName, { ...blankReport(moduleName, report), notes });
+  if (report && notes.length === report.notes.length && notes.every((note, index) => note === report.notes[index]) && report.improveRead?.reason === reason) return;
+  await writeReport(project, moduleName, { ...blankReport(moduleName, report), notes, improveRead: { ok: false, reason } });
 }
 
 async function setQueue(project: number, moduleName: string, queue: string[]): Promise<void> {
@@ -676,7 +679,13 @@ function blankReport(moduleName: string, report: CasesReport | null): CasesRepor
     taskCalls: report?.taskCalls ?? 0,
     queue: report?.queue ?? [],
     ...(report?.newRelease !== undefined ? { newRelease: report.newRelease } : {}),
+    ...(report?.improveRead ? { improveRead: report.improveRead } : {}),
   };
+}
+
+/** The line of the trace of the round when the revision read failed: the suggestions are not filtered by the L4 id. Empty otherwise. */
+export function improveReadNote(report: { improveRead?: { ok: false; reason: string } } | null): string {
+  return report?.improveRead ? ` Improve: ${report.improveRead.reason}; every open suggestion entered the packages.` : '';
 }
 
 function casesStep(job: CasesJob): mls.msg.AIAgentStep {

@@ -13,7 +13,7 @@ import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoi
 import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
-import { afterStageCases, beforeStageCases, CASES_COST_LIMIT, canonicalRedoCases, runCasesStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js';
+import { afterStageCases, beforeStageCases, CASES_COST_LIMIT, canonicalRedoCases, improveReadNote, runCasesStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js';
 import type { UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { emptyImproveArtifact, improveSuggestionIdForReport } from '/_102035_/l2/solution/improve/model.js';
 import type { ImproveArtifact, ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
@@ -565,6 +565,12 @@ void test('a failed L4 id read leaves every suggestion unmarked and notes stage4
     assert.match(prompt, /MARK_OLDER \| must \| Maybe solved\./u);
     assert.match(prompt, /MARK_CURRENT \| should \| Still open\./u);
     assert.match(reportFile(files).notes?.join('\n') ?? '', /the current L4 revision could not be read: revision unreadable/u);
+    // The round report says it too: a field in stage4.json and the line of the trace.
+    const unread = (reportFile(files) as { improveRead?: { ok: false; reason: string } }).improveRead;
+    assert.equal(unread?.ok, false);
+    assert.match(unread?.reason ?? '', /the current L4 revision could not be read: revision unreadable/u);
+    assert.match(improveReadNote({ improveRead: unread }), /^ Improve: the current L4 revision could not be read: revision unreadable; every open suggestion entered the packages\.$/u);
+    assert.equal(improveReadNote({}), '');
     assert.equal(BODY_PROMPT.includes('recorded on an older L4'), false);
   } finally {
     useRevisionReader(null);
