@@ -3,7 +3,7 @@
 // l1_d1_486 s1b: one reasoning call per entity. The root call is skipped; the child step sends `writeDecision` (the fase3 decide shape). The raw reply and the check errors go to the trace. No second call.
 
 import { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import { checkDecisions, reasoningMessage, reasoningState, writeDecisionParameters, type ReasoningReplay, type ReasoningState } from '/_102021_/l2/agentReplayReasoning/reasoningPack.js';
+import { checkDecisionForm, checkDecisions, decisionArguments, formCall, reasoningMessage, reasoningState, writeDecisionParameters, type FormReplay, type ReasoningReplay, type ReasoningState } from '/_102021_/l2/agentReplayReasoning/reasoningPack.js';
 
 const AGENT_NAME = 'agentReplayReasoning';
 const FOLDER = 'agentReplayReasoning';
@@ -12,12 +12,12 @@ const ROUNDS = ['R1', 'R3'] as const;
 const ENTITIES = ['Veiculo', 'Motorista', 'PlanoManutencao', 'Abastecimento'] as const;
 const PLAN = 'replay-reasoning';
 
-export type ReasoningRound = (typeof ROUNDS)[number];
+export type ReasoningRound = (typeof ROUNDS)[number] | '487';
 export type ReasoningEntity = (typeof ENTITIES)[number];
 export interface ReasoningCall { round: ReasoningRound; entity: ReasoningEntity }
 
 export function reasoningUsage(): string {
-  return `agentReplayReasoning needs a round and an entity: @@agentReplayReasoning <${ROUNDS.join('|')}> <${ENTITIES.join('|')}>.`;
+  return `agentReplayReasoning needs a round and an entity: @@agentReplayReasoning <${ROUNDS.join('|')}> <${ENTITIES.join('|')}> or @@agentReplayReasoning 487 <${ENTITIES.join('|')}>.`;
 }
 
 export function parseReasoningRequest(text: string): ReasoningCall {
@@ -25,7 +25,8 @@ export function parseReasoningRequest(text: string): ReasoningCall {
   const parts = body.split(/\s+/u).filter(Boolean);
   const round = parts[0];
   const entity = parts[1];
-  if (parts.length !== 2 || !ROUNDS.includes(round as ReasoningRound) || !ENTITIES.includes(entity as ReasoningEntity)) throw new Error(reasoningUsage());
+  const known = round === '487' || (ROUNDS as readonly string[]).includes(round);
+  if (parts.length !== 2 || !known || !ENTITIES.includes(entity as ReasoningEntity)) throw new Error(reasoningUsage());
   return { round: round as ReasoningRound, entity: entity as ReasoningEntity };
 }
 
@@ -44,6 +45,18 @@ async function readOwn(shortName: string, extension: '.md' | '.json'): Promise<s
   const stored = mls.stor.files[mls.stor.getKeyToFile(info)] as Stored | undefined;
   if (!stored || stored.status === 'deleted') throw new Error(`${AGENT_NAME}: ${shortName}${extension} is not in the project.`);
   return readStored(stored, `${shortName}${extension}`);
+}
+
+async function readReplay487(): Promise<FormReplay> {
+  const stored = Object.values(mls.stor.files as Record<string, Stored | undefined>).find(file => file
+    && file.status !== 'deleted'
+    && Number(file.project) === 102021
+    && Number(file.level) === 2
+    && file.folder === 'agentReplayDecision'
+    && file.shortName === 'replay487'
+    && file.extension === '.json');
+  if (!stored) throw new Error(`${AGENT_NAME}: replay487.json is not in the project.`);
+  return JSON.parse(await readStored(stored, 'replay487.json')) as FormReplay;
 }
 
 async function readReplay(): Promise<ReasoningReplay> {
@@ -101,7 +114,7 @@ export function createAgent(): IAgentAsync {
     agentName: AGENT_NAME,
     agentProject: 102021,
     agentFolder: FOLDER,
-    agentDescription: 'Replay reasoning: @@agentReplayReasoning <R1|R3> <entity> sends the needs of that entity and their candidates to writeDecision.',
+    agentDescription: 'Replay reasoning: @@agentReplayReasoning <R1|R3> <entity> sends the needs of that entity and their candidates to writeDecision. @@agentReplayReasoning 487 <entity> sends the needs with the internals they may call.',
     visibility: 'public',
     beforePromptImplicit,
     beforePromptStep,
@@ -144,9 +157,9 @@ async function beforePromptStep(
   if (step.planning?.planId !== PLAN) throw new Error(`${AGENT_NAME}: unexpected step.`);
   const body = JSON.parse(step.prompt || '{}') as { round?: string; entity?: string };
   const call = parseReasoningRequest(`@@agentReplayReasoning ${body.round ?? ''} ${body.entity ?? ''}`);
-  const replay = await readReplay();
-  const candidates = (await readCandidates())[call.round] ?? {};
-  const state = reasoningState(replay, candidates, call.round, call.entity);
+  const formed = call.round === '487' ? formCall(await readReplay487(), call.entity) : null;
+  const state = formed ?? reasoningState(await readReplay(), (await readCandidates())[call.round] ?? {}, call.round, call.entity);
+  const calls = formed ? formed.requests[0]?.callableInternals.map(item => item.name) ?? [] : undefined;
   const ready: mls.msg.AgentIntentPromptReady = {
     type: 'prompt_ready',
     args: step.prompt || '',
@@ -155,14 +168,14 @@ async function beforePromptStep(
     taskId: context.task?.PK || '',
     hookSequential,
     parentStepId: parentStep.stepId,
-    systemPrompt: systemMessage(await readOwn('promptReasoning', '.md')),
+    systemPrompt: systemMessage(await readOwn(call.round === '487' ? 'promptReasoning487' : 'promptReasoning', '.md')),
     humanPrompt: reasoningMessage(state),
     tools: [{
       type: 'function',
       function: {
         name: WRITE_DECISION,
         description: 'Submit reuse, extend or new for every request.',
-        parameters: writeDecisionParameters(state.requests.map(item => item.key)),
+        parameters: writeDecisionParameters(state.requests.map(item => item.key), calls),
       },
     }],
     toolChoice: { type: 'function', function: { name: WRITE_DECISION } },
@@ -204,8 +217,11 @@ async function afterPromptStep(
     }];
   }
   const payload = step.interaction?.payload ?? null;
-  const errors = checkDecisions(await stateOf(call), payload);
-  const summary = `${AGENT_NAME} ${call.round} ${call.entity}: ${errors.length ? errors.join('; ') : 'no check errors'}`;
+  const rows = decisionArguments(payload)?.decisions;
+  const listed = Array.isArray(rows);
+  const form = call.round === '487' ? checkDecisionForm(formCall(await readReplay487(), call.entity).requests, listed ? rows : []) : null;
+  const errors = form ? form.map(item => `${item.key} (${item.rule}) ${item.message}`) : checkDecisions(await stateOf(call), payload);
+  const summary = `${AGENT_NAME} ${call.round} ${call.entity}: ${!listed ? 'writeDecision has no decisions list' : errors.length ? errors.join('; ') : 'no check errors'}`;
   return [{
     type: 'update-status',
     hookSequential,
@@ -215,6 +231,6 @@ async function afterPromptStep(
     parentStepId: parentStep.stepId,
     stepId: step.stepId,
     status: 'completed',
-    traceMsg: `${summary}\nraw: ${JSON.stringify(payload)}`,
+    traceMsg: `${summary}\nform: ${JSON.stringify(form ?? [])}\nraw: ${JSON.stringify(payload)}`,
   }];
 }

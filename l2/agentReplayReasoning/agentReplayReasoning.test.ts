@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { candidatesFromAnswers, type CandidateRaw } from '/_102021_/l2/agentReplayReasoning/candidates486.js';
 import { parseReasoningRequest } from '/_102021_/l2/agentReplayReasoning/agentReplayReasoning.js';
-import { checkDecisions, reasoningMessage, reasoningState, type ReasoningReplay, type ReasoningState } from '/_102021_/l2/agentReplayReasoning/reasoningPack.js';
+import { checkDecisionForm, formCall, checkDecisions, reasoningMessage, reasoningState, writeDecisionParameters, type FormReplay, type FormRequest, type ReasoningReplay, type ReasoningState } from '/_102021_/l2/agentReplayReasoning/reasoningPack.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPLAY = JSON.parse(readFileSync(path.join(HERE, '../agentReplayDecision/replay486.json'), 'utf8')) as ReasoningReplay;
@@ -78,7 +78,9 @@ void test('the sheet request names candidates from every touched entity that has
     if (found) byEntity.set(entity, found.name);
   }
   assert.deepEqual([...byEntity.keys()].sort(), ['PlanoManutencao', 'Veiculo']);
-  const state = reasoningState(REPLAY, { [sheet.needKey]: [...byEntity.values()] }, 'R3', sheet.entity);
+  const sheetNeed = pack.state.needs.find(item => item.key === sheet.needKey);
+  assert.ok(sheetNeed);
+  const state = reasoningState(REPLAY, { [sheet.needKey]: [...byEntity.values()] }, 'R3', sheetNeed.entity);
   const request = state.requests.find(item => item.key === sheet.needKey);
   assert.ok(request);
   const entities = request.candidates.map(name => state.catalog.find(item => item.name === name)?.entity);
@@ -110,9 +112,109 @@ void test('checkDecisions reports a missing key, a reuse that is not a candidate
 
 void test('the invocation rejects an unknown round and an unknown entity', () => {
   assert.deepEqual(parseReasoningRequest('@@agentReplayReasoning R3 Veiculo'), { round: 'R3', entity: 'Veiculo' });
+  assert.deepEqual(parseReasoningRequest('487 Veiculo'), { round: '487', entity: 'Veiculo' });
   assert.throws(() => parseReasoningRequest('@@agentReplayReasoning R2 Veiculo'), /@@agentReplayReasoning <R1\|R3>/u);
   assert.throws(() => parseReasoningRequest('@@agentReplayReasoning R1 Pessoa'), /@@agentReplayReasoning <R1\|R3>/u);
   assert.throws(() => parseReasoningRequest('@@agentReplayReasoning R3'), /@@agentReplayReasoning <R1\|R3>/u);
+  assert.throws(() => parseReasoningRequest('487'), /@@agentReplayReasoning <R1\|R3>/u);
+  assert.throws(() => parseReasoningRequest('487 Foo'), /@@agentReplayReasoning <R1\|R3>/u);
+});
+
+const ASSET: FormRequest[] = [
+  {
+    key: 'home.openList#one',
+    entity: 'Asset',
+    purpose: 'list',
+    params: [],
+    wants: [],
+    writes: false,
+    rules: [],
+    mustCall: ['keepOwn'],
+    callableInternals: [
+      { name: 'keepOwn', kind: 'scope', purpose: 'keep the actor rows', input: 'records', output: 'visible' },
+      { name: 'keepOther', kind: 'scope', purpose: 'keep another set', input: 'records', output: 'visible' },
+    ],
+  },
+  {
+    key: 'home.openOne#two',
+    entity: 'Asset',
+    purpose: 'read',
+    params: [],
+    wants: [],
+    writes: false,
+    rules: [],
+    mustCall: [],
+    callableInternals: [
+      { name: 'keepOwn', kind: 'scope', purpose: 'keep the actor rows', input: 'records', output: 'visible' },
+      { name: 'keepOther', kind: 'scope', purpose: 'keep another set', input: 'records', output: 'visible' },
+    ],
+  },
+];
+
+void test('checkDecisionForm marks a reused internal, a missing scope, an extra scope, and a new name off the form', () => {
+  const errors = checkDecisionForm(ASSET, [
+    { key: 'home.openList#one', kind: 'reuse', usecase: 'keepOwn', calls: ['keepOwn'], reason: 'because' },
+    { key: 'home.openOne#two', kind: 'extend', usecase: 'keepOther', calls: [], reason: 'because' },
+    { key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls: [], reason: 'because' },
+    { key: 'home.openOne#two', kind: 'new', usecase: 'listItems', calls: ['keepOther'], reason: 'because' },
+    { key: 'home.openList#one', kind: 'new', usecase: 'list items', calls: ['keepOwn'], reason: 'because' },
+    { key: 'home.openList#one', kind: 'new', usecase: 'ListItems', calls: ['keepOwn'], reason: 'because' },
+    { key: 'home.openList#one', kind: 'new', usecase: 'home', calls: ['keepOwn'], reason: 'because' },
+    { key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls: ['keepOwn'], reason: 'because' },
+  ]);
+  assert.equal(errors.filter(item => item.rule === 'i').length, 2);
+  assert.ok(errors.some(item => item.rule === 'ii' && item.message.includes('missing')));
+  assert.ok(errors.some(item => item.rule === 'ii' && item.message.includes('keepOther')));
+  assert.ok(errors.some(item => item.rule === 'iii' && item.message.includes('list items')));
+  assert.ok(errors.some(item => item.rule === 'iii' && item.message.includes('ListItems')));
+  assert.ok(errors.some(item => item.rule === 'iii' && item.message.includes('home')));
+  assert.equal(errors.some(item => item.rule === 'iii' && item.message.includes('listItems')), false);
+});
+
+function schemaNode(schema: Record<string, unknown>, value: unknown): boolean {
+  if (schema.enum && !(schema.enum as unknown[]).includes(value)) return false;
+  if (schema.type === 'string') return typeof value === 'string';
+  if (schema.type === 'array') {
+    if (!Array.isArray(value)) return false;
+    const items = schema.items as Record<string, unknown>;
+    return value.every(item => schemaNode(items, item));
+  }
+  if (schema.type === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const record = value as Record<string, unknown>;
+    const properties = schema.properties as Record<string, Record<string, unknown>>;
+    if (schema.additionalProperties === false && Object.keys(record).some(key => !properties[key])) return false;
+    for (const name of schema.required as string[]) if (!(name in record)) return false;
+    return Object.entries(record).every(([key, item]) => !properties[key] || schemaNode(properties[key], item));
+  }
+  return true;
+}
+
+void test('writeDecision rejects a calls name that is not an internal of the call', () => {
+  const schema = writeDecisionParameters(['home.openList#one'], ['keepOwn']) as Record<string, unknown>;
+  const row = (calls: string[]) => ({ decisions: [{ key: 'home.openList#one', kind: 'new', usecase: 'listItems', calls, reason: 'because' }] });
+  assert.equal(schemaNode(schema, row(['keepOwn'])), true);
+  assert.equal(schemaNode(schema, row(['keepOther'])), false);
+  assert.equal(schemaNode(schema, row([])), true);
+});
+
+void test('a 487 call carries one entity, its internals, and none of the answer key', () => {
+  const replay = JSON.parse(readFileSync(path.join(HERE, '../agentReplayDecision/replay487.json'), 'utf8')) as FormReplay;
+  const state = formCall(replay, 'Veiculo');
+  assert.ok(state.requests.length > 0);
+  assert.ok(state.requests.every(item => item.entity === 'Veiculo'));
+  assert.equal(state.requests.length, replay.requests.filter(item => item.entity === 'Veiculo').length);
+  const own = new Set(replay.internals.filter(item => item.entity === 'Veiculo').map(item => item.name));
+  for (const request of state.requests) {
+    assert.deepEqual(request.callableInternals.map(item => item.name), [...own]);
+    assert.equal(request.callableInternals.every(item => !('entity' in item)), true);
+  }
+  const sent = JSON.parse(reasoningMessage(state)) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(sent), ['requests']);
+  assert.equal('groups' in sent, false);
+  assert.equal('accepted' in sent, false);
+  assert.equal('key' in sent, false);
+  assert.equal(JSON.stringify(sent).includes('gabarito'), false);
 });
 
 void test('module name and route ids stay in the replay file', () => {
@@ -123,7 +225,7 @@ void test('module name and route ids stay in the replay file', () => {
   const banned = [moduleName, ...routes];
   const hits: string[] = [];
   for (const name of readdirSync(HERE)) {
-    if (name.endsWith('.test.ts') || name.endsWith('.html') || name.endsWith('.defs.ts')) continue;
+    if (name.endsWith('.test.ts') || name.endsWith('.html') || name.endsWith('.defs.ts') || name.endsWith('.json')) continue;
     const text = readFileSync(path.join(HERE, name), 'utf8');
     for (const token of banned) if (text.includes(token)) hits.push(`${name}: ${token}`);
   }

@@ -64,7 +64,7 @@ export function reasoningState(replay: ReasoningReplay, candidates: Record<strin
 }
 
 /** The human message of one call: the state, compact, and nothing of the answer key. */
-export function reasoningMessage(state: ReasoningState): string {
+export function reasoningMessage(state: { requests: unknown }): string {
   return JSON.stringify(state);
 }
 
@@ -116,7 +116,18 @@ export function checkDecisions(request: ReasoningState, payload: unknown): strin
   return errors;
 }
 
-export function writeDecisionParameters(keys: readonly string[]): Record<string, unknown> {
+export function writeDecisionParameters(keys: readonly string[], calls?: readonly string[]): Record<string, unknown> {
+  const required = ['key', 'kind', 'usecase', 'reason'];
+  const properties: Record<string, unknown> = {
+    key: { type: 'string', enum: [...keys] },
+    kind: { type: 'string', enum: ['reuse', 'extend', 'new'] },
+    usecase: { type: 'string' },
+    reason: { type: 'string' },
+  };
+  if (calls) {
+    required.push('calls');
+    properties.calls = { type: 'array', items: { type: 'string', enum: [...calls] } };
+  }
   return {
     type: 'object',
     additionalProperties: false,
@@ -124,18 +135,109 @@ export function writeDecisionParameters(keys: readonly string[]): Record<string,
     properties: {
       decisions: {
         type: 'array',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['key', 'kind', 'usecase', 'reason'],
-          properties: {
-            key: { type: 'string', enum: [...keys] },
-            kind: { type: 'string', enum: ['reuse', 'extend', 'new'] },
-            usecase: { type: 'string' },
-            reason: { type: 'string' },
-          },
-        },
+        items: { type: 'object', additionalProperties: false, required, properties },
       },
     },
   };
+}
+
+export interface FormInternal { name: string; entity: string; kind: string; purpose: string; input: string; output: string }
+export interface FormNeed {
+  key: string;
+  entity: string;
+  purpose: unknown;
+  params: unknown;
+  wants: unknown;
+  writes: unknown;
+  rules: unknown;
+  mustCall: string[];
+}
+export interface FormReplay { requests: FormNeed[]; internals: FormInternal[] }
+export interface FormCallable { name: string; kind: string; purpose: string; input: string; output: string }
+export interface FormRequest {
+  key: string;
+  entity: string;
+  purpose: unknown;
+  params: unknown;
+  wants: unknown;
+  writes: unknown;
+  rules: unknown;
+  mustCall: string[];
+  callableInternals: FormCallable[];
+}
+export interface FormError { key: string; rule: 'i' | 'ii' | 'iii'; message: string }
+
+const NAME_FORM = /^[a-z][A-Za-z0-9]*$/u;
+
+function pageOf(key: string): string {
+  return key.split('.')[0] ?? '';
+}
+
+function routeOf(key: string): string {
+  const head = key.split('#')[0] ?? '';
+  const dot = head.indexOf('.');
+  return dot < 0 ? head : head.slice(dot + 1);
+}
+
+/** One call: the requests of one entity, each with the internals of that entity. No answer key. */
+export function formCall(replay: FormReplay, entity: string): { requests: FormRequest[] } {
+  const callable = replay.internals.filter(item => item.entity === entity).map(item => ({
+    name: item.name,
+    kind: item.kind,
+    purpose: item.purpose,
+    input: item.input,
+    output: item.output,
+  }));
+  const requests = replay.requests.filter(item => item.entity === entity).map(item => ({
+    key: item.key,
+    entity: item.entity,
+    purpose: item.purpose,
+    params: item.params,
+    wants: item.wants,
+    writes: item.writes,
+    rules: item.rules,
+    mustCall: item.mustCall,
+    callableInternals: callable,
+  }));
+  return { requests };
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+/** Form only. (i) reuse or extend of an internal. (ii) a missing must-call scope, or a scope the request did not list. (iii) a new name off the form, or equal to an internal, a page or a route. */
+export function checkDecisionForm(requests: readonly FormRequest[], decisions: readonly unknown[]): FormError[] {
+  const byKey = new Map(requests.map(item => [item.key, item]));
+  const internals = new Set(requests.flatMap(item => item.callableInternals.map(internal => internal.name)));
+  const scopes = new Set(requests.flatMap(item => item.callableInternals.filter(internal => internal.kind === 'scope').map(internal => internal.name)));
+  const pages = new Set(requests.map(item => pageOf(item.key).toLowerCase()));
+  const routes = new Set(requests.map(item => routeOf(item.key).toLowerCase()));
+  const errors: FormError[] = [];
+  decisions.forEach(item => {
+    const row = asRecord(item);
+    const key = typeof row?.key === 'string' ? row.key : '';
+    const request = byKey.get(key);
+    if (!request) return;
+    const kind = typeof row?.kind === 'string' ? row.kind : '';
+    const usecase = typeof row?.usecase === 'string' ? row.usecase : '';
+    const calls = strings(row?.calls);
+    if ((kind === 'reuse' || kind === 'extend') && internals.has(usecase)) {
+      errors.push({ key, rule: 'i', message: `${kind} names the internal ${usecase}` });
+    }
+    const must = request.mustCall;
+    if (must.length > 0 && must.some(name => !calls.includes(name))) {
+      errors.push({ key, rule: 'ii', message: 'calls is missing a scope the request must call' });
+    }
+    const extra = calls.find(name => scopes.has(name) && !must.includes(name));
+    if (extra) errors.push({ key, rule: 'ii', message: `calls names the scope ${extra}, which this request must not call` });
+    if (kind === 'new') {
+      const folded = usecase.toLowerCase();
+      if (!NAME_FORM.test(usecase)) errors.push({ key, rule: 'iii', message: `${usecase || '(empty)'} is not a lowerCamel ASCII name` });
+      else if (internals.has(usecase) || [...internals].some(name => name.toLowerCase() === folded) || pages.has(folded) || routes.has(folded)) {
+        errors.push({ key, rule: 'iii', message: `${usecase} is an internal, a page or a route` });
+      }
+    }
+  });
+  return errors;
 }
