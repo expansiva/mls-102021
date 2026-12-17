@@ -5,7 +5,8 @@ import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
-import { readEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
+import { closeStage4, type CloseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/decide/closeStage4.js';
+import { readEndpointRequests, type EndpointSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
 import { unitsFromDecisions, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
 import { derivedRulesOf } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import {
@@ -121,6 +122,8 @@ export interface Stage3Report {
   candidates?: Record<string, string[]>;
   /** Accepted decisions. The body units are built from these. */
   decisions?: KeptDecision[];
+  /** Close of stage 4. `true` when every check passed, otherwise the errors. The stage stays completed. */
+  closed?: true | string[];
   /** Step that is in flight. Cleared when the step ends. */
   openAt?: { name: string; at: number };
   /** Task that owns `taskCalls`. A new task starts that count again. */
@@ -620,7 +623,8 @@ export async function afterStageUsecase(
       const rest = job.queue.filter(name => name !== unit.name);
       await setQueue(job.project, job.module, rest);
       if (!rest.length) {
-        return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${unit.name}. Stage 3 of ${job.module} is closed.`)];
+        const note = await applyClose(job.project, job.module);
+        return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${unit.name}. Stage 4 of ${job.module} is closed. ${note}`)];
       }
       const next = usecaseStep({ ...job, unit: rest[0] ?? '', attempt: 1, cost: 0, errors: [], previousAnswer: '', queue: rest });
       return [
@@ -1064,6 +1068,61 @@ function qualifyDependency(project: number, moduleName: string, path: string): s
   return `_${project}_/l1/${moduleName}/${path}`;
 }
 
+/** Writes the route calls, refreshes the stage 3 hashes, and stores the close on the report. */
+async function applyClose(project: number, moduleName: string): Promise<string> {
+  const doc = await readStages(project, moduleName);
+  const stage3 = doc.stages.find(item => item.n === 3);
+  const listed = new Set((stage3?.files ?? []).map(file => file.path));
+  const endpointFiles: EndpointSourceFile[] = [];
+  for (const rel of [...listed].sort((a, b) => a.localeCompare(b, 'en'))) {
+    if (!rel.includes('layer_1_external/http_controllers/') || !rel.endsWith('.defs.ts')) continue;
+    const text = await readRel(project, moduleName, rel);
+    if (text !== undefined) endpointFiles.push({ path: rel, text });
+  }
+  const loaded = await load(project, moduleName);
+  const units: CloseUnit[] = [];
+  for (const unit of loaded.units) {
+    const rel = unitRel(unit);
+    const text = await readRel(project, moduleName, rel);
+    const parsed = text === undefined ? null : parseDef(text);
+    units.push(closeUnitOf(unit.name, rel, parsed));
+  }
+  const result = closeStage4(endpointFiles, readEndpointRequests(endpointFiles), units);
+  for (const file of result.files) await writeText(locate(project, moduleName, file.path), file.content);
+  if (stage3) {
+    for (const file of result.files) {
+      const row = stage3.files.find(item => item.path === file.path);
+      if (row) row.sha256 = await sha256Hex(file.content);
+    }
+    await writeStages(project, moduleName, doc);
+  }
+  const report = await readReport(project, moduleName);
+  await writeReport(project, moduleName, {
+    ...blankReport(moduleName, report),
+    closed: result.errors.length ? result.errors : true,
+    notes: mergeNotes(report?.notes ?? [], result.errors),
+  });
+  return result.errors.length ? `Close notes: ${result.errors.join(' | ')}` : 'Close wrote the route calls.';
+}
+
+function closeUnitOf(name: string, file: string, parsed: Record<string, unknown> | null): CloseUnit {
+  const serves = Array.isArray(parsed?.serves) ? parsed.serves : [];
+  return {
+    name,
+    file,
+    writes: Array.isArray(parsed?.writes) ? parsed.writes : [],
+    transaction: parsed?.transaction === true,
+    serves: serves.flatMap(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+      const row = item as Record<string, unknown>;
+      const key = typeof row.needId === 'string' ? row.needId : '';
+      if (!key) return [];
+      const args = row.args && typeof row.args === 'object' && !Array.isArray(row.args) ? row.args as Record<string, string> : {};
+      return [{ key, args }];
+    }),
+  };
+}
+
 async function recordAccepted(project: number, moduleName: string, rel: string, text: string, name: string, all: readonly string[]): Promise<void> {
   const doc = await readStages(project, moduleName);
   const stage = doc.stages.find(item => item.n === 4);
@@ -1141,6 +1200,7 @@ function blankReport(moduleName: string, report: Stage3Report | null): Stage3Rep
     ...(report?.stage ? { stage: report.stage } : {}),
     ...(report?.candidates ? { candidates: report.candidates } : {}),
     ...(report?.decisions ? { decisions: report.decisions } : {}),
+    ...(report?.closed !== undefined ? { closed: report.closed } : {}),
     ...(report?.openAt ? { openAt: report.openAt } : {}),
     task: report?.task ?? '',
     taskCalls: report?.taskCalls ?? 0,
