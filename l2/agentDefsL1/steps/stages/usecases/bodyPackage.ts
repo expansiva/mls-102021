@@ -1,0 +1,260 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.ts" enhancement="_blank"/>
+
+import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import type { BodyGateFacts, BodyGateParam, BodyGatePort } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
+
+export interface BodySourceFile {
+  path: string;
+  text: string;
+}
+
+export interface BodyPackageUsecase {
+  name: string;
+  description: string;
+}
+
+export interface BodyPackageRoute {
+  route: string;
+  needs: string;
+}
+
+/** Everything the body prompt is allowed to see for one use case. */
+export interface BodyPackageInput {
+  moduleName: string;
+  usecase: BodyPackageUsecase;
+  routes: BodyPackageRoute[];
+  others: BodyPackageUsecase[];
+  l4Files: BodySourceFile[];
+  modelFiles: BodySourceFile[];
+  portFiles: BodySourceFile[];
+}
+
+interface PortParamRow {
+  name: string;
+  type: string;
+  optional?: boolean;
+}
+
+interface PortFunctionRow {
+  name: string;
+  params: PortParamRow[];
+  returns: string;
+  writeFields?: string[];
+  nullable?: string[];
+}
+
+interface PortDefRow {
+  artifactId: string;
+  entity: string;
+  functions: PortFunctionRow[];
+}
+
+/** Text the model reads. One word per section header. */
+export function renderBodyPackage(input: BodyPackageInput): string {
+  const entities = ontologyFiles(input.l4Files);
+  const models = modelRows(input.modelFiles);
+  const ports = portRows(input.portFiles);
+  const sections = [
+    section('usecase', [`${input.usecase.name} | ${input.usecase.description}`]),
+    section('routes', input.routes.map(route => `${route.route} | ${route.needs}`)),
+    section('entities', entities.map(file => file.text.trimEnd())),
+    section('rules', fileTexts(input.l4Files, isRulesPath)),
+    section('access', fileTexts(input.l4Files, isAccessPath)),
+    section('models', models.flatMap(model => model.lines)),
+    section('ports', ports.flatMap(port => port.lines)),
+    section('improve', improveLines(input.l4Files)),
+    section('others', input.others.map(item => `${item.name} | ${item.description}`)),
+  ];
+  return `${sections.join('\n\n')}\n`;
+}
+
+/** Facts the gate checks. Read from the same files the package shows. */
+export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
+  const ports: BodyGatePort[] = [];
+  for (const port of portRows(input.portFiles)) {
+    for (const fn of port.functions) {
+      const params: BodyGateParam[] = fn.params.map(param => {
+        const row: BodyGateParam = { name: param.name, type: param.type };
+        if (param.optional === true) row.optional = true;
+        return row;
+      });
+      const item: BodyGatePort = { port: port.artifactId, function: fn.name, params };
+      if (fn.writeFields) item.writeFields = fn.writeFields;
+      ports.push(item);
+    }
+  }
+  return {
+    ports,
+    ruleIds: ruleIds(input.l4Files),
+    actorIds: actorIds(input.l4Files),
+    entityIds: ontologyFiles(input.l4Files).map(file => file.entityId).sort((a, b) => a.localeCompare(b, 'en')),
+    derivedPaths: modelRows(input.modelFiles).flatMap(model => model.derived).sort((a, b) => a.localeCompare(b, 'en')),
+  };
+}
+
+function section(name: string, lines: string[]): string {
+  return [name, ...lines].join('\n');
+}
+
+function ontologyFiles(files: BodySourceFile[]): Array<{ entityId: string; text: string }> {
+  const out: Array<{ entityId: string; text: string }> = [];
+  for (const file of files) {
+    if (!isOntologyEntityPath(file.path)) continue;
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    const entityId = requiredString(value, 'entityId', file.path);
+    out.push({ entityId, text: file.text });
+  }
+  out.sort((a, b) => a.entityId.localeCompare(b.entityId, 'en'));
+  return out;
+}
+
+function modelRows(files: BodySourceFile[]): Array<{ lines: string[]; derived: string[] }> {
+  const rows: Array<{ name: string; lines: string[]; derived: string[] }> = [];
+  for (const file of files) {
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    if (value.artifactType !== 'l1DomainEntity') continue;
+    const name = requiredString(value, 'artifactId', file.path);
+    const data = asRecord(value.data, `${file.path} data`);
+    const storage = data.storage;
+    if (storage !== 'mdm' && storage !== 'table') throw new Error(`bodyPackage: ${name} has no storage`);
+    if (!Array.isArray(data.fields)) throw new Error(`bodyPackage: ${name} has no fields`);
+    const lines = [`${name} storage=${storage}`];
+    const derived: string[] = [];
+    for (const field of data.fields) {
+      const row = asRecord(field, `${name} field`);
+      const leaf = requiredString(row, 'path', name);
+      if (row.derived === true) {
+        lines.push(`${leaf} derived`);
+        derived.push(leaf);
+      } else if (typeof row.writtenBy === 'string') {
+        lines.push(`${leaf} writtenBy=${row.writtenBy}`);
+      } else {
+        throw new Error(`bodyPackage: ${name} field ${leaf} has no mark`);
+      }
+    }
+    rows.push({ name, lines, derived });
+  }
+  rows.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  return rows;
+}
+
+function portRows(files: BodySourceFile[]): Array<{ artifactId: string; lines: string[]; functions: PortFunctionRow[] }> {
+  const rows: Array<{ artifactId: string; lines: string[]; functions: PortFunctionRow[] }> = [];
+  for (const file of files) {
+    const loaded = loadPort(file);
+    if (!loaded) continue;
+    const lines = [loaded.artifactId];
+    for (const fn of loaded.functions) {
+      const params = fn.params.map(param => `${param.name}${param.optional === true ? '?' : ''}: ${param.type}`).join(', ');
+      lines.push(`${fn.name}(${params}) -> ${fn.returns}`);
+      if (fn.writeFields) lines.push(`writeFields=[${fn.writeFields.join(', ')}]`);
+      if (fn.nullable) lines.push(`nullable=[${fn.nullable.join(', ')}]`);
+    }
+    rows.push({ artifactId: loaded.artifactId, lines, functions: loaded.functions });
+  }
+  rows.sort((a, b) => a.artifactId.localeCompare(b.artifactId, 'en'));
+  return rows;
+}
+
+function loadPort(file: BodySourceFile): PortDefRow | undefined {
+  const value = asRecord(parseDefObject(file.text, file.path), file.path);
+  if (value.artifactType !== 'l1Port') return undefined;
+  const data = asRecord(value.data, `${file.path} data`);
+  if (!Array.isArray(data.functions)) return undefined;
+  const functions: PortFunctionRow[] = data.functions.map(item => {
+    const fn = asRecord(item, `${file.path} function`);
+    if (!Array.isArray(fn.params)) throw new Error(`bodyPackage: ${file.path} function has no params`);
+    const params = fn.params.map(param => {
+      const row = asRecord(param, `${file.path} param`);
+      const parsed: PortParamRow = {
+        name: requiredString(row, 'name', file.path),
+        type: requiredString(row, 'type', file.path),
+      };
+      if (row.optional === true) parsed.optional = true;
+      return parsed;
+    });
+    const out: PortFunctionRow = {
+      name: requiredString(fn, 'name', file.path),
+      params,
+      returns: requiredString(fn, 'returns', file.path),
+    };
+    if (Array.isArray(fn.writeFields)) out.writeFields = fn.writeFields.map(field => asString(field, `${file.path} writeFields`));
+    if (Array.isArray(fn.nullable)) out.nullable = fn.nullable.map(field => asString(field, `${file.path} nullable`));
+    return out;
+  });
+  return {
+    artifactId: requiredString(value, 'artifactId', file.path),
+    entity: requiredString(data, 'entity', file.path),
+    functions,
+  };
+}
+
+function improveLines(files: BodySourceFile[]): string[] {
+  const lines: string[] = [];
+  for (const file of files) {
+    if (!file.path.endsWith('/improve.defs.ts') && !file.path.endsWith('improve.defs.ts')) continue;
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    if (!Array.isArray(value.suggestions)) continue;
+    for (const item of value.suggestions) {
+      const suggestion = asRecord(item, `${file.path} suggestion`);
+      if (suggestion.status !== 'proposed') continue;
+      lines.push(`${requiredString(suggestion, 'title', file.path)} | ${requiredString(suggestion, 'priority', file.path)} | ${requiredString(suggestion, 'motivation', file.path)}`);
+    }
+  }
+  lines.sort((a, b) => a.localeCompare(b, 'en'));
+  return lines;
+}
+
+function ruleIds(files: BodySourceFile[]): string[] {
+  const ids: string[] = [];
+  for (const file of files.filter(item => isRulesPath(item.path))) {
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    const rules = asRecord(value.rules, `${file.path} rules`);
+    ids.push(...Object.keys(rules));
+  }
+  return [...new Set(ids)].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+function actorIds(files: BodySourceFile[]): string[] {
+  const ids: string[] = [];
+  for (const file of files.filter(item => isAccessPath(item.path))) {
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    if (!Array.isArray(value.actors)) throw new Error(`bodyPackage: ${file.path} has no actors`);
+    for (const item of value.actors) {
+      ids.push(requiredString(asRecord(item, `${file.path} actor`), 'actorId', file.path));
+    }
+  }
+  return [...new Set(ids)].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+function fileTexts(files: BodySourceFile[], match: (path: string) => boolean): string[] {
+  return files.filter(file => match(file.path)).map(file => file.text.trimEnd()).sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+function isOntologyEntityPath(filePath: string): boolean {
+  return /\/ontology\/(?!index\.defs\.ts$)[^/]+\.defs\.ts$/u.test(filePath);
+}
+
+function isRulesPath(filePath: string): boolean {
+  return filePath.endsWith('/rules.defs.ts');
+}
+
+function isAccessPath(filePath: string): boolean {
+  return filePath.endsWith('/access.defs.ts');
+}
+
+function asRecord(value: unknown, where: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`bodyPackage: ${where} is not an object`);
+  return value as Record<string, unknown>;
+}
+
+function requiredString(record: Record<string, unknown>, key: string, where: string): string {
+  const value = record[key];
+  if (typeof value !== 'string' || value === '') throw new Error(`bodyPackage: ${where} ${key} is empty`);
+  return value;
+}
+
+function asString(value: unknown, where: string): string {
+  if (typeof value !== 'string') throw new Error(`bodyPackage: ${where} is not a string`);
+  return value;
+}

@@ -1,0 +1,101 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { USECASE_SCHEMA, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
+import { deriveBody, renderNotGeneratedDef, renderUsecaseDef } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.js';
+import type { BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
+
+function wrap(body: unknown): string {
+  return `export const definition = ${JSON.stringify(body)} as const;\n`;
+}
+
+function source(filePath: string, body: unknown): BodySourceFile {
+  return { path: filePath, text: wrap(body) };
+}
+
+const PORTS = [
+  source('l1/shelf/layer_2_application/ports/TicketPort.defs.ts', {
+    artifactType: 'l1Port',
+    artifactId: 'TicketPort',
+    data: { entity: 'Ticket', functions: [] },
+  }),
+];
+
+const INDEX = source('l1/shelf/layer_2_application/ports/Ports.defs.ts', {
+  artifactType: 'l1Ports',
+  artifactId: 'Ports',
+  data: {
+    events: [
+      { name: 'ticketFiled', on: 'Ticket.locate_byOwner', entity: 'Ticket' },
+      { name: 'ticketOpened', on: 'Ticket.create', entity: 'Ticket' },
+      { name: 'ticketOpened', on: 'Ticket.create', entity: 'Ticket' },
+    ],
+  },
+});
+
+function answer(writes: UsecaseAnswer['writes']): UsecaseAnswer {
+  return {
+    input: [{ name: 'ticket', type: 'Ticket', required: true }],
+    output: [],
+    reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['clerk'] }],
+    writes,
+    rules: writes.length > 0 ? [{ rule: 'titlePresent', how: 'The title is present on this ticket.' }] : [],
+    access: [],
+    gaps: [],
+    errors: [{ code: 'MISSING', category: 'notFound', defaultTextEn: 'The ticket is missing.' }],
+  };
+}
+
+void test('d1_491 s4b: events follow writes, and the transaction follows whether anything is written', () => {
+  const written = deriveBody(102021, 'shelf', answer([
+    { port: 'TicketPort', function: 'create', fields: ['details.title'] },
+  ]), PORTS, INDEX);
+  assert.deepEqual(written.events, [{ name: 'ticketOpened', on: 'Ticket.create', entity: 'Ticket' }]);
+  assert.equal(written.transaction, true);
+  assert.deepEqual(written.dependencies, [
+    '_102021_/l1/shelf/layer_2_application/ports/Ports.defs.ts',
+    '_102021_/l1/shelf/layer_2_application/ports/TicketPort.defs.ts',
+    '_102021_/l1/shelf/layer_3_domain/entities/Ticket.defs.ts',
+    '_102021_/l4/shelf/rules.defs.ts',
+  ]);
+  const readOnly = deriveBody(102021, 'shelf', answer([]), PORTS, INDEX);
+  assert.deepEqual(readOnly.events, []);
+  assert.equal(readOnly.transaction, false);
+  assert.equal(readOnly.dependencies.includes('_102021_/l4/shelf/rules.defs.ts'), false);
+  assert.equal(readOnly.dependencies.includes('_102021_/l4/shelf/access.defs.ts'), false);
+  const withAccess = answer([]);
+  withAccess.access = [{ actor: 'clerk', how: 'The clerk reads the ticket.' }];
+  const accessed = deriveBody(102021, 'shelf', withAccess, PORTS, INDEX);
+  assert.equal(accessed.dependencies.includes('_102021_/l4/shelf/access.defs.ts'), true);
+});
+
+void test('d1_491 s4b: the rendered def is importable and keeps the key order', () => {
+  const derived = deriveBody(102021, 'shelf', answer([
+    { port: 'TicketPort', function: 'create', fields: ['details.title'] },
+  ]), PORTS, INDEX);
+  const file = renderUsecaseDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', answer([
+    { port: 'TicketPort', function: 'create', fields: ['details.title'] },
+  ]), derived);
+  assert.equal(file.path, 'l1/shelf/layer_2_application/usecases/restockBin.defs.ts');
+  const value = parseDefObject(file.content, file.path) as Record<string, unknown>;
+  assert.equal(value.schemaVersion, USECASE_SCHEMA);
+  assert.equal(value.artifactType, 'l1Usecase');
+  const order = ['schemaVersion', 'artifactType', 'name', 'description', 'dependencies', 'input', 'output', 'reads', 'writes', 'rules', 'access', 'gaps', 'errors', 'events', 'transaction'];
+  assert.deepEqual(Object.keys(value), order);
+  const errors = value.errors as Array<{ i18nKey: string }>;
+  assert.equal(errors[0].i18nKey, 'shelf.errors.MISSING');
+  for (const dropped of ['serves', 'calls', 'checks', 'computes', 'scopes']) {
+    assert.equal(dropped in value, false);
+  }
+  const refused = renderNotGeneratedDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', 'This use case is not defined.');
+  const refusedValue = parseDefObject(refused.content, refused.path) as Record<string, unknown>;
+  assert.equal(refusedValue.notGenerated, true);
+  const refusedErrors = refusedValue.errors as Array<{ code: string; category: string; i18nKey: string }>;
+  assert.equal(refusedErrors[0].code, 'USECASE_NOT_DEFINED');
+  assert.equal(refusedErrors[0].category, 'unavailable');
+  assert.equal(refusedErrors[0].i18nKey, 'shelf.errors.USECASE_NOT_DEFINED');
+  assert.equal(refusedValue.transaction, false);
+});

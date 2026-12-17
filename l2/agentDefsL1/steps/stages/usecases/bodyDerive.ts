@@ -1,0 +1,190 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.ts" enhancement="_blank"/>
+
+import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { folderFor, isDefFileName } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
+import { USECASE_SCHEMA, type UsecaseAnswer, type UsecaseError } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
+import type { BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
+
+export interface DerivedEvent {
+  name: string;
+  on: string;
+  entity: string;
+}
+
+export interface DerivedBody {
+  events: DerivedEvent[];
+  transaction: boolean;
+  dependencies: string[];
+}
+
+export interface RenderedUsecaseDef {
+  path: string;
+  content: string;
+}
+
+interface LoadedPort {
+  artifactId: string;
+  entity: string;
+}
+
+/** Events, transaction and dependencies the code writes. The model does not send them. */
+export function deriveBody(
+  project: number,
+  moduleName: string,
+  answer: UsecaseAnswer,
+  portFiles: BodySourceFile[],
+  portsIndex: BodySourceFile,
+): DerivedBody {
+  const ports = new Map<string, LoadedPort>();
+  for (const file of portFiles) {
+    const loaded = loadEntityPort(file);
+    if (loaded) ports.set(loaded.artifactId, loaded);
+  }
+  const touched = new Map<string, string>();
+  for (const call of [...answer.reads, ...answer.writes]) {
+    const port = ports.get(call.port);
+    if (!port) throw new Error(`bodyDerive: unknown port ${call.port}`);
+    touched.set(port.artifactId, port.entity);
+  }
+  const ons = new Set(answer.writes.map(write => {
+    const port = ports.get(write.port);
+    if (!port) throw new Error(`bodyDerive: unknown port ${write.port}`);
+    return `${port.entity}.${write.function}`;
+  }));
+  const events = indexEvents(portsIndex).filter(event => ons.has(event.on));
+  const unique = new Map<string, DerivedEvent>();
+  for (const event of events) unique.set(`${event.name}|${event.on}|${event.entity}`, event);
+  const dependencies = [
+    qualify(project, `l1/${moduleName}/${folderFor('port').folder}/Ports.defs.ts`),
+  ];
+  for (const [artifactId, entity] of [...touched.entries()].sort((a, b) => a[0].localeCompare(b[0], 'en'))) {
+    dependencies.push(qualify(project, `l1/${moduleName}/${folderFor('port').folder}/${artifactId}.defs.ts`));
+    dependencies.push(qualify(project, `l1/${moduleName}/${folderFor('entity').folder}/${entity}.defs.ts`));
+  }
+  if (answer.rules.length > 0) dependencies.push(qualify(project, `l4/${moduleName}/rules.defs.ts`));
+  if (answer.access.length > 0) dependencies.push(qualify(project, `l4/${moduleName}/access.defs.ts`));
+  dependencies.sort((a, b) => a.localeCompare(b, 'en'));
+  return {
+    events: [...unique.values()].sort((a, b) => a.name.localeCompare(b.name, 'en')),
+    transaction: answer.writes.length > 0,
+    dependencies,
+  };
+}
+
+/** The use case def, with the derived fields filled by code. */
+export function renderUsecaseDef(
+  project: number,
+  moduleName: string,
+  name: string,
+  description: string,
+  answer: UsecaseAnswer,
+  derived: DerivedBody,
+): RenderedUsecaseDef {
+  const definition = {
+    schemaVersion: USECASE_SCHEMA,
+    artifactType: 'l1Usecase' as const,
+    name,
+    description,
+    dependencies: derived.dependencies,
+    input: answer.input,
+    output: answer.output,
+    reads: answer.reads,
+    writes: answer.writes,
+    rules: answer.rules,
+    access: answer.access,
+    gaps: answer.gaps,
+    errors: answer.errors.map(error => withI18n(moduleName, error)),
+    events: derived.events,
+    transaction: derived.transaction,
+  };
+  return render(project, moduleName, name, definition);
+}
+
+/** A use case the gate refused twice. The endpoint still points at this file. */
+export function renderNotGeneratedDef(
+  project: number,
+  moduleName: string,
+  name: string,
+  description: string,
+  defaultTextEn: string,
+): RenderedUsecaseDef {
+  const definition = {
+    schemaVersion: USECASE_SCHEMA,
+    artifactType: 'l1Usecase' as const,
+    name,
+    description,
+    notGenerated: true as const,
+    dependencies: [] as string[],
+    input: [] as UsecaseAnswer['input'],
+    output: [] as UsecaseAnswer['output'],
+    reads: [] as UsecaseAnswer['reads'],
+    writes: [] as UsecaseAnswer['writes'],
+    rules: [] as UsecaseAnswer['rules'],
+    access: [] as UsecaseAnswer['access'],
+    gaps: [] as UsecaseAnswer['gaps'],
+    errors: [withI18n(moduleName, {
+      code: 'USECASE_NOT_DEFINED',
+      category: 'unavailable',
+      defaultTextEn,
+    })],
+    events: [] as DerivedEvent[],
+    transaction: false,
+  };
+  return render(project, moduleName, name, definition);
+}
+
+function render(project: number, moduleName: string, name: string, definition: object): RenderedUsecaseDef {
+  const fileName = `${name}.defs.ts`;
+  if (!isDefFileName(fileName)) throw new Error(`bodyDerive: bad file name ${fileName}`);
+  const relative = `l1/${moduleName}/${folderFor('usecase').folder}/${fileName}`;
+  const content = [
+    `/// <mls fileReference="_${project}_/${relative}" enhancement="_blank"/>`,
+    '',
+    `export const definition = ${JSON.stringify(definition, null, 2)} as const;`,
+    '',
+    'export default definition;',
+    '',
+  ].join('\n');
+  return { path: relative, content };
+}
+
+function withI18n(moduleName: string, error: UsecaseError): UsecaseError & { i18nKey: string } {
+  return { ...error, i18nKey: `${moduleName}.errors.${error.code}` };
+}
+
+function indexEvents(file: BodySourceFile): DerivedEvent[] {
+  const value = asRecord(parseDefObject(file.text, file.path), file.path);
+  const data = asRecord(value.data, `${file.path} data`);
+  if (!Array.isArray(data.events)) throw new Error(`bodyDerive: ${file.path} has no events`);
+  return data.events.map(item => {
+    const event = asRecord(item, `${file.path} event`);
+    return {
+      name: requiredString(event, 'name', file.path),
+      on: requiredString(event, 'on', file.path),
+      entity: requiredString(event, 'entity', file.path),
+    };
+  });
+}
+
+function loadEntityPort(file: BodySourceFile): LoadedPort | undefined {
+  const value = asRecord(parseDefObject(file.text, file.path), file.path);
+  if (value.artifactType !== 'l1Port') return undefined;
+  const data = asRecord(value.data, `${file.path} data`);
+  if (typeof data.entity !== 'string') return undefined;
+  return { artifactId: requiredString(value, 'artifactId', file.path), entity: data.entity };
+}
+
+function qualify(project: number, relative: string): string {
+  return `_${project}_/${relative}`;
+}
+
+function asRecord(value: unknown, where: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`bodyDerive: ${where} is not an object`);
+  return value as Record<string, unknown>;
+}
+
+function requiredString(record: Record<string, unknown>, key: string, where: string): string {
+  const value = record[key];
+  if (typeof value !== 'string' || value === '') throw new Error(`bodyDerive: ${where} ${key} is empty`);
+  return value;
+}
