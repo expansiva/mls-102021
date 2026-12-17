@@ -12,7 +12,7 @@ import { beforePublish, continueAfterBlind, continueAfterRoute, guardCall, isPub
 import { beforeStage, isRebuildCommand, isStageCommand, startStageCommand } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { afterStageDecide, afterStageFilter, beforeStageDecide, beforeStageFilter } from '/_102021_/l2/agentDefsL1/steps/stages/decide/runDecide.js';
 import { afterStageEndpoint, beforeStageEndpoint } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
-import { afterStageActorRules, afterStageBffMap, afterStageUsecase, beforeStageActorRules, beforeStageBffMap, beforeStageUsecase } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
+import { afterStageUsecase, beforeStageUsecase } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -64,8 +64,6 @@ async function beforePromptStep(
   if (step.planning?.planId === 'rebuild' || step.planning?.planId === 'stage') {
     return beforeStage(context, parentStep, step, hookSequential);
   }
-  if (step.planning?.planId === 'stage3-bffmap') return beforeStageBffMap(context, parentStep, step, hookSequential);
-  if (step.planning?.planId === 'stage3-actorRules') return beforeStageActorRules(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'stage3-endpoint') return beforeStageEndpoint(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'stage4-filter') return beforeStageFilter(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'stage4-decide') return beforeStageDecide(context, parentStep, step, hookSequential);
@@ -98,8 +96,6 @@ async function afterPromptStep(
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
-  if (step.planning?.planId === 'stage3-bffmap') return afterStageBffMap(context, parentStep, step, hookSequential);
-  if (step.planning?.planId === 'stage3-actorRules') return afterStageActorRules(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'stage3-endpoint') return afterStageEndpoint(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'stage4-filter') return afterStageFilter(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'stage4-decide') return afterStageDecide(context, parentStep, step, hookSequential);

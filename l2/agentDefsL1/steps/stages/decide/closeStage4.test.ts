@@ -119,7 +119,7 @@ test('d1_489 s5b: /stage 4 on the endpoint fixture closes with route calls and m
     current = done.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
   }
   assert.equal(current?.step.planning?.planId, 'stage3-usecase');
-  const catalog = buildUsecaseCatalog(inventory, tree.filter(file => file.path.includes('/journeys/')), stage1, stage2);
+  const catalog = buildUsecaseCatalog(inventory, stage1, stage2);
   const stored = catalogBuildOf(catalog);
   const units = unitsFromDecisions({
     moduleName: stored.moduleName,

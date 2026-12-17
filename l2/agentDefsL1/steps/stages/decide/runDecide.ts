@@ -330,7 +330,6 @@ function blank(moduleName: string, report: Stage3Report | null): Stage3Report {
     cost: report?.cost ?? 0,
     calls: report?.calls ?? 0,
     notes: report?.notes ?? [],
-    ...(report?.bffMap ? { bffMap: report.bffMap } : {}),
     ...(report?.openAt ? { openAt: report.openAt } : {}),
     task: report?.task ?? '',
     taskCalls: report?.taskCalls ?? 0,
