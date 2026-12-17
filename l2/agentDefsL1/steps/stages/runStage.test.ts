@@ -513,7 +513,7 @@ test('d1_489 s0: old stage 3 use cases stay until /stage 3 reopen, then stage 4 
   assert.match(missing.text, /stage 3 is not recorded/u);
 });
 
-test('d1_491 s5d: /stage 4 accepts a prose endpoint and opens stage4-list; reopen drops stage4.json; redo is refused', async () => {
+test('d1_491 s5d: /stage 4 accepts a prose endpoint and opens stage4-list; reopen drops stage4.json; redo without a list is refused', async () => {
   const host = installStudio();
   const domain = 'domain-bytes';
   const port = 'port-bytes';
@@ -545,7 +545,7 @@ test('d1_491 s5d: /stage 4 accepts a prose endpoint and opens stage4-list; reope
 
   const redo = await drive(`@@agentDefsL1 ${MODULE} /stage 4 redo restock`);
   assert.equal(redo.status, 'failed');
-  assert.match(redo.text, /stage 4 redo is not supported; run \/stage library 4 reopen/u);
+  assert.match(redo.text, /stage 4 has no accepted list/u);
   assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' })].status, 'changed');
 
   const opened = await drive(`@@agentDefsL1 ${MODULE} /stage 4`);
@@ -558,4 +558,66 @@ test('d1_491 s5d: /stage 4 accepts a prose endpoint and opens stage4-list; reope
   assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'old', extension: '.defs.ts' })].status, 'deleted');
   const report = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' })].content) as { stage?: string };
   assert.equal(report.stage, 'cases');
+});
+
+test('d1_491 s7b: /stage 4 redo of a listed name opens stage4-body and leaves the stage incomplete', async () => {
+  const host = installStudio();
+  const domain = 'domain-bytes';
+  const port = 'port-bytes';
+  const prose = [
+    '/// <mls fileReference="_102099_/l1/library/layer_1_external/http_controllers/desk.defs.ts" enhancement="_blank"/>',
+    'export const definition = {',
+    '  "artifactType": "l1Endpoint",',
+    '  "page": "desk",',
+    '  "routes": [{ "route": "desk.restock", "needs": ["count the books"], "function": "restock", "contract": {} }]',
+    '} as const;',
+    '',
+  ].join('\n');
+  const usecase = 'export const definition = { "name": "restock" } as const;\n';
+  const doc: StagesDocument = {
+    module: MODULE,
+    stages: [
+      { n: 1, files: [{ path: 'layer_3_domain/note.txt', sha256: await sha256Hex(domain) }], finishedAt: 't', complete: true },
+      { n: 2, files: [{ path: 'layer_2_application/ports/p.txt', sha256: await sha256Hex(port) }], finishedAt: 't', complete: true },
+      { n: 3, files: [{ path: 'layer_1_external/http_controllers/desk.defs.ts', sha256: await sha256Hex(prose) }], finishedAt: 't', complete: true },
+      { n: 4, files: [{ path: 'layer_2_application/usecases/restock.defs.ts', sha256: await sha256Hex(usecase) }], finishedAt: 't', unitsDone: ['list', 'restock'], complete: true },
+    ],
+  };
+  const cases = {
+    generatedBy: 'agentDefsL1',
+    stage: 'cases',
+    module: MODULE,
+    units: [
+      { name: 'list', model: 'x', cost: 0.1, calls: 1, ms: 1, gate: 'accepted', errors: [], attempts: [] },
+      { name: 'restock', model: 'x', cost: 0.4, calls: 2, ms: 1, gate: 'accepted', errors: [], attempts: [] },
+    ],
+    list: { create: [{ name: 'restock', description: 'The clerk restocks.' }], candidates: [{ route: 'desk.restock', usecases: ['restock'] }] },
+    notGenerated: [],
+    cost: 0.5,
+    calls: 3,
+    notes: [],
+    task: 't',
+    taskCalls: 3,
+    queue: [],
+  };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc)}\n`);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify(cases)}\n`);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' }, domain);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'p', extension: '.txt' }, port);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'desk', extension: '.defs.ts' }, prose);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'restock', extension: '.defs.ts' }, usecase);
+
+  const ran = await drive(`@@agentDefsL1 ${MODULE} /stage 4 redo restock`);
+  assert.equal(ran.status, 'completed');
+  assert.equal(ran.planId, 'stage4-body');
+  const stage4 = stagesDoc(host.files).stages.find(item => item.n === 4);
+  assert.equal(stage4?.complete, false);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'restock', extension: '.defs.ts' })].status, 'changed');
+  const saved = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' })].content) as {
+    list: { create: Array<{ name: string }> };
+    units: Array<{ name: string; cost: number; calls: number }>;
+  };
+  assert.deepEqual(saved.list.create.map(item => item.name), ['restock']);
+  assert.equal(saved.units.find(unit => unit.name === 'restock')?.cost, 0.4);
+  assert.equal(saved.units.find(unit => unit.name === 'restock')?.calls, 0);
 });

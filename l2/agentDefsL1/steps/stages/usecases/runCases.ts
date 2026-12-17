@@ -2,12 +2,12 @@
 
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
-import { recordModuleGaps } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
+import { openImproveKeys, recordModuleGaps } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import { levelFiles, readStageFiles, readText, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { WRITE_STAGE_USECASE, WRITE_STAGE_USECASE_PARAMETERS, parseUsecaseAnswer, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
-import { checkUsecaseBody } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
+import { checkUsecaseBody, normalizeUsecaseBody } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
 import { bodyGateFacts, renderBodyPackage, type BodyPackageInput, type BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
 import { deriveBody, renderNotGeneratedDef, renderUsecaseDef } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.js';
 import {
@@ -102,8 +102,25 @@ interface Loaded {
   pages: string[];
 }
 
+/** Names from `list.create`, in that order, with no repeats. A name outside the list is refused. */
+export async function canonicalRedoCases(project: number, moduleName: string, names: readonly string[]): Promise<string[]> {
+  const report = await readReport(project, moduleName);
+  const listAccepted = Boolean(report?.list) && report?.units.some(row => row.name === 'list' && row.gate === 'accepted') === true;
+  if (!report?.list || !listAccepted) {
+    throw new Error(`stage 4 has no accepted list: run /stage ${moduleName} 4 reopen`);
+  }
+  const order = report.list.create.map(item => item.name);
+  const known = new Set(order);
+  const missing = [...new Set(names.filter(name => !known.has(name)))];
+  if (missing.length > 0) throw new Error(`redo names a use case that is not in the list: ${missing.join(', ')}`);
+  const wanted = new Set(names);
+  return order.filter(name => wanted.has(name));
+}
+
 /** Stage 4 runner. The list is the first model step. Files are written by the hooks, after an accepted answer. */
 export async function runCasesStage4(request: StageRunRequest): Promise<StageRunResult> {
+  const redo = request.redo ?? [];
+  if (redo.length > 0) return openRedo(request, redo);
   const report = await readReport(request.project, request.moduleName);
   const accepted = report?.units.find(row => row.name === 'list' && row.gate === 'accepted');
   if (!report?.list || !accepted) {
@@ -144,6 +161,44 @@ export async function runCasesStage4(request: StageRunRequest): Promise<StageRun
       errors: [],
       previousAnswer: '',
       queue: pending,
+    }),
+  };
+}
+
+/** Redo keeps the accepted list and rewrites only the named bodies. The previous cost of each row stays. */
+async function openRedo(request: StageRunRequest, redo: readonly string[]): Promise<StageRunResult> {
+  const names = await canonicalRedoCases(request.project, request.moduleName, redo);
+  const report = await readReport(request.project, request.moduleName);
+  if (!report?.list) throw new Error(`stage 4 has no accepted list: run /stage ${request.moduleName} 4 reopen`);
+  const wanted = new Set(names);
+  const units = report.units.map(row => wanted.has(row.name)
+    ? { ...row, calls: 0, attempts: [], gate: 'refused' as const, errors: [] }
+    : row);
+  for (const name of names) {
+    if (units.some(row => row.name === name)) continue;
+    units.push({ name, model: '', cost: 0, calls: 0, ms: 0, gate: 'refused', errors: [], attempts: [] });
+  }
+  await writeReport(request.project, request.moduleName, {
+    ...blankReport(request.moduleName, report),
+    units,
+    notGenerated: report.notGenerated.filter(item => !wanted.has(item.name)),
+    queue: [...names],
+  });
+  const all = report.list.create.map(item => item.name);
+  return {
+    files: [],
+    units: ['list', ...all],
+    finishedUnits: ['list', ...all.filter(name => !wanted.has(name))],
+    modelStep: casesStep({
+      project: request.project,
+      module: request.moduleName,
+      kind: 'body',
+      unit: names[0] ?? '',
+      attempt: 1,
+      cost: 0,
+      errors: [],
+      previousAnswer: '',
+      queue: [...names],
     }),
   };
 }
@@ -237,12 +292,9 @@ async function afterBody(
   if (parsed.answer && !errors.length) {
     await writeBody(job, loaded, report.list, parsed.answer);
     const routes = routesFor(report.list, job.unit);
-    const note = parsed.answer.gaps.length === 0 ? undefined : await recordModuleGaps({
-      project: job.project,
-      module: job.module,
-      gaps: parsed.answer.gaps.map(gap => ({ name: gap.name, text: gap.text, evidenceRefs: routes })),
-    });
-    await remember(job, model, spent, elapsed, 'accepted', [], note ? `Improve was not written for ${job.unit}: ${note}` : undefined);
+    const note = await gapsNote(job, parsed.answer, routes);
+    await remember(job, model, spent, elapsed, 'accepted', [], note);
+    await dropNotGenerated(job);
     return advance(context, parentStep, step, hookSequential, job, `Accepted ${job.unit}.`);
   }
   const previous = report.units.find(item => item.name === job.unit);
@@ -357,9 +409,46 @@ async function writeBody(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswe
   const created = list.create.find(item => item.name === job.unit);
   const index = loaded.ports.find(file => file.path.endsWith('/Ports.defs.ts'));
   if (!index) throw new Error(`runCases: ${job.module} has no Ports.defs.ts`);
-  const derived = deriveBody(job.project, job.module, answer, loaded.ports, index);
-  const rendered = renderUsecaseDef(job.project, job.module, job.unit, created?.description ?? '', answer, derived);
+  const input = bodyInput(job, loaded, list);
+  const normalized = normalizeUsecaseBody(bodyGateFacts(input), answer);
+  const derived = deriveBody(job.project, job.module, normalized, loaded.ports, index);
+  const rendered = renderUsecaseDef(job.project, job.module, job.unit, created?.description ?? '', normalized, derived);
   await writeText(locate(job.project, job.module, modulePath(job.module, rendered.path)), rendered.content);
+}
+
+/**
+ * A newer contribution overwrites title, motivation, priority and proposedChange of an existing suggestion.
+ * A key already open in Improve is not written. A failed read writes nothing.
+ */
+async function gapsNote(job: CasesJob, answer: UsecaseAnswer, routes: readonly string[]): Promise<string | undefined> {
+  if (answer.gaps.length === 0) return undefined;
+  let open: Set<string>;
+  try {
+    open = await openImproveKeys(job.project, job.module);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return `Improve was not read: ${message}`;
+  }
+  const fresh = answer.gaps.filter(gap => !open.has(gap.name));
+  const lines = answer.gaps.filter(gap => open.has(gap.name)).map(gap => `already in Improve: ${gap.name}`);
+  if (fresh.length > 0) {
+    const reason = await recordModuleGaps({
+      project: job.project,
+      module: job.module,
+      gaps: fresh.map(gap => ({ name: gap.name, text: gap.text, evidenceRefs: routes })),
+    });
+    if (reason) lines.push(`Improve was not written for ${job.unit}: ${reason}`);
+  }
+  return lines.length > 0 ? lines.join('; ') : undefined;
+}
+
+async function dropNotGenerated(job: CasesJob): Promise<void> {
+  const saved = await readReport(job.project, job.module);
+  if (!saved?.notGenerated.some(item => item.name === job.unit)) return;
+  await writeReport(job.project, job.module, {
+    ...blankReport(job.module, saved),
+    notGenerated: saved.notGenerated.filter(item => item.name !== job.unit),
+  });
 }
 
 function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer): BodyPackageInput {

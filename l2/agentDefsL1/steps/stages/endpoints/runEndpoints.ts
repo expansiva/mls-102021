@@ -105,6 +105,20 @@ export function useEndpointImproveReader(reader: ((project: number, moduleName: 
   improveReader = reader ?? readImproveStore;
 }
 
+/**
+ * Requirement of each report that already has an open suggestion (`status: 'proposed'`).
+ * A newer contribution overwrites title, motivation, priority and proposedChange of an existing suggestion, so a caller that already sees the key must not write it again.
+ */
+export async function openImproveKeys(project: number, moduleName: string): Promise<Set<string>> {
+  const artifact = await improveReader(project, moduleName);
+  const proposed = new Set(artifact.suggestions.filter(item => item.status === 'proposed').map(item => item.id));
+  const keys = new Set<string>();
+  for (const report of artifact.reports) {
+    if (proposed.has(improveSuggestionIdForReport(report.id))) keys.add(report.requirement);
+  }
+  return keys;
+}
+
 let improveWriter: (project: number, moduleName: string, contributions: readonly ImproveContribution[]) => Promise<unknown> = writeImproveContribution;
 
 /** A test gives the writer of the Improve store. The default is `writeImproveContribution`. */

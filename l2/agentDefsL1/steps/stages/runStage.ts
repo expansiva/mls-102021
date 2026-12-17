@@ -52,7 +52,7 @@ export interface StageRunRequest {
   moduleName: string;
   /** Unit ids already stored on this stage. Empty when the stage starts over. */
   unitsDone: readonly string[];
-  /** Stage 3 route ids `/stage <m> 3 redo` sends back to the model. Absent on a normal start. */
+  /** Stage 3 route ids, or stage 4 use-case names, `/stage <m> redo` sends back to the model. Absent on a normal start. */
   redo?: readonly string[];
 }
 
@@ -182,7 +182,7 @@ interface StagePrompt {
   keepNext?: boolean;
   /** `/stage <m> 3 improve`: no model; writes the gaps of stage 3 to Improve again. */
   improve?: boolean;
-  /** Units `/stage <m> 3 redo` drops from `unitsDone`. Stage 4 redo is refused. Empty when the command is not redo. */
+  /** Units `/stage <m> 3 redo` or `/stage <m> 4 redo` drops from `unitsDone`. Empty when the command is not redo. */
   redo?: string[];
 }
 
@@ -238,21 +238,24 @@ async function executeStage(project: number, moduleName: string, stage: number, 
   const removed: string[] = [];
   let pendingLater: number[] = [];
   let resume = Boolean(mine && mine.complete === false && stage === last && !reopen && redo.length === 0);
-  let stage3Redo: string[] = [];
+  let redoNames: string[] = [];
   if (redo.length > 0) {
     if (reopen) throw new Error('redo and reopen are different commands.');
     if (!mine || stage !== last) throw new Error(`stage ${stage} redo is only for the last stage.`);
     if (stage === 3) {
       const { canonicalRedoRoutes } = await import('/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js');
-      stage3Redo = await canonicalRedoRoutes(project, moduleName, redo);
-      const drop = new Set(stage3Redo);
-      mine.unitsDone = (mine.unitsDone ?? []).filter(id => !drop.has(id));
-      mine.complete = false;
-      mine.finishedAt = new Date().toISOString();
-      resume = true;
+      redoNames = await canonicalRedoRoutes(project, moduleName, redo);
+    } else if (stage === 4) {
+      const { canonicalRedoCases } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js');
+      redoNames = await canonicalRedoCases(project, moduleName, redo);
     } else {
-      throw new Error(`stage 4 redo is not supported; run /stage ${moduleName} 4 reopen`);
+      throw new Error(`stage ${stage} redo is not supported.`);
     }
+    const drop = new Set(redoNames);
+    mine.unitsDone = (mine.unitsDone ?? []).filter(id => !drop.has(id));
+    mine.complete = false;
+    mine.finishedAt = new Date().toISOString();
+    resume = true;
   }
   if (!resume && (mine || reopen)) {
     const falling = recorded.filter(item => item.n >= stage);
@@ -271,7 +274,7 @@ async function executeStage(project: number, moduleName: string, stage: number, 
     }
   }
   const unitsDone = resume && mine?.unitsDone ? [...mine.unitsDone] : [];
-  const result = await runner({ project, moduleName, unitsDone, ...(stage3Redo.length > 0 ? { redo: stage3Redo } : {}) });
+  const result = await runner({ project, moduleName, unitsDone, ...(redoNames.length > 0 ? { redo: redoNames } : {}) });
   const written = await writeResultFiles(project, moduleName, result.files);
   // A stale rerun keeps the old files through the runner (it reuses them by signature). Drop only paths the new output left out. A throw above leaves the stale record untouched.
   if (!resume && staleMine && !reopen) {
