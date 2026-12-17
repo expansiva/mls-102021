@@ -2,6 +2,7 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
+import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 
 const V1_CONTROLLERS = 'layer_1_external/adapters/http/controllers';
 const STAGES_FOLDER = 'pipeline/agentDefsL1';
@@ -66,8 +67,8 @@ export type StageRunner = (request: StageRunRequest) => Promise<StageRunResult>;
 /**
  * Stage 1. The domain writer lives in `runDomain`: code only.
  * Stage 2 lives in `runPorts`: code only.
- * Stage 3 lives in `runUsecases`: code opens one model step per unit.
- * Read by `/rebuild` and `/stage`.
+ * Stage 4 lives in `runUsecases`: code opens one model step per unit.
+ * Stage 3 has no runner in this step. Read by `/rebuild` and `/stage`.
  */
 export async function runStage1(request: StageRunRequest): Promise<StageRunResult> {
   const { runDomainStage1 } = await import('/_102021_/l2/agentDefsL1/steps/stages/domain/runDomain.js');
@@ -80,13 +81,13 @@ export async function runStage2(request: StageRunRequest): Promise<StageRunResul
   return runPortsStage2(request);
 }
 
-/** Stage 3. The use-case writer lives in `runUsecases`. Read by `/stage 3`. */
-export async function runStage3(request: StageRunRequest): Promise<StageRunResult> {
+/** Stage 4. The use-case writer lives in `runUsecases`. Read by `/stage 4`. */
+export async function runStage4(request: StageRunRequest): Promise<StageRunResult> {
   const { runUsecasesStage3 } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js');
   return runUsecasesStage3(request);
 }
 
-const runners = new Map<number, StageRunner>([[1, runStage1], [2, runStage2], [3, runStage3]]);
+const runners = new Map<number, StageRunner>([[1, runStage1], [2, runStage2], [4, runStage4]]);
 
 /** Tests replace a stage writer and restore it. Production keeps `runStage1` on stage 1. */
 export function bindStageRunner(stage: number, runner: StageRunner | undefined): () => void {
@@ -167,7 +168,7 @@ interface StagePrompt {
   project?: number;
   stage?: number;
   reopen?: boolean;
-  /** Units `/stage <m> 3 redo` drops from `unitsDone`. Empty when the command is not redo. */
+  /** Units `/stage <m> 4 redo` drops from `unitsDone`. Empty when the command is not redo. */
   redo?: string[];
 }
 
@@ -201,6 +202,11 @@ async function executeStage(project: number, moduleName: string, stage: number, 
   }
   const drifted = await changedFile(project, moduleName, previous);
   if (drifted) throw new Error(`stage ${drifted.stage} file changed: ${drifted.path}`);
+  const usecaseFolder = folderFor('usecase').folder;
+  const oldUsecaseStage = recorded.some(item => item.n === 3 && item.files.some(file => file.path === usecaseFolder || file.path.startsWith(`${usecaseFolder}/`)));
+  if (stage >= 3 && oldUsecaseStage && !(stage === 3 && reopen)) {
+    throw new Error('stage 3 in this module holds use cases (the old order). Run /stage <module> 3 reopen first.');
+  }
   const mine = recorded.find(item => item.n === stage);
   const last = recorded.reduce((max, item) => Math.max(max, item.n), 0);
   if (mine && stage !== last && !reopen && redo.length === 0) {
@@ -489,10 +495,10 @@ function parseCommand(value: string): Parsed {
   if (!/^[1-7]$/u.test(stageText)) return { ok: false, message: `Stage must be from 1 to 7. Got: ${stageText || '(missing)'}.` };
   const extra = tokens.slice(3);
   if (extra[0] === 'redo') {
-    if (stageText !== '3') return { ok: false, message: 'redo is only for stage 3.' };
+    if (stageText !== '4') return { ok: false, message: 'redo is only for stage 4.' };
     const names = extra.slice(1).join(',').split(',').map(name => name.trim()).filter(Boolean);
-    if (names.length === 0) return { ok: false, message: 'redo needs the unit list: /stage <module> 3 redo <u1,u2>.' };
-    return { ok: true, command: 'stage', moduleName, stage: 3, redo: names };
+    if (names.length === 0) return { ok: false, message: 'redo needs the unit list: /stage <module> 4 redo <u1,u2>.' };
+    return { ok: true, command: 'stage', moduleName, stage: 4, redo: names };
   }
   if (extra.length > 1 || (extra.length === 1 && extra[0] !== 'reopen')) {
     return { ok: false, message: `Unexpected extra argument: ${extra.join(' ')}.` };

@@ -15,6 +15,10 @@ void test('d1_480 s1: every folder has a layer and a stage, and the file name ha
     kinds.add(entry.kind);
   }
   assert.equal(kinds.size, DEF_FOLDERS.length);
+  assert.equal(folderFor('httpController').stage, 3);
+  assert.equal(folderFor('auth').stage, 3);
+  assert.equal(folderFor('usecase').stage, 4);
+  assert.equal(folderFor('workflow').stage, 4);
   assert.equal(isDefFileName('Widget.defs.ts'), true);
   assert.equal(isDefFileName('Widget.extra.defs.ts'), false);
   assert.equal(isDefFileName('widget.defs.ts.bak'), false);
@@ -39,4 +43,10 @@ void test('d1_480 s1: checkLayerDirection flags outward L1 edges and accepts the
     { path: entity, dependencies: [l4, l2] },
   ]);
   assert.deepEqual(inward, []);
+
+  const usecase = 'l1/sample/layer_2_application/usecases/Book.defs.ts';
+  const endpointIn = checkLayerDirection([{ path: page, dependencies: [usecase] }]);
+  assert.deepEqual(endpointIn, []);
+  const endpointOut = checkLayerDirection([{ path: usecase, dependencies: [page] }]);
+  assert.deepEqual(endpointOut.map(item => [item.fromLayer, item.toLayer]), [[2, 1]]);
 });

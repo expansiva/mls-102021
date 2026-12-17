@@ -33,11 +33,11 @@ export const DEF_FOLDERS: readonly DefFolder[] = [
   { kind: 'entity', folder: 'layer_3_domain/entities', layer: 3, stage: 1 },
   { kind: 'errors', folder: 'layer_3_domain', layer: 3, stage: 1 },
   { kind: 'port', folder: 'layer_2_application/ports', layer: 2, stage: 2 },
-  { kind: 'usecase', folder: 'layer_2_application/usecases', layer: 2, stage: 3 },
-  // The target has no separate stage number for workflows. They live in the application layer with usecases.
-  { kind: 'workflow', folder: 'layer_2_application/workflows', layer: 2, stage: 3 },
-  { kind: 'httpController', folder: 'layer_1_external/http_controllers', layer: 1, stage: 4 },
-  { kind: 'auth', folder: 'layer_1_external/auth', layer: 1, stage: 4 },
+  { kind: 'usecase', folder: 'layer_2_application/usecases', layer: 2, stage: 4 },
+  // Workflows live in the application layer with the use cases, in stage 4.
+  { kind: 'workflow', folder: 'layer_2_application/workflows', layer: 2, stage: 4 },
+  { kind: 'httpController', folder: 'layer_1_external/http_controllers', layer: 1, stage: 3 },
+  { kind: 'auth', folder: 'layer_1_external/auth', layer: 1, stage: 3 },
   { kind: 'persistence', folder: 'layer_1_external/persistence', layer: 1, stage: 5 },
   { kind: 'integration', folder: 'layer_1_external/integration', layer: 1, stage: 5 },
   { kind: 'assembly', folder: 'layer_1_external', layer: 1, stage: 6 },

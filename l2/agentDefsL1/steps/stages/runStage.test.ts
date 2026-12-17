@@ -296,7 +296,83 @@ test('d1_480 s2 r1: the command may come first (`/rebuild <module>`, `/stage <mo
   const extra = await drive(`@@agentDefsL1 /rebuild ${MODULE} now`);
   assert.match(extra.text, /Unexpected extra argument/u);
   const redo = await drive(`@@agentDefsL1 /stage ${MODULE} 1 redo alpha`);
-  assert.match(redo.text, /redo is only for stage 3/u);
-  const bare = await drive(`@@agentDefsL1 /stage ${MODULE} 3 redo`);
+  assert.match(redo.text, /redo is only for stage 4/u);
+  const bare = await drive(`@@agentDefsL1 /stage ${MODULE} 4 redo`);
   assert.match(bare.text, /redo needs the unit list/u);
+});
+
+test('d1_489 s0: old stage 3 use cases stay until /stage 3 reopen, then stage 4 can run', async () => {
+  const host = installStudio();
+  const domain = 'domain-bytes';
+  const port = 'port-bytes';
+  const usecase = 'usecase-bytes';
+  const extra = 'user-bytes';
+  const domainPath = 'layer_3_domain/note.txt';
+  const portPath = 'layer_2_application/ports/p.txt';
+  const usecasePath = 'layer_2_application/usecases/book.defs.ts';
+  const doc: StagesDocument = {
+    module: MODULE,
+    stages: [
+      { n: 1, files: [{ path: domainPath, sha256: await sha256Hex(domain) }], finishedAt: 't', complete: true },
+      { n: 2, files: [{ path: portPath, sha256: await sha256Hex(port) }], finishedAt: 't', complete: true },
+      { n: 3, files: [{ path: usecasePath, sha256: await sha256Hex(usecase) }], finishedAt: 't', complete: true },
+    ],
+  };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc)}\n`);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' }, domain);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'p', extension: '.txt' }, port);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'book', extension: '.defs.ts' }, usecase);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'mine', extension: '.txt' }, extra);
+
+  const blocked4 = await drive(`@@agentDefsL1 ${MODULE} /stage 4`);
+  assert.equal(blocked4.status, 'failed');
+  assert.match(blocked4.text, /holds use cases \(the old order\)/u);
+  const blocked3 = await drive(`@@agentDefsL1 ${MODULE} /stage 3`);
+  assert.equal(blocked3.status, 'failed');
+  assert.match(blocked3.text, /holds use cases \(the old order\)/u);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' })].content, domain);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'p', extension: '.txt' })].content, port);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'book', extension: '.defs.ts' })].content, usecase);
+  assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'mine', extension: '.txt' })].content, extra);
+
+  const restore3 = bindStageRunner(3, async () => ({ files: [{ path: 'layer_1_external/http_controllers/x.defs.ts', content: 'endpoint' }] }));
+  try {
+    const opened = await drive(`@@agentDefsL1 ${MODULE} /stage 3 reopen`);
+    assert.equal(opened.status, 'completed');
+    assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'book', extension: '.defs.ts' })].status, 'deleted');
+    assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' })].content, domain);
+    assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'p', extension: '.txt' })].content, port);
+    assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'mine', extension: '.txt' })].content, extra);
+    const after = stagesDoc(host.files);
+    assert.deepEqual(after.stages.map(stage => stage.n), [1, 2, 3]);
+    assert.equal(after.stages[0].files[0].sha256, await sha256Hex(domain));
+    assert.equal(after.stages[1].files[0].sha256, await sha256Hex(port));
+    assert.equal(after.stages[2].files[0].path, 'layer_1_external/http_controllers/x.defs.ts');
+  } finally {
+    restore3();
+  }
+
+  const restore4 = bindStageRunner(4, async () => ({ files: [{ path: 'layer_2_application/usecases/next.defs.ts', content: 'case' }] }));
+  try {
+    const ran = await drive(`@@agentDefsL1 ${MODULE} /stage 4`);
+    assert.equal(ran.status, 'completed');
+    assert.equal(stagesDoc(host.files).stages.map(stage => stage.n).includes(4), true);
+  } finally {
+    restore4();
+  }
+
+  const fresh = installStudio();
+  const only12: StagesDocument = {
+    module: MODULE,
+    stages: [
+      { n: 1, files: [{ path: domainPath, sha256: await sha256Hex(domain) }], finishedAt: 't', complete: true },
+      { n: 2, files: [{ path: portPath, sha256: await sha256Hex(port) }], finishedAt: 't', complete: true },
+    ],
+  };
+  seed(fresh.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(only12)}\n`);
+  seed(fresh.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'note', extension: '.txt' }, domain);
+  seed(fresh.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'p', extension: '.txt' }, port);
+  const missing = await drive(`@@agentDefsL1 ${MODULE} /stage 4`);
+  assert.equal(missing.status, 'failed');
+  assert.match(missing.text, /stage 3 is not recorded/u);
 });

@@ -727,8 +727,8 @@ async function takeElapsed(project: number, moduleName: string, unitName: string
 
 async function markMapDone(project: number, moduleName: string): Promise<void> {
   const doc = await readStages(project, moduleName);
-  const stage = doc.stages.find(item => item.n === 3);
-  if (!stage) throw new Error(`stage 3 is not recorded for ${moduleName}.`);
+  const stage = doc.stages.find(item => item.n === 4);
+  if (!stage) throw new Error(`stage 4 is not recorded for ${moduleName}.`);
   const done = new Set(stage.unitsDone ?? []);
   done.add(MAP_UNIT);
   stage.unitsDone = [...done].sort((a, b) => a.localeCompare(b, 'en'));
@@ -905,8 +905,8 @@ function qualifyDependency(project: number, moduleName: string, path: string): s
 
 async function recordAccepted(project: number, moduleName: string, rel: string, text: string, name: string, all: readonly string[]): Promise<void> {
   const doc = await readStages(project, moduleName);
-  const stage = doc.stages.find(item => item.n === 3);
-  if (!stage) throw new Error(`stage 3 is not recorded for ${moduleName}.`);
+  const stage = doc.stages.find(item => item.n === 4);
+  if (!stage) throw new Error(`stage 4 is not recorded for ${moduleName}.`);
   const byPath = new Map(stage.files.map(file => [file.path, file]));
   byPath.set(rel, { path: rel, sha256: await sha256Hex(text) });
   stage.files = [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path, 'en'));

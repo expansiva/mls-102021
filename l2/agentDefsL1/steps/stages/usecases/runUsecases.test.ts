@@ -187,7 +187,8 @@ async function recorded(files: Record<string, StoredFile>, stage1: string, stage
     stages: [
       { n: 1, files: [{ path: 'layer_3_domain/errors.defs.ts', sha256: await sha256Hex(stage1) }], finishedAt: 't', complete: true },
       { n: 2, files: [{ path: 'layer_2_application/ports/Ports.defs.ts', sha256: await sha256Hex(stage2) }], finishedAt: 't', complete: true },
-      ...(stage3 ? [{ n: 3, files: [], finishedAt: 't', unitsDone: stage3.unitsDone, complete: stage3.complete }] : []),
+      { n: 3, files: [], finishedAt: 't', complete: true },
+      ...(stage3 ? [{ n: 4, files: [], finishedAt: 't', unitsDone: stage3.unitsDone, complete: stage3.complete }] : []),
     ],
   };
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc, null, 2)}\n`);
@@ -200,7 +201,7 @@ function parentOf(ctx: mls.msg.ExecutionContext): mls.msg.AIAgentStep {
 async function openStage(files: Record<string, StoredFile>): Promise<mls.msg.AIAgentStep> {
   const agent = createAgent();
   const ctx = context();
-  const command = `@@agentDefsL1 ${MODULE} /stage 3`;
+  const command = `@@agentDefsL1 ${MODULE} /stage 4`;
   const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
   const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
   assert.ok(stepIntent);
@@ -297,7 +298,7 @@ test('d1_482 s3: units open in order and a good answer stores the def and its ha
   assert.match(file.content, /"artifactType": "l1ScopeUsecase"/);
   assert.match(file.content, /"grant": "seeOwn"/);
   assert.match(file.content, /"name": "seeOwn"/);
-  const stage = stagesDoc(host.files).stages.find(item => item.n === 3);
+  const stage = stagesDoc(host.files).stages.find(item => item.n === 4);
   assert.deepEqual(stage?.unitsDone, ['bffMap', 'scope:seeOwn']);
   assert.equal(stage?.files[0]?.sha256, await sha256Hex(file.content));
   assert.equal(stage?.complete, false);
@@ -351,8 +352,8 @@ test('d1_482 s3: two refusals stop the stage and keep what was already written',
   assert.equal(status?.status, 'failed');
   assert.match(status?.traceMsg || '', /failed:/);
   assert.equal(stopped.some(intent => intent.type === 'add-step'), false);
-  assert.equal(stagesDoc(host.files).stages.find(item => item.n === 3)?.complete, false);
-  assert.equal(stagesDoc(host.files).stages.find(item => item.n === 3)?.unitsDone?.includes('scope:seeOwn'), true);
+  assert.equal(stagesDoc(host.files).stages.find(item => item.n === 4)?.complete, false);
+  assert.equal(stagesDoc(host.files).stages.find(item => item.n === 4)?.unitsDone?.includes('scope:seeOwn'), true);
   assert.equal(report(host.files).units.find(unit => unit.name === 'earlyRule')?.gate, 'refused');
 });
 
@@ -410,7 +411,7 @@ export interface DeskContracts {
   await recorded(host.files, ERRORS, PORTS);
   const agent = createAgent();
   const ctx = context();
-  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 3`);
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 4`);
   const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
   assert.ok(stepIntent);
   const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent.step as mls.msg.AIAgentStep, 1);
@@ -487,7 +488,7 @@ test('d1_484 s4: resume skips an accepted map and units already done', async () 
   }, null, 2)}\n`);
   const agent = createAgent();
   const ctx = context();
-  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 3`);
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 4`);
   const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
   const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent!.step as mls.msg.AIAgentStep, 1);
   const planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
@@ -498,7 +499,7 @@ test('d1_484 s4: resume skips an accepted map and units already done', async () 
   assert.equal(report(host.files).notes[0], 'rule extra has no use case');
 });
 
-test('d1_482 s3: /stage 3 without a finished stage 2 is refused', async () => {
+test('d1_489 s0: /stage 4 without a finished stage 3 is refused', async () => {
   const host = installStudio();
   l4(host.files);
   seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify({
@@ -507,12 +508,12 @@ test('d1_482 s3: /stage 3 without a finished stage 2 is refused', async () => {
   }, null, 2)}\n`);
   const agent = createAgent();
   const ctx = context();
-  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 3`);
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 4`);
   const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
   const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent!.step as mls.msg.AIAgentStep, 1);
   const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
   assert.equal(status?.status, 'failed');
-  assert.match(status?.traceMsg || '', /stage 2 is not recorded/);
+  assert.match(status?.traceMsg || '', /stage 3 is not recorded/);
 });
 
 test('d1_482 s3: a changed stage 2 file is refused', async () => {
@@ -523,7 +524,7 @@ test('d1_482 s3: a changed stage 2 file is refused', async () => {
   ports.content = `${PORTS}\n`;
   const agent = createAgent();
   const ctx = context();
-  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 3`);
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 4`);
   const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
   const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent!.step as mls.msg.AIAgentStep, 1);
   const status = prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
@@ -563,7 +564,7 @@ test('d1_484 s10 item 8: redo drops only the named units, refresh rewrites code 
   seed(host.files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'desk', extension: '.defs.ts' }, CONTRACT.replaceAll('grants: []', "grants: ['seeOwn']"));
   await recorded(host.files, ERRORS, PORTS, { unitsDone: ['bffMap', 'scope:seeOwn', 'earlyRule', 'lateRule', 'ping'], complete: true });
   const seeded = stagesDoc(host.files);
-  const stage = seeded.stages.find(item => item.n === 3)!;
+  const stage = seeded.stages.find(item => item.n === 4)!;
   stage.files = [
     { path: 'layer_2_application/usecases/scopes/seeOwn.defs.ts', sha256: 'old' },
     { path: 'layer_2_application/usecases/earlyRule.defs.ts', sha256: 'old' },
@@ -595,7 +596,7 @@ test('d1_484 s10 item 8: redo drops only the named units, refresh rewrites code 
   }));
   const agent = createAgent();
   const ctx = context();
-  const command = `@@agentDefsL1 ${MODULE} /stage 3 redo lateRule`;
+  const command = `@@agentDefsL1 ${MODULE} /stage 4 redo lateRule`;
   const opened = await agent.beforePromptImplicit!(meta(), ctx, command);
   const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
   const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent!.step as mls.msg.AIAgentStep, 1);
@@ -607,7 +608,7 @@ test('d1_484 s10 item 8: redo drops only the named units, refresh rewrites code 
   assert.equal(job.unit, 'lateRule');
   assert.deepEqual(job.queue, ['lateRule', 'ping']);
   const doc = stagesDoc(host.files);
-  const stage3 = doc.stages.find(item => item.n === 3)!;
+  const stage3 = doc.stages.find(item => item.n === 4)!;
   assert.equal(stage3.complete, false);
   assert.deepEqual(stage3.unitsDone, ['bffMap', 'earlyRule', 'scope:seeOwn']);
   assert.equal(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'lateRule', extension: '.defs.ts' })].status, 'deleted');
@@ -666,7 +667,7 @@ test('d1_484 s10 r2: a business prompt lists the signature of a written module r
   }));
   const agent = createAgent();
   const ctx = context();
-  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 3`);
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 4`);
   const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
   const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent!.step as mls.msg.AIAgentStep, 1);
   const planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
