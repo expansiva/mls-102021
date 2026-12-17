@@ -27,6 +27,8 @@ export interface BodyPackageInput {
   l4Files: BodySourceFile[];
   modelFiles: BodySourceFile[];
   portFiles: BodySourceFile[];
+  /** Current L4 id. Empty: no suggestion is marked as recorded on an older L4. */
+  l4Revision?: string;
 }
 
 interface PortParamRow {
@@ -62,7 +64,7 @@ export function renderBodyPackage(input: BodyPackageInput): string {
     section('access', fileTexts(input.l4Files, isAccessPath)),
     section('models', models.flatMap(model => model.lines)),
     section('ports', ports.flatMap(port => port.lines)),
-    section('improve', improveLines(input.l4Files)),
+    section('improve', improveLines(input.l4Files, input.l4Revision ?? '')),
     section('others', input.others.map(item => `${item.name} | ${item.description}`)),
   ];
   return `${sections.join('\n\n')}\n`;
@@ -193,7 +195,9 @@ function loadPort(file: BodySourceFile): PortDefRow | undefined {
   };
 }
 
-function improveLines(files: BodySourceFile[]): string[] {
+const OLDER_L4_MARK = 'recorded on an older L4: check the L4, it decides';
+
+function improveLines(files: BodySourceFile[], l4Revision: string): string[] {
   const lines: string[] = [];
   for (const file of files) {
     if (!file.path.endsWith('/improve.defs.ts') && !file.path.endsWith('improve.defs.ts')) continue;
@@ -202,7 +206,10 @@ function improveLines(files: BodySourceFile[]): string[] {
     for (const item of value.suggestions) {
       const suggestion = asRecord(item, `${file.path} suggestion`);
       if (suggestion.status !== 'proposed') continue;
-      lines.push(`${requiredString(suggestion, 'title', file.path)} | ${requiredString(suggestion, 'priority', file.path)} | ${requiredString(suggestion, 'motivation', file.path)}`);
+      const line = `${requiredString(suggestion, 'title', file.path)} | ${requiredString(suggestion, 'priority', file.path)} | ${requiredString(suggestion, 'motivation', file.path)}`;
+      const baseRevision = typeof suggestion.baseRevision === 'string' ? suggestion.baseRevision : '';
+      const older = l4Revision !== '' && baseRevision !== l4Revision;
+      lines.push(older ? `${line} | ${OLDER_L4_MARK}` : line);
     }
   }
   lines.sort((a, b) => a.localeCompare(b, 'en'));

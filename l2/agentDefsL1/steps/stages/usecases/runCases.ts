@@ -2,6 +2,7 @@
 
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
+import { readL4Revision } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { openImproveKeys, recordModuleGaps } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import { levelFiles, readStageFiles, readText, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
@@ -287,7 +288,7 @@ async function afterBody(
   const report = await readReport(job.project, job.module);
   if (!report?.list) throw new Error(`runCases: ${job.module} has no accepted list`);
   const parsed = readBody(step);
-  const input = bodyInput(job, loaded, report.list);
+  const input = bodyInput(job, loaded, report.list, '');
   const errors = parsed.answer ? checkUsecaseBody(bodyGateFacts(input), parsed.answer) : parsed.errors;
   if (parsed.answer && !errors.length) {
     await writeBody(job, loaded, report.list, parsed.answer);
@@ -409,7 +410,7 @@ async function writeBody(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswe
   const created = list.create.find(item => item.name === job.unit);
   const index = loaded.ports.find(file => file.path.endsWith('/Ports.defs.ts'));
   if (!index) throw new Error(`runCases: ${job.module} has no Ports.defs.ts`);
-  const input = bodyInput(job, loaded, list);
+  const input = bodyInput(job, loaded, list, '');
   const normalized = normalizeUsecaseBody(bodyGateFacts(input), answer);
   const derived = deriveBody(job.project, job.module, normalized, loaded.ports, index);
   const rendered = renderUsecaseDef(job.project, job.module, job.unit, created?.description ?? '', normalized, derived);
@@ -451,7 +452,7 @@ async function dropNotGenerated(job: CasesJob): Promise<void> {
   });
 }
 
-function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer): BodyPackageInput {
+function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, l4Revision: string): BodyPackageInput {
   const created = list.create.find(item => item.name === job.unit);
   const routes = routesFor(list, job.unit).map(route => ({
     route,
@@ -469,6 +470,7 @@ function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer): Bo
     l4Files: loaded.l4,
     modelFiles: loaded.models,
     portFiles: loaded.ports,
+    l4Revision,
   };
 }
 
@@ -578,7 +580,8 @@ async function preparePrompt(
   const report = await readReport(job.project, job.module);
   if (!report?.list) throw new Error(`runCases: ${job.module} has no accepted list`);
   const system = await readAgentText('agentDefsL1/steps/stages/usecases', 'promptStageUsecaseBody', '.md');
-  const text = renderBodyPackage(bodyInput(job, loaded, report.list));
+  const revision = await revisionForPackage(job.project, job.module);
+  const text = renderBodyPackage(bodyInput(job, loaded, report.list, revision));
   return [promptReady(context, parentStep, step, hookSequential, system.trim(), humanPrompt(text, job), WRITE_STAGE_USECASE, 'Submit one use case body.', WRITE_STAGE_USECASE_PARAMETERS)];
 }
 
@@ -626,7 +629,22 @@ async function packageCharsOf(job: CasesJob): Promise<number> {
   }
   const report = await readReport(job.project, job.module);
   if (!report?.list) return 0;
-  return renderBodyPackage(bodyInput(job, loaded, report.list)).length;
+  const revision = await revisionForPackage(job.project, job.module);
+  return renderBodyPackage(bodyInput(job, loaded, report.list, revision)).length;
+}
+
+/** The current L4 id for the body package. A failed read leaves every suggestion unmarked and notes `stage4.json`. */
+async function revisionForPackage(project: number, moduleName: string): Promise<string> {
+  const read = await readL4Revision(project, moduleName);
+  if (!read.revision) await noteRevisionFailure(project, moduleName, read.reason);
+  return read.revision;
+}
+
+async function noteRevisionFailure(project: number, moduleName: string, reason: string): Promise<void> {
+  const report = await readReport(project, moduleName);
+  const notes = mergeNotes(report?.notes ?? [], [reason]);
+  if (report && notes.length === report.notes.length && notes.every((note, index) => note === report.notes[index])) return;
+  await writeReport(project, moduleName, { ...blankReport(moduleName, report), notes });
 }
 
 async function setQueue(project: number, moduleName: string, queue: string[]): Promise<void> {

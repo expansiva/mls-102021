@@ -82,6 +82,23 @@ function input(): BodyPackageInput {
   };
 }
 
+void test('a suggestion on another L4 id is marked and one on the current id is not', () => {
+  const pkg = input();
+  const improve = pkg.l4Files.find(file => file.path.endsWith('improve.defs.ts'));
+  if (!improve) throw new Error('missing improve');
+  improve.text = wrap('definition', {
+    suggestions: [
+      { status: 'proposed', title: 'MARK_CURRENT', priority: 'should', motivation: 'Still open.', baseRevision: 'base-bbbb' },
+      { status: 'proposed', title: 'MARK_OLDER', priority: 'must', motivation: 'Maybe solved.', baseRevision: 'base-aaaa' },
+    ],
+  });
+  pkg.l4Revision = 'base-bbbb';
+  const text = renderBodyPackage(pkg);
+  assert.match(text, /MARK_CURRENT \| should \| Still open\./u);
+  assert.equal(text.includes('MARK_CURRENT | should | Still open. | recorded'), false);
+  assert.match(text, /MARK_OLDER \| must \| Maybe solved\. \| recorded on an older L4: check the L4, it decides/u);
+});
+
 void test('d1_491 s4b: the package shows the L4 text, the lean model and only open suggestions', () => {
   const text = renderBodyPackage(input());
   assert.match(text, /^usecase\nrestockBin \| The clerk restocks a bin\./u);

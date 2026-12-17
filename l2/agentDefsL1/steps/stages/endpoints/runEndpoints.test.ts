@@ -11,10 +11,10 @@ import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
-import { ENDPOINT_COST_LIMIT, republishEndpointGaps, runEndpointsStage3, useEndpointImproveReader, useEndpointImproveWriter } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
+import { ENDPOINT_COST_LIMIT, openImproveKeys, recordModuleGaps, republishEndpointGaps, runEndpointsStage3, useEndpointImproveReader, useEndpointImproveWriter } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
-import { emptyImproveArtifact, mergeImproveContributions } from '/_102035_/l2/solution/improve/model.js';
-import type { ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
+import { emptyImproveArtifact, improveSuggestionIdForReport, mergeImproveContributions } from '/_102035_/l2/solution/improve/model.js';
+import type { ImproveArtifact, ImproveContribution, ImprovePriority } from '/_102035_/l2/solution/improve/types.js';
 
 const PROJECT = 102099;
 const MODULE = 'shelf';
@@ -683,6 +683,63 @@ test('an accepted gap is written to Improve and a redo merges on the same key', 
   } finally {
     useEndpointImproveWriter(null);
     useRevisionReader(null);
+  }
+});
+
+function gapArtifact(requirement: string, priority: ImprovePriority, baseRevision: string): ImproveArtifact {
+  const artifact = emptyImproveArtifact(MODULE);
+  const id = `rep-${requirement}`;
+  artifact.reports.push({
+    id, moduleName: MODULE, requirement, target: requirement, cause: requirement, source: [],
+    title: requirement, motivation: requirement, firstSeenAt: 't', lastSeenAt: 't', baseRevision,
+    evidenceRefs: [], verificationStatus: 'verified', classification: 'moduleGap',
+  });
+  artifact.suggestions.push({
+    id: improveSuggestionIdForReport(id), reportIds: [id], priority, title: requirement, motivation: requirement,
+    proposedChange: requirement, status: 'proposed', baseRevision,
+  });
+  return artifact;
+}
+
+test('openImproveKeys counts only a proposed suggestion on the current L4 id', async () => {
+  const current = gapArtifact('l4Gap.current', 'should', 'base-bbbb');
+  const older = gapArtifact('l4Gap.older', 'must', 'base-aaaa');
+  const artifact = emptyImproveArtifact(MODULE);
+  artifact.reports = [...current.reports, ...older.reports];
+  artifact.suggestions = [...current.suggestions, ...older.suggestions];
+  useRevisionReader(async () => 'base-bbbb');
+  useEndpointImproveReader(async () => artifact);
+  try {
+    const keys = await openImproveKeys(PROJECT, MODULE);
+    assert.equal(keys.has('l4Gap.current'), true);
+    assert.equal(keys.has('l4Gap.older'), false);
+  } finally {
+    useRevisionReader(null);
+    useEndpointImproveReader(null);
+  }
+});
+
+test('a new gap keeps the priority already stored for that key', async () => {
+  useRevisionReader(async () => 'base-bbbb');
+  useEndpointImproveReader(async () => gapArtifact('l4Gap.tint', 'must', 'base-aaaa'));
+  const rows: ImproveContribution[] = [];
+  useEndpointImproveWriter(async (_project, _module, contributions) => { rows.push(...contributions); });
+  try {
+    const reason = await recordModuleGaps({
+      project: PROJECT,
+      module: MODULE,
+      gaps: [
+        { name: 'l4Gap.tint', text: 'tint', evidenceRefs: ['desk.alpha'] },
+        { name: 'l4Gap.fresh', text: 'fresh', evidenceRefs: ['desk.alpha'] },
+      ],
+    });
+    assert.equal(reason, undefined);
+    assert.equal(rows.find(row => row.requirement === 'l4Gap.tint')?.priority, 'must');
+    assert.equal(rows.find(row => row.requirement === 'l4Gap.fresh')?.priority, 'should');
+  } finally {
+    useRevisionReader(null);
+    useEndpointImproveReader(null);
+    useEndpointImproveWriter(null);
   }
 });
 

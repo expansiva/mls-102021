@@ -422,7 +422,7 @@ function openSuggestion(requirement: string): ImproveArtifact {
     motivation: 'old motivation',
     firstSeenAt: 't',
     lastSeenAt: 't',
-    baseRevision: 'r',
+    baseRevision: 'rev-1',
     evidenceRefs: [],
     verificationStatus: 'verified',
     classification: 'moduleGap',
@@ -435,7 +435,7 @@ function openSuggestion(requirement: string): ImproveArtifact {
     motivation: 'old motivation',
     proposedChange: 'old change',
     status: 'proposed',
-    baseRevision: 'r',
+    baseRevision: 'rev-1',
   });
   return artifact;
 }
@@ -535,6 +535,36 @@ void test('d1_491 s7b: a gap already open in Improve is not written; a new key i
     useEndpointImproveWriter(null);
     useEndpointImproveReader(null);
     useRevisionReader(null);
+  }
+});
+
+void test('a failed L4 id read leaves every suggestion unmarked and notes stage4', async () => {
+  const { files } = installStudio();
+  const made = controllers();
+  seedWorld(files, made[0]?.text ?? '');
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'improve', extension: '.defs.ts' }, l4Text('improve.defs.ts', {
+    suggestions: [
+      { status: 'proposed', title: 'MARK_OLDER', priority: 'must', motivation: 'Maybe solved.', baseRevision: 'base-aaaa' },
+      { status: 'proposed', title: 'MARK_CURRENT', priority: 'should', motivation: 'Still open.', baseRevision: 'base-bbbb' },
+    ],
+  }));
+  seedAcceptedList(files, ['restock', 'audit']);
+  useRevisionReader(async () => { throw new Error('revision unreadable'); });
+  useEndpointImproveReader(async () => emptyImproveArtifact(MODULE));
+  useEndpointImproveWriter(async () => []);
+  try {
+    const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list'] });
+    const ready = await beforeStageCases(context(), parentOf(context()), opened.modelStep as mls.msg.AIAgentStep, 1);
+    const prompt = (ready[0] as { humanPrompt?: string }).humanPrompt ?? '';
+    assert.match(prompt, /MARK_OLDER \| must \| Maybe solved\./u);
+    assert.match(prompt, /MARK_CURRENT \| should \| Still open\./u);
+    assert.equal(prompt.includes('recorded on an older L4'), false);
+    assert.match(reportFile(files).notes?.join('\n') ?? '', /the current L4 revision could not be read: revision unreadable/u);
+    assert.match(BODY_PROMPT, /An Improve suggestion recorded on an older L4 may already be solved by the L4 you have: check the L4 before reusing it\./u);
+  } finally {
+    useRevisionReader(null);
+    useEndpointImproveReader(null);
+    useEndpointImproveWriter(null);
   }
 });
 

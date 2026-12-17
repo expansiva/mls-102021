@@ -21,7 +21,7 @@ import {
   type EndpointFacts,
 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
 import { askUnit } from '/_102021_/l2/helpers/waves/waves.js';
-import type { ImproveArtifact, ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
+import { IMPROVE_PRIORITIES, type ImproveArtifact, type ImproveContribution, type ImprovePriority } from '/_102035_/l2/solution/improve/types.js';
 import { readImproveStore, writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
 import { improveSuggestionIdForReport } from '/_102035_/l2/solution/improve/model.js';
 
@@ -107,12 +107,16 @@ export function useEndpointImproveReader(reader: ((project: number, moduleName: 
 }
 
 /**
- * Requirement of each report that already has an open suggestion (`status: 'proposed'`).
- * A newer contribution overwrites title, motivation, priority and proposedChange of an existing suggestion, so a caller that already sees the key must not write it again.
+ * Requirement of each report that already has an open suggestion on the current L4 id (`status: 'proposed'`).
+ * A suggestion recorded on another id is not open: the stage may write the gap again on the current id.
+ * A newer contribution overwrites title, motivation, priority and proposedChange, so a caller that already sees the key must not write it again.
  */
 export async function openImproveKeys(project: number, moduleName: string): Promise<Set<string>> {
+  const read = await readL4Revision(project, moduleName);
   const artifact = await improveReader(project, moduleName);
-  const proposed = new Set(artifact.suggestions.filter(item => item.status === 'proposed').map(item => item.id));
+  const proposed = new Set(artifact.suggestions
+    .filter(item => item.status === 'proposed' && item.baseRevision === read.revision)
+    .map(item => item.id));
   const keys = new Set<string>();
   for (const report of artifact.reports) {
     if (proposed.has(improveSuggestionIdForReport(report.id))) keys.add(report.requirement);
@@ -344,6 +348,12 @@ export interface ModuleGapInput {
 export async function recordModuleGaps(input: ModuleGapInput): Promise<string | undefined> {
   const read = await readL4Revision(input.project, input.module);
   if (!read.revision) return read.reason;
+  let kept: Map<string, ImprovePriority>;
+  try {
+    kept = await suggestionPriorities(input.project, input.module);
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
   const seenAt = new Date().toISOString();
   const contributions: ImproveContribution[] = input.gaps.map(gap => ({
     moduleName: input.module,
@@ -354,7 +364,8 @@ export async function recordModuleGaps(input: ModuleGapInput): Promise<string | 
     cause: gap.name,
     title: gap.text,
     motivation: gap.text,
-    priority: 'should',
+    // The Improve merge writes the priority of the newest contribution. Keep the one already on this key.
+    priority: kept.get(gap.name) ?? 'should',
     // The gate has just confirmed in code that the L4 does not hold this name. Improve makes a suggestion only from a verified module gap.
     verificationStatus: 'verified',
     classification: 'moduleGap',
@@ -366,6 +377,18 @@ export async function recordModuleGaps(input: ModuleGapInput): Promise<string | 
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
+}
+
+/** Priority already stored for a requirement. The merge in 102035 replaces it with the incoming one. */
+async function suggestionPriorities(project: number, moduleName: string): Promise<Map<string, ImprovePriority>> {
+  const artifact = await improveReader(project, moduleName);
+  const out = new Map<string, ImprovePriority>();
+  for (const report of artifact.reports) {
+    const suggestion = artifact.suggestions.find(item => item.id === improveSuggestionIdForReport(report.id));
+    if (!suggestion || !(IMPROVE_PRIORITIES as readonly string[]).includes(suggestion.priority)) continue;
+    out.set(report.requirement, suggestion.priority);
+  }
+  return out;
 }
 
 /** One Improve row per missing name. A write failure is a note, and the route still stands. */
