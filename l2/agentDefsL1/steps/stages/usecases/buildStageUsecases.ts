@@ -692,7 +692,7 @@ export function renderMappedPackage(input: {
       lines.push('');
     }
   }
-  for (const routeId of input.requests ? [] : input.routeIds) {
+  for (const routeId of input.routeIds) {
     const route = input.routeById.get(routeId);
     if (!route) continue;
     lines.push(`route ${route.routeId}`);

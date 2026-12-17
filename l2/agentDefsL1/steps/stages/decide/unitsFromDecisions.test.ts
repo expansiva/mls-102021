@@ -1,11 +1,18 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
+import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { EndpointRequest4 } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
+import { readEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
+import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
 import { unitsFromDecisions, type DecisionCatalogFacts, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
-import type { StageFacts } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import { buildUsecaseCatalog, catalogBuildOf, type StageFacts } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 
 const FACTS: StageFacts = {
   errorsPath: 'l1/shelf/layer_3_domain/errors.defs.ts',
@@ -196,3 +203,111 @@ test('a business package lists the served request and a write publishes the rout
   assert.match(list?.package ?? '', /request desk\.listItems#list:Item/);
   assert.equal((list?.package ?? '').includes('save the row'), false);
 });
+
+function richFacts(): StageFacts {
+  return {
+    ...FACTS,
+    sessionActor: ['mdmId'],
+    ports: [{
+      path: 'l1/shelf/layer_2_application/ports/ItemPort.defs.ts',
+      port: 'ItemPort',
+      functions: [{ name: 'list', capability: 'list', params: [], returns: 'ItemRow[]', sentence: 'List the rows.' }],
+    }],
+    entities: [{
+      path: 'l1/shelf/layer_3_domain/entities/Item.defs.ts',
+      entityId: 'Item',
+      fields: [{ path: 'title', type: 'string', required: true, derived: false, indexed: false }],
+    }],
+  };
+}
+
+test('a scope package carries the grant text, the actor line, a port and the entity', () => {
+  const base = catalog();
+  base.facts = richFacts();
+  const units = unitsFromDecisions(base, [
+    request('desk.listItems#list:Item', []),
+  ], [decision('desk.listItems#list:Item', 'showItems', ['seeOwn'])]);
+  const scope = units.find(unit => unit.artifactType === 'l1ScopeUsecase');
+  const pack = scope?.package ?? '';
+  assert.match(pack, /scopeDescription: Rows of the session\./);
+  assert.match(pack, /appliesTo: clerk/);
+  assert.match(pack, /^sessionActor: mdmId$/m);
+  assert.match(pack, /^port ItemPort\.list$/m);
+  assert.match(pack, /^field Item\.title /m);
+  assert.match(pack, /An actor in appliesTo receives the filter\. An actor in passThroughFor receives visible = records\./);
+});
+
+test('an internal rule package carries the rule text, the actor line, a port and the entity', () => {
+  const base = catalog();
+  base.facts = richFacts();
+  const units = unitsFromDecisions(base, [
+    request('desk.listItems#list:Item', ['keepLabel']),
+    request('desk.listItems#list:Item~2', ['keepLabel']),
+  ], [
+    decision('desk.listItems#list:Item', 'showItems'),
+    decision('desk.listItems#list:Item~2', 'showOther'),
+  ]);
+  const rule = units.find(unit => unit.artifactType === 'l1RuleUsecase');
+  const pack = rule?.package ?? '';
+  assert.match(pack, /Keep the label\./);
+  assert.match(pack, /^sessionActor: mdmId$/m);
+  assert.match(pack, /^port ItemPort\.list$/m);
+  assert.match(pack, /^field Item\.title /m);
+  assert.match(pack, /request desk\.listItems#list:Item/);
+});
+
+test('scope and rule packages from the endpoint fixture are longer than a header', () => {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../endpoints/fixtures/frota');
+  const files = readTree(root);
+  const inventory = inventoryFromFiles(files);
+  const stage1 = files.filter(file => file.path.includes('/layer_3_domain/'));
+  const stage2 = files.filter(file => file.path.includes('/ports/'));
+  const plan = buildEndpointRequests(inventory, stage1, stage2);
+  const written = writeEndpointFiles(inventory.moduleName, plan, inventory.grants, stage1, stage2);
+  const requests = readEndpointRequests(written.map(file => ({ path: file.path, text: file.content })));
+  const catalogBuilt = buildUsecaseCatalog(inventory, stage1, stage2);
+  const stored = catalogBuildOf(catalogBuilt);
+  const decisions = requests.map((item, index) => ({
+    key: item.key,
+    kind: 'new',
+    usecase: `serve${index}`,
+    calls: [...item.mustCall],
+    reason: 'One use case for this request.',
+  }));
+  const units = unitsFromDecisions({
+    moduleName: stored.moduleName,
+    facts: stored.facts,
+    grants: stored.grants,
+    routes: catalogBuilt.routes,
+    rules: catalogBuilt.rules,
+    scopes: catalogBuilt.scopes,
+    derivedRuleIds: [],
+  }, requests, decisions);
+  const scopes = units.filter(unit => unit.artifactType === 'l1ScopeUsecase');
+  const rules = units.filter(unit => unit.artifactType === 'l1RuleUsecase');
+  assert.ok(scopes.length >= 1);
+  assert.ok(rules.length >= 1);
+  for (const unit of [...scopes, ...rules]) {
+    assert.ok((unit.package?.length ?? 0) > 1500, `${unit.name} package is ${unit.package?.length ?? 0}`);
+  }
+  const described = catalogBuilt.scopes.find(scope => scope.scopeDescription.length > 0);
+  assert.ok(described);
+  const packed = scopes.find(unit => unit.grant === described.grantId);
+  assert.match(packed?.package ?? '', new RegExp(described.scopeDescription.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')));
+});
+
+function readTree(root: string): DefsFile[] {
+  const out: DefsFile[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const full = path.join(dir, name);
+      if (statSync(full).isDirectory()) {
+        walk(full);
+        continue;
+      }
+      out.push({ path: path.relative(root, full).split(path.sep).join('/'), text: readFileSync(full, 'utf8') });
+    }
+  };
+  walk(root);
+  return out;
+}

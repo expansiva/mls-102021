@@ -127,6 +127,18 @@ export function unitsFromDecisions(
     }
     return keys;
   };
+  const requestsOf = (names: readonly string[]): EndpointRequest4[] => {
+    const out: EndpointRequest4[] = [];
+    const seen = new Set<string>();
+    for (const name of names) {
+      for (const request of groups.get(name)?.requests ?? []) {
+        if (seen.has(request.key)) continue;
+        seen.add(request.key);
+        out.push(request);
+      }
+    }
+    return out;
+  };
   const base = baseDependencies(catalogFacts.moduleName, catalogFacts.facts);
   const units: MappedUsecaseUnit[] = [];
 
@@ -137,11 +149,12 @@ export function unitsFromDecisions(
     const audience = scopeAudience(grantId, routeIds, routeById, grantById);
     const key = scopeUnitKey(grantId);
     const served = keysOf(callers);
+    const entity = scope?.entity ?? '';
     units.push({
       name: key,
       artifactType: 'l1ScopeUsecase',
       grant: grantId,
-      entity: scope?.entity ?? '',
+      entity,
       appliesTo: audience.appliesTo,
       passThroughFor: audience.passThroughFor,
       rules: { applies: [], calls: [] },
@@ -150,12 +163,27 @@ export function unitsFromDecisions(
       routes: routeIds,
       serves: served,
       dependencies: dependencyList(base, [], []),
-      package: header([
-        `scope ${key}`,
-        `grant: ${grantId}`,
-        `entity: ${scope?.entity ?? ''}`,
-        `serves: ${served.join(', ')}`,
-      ]),
+      package: renderMappedPackage({
+        facts: catalogFacts.facts,
+        entity,
+        header: [
+          `scope ${key}`,
+          `grant: ${grantId}`,
+          `title: ${scope?.title ?? ''}`,
+          `description: ${scope?.description ?? ''}`,
+          `entityRefs: ${(scope?.entityRefs ?? []).join(', ')}`,
+          `scopeDescription: ${scope?.scopeDescription ?? ''}`,
+          `entity: ${entity}`,
+          `appliesTo: ${audience.appliesTo.join(', ')}`,
+          `passThroughFor: ${audience.passThroughFor.join(', ')}`,
+          'An actor in appliesTo receives the filter. An actor in passThroughFor receives visible = records.',
+        ],
+        routeIds,
+        routeById,
+        applies: [],
+        called: [],
+        requests: requestsOf(callers).map(request => requestPack(request, ruleById)),
+      }),
     });
   }
 
@@ -174,12 +202,16 @@ export function unitsFromDecisions(
       routes: routeIds,
       serves: served,
       dependencies: base,
-      package: header([
-        `rule ${ruleId}`,
-        `entity: ${entity}`,
-        `reason: ${ruleById.get(ruleId)?.sentence ?? ''}`,
-        `serves: ${served.join(', ')}`,
-      ]),
+      package: renderMappedPackage({
+        facts: catalogFacts.facts,
+        entity,
+        header: [`rule ${ruleId}`, `entity: ${entity}`],
+        routeIds,
+        routeById,
+        applies: [{ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' }],
+        called: [],
+        requests: requestsOf(callers).map(request => requestPack(request, ruleById)),
+      }),
     });
   }
 
@@ -286,6 +318,4 @@ function requestPack(request: EndpointRequest4, ruleById: ReadonlyMap<string, Ca
   };
 }
 
-function header(lines: readonly string[]): string {
-  return lines.join('\n');
-}
+
