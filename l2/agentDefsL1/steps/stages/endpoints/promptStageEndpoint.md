@@ -7,6 +7,7 @@ The package gives the slices of this route. Each slice has a `key` the code alre
 
 Write only what the tool asks. Do not rename a slice. Do not write parameters, destinations, session paths, actors, paging, or a rule that is not in the candidate list.
 
+- The package also gives `contract`: the words the L2 wrote for this route (`jsdoc`: purpose, input, processing, output) and its input and output types. Where the L2 says how an input matches or what the route returns, write `purpose`, `filters[].how` and `interpretations` in those terms.
 - An actor restriction is only the scope named by `mustCall`. When `actorScope` says the whole organization, do not choose a rule that limits records to one actor.
 - The actor and the session (`session.*`) come from the platform `ctx`. They are not a gap.
 - Filtering in memory over a port list function is allowed. It is not a gap.

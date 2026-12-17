@@ -294,6 +294,10 @@ test('a right answer is accepted and plants the next route; the same signature i
   const job = JSON.parse(String(opened.step?.prompt)) as { unit: string };
   const ready = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), opened.step as mls.msg.AIAgentStep, 2);
   assert.equal(ready[0]?.type, 'prompt_ready');
+  const readyPrompt = ready[0] as { humanPrompt?: string };
+  assert.match(readyPrompt.humanPrompt ?? '', /"contract"/u);
+  assert.match(readyPrompt.humanPrompt ?? '', /The page and the code\./u, 'the Input of the L2 JSDoc is in the package');
+  assert.match(readyPrompt.humanPrompt ?? '', /"inputType"/u);
   const answered = withAnswer(opened.step as mls.msg.AIAgentStep, answerFor(job.unit));
   const after = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), answered, 3);
   const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');

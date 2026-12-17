@@ -391,6 +391,18 @@ function humanPrompt(route: EndpointRoutePlan, loaded: Loaded, job: EndpointJob)
 const ACTOR_SESSION = 'actor and session come from ctx';
 const WHOLE_ORGANIZATION = 'the whole organization: no actor restriction';
 
+/** What the L2 contract says about the route: its JSDoc and its input and output types. The slices carry the code part; this is the words of the contract. */
+function routeContract(routeId: string, loaded: Loaded): Record<string, unknown> {
+  const found = loaded.inventory.routes.find(item => item.routeId === routeId)?.route;
+  if (!found) return {};
+  return {
+    ...(found.jsdoc ? { jsdoc: { purpose: found.jsdoc.purpose ?? '', input: found.jsdoc.input ?? '', processing: found.jsdoc.processing ?? '', output: found.jsdoc.output ?? '' } } : {}),
+    inputType: found.input,
+    outputType: found.output,
+    rules: found.rules,
+  };
+}
+
 function packageOf(route: EndpointRoutePlan, loaded: Loaded): unknown {
   const linked = loaded.inventory.entities.map(item => ({
     entityId: item.entityId,
@@ -405,6 +417,7 @@ function packageOf(route: EndpointRoutePlan, loaded: Loaded): unknown {
     routeId: route.routeId,
     kind: route.kind,
     context: ACTOR_SESSION,
+    contract: routeContract(route.routeId, loaded),
     slices: route.requests.map(request => ({
       key: request.needId,
       entity: request.entity ?? '',
