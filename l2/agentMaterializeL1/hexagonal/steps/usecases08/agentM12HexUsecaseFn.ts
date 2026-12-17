@@ -1,16 +1,12 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseFn.ts" enhancement="_blank"/>
 
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_HEX_USECASE_FN_AGENT_NAME, clip, errorText, parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { m12PromptReady, m12ToolPayload, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { scheduleUsecaseJoinAgain } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseJoin.js';
-import { ANSWER_SCHEMA, ANSWER_TOOL, acceptUsecase, askUsecase, countUsecaseCall, gateCall, humanFor, loadUsecaseDefs } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { ANSWER_SCHEMA, ANSWER_TOOL, acceptUsecase, askUsecase, countUsecaseCall, gateCall, humanFor, loadUsecaseDefs, promptAlias, promptFor } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
-
-const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
 
 export function createAgent(): IAgentAsync {
   return {
@@ -39,7 +35,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     await countUsecaseCall(io, parsed.module, name);
     const human = await humanFor(io, parsed.project, parsed.module, name);
     return [m12PromptReady(context, parentStep, { ...step, prompt: name }, hookSequential, {
-      system: PROMPT,
+      system: promptFor(await promptAlias(io, parsed.module, name)),
       human,
       toolName: ANSWER_TOOL,
       toolDescription: 'Return the body of the use case, its helpers and the fields of the output the def does not explain.',

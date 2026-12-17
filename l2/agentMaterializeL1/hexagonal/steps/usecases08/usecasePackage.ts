@@ -85,6 +85,215 @@ export function usecasePackage(input: UsecasePackageInput): string {
   return parts.join('\n\n');
 }
 
+export const STAGE_USECASE_SCHEMA = '2026-12-17-l1-usecase-v2';
+
+export interface StageUsecaseField {
+  name: string;
+  type: string;
+  required: boolean;
+}
+
+export interface StageUsecaseDef {
+  schemaVersion: typeof STAGE_USECASE_SCHEMA;
+  artifactType: 'l1Usecase';
+  name: string;
+  description: string;
+  input: StageUsecaseField[];
+  output: StageUsecaseField[];
+  reads: Array<{ port: string; function: string; args: string[] }>;
+  writes: Array<{ port: string; function: string; fields: string[] }>;
+  rules: Array<{ rule: string; how: string }>;
+  access: Array<{ actor: string; how: string }>;
+  gaps: Array<{ name: string; text: string }>;
+  errors: Array<{ code: string; category: string; defaultTextEn: string; i18nKey?: string }>;
+  events: Array<{ name: string; on: string; entity: string }>;
+  transaction: boolean;
+  notGenerated?: boolean;
+}
+
+export function isStageUsecase(value: unknown): value is StageUsecaseDef {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return row.artifactType === 'l1Usecase' && row.schemaVersion === STAGE_USECASE_SCHEMA && typeof row.name === 'string';
+}
+
+const HTTP_STATUS = /\b(400|401|403|404|409|422|500|502)\b|status\s*:/u;
+const BUILTIN_TYPES = new Set(['Promise', 'Array', 'Record', 'Partial', 'Readonly', 'Pick', 'Omit', 'string', 'number', 'boolean']);
+
+function camel(name: string): string {
+  return name.charAt(0).toLowerCase() + name.slice(1);
+}
+
+interface FieldNode {
+  field?: StageUsecaseField;
+  children: Map<string, FieldNode>;
+}
+
+/** A name with dots is a path into the value: `details.name` is `{ details: { name } }`. An inner object is required when a field under it is. */
+function fieldLines(fields: readonly StageUsecaseField[]): string[] {
+  const root: FieldNode = { children: new Map() };
+  for (const field of fields) {
+    let node = root;
+    for (const part of field.name.split('.')) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(part)) throw new Error(`use case field ${field.name} is not a path of identifiers`);
+      let next = node.children.get(part);
+      if (!next) {
+        next = { children: new Map() };
+        node.children.set(part, next);
+      }
+      if (next.field) throw new Error(`use case field ${field.name} is both a value and the start of a path`);
+      node = next;
+    }
+    if (node.field || node.children.size > 0) throw new Error(`use case field ${field.name} is both a value and the start of a path`);
+    node.field = field;
+  }
+  return renderNode(root, '  ');
+}
+
+function requiredIn(node: FieldNode): boolean {
+  return node.field ? node.field.required : [...node.children.values()].some(requiredIn);
+}
+
+function renderNode(node: FieldNode, indent: string): string[] {
+  const lines: string[] = [];
+  for (const [name, child] of node.children) {
+    const optional = requiredIn(child) ? '' : '?';
+    if (child.field) {
+      lines.push(`${indent}${name}${optional}: ${child.field.type};`);
+      continue;
+    }
+    lines.push(`${indent}${name}${optional}: {`, ...renderNode(child, `${indent}  `), `${indent}};`);
+  }
+  return lines;
+}
+
+function typeNames(fields: readonly StageUsecaseField[]): string[] {
+  const found = new Set<string>();
+  for (const field of fields) {
+    for (const match of field.type.matchAll(/\b[A-Z][A-Za-z0-9]*\b/gu)) {
+      const name = match[0] ?? '';
+      if (name && !BUILTIN_TYPES.has(name)) found.add(name);
+    }
+  }
+  return [...found].sort();
+}
+
+/** The head the code writes for a stage use case. The model writes the JSDoc and the statements. */
+export function emitStageUsecaseFile(def: StageUsecaseDef, project: number, moduleName: string, body: string, helpers: string): string {
+  const folder = `l1/${moduleName}/layer_2_application/usecases`;
+  const entities = typeNames([...def.input, ...def.output]).filter(name => name !== 'SessionActor');
+  const actor = typeNames([...def.input, ...def.output]).includes('SessionActor');
+  const lines = [
+    `/// <mls fileReference="_${project}_/${folder}/${def.name}.ts" enhancement="_blank"/>`,
+    '',
+    `import type { Ports${actor ? ', SessionActor' : ''} } from '/_${project}_/l1/${moduleName}/layer_2_application/ports/Ports.js';`,
+    ...entities.map(name => `import type { ${name} } from '/_${project}_/l1/${moduleName}/layer_3_domain/entities/${name}.js';`),
+    '',
+    `export interface ${def.name}Input {`,
+    ...fieldLines(def.input),
+    '}',
+    '',
+    `export interface ${def.name}Output {`,
+    ...fieldLines(def.output),
+    '}',
+    '',
+    `export async function ${camel(def.name)}(input: ${def.name}Input, ports: Ports): Promise<${def.name}Output> {`,
+    body,
+    '}',
+    '',
+  ];
+  if (helpers.trim()) lines.push(helpers.trim(), '');
+  return lines.join('\n');
+}
+
+/** The function left when the compiler refused four times. It throws the declared error and names the reason. */
+export function emitStageNotGenerated(def: StageUsecaseDef, project: number, moduleName: string, reason: string): string {
+  const declared = def.errors[0] ?? { code: 'USECASE_NOT_DEFINED', defaultTextEn: 'This use case is not defined.' };
+  const body = [
+    '  throw Object.assign(new Error(' + JSON.stringify(declared.defaultTextEn) + '), {',
+    `    code: ${JSON.stringify(declared.code)},`,
+    `    reason: ${JSON.stringify(reason)},`,
+    '  });',
+  ].join('\n');
+  return emitStageUsecaseFile(def, project, moduleName, body, '');
+}
+
+export interface StagePackageInput {
+  def: StageUsecaseDef;
+  project: number;
+  moduleName: string;
+  /** L4 ontology text of each entity the use case reads or writes, by entity id. */
+  l4ByEntity: Readonly<Record<string, string>>;
+  rulesText: string;
+  /** Port `.ts` the code already wrote, by file name. */
+  portsTs: Readonly<Record<string, string>>;
+  /** M1 types (the entity and the errors). */
+  domainTs: Readonly<Record<string, string>>;
+  errorsTs: string;
+}
+
+/** Entities named by the ports the use case reads or writes (`TicketPort` → `Ticket`). */
+export function stageEntitiesOf(def: StageUsecaseDef, portsByArtifact: Readonly<Record<string, string>>): string[] {
+  const ids = [...def.reads, ...def.writes].map(item => item.port);
+  return [...new Set(ids.map(id => portsByArtifact[id] ?? id.replace(/Port$/u, '')))].sort();
+}
+
+/**
+ * What the model receives for one stage use case: the def, the whole L4 of the entities it touches,
+ * the rules, the port text, the M1 types and the errors. The head is already written.
+ */
+export function stageUsecasePackage(input: StagePackageInput): string {
+  const { def } = input;
+  const entities = Object.keys(input.l4ByEntity).sort();
+  const missing = entities.filter(entity => !input.l4ByEntity[entity]?.trim());
+  if (missing.length) throw new Error(`the L4 of ${missing.join(', ')} is not in the module: ${def.name} cannot be written`);
+  const head = emitStageUsecaseFile(def, input.project, input.moduleName, `  ${BODY_MARK}`, '');
+  const parts = [
+    section('Use case', `${def.name}: ${def.description}\ntransaction: ${def.transaction ? 'write' : 'read'}`),
+    section('Def', `\`\`\`json\n${JSON.stringify(def, null, 2)}\n\`\`\``),
+    section('L4 of the entities', entities.map(entity => `## ${entity}\n\`\`\`ts\n${input.l4ByEntity[entity]!.trim()}\n\`\`\``).join('\n\n') || '(none)'),
+    section('Rules', input.rulesText.trim() || '(none)'),
+    section('Ports', Object.entries(input.portsTs).map(([name, text]) => `## ${name}\n\`\`\`ts\n${text.trim()}\n\`\`\``).join('\n\n') || '(none)'),
+    section('Types', Object.entries(input.domainTs).map(([name, text]) => `## ${name}\n\`\`\`ts\n${text.trim()}\n\`\`\``).join('\n\n') || '(none)'),
+    section('Errors', input.errorsTs.trim() ? `\`\`\`ts\n${input.errorsTs.trim()}\n\`\`\`` : '(none)'),
+    section('Head of the file (written by the code; you write the JSDoc and the body)', `\`\`\`ts\n${head.trim()}\n\`\`\``),
+    section('What you return', 'The tool `writeUsecase`: `body` (the JSDoc and the statements of the function), `helpers` (or an empty text) and `unexplained` (an empty list).'),
+  ];
+  return parts.join('\n\n');
+}
+
+function jsDocOf(body: string): string | null {
+  const match = /^\s*\/\*\*([\s\S]*?)\*\//u.exec(body);
+  return match ? match[1] ?? '' : null;
+}
+
+/**
+ * The conference of a stage answer, before the compiler.
+ * The JSDoc is in English and cites every rule and every gap. A gap throws that error and returns nothing.
+ * The body never carries an HTTP status. A write uses the transaction of the context.
+ */
+export function checkStageUsecase(def: StageUsecaseDef, answer: UsecaseAnswer): string[] {
+  const errors: string[] = [];
+  const text = `${answer.body}\n${answer.helpers}`;
+  if (!answer.body.trim()) errors.push('the body is empty');
+  const doc = jsDocOf(answer.body);
+  if (doc === null) errors.push('the body has no JSDoc: say what the function does and what it does not do');
+  else {
+    if (/[^\n\r\t\x20-\x7E]/u.test(doc)) errors.push('the JSDoc is not in English');
+    for (const rule of def.rules) if (!doc.includes(rule.rule)) errors.push(`the JSDoc does not cite the rule ${rule.rule}`);
+    for (const gap of def.gaps) if (!doc.includes(gap.name)) errors.push(`the JSDoc does not cite the gap ${gap.name}`);
+  }
+  if (HTTP_STATUS.test(text)) errors.push('a use case returns a business error, never an HTTP status');
+  if (def.gaps.length) {
+    if (/\breturn\b/u.test(answer.body)) errors.push('a gap returns the declared error and no partial output');
+    for (const gap of def.gaps) {
+      if (!answer.body.includes(gap.name)) errors.push(`the gap ${gap.name} does not throw its declared error`);
+    }
+  }
+  if (def.writes.length && !/\bports\.transaction\s*\(/u.test(text)) errors.push('a write uses the transaction of the context (`ports.transaction`)');
+  return errors;
+}
+
 export const ANSWER_TOOL = 'writeUsecase';
 export const ANSWER_SCHEMA = {
   type: 'object',

@@ -20,3 +20,10 @@ The package gives the def of the use case. Do what the def says and nothing more
 If the def does not explain how to get a value of the `output` (no read gives it, no `computes` says how), do not make it up: write the name of that field in `unexplained` and keep the body to what the def does explain. The use case then stops and the def is the one that gets fixed.
 
 A refusal is called, not returned. No `console`, no `process`, no `fetch`, no dates or randoms the def did not ask for, no `try` that hides an error. Text of messages in English.
+
+When the def is the stage shape (`name`, `rules`, `access`, `gaps`, `reads[].port`):
+- The body starts with a JSDoc in English. It says what the function does and what it does not do (a read, or a write). It names every `rules[].rule` and every `gaps[].name`.
+- A gap throws the declared error and returns nothing. No partial object.
+- Throw a business error (`code` and message). Never an HTTP status and never a `status` field.
+- A write runs inside `ports.transaction(...)`. That call uses the transaction already on the context, or opens one. A read does not open a transaction.
+- Call only the ports the def names. The actor is `ports.sessionActor`.

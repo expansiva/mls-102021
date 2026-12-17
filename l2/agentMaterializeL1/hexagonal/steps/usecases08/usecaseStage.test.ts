@@ -1,0 +1,209 @@
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecaseStage.test.ts" enhancement="_blank"/>
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import type { DomainEntityData, DomainError } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import type { StagePortDefinition, StagePortsIndex } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
+import { USECASE_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
+import { emitDomainEntity, emitDomainErrors } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
+import { emitStagePort, emitStagePortsIndex } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
+import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
+import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
+import { acceptUsecase, promptAlias, promptFor, useRealUsecaseCompiler, useUsecaseCompiler, usecaseWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { checkStageUsecase, emitStageUsecaseFile, type StageUsecaseDef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+
+const PROJECT = 102096;
+const here = dirname(fileURLToPath(import.meta.url));
+
+const ONTOLOGY = `export const ticketDeskEntityTicket = {
+  "entityId": "Ticket",
+  "record": { "fields": {
+    "id": { "type": "uuid", "required": true, "description": "Identifier." },
+    "version": { "type": "integer", "required": true, "description": "Version." },
+    "title": { "type": "string", "required": true, "description": "Title." }
+  } }
+} as const;
+`;
+
+const RULES = `export const definition = { "rules": { "titleRequired": "The title is present." } } as const;\n`;
+
+function parse(content: string): Record<string, unknown> {
+  const start = content.indexOf('= {');
+  const end = content.lastIndexOf(' as const');
+  return JSON.parse(content.slice(start + 2, end)) as Record<string, unknown>;
+}
+
+function stageDef(name: string, patch: Partial<StageUsecaseDef>): StageUsecaseDef {
+  return {
+    schemaVersion: USECASE_SCHEMA,
+    artifactType: 'l1Usecase',
+    name,
+    description: name,
+    dependencies: [],
+    input: [{ name: 'id', type: 'string', required: true }],
+    output: [{ name: 'ticket', type: 'Ticket', required: true }],
+    reads: [{ port: 'TicketPort', function: 'read_byId', args: ['input.id'] }],
+    writes: [],
+    rules: [],
+    access: [{ actor: 'clerk', how: 'The clerk comes from the session.' }],
+    gaps: [],
+    errors: [{ code: 'NOT_FOUND', category: 'notFound', defaultTextEn: 'Not found.', i18nKey: 'ticketDesk.errors.NOT_FOUND' }],
+    events: [],
+    transaction: false,
+    ...patch,
+  } as StageUsecaseDef;
+}
+
+function files(): Record<string, string> {
+  const stored: Record<string, string> = {};
+  for (const file of ticketDeskFiles(PROJECT)) {
+    stored[`${file.folder}/${file.shortName}.defs.ts`] = file.content;
+  }
+  const entity = parse(stored[`${STAGE_MODULE}/layer_3_domain/entities/Ticket.defs.ts`] ?? '') as { moduleName: string; artifactId: string; data: DomainEntityData };
+  const port = parse(stored[`${STAGE_MODULE}/layer_2_application/ports/TicketPort.defs.ts`] ?? '') as unknown as StagePortDefinition;
+  port.data.functions.push({
+    name: 'update',
+    capability: 'update',
+    params: [
+      { name: 'id', type: 'string' },
+      { name: 'expectedVersion', type: 'number' },
+      { name: 'patch', type: 'Partial<Row>' },
+    ],
+    returns: 'Row',
+    sentence: 'Writes the fields of one ticket.',
+  });
+  const index = parse(stored[`${STAGE_MODULE}/layer_2_application/ports/Ports.defs.ts`] ?? '') as unknown as StagePortsIndex;
+  const errors = parse(stored[`${STAGE_MODULE}/layer_3_domain/errors.defs.ts`] ?? '') as { data: { errors: DomainError[] } };
+  stored[`${STAGE_MODULE}/layer_3_domain/entities/Ticket.ts`] = emitDomainEntity({
+    project: PROJECT, moduleName: entity.moduleName, artifactId: entity.artifactId, data: entity.data, ontology: parse(ONTOLOGY),
+  });
+  stored[`${STAGE_MODULE}/layer_3_domain/errors.ts`] = emitDomainErrors(PROJECT, STAGE_MODULE, errors.data.errors);
+  stored[`${STAGE_MODULE}/layer_2_application/ports/TicketPort.ts`] = emitStagePort(port, PROJECT);
+  stored[`${STAGE_MODULE}/layer_2_application/ports/Ports.ts`] = emitStagePortsIndex(index, PROJECT);
+  stored[`l4/${STAGE_MODULE}/ontology/Ticket.defs.ts`] = ONTOLOGY;
+  stored[`l4/${STAGE_MODULE}/rules.defs.ts`] = RULES;
+  const read = stageDef('ReadTicket', {});
+  const save = stageDef('SaveTicket', {
+    description: 'Save the title of one ticket.',
+    input: [
+      { name: 'id', type: 'string', required: true },
+      { name: 'version', type: 'number', required: true },
+      { name: 'title', type: 'string', required: true },
+    ],
+    reads: [],
+    writes: [{ port: 'TicketPort', function: 'update', fields: ['title'] }],
+    transaction: true,
+  });
+  for (const def of [read, save]) {
+    stored[`${STAGE_MODULE}/layer_2_application/usecases/${def.name}.defs.ts`] = `export const definition = ${JSON.stringify(def)} as const;\n`;
+  }
+  return stored;
+}
+
+function withGap(stored: Record<string, string>): void {
+  const gap = stageDef('HoldTicket', {
+    description: 'The shelf limit is not defined.',
+    output: [],
+    reads: [],
+    gaps: [{ name: 'l4Gap.shelf', text: 'The shelf limit is not defined.' }],
+    errors: [{ code: 'l4Gap.shelf', category: 'unavailable', defaultTextEn: 'The shelf limit is not defined.', i18nKey: 'ticketDesk.errors.l4Gap.shelf' }],
+  });
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/${gap.name}.defs.ts`] = `export const definition = ${JSON.stringify(gap)} as const;\n`;
+}
+
+const answer = (body: string) => ({ body, helpers: '', unexplained: [] as string[] });
+
+const READ_BODY = `/**
+ * Reads one ticket by id. It does not change the ticket.
+ */
+const found = await ports.ticket.read_byId(input.id);
+if (!found) throw Object.assign(new Error('Not found.'), { code: 'NOT_FOUND' });
+return { ticket: found };`;
+
+const SAVE_BODY = `/**
+ * Saves the title of one ticket. It does not close the ticket.
+ */
+const ticket = await ports.transaction(async (bound) => bound.ticket.update(input.id, input.version, { title: input.title }));
+return { ticket };`;
+
+const GAP_BODY = `/**
+ * Does not read or write a ticket. The shelf limit is a gap: l4Gap.shelf.
+ */
+throw Object.assign(new Error('The shelf limit is not defined.'), { code: 'l4Gap.shelf' });`;
+
+void test('d1_495 s1: the prompt header is code, in English, and names no module', () => {
+  const prompt = readFileSync(join(here, 'prompt.md'), 'utf8');
+  const header = prompt.split('\n').slice(0, 3).join('\n');
+  assert.match(header, /<!-- modelType: code -->/);
+  assert.equal(/ticketDesk|manutencao|frota/iu.test(prompt), false);
+  assert.match(promptFor('code'), /<!-- modelType: code -->/);
+  assert.match(promptFor('reasoning'), /<!-- modelType: reasoning -->/);
+});
+
+void test('d1_495 s1: a read and a write of the ticket desk compile, and the next round asks nothing', async () => {
+  useRealUsecaseCompiler();
+  const io = memoryIo(files());
+  const read = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'ReadTicket', answer(READ_BODY), []);
+  assert.deepEqual(read.problems, [], read.problems.join('\n'));
+  assert.equal(read.outcome, 'accepted');
+  const save = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'SaveTicket', answer(SAVE_BODY), []);
+  assert.deepEqual(save.problems, [], save.problems.join('\n'));
+  assert.equal(save.outcome, 'accepted');
+  assert.match(io.files[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`] ?? '', /ports\.transaction/);
+  const again = await usecaseWork(io, STAGE_MODULE, false);
+  assert.equal(again.filter(row => row.pending).length, 0);
+});
+
+void test('d1_495 s1: a JSDoc that misses a rule is refused, and an HTTP status is refused', () => {
+  const ruled = stageDef('SaveTicket', { rules: [{ rule: 'titleRequired', how: 'The title is present.' }] });
+  const missing = checkStageUsecase(ruled, answer(`/**\n * Saves a title.\n */\nreturn { ticket: { id: input.id, version: input.version, title: input.title } };`));
+  assert.ok(missing.some(line => line.includes('titleRequired')));
+  const status = checkStageUsecase(stageDef('ReadTicket', {}), answer(`${READ_BODY}\nthrow Object.assign(new Error('missing'), { status: 404 });`));
+  assert.ok(status.some(line => /HTTP status/u.test(line)));
+});
+
+void test('d1_495 s1: a gap throws the declared error and returns nothing', async () => {
+  useRealUsecaseCompiler();
+  const stored = files();
+  withGap(stored);
+  const io = memoryIo(stored);
+  const partial = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'HoldTicket', answer(`${GAP_BODY}\nreturn { ticket: { id: input.id, version: 1, title: '' } };`), []);
+  assert.equal(partial.outcome, 'repair');
+  assert.ok(partial.problems.some(line => /partial output/u.test(line)));
+  const held = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'HoldTicket', answer(GAP_BODY), []);
+  assert.deepEqual(held.problems, [], held.problems.join('\n'));
+  assert.match(io.files[`${STAGE_MODULE}/layer_2_application/usecases/HoldTicket.ts`] ?? '', /l4Gap\.shelf/);
+});
+
+void test('d1_495 s1: two tsc refusals select reasoning, and the fourth writes the declared error', async () => {
+  useUsecaseCompiler(() => 'usecases/ReadTicket.ts(1,1): error TS2322: Type number is not assignable to type string.');
+  const io = memoryIo(files());
+  const aliases: Array<'code' | 'reasoning'> = [];
+  for (let call = 0; call < 4; call += 1) {
+    aliases.push(await promptAlias(io, STAGE_MODULE, 'ReadTicket'));
+    await acceptUsecase(io, PROJECT, STAGE_MODULE, 'ReadTicket', answer(READ_BODY), []);
+  }
+  assert.deepEqual(aliases, ['code', 'code', 'reasoning', 'reasoning']);
+  const written = io.files[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.ts`] ?? '';
+  assert.match(written, /NOT_FOUND/);
+  assert.match(written, /TS2322/);
+  const again = await usecaseWork(io, STAGE_MODULE, false);
+  assert.equal(again.find(row => row.name === 'ReadTicket')?.pending, false);
+  useRealUsecaseCompiler();
+});
+
+void test('d1_495 s1: a field name with dots becomes a nested type, and an object under which a field is required is required', () => {
+  const def = stageDef('readNested', {
+    input: [{ name: 'id', type: 'string', required: true }, { name: 'details.ext.counter', type: 'number', required: false }],
+    output: [{ name: 'details.ext.counter', type: 'number', required: true }, { name: 'details.note', type: 'string', required: false }],
+  });
+  const source = emitStageUsecaseFile(def, PROJECT, STAGE_MODULE, '  throw new Error(\'x\');', '');
+  assert.match(source, /export interface readNestedInput \{\n {2}id: string;\n {2}details\?: \{\n {4}ext\?: \{\n {6}counter\?: number;/u);
+  assert.match(source, /export interface readNestedOutput \{\n {2}details: \{\n {4}ext: \{\n {6}counter: number;\n {4}\};\n {4}note\?: string;/u);
+  assert.equal(source.includes('details.ext'), false);
+  assert.throws(() => emitStageUsecaseFile(stageDef('clash', { input: [{ name: 'a', type: 'string', required: true }, { name: 'a.b', type: 'string', required: true }] }), PROJECT, STAGE_MODULE, '', ''), /both a value and the start of a path/u);
+});

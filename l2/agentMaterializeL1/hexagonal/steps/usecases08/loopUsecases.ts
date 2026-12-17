@@ -1,5 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.ts" enhancement="_blank"/>
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { ATTEMPTS_PER_UNIT, askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
@@ -10,12 +12,24 @@ import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitt
 import { derivedFieldRefs, parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { checkUsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.js';
-import { ANSWER_TOOL, readUsecaseAnswer, refusalTexts, usecasePackage, type UsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+import { ANSWER_TOOL, checkStageUsecase, emitStageNotGenerated, emitStageUsecaseFile, isStageUsecase, readUsecaseAnswer, refusalTexts, stageEntitiesOf, stageUsecasePackage, usecasePackage, type StageUsecaseDef, type UsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 export { ANSWER_SCHEMA, ANSWER_TOOL } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 export const MAX_PARALLEL = 10;
-export const MAX_WAVES = 3;
+/** Four waves so the 4th tsc refusal of a stage use case still runs. */
+export const MAX_WAVES = 4;
+/** tsc refusals on one stage use case. The 3rd call uses `reasoning`; the 4th refusal is `notGenerated`. */
+export const COMPILE_STOP = 4;
+export const COMPILE_REASONING_AFTER = 2;
+
+const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
+
+/** The fan-out child picks the alias. Two tsc refusals of a stage use case select `reasoning`. */
+export function promptFor(alias: 'code' | 'reasoning'): string {
+  if (alias === 'code') return PROMPT;
+  return PROMPT.replace('<!-- modelType: code -->', '<!-- modelType: reasoning -->');
+}
 /** The cost ceiling of a round, in USD, when the command gives none. */
 export const DEFAULT_MAX_COST = 3;
 export const PROGRESS_TITLE = '{{completed}}/{{total}} use cases, failed {{failed}}';
@@ -34,6 +48,10 @@ export interface UnitFile {
   unexplained: string[];
   cost: number;
   model: string;
+  /** tsc refusals of a stage use case. Absent on the older record. */
+  compileAttempts?: number;
+  /** Set when the 4th tsc refusal wrote the declared error. The report shows it. */
+  reportNote?: string;
 }
 
 export interface RunFile {
@@ -58,15 +76,19 @@ async function readJson<T>(io: EndpointsIo, ref: string): Promise<T | null> {
 const writeJson = (io: EndpointsIo, ref: string, value: unknown): Promise<void> => io.write(ref, `${JSON.stringify(value, null, 2)}\n`);
 
 export interface UsecaseDefs {
-  defs: Map<string, { def: L1UsecaseDef; hash: string }>;
+  defs: Map<string, { def: L1UsecaseDef | StageUsecaseDef; hash: string }>;
 }
 
 export async function loadUsecaseDefs(io: EndpointsIo, moduleName: string): Promise<UsecaseDefs> {
-  const defs = new Map<string, { def: L1UsecaseDef; hash: string }>();
+  const defs = new Map<string, { def: L1UsecaseDef | StageUsecaseDef; hash: string }>();
   for (const ref of (await io.list(`${moduleName}/layer_2_application/usecases`)).filter(item => item.endsWith('.defs.ts'))) {
     const text = await io.read(ref);
-    const def = parseDefsText(text ?? '') as L1UsecaseDef | null;
-    if (def?.artifactType === 'l1Usecase') defs.set(def.usecaseId, { def, hash: packageHash(JSON.stringify(def)) });
+    const parsed = parseDefsText(text ?? '');
+    if (isStageUsecase(parsed)) defs.set(parsed.name, { def: parsed, hash: packageHash(JSON.stringify(parsed)) });
+    else {
+      const def = parsed as L1UsecaseDef | null;
+      if (def?.artifactType === 'l1Usecase' && def.usecaseId) defs.set(def.usecaseId, { def, hash: packageHash(JSON.stringify(def)) });
+    }
   }
   return { defs };
 }
@@ -149,10 +171,20 @@ export async function unitCounts(io: EndpointsIo, moduleName: string, name: stri
 }
 
 export async function askUsecase(io: EndpointsIo, moduleName: string, name: string): Promise<'ask' | 'waiting' | 'exhausted'> {
-  const counts = await unitCounts(io, moduleName, name);
-  if (!counts) return 'ask';
-  const verdict = askUnit(counts);
+  const found = (await loadUsecaseDefs(io, moduleName)).defs.get(name);
+  if (!found) return 'ask';
+  const unit = await readUnit(io, moduleName, name, found.hash);
+  const cap = isStageUsecase(found.def) && (unit.compileAttempts ?? 0) > 0 ? COMPILE_STOP : ATTEMPTS_PER_UNIT;
+  const verdict = askUnit(waveUnit(name, unit), cap);
   return verdict.ask ? 'ask' : verdict.why;
+}
+
+/** `reasoning` after two tsc refusals of this stage use case. The first two calls stay on `code`. */
+export async function promptAlias(io: EndpointsIo, moduleName: string, name: string): Promise<'code' | 'reasoning'> {
+  const found = (await loadUsecaseDefs(io, moduleName)).defs.get(name);
+  if (!found || !isStageUsecase(found.def)) return 'code';
+  const unit = await readUnit(io, moduleName, name, found.hash);
+  return (unit.compileAttempts ?? 0) >= COMPILE_REASONING_AFTER ? 'reasoning' : 'code';
 }
 
 export async function countUsecaseCall(io: EndpointsIo, moduleName: string, name: string): Promise<void> {
@@ -240,7 +272,9 @@ export async function humanFor(io: EndpointsIo, project: number, moduleName: str
   const found = (await loadUsecaseDefs(io, moduleName)).defs.get(name);
   if (!found) throw new Error(`${name} is not a use case def of ${moduleName}`);
   const facts = await moduleFacts(io, project, moduleName);
-  const text = usecasePackage({ def: found.def, project, moduleName, ports: facts.ports, events: facts.events, rules: facts.rules, fields: facts.fields, userLanguage: facts.userLanguage });
+  const text = isStageUsecase(found.def)
+    ? await stageText(io, project, moduleName, found.def)
+    : usecasePackage({ def: found.def, project, moduleName, ports: facts.ports, events: facts.events, rules: facts.rules, fields: facts.fields, userLanguage: facts.userLanguage });
   const unit = await readUnit(io, moduleName, name, found.hash);
   if (unit.status !== 'repair' || !unit.problems.length) return text;
   return `${text}\n\n# ${REPAIR_HEAD}\n${unit.problems.join('\n')}\n\n# The previous body\n\`\`\`ts\n${unit.body}\n\`\`\`\n\n# The previous helpers\n\`\`\`ts\n${unit.helpers}\n\`\`\``;
@@ -268,6 +302,104 @@ export function traceCost(trace: readonly string[]): { model: string; cost: numb
   return found;
 }
 
+interface StageBundle {
+  l4ByEntity: Record<string, string>;
+  rulesText: string;
+  portsTs: Record<string, string>;
+  domainTs: Record<string, string>;
+  errorsTs: string;
+  siblings: Array<{ rel: string; text: string }>;
+  entities: string[];
+}
+
+async function stageBundle(io: EndpointsIo, moduleName: string, def: StageUsecaseDef): Promise<StageBundle> {
+  const portsByArtifact: Record<string, string> = {};
+  const portsTs: Record<string, string> = {};
+  const siblings: Array<{ rel: string; text: string }> = [];
+  for (const ref of (await io.list(`${moduleName}/layer_2_application/ports`)).filter(item => item.endsWith('Port.defs.ts'))) {
+    const parsed = parseDefsText((await io.read(ref)) ?? '') as { artifactId?: string; data?: { entity?: string } } | null;
+    if (parsed?.artifactId && parsed.data?.entity) portsByArtifact[parsed.artifactId] = parsed.data.entity;
+    const tsRef = ref.replace(/\.defs\.ts$/u, '.ts');
+    const ts = await io.read(tsRef);
+    if (ts !== null) {
+      const fileName = tsRef.split('/').pop() ?? tsRef;
+      portsTs[fileName] = ts;
+      siblings.push({ rel: tsRef.slice(`${moduleName}/`.length), text: ts });
+    }
+  }
+  const indexRef = `${moduleName}/layer_2_application/ports/Ports.ts`;
+  const index = await io.read(indexRef);
+  if (index !== null) {
+    portsTs['Ports.ts'] = index;
+    siblings.push({ rel: 'layer_2_application/ports/Ports.ts', text: index });
+  }
+  const entities = stageEntitiesOf(def, portsByArtifact);
+  const l4ByEntity: Record<string, string> = {};
+  const domainTs: Record<string, string> = {};
+  for (const entity of entities) {
+    l4ByEntity[entity] = (await io.read(`l4/${moduleName}/ontology/${entity}.defs.ts`)) ?? '';
+    const domainRef = `${moduleName}/layer_3_domain/entities/${entity}.ts`;
+    const domain = await io.read(domainRef);
+    if (domain !== null) {
+      domainTs[`${entity}.ts`] = domain;
+      siblings.push({ rel: `layer_3_domain/entities/${entity}.ts`, text: domain });
+    }
+  }
+  const errorsTs = (await io.read(`${moduleName}/layer_3_domain/errors.ts`)) ?? '';
+  if (errorsTs) siblings.push({ rel: 'layer_3_domain/errors.ts', text: errorsTs });
+  const rulesText = (await io.read(`l4/${moduleName}/rules.defs.ts`)) ?? '';
+  return { l4ByEntity, rulesText, portsTs, domainTs, errorsTs, siblings, entities };
+}
+
+async function stageText(io: EndpointsIo, project: number, moduleName: string, def: StageUsecaseDef): Promise<string> {
+  const bundle = await stageBundle(io, moduleName, def);
+  return stageUsecasePackage({
+    def, project, moduleName,
+    l4ByEntity: bundle.l4ByEntity,
+    rulesText: bundle.rulesText,
+    portsTs: bundle.portsTs,
+    domainTs: bundle.domainTs,
+    errorsTs: bundle.errorsTs,
+  });
+}
+
+async function acceptStage(
+  io: EndpointsIo,
+  project: number,
+  moduleName: string,
+  name: string,
+  def: StageUsecaseDef,
+  hash: string,
+  base: UnitFile,
+  answer: UsecaseAnswer,
+  refuse: (problems: string[], answer?: UsecaseAnswer) => Promise<AcceptResult>,
+): Promise<AcceptResult> {
+  void hash;
+  const conferred = checkStageUsecase(def, answer);
+  if (conferred.length) return refuse(conferred, answer);
+  const bundle = await stageBundle(io, moduleName, def);
+  const absent = bundle.entities.filter(entity => !bundle.domainTs[`${entity}.ts`]);
+  if (absent.length) return refuse([`the type of ${absent.join(', ')} is not written yet`], answer);
+  const source = emitStageUsecaseFile(def, project, moduleName, answer.body, answer.helpers);
+  const errors = compiler({ project, moduleName, usecaseRel: `layer_2_application/usecases/${name}.ts`, source, siblings: bundle.siblings });
+  if (errors) {
+    const compileAttempts = (base.compileAttempts ?? 0) + 1;
+    const problems = errors.split('\n').filter(Boolean);
+    if (compileAttempts >= COMPILE_STOP) {
+      const reason = problems.join(' ');
+      const reportNote = `notGenerated: ${name}: ${reason}`;
+      await io.write(usecaseFileRef(moduleName, name), emitStageNotGenerated(def, project, moduleName, reason));
+      await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems: [], compileAttempts, reportNote, body: answer.body, helpers: answer.helpers });
+      return { outcome: 'accepted', attempts: base.attempts, problems: [reportNote] };
+    }
+    await writeJson(io, unitRef(moduleName, name), { ...base, status: 'repair', problems, compileAttempts, body: answer.body, helpers: answer.helpers });
+    return { outcome: 'repair', attempts: base.attempts, problems };
+  }
+  await io.write(usecaseFileRef(moduleName, name), source);
+  await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems: [], body: answer.body, helpers: answer.helpers, compileAttempts: base.compileAttempts ?? 0 });
+  return { outcome: 'accepted', attempts: base.attempts, problems: [] };
+}
+
 /**
  * The answer of one use case: read, conferred by code, joined, compiled; the file is written only when all of it holds. A problem is kept with its exact text for the repair.
  * An answer that names a field the def does not explain STOPS the unit (the def is what gets fixed), it is not repaired.
@@ -290,6 +422,7 @@ export async function acceptUsecase(io: EndpointsIo, project: number, moduleName
     await writeJson(io, unitRef(moduleName, name), { ...base, status: 'stopped', problems, unexplained: answer.unexplained, body: answer.body, helpers: answer.helpers });
     return { outcome: 'stopped', attempts: base.attempts, problems };
   }
+  if (isStageUsecase(found.def)) return acceptStage(io, project, moduleName, name, found.def, found.hash, base, answer, refuse);
   const conferred = checkUsecaseAnswer(found.def, answer, await derivedFieldRefs(io, moduleName));
   if (conferred.length) return refuse(conferred, answer);
   const facts = await moduleFacts(io, project, moduleName);
@@ -309,7 +442,8 @@ export async function repairList(io: EndpointsIo, moduleName: string): Promise<{
   const repair: string[] = [];
   for (const [name, { hash }] of [...defs].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
     const unit = await readUnit(io, moduleName, name, hash);
-    lines.push(`${name}: ${unit.status} (calls ${unit.calls}, answers ${unit.attempts}, cost ${unit.cost.toFixed(4)})${unit.problems.length && unit.status !== 'accepted' ? `\n    ${unit.problems.join('\n    ')}` : ''}`);
+    const note = unit.reportNote ? `\n    ${unit.reportNote}` : '';
+    lines.push(`${name}: ${unit.status} (calls ${unit.calls}, answers ${unit.attempts}, cost ${unit.cost.toFixed(4)})${unit.problems.length && unit.status !== 'accepted' ? `\n    ${unit.problems.join('\n    ')}` : ''}${note}`);
     if (unit.status === 'repair' && unit.attempts < ATTEMPTS_PER_UNIT) repair.push(name);
   }
   return { repair, report: lines.join('\n') };
