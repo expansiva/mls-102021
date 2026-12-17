@@ -21,7 +21,9 @@ const ONTOLOGY = `export const ticketDeskEntityTicket = {
       "id": { "type": "uuid", "required": true },
       "version": { "type": "integer", "required": true },
       "title": { "type": "string", "required": true },
-      "note": { "type": "string" }
+      "note": { "type": "string" },
+      "agentId": { "type": "record", "to": ["Agent"] },
+      "watcherIds": { "type": "record", "to": ["Agent"], "collection": true }
     }
   }
 } as const;
@@ -42,6 +44,8 @@ void test('d1_494 s2: an optional L4 field stays optional, id and version are pr
   assert.match(source, /^ {2}note\?: string;$/m);
   assert.match(source, /^ {2}id: string;$/m);
   assert.match(source, /^ {2}version: number;$/m);
+  assert.match(source, /\/\*\* id of Agent \*\/\n {2}agentId\?: string;/u);
+  assert.match(source, /^ {2}watcherIds\?: string\[\];$/m);
   const dir = mkdtempSync(path.join(tmpdir(), 'l1-domain-'));
   try {
     writeFileSync(path.join(dir, 'Ticket.ts'), source);

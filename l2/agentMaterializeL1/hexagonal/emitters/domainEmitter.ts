@@ -20,6 +20,8 @@ export interface DomainEntityEmitInput {
 interface Slot {
   optional: boolean;
   doc: string;
+  /** A `record` leaf: the entities it points at. The value is the id of the record. */
+  target?: string;
   leaf?: string;
   children: Map<string, Slot>;
 }
@@ -89,6 +91,8 @@ function walk(node: Record<string, unknown>, prefix: string, parent: Slot): void
     }
     slot.optional = raw.required !== true;
     slot.leaf = leafType(raw);
+    const target = recordTarget(raw);
+    if (target) slot.target = target;
   }
 }
 
@@ -116,6 +120,7 @@ function child(parent: Slot, name: string): Slot {
 }
 
 function leafType(field: Record<string, unknown>): string {
+  if (field.type === 'record') return field.collection === true ? 'string[]' : 'string';
   if (field.open === true && !isRecord(field.fields)) return 'Record<string, unknown>';
   if (field.type === 'enum') return enumType(field.values);
   const named = typeof field.type === 'string' ? field.type : '';
@@ -123,6 +128,13 @@ function leafType(field: Record<string, unknown>): string {
   const form = scalarForm(of);
   const base = form?.ts ?? 'unknown';
   return field.collection === true ? `${base}[]` : base;
+}
+
+/** The entity ids a `record` leaf points at, `A | B`. Empty for any other leaf. */
+function recordTarget(field: Record<string, unknown>): string {
+  if (field.type !== 'record') return '';
+  const to = typeof field.to === 'string' ? [field.to] : Array.isArray(field.to) ? field.to.filter((item): item is string => typeof item === 'string') : [];
+  return to.join(' | ');
 }
 
 function enumType(values: unknown): string {
@@ -139,7 +151,8 @@ function render(slot: Slot, indent: string): string {
   if (slot.children.size === 0) return slot.leaf ?? 'unknown';
   const lines = ['{'];
   for (const [name, childSlot] of slot.children) {
-    const doc = childSlot.doc ? `${indent}  /** ${childSlot.doc} */\n` : '';
+    const text = [childSlot.doc, childSlot.target ? `id of ${childSlot.target}` : ''].filter(Boolean).join('; ');
+    const doc = text ? `${indent}  /** ${text} */\n` : '';
     const optional = childSlot.optional ? '?' : '';
     lines.push(`${doc}${indent}  ${name}${optional}: ${render(childSlot, `${indent}  `)};`);
   }
