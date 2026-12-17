@@ -642,7 +642,7 @@ function checkReadArgs(read: StageUsecaseRead, params: readonly StageUsecasePort
   });
 }
 
-/** A type that is one quoted literal, such as `"veiculoId"`. A union is not a literal. */
+/** A type that is one quoted literal, such as `"parentId"`. A union is not a literal. */
 function literalOf(type: string): string | null {
   const match = /^"([^"]+)"$/u.exec(type.trim());
   return match?.[1] ?? null;

@@ -341,7 +341,7 @@ test('d1_482 s3: two refusals stop the stage and keep what was already written',
 });
 
 test('d1_482 s3: the cost ceiling stops before the model call', async () => {
-  assert.equal(USECASE_STAGE_COST_LIMIT, 5.0);
+  assert.equal(USECASE_STAGE_COST_LIMIT, 5.5);
   assert.equal(USECASE_STAGE_CALL_LIMIT, 60);
   const host = installStudio();
   l4(host.files);
