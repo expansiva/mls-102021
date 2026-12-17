@@ -225,6 +225,28 @@ export interface StageUsecaseGatePort {
   writeFields?: readonly string[];
 }
 
+/** One parameter of a request this use case serves. Read by the stage 4 gate. */
+export interface StageUsecaseServedParam {
+  name: string;
+  dest: string;
+}
+
+/** One request this use case serves, as the endpoint def wrote it. Read by the stage 4 gate. */
+export interface StageUsecaseServed {
+  key: string;
+  params: readonly StageUsecaseServedParam[];
+  rules: readonly string[];
+  mustCall: readonly string[];
+  entity: string;
+  slice: string;
+}
+
+/** One input of an internal use case already written. Read by the stage 4 gate. */
+export interface StageUsecaseCalleeInput {
+  name: string;
+  type: string;
+}
+
 /** Facts stage 3 passes to the gate. Read by stage 3. */
 export interface StageUsecaseGateFacts {
   ports: readonly StageUsecaseGatePort[];
@@ -243,6 +265,12 @@ export interface StageUsecaseGateFacts {
   ruleUsecases?: readonly string[];
   /** Module name. When set, an `errors` entry that brings `i18nKey` must be `<module>.errors.<code>`. */
   moduleName?: string;
+  /** Requests this use case serves. Omitted facts skip the coverage checks. */
+  served?: readonly StageUsecaseServed[];
+  /** Rule ids that have an internal use case. Omitted facts skip the copy check. */
+  internalRules?: readonly string[];
+  /** Inputs of internal use cases already written, keyed by the call name. Omitted facts skip the argument check. */
+  calleeInputs?: Readonly<Record<string, readonly StageUsecaseCalleeInput[]>>;
 }
 
 const MODEL_KEYS = ['input', 'output', 'reads', 'writes', 'calls', 'checks', 'computes', 'errors', 'transaction', 'serves'] as const;
@@ -416,13 +444,62 @@ export function checkStageUsecase(unit: StageUsecaseUnit, facts: StageUsecaseGat
 
   refuseActorFields(answer, actorFields, errors);
 
+  const internal = new Set(facts.internalRules ?? []);
   for (const ruleId of unit.rules.applies) {
-    const cited = answer.checks.some(check => check.code === ruleId)
-      || answer.computes.some(compute => compute.from === ruleId);
-    if (!cited) errors.push(`rule ${ruleId} in applies is cited by no check code and no computes from`);
+    if (internal.has(ruleId)) continue;
+    if (!ruleCited(ruleId, answer)) errors.push(`rule ${ruleId} in applies is cited by no check code and no computes from`);
+  }
+  if (facts.served && unit.artifactType === 'l1Usecase') {
+    const covered = new Set(['filter', 'identity', 'writeField']);
+    const declared = new Set(answer.input.map(field => field.name));
+    const byKey = new Map(serves.map(row => [row.key, row]));
+    const applies = new Set(unit.rules.applies);
+    for (const request of facts.served) {
+      const row = byKey.get(request.key);
+      for (const param of request.params) {
+        if (!covered.has(param.dest)) continue;
+        const arg = row?.args?.find(item => item.param === param.name);
+        if (!arg || !declared.has(arg.input)) errors.push(`serves ${request.key}: parameter ${param.name} has no input`);
+      }
+      for (const ruleId of request.rules) {
+        if (applies.has(ruleId) || internal.has(ruleId)) continue;
+        if (!ruleCited(ruleId, answer)) {
+          errors.push(`rule ${ruleId} is cited by no check code, no computes from and no unavailable refusal`);
+        }
+      }
+    }
+  }
+  if (facts.internalRules) {
+    for (const ruleId of facts.internalRules) {
+      if (unit.artifactType === 'l1RuleUsecase' && unit.name === ruleId) continue;
+      const copied = answer.checks.some(check => check.code === ruleId)
+        || answer.computes.some(compute => compute.from === ruleId);
+      if (copied) errors.push(`rule ${ruleId} has an internal use case; call it, do not copy it`);
+    }
+  }
+  if (facts.calleeInputs) {
+    for (const call of answer.calls) {
+      const inputs = facts.calleeInputs[call.usecase];
+      if (!inputs) continue;
+      const names = new Set(inputs.map(input => input.name));
+      const passed = new Set(call.args);
+      for (const arg of call.args) {
+        if (!names.has(arg)) errors.push(`call ${call.usecase} arg ${arg} is not an input of ${call.usecase}`);
+      }
+      for (const input of inputs) {
+        if (!passed.has(input.name)) errors.push(`call ${call.usecase} misses ${input.name}`);
+      }
+    }
   }
 
   return errors;
+}
+
+/** A rule is cited by a check, a compute, or an unavailable refusal that names it. */
+function ruleCited(ruleId: string, answer: StageUsecaseAnswer): boolean {
+  return answer.checks.some(check => check.code === ruleId)
+    || answer.computes.some(compute => compute.from === ruleId)
+    || answer.errors.some(error => error.code === ruleId && error.category === 'unavailable');
 }
 
 function sameFields(

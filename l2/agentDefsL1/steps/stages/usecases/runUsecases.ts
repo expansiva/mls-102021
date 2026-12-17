@@ -162,7 +162,6 @@ export async function refreshKeptStage3(
   const drop = new Set(named);
   const notes: string[] = [];
   const written: Array<{ path: string; content: string }> = [];
-  const ruleUsecases = loaded.units.filter(item => item.artifactType === 'l1RuleUsecase').map(item => item.name);
   for (const unit of loaded.units) {
     if (drop.has(unit.name)) continue;
     const rel = unitRel(unit);
@@ -171,7 +170,7 @@ export async function refreshKeptStage3(
     const parsed = parseDef(text);
     const answer = parsed ? answerFromDef(parsed) : null;
     const errors = answer
-      ? checkStageUsecase(unit as StageUsecaseUnit, gateFacts(loaded.inventory, loaded.catalog, unit, ruleUsecases), answer)
+      ? checkStageUsecase(unit as StageUsecaseUnit, await gateFacts(project, moduleName, loaded.inventory, loaded.catalog, unit, loaded.units), answer)
       : ['the kept def is not a definition object'];
     if (errors.length > 0) {
       drop.add(unit.name);
@@ -608,8 +607,7 @@ export async function afterStageUsecase(
     const unit = loaded.units.find(item => item.name === job.unit);
     if (!unit) throw new Error(`runUsecases: ${job.module} has no unit ${job.unit}`);
     const ordering = unwrittenCalls(unit, loaded.units, await writtenNames(job.project, job.module), parsedCalls(step));
-    const ruleUsecases = loaded.units.filter(item => item.artifactType === 'l1RuleUsecase').map(item => item.name);
-    const gateErrors = answerGateErrors(step, unit, gateFacts(loaded.inventory, loaded.catalog, unit, ruleUsecases));
+    const gateErrors = answerGateErrors(step, unit, await gateFacts(job.project, job.module, loaded.inventory, loaded.catalog, unit, loaded.units));
     const orderingOnly = isOrderingOnly(job, ordering, gateErrors);
     const errors = orderingOnly ? ordering : [...ordering, ...gateErrors];
     if (!errors.length) {
@@ -847,8 +845,25 @@ function pendingNames(names: readonly string[], done: ReadonlySet<string>, repor
   return queued;
 }
 
-function gateFacts(inventory: ModuleInventory, catalog: UsecaseCatalog, unit: MappedUsecaseUnit, ruleUsecases: readonly string[]): StageUsecaseGateFacts {
+async function gateFacts(
+  project: number,
+  moduleName: string,
+  inventory: ModuleInventory,
+  catalog: UsecaseCatalog,
+  unit: MappedUsecaseUnit,
+  units: readonly MappedUsecaseUnit[],
+): Promise<StageUsecaseGateFacts> {
   const facts = catalogFactsOf(catalog);
+  const ruleUsecases = units.filter(item => item.artifactType === 'l1RuleUsecase').map(item => item.name);
+  const served = unit.artifactType === 'l1Usecase' ? await servedOf(project, moduleName, unit.serves ?? []) : undefined;
+  const calleeInputs: Record<string, Array<{ name: string; type: string }>> = {};
+  for (const item of units) {
+    if (item.artifactType !== 'l1RuleUsecase' && item.artifactType !== 'l1ScopeUsecase') continue;
+    const text = await readRel(project, moduleName, unitRel(item));
+    if (text === undefined) continue;
+    const key = item.artifactType === 'l1ScopeUsecase' ? `scope:${item.grant ?? item.name}` : item.name;
+    calleeInputs[key] = inputFields(text);
+  }
   return {
     ports: (facts?.ports ?? []).flatMap(port => port.functions.map(fn => ({
       port: port.port,
@@ -861,7 +876,43 @@ function gateFacts(inventory: ModuleInventory, catalog: UsecaseCatalog, unit: Ma
     sessionActor: facts?.sessionActor ?? [],
     ruleUsecases,
     moduleName: facts?.moduleName,
+    ...(served ? { served } : {}),
+    internalRules: ruleUsecases,
+    calleeInputs,
   };
+}
+
+async function servedOf(project: number, moduleName: string, keys: readonly string[]): Promise<StageUsecaseGateFacts['served']> {
+  const wanted = new Set(keys);
+  const files: Array<{ path: string; text: string }> = [];
+  for (const file of levelFiles(project, 1, moduleName)) {
+    const rel = relative(moduleName, file);
+    if (!rel.includes('layer_1_external/http_controllers/') || !rel.endsWith('.defs.ts')) continue;
+    files.push({ path: rel, text: await readText(file) });
+  }
+  return readEndpointRequests(files)
+    .filter(request => wanted.has(request.key))
+    .map(request => ({
+      key: request.key,
+      params: request.params.map(param => ({ name: param.name, dest: param.dest })),
+      rules: request.rules,
+      mustCall: request.mustCall,
+      entity: request.entity,
+      slice: request.slice,
+    }));
+}
+
+function inputFields(text: string): Array<{ name: string; type: string }> {
+  const parsed = parseDef(text);
+  if (!Array.isArray(parsed?.input)) return [];
+  const fields: Array<{ name: string; type: string }> = [];
+  for (const item of parsed.input) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    if (typeof row.name !== 'string' || typeof row.type !== 'string') continue;
+    fields.push({ name: row.name, type: row.type });
+  }
+  return fields;
 }
 
 function unwrittenCalls(unit: MappedUsecaseUnit, units: readonly MappedUsecaseUnit[], written: ReadonlySet<string>, calls: readonly string[]): string[] {

@@ -1,10 +1,13 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import type { StageUsecaseUnit } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 import {
   WRITE_STAGE_USECASE_PARAMETERS,
@@ -12,6 +15,7 @@ import {
   usecaseI18nKey,
   type StageUsecaseAnswer,
   type StageUsecaseGateFacts,
+  type StageUsecaseServed,
 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/usecaseGate.js';
 
 const PROMPT = readFileSync(fileURLToPath(new URL('./promptStageUsecase.md', import.meta.url)), 'utf8');
@@ -461,4 +465,252 @@ test('unavailable is a category and serves is only form', () => {
   assert.equal(checkStageUsecase(internal, base, copied).some(line => line === 'an internal use case writes serves as []'), true);
   const emptyServes = { ...copied, serves: [] as StageUsecaseAnswer['serves'] };
   assert.equal(checkStageUsecase(internal, base, emptyServes).some(line => line.includes('serves')), false);
+});
+
+const COVERED = new Set(['filter', 'identity', 'writeField']);
+
+function quiet(answer: StageUsecaseAnswer): StageUsecaseAnswer {
+  return {
+    ...answer,
+    writes: [],
+    transaction: false,
+    calls: [],
+    checks: [],
+    computes: [],
+    errors: [],
+    reads: [],
+  };
+}
+
+test('stage 4 conferences (a) (b) (c) (f): one pass and one refusal each', () => {
+  const unit = routeUnit();
+  unit.rules = { applies: [], calls: [] };
+  unit.scopes = [];
+  const base = facts();
+  const request: StageUsecaseServed = {
+    key: 'shelf.desk.saveItem',
+    params: [
+      { name: 'q', dest: 'filter' },
+      { name: 'id', dest: 'identity' },
+      { name: 'title', dest: 'writeField' },
+      { name: 'page', dest: 'paging' },
+    ],
+    rules: ['limitRule'],
+    mustCall: [],
+    entity: 'Item',
+    slice: 'record',
+  };
+  const covered = quiet(good());
+  covered.input = [
+    { name: 'q', type: 'string', required: false },
+    { name: 'id', type: 'string', required: true },
+    { name: 'title', type: 'string', required: true },
+  ];
+  covered.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['q', 'id', 'title'] }];
+  covered.serves = [{
+    key: request.key,
+    args: [
+      { param: 'q', input: 'q' },
+      { param: 'id', input: 'id' },
+      { param: 'title', input: 'title' },
+    ],
+  }];
+  covered.checks = [{ code: 'limitRule', category: 'ruleViolation', when: 'the limit is past' }];
+  covered.calls = [{ usecase: 'scope:seeOwn', args: ['records'] }];
+  const passFacts: StageUsecaseGateFacts = {
+    ...base,
+    fixedCodes: [...base.fixedCodes, 'limitRule'],
+    served: [request],
+    calleeInputs: { 'scope:seeOwn': [{ name: 'records', type: 'ItemRow[]' }] },
+    internalRules: ['sharedLimit'],
+  };
+  unit.scopes = ['scope:seeOwn'];
+  const passed = checkStageUsecase(unit, passFacts, covered);
+  assert.deepEqual(passed, [], passed.join('; '));
+
+  const bare = quiet(good());
+  bare.input = [];
+  const missingInput = checkStageUsecase(unit, passFacts, bare);
+  for (const name of ['q', 'id', 'title']) {
+    assert.equal(missingInput.some(line => line === `serves ${request.key}: parameter ${name} has no input`), true, missingInput.join('; '));
+  }
+  assert.equal(missingInput.some(line => line.includes('parameter page')), false);
+
+  const silent = quiet(good());
+  silent.input = covered.input;
+  silent.reads = covered.reads;
+  silent.serves = covered.serves;
+  silent.calls = covered.calls;
+  const missingRule = checkStageUsecase(unit, passFacts, silent);
+  assert.equal(missingRule.some(line => line === 'rule limitRule is cited by no check code, no computes from and no unavailable refusal'), true, missingRule.join('; '));
+  const refused = { ...silent, errors: [{ code: 'limitRule', category: 'unavailable', defaultTextEn: 'saveItem refuses because the limit datum is missing.' }] };
+  const byRefusal = checkStageUsecase(unit, { ...passFacts, moduleRuleIds: [...base.moduleRuleIds, 'limitRule'] }, refused);
+  assert.equal(byRefusal.some(line => line.includes('limitRule is cited')), false, byRefusal.join('; '));
+
+  const wrongArgs = { ...covered, calls: [{ usecase: 'scope:seeOwn', args: ['id'] }, { usecase: 'sharedLimit', args: [] }] };
+  unit.rules = { applies: [], calls: ['sharedLimit'] };
+  const argErrors = checkStageUsecase(unit, passFacts, wrongArgs);
+  assert.equal(argErrors.some(line => line === 'call scope:seeOwn arg id is not an input of scope:seeOwn'), true, argErrors.join('; '));
+  assert.equal(argErrors.some(line => line === 'call scope:seeOwn misses records'), true, argErrors.join('; '));
+
+  const copied = { ...covered, checks: [{ code: 'sharedLimit', category: 'ruleViolation', when: 'the limit is past' }, ...covered.checks] };
+  const copyErrors = checkStageUsecase(unit, { ...passFacts, fixedCodes: [...passFacts.fixedCodes, 'sharedLimit'] }, copied);
+  assert.equal(copyErrors.some(line => line === 'rule sharedLimit has an internal use case; call it, do not copy it'), true, copyErrors.join('; '));
+  const called = { ...covered, calls: [...covered.calls, { usecase: 'sharedLimit', args: [] }] };
+  const callErrors = checkStageUsecase(unit, passFacts, called);
+  assert.equal(callErrors.some(line => line.includes('sharedLimit')), false, callErrors.join('; '));
+});
+
+test('a non-derived rule shared by two use cases is only legal as a call', () => {
+  const base = facts();
+  const factsWith: StageUsecaseGateFacts = { ...base, internalRules: ['sharedLimit'], fixedCodes: [...base.fixedCodes, 'sharedLimit'] };
+  const caller = routeUnit();
+  caller.rules = { applies: [], calls: ['sharedLimit'] };
+  caller.scopes = [];
+  const callsIt = quiet(good());
+  callsIt.calls = [{ usecase: 'sharedLimit', args: [] }];
+  callsIt.input = [{ name: 'id', type: 'string', required: true }];
+  callsIt.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['id'] }];
+  const called = checkStageUsecase(caller, factsWith, callsIt);
+  assert.deepEqual(called, [], called.join('; '));
+  const copier = routeUnit();
+  copier.name = 'otherItem';
+  copier.serves = ['shelf.desk.otherItem'];
+  copier.rules = { applies: [], calls: ['sharedLimit'] };
+  copier.scopes = [];
+  const copies = quiet(good());
+  copies.checks = [{ code: 'sharedLimit', category: 'ruleViolation', when: 'copied' }];
+  copies.input = [{ name: 'id', type: 'string', required: true }];
+  copies.reads = [{ port: 'ItemPort', function: 'read_byId', args: ['id'] }];
+  const copied = checkStageUsecase(copier, factsWith, copies);
+  assert.equal(copied.some(line => line === 'rule sharedLimit has an internal use case; call it, do not copy it'), true, copied.join('; '));
+});
+
+function readTree(root: string): DefsFile[] {
+  const out: DefsFile[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const full = path.join(dir, name);
+      if (statSync(full).isDirectory()) {
+        walk(full);
+        continue;
+      }
+      out.push({ path: path.relative(root, full).split(path.sep).join('/'), text: readFileSync(full, 'utf8') });
+    }
+  };
+  walk(root);
+  return out;
+}
+
+function definitionOf(text: string): Record<string, unknown> {
+  const opening = /\bexport const [A-Za-z0-9_]+\s*=\s*\{/u.exec(text);
+  const end = text.lastIndexOf('} as const');
+  if (!opening || end < opening.index) throw new Error('definition is not an object');
+  return JSON.parse(text.slice(opening.index + opening[0].length - 1, end + 1)) as Record<string, unknown>;
+}
+
+function answerOf(body: Record<string, unknown>): StageUsecaseAnswer {
+  return {
+    input: body.input as StageUsecaseAnswer['input'],
+    output: body.output as StageUsecaseAnswer['output'],
+    reads: body.reads as StageUsecaseAnswer['reads'],
+    writes: body.writes as StageUsecaseAnswer['writes'],
+    calls: body.calls as StageUsecaseAnswer['calls'],
+    checks: body.checks as StageUsecaseAnswer['checks'],
+    computes: body.computes as StageUsecaseAnswer['computes'],
+    errors: body.errors as StageUsecaseAnswer['errors'],
+    transaction: body.transaction === true,
+  };
+}
+
+test('round 5 bodies are refused by (a), (b) and (c)', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const round5 = path.join(here, 'fixtures', 'round5');
+  const frota = path.join(here, '..', 'endpoints', 'fixtures', 'frota');
+  const files = readTree(frota);
+  const inventory = inventoryFromFiles(files);
+  const stage1 = files.filter(file => file.path.includes('/layer_3_domain/'));
+  const stage2 = files.filter(file => file.path.includes('/ports/'));
+  const plan = buildEndpointRequests(inventory, stage1, stage2);
+  const requests = plan.routes.flatMap(route => route.requests);
+  const byPrefix = (prefix: string) => requests.filter(request => request.needId.startsWith(prefix));
+  const servedOf = (rows: typeof requests, rulesFrom: 'rules' | 'candidateRules'): StageUsecaseServed[] => rows.map(request => ({
+    key: request.needId,
+    params: (request.params ?? []).filter(param => COVERED.has(param.dest ?? '')).map(param => ({ name: param.name, dest: param.dest ?? '' })),
+    rules: rulesFrom === 'rules' ? [...(request.rules ?? [])] : [...(request.candidateRules ?? [])],
+    mustCall: [...(request.mustCall ?? [])],
+    entity: request.entity ?? '',
+    slice: request.slice ?? '',
+  }));
+
+  const selectBody = definitionOf(readFileSync(path.join(round5, 'selecionarVeiculo.defs.ts'), 'utf8'));
+  const selectRules = selectBody.rules as { applies: string[]; calls: string[] };
+  const selectUnit: StageUsecaseUnit = {
+    name: 'selecionarVeiculo',
+    artifactType: 'l1Usecase',
+    serves: [],
+    rules: selectRules,
+    scopes: selectBody.scopes as string[],
+    events: [],
+    dependencies: [],
+    package: '',
+  };
+  const selectServed = servedOf([
+    ...byPrefix('cadastro_veiculos.listarVeiculosFrota#'),
+    ...byPrefix('veiculos_da_frota_selecao.listarVeiculosFrota#'),
+  ], 'rules');
+  selectUnit.serves = selectServed.map(request => request.key);
+  const selectErrors = checkStageUsecase(selectUnit, { ...facts(), served: selectServed, moduleRuleIds: inventory.rules.map(rule => rule.ruleId) }, answerOf(selectBody));
+  assert.equal(selectErrors.some(line => line.includes('parameter busca has no input')), true, selectErrors.join('; '));
+  assert.equal(selectErrors.some(line => line.includes('parameter plate has no input')), true, selectErrors.join('; '));
+
+  const openBody = definitionOf(readFileSync(path.join(round5, 'abrirOrdem.defs.ts'), 'utf8'));
+  const openRules = openBody.rules as { applies: string[]; calls: string[] };
+  const openServed = servedOf(byPrefix('manutencao_veiculo.abrirOrdem#'), 'candidateRules');
+  const openUnit: StageUsecaseUnit = {
+    name: 'abrirOrdem',
+    artifactType: 'l1Usecase',
+    serves: openServed.map(request => request.key),
+    rules: openRules,
+    scopes: [],
+    events: [],
+    dependencies: [],
+    package: '',
+  };
+  const openErrors = checkStageUsecase(openUnit, {
+    ...facts(),
+    ports: [{ port: 'OrdemManutencaoPort', function: 'create', writeFields: ['dataEntrada', 'dataSaida', 'details.custo', 'details.descricao', 'details.oficina', 'motivo', 'planoManutencaoId', 'veiculoId'] }],
+    served: openServed,
+    moduleRuleIds: inventory.rules.map(rule => rule.ruleId),
+    fixedCodes: ['NOT_FOUND'],
+  }, answerOf(openBody));
+  assert.equal(
+    openErrors.some(line => line === 'rule veiculoAlemKmProximaPreventiva is cited by no check code, no computes from and no unavailable refusal'),
+    true,
+    openErrors.join('; '),
+  );
+
+  const readBody = definitionOf(readFileSync(path.join(round5, 'conferirVeiculo.defs.ts'), 'utf8'));
+  const readRules = readBody.rules as { applies: string[]; calls: string[] };
+  const scopeBody = definitionOf(readFileSync(path.join(round5, 'scopes', 'consultarVeiculosAtribuidos.defs.ts'), 'utf8'));
+  const scopeInput = (scopeBody.input as Array<{ name: string; type: string }>).map(field => ({ name: field.name, type: field.type }));
+  const readUnit: StageUsecaseUnit = {
+    name: 'conferirVeiculo',
+    artifactType: 'l1Usecase',
+    serves: [],
+    rules: readRules,
+    scopes: readBody.scopes as string[],
+    events: [],
+    dependencies: [],
+    package: '',
+  };
+  const readErrors = checkStageUsecase(readUnit, {
+    ...facts(),
+    ports: [{ port: 'VeiculoPort', function: 'read_byId' }],
+    moduleRuleIds: inventory.rules.map(rule => rule.ruleId),
+    fixedCodes: ['NOT_FOUND'],
+    calleeInputs: { 'scope:consultarVeiculosAtribuidos': scopeInput },
+  }, answerOf(readBody));
+  assert.equal(readErrors.some(line => line === 'call scope:consultarVeiculosAtribuidos arg id is not an input of scope:consultarVeiculosAtribuidos'), true, readErrors.join('; '));
+  assert.equal(readErrors.some(line => line === 'call scope:consultarVeiculosAtribuidos misses records'), true, readErrors.join('; '));
 });
