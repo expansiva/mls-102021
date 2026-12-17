@@ -72,7 +72,7 @@ export type StageRunner = (request: StageRunRequest) => Promise<StageRunResult>;
  * Stage 1. The domain writer lives in `runDomain`: code only.
  * Stage 2 lives in `runPorts`: code only.
  * Stage 3 lives in `runEndpoints`: code writes the endpoint defs, then one model step per route.
- * Stage 4 lives in `runUsecases`: code opens one model step per unit.
+ * Stage 4 lives in `runCases`: one list call, then one body call per new use case.
  */
 export async function runStage1(request: StageRunRequest): Promise<StageRunResult> {
   const { runDomainStage1 } = await import('/_102021_/l2/agentDefsL1/steps/stages/domain/runDomain.js');
@@ -91,10 +91,10 @@ export async function runStage3(request: StageRunRequest): Promise<StageRunResul
   return runEndpointsStage3(request);
 }
 
-/** Stage 4. The use-case writer lives in `runUsecases`. Read by `/stage 4`. */
+/** Stage 4. The use-case writer lives in `runCases`. Read by `/stage 4`. */
 export async function runStage4(request: StageRunRequest): Promise<StageRunResult> {
-  const { runUsecasesStage3 } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js');
-  return runUsecasesStage3(request);
+  const { runCasesStage4 } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js');
+  return runCasesStage4(request);
 }
 
 const runners = new Map<number, StageRunner>([[1, runStage1], [2, runStage2], [3, runStage3], [4, runStage4]]);
@@ -182,7 +182,7 @@ interface StagePrompt {
   keepNext?: boolean;
   /** `/stage <m> 3 improve`: no model; writes the gaps of stage 3 to Improve again. */
   improve?: boolean;
-  /** Units `/stage <m> 3 redo` or `/stage <m> 4 redo` drops from `unitsDone`. A stage 4 name may be a body or an entity. Empty when the command is not redo. */
+  /** Units `/stage <m> 3 redo` drops from `unitsDone`. Stage 4 redo is refused. Empty when the command is not redo. */
   redo?: string[];
 }
 
@@ -235,14 +235,8 @@ async function executeStage(project: number, moduleName: string, stage: number, 
   }
   const runner = runners.get(stage);
   if (!runner) throw new Error(`stage ${stage} is not implemented yet`);
-  if (stage === 4) {
-    const { readStageFiles } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js');
-    const { endpointDefsAreProse, PROSE_ENDPOINT_STAGE4 } = await import('/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js');
-    if (endpointDefsAreProse(await readStageFiles(project, moduleName))) throw new Error(PROSE_ENDPOINT_STAGE4);
-  }
   const removed: string[] = [];
   let pendingLater: number[] = [];
-  let refreshNote = '';
   let resume = Boolean(mine && mine.complete === false && stage === last && !reopen && redo.length === 0);
   let stage3Redo: string[] = [];
   if (redo.length > 0) {
@@ -257,41 +251,7 @@ async function executeStage(project: number, moduleName: string, stage: number, 
       mine.finishedAt = new Date().toISOString();
       resume = true;
     } else {
-      const { refreshKeptStage3, decisionEntityNames, releaseEntityDecisions } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js');
-      const knownEntities = await decisionEntityNames(project, moduleName);
-      const entityRedo = redo.filter(name => knownEntities.has(name));
-      const bodyNames = redo.filter(name => !knownEntities.has(name));
-      if (bodyNames.length === 0 && entityRedo.length === 0) {
-        throw new Error(`redo names a unit that is not in the map: ${redo.join(', ')}`);
-      }
-      // Body names first: the refresh reads the decisions still on disk. An entity name is not a body.
-      const prepared = bodyNames.length > 0
-        ? await refreshKeptStage3(project, moduleName, bodyNames)
-        : { redo: [] as string[], paths: [] as string[], written: [] as Array<{ path: string; content: string }>, notes: [] as string[] };
-      const drop = new Set(prepared.redo);
-      if (entityRedo.length > 0) {
-        await releaseEntityDecisions(project, moduleName, entityRedo);
-        for (const name of entityRedo) drop.add(name);
-        drop.add('decisions');
-      }
-      for (const rel of prepared.paths) {
-        if (await deleteRel(project, moduleName, rel)) removed.push(rel);
-      }
-      const keptFiles = (mine.files ?? []).filter(file => !prepared.paths.includes(file.path));
-      for (const file of prepared.written) {
-        await writeText(locate(project, moduleName, file.path), file.content);
-        const sha256 = await sha256Hex(file.content);
-        const row = keptFiles.find(item => item.path === file.path);
-        if (row) row.sha256 = sha256;
-        else keptFiles.push({ path: file.path, sha256 });
-      }
-      keptFiles.sort((a, b) => a.path.localeCompare(b.path, 'en'));
-      mine.files = keptFiles;
-      mine.unitsDone = (mine.unitsDone ?? []).filter(id => !drop.has(id));
-      mine.complete = false;
-      mine.finishedAt = new Date().toISOString();
-      refreshNote = prepared.notes.length ? ` Refresh: ${prepared.notes.join(' | ')}.` : '';
-      resume = true;
+      throw new Error(`stage 4 redo is not supported; run /stage ${moduleName} 4 reopen`);
     }
   }
   if (!resume && (mine || reopen)) {
@@ -306,6 +266,9 @@ async function executeStage(project: number, moduleName: string, stage: number, 
       ? recorded.filter(item => item.n !== stage).map(item => item.n > stage ? { ...item, complete: false, stale: true } : item)
       : recorded.filter(item => item.n < stage);
     if (keepNext) pendingLater = doc.stages.filter(item => item.n > stage).map(item => item.n);
+    if (stage === 4 && await deleteRel(project, moduleName, 'pipeline/agentDefsL1/stage4.json')) {
+      removed.push('pipeline/agentDefsL1/stage4.json');
+    }
   }
   const unitsDone = resume && mine?.unitsDone ? [...mine.unitsDone] : [];
   const result = await runner({ project, moduleName, unitsDone, ...(stage3Redo.length > 0 ? { redo: stage3Redo } : {}) });
@@ -327,7 +290,7 @@ async function executeStage(project: number, moduleName: string, stage: number, 
   const dropped = (removed.length ? ` Removed: ${removed.join(', ')}.` : '') + (pendingLater.length ? ` Later stages kept and pending: ${pendingLater.join(', ')}.` : '');
   const pending = entry.complete === false ? ` Pending units: ${pendingUnits(entry, result).join(', ')}.` : '';
   return {
-    trace: `Stage ${stage} written for ${moduleName}: ${entry.files.length} file(s).${dropped}${refreshNote}${pending}`,
+    trace: `Stage ${stage} written for ${moduleName}: ${entry.files.length} file(s).${dropped}${pending}`,
     modelStep: result.modelStep,
   };
 }
