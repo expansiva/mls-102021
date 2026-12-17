@@ -102,6 +102,7 @@ function planRoute(
     slices.push({ slice: 'write', entity, wants: [] });
   }
   const seen = new Map<string, number>();
+  const readBack = route.route.kind === 'cmd' && slices.some(slice => slice.slice === 'record');
   const requests = slices.map(slice => {
     const token = `${slice.slice}:${slice.entity}`;
     const count = (seen.get(token) ?? 0) + 1;
@@ -116,7 +117,7 @@ function planRoute(
       candidateRules,
       refusals: { ...REFUSALS },
       purpose: '',
-      params,
+      params: paramsOf(slice.slice, params, readBack),
       wants: slice.wants,
       writes: slice.slice === 'write',
       rules: [...route.route.rules],
@@ -272,6 +273,18 @@ function pagingOf(route: InventoryRoute, params: readonly L1NeedParam[]): L1Need
     return ENVELOPE_NAMES.has(name) && !path.includes('[]');
   });
   return { page: page.from, pageSize: pageSize.from, leaves };
+}
+
+/** A command record slice is the read-back of the written record: no write fields, and its identity comes from the write. */
+function paramsOf(slice: L1NeedSlice, params: readonly L1NeedParam[], readBack: boolean): L1NeedParam[] {
+  if (!readBack || slice !== 'record') return [...params];
+  const kept = params
+    .filter(param => param.dest !== 'writeField')
+    .map(param => (param.dest === 'identity' ? { ...param, from: `write.${param.name}` } : param));
+  if (!kept.some(param => param.dest === 'identity' && param.name === 'id')) {
+    kept.unshift({ name: 'id', type: 'string', from: 'write.id', dest: 'identity' });
+  }
+  return kept;
 }
 
 function paramFor(leaf: InputLeaf, writeFields: ReadonlySet<string>, divergences: string[]): L1NeedParam {

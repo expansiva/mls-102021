@@ -163,13 +163,43 @@ export interface BinsContracts {
   }];
   const plan = buildEndpointRequests(inventoryFromFiles(files), [], stage2);
   const write = plan.routes[0]?.requests.find(item => item.slice === 'write');
+  const record = plan.routes[0]?.requests.find(item => item.slice === 'record');
   assert.ok(write);
+  assert.ok(record);
   assert.equal(write.writes, true);
   assert.equal(write.entity, 'Bin');
   assert.equal(write.params.find(param => param.name === 'code')?.dest, 'writeField');
   assert.equal(write.params.find(param => param.name === 'code')?.path, 'code');
   assert.equal(write.params.find(param => param.name === 'note')?.dest, 'filter');
+  assert.equal(record.params.some(param => param.dest === 'writeField'), false);
+  assert.equal(record.params.find(param => param.name === 'id')?.dest, 'identity');
+  assert.equal(record.params.find(param => param.name === 'id')?.from, 'write.id');
+  assert.equal(record.params.find(param => param.name === 'note')?.dest, 'filter');
   assert.equal(plan.routes[0]?.divergences.length, 0);
+});
+
+void test('frota fixture: a command record slice reads the written record back and keeps no write field', () => {
+  const files = readTree(FROTA);
+  const plan = buildEndpointRequests(inventoryFromFiles(files), files.filter(file => file.path.includes('/layer_3_domain/')), files.filter(file => file.path.includes('/ports/')));
+  const keys = [
+    'cadastro_veiculos.cadastrarVeiculo',
+    'cadastro_veiculos.atualizarVeiculo',
+    'veiculo_atribuido.salvarAbastecimento',
+  ];
+  for (const key of keys) {
+    const route = plan.routes.find(item => item.requests.some(request => request.needId.startsWith(`${key}#`)));
+    assert.ok(route, key);
+    const record = route.requests.find(request => request.needId.startsWith(`${key}#record:`));
+    const write = route.requests.find(request => request.needId.startsWith(`${key}#write:`));
+    assert.ok(record, `${key} record`);
+    assert.ok(write, `${key} write`);
+    assert.equal(record.params.some(param => param.dest === 'writeField'), false, key);
+    const identity = record.params.filter(param => param.dest === 'identity');
+    assert.ok(identity.some(param => param.name === 'id' && param.from === 'write.id'), key);
+    for (const param of identity) assert.equal(param.from, `write.${param.name}`, key);
+    const written = write.params.filter(param => param.dest === 'writeField').map(param => param.name);
+    assert.ok(written.length > 0, key);
+  }
 });
 
 function moduleFiles(moduleName: string, contract: string, entities: Array<{ id: string; fields: Record<string, unknown> }>): DefsFile[] {
