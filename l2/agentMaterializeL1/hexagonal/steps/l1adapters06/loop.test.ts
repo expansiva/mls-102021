@@ -424,7 +424,7 @@ test('a type error is returned to the function, and a second valid body is writt
   assert.equal(files[key].content, first);
 });
 
-test('two type errors leave the function out and the adapter unwritten', async () => {
+test('two type errors stay in repair and leave the adapter unwritten', async () => {
   useRealAdapterCompiler();
   const files = installRuntime();
   const phase = createPhase();
@@ -450,8 +450,8 @@ test('two type errors leave the function out and the adapter unwritten', async (
   const blocked = await join.beforePromptStep!(join, ctx, phaseStep, step(11, run, 'l1adapters06-join-alpha-2'), 5);
   const text = blocked.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
   assert.match(text, /error TS2352/);
-  assert.match(text, /Refused: BoxAdapter\.read_byId/);
-  assert.equal(blocked.some(item => item.type === 'add-step'), false);
+  assert.match(text, /Repair: BoxAdapter\.read_byId/);
+  assert.equal(blocked.some(item => item.type === 'add-step'), true);
   assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })], undefined);
 });
 
@@ -567,14 +567,14 @@ test('d1_473 s4g: two compile failures stay inside three waves and a refused cos
   const first = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, 'l1adapters06-join-alpha-1'), 4);
   const next = first.find(item => item.type === 'add-step' && (item as { step?: mls.msg.AIAgentStep }).step?.planning?.planId?.includes('-fns-'));
   if (next) waves += 1;
-  const ceiling = await join.beforePromptStep!(join, ctx, phaseStep, step(12, run, 'l1adapters06-join-alpha-3'), 6);
+  const ceiling = await join.beforePromptStep!(join, ctx, phaseStep, step(12, run, 'l1adapters06-join-alpha-4'), 6);
   const ceilingText = ceiling.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
-  assert.match(ceilingText, /Wave ceiling 3/);
+  assert.match(ceilingText, /Wave ceiling 4/);
   assert.match(ceilingText, /BoxAdapter\.read_byId/);
   assert.equal(ceiling.some(item => item.type === 'add-step'), false);
   await answer();
   const second = await join.beforePromptStep!(join, ctx, phaseStep, step(11, run, 'l1adapters06-join-alpha-2'), 5);
-  assert.equal(second.some(item => item.type === 'add-step'), false);
+  assert.equal(second.some(item => item.type === 'add-step'), true);
   const text = second.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
   assert.match(text, /Refused: BoxAdapter\.read_byId/);
   assert.ok(waves <= MAX_WAVES);
@@ -1395,6 +1395,97 @@ test('d1_479 s8c: refresh without only rewrites adapter tests that moved and cal
   assert.notEqual(files[shelfTest].content, 'old shelf\n');
   assert.equal(files[crateTest].content, same.crate);
   useRealAdapterCompiler();
+});
+
+test('d1_494 s4: two accepted methods join into one class that compiles, and the next round calls nothing', async () => {
+  useRealAdapterCompiler();
+  const files = install([{ function: 'read_byId' }, { function: 'count' }]);
+  add(files, PORTS, 'BoxPort', '.ts', [
+    'export interface BoxRecord { id: string }',
+    'export interface BoxPort {',
+    '  read_byId(id: string): Promise<BoxRecord | null>;',
+    '  count(id: string): Promise<BoxRecord | null>;',
+    '}',
+    '',
+  ].join('\n'));
+  add(files, PERSIST, 'BoxTable', '.ts', emitTable(table() as unknown as L1TableDef, PROJECT).source);
+  const phase = createPhase();
+  const worker = createFn();
+  const join = createJoin();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const phaseStep = step(4, run, 'l1adapters06-alpha');
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+  const fan = opened.find(item => item.type === 'add-step');
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  async function answer(arg: string, body: string): Promise<void> {
+    const child = step(9, arg, `fn-${arg}`);
+    await worker.beforePromptStep!(worker, ctx, parent, child, 2, arg);
+    child.interaction = { payload: [{ answer: body }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+    await worker.afterPromptStep!(worker, ctx, parent, child, 3);
+  }
+  await answer('BoxAdapter.read_byId', GOOD);
+  await answer('BoxAdapter.count', GOOD.replaceAll('read_byId', 'count'));
+  const written = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, 'l1adapters06-join-alpha-1'), 4);
+  assert.equal(written.some(item => item.type === 'add-step'), false);
+  const key = keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' });
+  const source = files[key]?.content ?? '';
+  assert.match(source, /export class BoxAdapter/);
+  assert.match(source, /async read_byId/);
+  assert.match(source, /async count/);
+  const again = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 5);
+  const text = again.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(text, /adapter calls: 0/);
+  assert.equal(again.some(item => item.type === 'add-step'), false);
+  assert.equal(files[key].content, source);
+});
+
+test('d1_494 s4: two tsc refusals make the third call use reasoning, and the fourth is notGenerated', async () => {
+  useAdapterCompiler(async () => 'adapter.ts(12,3): error TS2322: Type \'number\' is not assignable to type \'string\'.');
+  install([{ function: 'read_byId' }]);
+  const phase = createPhase();
+  const worker = createFn();
+  const join = createJoin();
+  const ctx = context();
+  const run = JSON.stringify({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const phaseStep = step(4, run, 'l1adapters06-alpha');
+  const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+  const fan = opened.find(item => item.type === 'add-step');
+  assert.ok(fan && fan.type === 'add-step');
+  const parent = fan.step as mls.msg.AIAgentStep;
+  parent.stepId = 8;
+  const aliases: string[] = [];
+  async function answer(wave: number): Promise<string> {
+    const child = step(9, 'BoxAdapter.read_byId', 'fn');
+    const before = await worker.beforePromptStep!(worker, ctx, parent, child, 2, 'BoxAdapter.read_byId');
+    const ready = before.find(item => item.type === 'prompt_ready') as { systemPrompt?: string } | undefined;
+    assert.ok(ready, `call ${wave} sent a prompt`);
+    aliases.push(ready.systemPrompt ?? '');
+    child.interaction = { payload: [{ answer: TYPE_BAD }], trace: [TRACE], cost: 0 } as mls.msg.AIAgentStep['interaction'];
+    await worker.afterPromptStep!(worker, ctx, parent, child, 3);
+    const joined = await join.beforePromptStep!(join, ctx, phaseStep, step(10 + wave, run, `l1adapters06-join-alpha-${wave}`), 4);
+    return joined.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  }
+  const first = await answer(1);
+  assert.match(aliases[0] ?? '', /<!-- modelType: code -->/);
+  assert.match(first, /Repair: BoxAdapter\.read_byId/);
+  const second = await answer(2);
+  assert.match(aliases[1] ?? '', /<!-- modelType: code -->/);
+  assert.match(second, /Repair: BoxAdapter\.read_byId/);
+  const third = await answer(3);
+  assert.match(aliases[2] ?? '', /<!-- modelType: reasoning -->/);
+  assert.match(third, /Repair: BoxAdapter\.read_byId/);
+  const fourth = await answer(4);
+  assert.match(aliases[3] ?? '', /<!-- modelType: reasoning -->/);
+  assert.match(fourth, /notGenerated: BoxAdapter\.read_byId/);
+  assert.match(fourth, /TS2322/);
+  assert.equal(fourth.includes('Repair: BoxAdapter.read_byId'), false);
+  const again = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 8);
+  const text = again.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
+  assert.match(text, /adapter calls: 0/);
+  assert.equal(again.some(item => item.type === 'add-step'), false);
 });
 
 test('d1_477 s1kbc: the adapter loop schedules one join when the last late answer arrives, and the normal order adds none', async () => {

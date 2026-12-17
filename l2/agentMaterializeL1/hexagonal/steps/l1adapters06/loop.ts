@@ -50,10 +50,13 @@ export const PROGRESS_TITLE = '{{completed}}/{{total}} functions, failed {{faile
 export const DEFAULT_MAX_COST = 5;
 import { askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 
-export const CALLS_PER_FUNCTION = 3;
+export const CALLS_PER_FUNCTION = 4;
 export const FAILURES_BEFORE_STOP = 2;
-/** Fan-out plus join, three times. The join of wave 3 does not open a fourth. */
-export const MAX_WAVES = 3;
+/** tsc refusals on one function. The 3rd call uses `reasoning`; the 4th refusal is `notGenerated`. */
+export const COMPILE_STOP = 4;
+export const COMPILE_REASONING_AFTER = 2;
+/** Fan-out plus join, four times, so the 4th tsc try still has a wave. The join of wave 4 does not open a fifth. */
+export const MAX_WAVES = 4;
 
 export const ANSWER_TOOL = 'answerMethod';
 export const ANSWER_SCHEMA: Record<string, unknown> = {
@@ -67,6 +70,12 @@ const PROMPT = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url
 
 export function promptText(): string {
   return PROMPT;
+}
+
+/** The fan-out child picks the alias on the system prompt of that call. Two tsc refusals select `reasoning`. */
+export function promptFor(alias: 'code' | 'reasoning'): string {
+  if (alias === 'code') return PROMPT;
+  return PROMPT.replace('<!-- modelType: code -->', '<!-- modelType: reasoning -->');
 }
 
 export function functionArg(artifactId: string, functionName: string): string {
@@ -399,6 +408,11 @@ export async function functionWork(project: number, moduleName: string, units: r
         out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: mode.dry !== true, fileKept: kept, reason: mode.dry ? 'would redo: named in only' : 'redo: named in only' });
         continue;
       }
+      const stopped = await compileStopReason(project, moduleName, adapter, fn);
+      if (stopped) {
+        out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: false, fileKept: kept, reason: `notGenerated: ${stopped}` });
+        continue;
+      }
       const { decision } = await decideFunction(project, moduleName, units, adapter, fn, arg === onlyFunction, mode.dry === true);
       const pending = !kept && decision.pending;
       const reason = kept && decision.pending ? fileKeptReason(decision.reason) : decision.reason;
@@ -412,6 +426,15 @@ export async function functionWork(project: number, moduleName: string, units: r
     if (row) item.reason = row.reason;
   }
   return out;
+}
+
+async function compileStopReason(project: number, moduleName: string, adapter: L1AdapterDef, fn: AdapterFunction): Promise<string | null> {
+  const family = familyOf(adapter);
+  if (!family) return null;
+  const note = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, family));
+  if ((note?.compileAttempts ?? 0) < COMPILE_STOP) return null;
+  const reason = (note?.problems?.[0] ?? 'tsc refused').replace(/\s+/gu, ' ').trim();
+  return reason || 'tsc refused';
 }
 
 /** The `.ts` stays. The report still names the def change instead of a bare `kept`. */
@@ -495,12 +518,27 @@ export async function countFunctionCall(project: number, moduleName: string, uni
   await writeText(info, `${JSON.stringify({ calls, inputHash: hash }, null, 2)}\n`);
 }
 
-/** The function is asked, or waits for the answer in flight, or has used its calls. */
+/** The function is asked, or waits for the answer in flight, or has used its calls. A function already refused by tsc may be asked until `COMPILE_STOP`. */
 export async function askFunction(project: number, moduleName: string, units: readonly M12Unit[], arg: string): Promise<'ask' | 'waiting' | 'exhausted'> {
   const counts = await functionCounts(project, moduleName, units, arg);
   if (!counts) return 'ask';
-  const verdict = askUnit(counts);
+  const verdict = askUnit(counts, await attemptCap(project, moduleName, units, arg));
   return verdict.ask ? 'ask' : verdict.why;
+}
+
+async function attemptCap(project: number, moduleName: string, units: readonly M12Unit[], arg: string): Promise<number> {
+  const found = resolveFunction(units, arg);
+  if (!found) return FAILURES_BEFORE_STOP;
+  const note = await readAttempt(project, moduleName, found.adapter.data.entityId, found.fn.function, hashOf(found.fn, found.family));
+  return (note?.compileAttempts ?? 0) > 0 ? COMPILE_STOP : FAILURES_BEFORE_STOP;
+}
+
+/** `reasoning` after two tsc refusals of this function. The first two calls stay on `code`. */
+export async function promptAlias(project: number, moduleName: string, units: readonly M12Unit[], arg: string): Promise<'code' | 'reasoning'> {
+  const found = resolveFunction(units, arg);
+  if (!found) return 'code';
+  const note = await readAttempt(project, moduleName, found.adapter.data.entityId, found.fn.function, hashOf(found.fn, found.family));
+  return (note?.compileAttempts ?? 0) >= COMPILE_REASONING_AFTER ? 'reasoning' : 'code';
 }
 
 /**
@@ -909,6 +947,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
     return { repair, report, wrote: [], missing: [] };
   }
   const missing: string[] = [];
+  const notGenerated: string[] = [];
   const wrote: string[] = [];
   let generatorFault = '';
   for (const unit of units) {
@@ -988,12 +1027,19 @@ export async function planJoin(project: number, moduleName: string, units: reado
       await writeText(attemptInfo(project, moduleName, adapter.data.entityId, name), `${JSON.stringify({ attempts: attempt?.attempts ?? attempts, problems, inputHash: compileHash, compileAttempts: attempts }, null, 2)}\n`);
       await removeStorFile(acceptedInfo(project, moduleName, adapter.data.entityId, name));
       await markCompileCall(project, moduleName, arg, attempts, problems);
-      if (attempts >= FAILURES_BEFORE_STOP) missing.push(arg);
-      else repair.push(arg);
+      if (attempts >= COMPILE_STOP) {
+        missing.push(arg);
+        notGenerated.push(`notGenerated: ${arg} — ${problems.join(' ')}`);
+      } else repair.push(arg);
     }
+    const stoppedHere = [...assigned.byFunction.entries()].filter(([, problems]) => problems.length > 0);
+    const fourth = [...assigned.byFunction.keys()].filter(name => missing.includes(functionArg(adapter.artifactId, name)));
     await writeUnitStatus(project, moduleName, {
-      layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'blocked', code: 'COMPILE_FAILED', attempt: 0,
-      diagnostic: [...assigned.byFunction.entries()].map(([name, problems]) => `${name}: ${problems.join(' ')}`).join(' | '),
+      layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef,
+      status: fourth.length ? 'failed' : 'blocked',
+      code: fourth.length ? 'notGenerated' : 'COMPILE_FAILED',
+      attempt: 0,
+      diagnostic: stoppedHere.map(([name, problems]) => `${name}: ${problems.join(' ')}`).join(' | '),
       inputHash: '', outputs: {},
     });
   }
@@ -1003,7 +1049,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
     : generatorFault
       ? `compile error outside a method (generator defect): ${generatorFault}`
       : (state?.stoppedBy ?? '');
-  const report = formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy, state?.functions ?? []);
+  const report = [formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy, state?.functions ?? []), ...notGenerated].join('\n');
   await writeText(file(project, moduleName, 'adapters', 'report', '.json'), `${JSON.stringify({ text: report }, null, 2)}\n`);
   if (!mode.dry) {
     await emitTdmAdapterTests(project, moduleName, units, state?.refreshRedo ?? []);

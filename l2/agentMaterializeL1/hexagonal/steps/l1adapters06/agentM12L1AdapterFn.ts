@@ -7,7 +7,7 @@ import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { scheduleAdapterJoinAgain } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterJoin.js';
-import { ANSWER_SCHEMA, ANSWER_TOOL, acceptAnswer, askFunction, countFunctionCall, gateCall, humanFor, isAdapterFunction, parseFunctionArg, promptText, readAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
+import { ANSWER_SCHEMA, ANSWER_TOOL, acceptAnswer, askFunction, countFunctionCall, gateCall, humanFor, isAdapterFunction, parseFunctionArg, promptAlias, promptFor, readAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 
 export function createAgent(): IAgentAsync {
   return {
@@ -42,7 +42,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     await countFunctionCall(parsed.project, parsed.module, units, arg);
     const human = await humanFor(parsed.project, parsed.module, units, arg);
     const ready = m12PromptReady(context, parentStep, { ...step, prompt: arg }, hookSequential, {
-      system: promptText(),
+      system: promptFor(await promptAlias(parsed.project, parsed.module, units, arg)),
       human,
       toolName: ANSWER_TOOL,
       toolDescription: 'Return the method body only.',

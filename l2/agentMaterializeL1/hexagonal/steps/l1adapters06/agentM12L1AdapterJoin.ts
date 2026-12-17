@@ -7,7 +7,7 @@ import { readOptional, writeText } from '/_102021_/l2/agentMaterializeL1/helpers
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { planWave, wantsAgain, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { MAX_PARALLEL, MAX_WAVES, fanoutStep, functionCounts, functionWork, joinStep, planJoin, roundRoom, type AdapterRunMode } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
+import { COMPILE_STOP, MAX_PARALLEL, MAX_WAVES, fanoutStep, functionCounts, functionWork, joinStep, planJoin, roundRoom, type AdapterRunMode } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 import { infoOfModuleRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
@@ -81,7 +81,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const current = waveNumber(step.planning?.planId || '');
     // The host may run this join before it reads the answers of the wave: a function with a prompt in flight is not asked again, and the round stays open.
     const counts = (await Promise.all(plan.repair.map(arg => functionCounts(parsed.project, parsed.module, units, arg)))).filter((item): item is NonNullable<typeof item> => item !== null);
-    const next = planWave(counts.map(item => ({ ...item, status: 'repair' })), { wave: current, room: await roundRoom(parsed.project, parsed.module), maxWaves: MAX_WAVES });
+    const next = planWave(counts.map(item => ({ ...item, status: 'repair' })), { wave: current, room: await roundRoom(parsed.project, parsed.module), maxWaves: MAX_WAVES, attemptCap: COMPILE_STOP });
     if (next.kind === 'wait') {
       await markJoinWaited(parsed.project, parsed.module, current);
       return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${plan.report}\n${waitingReason(next.waiting)}`, 3000))];
