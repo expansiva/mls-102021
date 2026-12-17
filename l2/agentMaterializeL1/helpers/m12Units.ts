@@ -4,6 +4,7 @@
 // selects. A unit that is not selected is still read as a dependency.
 
 import { HEXAGONAL_DEF_TYPES } from '/_102021_/l2/agentMaterializeL1/hexagonal/hexagonalTypes.js';
+import { readStageDefinition } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageDefs.js';
 import { parseDefinitionSource, readDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { LAYER_OF_TYPE, M12_LAYERS, type M12Layer, type M12Request } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { readOptional } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
@@ -42,6 +43,8 @@ export interface M12ModuleUnits {
   units: M12Unit[];
   /** Defs that could not be read or parsed, or whose type has no layer: named in the report, never dropped. */
   problems: Array<{ defRef: string; code: string; detail: string }>;
+  /** Layers of stage defs the hexagonal plan adds when the module has an assembly. */
+  stageLayers: M12Layer[];
 }
 
 /** Folders of a module that hold run files, not defs. */
@@ -74,6 +77,8 @@ export function discoverModules(project: number, entries: readonly M12StorEntry[
 export async function loadModuleUnits(project: number, moduleName: string, entries: readonly M12StorEntry[]): Promise<M12ModuleUnits> {
   const units: M12Unit[] = [];
   const problems: M12ModuleUnits['problems'] = [];
+  const stageLayers: M12Layer[] = [];
+  const addStageLayer = (layer: M12Layer): void => { if (!stageLayers.includes(layer)) stageLayers.push(layer); };
   for (const entry of moduleDefEntries(project, moduleName, entries)) {
     const def: M12FileInfo = { project, level: 1, folder: entry.folder, shortName: entry.shortName, extension: '.defs.ts' };
     const defRef = fileRef(def);
@@ -83,8 +88,12 @@ export async function loadModuleUnits(project: number, moduleName: string, entri
     // The plain defs of the hexagonal path (endpoint, use case, assembly) are read by that path, not here.
     if ('definition' in parsed && HEXAGONAL_DEF_TYPES.has(String((parsed.definition as { artifactType?: unknown })?.artifactType))) continue;
     if (!('definition' in parsed)) { problems.push({ defRef, code: 'DEF_INVALID', detail: parsed.issues.join(' ') }); continue; }
+    const stage = readStageDefinition(parsed.definition);
+    if (stage && 'issues' in stage) { problems.push({ defRef, code: 'DEF_INVALID', detail: stage.issues.join(' ') }); continue; }
+    if (stage?.owns) { if (stage.layer) addStageLayer(stage.layer); continue; }
     const read = readDefinition(parsed.definition);
     if ('issues' in read) { problems.push({ defRef, code: 'DEF_INVALID', detail: read.issues.join(' ') }); continue; }
+    if (stage?.layer) addStageLayer(stage.layer);
     const layer = LAYER_OF_TYPE[read.artifactType];
     if (!layer) { problems.push({ defRef, code: 'TYPE_UNPLANNED', detail: `${read.artifactType} has no layer in this agent.` }); continue; }
     const output = outputOfDef(def);
@@ -107,7 +116,7 @@ export async function loadModuleUnits(project: number, moduleName: string, entri
   for (const unit of units) {
     if (unit.definition.artifactType === 'repositoryPort') unit.definition = withProcessMethods(unit.definition, declared, children);
   }
-  return { units, problems };
+  return { units, problems, stageLayers };
 }
 
 /** Whole-segment prefix: `a/b` selects `a/b` and `a/b/c`, never `a/bc`. */

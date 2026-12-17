@@ -117,7 +117,8 @@ export async function planModules(project: number, request: M12Request): Promise
     if (!units.length && !hexagonal) continue;
     const hexUsecases = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_2_application/usecases` && file.extension === '.defs.ts' && file.status !== 'deleted');
     const hexDerived = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_2_application/derived` && file.shortName.endsWith('Derived') && file.extension === '.defs.ts' && file.status !== 'deleted');
-    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'hexUsecases' && hexUsecases) || (layer === 'hexDerived' && hexDerived) || selectedLayers(units).includes(layer)) : selectedLayers(units);
+    const stage = new Set(loaded.stageLayers);
+    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'hexUsecases' && hexUsecases) || (layer === 'hexDerived' && hexDerived) || stage.has(layer) || selectedLayers(units).includes(layer)) : selectedLayers(units);
     modules.push({ module: moduleName, layers, register: registersModule(request, moduleName), units, problems: loaded.problems });
   }
   if (!modules.length) return { modules: [], refusal: `Nothing selected: ${request.target || request.scope || 'the project'} matches no l1 def${request.target ? ` or emitted unit. Accepted: ${EMITTER_TARGET_FORMS}` : ''}.` };
