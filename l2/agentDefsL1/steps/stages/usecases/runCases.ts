@@ -433,6 +433,8 @@ async function readLevel(project: number, moduleName: string, level: number): Pr
   const found: BodySourceFile[] = [];
   for (const file of levelFiles(project, level, moduleName)) {
     const folder = String((file as { folder?: string }).folder ?? '');
+    // The L4 of the module is its root and `ontology/`. The revision copies under `pipeline/`, `pool/` and `tobe/` are not the L4 of now (the inventory reads it the same way).
+    if (level === 4 && folder !== moduleName && folder !== `${moduleName}/ontology`) continue;
     const rest = folder === moduleName ? '' : folder.slice(moduleName.length + 1);
     const name = `${(file as { shortName?: string }).shortName ?? ''}${(file as { extension?: string }).extension ?? ''}`;
     const rel = rest ? `${rest}/${name}` : name;

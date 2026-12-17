@@ -400,3 +400,20 @@ void test('d1_491 s5c: an accepted list with no pending use case and no close re
   })}\n`);
   await assert.rejects(() => runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] }), /accepted list and no pending use case/u);
 });
+
+void test('d1_491 s6: the L4 revision copies under pipeline/ are not the L4 of now, so no entity or actor is sent twice', async () => {
+  const { files } = installStudio();
+  const made = controllers();
+  seedWorld(files, made[0]?.text ?? '');
+  const copy = `${MODULE}/pipeline/changes/c1/revisions/r1/l4`;
+  seed(files, { project: PROJECT, level: 4, folder: `${copy}/ontology`, shortName: 'Bin', extension: '.defs.ts' }, l4Text('ontology/Bin.defs.ts', {
+    entityId: 'Bin', description: 'COPY-OF-A-REVISION', record: { fields: { id: { type: 'uuid' } } },
+  }));
+  seed(files, { project: PROJECT, level: 4, folder: copy, shortName: 'access', extension: '.defs.ts' }, l4Text('access.defs.ts', { actors: [{ actorId: 'ghost', description: 'COPY-OF-A-REVISION' }] }));
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const ctx = context();
+  const ready = await beforeStageCases(ctx, parentOf(ctx), opened.modelStep as mls.msg.AIAgentStep, 1);
+  const prompt = (ready[0] as { humanPrompt?: string }).humanPrompt ?? '';
+  assert.equal(prompt.includes('COPY-OF-A-REVISION'), false);
+  assert.equal(prompt.includes('ghost'), false);
+});
