@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.ts" enhancement="_blank"/>
 
 import type { EndpointAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
-import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import type { StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { L1_DEFS_SCHEMA_VERSION, type L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';

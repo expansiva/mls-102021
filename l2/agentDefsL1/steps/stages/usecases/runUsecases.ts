@@ -9,6 +9,8 @@ import { closeStage4, type CloseUnit } from '/_102021_/l2/agentDefsL1/steps/stag
 import { readEndpointRequests, type EndpointSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
 import { unitsFromDecisions, withoutScopeRules, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
 import { derivedRulesOf } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import { levelFiles, readStageFiles, readText, relative } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
+export { readStageFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import {
   buildUsecaseCatalog,
   catalogBuildOf,
@@ -532,17 +534,6 @@ async function readCatalog(project: number, moduleName: string): Promise<Usecase
   return buildUsecaseCatalog(inventory, stage1, stage2);
 }
 
-export async function readStageFiles(project: number, moduleName: string): Promise<StageUsecaseSourceFile[]> {
-  const found: StageUsecaseSourceFile[] = [];
-  for (const file of levelFiles(project, 1, moduleName)) {
-    const rel = relative(moduleName, file);
-    if (!rel.endsWith('.defs.ts')) continue;
-    found.push({ path: `l1/${moduleName}/${rel}`, text: await readText(file) });
-  }
-  found.sort((a, b) => a.path.localeCompare(b.path, 'en'));
-  return found;
-}
-
 async function takeElapsed(project: number, moduleName: string, unitName: string): Promise<number> {
   const report = await readReport(project, moduleName);
   if (!report?.openAt || report.openAt.name !== unitName) return 0;
@@ -1030,24 +1021,6 @@ function rawAnswerText(step: mls.msg.AIAgentStep): string {
   }
 }
 
-function levelFiles(project: number, level: number, moduleName: string): StorFile[] {
-  const found: StorFile[] = [];
-  for (const file of Object.values(mls.stor.files as Record<string, StorFile | undefined>)) {
-    if (!file || Number(file.project) !== project || Number(file.level) !== level || file.status === 'deleted') continue;
-    const folder = String(file.folder ?? '');
-    if (folder !== moduleName && !folder.startsWith(`${moduleName}/`)) continue;
-    found.push(file);
-  }
-  return found;
-}
-
-function relative(moduleName: string, file: StorFile): string {
-  const folder = String(file.folder ?? '');
-  const rest = folder === moduleName ? '' : folder.slice(moduleName.length + 1);
-  const name = `${file.shortName ?? ''}${file.extension ?? ''}`;
-  return rest ? `${rest}/${name}` : name;
-}
-
 function locate(project: number, moduleName: string, rel: string): FileInfo {
   const slash = rel.lastIndexOf('/');
   const dir = slash < 0 ? '' : rel.slice(0, slash);
@@ -1122,16 +1095,6 @@ async function readAgentText(folder: string, shortName: string, extension: strin
   const text = stored ? await readText(stored) : '';
   if (!text) throw new Error(`agentDefsL1 file not found: ${folder}/${shortName}${extension}`);
   return text;
-}
-
-async function readText(file: StorFile): Promise<string> {
-  if (file.getValueInfo) {
-    const local = await file.getValueInfo();
-    if (typeof local?.content === 'string') return local.content;
-  }
-  if (!file.getContent) return '';
-  const content = await file.getContent();
-  return typeof content === 'string' ? content : '';
 }
 
 async function writeText(info: FileInfo, text: string): Promise<void> {

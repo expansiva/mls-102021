@@ -3,7 +3,7 @@
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { derivedRulesOf, type EndpointRoutePlan } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
-import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 
 export const WRITE_ENDPOINT_NEEDS = 'writeEndpointNeeds';
 

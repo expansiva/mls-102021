@@ -14,7 +14,7 @@ import {
   type StageEntityFields,
   type StageUsecaseSourceFile,
   type TypeNode,
-} from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+} from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import type { L1Need, L1NeedDest, L1NeedParam, L1NeedSlice } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 /** Refusal category to HTTP status. Copied onto every request. */
