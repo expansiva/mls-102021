@@ -23,7 +23,7 @@ import { askUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import type { L1Gap, L1Need, L1NeedParam } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 /** Hard stop before the next endpoint call. Read by the stage 3 hooks. */
-export const ENDPOINT_COST_LIMIT = 1.5;
+export const ENDPOINT_COST_LIMIT = 2;
 
 /** Model calls of one task. Read by the stage 3 hooks. */
 export const ENDPOINT_CALL_LIMIT = 40;
