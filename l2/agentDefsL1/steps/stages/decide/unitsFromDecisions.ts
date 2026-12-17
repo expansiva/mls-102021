@@ -1,0 +1,233 @@
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.ts" enhancement="_blank"/>
+
+import type { EndpointRequest4 } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
+import {
+  baseDependencies,
+  bareScopeId,
+  dependencyList,
+  scopeAudience,
+  scopeUnitKey,
+  type CatalogGrant,
+  type CatalogRoute,
+  type CatalogRule,
+  type CatalogScope,
+  type MappedUsecaseUnit,
+  type StageFacts,
+} from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
+
+/** One accepted decision. `usecase` is the business name for `new`, `reuse` and `extend`. */
+export interface KeptDecision {
+  key: string;
+  kind: string;
+  usecase: string;
+  calls: readonly string[];
+  reason: string;
+}
+
+/** What the decision units need from the catalog. Built with no model call. */
+export interface DecisionCatalogFacts {
+  moduleName: string;
+  facts: StageFacts;
+  grants: readonly CatalogGrant[];
+  routes: readonly CatalogRoute[];
+  rules: readonly CatalogRule[];
+  scopes: readonly CatalogScope[];
+  /** Rule ids a derived def of the module lists. A request that names one gets a rule internal even when it is the only caller. */
+  derivedRuleIds: readonly string[];
+}
+
+interface BusinessGroup {
+  name: string;
+  keys: string[];
+  reasons: string[];
+  calls: string[];
+  requests: EndpointRequest4[];
+}
+
+/** Units from the accepted decisions. Scopes, then rules (alphabetical), then business. No model call. */
+export function unitsFromDecisions(
+  catalogFacts: DecisionCatalogFacts,
+  requests: readonly EndpointRequest4[],
+  decisions: readonly KeptDecision[],
+): MappedUsecaseUnit[] {
+  const requestByKey = new Map(requests.map(item => [item.key, item]));
+  const groups = new Map<string, BusinessGroup>();
+  for (const row of decisions) {
+    if (row.kind !== 'new' && row.kind !== 'reuse' && row.kind !== 'extend') continue;
+    const name = row.usecase.trim();
+    const request = requestByKey.get(row.key);
+    if (!name || !request) continue;
+    const group = groups.get(name) ?? { name, keys: [], reasons: [], calls: [], requests: [] };
+    if (!group.keys.includes(request.key)) group.keys.push(request.key);
+    if (row.reason && !group.reasons.includes(row.reason)) group.reasons.push(row.reason);
+    for (const call of row.calls) if (!group.calls.includes(call)) group.calls.push(call);
+    group.requests.push(request);
+    groups.set(name, group);
+  }
+  const business = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  const ruleById = new Map(catalogFacts.rules.map(rule => [rule.ruleId, rule]));
+  const scopeById = new Map(catalogFacts.scopes.map(scope => [scope.grantId, scope]));
+  const grantById = new Map(catalogFacts.grants.map(grant => [grant.grantId, grant]));
+  const routeById = new Map(catalogFacts.routes.map(route => [route.routeId, route]));
+  const derived = new Set(catalogFacts.derivedRuleIds);
+
+  const users = new Map<string, Set<string>>();
+  for (const group of business) {
+    for (const request of group.requests) {
+      for (const ruleId of request.rules) {
+        if (!ruleById.has(ruleId)) continue;
+        const names = users.get(ruleId) ?? new Set<string>();
+        names.add(group.name);
+        users.set(ruleId, names);
+      }
+    }
+  }
+  const internalRules = new Set<string>();
+  for (const [ruleId, names] of users) {
+    if (names.size >= 2 || derived.has(ruleId)) internalRules.add(ruleId);
+  }
+  for (const group of business) {
+    for (const call of group.calls) {
+      const id = bareScopeId(call);
+      if (!scopeById.has(id) && ruleById.has(id)) internalRules.add(id);
+    }
+  }
+
+  const scopeCallers = new Map<string, string[]>();
+  for (const group of business) {
+    for (const call of group.calls) {
+      const grantId = bareScopeId(call);
+      if (!scopeById.has(grantId)) continue;
+      const callers = scopeCallers.get(grantId) ?? [];
+      if (!callers.includes(group.name)) callers.push(group.name);
+      scopeCallers.set(grantId, callers);
+    }
+  }
+
+  const sortIds = (ids: Iterable<string>) => [...ids].sort((a, b) => a.localeCompare(b, 'en'));
+  const routesOf = (names: readonly string[]): string[] => {
+    const ids: string[] = [];
+    for (const name of names) {
+      const group = groups.get(name);
+      if (!group) continue;
+      for (const request of group.requests) {
+        if (request.routeId && !ids.includes(request.routeId)) ids.push(request.routeId);
+      }
+    }
+    return ids;
+  };
+  const keysOf = (names: readonly string[]): string[] => {
+    const keys: string[] = [];
+    for (const name of names) {
+      for (const key of groups.get(name)?.keys ?? []) if (!keys.includes(key)) keys.push(key);
+    }
+    return keys;
+  };
+  const base = baseDependencies(catalogFacts.moduleName, catalogFacts.facts);
+  const units: MappedUsecaseUnit[] = [];
+
+  for (const grantId of sortIds(scopeCallers.keys())) {
+    const scope = scopeById.get(grantId);
+    const callers = scopeCallers.get(grantId) ?? [];
+    const routeIds = routesOf(callers);
+    const audience = scopeAudience(grantId, routeIds, routeById, grantById);
+    const key = scopeUnitKey(grantId);
+    const served = keysOf(callers);
+    units.push({
+      name: key,
+      artifactType: 'l1ScopeUsecase',
+      grant: grantId,
+      entity: scope?.entity ?? '',
+      appliesTo: audience.appliesTo,
+      passThroughFor: audience.passThroughFor,
+      rules: { applies: [], calls: [] },
+      scopes: [],
+      events: [],
+      routes: routeIds,
+      serves: served,
+      dependencies: dependencyList(base, [], []),
+      package: header([
+        `scope ${key}`,
+        `grant: ${grantId}`,
+        `entity: ${scope?.entity ?? ''}`,
+        `serves: ${served.join(', ')}`,
+      ]),
+    });
+  }
+
+  for (const ruleId of sortIds(internalRules)) {
+    const callers = business.filter(group => usesRule(group, ruleId, internalRules)).map(group => group.name);
+    const routeIds = routesOf(callers);
+    const served = keysOf(callers);
+    const entity = ruleById.get(ruleId)?.entity ?? '';
+    units.push({
+      name: ruleId,
+      artifactType: 'l1RuleUsecase',
+      entity,
+      rules: { applies: [ruleId], calls: [] },
+      scopes: [],
+      events: [],
+      routes: routeIds,
+      serves: served,
+      dependencies: base,
+      package: header([
+        `rule ${ruleId}`,
+        `entity: ${entity}`,
+        `reason: ${ruleById.get(ruleId)?.sentence ?? ''}`,
+        `serves: ${served.join(', ')}`,
+      ]),
+    });
+  }
+
+  for (const group of business) {
+    const citedRules = new Set<string>();
+    for (const request of group.requests) for (const ruleId of request.rules) if (ruleById.has(ruleId)) citedRules.add(ruleId);
+    for (const call of group.calls) {
+      const id = bareScopeId(call);
+      if (ruleById.has(id)) citedRules.add(id);
+    }
+    const applies = sortIds([...citedRules].filter(ruleId => !internalRules.has(ruleId)));
+    const calls = sortIds([...citedRules].filter(ruleId => internalRules.has(ruleId)));
+    const scopes = sortIds(group.calls.map(call => bareScopeId(call)).filter(grantId => scopeById.has(grantId)).map(grantId => scopeUnitKey(grantId)));
+    const routeIds = routesOf([group.name]);
+    const entity = mainEntity(group.requests);
+    units.push({
+      name: group.name,
+      artifactType: 'l1Usecase',
+      entity,
+      rules: { applies, calls },
+      scopes,
+      events: [],
+      routes: routeIds,
+      serves: [...group.keys],
+      dependencies: dependencyList(base, calls, scopes),
+      package: header([
+        `usecase ${group.name}`,
+        `reason: ${group.reasons.join(' | ')}`,
+        `entity: ${entity}`,
+        `serves: ${group.keys.join(', ')}`,
+      ]),
+    });
+  }
+  return units;
+}
+
+function usesRule(group: BusinessGroup, ruleId: string, internalRules: ReadonlySet<string>): boolean {
+  if (!internalRules.has(ruleId)) return false;
+  if (group.requests.some(request => request.rules.includes(ruleId))) return true;
+  return group.calls.some(call => bareScopeId(call) === ruleId);
+}
+
+function mainEntity(requests: readonly EndpointRequest4[]): string {
+  const counts = new Map<string, number>();
+  for (const request of requests) {
+    if (!request.entity) continue;
+    counts.set(request.entity, (counts.get(request.entity) ?? 0) + 1);
+  }
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en'));
+  return ranked[0]?.[0] ?? '';
+}
+
+function header(lines: readonly string[]): string {
+  return lines.join('\n');
+}

@@ -1,12 +1,19 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/decide/runDecide.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
+import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { readEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
+import { unitsFromDecisions, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
+import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
+import { catalogBuildOf, buildUsecaseCatalog } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/buildStageUsecases.js';
 import { USECASE_STAGE_COST_LIMIT } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js';
 
 const PROJECT = 102099;
@@ -288,6 +295,184 @@ test('the cost ceiling stops before the call', async () => {
   assert.match(status?.traceMsg || '', /before the call/);
   assert.equal(stopped.some(intent => intent.type === 'prompt_ready'), false);
 });
+
+test('the last accepted entity plants the first body, scopes and rules first', async () => {
+  const host = installStudio();
+  base(host.files, false);
+  const itemNeed = { needId: 'desk.listItems#list:Item', routeId: 'listItems', entity: 'Item', slice: 'list', purpose: 'list rows', wants: ['id'], params: [], rules: [], mustCall: ['seeOwn'] };
+  const binNeed = { needId: 'desk.listBins#list:Bin', routeId: 'listBins', entity: 'Bin', slice: 'list', purpose: 'list rows', wants: ['id'], params: [], rules: [], mustCall: [] };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'desk', extension: '.defs.ts' }, endpoint([itemNeed, binNeed]));
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'errors', extension: '.defs.ts' }, 'export const definition = { "artifactType": "l1DomainErrors", "artifactId": "errors", "data": { "errors": [] } } as const;\n');
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'Ports', extension: '.defs.ts' }, 'export const definition = { "artifactType": "l1Ports", "artifactId": "Ports", "data": { "events": [] } } as const;\n');
+  const agent = createAgent();
+  const ctx = context();
+  const first = await open(host.files);
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), first, 2);
+  const mid = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), decision(first, [{
+    key: 'desk.listBins#list:Bin', kind: 'new', usecase: 'showBins', calls: [], reason: 'A new list.',
+  }]), 3);
+  const item = mid.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.equal(item?.step.planning?.planId, 'stage4-decide');
+  const stageMid = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })].content) as { stages: Array<{ n: number; unitsDone?: string[] }> };
+  assert.deepEqual(stageMid.stages.find(row => row.n === 4)?.unitsDone, ['Bin']);
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), item!.step as mls.msg.AIAgentStep, 4);
+  const done = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), decision(item!.step as mls.msg.AIAgentStep, [{
+    key: 'desk.listItems#list:Item', kind: 'new', usecase: 'showItems', calls: ['seeOwn'], reason: 'A new list.',
+  }]), 5);
+  const body = done.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  const refused = done.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(body?.step.planning?.planId, 'stage3-usecase', refused?.traceMsg);
+  const job = JSON.parse(body?.step.prompt || '{}') as { unit: string; queue: string[] };
+  assert.equal(job.unit, 'scope:seeOwn');
+  assert.deepEqual(job.queue, ['scope:seeOwn', 'showBins', 'showItems']);
+  const stage = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })].content) as { stages: Array<{ n: number; unitsDone?: string[] }> };
+  assert.deepEqual(stage.stages.find(row => row.n === 4)?.unitsDone, ['Bin', 'decisions', 'Item']);
+});
+
+test('an empty unitsDone starts a new round and a resume keeps the decisions', async () => {
+  const host = installStudio();
+  base(host.files, false);
+  const kept = {
+    generatedBy: 'agentDefsL1', stage: 'usecases', module: MODULE, units: [], cost: 3.4, calls: 4, notes: [],
+    decisions: [{ key: 'desk.listBins#list:Bin', kind: 'new', usecase: 'showBins', calls: [], reason: 'kept' }],
+    task: 'task-1', taskCalls: 4, queue: ['Item'], deferred: [],
+  };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify(kept, null, 2)}\n`);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify({
+    module: MODULE,
+    stages: [
+      { n: 1, files: [], finishedAt: 't', complete: true },
+      { n: 2, files: [], finishedAt: 't', complete: true },
+      { n: 3, files: [], finishedAt: 't', complete: true },
+      { n: 4, files: [], finishedAt: 't', unitsDone: [], complete: false },
+    ],
+  }, null, 2)}\n`);
+  const fresh = await open(host.files);
+  assert.equal(report(host.files).cost, 0);
+  assert.equal(report(host.files).decisions, undefined);
+  assert.deepEqual(JSON.parse(fresh.prompt || '{}').queue, ['Bin', 'Item']);
+
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify(kept, null, 2)}\n`);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify({
+    module: MODULE,
+    stages: [
+      { n: 1, files: [], finishedAt: 't', complete: true },
+      { n: 2, files: [], finishedAt: 't', complete: true },
+      { n: 3, files: [], finishedAt: 't', complete: true },
+      { n: 4, files: [], finishedAt: 't', unitsDone: ['Bin'], complete: false },
+    ],
+  }, null, 2)}\n`);
+  const resumed = await open(host.files);
+  assert.equal(report(host.files).cost, 3.4);
+  assert.equal(report(host.files).decisions?.[0]?.key, 'desk.listBins#list:Bin');
+  assert.deepEqual(JSON.parse(resumed.prompt || '{}').queue, ['Item']);
+});
+
+test('d1_489 s3c: /stage 4 on the endpoint fixture reaches the first body in unit order', async () => {
+  const host = installStudio();
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../endpoints/fixtures/frota');
+  const tree = readDefs(root);
+  const moduleName = 'manutencaoFrota';
+  for (const file of tree) {
+    const match = /^l([124])\/manutencaoFrota\/(?:(.+)\/)?([^/]+)\.defs\.ts$/u.exec(file.path);
+    if (!match?.[1] || !match[3]) continue;
+    seed(host.files, {
+      project: PROJECT,
+      level: Number(match[1]),
+      folder: match[2] ? `${moduleName}/${match[2]}` : moduleName,
+      shortName: match[3],
+      extension: '.defs.ts',
+    }, file.text);
+  }
+  const stage1 = tree.filter(file => file.path.includes('/layer_3_domain/'));
+  const stage2 = tree.filter(file => file.path.includes('/ports/'));
+  const inventory = inventoryFromFiles(tree);
+  const written = writeEndpointFiles(moduleName, buildEndpointRequests(inventory, stage1, stage2), inventory.grants, stage1, stage2);
+  for (const file of written) {
+    const slash = file.path.lastIndexOf('/');
+    seed(host.files, {
+      project: PROJECT,
+      level: 1,
+      folder: `${moduleName}/${file.path.slice(0, slash)}`,
+      shortName: file.path.slice(slash + 1, -'.defs.ts'.length),
+      extension: '.defs.ts',
+    }, file.content);
+  }
+  seed(host.files, { project: 102021, level: 2, folder: 'agentDefsL1/steps/stages/decide', shortName: 'promptStageDecide', extension: '.md' }, PROMPT);
+  seed(host.files, { project: PROJECT, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify({
+    module: moduleName,
+    stages: [
+      { n: 1, files: [], finishedAt: 't', complete: true },
+      { n: 2, files: [], finishedAt: 't', complete: true },
+      { n: 3, files: [], finishedAt: 't', complete: true },
+    ],
+  }, null, 2)}\n`);
+  const requests = readEndpointRequests(written.map(file => ({ path: file.path, text: file.content })));
+  const agent = createAgent();
+  const ctx = context();
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${moduleName} /stage 4`);
+  const stepIntent = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage');
+  assert.ok(stepIntent);
+  const prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stepIntent.step as mls.msg.AIAgentStep, 1);
+  let current = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.equal(current?.step.planning?.planId, 'stage4-decide');
+  const accepted: KeptDecision[] = [];
+  let serial = 1;
+  for (let guard = 0; guard < 40 && current?.step.planning?.planId === 'stage4-decide'; guard += 1) {
+    const step = current.step as mls.msg.AIAgentStep;
+    const job = JSON.parse(step.prompt || '{}') as { unit: string };
+    const rows = requests.filter(item => item.entity === job.unit).map(item => {
+      const row: KeptDecision = {
+        key: item.key,
+        kind: 'new',
+        usecase: `serveRequest${serial}`,
+        calls: [...item.mustCall],
+        reason: 'One use case for this request.',
+      };
+      serial += 1;
+      return row;
+    });
+    accepted.push(...rows);
+    await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), step, guard + 2);
+    const done = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), decision(step, rows), guard + 3);
+    const status = done.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+    current = done.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+    if (!current) throw new Error(status?.traceMsg || 'no next step');
+  }
+  assert.equal(current?.step.planning?.planId, 'stage3-usecase');
+  const catalog = buildUsecaseCatalog(inventory, tree.filter(file => file.path.includes('/journeys/')), stage1, stage2);
+  const stored = catalogBuildOf(catalog);
+  const expected = unitsFromDecisions({
+    moduleName: stored.moduleName,
+    facts: stored.facts,
+    grants: stored.grants,
+    routes: catalog.routes,
+    rules: catalog.rules,
+    scopes: catalog.scopes,
+    derivedRuleIds: [],
+  }, requests, accepted).map(unit => unit.name);
+  const job = JSON.parse(current?.step.prompt || '{}') as { unit: string; queue: string[] };
+  assert.deepEqual(job.queue, expected);
+  assert.equal(job.unit, expected[0]);
+  assert.equal(job.queue[0]?.startsWith('scope:'), true);
+});
+
+function readDefs(root: string): DefsFile[] {
+  const out: DefsFile[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const full = path.join(dir, name);
+      if (statSync(full).isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!name.endsWith('.defs.ts')) continue;
+      out.push({ path: path.relative(root, full).split(path.sep).join('/'), text: readFileSync(full, 'utf8') });
+    }
+  };
+  walk(root);
+  return out;
+}
 
 test('a stage4 report without stage usecases is ignored', async () => {
   const host = installStudio();

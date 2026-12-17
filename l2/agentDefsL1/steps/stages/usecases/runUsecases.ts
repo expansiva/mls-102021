@@ -5,6 +5,9 @@ import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+import { readEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
+import { unitsFromDecisions, type KeptDecision } from '/_102021_/l2/agentDefsL1/steps/stages/decide/unitsFromDecisions.js';
+import { derivedRulesOf } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import {
   applyBffMap,
   actorRulesText,
@@ -13,6 +16,7 @@ import {
   buildBffMap,
   buildUsecaseCatalog,
   checkActorRules,
+  catalogBuildOf,
   catalogFactsOf,
   portsForEntity,
   checkCodeBffMap,
@@ -116,7 +120,7 @@ export interface Stage3Report {
   /** Candidates the filter kept, one list per request key. */
   candidates?: Record<string, string[]>;
   /** Accepted decisions. The body units are built from these. */
-  decisions?: Array<{ key: string }>;
+  decisions?: KeptDecision[];
   /** Step that is in flight. Cleared when the step ends. */
   openAt?: { name: string; at: number };
   /** Task that owns `taskCalls`. A new task starts that count again. */
@@ -692,11 +696,73 @@ function calledNames(unit: MappedUsecaseUnit): string[] {
   return [...unit.rules.calls, ...unit.scopes];
 }
 
+const DECISIONS_UNIT = 'decisions';
+
+/** Adds one stage-4 unit to `unitsDone`. Does not mark the stage complete. */
+export async function markStage4Done(project: number, moduleName: string, name: string): Promise<void> {
+  const doc = await readStages(project, moduleName);
+  const stage = doc.stages.find(item => item.n === 4);
+  if (!stage) throw new Error(`stage 4 is not recorded for ${moduleName}.`);
+  const done = new Set(stage.unitsDone ?? []);
+  done.add(name);
+  stage.unitsDone = [...done].sort((a, b) => a.localeCompare(b, 'en'));
+  stage.complete = false;
+  stage.finishedAt = new Date().toISOString();
+  await writeStages(project, moduleName, doc);
+}
+
+/** Writes the body queue from the accepted decisions and plants the first body step. */
+export async function openDecisionBodies(project: number, moduleName: string): Promise<mls.msg.AIAgentStep | undefined> {
+  const loaded = await load(project, moduleName);
+  const names = loaded.units.map(unit => unit.name);
+  const prior = await readReport(project, moduleName);
+  await writeReport(project, moduleName, {
+    ...blankReport(moduleName, prior),
+    stage: 'usecases',
+    queue: names,
+  });
+  await markStage4Done(project, moduleName, DECISIONS_UNIT);
+  const first = names[0];
+  if (!first) return undefined;
+  return usecaseStep({
+    project,
+    module: moduleName,
+    unit: first,
+    attempt: 1,
+    cost: 0,
+    errors: [],
+    previousAnswer: '',
+    queue: names,
+    deferred: prior?.deferred ?? [],
+  });
+}
+
 async function load(project: number, moduleName: string): Promise<{ inventory: ModuleInventory; catalog: UsecaseCatalog; units: MappedUsecaseUnit[] }> {
   const inventory = await readInventoryFromStor(project, moduleName);
   const report = await readReport(project, moduleName);
-  if (!report?.bffMap) throw new Error(`runUsecases: ${moduleName} has no accepted BFF map`);
   const catalog = await readCatalog(project, moduleName);
+  const decisions = (report?.stage === 'usecases' ? report.decisions : undefined) ?? [];
+  if (decisions.length > 0) {
+    const stageFiles = await readStageFiles(project, moduleName);
+    const stage1 = stageFiles.filter(file => file.path.includes('/layer_3_domain/'));
+    const stage2 = stageFiles.filter(file => file.path.includes('/layer_2_application/ports/'));
+    const stored = catalogBuildOf(catalog);
+    const derivedRuleIds = [...new Set([...derivedRulesOf(stage1, stage2).values()].flat())];
+    return {
+      inventory,
+      catalog,
+      units: unitsFromDecisions({
+        moduleName: stored.moduleName,
+        facts: stored.facts,
+        grants: stored.grants,
+        routes: catalog.routes,
+        rules: catalog.rules,
+        scopes: catalog.scopes,
+        derivedRuleIds,
+      }, readEndpointRequests(stageFiles), decisions),
+    };
+  }
+  if (!report?.bffMap) throw new Error(`runUsecases: ${moduleName} has no accepted BFF map`);
   return { inventory, catalog, units: applyBffMap(catalog, report.bffMap).units };
 }
 

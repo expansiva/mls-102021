@@ -9,6 +9,8 @@ import { decideCall, checkDecisionForm, parseDecisions, WRITE_DECISION, writeDec
 import { readEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/decide/endpointRequests4.js';
 import { candidatesFrom, filterQuestions, type FilterAnswer, type FilterQuestion } from '/_102021_/l2/agentDefsL1/steps/stages/decide/filter4.js';
 import {
+  markStage4Done,
+  openDecisionBodies,
   readStageFiles,
   readUsecaseReport,
   USECASE_STAGE_CALL_LIMIT,
@@ -58,7 +60,9 @@ function decisionAnswers(payload: unknown): Array<Record<string, unknown>> | nul
 /** Stage 4 start when the module already has endpoint defs. No model call here. */
 export async function openStage4(request: StageRunRequest): Promise<StageRunResult> {
   const loaded = await loadPack(request.project, request.moduleName);
-  const prior = await readUsecaseReport(request.project, request.moduleName);
+  // An empty `unitsDone` is a new round (a reopen, or a stage that has not started). The previous report is not this round.
+  const stored = await readUsecaseReport(request.project, request.moduleName);
+  const prior = request.unitsDone.length === 0 ? null : stored;
   const decided = new Set((prior?.decisions ?? []).map(row => row.key));
   const pending = loaded.entities.filter(entity => loaded.requests.some(item => item.entity === entity && !decided.has(item.key)));
   const needFilter = loaded.questions.length > 0 && !prior?.candidates;
@@ -205,8 +209,16 @@ export async function afterStageDecide(
         decisions: kept,
         queue: rest,
       });
+      await markStage4Done(job.project, job.module, job.unit);
       if (!rest.length) {
-        return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${job.unit}. The decisions of ${job.module} are stored.`)];
+        const body = await openDecisionBodies(job.project, job.module);
+        if (!body) {
+          return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${job.unit}. Stage 4 of ${job.module} has no use-case units.`)];
+        }
+        return [
+          addStep(context, parentStep.stepId, body),
+          updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${job.unit}. Next: ${JSON.parse(body.prompt || '{}').unit}.`),
+        ];
       }
       const next = planStep(DECIDE_PLAN, { ...job, unit: rest[0] ?? '', attempt: 1, cost: 0, errors: [], previousAnswer: '', queue: rest });
       return [

@@ -365,7 +365,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-function baseDependencies(moduleName: string, facts: StageFacts): string[] {
+export function baseDependencies(moduleName: string, facts: StageFacts): string[] {
   const paths = [
     facts.errorsPath,
     facts.portsPath,
@@ -700,9 +700,11 @@ export interface BffMap {
   scopes: Array<{ grantId: string; calledBy: string[] }>;
 }
 
-/** A unit the map kept. No `serves`: routes are context for the package. */
+/** A unit the map or the decision kept. `serves` is the request keys (the decision). Routes stay context for the package. */
 export interface MappedUsecaseUnit extends StageUsecaseUnitBase {
   routes: string[];
+  /** Request keys this business unit serves. Absent on a unit built from the BFF map. */
+  serves?: string[];
   grant?: string;
   entity?: string;
   /**
@@ -1218,7 +1220,7 @@ function writeEffect(capability: string): string {
   return '';
 }
 
-function dependencyList(baseDeps: readonly string[], calls: readonly string[], scopes: readonly string[]): string[] {
+export function dependencyList(baseDeps: readonly string[], calls: readonly string[], scopes: readonly string[]): string[] {
   const paths = [...baseDeps];
   for (const name of calls) paths.push(usecaseRel(name));
   for (const grantId of scopes) paths.push(usecaseRel(grantId));
@@ -1325,6 +1327,13 @@ export function scopeContract(entity: string): {
     input: [{ name: 'records', type, required: true }],
     output: [{ name: 'visible', type, required: true }],
   };
+}
+
+/** Facts stored when `buildUsecaseCatalog` built this catalog. */
+export function catalogBuildOf(catalog: UsecaseCatalog): { facts: StageFacts; moduleName: string; grants: CatalogGrant[] } {
+  const stored = catalogFacts.get(catalog);
+  if (!stored) throw new Error('catalogBuildOf: catalog was not built by buildUsecaseCatalog');
+  return stored;
 }
 
 /** Structured stage facts for one catalog. Empty when the catalog was not built here. */
