@@ -60,7 +60,7 @@ function proseFile(page: string, contract: string, routes: L1EndpointProse[]) {
   return file;
 }
 
-function renderProse(file: { routes: L1EndpointProse[] }): string {
+export function renderProse(file: { routes: L1EndpointProse[] }): string {
   return `export const definition = ${JSON.stringify(file, null, 2)} as const;\n`;
 }
 
@@ -107,7 +107,7 @@ function projectOf(files: readonly StageUsecaseSourceFile[]): number {
   throw new Error('writeEndpointFiles: the stage files have no project id');
 }
 
-function withHeader(project: number, moduleName: string, relative: string, body: string): string {
+export function withHeader(project: number, moduleName: string, relative: string, body: string): string {
   return `/// <mls fileReference="_${project}_/l1/${moduleName}/${relative}" enhancement="_blank"/>\n\n${body}`;
 }
 
