@@ -1,10 +1,13 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/stagePlan.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { planModules } from '/_102021_/l2/agentMaterializeL1/agentMaterializeL1.js';
+import { buildM12PlannedSteps } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { loadModuleUnits, storEntries } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
@@ -48,4 +51,33 @@ void test('d1_494 s1: an old module still plans as it does today', async () => {
   const plan = await planModules(PROJECT, { scope: 'oldMod' } as never);
   assert.equal(plan.refusal, '');
   assert.deepEqual(plan.modules.map(item => [item.module, item.layers]), [['oldMod', ['external', 'adapter']]]);
+});
+
+void test('d1_495 s4: the stage fixture plans M5 after M4 and the declarations, and M3 beside M4', async () => {
+  const files = install();
+  for (const file of ticketDeskFiles(PROJECT)) put(files, file.folder, file.shortName, '.defs.ts', file.content);
+  put(files, `${STAGE_MODULE}/layer_2_application/usecases`, 'readTicket', '.defs.ts', 'export const definition = {"artifactType":"l1Usecase","name":"readTicket"} as const;\n');
+  put(files, `${STAGE_MODULE}/layer_1_external/http_controllers`, 'desk', '.defs.ts', 'export const definition = {"artifactType":"l1Endpoint","page":"desk"} as const;\n');
+  const plan = await planModules(PROJECT, { scope: STAGE_MODULE } as never);
+  assert.equal(plan.refusal, '');
+  assert.deepEqual(plan.modules[0]?.layers, ['ports', 'l1adapters', 'endpoints', 'hexUsecases', 'routes', 'domain']);
+  const steps = buildM12PlannedSteps(PROJECT, { scope: STAGE_MODULE } as never, plan.modules);
+  const depends = (id: string): string[] => {
+    const step = steps.find(item => item.planning?.planId === id);
+    assert.ok(step, id);
+    return step.planning?.dependsOn ?? [];
+  };
+  const moduleName = STAGE_MODULE;
+  assert.deepEqual(depends(`l1adapters06-${moduleName}`), depends(`usecases08-${moduleName}`));
+  assert.deepEqual(depends(`usecaseDts-${moduleName}`), [`usecases08-${moduleName}`]);
+  assert.deepEqual(depends(`routes10-${moduleName}`), [`usecaseDts-${moduleName}`]);
+  assert.equal(depends(`routes10-${moduleName}`).includes(`l1adapters06-${moduleName}`), false);
+});
+
+void test('d1_495 s4: flow.json is valid JSON and records the M5 chain', () => {
+  const flow = JSON.parse(readFileSync(fileURLToPath(new URL('../flow.json', import.meta.url)), 'utf8')) as { steps?: Array<{ planId?: string; dependsOn?: string[] }>; phases?: Array<{ planId?: string; dependsOn?: string[] }> };
+  const rows = flow.steps ?? flow.phases ?? [];
+  const byId = new Map(rows.map(row => [row.planId ?? '', row]));
+  assert.deepEqual(byId.get('usecaseDts-<module>')?.dependsOn, ['usecases08-<module>']);
+  assert.deepEqual(byId.get('routes10-<module>')?.dependsOn, ['usecaseDts-<module>']);
 });

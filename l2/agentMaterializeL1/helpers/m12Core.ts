@@ -36,6 +36,7 @@ export const M12_HEX_USECASES_AGENT_NAME = 'agentM12HexUsecases' as const;
 export const M12_HEX_USECASE_FN_AGENT_NAME = 'agentM12HexUsecaseFn' as const;
 export const M12_HEX_USECASE_JOIN_AGENT_NAME = 'agentM12HexUsecaseJoin' as const;
 export const M12_ROUTES_AGENT_NAME = 'agentM12Routes' as const;
+export const M12_USECASE_DTS_AGENT_NAME = 'agentM12UsecaseDts' as const;
 export const M12_ROUTE_FN_AGENT_NAME = 'agentM12RouteFn' as const;
 export const M12_ROUTE_JOIN_AGENT_NAME = 'agentM12RouteJoin' as const;
 export const M12_HEX_DERIVED_AGENT_NAME = 'agentM12HexDerived' as const;
@@ -53,10 +54,10 @@ export const M12_L1ADAPTER_JOIN_AGENT_NAME = 'agentM12L1AdapterJoin' as const;
  */
 // The workflow service (§11) calls the usecases and is called by the request services: between the two.
 // d1_208: the declaration of a system outside the app comes before the gateways (persistence) and the routes (requests) that read its types.
-export const M12_LAYERS = ['ports', 'l1adapters', 'hexDerived', 'endpoints', 'hexUsecases', 'domain', 'external', 'adapter', 'persistence', 'seedRows', 'usecases', 'workflows', 'requests', 'controllers', 'tests'] as const;
+export const M12_LAYERS = ['ports', 'l1adapters', 'hexDerived', 'endpoints', 'hexUsecases', 'routes', 'domain', 'external', 'adapter', 'persistence', 'seedRows', 'usecases', 'workflows', 'requests', 'controllers', 'tests'] as const;
 export type M12Layer = typeof M12_LAYERS[number];
 
-export const M12_STEP_IDS = ['ports05', 'l1adapters06', 'derived09', 'endpoints07', 'usecases08', 'domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'usesFromCode', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
+export const M12_STEP_IDS = ['ports05', 'l1adapters06', 'derived09', 'endpoints07', 'usecases08', 'usecaseDts', 'routes10', 'domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'usesFromCode', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
 export type M12StepId = typeof M12_STEP_IDS[number];
 
 const LAYER_STEP: Record<M12Layer, M12StepId> = {
@@ -65,6 +66,7 @@ const LAYER_STEP: Record<M12Layer, M12StepId> = {
   hexDerived: 'derived09',
   endpoints: 'endpoints07',
   hexUsecases: 'usecases08',
+  routes: 'routes10',
   domain: 'domain10',
   external: 'external15',
   adapter: 'adapter17',
@@ -83,6 +85,8 @@ const STEP_AGENT: Record<M12StepId, string> = {
   derived09: M12_HEX_DERIVED_AGENT_NAME,
   endpoints07: M12_ENDPOINTS_AGENT_NAME,
   usecases08: M12_HEX_USECASES_AGENT_NAME,
+  usecaseDts: M12_USECASE_DTS_AGENT_NAME,
+  routes10: M12_ROUTES_AGENT_NAME,
   domain10: M12_DOMAIN_AGENT_NAME,
   external15: M12_EXTERNAL_AGENT_NAME,
   adapter17: M12_ADAPTER_AGENT_NAME,
@@ -104,6 +108,8 @@ const STEP_TITLE: Record<M12StepId, string> = {
   derived09: 'Materialize the derived fills (hexagonal), one model call each',
   endpoints07: 'Materialize the endpoints and the assembly (hexagonal)',
   usecases08: 'Materialize the use cases (hexagonal), one model call each',
+  usecaseDts: 'Emit the use case declarations',
+  routes10: 'Materialize the routes (hexagonal), one model call each',
   domain10: 'Materialize domain',
   external15: 'Materialize the declarations of the outside systems',
   adapter17: 'Materialize the adapters of the outside systems',
@@ -212,6 +218,7 @@ export const M12_HELP = [
   'Optional "force": true regenerates reusable units from scratch and overwrites outputs this agent did not write.',
   '{"scope":"<module>","refresh":true}: rewrites a port, a table, an assembly and an endpoint only when the text the def emits now differs from the file. With "dry": true it lists each file and writes nothing. Not with "target" or "force". "only" is a comma-separated list: an adapter id (it ends in Adapter) is redone whole; any other name is a derived entity or a use case id, reopened once. Adapters with no adapter id in "only" stay, and with no "only" at all the adapter phase refuses.',
   'Order per module: ports05 (recipe, no model; writes a .ts only when the .defs.ts exists and the .ts does not) -> l1adapters06 (tables by code; one model call per adapter function, then a code join) -> domain10 -> persistence20 (recipes) -> seedRows25 (model, only tables the l4 says the module seed loads) -> usecases40 -> requests50 (model) -> usesFromCode (writes the def when the code calls more) -> controllers30 (recipe, imports the request service) -> tests60 (model) -> register70 -> finalize80. A unit whose dependency is not ready is blocked.',
+  'Hexagonal path: l1adapters06 (M3) and usecases08 (M4) share one predecessor and run in the same wave. usecaseDts then emits the .d.ts, and routes10 (M5) starts only after that.',
   '{"scope":"<module>","only":"<Entity>Adapter.<function>"} calls the model for that one adapter function. "maxCost" is the USD ceiling of that phase (default 5). "calls" is the number of model calls that phase may send (0: none; default 3 per function). "lost" frees one adapter function whose answer was lost (the call stays counted). "dry" lists how many adapter calls the run would make and calls nothing.',
 ].join('\n');
 
@@ -332,10 +339,14 @@ export function isM12PhasePlanId(value: string): boolean {
   return M12_STEP_IDS.some(stepId => value.startsWith(`${stepId}-`));
 }
 
+/** Steps that stay on the adapter branch while use cases run beside it. */
+const ADAPTER_BRANCH: ReadonlySet<M12StepId> = new Set(['derived09', 'endpoints07']);
+
 /**
- * Sequential phase steps: for each module, the selected layers, then the l5 registration when the whole
- * module is in scope, then its report. Every step waits for the previous one; a phase that hosts LLM
- * workers stays open until they finish, so `dependsOn` really waits for the generated files.
+ * Phase steps for each module, then the l5 registration when the whole module is in scope, then its report.
+ * A phase that hosts LLM workers stays open until they finish, so `dependsOn` waits for the generated files.
+ * On the hexagonal path, adapters (M3) and use cases (M4) share one predecessor. Declarations follow M4,
+ * and routes (M5) wait for the declarations.
  */
 export function buildM12PlannedSteps(
   project: number,
@@ -343,7 +354,7 @@ export function buildM12PlannedSteps(
   modules: ReadonlyArray<{ module: string; layers: readonly M12Layer[]; register: boolean }>,
 ): mls.msg.AIAgentStep[] {
   const steps: mls.msg.AIAgentStep[] = [];
-  let previous = '';
+  let carried: string[] = [];
   for (const item of modules) {
     const args: M12RunArgs = { project, module: item.module, scope: request.scope, target: request.target, force: request.force, ...(request.scratch === undefined ? {} : { scratch: request.scratch }), ...(request.asserted ? { asserted: true } : {}), ...(request.onlyFunction ? { onlyFunction: request.onlyFunction } : {}), ...(request.onlyAdapters?.length ? { onlyAdapters: request.onlyAdapters } : {}), ...(request.onlyUnits?.length ? { onlyUnits: request.onlyUnits } : {}), ...(request.maxCost !== undefined ? { maxCost: request.maxCost } : {}), ...(request.calls !== undefined ? { calls: request.calls } : {}), ...(request.lost !== undefined ? { lost: request.lost } : {}), ...(request.refresh ? { refresh: true } : {}), ...(request.dry ? { dry: true } : {}) };
     const stepIds: M12StepId[] = [
@@ -356,9 +367,41 @@ export function buildM12PlannedSteps(
     if (persistenceAt >= 0 && !stepIds.includes('seedRows25')) stepIds.splice(persistenceAt + 1, 0, 'seedRows25');
     const requestsAt = stepIds.indexOf('requests50');
     if (requestsAt >= 0) stepIds.splice(requestsAt + 1, 0, 'usesFromCode');
+    const parallel = stepIds.includes('l1adapters06') && stepIds.includes('usecases08');
+    const usecasesAt = stepIds.indexOf('usecases08');
+    if (parallel && stepIds.includes('routes10') && usecasesAt >= 0) stepIds.splice(usecasesAt + 1, 0, 'usecaseDts');
+    let fork: string[] = [];
+    let adapterTail = '';
+    let usecaseTail = '';
+    let branched = false;
     for (const stepId of stepIds) {
       const planId = phasePlanId(stepId, item.module);
-      const dependsOn = previous ? [previous] : [];
+      let dependsOn: string[];
+      if (!parallel) {
+        dependsOn = carried;
+        carried = [planId];
+      } else if (stepId === 'l1adapters06' || stepId === 'usecases08') {
+        if (!branched) { fork = carried; branched = true; }
+        dependsOn = fork;
+        if (stepId === 'l1adapters06') adapterTail = planId;
+        else usecaseTail = planId;
+        carried = [];
+      } else if (ADAPTER_BRANCH.has(stepId) && adapterTail) {
+        dependsOn = [adapterTail];
+        adapterTail = planId;
+      } else if (stepId === 'usecaseDts' || stepId === 'routes10') {
+        dependsOn = usecaseTail ? [usecaseTail] : fork;
+        usecaseTail = planId;
+      } else if (branched) {
+        dependsOn = [adapterTail, usecaseTail].filter(Boolean);
+        branched = false;
+        adapterTail = '';
+        usecaseTail = '';
+        carried = [planId];
+      } else {
+        dependsOn = carried;
+        carried = [planId];
+      }
       steps.push({
         type: 'agent',
         stepId: 0,
@@ -371,8 +414,8 @@ export function buildM12PlannedSteps(
         rags: [],
         planning: { planId, dependsOn, executionMode: 'sequential', executionHost: 'client' },
       } as mls.msg.AIAgentStep);
-      previous = planId;
     }
+    if (branched) carried = [adapterTail, usecaseTail].filter(Boolean);
   }
   return steps;
 }

@@ -7,6 +7,7 @@ import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUs
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseFn.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseJoin.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12Routes.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12UsecaseDts.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteFn.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteJoin.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/agentM12HexDerived.js';
@@ -119,9 +120,10 @@ export async function planModules(project: number, request: M12Request): Promise
     const hexagonal = !request.target && hasHexagonalDefs(project, moduleName, entries);
     if (!units.length && !hexagonal) continue;
     const hexUsecases = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_2_application/usecases` && file.extension === '.defs.ts' && file.status !== 'deleted');
+    const hexRoutes = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_1_external/http_controllers` && file.extension === '.defs.ts' && file.status !== 'deleted');
     const hexDerived = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_2_application/derived` && file.shortName.endsWith('Derived') && file.extension === '.defs.ts' && file.status !== 'deleted');
     const stage = new Set(loaded.stageLayers);
-    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'hexUsecases' && hexUsecases) || (layer === 'hexDerived' && hexDerived) || stage.has(layer) || selectedLayers(units).includes(layer)) : selectedLayers(units);
+    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'hexUsecases' && hexUsecases) || (layer === 'routes' && hexRoutes) || (layer === 'hexDerived' && hexDerived) || stage.has(layer) || selectedLayers(units).includes(layer)) : selectedLayers(units);
     modules.push({ module: moduleName, layers, register: registersModule(request, moduleName), units, problems: loaded.problems });
   }
   if (!modules.length) return { modules: [], refusal: `Nothing selected: ${request.target || request.scope || 'the project'} matches no l1 def${request.target ? ` or emitted unit. Accepted: ${EMITTER_TARGET_FORMS}` : ''}.` };
