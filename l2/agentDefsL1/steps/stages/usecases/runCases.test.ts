@@ -344,7 +344,12 @@ void test('d1_491 s5c: the stage writes bodies, a verified gap, a not-generated 
     assert.equal(JSON.parse(String(nextStep(listed).prompt)).unit, 'restock');
     assert.ok(reportFile(files).list);
 
+    const reportKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' });
+    const withMark = { ...reportFile(files), newRelease: { diff: [], touched: [] } };
+    files[reportKey].content = `${JSON.stringify(withMark, null, 2)}\n`;
+
     const accepted = await drive(nextStep(listed), 'writeStageUsecase', bodyAnswer());
+    assert.deepEqual((reportFile(files) as { newRelease?: unknown }).newRelease, { diff: [], touched: [] });
     const written = stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts');
     const body = parseDefObject(written, 'restock') as { transaction: boolean; events: unknown[]; dependencies: string[]; description: string };
     assert.equal(body.transaction, false);

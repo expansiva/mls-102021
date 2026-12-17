@@ -78,6 +78,8 @@ interface CasesReport {
   task: string;
   taskCalls: number;
   queue: string[];
+  /** Written by `/stage <m> newRelease`. The runner keeps it on every rewrite of this file. */
+  newRelease?: unknown;
 }
 
 interface FileInfo {
@@ -673,6 +675,7 @@ function blankReport(moduleName: string, report: CasesReport | null): CasesRepor
     task: report?.task ?? '',
     taskCalls: report?.taskCalls ?? 0,
     queue: report?.queue ?? [],
+    ...(report?.newRelease !== undefined ? { newRelease: report.newRelease } : {}),
   };
 }
 
