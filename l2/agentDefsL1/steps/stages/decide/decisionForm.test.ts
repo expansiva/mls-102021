@@ -154,3 +154,19 @@ void test('a rule cannot be a scope rule in one request and a business rule in a
   });
   assert.ok(prior.some(item => item.rule === 'vii' && item.message.includes('keepLabel')));
 });
+
+void test('s9 r1: a reason text in scopeRulesNone on a request with no mustCall is ignored; true or false is not a reason on a must-call request', () => {
+  const free = ASSET.map(item => ({ ...item, mustCall: [] as string[] }));
+  const flag = free.map(item => ({ key: item.key, kind: 'new', usecase: `case${item.key.slice(-3)}`, calls: [], reason: 'because', scopeRules: [] as string[], scopeRulesNone: 'true' }));
+  assert.deepEqual(checkDecisionForm(free, flag), [], 'a flag or a sentence on a request with no mustCall is not an error');
+  const sentence = flag.map(row => ({ ...row, scopeRulesNone: 'No scope is called by this use case, so no scope rules apply.' }));
+  assert.deepEqual(checkDecisionForm(free, sentence), []);
+  const nonEmpty = flag.map(row => ({ ...row, scopeRules: ['someRule'] }));
+  const refused = checkDecisionForm(free, nonEmpty);
+  assert.ok(refused.length > 0 && refused.every(item => item.rule === 'vi') && refused.some(item => item.message.includes('write scopeRules as []')), refused.map(item => item.message).join('; '));
+  const mustCall = [{ ...ASSET[0], mustCall: ['keepOwn'], rules: ['keepLabel'] }];
+  const asFlag = { key: ASSET[0].key, kind: 'new', usecase: 'listItems', calls: ['keepOwn'], reason: 'because', scopeRules: [] as string[], scopeRulesNone: 'true' };
+  assert.ok(checkDecisionForm(mustCall, [asFlag]).some(item => item.rule === 'viii' && item.message.includes('must be a reason in words, not true')));
+  const withRules = { ...asFlag, scopeRules: ['keepLabel'], scopeRulesNone: 'false' };
+  assert.deepEqual(checkDecisionForm(mustCall, [withRules]), [], 'scopeRulesNone is ignored when scopeRules is used');
+});

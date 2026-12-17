@@ -13,3 +13,5 @@ The actor is filtered only by calling the scope the request lists. A business us
 `reuse` and `extend` name one of the candidates of that request. `new` names a use case that is not an internal and not a candidate.
 
 Answer only with the tool `writeDecision`. Do not write a file path.
+
+`scopeRulesNone` is a short reason in words, used only when a request that must call a scope has no scope rule. Leave it empty when `scopeRules` is used or when the request has no must-call scope. It is text, never `true` or `false`.

@@ -67,8 +67,11 @@ export async function openStage4(request: StageRunRequest): Promise<StageRunResu
   const decided = new Set((prior?.decisions ?? []).map(row => row.key));
   const pending = loaded.entities.filter(entity => loaded.requests.some(item => item.entity === entity && !decided.has(item.key)));
   const needFilter = loaded.questions.length > 0 && !prior?.candidates;
+  // A resume gives an entity left undecided its tries back (a refusal of the last run does not count against this one); the cost stays.
+  const units = (prior?.units ?? []).map(row => pending.includes(row.name) ? { ...row, calls: 0, attempts: [], errors: [] } : row);
   await writeUsecaseReport(request.project, request.moduleName, {
     ...blank(request.moduleName, prior),
+    units,
     queue: pending,
     notes: prior?.notes ?? [],
   });

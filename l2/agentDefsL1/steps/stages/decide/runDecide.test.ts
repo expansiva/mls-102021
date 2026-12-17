@@ -333,7 +333,7 @@ test('an empty unitsDone starts a new round and a resume keeps the decisions', a
   const host = installStudio();
   base(host.files, false);
   const kept = {
-    generatedBy: 'agentDefsL1', stage: 'usecases', module: MODULE, units: [], cost: 3.4, calls: 4, notes: [],
+    generatedBy: 'agentDefsL1', stage: 'usecases', module: MODULE, units: [{ name: 'Item', model: 'm', cost: 0.09, calls: 2, ms: 0, gate: 'refused', errors: ['e1'], attempts: [{ n: 1, errors: ['e1'], cost: 0.07, model: 'm' }, { n: 2, errors: ['e1'], cost: 0.02, model: 'm' }] }], cost: 3.4, calls: 4, notes: [],
     decisions: [{ key: 'desk.listBins#list:Bin', kind: 'new', usecase: 'showBins', calls: [], reason: 'kept' }],
     task: 'task-1', taskCalls: 4, queue: ['Item'], deferred: [],
   };
@@ -366,6 +366,10 @@ test('an empty unitsDone starts a new round and a resume keeps the decisions', a
   assert.equal(report(host.files).cost, 3.4);
   assert.equal(report(host.files).decisions?.[0]?.key, 'desk.listBins#list:Bin');
   assert.deepEqual(JSON.parse(resumed.prompt || '{}').queue, ['Item']);
+  const row = report(host.files).units.find(unit => unit.name === 'Item');
+  assert.equal(row?.calls, 0, 'the tries of the refused run do not count against the resume');
+  assert.deepEqual(row?.attempts, []);
+  assert.ok(Math.abs((row?.cost ?? 0) - 0.09) < 1e-9, 'the cost of that run stays');
 });
 
 test('d1_489 s3c: /stage 4 on the endpoint fixture reaches the first body in unit order', async () => {

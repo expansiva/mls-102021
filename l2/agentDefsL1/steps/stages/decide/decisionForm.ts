@@ -207,11 +207,14 @@ export function checkDecisionForm(
     const scopeRules = strings(row.scopeRules);
     const scopeRulesNone = text(row.scopeRulesNone).trim();
     if (request.mustCall.length === 0) {
-      if (scopeRules.length > 0 || scopeRulesNone !== '') {
-        errors.push({ key, rule: 'vi', message: 'scopeRules on a request with no mustCall' });
+      // A reason text in `scopeRulesNone` on a request with no must-call scope is harmless and ignored; only a non-empty `scopeRules` is wrong here.
+      if (scopeRules.length > 0) {
+        errors.push({ key, rule: 'vi', message: `scopeRules is not empty on a request with no mustCall: write scopeRules as []` });
       }
     } else if (scopeRules.length === 0 && scopeRulesNone === '') {
       errors.push({ key, rule: 'viii', message: `request ${key} has a must-call scope: say scopeRules or scopeRulesNone` });
+    } else if (scopeRules.length === 0 && /^(true|false|yes|no)$/iu.test(scopeRulesNone)) {
+      errors.push({ key, rule: 'viii', message: `request ${key} has a must-call scope and no scopeRules: scopeRulesNone must be a reason in words, not ${scopeRulesNone}` });
     }
     for (const ruleId of scopeRules) {
       if (!request.rules.includes(ruleId)) {
