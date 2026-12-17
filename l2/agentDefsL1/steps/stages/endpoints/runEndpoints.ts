@@ -141,6 +141,9 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
       if (row) {
         row.gate = 'refused';
         row.errors = [];
+        // The tries of the first round do not count against this one; the cost stays, so the ceiling covers the stage.
+        row.calls = 0;
+        row.attempts = [];
         delete row.answer;
       }
       queue.push(route.routeId);
