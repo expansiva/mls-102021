@@ -202,7 +202,7 @@ export function unitsFromDecisions(
         routeById,
         applies: sortIds(appliesByScope.get(grantId) ?? []).map(ruleId => ({ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' })),
         called: [],
-        requests: requestsOf(callers).map(request => requestPack(request, ruleById)),
+        requests: requestsOf(callers).map(request => requestPack(onlyRules(request, appliesByScope.get(grantId) ?? new Set<string>()), ruleById)),
       }),
     });
   }
@@ -230,7 +230,7 @@ export function unitsFromDecisions(
         routeById,
         applies: [{ ruleId, sentence: ruleById.get(ruleId)?.sentence ?? '' }],
         called: [],
-        requests: requestsOf(callers).map(request => requestPack(request, ruleById)),
+        requests: requestsOf(callers).map(request => requestPack(onlyRules(request, new Set([ruleId])), ruleById)),
       }),
     });
   }
@@ -316,6 +316,16 @@ function mainEntity(requests: readonly EndpointRequest4[]): string {
   }
   const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en'));
   return ranked[0]?.[0] ?? '';
+}
+
+/** An internal use case applies its own rules only. The other rules of the same requests belong to their own use cases, so its package does not list them. */
+function onlyRules(request: EndpointRequest4, keep: ReadonlySet<string>): EndpointRequest4 {
+  return {
+    ...request,
+    rules: request.rules.filter(ruleId => keep.has(ruleId)),
+    candidateRules: (request.candidateRules ?? []).filter(ruleId => keep.has(ruleId)),
+    computed: request.computed.filter(item => item.rules.length === 0 || item.rules.some(ruleId => keep.has(ruleId))),
+  };
 }
 
 function requestPack(request: EndpointRequest4, ruleById: ReadonlyMap<string, CatalogRule>): PackageRequest {

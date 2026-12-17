@@ -356,3 +356,32 @@ function readTree(root: string): DefsFile[] {
   walk(root);
   return out;
 }
+
+test('s9 r2: an internal rule package lists only its own rule, never the other rules of the same requests', () => {
+  const base = catalog();
+  base.facts = richFacts();
+  base.rules = [
+    { ruleId: 'keepLabel', sentence: 'Keep the label.', entity: 'Item' },
+    { ruleId: 'otherOrder', sentence: 'The other order must hold.', entity: 'Item' },
+  ];
+  const units = unitsFromDecisions(base, [
+    request('desk.listItems#list:Item', ['keepLabel', 'otherOrder']),
+    request('desk.listItems#list:Item~2', ['keepLabel', 'otherOrder']),
+  ], [
+    decision('desk.listItems#list:Item', 'showItems'),
+    decision('desk.listItems#list:Item~2', 'showOther'),
+  ]);
+  const own = units.find(unit => unit.artifactType === 'l1RuleUsecase' && unit.name === 'keepLabel');
+  const other = units.find(unit => unit.artifactType === 'l1RuleUsecase' && unit.name === 'otherOrder');
+  assert.ok(own && other);
+  assert.match(own.package, /Keep the label\./);
+  assert.doesNotMatch(own.package, /The other order must hold\./, 'the package of one rule does not carry the sentence of another');
+  assert.doesNotMatch(own.package, /"ruleId": "otherOrder"/u);
+  assert.match(other.package, /The other order must hold\./);
+  assert.doesNotMatch(other.package, /"ruleId": "keepLabel"/u);
+});
+
+test('s9 r2: a prompt sentence says that a rule internal applies only its own rule', () => {
+  const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'usecases', 'promptStageUsecase.md'), 'utf8');
+  assert.match(prompt, /It applies only the rule its package names\./u);
+});
