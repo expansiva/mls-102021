@@ -50,6 +50,8 @@ export interface StageRunRequest {
   moduleName: string;
   /** Unit ids already stored on this stage. Empty when the stage starts over. */
   unitsDone: readonly string[];
+  /** Stage 3 route ids `/stage <m> 3 redo` sends back to the model. Absent on a normal start. */
+  redo?: readonly string[];
 }
 
 export interface StageRunResult {
@@ -174,7 +176,7 @@ interface StagePrompt {
   project?: number;
   stage?: number;
   reopen?: boolean;
-  /** Units `/stage <m> 4 redo` drops from `unitsDone`. Empty when the command is not redo. */
+  /** Units `/stage <m> 3 redo` or `/stage <m> 4 redo` drops from `unitsDone`. Empty when the command is not redo. */
   redo?: string[];
 }
 
@@ -223,30 +225,41 @@ async function executeStage(project: number, moduleName: string, stage: number, 
   const removed: string[] = [];
   let refreshNote = '';
   let resume = Boolean(mine && mine.complete === false && stage === last && !reopen && redo.length === 0);
+  let stage3Redo: string[] = [];
   if (redo.length > 0) {
     if (reopen) throw new Error('redo and reopen are different commands.');
     if (!mine || stage !== last) throw new Error(`stage ${stage} redo is only for the last stage.`);
-    const { refreshKeptStage3 } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js');
-    const prepared = await refreshKeptStage3(project, moduleName, redo);
-    const drop = new Set(prepared.redo);
-    for (const rel of prepared.paths) {
-      if (await deleteRel(project, moduleName, rel)) removed.push(rel);
+    if (stage === 3) {
+      const { canonicalRedoRoutes } = await import('/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js');
+      stage3Redo = await canonicalRedoRoutes(project, moduleName, redo);
+      const drop = new Set(stage3Redo);
+      mine.unitsDone = (mine.unitsDone ?? []).filter(id => !drop.has(id));
+      mine.complete = false;
+      mine.finishedAt = new Date().toISOString();
+      resume = true;
+    } else {
+      const { refreshKeptStage3 } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runUsecases.js');
+      const prepared = await refreshKeptStage3(project, moduleName, redo);
+      const drop = new Set(prepared.redo);
+      for (const rel of prepared.paths) {
+        if (await deleteRel(project, moduleName, rel)) removed.push(rel);
+      }
+      const keptFiles = (mine.files ?? []).filter(file => !prepared.paths.includes(file.path));
+      for (const file of prepared.written) {
+        await writeText(locate(project, moduleName, file.path), file.content);
+        const sha256 = await sha256Hex(file.content);
+        const row = keptFiles.find(item => item.path === file.path);
+        if (row) row.sha256 = sha256;
+        else keptFiles.push({ path: file.path, sha256 });
+      }
+      keptFiles.sort((a, b) => a.path.localeCompare(b.path, 'en'));
+      mine.files = keptFiles;
+      mine.unitsDone = (mine.unitsDone ?? []).filter(id => !drop.has(id));
+      mine.complete = false;
+      mine.finishedAt = new Date().toISOString();
+      refreshNote = prepared.notes.length ? ` Refresh: ${prepared.notes.join(' | ')}.` : '';
+      resume = true;
     }
-    const keptFiles = (mine.files ?? []).filter(file => !prepared.paths.includes(file.path));
-    for (const file of prepared.written) {
-      await writeText(locate(project, moduleName, file.path), file.content);
-      const sha256 = await sha256Hex(file.content);
-      const row = keptFiles.find(item => item.path === file.path);
-      if (row) row.sha256 = sha256;
-      else keptFiles.push({ path: file.path, sha256 });
-    }
-    keptFiles.sort((a, b) => a.path.localeCompare(b.path, 'en'));
-    mine.files = keptFiles;
-    mine.unitsDone = (mine.unitsDone ?? []).filter(id => !drop.has(id));
-    mine.complete = false;
-    mine.finishedAt = new Date().toISOString();
-    refreshNote = prepared.notes.length ? ` Refresh: ${prepared.notes.join(' | ')}.` : '';
-    resume = true;
   }
   if (!resume && (mine || reopen)) {
     const falling = recorded.filter(item => item.n >= stage);
@@ -258,7 +271,7 @@ async function executeStage(project: number, moduleName: string, stage: number, 
     doc.stages = recorded.filter(item => item.n < stage);
   }
   const unitsDone = resume && mine?.unitsDone ? [...mine.unitsDone] : [];
-  const result = await runner({ project, moduleName, unitsDone });
+  const result = await runner({ project, moduleName, unitsDone, ...(stage3Redo.length > 0 ? { redo: stage3Redo } : {}) });
   const written = await writeResultFiles(project, moduleName, result.files);
   const entry = resume && mine ? mergeEntry(mine, written, result) : freshEntry(stage, written, result);
   const rest = doc.stages.filter(item => item.n !== stage);
@@ -501,10 +514,15 @@ function parseCommand(value: string): Parsed {
   if (!/^[1-7]$/u.test(stageText)) return { ok: false, message: `Stage must be from 1 to 7. Got: ${stageText || '(missing)'}.` };
   const extra = tokens.slice(3);
   if (extra[0] === 'redo') {
-    if (stageText !== '4') return { ok: false, message: 'redo is only for stage 4.' };
+    if (stageText !== '3' && stageText !== '4') return { ok: false, message: 'redo is only for stage 3 or 4.' };
     const names = extra.slice(1).join(',').split(',').map(name => name.trim()).filter(Boolean);
-    if (names.length === 0) return { ok: false, message: 'redo needs the unit list: /stage <module> 4 redo <u1,u2>.' };
-    return { ok: true, command: 'stage', moduleName, stage: 4, redo: names };
+    if (names.length === 0) {
+      const list = stageText === '3'
+        ? 'redo needs the route list: /stage <module> 3 redo <r1,r2>.'
+        : 'redo needs the unit list: /stage <module> 4 redo <u1,u2>.';
+      return { ok: false, message: list };
+    }
+    return { ok: true, command: 'stage', moduleName, stage: Number(stageText), redo: names };
   }
   if (extra.length > 1 || (extra.length === 1 && extra[0] !== 'reopen')) {
     return { ok: false, message: `Unexpected extra argument: ${extra.join(' ')}.` };

@@ -85,6 +85,27 @@ function defs(value: unknown): string {
   return `/// <mls fileReference="_${PROJECT}_/l1/${MODULE}/x.defs.ts" enhancement="_blank"/>\nexport const definition = ${JSON.stringify(value, null, 2)} as const;\n`;
 }
 
+const CRATES = `/// <mls fileReference="_${PROJECT}_/l2/${MODULE}/web/contracts/crates.defs.ts" enhancement="_blank"/>
+
+export interface BinRow { id: string; code: string }
+
+export interface CratesContracts {
+  /**
+   * Purpose: List crates.
+   * Input: The page and the code.
+   * Processing: Pages the rows.
+   * Output: The page of crates.
+   */
+  '${MODULE}.crates.listCrates': {
+    kind: 'qry';
+    input: { page: number; pageSize: number; code: string };
+    output: { items: BinRow[]; page: number; pageSize: number; hasMore: boolean };
+    rules: ['codeUnique'];
+    access: { actors: ['clerk']; grants: ['see']; scope: 'organization' };
+  };
+}
+`;
+
 const CONTRACT = `/// <mls fileReference="_${PROJECT}_/l2/${MODULE}/web/contracts/bins.defs.ts" enhancement="_blank"/>
 
 export interface BinRow { id: string; code: string }
@@ -176,7 +197,7 @@ function stagesDoc(files: Record<string, StoredFile>): StagesDocument {
   return JSON.parse(file.content) as StagesDocument;
 }
 
-function report(files: Record<string, StoredFile>): { cost: number; calls: number; units: Array<{ name: string; gate: string; calls: number; packageChars?: number; noModelCall?: boolean; signature: string; answer?: { slices: unknown[] } }> } {
+function report(files: Record<string, StoredFile>): { cost: number; calls: number; queue?: string[]; units: Array<{ name: string; gate: string; calls: number; packageChars?: number; noModelCall?: boolean; signature: string; answer?: { slices: unknown[] } }> } {
   const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })];
   return JSON.parse(file.content);
 }
@@ -199,6 +220,7 @@ async function openStage(command: string): Promise<{ prepared: mls.msg.AgentInte
 function answerFor(routeId: string): { slices: unknown[] } {
   const files: DefsFile[] = [
     { path: `l2/${MODULE}/web/contracts/bins.defs.ts`, text: CONTRACT },
+    { path: `l2/${MODULE}/web/contracts/crates.defs.ts`, text: CRATES },
     { path: `l4/${MODULE}/ontology/Bin.defs.ts`, text: defs({ entityId: 'Bin', title: 'Bin', description: 'A bin', kind: 'record', class: 'Bin', roleTag: `${MODULE}.Bin`, rules: ['codeUnique'], record: { fields: { id: { type: 'uuid', derived: true }, code: { type: 'string' } } }, capabilities: {} }) },
     { path: `l4/${MODULE}/rules.defs.ts`, text: defs({ rules: { codeUnique: 'The code is unique.' } }) },
     { path: `l4/${MODULE}/access.defs.ts`, text: defs({ actors: [{ actorId: 'clerk', title: 'Clerk', description: 'A clerk', personEntity: '' }], grants: [] }) },
@@ -438,6 +460,81 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
   assert.ok(stage3?.files.some(file => file.path.startsWith('layer_1_external/http_controllers/')));
   assert.ok(files[fileKey({ project: PROJECT, level: 1, folder: `${moduleName}/layer_1_external/http_controllers`, shortName: 'inicio_motorista', extension: '.defs.ts' })]?.content.includes('l1Endpoint'));
 });
+
+test('d1_489 s10c: stage 3 redo queues only the named routes, keeps the cost, and closes on the real command', async () => {
+  const { files } = installStudio();
+  l4(files);
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'crates', extension: '.defs.ts' }, CRATES);
+  await recorded(files);
+  const agent = createAgent();
+  const ctx = context();
+  const keptId = `${MODULE}.crates.listCrates`;
+  const opened = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 3`);
+  const stageStep = opened.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.ok(stageStep);
+  let prepared = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), stageStep.step as mls.msg.AIAgentStep, 1);
+  let planted = prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  let guard = 0;
+  while (planted && guard < 8) {
+    guard += 1;
+    const job = JSON.parse(String(planted.step.prompt)) as { unit: string };
+    await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), planted.step as mls.msg.AIAgentStep, guard * 2);
+    const after = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(planted.step as mls.msg.AIAgentStep, answerFor(job.unit), 0.2), guard * 2 + 1);
+    const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+    if (status?.status === 'failed') throw new Error(status.traceMsg || 'route failed');
+    planted = after.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  }
+  const before = report(files);
+  const keptAnswer = before.units.find(unit => unit.name === keptId)?.answer;
+  assert.ok(keptAnswer);
+  const keptDef = defText(files, 'crates');
+  const priorCost = before.cost;
+  assert.ok(priorCost > 0);
+
+  // The L4 moves after the round (a new field on an entity), so every route signature moves: a route the redo keeps must still carry its accepted answer.
+  const binKey = fileKey({ project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Bin', extension: '.defs.ts' });
+  files[binKey].content = files[binKey].content.replace('"code": {', '"label": {\n            "type": "string"\n          },\n          "code": {');
+  assert.ok(files[binKey].content.includes('"label"'));
+  const redo = await openStage(`@@agentDefsL1 ${MODULE} /stage 3 redo bins.listBins,${MODULE}.bins.saveBin`);
+  const queued = report(files);
+  assert.deepEqual(queued.queue, [`${MODULE}.bins.listBins`, `${MODULE}.bins.saveBin`]);
+  assert.equal(queued.queue.includes(keptId), false);
+  assert.deepEqual(queued.units.find(unit => unit.name === keptId)?.answer, keptAnswer);
+  assert.equal(defText(files, 'crates'), keptDef);
+  assert.equal(queued.cost, priorCost);
+  assert.equal(stagesDoc(files).stages.find(item => item.n === 3)?.complete, false);
+
+  const unknown = await agent.beforePromptImplicit!(meta(), ctx, `@@agentDefsL1 ${MODULE} /stage 3 redo missing.route`);
+  const unknownStep = unknown.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  assert.ok(unknownStep);
+  const refused = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), unknownStep.step as mls.msg.AIAgentStep, 2);
+  const refusedStatus = refused.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.match(refusedStatus?.traceMsg ?? '', /unknown route missing\.route/u);
+
+  assert.ok(redo.step);
+  let again: mls.msg.AIAgentStep | undefined = redo.step;
+  guard = 0;
+  while (again && guard < 8) {
+    guard += 1;
+    const job = JSON.parse(String(again.prompt)) as { unit: string };
+    await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), again, guard * 2);
+    const after = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(again, answerFor(job.unit), 0.05), guard * 2 + 1);
+    const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+    if (status?.status === 'failed') throw new Error(status.traceMsg || 'redo route failed');
+    const next = after.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+    again = next?.step as mls.msg.AIAgentStep | undefined;
+  }
+  const closed = stagesDoc(files).stages.find(item => item.n === 3);
+  assert.equal(closed?.complete, true);
+  assert.ok(Math.abs(report(files).cost - (priorCost + 0.1)) < 1e-9);
+  const stage4 = await openStage(`@@agentDefsL1 ${MODULE} /stage 4`);
+  const stage4Status = stage4.prepared.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.doesNotMatch(stage4Status?.traceMsg ?? '', /stage \d+ file changed/u);
+});
+
+function defText(files: Record<string, StoredFile>, page: string): string {
+  return files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: page, extension: '.defs.ts' })]?.content ?? '';
+}
 
 function readTree(root: string): DefsFile[] {
   const out: DefsFile[] = [];

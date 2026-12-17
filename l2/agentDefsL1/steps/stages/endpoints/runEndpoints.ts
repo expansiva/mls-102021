@@ -106,18 +106,46 @@ interface ParamFilter extends L1NeedParam {
   how?: string;
 }
 
+/** Full route ids for `/stage <m> 3 redo`. Accepts `<module>.<page>.<route>` and `<page>.<route>`. */
+export async function canonicalRedoRoutes(project: number, moduleName: string, named: readonly string[]): Promise<string[]> {
+  const loaded = await loadModule(project, moduleName);
+  const ids = loaded.plan.routes.map(route => route.routeId);
+  return named.map(name => canonicalRoute(name, ids, moduleName));
+}
+
+function canonicalRoute(name: string, ids: readonly string[], moduleName: string): string {
+  if (ids.includes(name)) return name;
+  const withModule = `${moduleName}.${name}`;
+  if (ids.includes(withModule)) return withModule;
+  throw new Error(`unknown route ${name}`);
+}
+
 /** Stage 3 runner. Writes the endpoint defs, then opens one model step per route that still needs one. */
 export async function runEndpointsStage3(request: StageRunRequest): Promise<StageRunResult> {
   const loaded = await loadModule(request.project, request.moduleName);
+  const ids = loaded.plan.routes.map(route => route.routeId);
+  const redoIds = (request.redo ?? []).map(name => canonicalRoute(name, ids, request.moduleName));
+  const redo = new Set(redoIds);
   const stored = await readReport(request.project, request.moduleName);
   // A start from the first route opens a new round: the rows stay only as the reuse key (signature and answer), with no cost, calls or attempts.
-  const fresh = request.unitsDone.length === 0;
+  // A redo keeps the previous cost so the ceiling covers the whole stage.
+  const fresh = request.unitsDone.length === 0 && redo.size === 0;
   const prior: EndpointReport | null = stored && fresh ? roundStart(stored) : stored;
   const gaps = new Map<string, L1Gap[]>();
   const rows = new Map<string, UnitRow>((prior?.units ?? []).map(row => [row.name, row]));
   const done: string[] = [];
   const queue: string[] = [];
   for (const route of loaded.plan.routes) {
+    if (redo.has(route.routeId)) {
+      const row = rows.get(route.routeId);
+      if (row) {
+        row.gate = 'refused';
+        row.errors = [];
+        delete row.answer;
+      }
+      queue.push(route.routeId);
+      continue;
+    }
     const signature = await endpointSignature(route, loaded.inventory);
     const kept = rows.get(route.routeId);
     if (kept?.answer && kept.signature === signature && kept.gate === 'accepted') {
@@ -126,6 +154,8 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
       continue;
     }
     if (request.unitsDone.includes(route.routeId)) {
+      // A kept route stays as it was accepted, even when the package signature moved since (a generator or an L4 change): its answer goes back into the def.
+      if (kept?.answer && kept.gate === 'accepted') applyAnswer(route, kept.answer, gaps);
       done.push(route.routeId);
       continue;
     }
