@@ -53,10 +53,12 @@ async function afterPromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCon
   const name = (step.prompt || '').trim();
   if (parsed.kind === 'refusal' || !name) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', 'No route on the answer.')];
   try {
+    const rawTrace = (step.interaction as { trace?: unknown } | null)?.trace;
+    const trace = Array.isArray(rawTrace) ? rawTrace.filter((item): item is string => typeof item === 'string') : [];
     let payload: unknown = null;
     let unusable = '';
     try { payload = m12ToolPayload(step, ANSWER_TOOL); } catch (error) { unusable = errorText(error); }
-    const result = await acceptRoute(storEndpointsIo(parsed.project), parsed.project, parsed.module, name, unusable ? { unusable } : payload);
+    const result = await acceptRoute(storEndpointsIo(parsed.project), parsed.project, parsed.module, name, unusable ? { unusable } : payload, trace);
     const text = result.problems.length ? result.problems.join('\n') : 'accepted';
     const again = await scheduleRouteJoinAgain(context, parentStep, parsed.project, parsed.module);
     const closed = updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${name} ${result.outcome}: ${text}`), 'input');

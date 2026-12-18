@@ -229,11 +229,37 @@ export interface AcceptResult {
   problems: string[];
 }
 
+/** The cost line the host writes in the trace of an answered step. */
+const TRACE_LINE = /provider:\s*\S+\s+model:\s*(\S+)[\s\S]*?cost:\$(\d+(?:\.\d+)?)/u;
+export function traceCost(trace: readonly string[]): { model: string; cost: number } {
+  let found = { model: '', cost: 0 };
+  for (const line of trace) {
+    const match = TRACE_LINE.exec(line);
+    if (match && !/ERROR\(/u.test(line)) found = { model: match[1] ?? '', cost: Number(match[2]) };
+  }
+  return found;
+}
+
+/** Adds one paid answer to `routes/_run.json`. At `maxCost` the round stops and the next call does not leave. */
+export async function addCost(io: EndpointsIo, moduleName: string, cost: number): Promise<void> {
+  if (!Number.isFinite(cost) || cost <= 0) return;
+  const run = await readJson<RunFile>(io, runRef(moduleName));
+  if (!run) return;
+  const next = { ...run, cost: run.cost + cost };
+  if (next.cost >= next.maxCost) {
+    next.active = false;
+    next.stoppedBy = 'cost';
+  }
+  await writeJson(io, runRef(moduleName), next);
+}
+
 /** The answer of one route. The page file is rewritten with every accepted route of that page. */
-export async function acceptRoute(io: EndpointsIo, project: number, moduleName: string, name: string, payload: unknown): Promise<AcceptResult> {
+export async function acceptRoute(io: EndpointsIo, project: number, moduleName: string, name: string, payload: unknown, trace: readonly string[] = []): Promise<AcceptResult> {
   const loaded = (await loadRoutes(io, moduleName)).get(name);
   if (!loaded) return { outcome: 'failed', problems: [`${name} is not a route of ${moduleName}`] };
   const unit = await readUnit(io, moduleName, name, loaded.hash);
+  const paid = traceCost(trace);
+  await addCost(io, moduleName, paid.cost);
   const base: RouteUnit = { ...unit, attempts: unit.attempts + 1 };
   const refuse = async (problems: string[], answer?: RouteAnswer): Promise<AcceptResult> => {
     const failed = base.attempts >= 2 && (base.compileAttempts ?? 0) === (unit.compileAttempts ?? 0);

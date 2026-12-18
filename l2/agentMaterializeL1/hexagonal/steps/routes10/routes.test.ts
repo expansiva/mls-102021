@@ -14,7 +14,7 @@ import { routeAccess } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { infoOfModuleRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
-import { acceptRoute, contractImport, promptAlias, promptFor, routePackageText, routeWork, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { acceptRoute, contractImport, gateCall, openRun, promptAlias, promptFor, routePackageText, routeWork, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('routes10', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
@@ -302,6 +302,22 @@ void test('d1_497 s7a: a missing contract is a declared error', async () => {
   const io = memoryIo(fleetRouteFiles(false));
   await assert.rejects(() => routePackageText(io, FLEET, FLEET_ROUTE), /the contract l2\/manutencaoFrota\/web\/contracts\/inicio_motorista\.defs\.ts is absent/u);
   await assert.rejects(() => acceptRoute(io, 102047, FLEET, FLEET_ROUTE, answer('return { ok: true, data: null, error: null };')), /the contract l2\/manutencaoFrota\/web\/contracts\/inicio_motorista\.defs\.ts is absent/u);
+});
+
+void test('d1_497 s7d: two paid answers of 0.01 and 0.02 under a ceiling of 0.02 stop the next call', async () => {
+  useRouteCompiler(() => '');
+  const io = memoryIo(files());
+  await openRun(io, STAGE_MODULE, 'task-cost', 10, 0.02);
+  const first = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(READ_BODY), ['provider: openai model:m cost:$0.01 llmTime: 00:00:01']);
+  assert.equal(first.outcome, 'accepted');
+  const second = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_saveTicket', answer(SAVE_BODY), ['provider: openai model:m cost:$0.02 llmTime: 00:00:01']);
+  assert.equal(second.outcome, 'accepted');
+  const run = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/routes/_run.json`] ?? '{}') as { cost: number; active: boolean; stoppedBy: string };
+  assert.equal(Number(run.cost.toFixed(4)), 0.03);
+  assert.equal(run.active, false);
+  assert.equal(run.stoppedBy, 'cost');
+  assert.equal(await gateCall(io, STAGE_MODULE, 'task-cost'), 'cost');
+  useRealRouteCompiler();
 });
 
 void test('d1_497 s7a: contractImport does not duplicate the project prefix', () => {
