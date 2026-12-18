@@ -47,7 +47,7 @@ export function routePackage(input: RoutePackageInput): string {
     section('Error category to status', Object.entries(REFUSALS).map(([category, status]) => `- ${category}: ${status}`).join('\n')),
     section('Authority map', input.authorityText.trim() || '(none)'),
     section('Declared errors', input.errorCodes.map(code => `- ${code}`).join('\n') || '(none)'),
-    section('What you return', 'The tool `writeRoute`: `body` (the statements of the function) and `note` (empty, or why the candidates are not enough).'),
+    section('What you return', 'The tool `writeRoute`.'),
   ].join('\n\n');
 }
 
@@ -63,8 +63,8 @@ export const ANSWER_SCHEMA = {
   additionalProperties: false,
   required: ['body', 'note'],
   properties: {
-    body: { type: 'string' },
-    note: { type: 'string' },
+    body: { type: 'string', description: 'Statements inside the route function, after the authorization lines the code already wrote.' },
+    note: { type: 'string', description: 'Empty when the route can be calculated. Otherwise one sentence on what the candidates lack; the body then throws a declared error.' },
   },
 } as const;
 

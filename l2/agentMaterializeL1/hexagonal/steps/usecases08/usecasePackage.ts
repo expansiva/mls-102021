@@ -301,9 +301,9 @@ export const ANSWER_SCHEMA = {
   additionalProperties: false,
   required: ['body', 'helpers', 'unexplained'],
   properties: {
-    body: { type: 'string' },
-    helpers: { type: 'string' },
-    unexplained: { type: 'array', items: { type: 'string' } },
+    body: { type: 'string', description: 'Statements inside the use case function. The code writes the head: imports, types and signature.' },
+    helpers: { type: 'string', description: 'Functions the body calls, or an empty text.' },
+    unexplained: { type: 'array', items: { type: 'string' }, description: 'Output fields the def does not explain. A non-empty list stops the use case and the def is the one fixed.' },
   },
 } as const;
 

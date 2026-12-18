@@ -3,7 +3,7 @@
 
 # The body of one route
 
-You write the body of ONE route, through the tool, in `body` (the statements inside the function). Nothing else is yours.
+You write the body of ONE route, through the tool `writeRoute`. Nothing else is yours.
 
 The code already wrote the file of the page: the imports, the status map, and the signature `async function <function>(input: IRequestEnvelope): Promise<BffResponse>`. It also already wrote, before your statements:
 
@@ -24,4 +24,4 @@ The needs are a hint, not a contract: a candidate whose output already holds wha
 - End with `return { ok: true, data, error: null }`.
 - Map a business error to a status with `STATUS.<category>` (the map in the package). Do not write a numeric status.
 
-When the candidates are not enough to calculate the route, do not invent a rule. Set `note` to one sentence that says what is missing, and make the body throw `new AppError` with a code from the module errors and `STATUS.unavailable`. The route is still written. When the route can be calculated, `note` is an empty text.
+When the candidates are not enough to calculate the route, do not invent a rule. Fill `note`, and make the body throw `new AppError` with a code from the module errors and `STATUS.unavailable`. The route is still written.

@@ -62,9 +62,9 @@ export const ANSWER_SCHEMA = {
   additionalProperties: false,
   required: ['body', 'helpers', 'unexplained'],
   properties: {
-    body: { type: 'string' },
-    helpers: { type: 'string' },
-    unexplained: { type: 'array', items: { type: 'string' } },
+    body: { type: 'string', description: 'Statements inside the fill function. The code writes the head: imports and signature.' },
+    helpers: { type: 'string', description: 'Functions the body calls, or an empty text.' },
+    unexplained: { type: 'array', items: { type: 'string' }, description: 'Computed fields the def does not account for. Empty when the def accounts for every one.' },
   },
 } as const;
 

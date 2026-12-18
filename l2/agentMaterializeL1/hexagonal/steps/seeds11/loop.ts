@@ -23,7 +23,7 @@ export const ANSWER_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['rows'],
-  properties: { rows: { type: 'array', items: { type: 'object' } } },
+  properties: { rows: { type: 'array', items: { type: 'object' }, description: 'Initial rows of the table, one object per row.' } },
 } as const;
 
 export function promptFor(alias: 'code' | 'reasoning'): string {

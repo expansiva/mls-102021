@@ -3,7 +3,7 @@
 
 # The body of one use case
 
-You write the body of ONE use case, through the tool, in `body` (the statements inside the function) and `helpers` (functions the body calls, or an empty text). Nothing else is yours.
+You write the body of ONE use case, through the tool `writeUsecase`. Nothing else is yours.
 
 The code writes the head of the file: the imports, `<Name>Input`, `<Name>Output` and the signature `async function name(input: <Name>Input, ports: Ports): Promise<<Name>Output>`. Do not write the signature, a type of the input or of the output, an `import` or an `export`. The refusals are already written in the head.
 
@@ -17,7 +17,7 @@ The package gives the def of the use case. Do what the def says and nothing more
 - `input.actor` is the person of the session: `mdmId` is `null` when there is none, `organization` and `roles` are text and a list. A record with no owner is not the actor's. Compare an owner with `input.actor.mdmId` only when it is not `null`.
 - The return has the shape of `<Name>Output`: every leaf of the `output` of the def, from what you read or wrote or computed.
 
-If the def does not explain how to get a value of the `output` (no read gives it, no `computes` says how), do not make it up: write the name of that field in `unexplained` and keep the body to what the def does explain. The use case then stops and the def is the one that gets fixed.
+If the def does not explain how to get a value of the `output` (no read gives it, no `computes` says how), do not make it up: write the name of that field in `unexplained` and keep the body to what the def does explain.
 
 A refusal is called, not returned. No `console`, no `process`, no `fetch`, no dates or randoms the def did not ask for, no `try` that hides an error. Text of messages in English.
 

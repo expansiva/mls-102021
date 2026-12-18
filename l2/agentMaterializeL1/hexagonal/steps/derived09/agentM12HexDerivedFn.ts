@@ -12,7 +12,7 @@ const PROMPT = `<!-- modelType: code -->
 
 # The body of one derived fill
 
-You write the body of ONE function, through the tool \`writeDerived\`: \`body\` (the statements inside the function), \`helpers\` (functions the body calls, or an empty text) and \`unexplained\` (a list, empty when the def accounts for every computed field).
+You write the body of ONE function, through the tool \`writeDerived\`.
 
 The code writes the head: the type imports and \`fill<Entity>Derived(records, ports)\`. Do not write the signature, an \`import\` or an \`export\`.
 
