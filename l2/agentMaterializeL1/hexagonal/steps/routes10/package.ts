@@ -80,7 +80,6 @@ export function readRouteAnswer(payload: unknown): RouteAnswer {
   return { body: row.body, note: row.note };
 }
 
-const ALLOWED_CALLS = new Set(['callRead', 'callWrite', 'pick', 'projectOutput', 'AppError']);
 const NUMERIC_STATUS = /\b(400|401|403|404|409|422|500|501|502)\b/u;
 const CALL = /\b(callRead|callWrite)\s*\(\s*input\.ctx\s*,\s*([A-Za-z_][A-Za-z0-9_]*)/gu;
 
@@ -97,7 +96,7 @@ export function calledUsecases(body: string, candidates: readonly string[]): str
 
 /**
  * The conference of a route, before the compiler.
- * The body calls only candidates, through `callRead` or `callWrite` matching the kind.
+ * A candidate is called only through `callRead` or `callWrite`, and that call matches the kind.
  * Authorization is already written by the code, so the body does not choose it.
  * A note means the body throws a declared error with `STATUS.unavailable`.
  */
@@ -112,12 +111,10 @@ export function checkRouteAnswer(route: L1EndpointProse, answer: RouteAnswer, er
   if (/\brules\b/u.test(text)) errors.push('a route does not use a rule');
   if (/\bsessionContext\b/u.test(text)) errors.push('the actor comes from the code, not from sessionContext');
   if (NUMERIC_STATUS.test(text)) errors.push('a route uses the status map, not a numeric status');
-  const calls = [...text.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/gu)].map(match => match[1] ?? '');
-  for (const name of calls) {
-    if (ALLOWED_CALLS.has(name)) continue;
-    errors.push(`${name} is not allowed in a route`);
-  }
   const candidates = new Map(route.usecases.map(name => [usecaseCallName(name), name]));
+  for (const callName of candidates.keys()) {
+    if (new RegExp(`\\b${callName}\\s*\\(`, 'u').test(text)) errors.push(`${callName} is called without callRead or callWrite`);
+  }
   for (const match of text.matchAll(CALL)) {
     const call = match[1] ?? '';
     const callName = match[2] ?? '';

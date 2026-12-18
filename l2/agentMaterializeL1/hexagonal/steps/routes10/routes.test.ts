@@ -209,6 +209,24 @@ void test('d1_495 s3 r1: two routes join in the page file and compile, and the n
   assert.equal(again.filter(row => row.pending).length, 0);
 });
 
+void test('d1_497 s9: for, push, map, filter and as pass; a port, authorizeRoute and a direct use case call do not', () => {
+  const listed = route('desk_readTicket', ['ReadTicket'], 'desk.readTicket');
+  const body = `const rows: string[] = [];
+for (const item of ['a']) rows.push(item);
+const mapped = rows.map(item => item);
+const kept = mapped.filter(item => item.length > 0);
+const id = pick(input.request.params, 'id') as string;
+const data = await callRead(input.ctx, readTicket, { id });
+return { ok: true, data, error: null };`;
+  assert.deepEqual(checkRouteAnswer(listed, answer(body), ['NOT_FOUND'], READ_KINDS), []);
+  const port = checkRouteAnswer(listed, answer(`${body}\nvoid ports.ticket;`), ['NOT_FOUND'], READ_KINDS);
+  assert.ok(port.some(line => /does not use a port/u.test(line)));
+  const auth = checkRouteAnswer(listed, answer(`${body}\nauthorizeRoute(input, { actors: [], grants: [] });`), ['NOT_FOUND'], READ_KINDS);
+  assert.ok(auth.some(line => /authorization is written by the code/u.test(line)));
+  const direct = checkRouteAnswer(listed, answer(`const data = await readTicket({ id: '' });\nreturn { ok: true, data, error: null };`), ['NOT_FOUND'], READ_KINDS);
+  assert.ok(direct.some(line => /readTicket is called without callRead or callWrite/u.test(line)));
+});
+
 void test('d1_495 s3 r1: authorizeRoute, roles, a port, and callRead on a write are refused', () => {
   const listed = route('desk_readTicket', ['ReadTicket'], 'desk.readTicket');
   const saving = route('desk_saveTicket', ['SaveTicket'], 'desk.saveTicket');
