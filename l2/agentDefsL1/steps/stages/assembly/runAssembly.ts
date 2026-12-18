@@ -25,7 +25,7 @@ export async function runAssemblyStage6(request: StageRunRequest): Promise<Stage
   const def = buildAssemblyDef(moduleName, facts);
   const errors = checkAssemblyDef(def, moduleName, facts);
   if (errors.length > 0) throw new Error(`assembly: ${errors.join('; ')}`);
-  const content = renderAssemblyDef(def);
+  const content = renderAssemblyDef(project, def);
   const current = await readRel(project, moduleName, ASSEMBLY_FILE);
   if (current === content) return { files: [] };
   const file: StageWrittenFile = { path: ASSEMBLY_FILE, content };

@@ -18,7 +18,7 @@ const INTEGRATION = defs({ outbound: [{ id: 'bookLent', kind: 'event', event: 'b
 
 function reader(patch: Record<string, string | null> = {}, list: string[] = ADAPTERS): ModuleReader {
   const files: Record<string, string | null> = {
-    'library/layer_1_external/assembly.defs.ts': renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: ADAPTERS, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [] })),
+    'library/layer_1_external/assembly.defs.ts': renderAssemblyDef(9002, buildAssemblyDef('library', { adapterDefs: ADAPTERS, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [] })),
     'l4/library/access.defs.ts': ACCESS,
     'l4/library/integration.defs.ts': INTEGRATION,
     [ADAPTERS[0] as string]: defs({ data: { entityId: 'Book', family: 'tdm' } }),
@@ -38,9 +38,9 @@ void test('d1_477 s1c: the materialization reads the assembly def and follows wh
 
 void test('d1_477 s1c: without the def, or with a def that points what does not exist, or that leaves out an item of the module, it stops and names it', async () => {
   assert.match((await loadAssemblyInput(reader({ 'library/layer_1_external/assembly.defs.ts': null }), 9002, 'library')).errors.join(), /assembly\.defs\.ts is absent/u);
-  const ghost = renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: [...ADAPTERS, 'library/layer_1_external/adapters/GhostAdapter.defs.ts'], grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [] }));
+  const ghost = renderAssemblyDef(9002, buildAssemblyDef('library', { adapterDefs: [...ADAPTERS, 'library/layer_1_external/adapters/GhostAdapter.defs.ts'], grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [] }));
   assert.match((await loadAssemblyInput(reader({ 'library/layer_1_external/assembly.defs.ts': ghost }), 9002, 'library')).errors.join('\n'), /GhostAdapter\.defs\.ts is pointed by the assembly and the module has none/u);
-  const short = renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: ADAPTERS, grantIds: ['browse'], eventIds: [], derivedDefs: [] }));
+  const short = renderAssemblyDef(9002, buildAssemblyDef('library', { adapterDefs: ADAPTERS, grantIds: ['browse'], eventIds: [], derivedDefs: [] }));
   const errors = (await loadAssemblyInput(reader({ 'library/layer_1_external/assembly.defs.ts': short }), 9002, 'library')).errors.join('\n');
   assert.match(errors, /grant myLoans is in the module and the assembly does not point it/u);
   assert.match(errors, /event bookLent is in the module and the assembly does not point it/u);
@@ -59,7 +59,7 @@ void test('d1_477 s2cca: the assembly input carries the computed fields and the 
   ] } });
   const adapters = [...ADAPTERS, 'library/layer_1_external/adapters/CopyAdapter.defs.ts'];
   const files: Record<string, string | null> = {
-    'library/layer_1_external/assembly.defs.ts': renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: adapters, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [derivedRef] })),
+    'library/layer_1_external/assembly.defs.ts': renderAssemblyDef(9002, buildAssemblyDef('library', { adapterDefs: adapters, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [derivedRef] })),
     'l4/library/access.defs.ts': ACCESS,
     'l4/library/integration.defs.ts': INTEGRATION,
     [ADAPTERS[0] as string]: defs({ data: { entityId: 'Book', family: 'tdm' } }),
@@ -89,7 +89,7 @@ void test('d1_477 s2cca: a derived that reads the derived of another entity stop
   }]));
   const adapters = [...ADAPTERS, 'library/layer_1_external/adapters/CopyAdapter.defs.ts'];
   const files: Record<string, string | null> = {
-    'library/layer_1_external/assembly.defs.ts': renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: adapters, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [bookRef, copyRef] })),
+    'library/layer_1_external/assembly.defs.ts': renderAssemblyDef(9002, buildAssemblyDef('library', { adapterDefs: adapters, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [bookRef, copyRef] })),
     'l4/library/access.defs.ts': ACCESS,
     'l4/library/integration.defs.ts': INTEGRATION,
     [ADAPTERS[0] as string]: defs({ data: { entityId: 'Book', family: 'tdm' } }),
@@ -123,7 +123,7 @@ void test('d1_477 s2cca r1: a return that holds the record and is not in the clo
   const load = async (bookPort: string) => {
     const adapters = [...ADAPTERS, 'library/layer_1_external/adapters/CopyAdapter.defs.ts'];
     const files: Record<string, string | null> = {
-      'library/layer_1_external/assembly.defs.ts': renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: adapters, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [derivedRef] })),
+      'library/layer_1_external/assembly.defs.ts': renderAssemblyDef(9002, buildAssemblyDef('library', { adapterDefs: adapters, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [derivedRef] })),
       'l4/library/access.defs.ts': ACCESS,
       'l4/library/integration.defs.ts': INTEGRATION,
       [ADAPTERS[0] as string]: defs({ data: { entityId: 'Book', family: 'tdm' } }),
@@ -180,7 +180,7 @@ void test('d1_495 s6: the adapter defs of the stage format are read from persist
   const stage = ADAPTERS.map(ref => ref.replace('/adapters/', '/persistence/'));
   const base = reader();
   const read = async (ref: string): Promise<string | null> => base.read(ref.replace('/persistence/', '/adapters/'));
-  const assembly = renderAssemblyDef(buildAssemblyDef('library', { adapterDefs: stage, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [] }));
+  const assembly = renderAssemblyDef(9002, buildAssemblyDef('library', { adapterDefs: stage, grantIds: ['browse', 'myLoans'], eventIds: ['bookLent'], derivedDefs: [] }));
   const moved: ModuleReader = {
     read: async ref => ref === 'library/layer_1_external/assembly.defs.ts' ? assembly : read(ref),
     list: async folder => folder.endsWith('/persistence') ? stage : [],

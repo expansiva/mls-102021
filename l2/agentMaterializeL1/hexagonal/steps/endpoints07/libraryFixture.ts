@@ -34,7 +34,7 @@ export function libraryFiles(): Record<string, string> {
     [`${MODULE}/layer_2_application/endpoints/loans.defs.ts`]: defs(ENDPOINT),
     [`${MODULE}/layer_2_application/usecases/LendBook.defs.ts`]: defs(usecase('LendBook', { bookId: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, true)),
     [`${MODULE}/layer_2_application/usecases/ListLoans.defs.ts`]: defs(usecase('ListLoans', { memberId: { type: 'string', required: true }, actor: { type: 'SessionActor', required: true } }, false)),
-    [`${MODULE}/layer_1_external/assembly.defs.ts`]: renderAssemblyDef(buildAssemblyDef(MODULE, facts)),
+    [`${MODULE}/layer_1_external/assembly.defs.ts`]: renderAssemblyDef(PROJECT, buildAssemblyDef(MODULE, facts)),
     [ADAPTERS[0] as string]: defs({ data: { entityId: 'Book', family: 'tdm' } }),
     [ADAPTERS[1] as string]: defs({ data: { entityId: 'Member', family: 'mdm' } }),
     [`${MODULE}/layer_1_external/persistence/BookTable.defs.ts`]: defs({ data: { tableId: 'BookTable' } }),

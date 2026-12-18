@@ -1676,7 +1676,7 @@ export async function writeAssemblyDef(state: Pick<Fase3State, 'project' | 'modu
   const errors = checkAssemblyDef(def, state.moduleName, facts);
   if (errors.length) throw new Error(`the assembly def does not close: ${errors.join('; ')}`);
   const info = { project: state.project, level: 1, folder: `${state.moduleName}/layer_1_external`, shortName: 'assembly', extension: '.defs.ts' };
-  const text = renderAssemblyDef(def);
+  const text = renderAssemblyDef(state.project, def);
   const current = mls.stor.files[mls.stor.getKeyToFile(info)] as StorFile | undefined;
   if (current && current.status !== 'deleted' && await readText(current) === text) return;
   await writeText(info, text);

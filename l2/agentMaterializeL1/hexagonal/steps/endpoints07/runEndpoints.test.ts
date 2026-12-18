@@ -46,7 +46,7 @@ void test('d1_477 s3: a `.ts` that exists is not made again: the same text is ke
 
 void test('d1_477 s3: an assembly def that does not close stops the step and nothing is written', async () => {
   const files = libraryFiles();
-  files[`${MODULE}/layer_1_external/assembly.defs.ts`] = renderAssemblyDef(buildAssemblyDef(MODULE, { adapterDefs: [], grantIds: ['browse'], eventIds: [], derivedDefs: [] }));
+  files[`${MODULE}/layer_1_external/assembly.defs.ts`] = renderAssemblyDef(PROJECT, buildAssemblyDef(MODULE, { adapterDefs: [], grantIds: ['browse'], eventIds: [], derivedDefs: [] }));
   const io = memoryIo(files);
   const run = await runEndpoints(io, PROJECT, MODULE);
   assert.equal(run.failed, true);
@@ -100,7 +100,7 @@ void test('d1_477 s2ccb r1: the step passes fills only on the route whose use ca
       { field: 'ownerName', answer: 'platform', portFunction: 'ownerOf', basis: 'the owner comes from the platform' },
       { field: 'tax', answer: 'gap', gap: { what: 'the tax of the account', basedOn: ['Account.balance'] } },
     ])),
-    [`${accounts}/layer_1_external/assembly.defs.ts`]: renderAssemblyDef(buildAssemblyDef(accounts, { adapterDefs: adapters, grantIds: ['browse'], eventIds: [], derivedDefs: [derivedRef] })),
+    [`${accounts}/layer_1_external/assembly.defs.ts`]: renderAssemblyDef(PROJECT, buildAssemblyDef(accounts, { adapterDefs: adapters, grantIds: ['browse'], eventIds: [], derivedDefs: [derivedRef] })),
     [adapters[0] as string]: defs({ data: { entityId: 'Account', family: 'tdm' } }),
     [adapters[1] as string]: defs({ data: { entityId: 'Item', family: 'tdm' } }),
     [`${accounts}/layer_2_application/ports/AccountPort.defs.ts`]: defs({ data: { entityId: 'Account', functions: [{ function: 'read_byId', params: [{ name: 'id', type: 'string' }], returns: 'Row | null' }] } }),
@@ -140,7 +140,7 @@ void test('d1_477 s2ccb r2: an unreadable l1Derived stops the endpoint step and 
       reads: [], checks: [], computes: [], writes: [], events: [], authority: [], serves: [],
     }),
     [derivedRef]: 'not a def\n',
-    [`${accounts}/layer_1_external/assembly.defs.ts`]: renderAssemblyDef(buildAssemblyDef(accounts, { adapterDefs: adapters, grantIds: ['browse'], eventIds: [], derivedDefs: [derivedRef] })),
+    [`${accounts}/layer_1_external/assembly.defs.ts`]: renderAssemblyDef(PROJECT, buildAssemblyDef(accounts, { adapterDefs: adapters, grantIds: ['browse'], eventIds: [], derivedDefs: [derivedRef] })),
     [adapters[0] as string]: defs({ data: { entityId: 'Account', family: 'tdm' } }),
     [`l4/${accounts}/access.defs.ts`]: defs({ grants: [{ grantId: 'browse', actorRef: 'member', dataScope: { mode: 'organization' } }] }),
     [`l4/${accounts}/integration.defs.ts`]: defs({ outbound: [] }),

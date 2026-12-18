@@ -21,7 +21,7 @@ void test('d1_477 s1c: the assembly def points: the adapter defs, the ids of the
   assert.equal(def.integration, 'l4/library/integration.defs.ts');
   // nothing of what the pointed defs say is copied: no family, no table, no actor, no scope, no entity of the event
   assert.deepEqual(Object.keys(def).sort(), ['access', 'adapters', 'artifactType', 'derived', 'events', 'generatedBy', 'grants', 'integration', 'moduleName', 'schemaVersion']);
-  assert.equal(renderAssemblyDef(def), renderAssemblyDef(buildAssemblyDef('library', { ...FACTS, adapterDefs: [...FACTS.adapterDefs].reverse() })), 'the text does not depend on the order the module was read');
+  assert.equal(renderAssemblyDef(102099, def), renderAssemblyDef(102099, buildAssemblyDef('library', { ...FACTS, adapterDefs: [...FACTS.adapterDefs].reverse() })), 'the text does not depend on the order the module was read');
   assert.deepEqual(checkAssemblyDef(def, 'library', FACTS), []);
 });
 
@@ -46,6 +46,14 @@ void test('d1_477 s1c: a def that is not of this shape stops', () => {
   assert.match(checkAssemblyDef({ ...buildAssemblyDef('library', FACTS), artifactType: 'other' }, 'library', FACTS).join(), /artifactType must be l1Assembly/u);
   assert.match(checkAssemblyDef({ ...buildAssemblyDef('library', FACTS), moduleName: 'other' }, 'library', FACTS).join(), /moduleName must be library/u);
   assert.match(checkAssemblyDef({ ...buildAssemblyDef('library', FACTS), grants: 'x' }, 'library', FACTS).join(), /grants must be a list/u);
+});
+
+void test('d1_493 s4: the rendered file names the project and the module, and exports the definition', () => {
+  const def = buildAssemblyDef('library', FACTS);
+  const text = renderAssemblyDef(102099, def);
+  assert.equal(text.startsWith('/// <mls fileReference="_102099_/l1/library/layer_1_external/assembly.defs.ts" enhancement="_blank"/>\n'), true);
+  assert.equal(text.endsWith('export default definition;\n'), true);
+  assert.deepEqual(checkAssemblyDef(def, 'library', FACTS), []);
 });
 
 void test('d1_477 s1e: the assembly def points the derived defs of the module, in both directions', () => {

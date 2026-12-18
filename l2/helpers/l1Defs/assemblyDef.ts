@@ -53,8 +53,15 @@ export function buildAssemblyDef(moduleName: string, facts: AssemblyFacts): L1As
   };
 }
 
-export function renderAssemblyDef(def: L1AssemblyDef): string {
-  return `export const definition = ${JSON.stringify(def, null, 2)} as const;\n`;
+export function renderAssemblyDef(project: number, def: L1AssemblyDef): string {
+  return [
+    `/// <mls fileReference="_${project}_/l1/${def.moduleName}/layer_1_external/assembly.defs.ts" enhancement="_blank"/>`,
+    '',
+    `export const definition = ${JSON.stringify(def, null, 2)} as const;`,
+    '',
+    'export default definition;',
+    '',
+  ].join('\n');
 }
 
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string' && item.length > 0);
