@@ -11,7 +11,7 @@ import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
-import { ENDPOINT_COST_LIMIT, openImproveKeys, recordModuleGaps, republishEndpointGaps, runEndpointsStage3, useEndpointImproveReader, useEndpointImproveWriter } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
+import { ENDPOINT_COST_LIMIT, joinStageEndpoints, openImproveKeys, recordModuleGaps, republishEndpointGaps, runEndpointsStage3, useEndpointImproveReader, useEndpointImproveWriter } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { emptyImproveArtifact, improveSuggestionIdForReport, mergeImproveContributions } from '/_102035_/l2/solution/improve/model.js';
 import type { ImproveArtifact, ImproveContribution, ImprovePriority } from '/_102035_/l2/solution/improve/types.js';
@@ -63,12 +63,9 @@ function installStudio(): { files: Record<string, StoredFile> } {
       },
       localStor: {
         setContent: async (file: StoredFile, value: { content?: string | null }) => {
-          file.content = value.content || '';
+          file.content = value.content ?? '';
           file.status = 'changed';
           return true;
-        },
-        deleteFile: async (file: StoredFile) => {
-          file.status = 'deleted';
         },
       },
     },
@@ -288,6 +285,7 @@ test('a right answer is accepted and plants the next route; the same signature i
   const after = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), answered, 3);
   const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
   assert.match(status?.traceMsg ?? '', /Accepted/u);
+  await joinStageEndpoints(PROJECT, MODULE, 'task-1');
   const accepted = report(files).units.find(unit => unit.name === job.unit);
   assert.equal(accepted?.gate, 'accepted');
   assert.equal(typeof accepted?.packageChars, 'number');
@@ -311,6 +309,7 @@ test('an accepted row whose def has no prose is asked again, never kept empty', 
   const job = JSON.parse(String(opened.step?.prompt)) as { unit: string };
   await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), opened.step as mls.msg.AIAgentStep, 2);
   await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(opened.step as mls.msg.AIAgentStep, answerFor(job.unit)), 3);
+  await joinStageEndpoints(PROJECT, MODULE, 'task-1');
   const key = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'bins', extension: '.defs.ts' });
   files[key]!.content = files[key]!.content.replace(/"needs": \[[^\]]*\]/u, '"needs": []');
   const again = await runEndpointsStage3({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
@@ -340,6 +339,7 @@ test('a wrong answer asks for a repair with the exact error, and the second refu
   const failed = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), second, 5);
   const failedStatus = failed.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
   assert.equal(failedStatus?.status, 'failed');
+  await joinStageEndpoints(PROJECT, MODULE, 'task-1');
   assert.equal(report(files).units.find(unit => unit.name.endsWith('listBins'))?.gate, 'failed');
 });
 
@@ -371,8 +371,8 @@ test('a new task passes when an earlier task already spent past the cost limit',
   assert.equal(ready.some(intent => intent.type === 'prompt_ready'), true);
   const saved = report(files) as { cost: number; task: string; taskCost: number };
   assert.equal(saved.cost, 3.05);
-  assert.equal(saved.task, 'task-1');
-  assert.equal(saved.taskCost, 0);
+  assert.equal(saved.task, 'earlier', 'the child does not write the shared report');
+  assert.equal(saved.taskCost, 3.05);
 });
 
 test('the same task stops when its own cost reaches the limit', async () => {
@@ -476,6 +476,7 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
     planted = after.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
     prepared = after;
   }
+  await joinStageEndpoints(PROJECT, moduleName, 'task-1');
   const stored = JSON.parse(files[fileKey({ project: PROJECT, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })].content) as StagesDocument;
   const stage3 = stored.stages.find(item => item.n === 3);
   assert.equal(sawOpenScope, true);
@@ -511,6 +512,7 @@ test('d1_489 s10c: stage 3 redo queues only the named routes, keeps the cost, an
     if (status?.status === 'failed') throw new Error(status.traceMsg || 'route failed');
     planted = after.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
   }
+  await joinStageEndpoints(PROJECT, MODULE, 'task-1');
   const before = report(files);
   const keptRow = before.units.find(unit => unit.name === keptId);
   assert.equal(keptRow?.gate, 'accepted');
@@ -553,6 +555,7 @@ test('d1_489 s10c: stage 3 redo queues only the named routes, keeps the cost, an
     const next = after.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
     again = next?.step as mls.msg.AIAgentStep | undefined;
   }
+  await joinStageEndpoints(PROJECT, MODULE, 'task-1');
   const closed = stagesDoc(files).stages.find(item => item.n === 3);
   assert.equal(closed?.complete, true);
   assert.ok(Math.abs(report(files).cost - (priorCost + 0.1)) < 1e-9);
@@ -675,6 +678,7 @@ test('an accepted gap is written to Improve and a redo merges on the same key', 
       gaps: [{ what: 'the L4 does not define tint', basedOn: ['tint'] }],
     };
     const after = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(step, gap), 3);
+    await joinStageEndpoints(PROJECT, MODULE, 'task-1');
     const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
     assert.match(status?.traceMsg ?? '', /Accepted/u);
     assert.equal(batches.length, 1);
@@ -696,6 +700,7 @@ test('an accepted gap is written to Improve and a redo merges on the same key', 
     const redoStep = redo.step as mls.msg.AIAgentStep;
     await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), redoStep, 4);
     const failedWrite = await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(redoStep, gap), 5);
+    await joinStageEndpoints(PROJECT, MODULE, 'task-1');
     const failedStatus = failedWrite.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
     assert.match(failedStatus?.traceMsg ?? '', /Accepted/u);
     assert.match((report(files).notes ?? []).join('\n'), /Improve was not written for .*disk full/u);
@@ -705,6 +710,7 @@ test('an accepted gap is written to Improve and a redo merges on the same key', 
     const againStep = again.step as mls.msg.AIAgentStep;
     await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), againStep, 6);
     await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(againStep, gap), 7);
+    await joinStageEndpoints(PROJECT, MODULE, 'task-1');
     let artifact = emptyImproveArtifact(MODULE);
     for (const batch of batches) artifact = mergeImproveContributions(artifact, batch).artifact;
     assert.equal(artifact.reports.length, 1);
@@ -774,6 +780,99 @@ test('a new gap keeps the priority already stored for that key', async () => {
     useEndpointImproveReader(null);
     useEndpointImproveWriter(null);
   }
+});
+
+test('interleaved route hooks keep both proses, and one join matches the sequential defs', async () => {
+  const list = `${MODULE}.bins.listBins`;
+  const save = `${MODULE}.bins.saveBin`;
+  const crate = `${MODULE}.crates.listCrates`;
+  const answers = new Map<string, { needs: string[]; gaps: Array<{ what: string; basedOn: string[] }> }>([
+    [list, { needs: ['From input.code, I need the code of the matching record.'], gaps: [{ what: 'tint is missing', basedOn: ['tint'] }] }],
+    [save, { needs: ['After the write, I need the record by the created id.'], gaps: [{ what: 'shade is missing', basedOn: ['shade'] }] }],
+    [crate, { needs: ['From input.code, I need the crate code of the matching record.'], gaps: [{ what: 'hue is missing', basedOn: ['hue'] }] }],
+  ]);
+  const costs = new Map([[list, 0.11], [save, 0.22], [crate, 0.33]]);
+
+  async function stage(joinEach: boolean): Promise<{ bins: string; crates: string; cost: number; writes: number }> {
+    const { files } = installStudio();
+    l4(files);
+    seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'crates', extension: '.defs.ts' }, CRATES);
+    await recorded(files);
+    const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+    const base = JSON.parse(String(opened.step?.prompt)) as { project: number; module: string; queue: string[] };
+    const before = JSON.stringify(report(files));
+    let writes = 0;
+    useRevisionReader(async () => 'rev-1');
+    useEndpointImproveWriter(async () => { writes += 1; });
+    const agent = createAgent();
+    const ctx = context();
+    const parent = parentOf(ctx);
+    const steps = [list, save, crate].map(unit => ({ ...(opened.step as mls.msg.AIAgentStep), prompt: JSON.stringify({ ...base, unit, attempt: 1, cost: 0, errors: [], previousAnswer: '' }) }));
+    if (joinEach) {
+      for (const [index, step] of steps.entries()) {
+        const unit = (JSON.parse(String(step.prompt)) as { unit: string }).unit;
+        await agent.beforePromptStep!(meta(), ctx, parent, step, index + 1);
+        await agent.afterPromptStep!(meta(), ctx, parent, withAnswer(step, answers.get(unit), costs.get(unit)), index + 20);
+        await joinStageEndpoints(PROJECT, MODULE, 'task-1');
+      }
+    } else {
+      let release: () => void = () => {};
+      const hold = new Promise<void>(resolve => { release = resolve; });
+      const running = steps.map(async (step, index) => {
+        const unit = (JSON.parse(String(step.prompt)) as { unit: string }).unit;
+        const pending = agent.beforePromptStep!(meta(), ctx, parent, step, index + 1);
+        await hold;
+        await pending;
+        await agent.afterPromptStep!(meta(), ctx, parent, withAnswer(step, answers.get(unit), costs.get(unit)), index + 20);
+      });
+      release();
+      await Promise.all(running);
+    }
+    if (!joinEach) {
+      assert.equal(JSON.stringify(report(files)), before, 'children do not write the shared report');
+      await joinStageEndpoints(PROJECT, MODULE, 'task-1');
+    }
+    const saved = report(files);
+    for (const routeId of [list, save, crate]) {
+      const shortName = routeId.slice(`${MODULE}.`.length).replaceAll('.', '--');
+      assert.equal(shortName.includes('.'), false);
+      const stored = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/stage3`, shortName, extension: '.json' })];
+      assert.equal(stored?.shortName, shortName);
+      assert.match(stored?.content ?? '', /"gate": "accepted"/u);
+      assert.equal(files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/stage3`, shortName: routeId, extension: '.json' })], undefined);
+    }
+    return { bins: defText(files, 'bins'), crates: defText(files, 'crates'), cost: saved.cost, writes };
+  }
+
+  const sequential = await stage(true);
+  const parallel = await stage(false);
+  assert.equal(parallel.bins, sequential.bins);
+  assert.equal(parallel.crates, sequential.crates);
+  assert.match(parallel.bins, /From input\.code, I need the code of the matching record\./u);
+  assert.match(parallel.bins, /After the write, I need the record by the created id\./u);
+  assert.match(parallel.crates, /From input\.code, I need the crate code of the matching record\./u);
+  assert.ok(Math.abs(parallel.cost - 0.66) < 1e-9);
+  assert.equal(parallel.writes, 3);
+  assert.equal(sequential.writes, 3);
+  useEndpointImproveWriter(null);
+  useRevisionReader(null);
+});
+
+test('the join holds the next wave when the task is already at the cost ceiling', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  const agent = createAgent();
+  const ctx = context();
+  const step = opened.step as mls.msg.AIAgentStep;
+  await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), step, 2);
+  await agent.afterPromptStep!(meta(), ctx, parentOf(ctx), withAnswer(step, { needs: [], gaps: [] }), 3);
+  const row = report(files) as { taskCost?: number };
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({ ...row, task: 'task-1', taskCost: ENDPOINT_COST_LIMIT }, null, 2)}\n`);
+  const joined = await joinStageEndpoints(PROJECT, MODULE, 'task-1');
+  assert.deepEqual(joined.next, []);
+  assert.match(joined.stopped ?? '', /cost 2(\.\d+)? reached the limit 2/u);
 });
 
 function defText(files: Record<string, StoredFile>, page: string): string {

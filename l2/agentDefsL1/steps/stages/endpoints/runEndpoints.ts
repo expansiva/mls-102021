@@ -21,7 +21,7 @@ import {
   type EndpointAnswer,
   type EndpointFacts,
 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
-import { askUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import { askUnit, planWave, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { IMPROVE_PRIORITIES, type ImproveArtifact, type ImproveContribution, type ImprovePriority } from '/_102035_/l2/solution/improve/types.js';
 import { readImproveStore, writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
 import { improveSuggestionIdForReport } from '/_102035_/l2/solution/improve/model.js';
@@ -174,6 +174,7 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
         row.calls = 0;
         row.attempts = [];
       }
+      await deleteRouteFile(request.project, request.moduleName, route.routeId);
       queue.push(route.routeId);
       continue;
     }
@@ -189,6 +190,7 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
       done.push(route.routeId);
       continue;
     }
+    await deleteRouteFile(request.project, request.moduleName, route.routeId);
     queue.push(route.routeId);
   }
   const answers = await answersFor(request.project, request.moduleName, loaded.plan, new Set(done));
@@ -211,7 +213,7 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
   };
 }
 
-/** Counts one route call. At the ceiling, the step fails and the model is not called. */
+/** Counts one route call on the route file. At the ceiling, the step fails and the model is not called. The shared report is not written here. */
 export async function beforeStageEndpoint(
   context: mls.msg.ExecutionContext,
   parentStep: mls.msg.AIAgentStep,
@@ -222,13 +224,19 @@ export async function beforeStageEndpoint(
     const job = parseJob(step.prompt || '');
     const stopped = await guardCall(context, parentStep, step, hookSequential, job);
     if (stopped) return stopped;
+    const file = await readRouteFile(job.project, job.module, job.unit);
+    await writeRouteFile(job.project, job.module, job.unit, {
+      ...blankRoute(file),
+      calls: (file?.calls ?? 0) + 1,
+      startedAt: Date.now(),
+    });
     return await preparePrompt(context, parentStep, step, hookSequential, job);
   } catch (error) {
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', error instanceof Error ? error.message : String(error))];
   }
 }
 
-/** Gate, one repair, then a stop. An accepted answer rewrites the page def and opens the next route. */
+/** Gate and the route file. The page def, the shared report, the stage record and Improve are written by `joinStageEndpoints`. */
 export async function afterStageEndpoint(
   context: mls.msg.ExecutionContext,
   parentStep: mls.msg.AIAgentStep,
@@ -243,19 +251,31 @@ export async function afterStageEndpoint(
   }
   const model = modelOf(step);
   const spent = attemptCost(step);
-  const elapsed = await takeElapsed(job.project, job.module, job.unit);
   try {
     const loaded = await loadModule(job.project, job.module);
     const route = loaded.plan.routes.find(item => item.routeId === job.unit);
     if (!route) throw new Error(`runEndpoints: ${job.module} has no route ${job.unit}`);
     const parsed = readAnswer(step);
     const errors = parsed.answer ? checkEndpointAnswer(route, loaded.facts, parsed.answer) : parsed.errors;
+    const file = await readRouteFile(job.project, job.module, job.unit);
+    const elapsed = file?.startedAt ? Math.max(0, Date.now() - file.startedAt) : 0;
+    const attempt = { n: job.attempt, errors: [...errors], cost: spent, model, ms: elapsed };
     if (parsed.answer && !errors.length) {
-      await acceptRoute(job, loaded, route, parsed.answer);
-      const improveNote = await recordGaps(job, route.routeId, parsed.answer);
-      await remember(job, model, spent, elapsed, 'accepted', [], improveNote);
+      await writeRouteFile(job.project, job.module, job.unit, {
+        ...blankRoute(file),
+        gate: 'accepted',
+        errors: [],
+        attempts: [...(file?.attempts ?? []), attempt],
+        calls: file?.calls ?? job.attempt,
+        cost: (file?.cost ?? 0) + spent,
+        model: model || file?.model || '',
+        ms: (file?.ms ?? 0) + elapsed,
+        needs: parsed.answer.needs,
+        gaps: parsed.answer.gaps,
+        raw: JSON.stringify(parsed.answer),
+        improveAttempt: file?.improveAttempt,
+      });
       const rest = job.queue.filter(name => name !== route.routeId);
-      await setQueue(job.project, job.module, rest);
       if (!rest.length) {
         return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${route.routeId}. Stage 3 of ${job.module} is closed.`)];
       }
@@ -265,13 +285,22 @@ export async function afterStageEndpoint(
         updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${route.routeId}. Next: ${rest[0]}.`),
       ];
     }
-    const report = await readReport(job.project, job.module);
-    const previous = report?.units.find(item => item.name === job.unit);
-    const calls = previous?.calls ?? job.attempt;
-    const attempts = (previous?.attempts.length ?? 0) + 1;
+    const calls = file?.calls ?? job.attempt;
+    const attempts = (file?.attempts.length ?? 0) + 1;
     const verdict = askUnit({ calls, attempts });
     const gate = verdict.ask ? 'refused' : 'failed';
-    await remember(job, model, spent, elapsed, gate, errors);
+    await writeRouteFile(job.project, job.module, job.unit, {
+      ...blankRoute(file),
+      gate,
+      errors,
+      attempts: [...(file?.attempts ?? []), attempt],
+      calls,
+      cost: (file?.cost ?? 0) + spent,
+      model: model || file?.model || '',
+      ms: (file?.ms ?? 0) + elapsed,
+      raw: rawAnswerText(step),
+      improveAttempt: file?.improveAttempt,
+    });
     if (!verdict.ask) {
       return [updateStatus(context, parentStep, step, hookSequential, 'failed', `failed:\n${errors.join('\n')}`)];
     }
@@ -395,11 +424,11 @@ async function suggestionPriorities(project: number, moduleName: string): Promis
 }
 
 /** One Improve row per missing name. A write failure is a note, and the route still stands. */
-async function recordGaps(job: EndpointJob, routeId: string, answer: EndpointAnswer): Promise<string | undefined> {
+async function recordGaps(project: number, moduleName: string, routeId: string, answer: EndpointAnswer): Promise<string | undefined> {
   if (answer.gaps.length === 0) return undefined;
   const reason = await recordModuleGaps({
-    project: job.project,
-    module: job.module,
+    project,
+    module: moduleName,
     gaps: answer.gaps.flatMap(gap => gap.basedOn.map(name => ({
       name: `l4Gap.${name}`,
       text: gap.what,
@@ -410,22 +439,148 @@ async function recordGaps(job: EndpointJob, routeId: string, answer: EndpointAns
   return `Improve was not written for ${routeId}: ${reason}`;
 }
 
-async function acceptRoute(
-  job: EndpointJob,
-  loaded: Loaded,
-  route: EndpointRoutePlan,
-  answer: EndpointAnswer,
-): Promise<void> {
-  const report = await readReport(job.project, job.module);
-  const keep = new Set(loaded.plan.routes.filter(item => {
-    if (item.routeId === route.routeId) return false;
-    return report?.units.find(row => row.name === item.routeId)?.gate === 'accepted';
-  }).map(item => item.routeId));
-  const answers = await answersFor(job.project, job.module, loaded.plan, keep);
-  answers.set(route.routeId, answer);
-  const files = writeEndpointFiles(job.module, loaded.plan, loaded.inventory.grants, loaded.stage1, loaded.stage2, answers);
-  for (const file of files) await writeText(locate(job.project, job.module, file.path), file.content);
-  await recordFiles(job.project, job.module, files, route.routeId, loaded.plan.routes.map(item => item.routeId));
+interface RouteAttempt {
+  n: number;
+  errors: string[];
+  cost: number;
+  model: string;
+  ms: number;
+}
+
+interface RouteFile {
+  gate: UnitRow['gate'] | 'pending';
+  errors: string[];
+  attempts: RouteAttempt[];
+  calls: number;
+  cost: number;
+  model: string;
+  ms: number;
+  needs: string[];
+  gaps: EndpointAnswer['gaps'];
+  raw: string;
+  /** Attempts already sent to Improve. The join is the only writer. */
+  improveAttempt?: number;
+  startedAt?: number;
+}
+
+/** One route the join still has to ask, with the refused text. */
+export interface EndpointJoinNext {
+  unit: string;
+  attempt: number;
+  errors: string[];
+  previousAnswer: string;
+}
+
+export interface EndpointJoinResult {
+  /** Refused routes with fewer than 2 attempts. Empty when the round is settled or the ceiling holds the wave. */
+  next: EndpointJoinNext[];
+  /** Set when the ceiling holds the next wave. A wave already opened is not stopped here. */
+  stopped?: string;
+}
+
+/**
+ * Single writer of the shared stage 3 state. Reads every route file and writes `stage3.json`, each page def once,
+ * `stages.json` once, and the Improve gaps of newly accepted routes one route at a time.
+ * The ceiling is checked here, before the next wave. A wave already opened is not cut, so it may pass the call ceiling by up to 10 calls.
+ */
+export async function joinStageEndpoints(project: number, moduleName: string, taskId: string): Promise<EndpointJoinResult> {
+  const loaded = await loadModule(project, moduleName);
+  const report = await readReport(project, moduleName);
+  const files = await readRouteFiles(project, moduleName, loaded.plan.routes.map(route => route.routeId));
+  const sameTask = !report?.task || report.task === taskId;
+  let taskCalls = sameTask ? report?.taskCalls ?? 0 : 0;
+  let taskCost = sameTask ? report?.taskCost ?? 0 : 0;
+  let calls = report?.calls ?? 0;
+  const units = [...(report?.units ?? [])];
+  for (const route of loaded.plan.routes) {
+    const file = files.get(route.routeId);
+    if (!file || file.gate === 'pending') continue;
+    let row = units.find(item => item.name === route.routeId);
+    if (!row) {
+      row = { name: route.routeId, model: '', cost: 0, calls: 0, ms: 0, gate: 'refused', errors: [], attempts: [], signature: '' };
+      units.push(row);
+    }
+    const fresh = file.attempts.filter(attempt => !row.attempts.some(item => item.n === attempt.n));
+    const deltaCalls = Math.max(0, file.calls - row.calls);
+    row.calls += deltaCalls;
+    calls += deltaCalls;
+    taskCalls += deltaCalls;
+    const spent = fresh.reduce((sum, attempt) => sum + attempt.cost, 0);
+    row.cost += spent;
+    taskCost += spent;
+    row.ms += fresh.reduce((sum, attempt) => sum + attempt.ms, 0);
+    row.attempts = [...row.attempts, ...fresh.map(attempt => ({ n: attempt.n, errors: attempt.errors, cost: attempt.cost, model: attempt.model }))];
+    row.gate = file.gate;
+    row.errors = file.errors;
+    row.model = file.model || row.model;
+    row.signature = await endpointSignature(route, loaded.inventory);
+    row.packageChars = JSON.stringify(packageOf(route, loaded), null, 2).length;
+  }
+  const accepted = new Set(units.filter(row => row.gate === 'accepted').map(row => row.name));
+  const answers = await answersFor(project, moduleName, loaded.plan, accepted);
+  for (const route of loaded.plan.routes) {
+    const file = files.get(route.routeId);
+    if (!file || file.gate !== 'accepted' || file.needs.length === 0) continue;
+    answers.set(route.routeId, { needs: file.needs, gaps: file.gaps });
+  }
+  const written = writeEndpointFiles(moduleName, loaded.plan, loaded.inventory.grants, loaded.stage1, loaded.stage2, answers);
+  for (const file of written) await writeText(locate(project, moduleName, file.path), file.content);
+  const done = loaded.plan.routes.filter(route => accepted.has(route.routeId)).map(route => route.routeId);
+  if (written.length > 0) await recordFiles(project, moduleName, written, done, loaded.plan.routes.map(route => route.routeId));
+  const notes = [...(report?.notes ?? [])];
+  for (const route of loaded.plan.routes) {
+    const file = files.get(route.routeId);
+    if (!file || file.gate !== 'accepted') continue;
+    if (file.improveAttempt === file.attempts.length) continue;
+    const note = await recordGaps(project, moduleName, route.routeId, { needs: file.needs, gaps: file.gaps });
+    if (note && !notes.includes(note)) notes.push(note);
+    file.improveAttempt = file.attempts.length;
+    await writeRouteFile(project, moduleName, route.routeId, file);
+  }
+  const cost = units.reduce((sum, row) => sum + row.cost, 0);
+  const terminal = new Set(units.filter(row => row.gate === 'accepted' || row.gate === 'failed').map(row => row.name));
+  const waveUnits: WaveUnit[] = loaded.plan.routes.map(route => {
+    const file = files.get(route.routeId);
+    const row = units.find(item => item.name === route.routeId);
+    const gate = file?.gate ?? row?.gate;
+    const status = gate === 'accepted' ? 'accepted' : gate === 'failed' ? 'failed' : gate === 'refused' ? 'repair' : 'pending';
+    return { name: route.routeId, status, calls: file?.calls ?? row?.calls ?? 0, attempts: file?.attempts.length ?? row?.attempts.length ?? 0 };
+  });
+  let next: EndpointJoinNext[] = [];
+  let stopped: string | undefined;
+  const ceiling = taskCost >= ENDPOINT_COST_LIMIT || taskCalls >= ENDPOINT_CALL_LIMIT;
+  if (ceiling) {
+    stopped = taskCost >= ENDPOINT_COST_LIMIT
+      ? `cost ${taskCost} reached the limit ${ENDPOINT_COST_LIMIT}`
+      : `calls ${taskCalls} reached the limit ${ENDPOINT_CALL_LIMIT}`;
+  } else {
+    const room = Math.max(0, ENDPOINT_CALL_LIMIT - taskCalls);
+    const planned = planWave(waveUnits, { wave: 1, room });
+    if (planned.kind === 'repair') {
+      next = planned.run.map(name => {
+        const file = files.get(name);
+        return { unit: name, attempt: (file?.attempts.length ?? 0) + 1, errors: file?.errors ?? [], previousAnswer: file?.raw ?? '' };
+      });
+    }
+  }
+  const queue = [
+    ...next.map(item => item.unit),
+    ...loaded.plan.routes.map(route => route.routeId).filter(name => !terminal.has(name) && !next.some(item => item.unit === name)),
+  ];
+  const saved: EndpointReport = {
+    ...blankReport(moduleName, report ?? null),
+    units,
+    cost,
+    calls,
+    notes: mergeNotes(notes, loaded.plan.routes.flatMap(route => route.divergences)),
+    task: taskId,
+    taskCalls,
+    taskCost,
+    queue,
+  };
+  delete saved.openAt;
+  await writeReport(project, moduleName, saved);
+  return stopped ? { next, stopped } : { next };
 }
 
 async function loadModule(project: number, moduleName: string): Promise<Loaded> {
@@ -463,14 +618,6 @@ async function guardCall(
       : `calls ${taskCalls} reached the limit ${ENDPOINT_CALL_LIMIT}`;
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', `stage 3 stopped before the call: ${reason}.`)];
   }
-  await writeReport(job.project, job.module, {
-    ...blankReport(job.module, report),
-    calls: (report?.calls ?? 0) + 1,
-    task: taskId,
-    taskCalls: taskCalls + 1,
-    taskCost,
-    openAt: { name: job.unit, at: Date.now() },
-  });
   return null;
 }
 
@@ -545,58 +692,6 @@ function actorScopeOf(mustCall: readonly string[], loaded: Loaded): Array<{ gran
     grantId,
     description: loaded.inventory.grants.find(grant => grant.grantId === grantId)?.scopeDescription ?? '',
   }));
-}
-
-async function remember(
-  job: EndpointJob,
-  model: string,
-  spent: number,
-  elapsed: number,
-  gate: UnitRow['gate'],
-  errors: string[],
-  note?: string,
-): Promise<void> {
-  const report = await readReport(job.project, job.module);
-  const units = report?.units ? [...report.units] : [];
-  const attempt = { n: job.attempt, errors: [...errors], cost: spent, model };
-  const signature = await signatureOf(job);
-  const row = units.find(item => item.name === job.unit);
-  if (row) {
-    row.model = model || row.model;
-    row.cost += spent;
-    row.calls += 1;
-    row.ms = (row.ms ?? 0) + elapsed;
-    row.gate = gate;
-    row.errors = errors;
-    row.attempts = [...(row.attempts ?? []), attempt];
-    row.signature = signature || row.signature;
-    row.packageChars = await packageCharsOf(job);
-  } else {
-    units.push({ name: job.unit, model, cost: spent, calls: 1, ms: elapsed, gate, errors, attempts: [attempt], signature, packageChars: await packageCharsOf(job) });
-  }
-  const cost = units.reduce((sum, item) => sum + item.cost, 0);
-  const taskCost = (report?.taskCost ?? 0) + spent;
-  const notes = mergeNotes(report?.notes ?? [], note ? [note] : []);
-  await writeReport(job.project, job.module, { ...blankReport(job.module, report), units, cost, taskCost, notes, openAt: undefined });
-}
-
-async function signatureOf(job: EndpointJob): Promise<string> {
-  const loaded = await loadModule(job.project, job.module);
-  const route = loaded.plan.routes.find(item => item.routeId === job.unit);
-  if (!route) return '';
-  return endpointSignature(route, loaded.inventory);
-}
-
-async function packageCharsOf(job: EndpointJob): Promise<number> {
-  const loaded = await loadModule(job.project, job.module);
-  const route = loaded.plan.routes.find(item => item.routeId === job.unit);
-  if (!route) return 0;
-  return JSON.stringify(packageOf(route, loaded), null, 2).length;
-}
-
-async function setQueue(project: number, moduleName: string, queue: string[]): Promise<void> {
-  const report = await readReport(project, moduleName);
-  await writeReport(project, moduleName, { ...blankReport(moduleName, report), queue });
 }
 
 function mergeNotes(...groups: ReadonlyArray<readonly string[]>): string[] {
@@ -699,7 +794,7 @@ function toolArguments(step: mls.msg.AIAgentStep): unknown {
   return candidate;
 }
 
-async function recordFiles(project: number, moduleName: string, files: readonly StageWrittenFile[], name: string, all: readonly string[]): Promise<void> {
+async function recordFiles(project: number, moduleName: string, files: readonly StageWrittenFile[], names: readonly string[], all: readonly string[]): Promise<void> {
   const doc = await readStages(project, moduleName);
   const stage = doc.stages.find(item => item.n === 3);
   if (!stage) throw new Error(`stage 3 is not recorded for ${moduleName}.`);
@@ -707,17 +802,11 @@ async function recordFiles(project: number, moduleName: string, files: readonly 
   for (const file of files) byPath.set(file.path, { path: file.path, sha256: await sha256Hex(file.content) });
   stage.files = [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path, 'en'));
   const done = new Set(stage.unitsDone ?? []);
-  done.add(name);
+  for (const name of names) done.add(name);
   stage.unitsDone = [...done].sort((a, b) => a.localeCompare(b, 'en'));
   stage.complete = all.every(item => done.has(item));
   stage.finishedAt = new Date().toISOString();
   await writeStages(project, moduleName, doc);
-}
-
-async function takeElapsed(project: number, moduleName: string, unitName: string): Promise<number> {
-  const report = await readReport(project, moduleName);
-  if (!report?.openAt || report.openAt.name !== unitName) return 0;
-  return Math.max(0, Date.now() - report.openAt.at);
 }
 
 async function readStages(project: number, moduleName: string): Promise<StagesDocument> {
@@ -740,6 +829,100 @@ function stagesInfo(project: number, moduleName: string): FileInfo {
 
 function reportInfo(project: number, moduleName: string): FileInfo {
   return { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' };
+}
+
+/** `<page>.<route>` with the module prefix removed, dots as `--`. Studio splits a shortName on `.`. */
+function routeFileShortName(moduleName: string, routeId: string): string {
+  const prefix = `${moduleName}.`;
+  const bare = routeId.startsWith(prefix) ? routeId.slice(prefix.length) : routeId;
+  return bare.replaceAll('.', '--');
+}
+
+function routeInfo(project: number, moduleName: string, routeId: string): FileInfo {
+  return { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1/stage3`, shortName: routeFileShortName(moduleName, routeId), extension: '.json' };
+}
+
+function blankRoute(file: RouteFile | null): RouteFile {
+  return {
+    gate: file?.gate ?? 'pending',
+    errors: file?.errors ?? [],
+    attempts: file?.attempts ?? [],
+    calls: file?.calls ?? 0,
+    cost: file?.cost ?? 0,
+    model: file?.model ?? '',
+    ms: file?.ms ?? 0,
+    needs: file?.needs ?? [],
+    gaps: file?.gaps ?? [],
+    raw: file?.raw ?? '',
+    ...(file?.improveAttempt !== undefined ? { improveAttempt: file.improveAttempt } : {}),
+  };
+}
+
+async function readRouteFile(project: number, moduleName: string, routeId: string): Promise<RouteFile | null> {
+  const stored = mls.stor.files[mls.stor.getKeyToFile(routeInfo(project, moduleName, routeId))] as StorFile | undefined;
+  if (!stored || stored.status === 'deleted') return null;
+  const text = await readText(stored);
+  if (!text) return null;
+  return parseRouteFile(text, routeId);
+}
+
+/** Route id comes from the plan. The file name is only the lookup key; `--` is not turned back into `.`. */
+async function readRouteFiles(project: number, moduleName: string, routeIds: readonly string[]): Promise<Map<string, RouteFile>> {
+  const out = new Map<string, RouteFile>();
+  for (const routeId of routeIds) {
+    const file = await readRouteFile(project, moduleName, routeId);
+    if (file) out.set(routeId, file);
+  }
+  return out;
+}
+
+function parseRouteFile(text: string, routeId: string): RouteFile {
+  const parsed: unknown = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`route file is not an object: ${routeId}`);
+  const raw = parsed as Record<string, unknown>;
+  const gate = raw.gate === 'accepted' || raw.gate === 'refused' || raw.gate === 'failed' || raw.gate === 'pending' ? raw.gate : 'pending';
+  const attempts = Array.isArray(raw.attempts) ? raw.attempts.flatMap(item => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as Record<string, unknown>;
+    return [{
+      n: Number(row.n),
+      errors: Array.isArray(row.errors) ? row.errors.filter((error): error is string => typeof error === 'string') : [],
+      cost: typeof row.cost === 'number' ? row.cost : 0,
+      model: typeof row.model === 'string' ? row.model : '',
+      ms: typeof row.ms === 'number' ? row.ms : 0,
+    }];
+  }) : [];
+  const needs = Array.isArray(raw.needs) ? raw.needs.filter((item): item is string => typeof item === 'string') : [];
+  const gaps = Array.isArray(raw.gaps) ? raw.gaps.flatMap(item => {
+    if (!item || typeof item !== 'object') return [];
+    const gap = item as Record<string, unknown>;
+    const basedOn = Array.isArray(gap.basedOn) ? gap.basedOn.filter((name): name is string => typeof name === 'string') : [];
+    return typeof gap.what === 'string' ? [{ what: gap.what, basedOn }] : [];
+  }) : [];
+  return {
+    gate,
+    errors: Array.isArray(raw.errors) ? raw.errors.filter((item): item is string => typeof item === 'string') : [],
+    attempts,
+    calls: typeof raw.calls === 'number' ? raw.calls : 0,
+    cost: typeof raw.cost === 'number' ? raw.cost : 0,
+    model: typeof raw.model === 'string' ? raw.model : '',
+    ms: typeof raw.ms === 'number' ? raw.ms : 0,
+    needs,
+    gaps,
+    raw: typeof raw.raw === 'string' ? raw.raw : '',
+    ...(typeof raw.improveAttempt === 'number' ? { improveAttempt: raw.improveAttempt } : {}),
+    ...(typeof raw.startedAt === 'number' ? { startedAt: raw.startedAt } : {}),
+  };
+}
+
+async function writeRouteFile(project: number, moduleName: string, routeId: string, file: RouteFile): Promise<void> {
+  await writeText(routeInfo(project, moduleName, routeId), `${JSON.stringify(file, null, 2)}\n`);
+}
+
+async function deleteRouteFile(project: number, moduleName: string, routeId: string): Promise<void> {
+  const stored = mls.stor.files[mls.stor.getKeyToFile(routeInfo(project, moduleName, routeId))];
+  if (!stored || stored.status === 'deleted') return;
+  await mls.stor.localStor.setContent(stored, { contentType: 'string', content: null });
 }
 
 async function readReport(project: number, moduleName: string): Promise<EndpointReport | null> {
