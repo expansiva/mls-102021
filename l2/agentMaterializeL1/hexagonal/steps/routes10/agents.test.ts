@@ -171,7 +171,8 @@ void test('d1_495 s3b: two routes of two pages become two files, the next round 
     void bare;
     const missing = await createPhase().beforePromptStep!(createPhase(), context(), step(1, '', 'root'), step(4, JSON.stringify({ project: 9042, module: MODULE, scope: MODULE, target: '', force: false }), 'routes10-miss'), 1);
     assert.equal(missing.some(item => item.type === 'add-step'), false);
-    assert.match(JSON.stringify(missing), /has no \.ts/);
+    // d1_495 s6 D4: a module whose use cases have no .ts does not refuse the step; each route is notGenerated and the step completes.
+    assert.match(JSON.stringify(missing), /notGenerated: [A-Za-z._]+: use case [A-Za-z]+ not generated/);
   } finally {
     useRealRouteCompiler();
     useRealDeclarationBuilder();

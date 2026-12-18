@@ -37,6 +37,14 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
       return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([`call cap reached: ${pending[0]} needed a model call (cap ${parsed.calls}, round needs ${pending.length})`, ...lines].join('\n'), 3000))];
     }
     await prepareDeclarations(io, parsed.project, parsed.module);
+    const after = await routeWork(io, parsed.module);
+    const blocked = new Set(after.filter(item => !item.pending).map(item => item.name));
+    pending = pending.filter(name => !blocked.has(name));
+    if (!pending.length) {
+      // d1_495 s6 D4: the declarations step found a use case with no .ts; those routes are notGenerated and the rest of the step reports them.
+      const reasons = after.map(item => `${item.name} ${item.reason}`);
+      return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([`route calls: 0`, ...reasons, `build ${M12_BUILD}`, (await repairList(io, parsed.module)).report].join('\n'), 3000))];
+    }
     for (const name of pending) await resetRouteRound(io, parsed.module, name, parsed.force === true);
     await openRun(io, parsed.module, context.task?.PK || '', parsed.calls ?? pending.length * ATTEMPTS_PER_UNIT, parsed.maxCost ?? DEFAULT_MAX_COST);
     const prompt = runArgsJson(parsed);

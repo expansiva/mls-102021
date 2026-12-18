@@ -1197,6 +1197,7 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
   writeFileSync(tableFile, 'export const tableDefinition = { tableName: \'shelf\' };\n');
   writeFileSync(adapterFile, joined.source);
   assert.equal(typecheckStrict(dir), '');
+  writeFileSync(adapterFile, joined.source.replaceAll(`'/_102099_/l1/ledger/layer_1_external/persistence/ShelfTable.js'`, `'${pathToFileURL(tableFile).href}'`).replaceAll(`'/_102099_/l1/ledger/layer_2_application/ports/ShelfPort.js'`, `'${pathToFileURL(portFile).href}'`));
 
   const loaded = await import(pathToFileURL(adapterFile).href) as {
     ShelfAdapter: new (repo: {

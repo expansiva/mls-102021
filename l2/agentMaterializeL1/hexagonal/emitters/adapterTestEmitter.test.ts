@@ -76,7 +76,7 @@ function typecheck(dir: string): string {
       skipLibCheck: true,
       esModuleInterop: true,
       baseUrl: MLS,
-      paths: { '/_102034_/*': ['mls-102034/*'], '/_102029_/*': ['mls-102029/*'], '/_102021_/*': ['mls-102021/*'] },
+      paths: { '/_102034_/*': ['mls-102034/*'], '/_102029_/*': ['mls-102029/*'], '/_102021_/*': ['mls-102021/*'], [`/_${PROJECT}_/*`]: [`${dir}/*`] },
       typeRoots: [path.join(MLS, 'node_modules/@types')],
       types: ['node'],
     },
@@ -119,6 +119,7 @@ test('ledger tdm adapter tests compile, skip without the database, and a second 
       assert.match(source, /CASCADE/);
       assert.match(source, /l1f2_%/);
       assert.match(source, /RUN_INTEGRATION_TESTS/);
+      assert.equal(source.includes("from '."), false, name);
       assert.equal(/catch\s*\{\s*\/\*/u.test(source), false, name);
       assert.match(source, /DROP SCHEMA ' \+ schema \+ ' failed:/u);
       assert.match(source, /dropFailure\) throw dropFailure/u);
@@ -153,6 +154,7 @@ test('ledger tdm adapter tests compile, skip without the database, and a second 
       const ports = new Map<string, string>([[name, emitPort(port, PROJECT)]]);
       const joined = joinAdapter(built.adapter, bodies, PROJECT, ports);
       assert.ok(!('missing' in joined), name);
+      assert.equal(joined.source.includes("from '."), false, name);
       writeFileSync(path.join(moduleRoot, 'layer_1_external/adapters', `${name}Adapter.ts`), joined.source);
     }
     const errors = typecheck(root);

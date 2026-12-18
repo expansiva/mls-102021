@@ -104,6 +104,25 @@ void test('d1_477 s2cb1: one entity is asked, the one that already has a .ts is 
   assert.equal(calls.calls, 1);
 });
 
+void test('d1_495 s6: two paid derived answers of 0.6 under a ceiling of 1 stop the next call', async () => {
+  useDerivedCompiler(() => '');
+  const io = memoryIo(seed(false));
+  await openRun(io, MODULE, 'task-cost', 10, 1);
+  const paid = ['provider: openai model:m cost:$0.6 llmTime: 00:00:01'];
+  const first = await acceptDerived(io, PROJECT, MODULE, 'Shelf', answer(SHELF_BODY), paid);
+  assert.equal(first.outcome, 'accepted');
+  const second = await acceptDerived(io, PROJECT, MODULE, 'Order', answer(ORDER_BODY), paid);
+  assert.equal(second.outcome, 'accepted');
+  const run = JSON.parse((await io.read(`${MODULE}/pipeline/agentMaterializeL1/derived/_run.json`)) ?? '{}') as { cost: number; stoppedBy: string; calls: number };
+  assert.equal(run.cost, 1.2);
+  assert.equal(run.stoppedBy, 'cost');
+  const calls = run.calls;
+  assert.equal(await gateCall(io, MODULE, 'task-cost'), 'cost');
+  const after = JSON.parse((await io.read(`${MODULE}/pipeline/agentMaterializeL1/derived/_run.json`)) ?? '{}') as { calls: number };
+  assert.equal(after.calls, calls);
+  useRealDerivedCompiler();
+});
+
 void test('d1_477 s2cb1: an invalid answer is repaired with the exact error, and the second invalid answer fails', async () => {
   const io = memoryIo(seed(false));
   let compiled = 0;

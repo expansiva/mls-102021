@@ -34,7 +34,7 @@ export function emitPort(port: L1PortDef, project: number): string {
   const lines = [
     `/// <mls fileReference="_${project}_/l1/${port.moduleName}/layer_2_application/ports/${port.artifactId}.ts" enhancement="_blank"/>`,
     '',
-    ...foreignRecordImports(port, recordName),
+    ...foreignRecordImports(port, recordName, project),
     `export interface ${recordName} {`,
     ...renderFields(port.data.record.fields, '  ', port.data.family),
     '}',
@@ -49,11 +49,11 @@ export function emitPort(port: L1PortDef, project: number): string {
 }
 
 /** The record and the named functions, built like `emitPort`. The package reads this, not the `.ts` text. */
-export function emitPortExcerpt(port: L1PortDef, functions: readonly string[]): string {
+export function emitPortExcerpt(port: L1PortDef, functions: readonly string[], project = 0): string {
   const recordName = `${port.data.entityId}Record`;
   const wanted = new Set(functions);
   const lines = [
-    ...foreignRecordImports(port, recordName),
+    ...foreignRecordImports(port, recordName, project),
     `export interface ${recordName} {`,
     ...renderFields(port.data.record.fields, '  ', port.data.family),
     '}',
@@ -170,12 +170,16 @@ function jsDoc(fn: PortFunction): string {
   return ['  /**', ...inner, '   */'].join('\n');
 }
 
-function foreignRecordImports(port: L1PortDef, recordName: string): string[] {
+function moduleJs(project: number, moduleName: string, rel: string): string {
+  return `/_${project}_/l1/${moduleName}/${rel}.js`;
+}
+
+function foreignRecordImports(port: L1PortDef, recordName: string, project: number): string[] {
   const blob = port.data.functions.map(fn => `${fn.returns} ${fn.params.map(param => typeof param === 'string' ? param : param.type).join(' ')}`).join(' ');
   const names = [...new Set([...blob.matchAll(/\b([A-Z][A-Za-z0-9]*Record)\b/gu)].map(match => match[1]))]
     .filter(name => name !== recordName);
   if (names.length === 0) return [];
-  return [...names.map(name => `import type { ${name} } from './${name.slice(0, -'Record'.length)}Port.js';`), ''];
+  return [...names.map(name => `import type { ${name} } from '${moduleJs(project, port.moduleName, `layer_2_application/ports/${name.slice(0, -'Record'.length)}Port`)}';`), ''];
 }
 
 function methodLine(fn: PortFunction, recordName: string): string {
@@ -226,7 +230,7 @@ export function emitStagePort(port: StagePortDefinition, project: number): strin
   return [
     `/// <mls fileReference="_${project}_/l1/${folder}/${port.artifactId}.ts" enhancement="_blank"/>`,
     '',
-    ...domainImports([entity, ...foreign]),
+    ...domainImports(project, port.moduleName, [entity, ...foreign]),
     `export interface ${port.artifactId} {`,
     ...methods,
     '}',
@@ -241,7 +245,7 @@ export function emitStagePortsIndex(index: StagePortsIndex, project: number): st
     if (!IDENT.test(entry.field) || !IDENT.test(entry.port)) throw new Error(`stage ports entry is not an identifier: ${entry.field}`);
     return `  ${entry.field}: ${entry.port};`;
   });
-  const imports = index.data.ports.map(entry => `import type { ${entry.port} } from './${entry.port}.js';`);
+  const imports = index.data.ports.map(entry => `import type { ${entry.port} } from '${moduleJs(project, index.moduleName, `layer_2_application/ports/${entry.port}`)}';`);
   const events = index.data.events.map(event => `  { name: ${JSON.stringify(event.name)}, on: ${JSON.stringify(event.on)}, entity: ${JSON.stringify(event.entity)} },`);
   const folder = `${index.moduleName}/layer_2_application/ports`;
   return [
@@ -269,9 +273,9 @@ export function emitStagePortsIndex(index: StagePortsIndex, project: number): st
   ].join('\n');
 }
 
-function domainImports(names: readonly string[]): string[] {
+function domainImports(project: number, moduleName: string, names: readonly string[]): string[] {
   const unique = [...new Set(names)].sort();
-  return unique.map(name => `import type { ${name} } from '../../layer_3_domain/entities/${name}.js';`);
+  return unique.map(name => `import type { ${name} } from '${moduleJs(project, moduleName, `layer_3_domain/entities/${name}`)}';`);
 }
 
 function stageType(text: string, entity: string, foreign: Set<string>): string {

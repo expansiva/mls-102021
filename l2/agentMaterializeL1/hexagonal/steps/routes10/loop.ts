@@ -122,7 +122,8 @@ export async function routeWork(io: EndpointsIo, moduleName: string): Promise<Ro
     const unit = await readUnit(io, moduleName, name, loaded.hash);
     const page = (await io.read(pageRef(moduleName, loaded.page))) ?? '';
     const present = page.includes(`function ${loaded.route.function}(`);
-    if (present && unit.status === 'accepted') rows.push({ name, pending: false, reason: 'kept: file exists' });
+    if (unit.reportNote?.startsWith('notGenerated:')) rows.push({ name, pending: false, reason: unit.reportNote });
+    else if (present && unit.status === 'accepted') rows.push({ name, pending: false, reason: 'kept: file exists' });
     else if (unit.status === 'failed') rows.push({ name, pending: false, reason: 'failed: not asked again' });
     else rows.push({ name, pending: true, reason: 'pending' });
   }
@@ -395,32 +396,49 @@ export async function repairList(io: EndpointsIo, moduleName: string): Promise<{
   return { repair, report: lines.join('\n') };
 }
 
-/** Candidate `.d.ts`, once, before the first wave. A candidate with no `.ts` refuses the step. */
-export async function prepareDeclarations(io: EndpointsIo, project: number, moduleName: string): Promise<void> {
+async function usecaseGap(io: EndpointsIo, moduleName: string, name: string): Promise<string> {
+  const raw = await io.read(`${moduleName}/pipeline/agentMaterializeL1/usecases/${name}.json`);
+  const unit = raw ? JSON.parse(raw) as { status?: string; problems?: string[]; reportNote?: string } : null;
+  if (unit?.status === 'stopped') return unit.problems?.filter(Boolean).join(' ') || `use case ${name} not generated`;
+  if (unit?.reportNote) return unit.reportNote;
+  return `use case ${name} not generated`;
+}
+
+/** Candidate `.d.ts`, once, before the first wave. A stopped or missing use case is reported; the others still emit. */
+export async function prepareDeclarations(io: EndpointsIo, project: number, moduleName: string): Promise<string> {
   // The page imports the helpers of the assembly. Without that file the compiler refuses every route for a reason that is not the answer.
   if ((await io.read(`${moduleName}/layer_1_external/assembly.ts`)) === null) throw new Error(`${moduleName}/layer_1_external/assembly.ts is absent: the endpoints step writes it before the routes`);
   const names = new Set<string>();
   for (const loaded of (await loadRoutes(io, moduleName)).values()) {
     for (const name of loaded.route.usecases) names.add(name);
   }
-  const missing: string[] = [];
+  const missing = new Map<string, string>();
   const usecases: Array<{ rel: string; text: string }> = [];
   for (const name of [...names].sort()) {
     const rel = `layer_2_application/usecases/${name}.ts`;
     const text = await io.read(`${moduleName}/${rel}`);
-    if (text === null) missing.push(name);
+    if (text === null) missing.set(name, await usecaseGap(io, moduleName, name));
     else usecases.push({ rel, text });
   }
-  if (missing.length) throw new Error(`a candidate use case has no .ts: ${missing.join(', ')}`);
-  if (!usecases.length) return;
-  const siblings = (await siblingFiles(io, moduleName)).filter(file => !file.rel.startsWith('.'));
-  const built = declarationBuilder({ project, moduleName, usecases, siblings });
-  if (built.length !== usecases.length) throw new Error('declaration emit did not return every candidate use case');
-  for (const item of built) {
-    const base = item.rel.split('/').pop()?.replace(/\.d\.ts$/u, '').replace(/\.ts$/u, '');
-    if (!base) throw new Error(`declaration rel has no name: ${item.rel}`);
-    await io.write(declarationRef(moduleName, base), item.dts);
+  const routes = await loadRoutes(io, moduleName);
+  for (const [routeName, loaded] of routes) {
+    const absent = loaded.route.usecases.filter(name => missing.has(name));
+    if (!absent.length) continue;
+    const reason = absent.map(name => `use case ${name} not generated`).join('; ');
+    const unit = await readUnit(io, moduleName, routeName, loaded.hash);
+    await writeJson(io, unitRef(moduleName, routeName), { ...unit, status: 'failed', problems: [reason], reportNote: `notGenerated: ${routeName}: ${reason}`, body: '' });
   }
+  if (usecases.length) {
+    const siblings = (await siblingFiles(io, moduleName)).filter(file => !file.rel.startsWith('.'));
+    const built = declarationBuilder({ project, moduleName, usecases, siblings });
+    if (built.length !== usecases.length) throw new Error('declaration emit did not return every candidate use case');
+    for (const item of built) {
+      const base = item.rel.split('/').pop()?.replace(/\.d\.ts$/u, '').replace(/\.ts$/u, '');
+      if (!base) throw new Error(`declaration rel has no name: ${item.rel}`);
+      await io.write(declarationRef(moduleName, base), item.dts);
+    }
+  }
+  return [...missing].map(([name, reason]) => `${name}: ${reason}`).join('\n');
 }
 
 export function fanoutStep(agentName: string, planId: string, prompt: string, total: number): mls.msg.AIAgentStep {

@@ -3,12 +3,33 @@
 /** d1_473 s2a. Typechecks one directory of emitted files with `tsc --strict`. Returns the compiler text. */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
+
+/** Maps `/_<project>_/l1/<module>/` onto a bench whose files sit at the module root. */
+function absoluteModulePaths(dir: string): Record<string, string[]> {
+  const paths: Record<string, string[]> = {};
+  const stack = [dir];
+  while (stack.length) {
+    const current = stack.pop();
+    if (!current) break;
+    for (const name of readdirSync(current)) {
+      const full = path.join(current, name);
+      if (statSync(full).isDirectory()) { stack.push(full); continue; }
+      if (!name.endsWith('.ts')) continue;
+      const text = readFileSync(full, 'utf8');
+      for (const match of text.matchAll(/\/_(\d+)_\/l1\/([A-Za-z0-9_]+)\//gu)) {
+        if (match[1] === '102034' || match[1] === '102029' || match[1] === '102036' || match[1] === '102027' || match[1] === '102021') continue;
+        paths[`/_${match[1]}_/l1/${match[2]}/*`] = [`${dir}/*`];
+      }
+    }
+  }
+  return paths;
+}
 
 export function typecheckStrict(dir: string): string {
   const config = {
@@ -20,6 +41,15 @@ export function typecheckStrict(dir: string): string {
       module: 'esnext',
       moduleResolution: 'bundler',
       skipLibCheck: true,
+      baseUrl: MLS,
+      paths: {
+        '/_102034_/*': [path.join(MLS, 'mls-102034/*')],
+        '/_102029_/*': [path.join(MLS, 'mls-102029/*')],
+        '/_102036_/*': [path.join(MLS, 'mls-102036/*')],
+        '/_102027_/*': [path.join(MLS, 'mls-102027/*')],
+        '/_102021_/*': [path.join(MLS, 'mls-102021/*')],
+        ...absoluteModulePaths(dir),
+      },
       typeRoots: [path.join(MLS, 'node_modules/@types')],
       types: ['node'],
     },
@@ -78,7 +108,7 @@ export function compileAdapterTree(input: AdapterTreeInput): string {
         esModuleInterop: true,
         experimentalDecorators: true,
         baseUrl: MLS,
-        paths: { '/_102034_/*': ['mls-102034/*'] },
+        paths: { '/_102034_/*': [path.join(MLS, 'mls-102034/*')], [`/_${new RegExp(`/_(\\d+)_/l1/${input.moduleName}/`).exec(input.source)?.[1] ?? '0'}_/*`]: [`${root}/*`] },
         typeRoots: [path.join(MLS, 'node_modules/@types')],
         types: ['node'],
       },

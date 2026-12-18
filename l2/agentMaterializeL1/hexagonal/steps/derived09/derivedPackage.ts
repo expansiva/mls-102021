@@ -42,7 +42,7 @@ export function derivedPackage(input: DerivedPackageInput): string {
   const head = emitDerivedFile(def, { body: BODY_MARK, helpers: '' }, input.project, input.moduleName);
   const ports = entities.map(entity => {
     const functions = calls.filter(call => call.entityId === entity).map(call => call.fn);
-    return `## ${entity}\n\`\`\`ts\n${emitPortExcerpt(input.ports[entity] as L1PortDef, functions).trim()}\n\`\`\``;
+    return `## ${entity}\n\`\`\`ts\n${emitPortExcerpt(input.ports[entity] as L1PortDef, functions, input.project).trim()}\n\`\`\``;
   }).join('\n\n');
   const computed = def.fields.filter(field => field.answer === 'computed');
   const parts = [

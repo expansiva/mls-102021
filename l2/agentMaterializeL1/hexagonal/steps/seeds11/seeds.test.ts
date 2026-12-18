@@ -11,7 +11,7 @@ import { buildM12PlannedSteps } from '/_102021_/l2/agentMaterializeL1/helpers/m1
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
-import { acceptSeed, promptAlias, promptFor, seedPackageText, seedWork, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
+import { acceptSeed, gateCall, openRun, promptAlias, promptFor, seedPackageText, seedWork, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('seeds11', readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8'));
@@ -142,6 +142,23 @@ void test('d1_495 s5b: a note is asked only after the ticket, and the gate refus
   assert.equal(noted.written, true);
   const second = await seedWork(again, STAGE_MODULE);
   assert.equal(second.filter(row => row.pending).length, 0);
+});
+
+void test('d1_495 s6: two paid seed answers of 0.6 under a ceiling of 1 stop the next call', async () => {
+  const io = memoryIo(twoTables());
+  await openRun(io, STAGE_MODULE, 'task-cost', 10, 1);
+  const paid = ['provider: openai model:m cost:$0.6 llmTime: 00:00:01'];
+  const ticket = await acceptSeed(io, PROJECT, STAGE_MODULE, 'TicketTable', JSON.stringify({ rows: [{ id: TICKET_ID, title: 'Open', status: 'open' }] }), paid);
+  assert.equal(ticket.written, true);
+  const note = await acceptSeed(io, PROJECT, STAGE_MODULE, 'NoteTable', JSON.stringify({ rows: [{ id: '6ba7b811-9dad-11d1-80b4-00c04fd430c8', ticketId: TICKET_ID, body: 'hi' }] }), paid);
+  assert.equal(note.written, true);
+  const run = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/seeds/_run.json`] ?? '{}') as { cost: number; active: boolean; stoppedBy: string; calls: number };
+  assert.equal(run.cost, 1.2);
+  assert.equal(run.stoppedBy, 'cost');
+  const calls = run.calls;
+  assert.equal(await gateCall(io, STAGE_MODULE, 'task-cost'), 'cost');
+  const after = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/seeds/_run.json`] ?? '{}') as { calls: number };
+  assert.equal(after.calls, calls);
 });
 
 void test('d1_495 s5b: the fixture plan puts seeds11 after endpoints07 and routes do not wait for it', async () => {

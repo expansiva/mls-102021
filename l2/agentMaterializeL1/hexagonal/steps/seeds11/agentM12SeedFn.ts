@@ -52,9 +52,11 @@ async function afterPromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCon
   const name = (step.prompt || '').trim();
   if (parsed.kind === 'refusal' || !name) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', 'No table on the answer.')];
   try {
+    const rawTrace = (step.interaction as { trace?: unknown } | null)?.trace;
+    const trace = Array.isArray(rawTrace) ? rawTrace.filter((item): item is string => typeof item === 'string') : [];
     let payload = '';
     try { payload = JSON.stringify(m12ToolPayload(step, ANSWER_TOOL)); } catch (error) { payload = JSON.stringify({ rows: errorText(error) }); }
-    const result = await acceptSeed(storEndpointsIo(parsed.project), parsed.project, parsed.module, name, payload);
+    const result = await acceptSeed(storEndpointsIo(parsed.project), parsed.project, parsed.module, name, payload, trace);
     const text = result.problems.length ? result.problems.join('\n') : 'accepted';
     const again = await scheduleSeedJoinAgain(context, parentStep, parsed.project, parsed.module);
     const closed = updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${name}: ${text}`), 'input');

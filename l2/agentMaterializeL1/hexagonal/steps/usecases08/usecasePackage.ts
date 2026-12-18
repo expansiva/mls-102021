@@ -72,7 +72,7 @@ export function usecasePackage(input: UsecasePackageInput): string {
   const parts = [
     section('Use case', `${def.usecaseId}: ${def.purpose}\ntransaction: ${def.transaction ?? '(none: it only reads)'}`),
     section('Head of the file (written by the code; you write the body)', `\`\`\`ts\n${head.trim()}\n\`\`\``),
-    section('Ports you may call', `${entities.map(entity => `## ports.${entity.charAt(0).toLowerCase()}${entity.slice(1)}\n\`\`\`ts\n${emitPortExcerpt(input.ports[entity] as L1PortDef, [...input.def.reads, ...input.def.writes].filter(item => item.entity === entity).map(item => item.function)).trim()}\n\`\`\``).join('\n\n')}${versionNote}`),
+    section('Ports you may call', `${entities.map(entity => `## ports.${entity.charAt(0).toLowerCase()}${entity.slice(1)}\n\`\`\`ts\n${emitPortExcerpt(input.ports[entity] as L1PortDef, [...input.def.reads, ...input.def.writes].filter(item => item.entity === entity).map(item => item.function), input.project).trim()}\n\`\`\``).join('\n\n')}${versionNote}`),
     section('Reads', JSON.stringify(def.reads, null, 2)),
     section('Checks (refusals, in this order)', JSON.stringify(def.checks, null, 2)),
     section('Computes', JSON.stringify(def.computes, null, 2)),
@@ -232,10 +232,11 @@ export interface StagePackageInput {
   errorsTs: string;
 }
 
-/** Entities named by the ports the use case reads or writes (`TicketPort` → `Ticket`). */
+/** Entities of the ports the use case reads or writes, plus entities named in the input and output types (`Name` or `Name[]`). */
 export function stageEntitiesOf(def: StageUsecaseDef, portsByArtifact: Readonly<Record<string, string>>): string[] {
-  const ids = [...def.reads, ...def.writes].map(item => item.port);
-  return [...new Set(ids.map(id => portsByArtifact[id] ?? id.replace(/Port$/u, '')))].sort();
+  const fromPorts = [...def.reads, ...def.writes].map(item => portsByArtifact[item.port] ?? item.port.replace(/Port$/u, ''));
+  const fromTypes = typeNames([...def.input, ...def.output]).filter(name => name !== 'SessionActor');
+  return [...new Set([...fromPorts, ...fromTypes])].sort();
 }
 
 /**

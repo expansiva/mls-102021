@@ -23,8 +23,8 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   if (parsed.kind === 'refusal') return [updateM12Status(context, parentStep, step, hookSequential, 'failed', parsed.diagnostic)];
   try {
     if (parsed.dry) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`declarations listed only\nbuild ${M12_BUILD}`, 3000))];
-    await prepareDeclarations(storEndpointsIo(parsed.project), parsed.project, parsed.module);
-    return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`declarations emitted\nbuild ${M12_BUILD}`, 3000))];
+    const gaps = await prepareDeclarations(storEndpointsIo(parsed.project), parsed.project, parsed.module);
+    return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`declarations emitted\n${gaps}\nbuild ${M12_BUILD}`, 3000))];
   } catch (error) {
     return [updateM12Status(context, parentStep, step, hookSequential, 'failed', clip(`${errorText(error)}\nbuild ${M12_BUILD}`, 3000))];
   }

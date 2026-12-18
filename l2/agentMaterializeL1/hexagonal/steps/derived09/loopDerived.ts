@@ -158,6 +158,19 @@ export async function gateCall(io: EndpointsIo, moduleName: string, taskId: stri
   return 'call';
 }
 
+/** Adds one paid answer to `_run.json`. At `maxCost` the round stops and the next call does not leave. */
+async function addCost(io: EndpointsIo, moduleName: string, cost: number): Promise<void> {
+  if (!Number.isFinite(cost) || cost <= 0) return;
+  const run = await readJson<RunFile>(io, runRef(moduleName));
+  if (!run) return;
+  const next = { ...run, cost: run.cost + cost };
+  if (next.cost >= next.maxCost) {
+    next.active = false;
+    next.stoppedBy = 'cost';
+  }
+  await writeJson(io, runRef(moduleName), next);
+}
+
 export async function unitCounts(io: EndpointsIo, moduleName: string, entityId: string): Promise<WaveUnit | null> {
   const found = (await loadDerivedDefs(io, moduleName)).defs.get(entityId);
   return found ? waveUnit(entityId, await readUnit(io, moduleName, entityId, found.hash)) : null;
@@ -251,6 +264,7 @@ export async function acceptDerived(io: EndpointsIo, project: number, moduleName
   if (!found) return { outcome: 'failed', attempts: 0, problems: [`${entityId} is not a derived def of ${moduleName}`] };
   const unit = await readUnit(io, moduleName, entityId, found.hash);
   const paid = traceCost(trace);
+  await addCost(io, moduleName, paid.cost);
   const base: UnitFile = { ...unit, attempts: unit.attempts + 1, cost: unit.cost + paid.cost, model: paid.model || unit.model };
   const refuse = async (problems: string[], answer?: DerivedAnswer): Promise<AcceptResult> => {
     const failed = base.attempts >= ATTEMPTS_PER_UNIT;

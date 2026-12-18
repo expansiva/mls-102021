@@ -115,7 +115,10 @@ test('each fixture port compiles, names every function, and a second run writes 
       assert.equal(files.get(defs.replace(/\.defs\.ts$/u, '.ts')), source);
     }
     writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({
-      compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'nodenext', moduleResolution: 'nodenext', skipLibCheck: true },
+      compilerOptions: {
+        strict: true, noEmit: true, target: 'ES2022', module: 'nodenext', moduleResolution: 'nodenext', skipLibCheck: true, baseUrl: MLS,
+        paths: { [`/_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/*`]: [`${dir}/*`] },
+      },
       include: ['*.ts'],
     }));
     const ordem = portsOfFixture().find(port => port.artifactId === 'OrdemManutencaoPort');
@@ -126,7 +129,7 @@ test('each fixture port compiles, names every function, and a second run writes 
     assert.equal(ordemSource.includes('PlanoManutencaoRecord'), false);
     const abastecimento = files.get(`_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/AbastecimentoPort.ts`) ?? '';
     const plano = files.get(`_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/PlanoManutencaoPort.ts`) ?? '';
-    assert.match(abastecimento, /import type \{ VeiculoRecord \} from '\.\/VeiculoPort\.js'/u);
+    assert.match(abastecimento, /import type \{ VeiculoRecord \} from '\/_102047_\/l1\/manutencaoFrota\/layer_2_application\/ports\/VeiculoPort\.js'/u);
     assert.match(abastecimento, /read_mdmRecord\(veiculoId: string\): Promise<VeiculoRecord \| null>/u);
     assert.match(plano, /read_mdmRecord\(veiculoId: string\): Promise<VeiculoRecord \| null>/u);
     assert.match(ordemSource, /limit\?: number/u);
@@ -662,11 +665,12 @@ test('d1_494 s3: a stage port uses the sentence as JSDoc and Row is the M1 type;
   const index = parseDefObject(indexFile.content, 'Ports.defs.ts') as StagePortsIndex;
   const source = emitStagePort(port, project);
   assert.match(source, /Reads one ticket by id\./u);
-  assert.match(source, /import type \{ Ticket \} from '\.\.\/\.\.\/layer_3_domain\/entities\/Ticket\.js'/u);
+  assert.match(source, /import type \{ Ticket \} from '\/_102096_\/l1\/ticketDesk\/layer_3_domain\/entities\/Ticket\.js'/u);
+  assert.equal(source.includes("from '."), false);
   assert.match(source, /read_byId\(id: string\): Promise<Ticket \| null>;/u);
   assert.equal(source.includes('TicketRecord'), false);
   const ports = emitStagePortsIndex(index, project);
-  assert.match(ports, /import type \{ TicketPort \} from '\.\/TicketPort\.js'/u);
+  assert.match(ports, /import type \{ TicketPort \} from '\/_102096_\/l1\/ticketDesk\/layer_2_application\/ports\/TicketPort\.js'/u);
   assert.match(ports, /ticket: TicketPort;/u);
   assert.match(ports, /transaction<T>\(cb: \(ports: Ports\) => Promise<T>\): Promise<T>;/u);
   const old = emitPort(syntheticPort(), project);
@@ -675,10 +679,11 @@ test('d1_494 s3: a stage port uses the sentence as JSDoc and Row is the M1 type;
   assert.match(old, /read_byId\(id: string, limit\?: number\): Promise<SampleRecord \| null>;/u);
   const dir = mkdtempSync(path.join(tmpdir(), 'l1-ports-'));
   try {
-    mkdirSync(path.join(dir, 'entities'), { recursive: true });
-    writeFileSync(path.join(dir, 'entities', 'Ticket.ts'), 'export type Ticket = { id: string; version: number; title: string };\n');
-    writeFileSync(path.join(dir, 'TicketPort.ts'), source.replace('../../layer_3_domain/entities/Ticket.js', './entities/Ticket.js'));
-    writeFileSync(path.join(dir, 'Ports.ts'), ports);
+    mkdirSync(path.join(dir, 'layer_3_domain/entities'), { recursive: true });
+    mkdirSync(path.join(dir, 'layer_2_application/ports'), { recursive: true });
+    writeFileSync(path.join(dir, 'layer_3_domain/entities/Ticket.ts'), 'export type Ticket = { id: string; version: number; title: string };\n');
+    writeFileSync(path.join(dir, 'layer_2_application/ports/TicketPort.ts'), source);
+    writeFileSync(path.join(dir, 'layer_2_application/ports/Ports.ts'), ports);
     assert.equal(typecheckStrict(dir), '');
   } finally {
     rmSync(dir, { recursive: true, force: true });

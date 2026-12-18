@@ -374,7 +374,8 @@ export interface SeedAccept {
  * A table already present in `seeds.ts` is left as it is.
  * The third refusal leaves the table without seed and records `notGenerated`.
  */
-export async function acceptSeed(io: EndpointsIo, project: number, moduleName: string, tableId: string, answer: string): Promise<SeedAccept> {
+export async function acceptSeed(io: EndpointsIo, project: number, moduleName: string, tableId: string, answer: string, trace: readonly string[] = []): Promise<SeedAccept> {
+  await addCost(io, moduleName, paidCost(trace));
   const table = (await tablesOf(io, moduleName)).find(item => item.tableId === tableId);
   if (!table) return { problems: [`seed table ${tableId} is not a table of ${moduleName}`], written: false };
   const ref = seedsRef(moduleName);
@@ -458,6 +459,30 @@ export async function gateCall(io: EndpointsIo, moduleName: string, taskId: stri
   if (run.calls >= run.limit) { await io.write(runRef(moduleName), `${JSON.stringify({ ...run, active: false, stoppedBy: 'callLimit' })}\n`); return 'limit'; }
   await io.write(runRef(moduleName), `${JSON.stringify({ ...run, calls: run.calls + 1 })}\n`);
   return 'call';
+}
+
+const TRACE_LINE = /provider:\s*\S+\s+model:\s*\S+[\s\S]*?cost:\$(\d+(?:\.\d+)?)/u;
+
+function paidCost(trace: readonly string[]): number {
+  let cost = 0;
+  for (const line of trace) {
+    const match = TRACE_LINE.exec(line);
+    if (match && !/ERROR\(/u.test(line)) cost = Number(match[1]);
+  }
+  return cost;
+}
+
+/** Adds one paid answer to `_run.json`. At `maxCost` the round stops and the next call does not leave. */
+async function addCost(io: EndpointsIo, moduleName: string, cost: number): Promise<void> {
+  if (!Number.isFinite(cost) || cost <= 0) return;
+  const run = await readJson<RunFile>(io, runRef(moduleName));
+  if (!run) return;
+  const next = { ...run, cost: run.cost + cost };
+  if (next.cost >= next.maxCost) {
+    next.active = false;
+    next.stoppedBy = 'cost';
+  }
+  await io.write(runRef(moduleName), `${JSON.stringify(next, null, 2)}\n`);
 }
 
 export async function unitCounts(io: EndpointsIo, moduleName: string, tableId: string): Promise<WaveUnit | null> {

@@ -13,7 +13,7 @@ import { emitDomainEntity, emitDomainErrors } from '/_102021_/l2/agentMaterializ
 import { emitStagePort, emitStagePortsIndex } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
-import { acceptUsecase, promptAlias, promptFor, useRealUsecaseCompiler, useUsecaseCompiler, usecaseWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { acceptUsecase, gateCall, openRun, promptAlias, promptFor, useRealUsecaseCompiler, useUsecaseCompiler, usecaseWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('usecases08', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
@@ -197,6 +197,47 @@ void test('d1_495 s1: two tsc refusals select reasoning, and the fourth writes t
   const again = await usecaseWork(io, STAGE_MODULE, false);
   assert.equal(again.find(row => row.name === 'ReadTicket')?.pending, false);
   useRealUsecaseCompiler();
+});
+
+const PAID = ['provider: openai model:m cost:$0.6 llmTime: 00:00:01'];
+
+void test('d1_495 s6: two paid answers of 0.6 under a ceiling of 1 stop the next call', async () => {
+  useUsecaseCompiler(() => '');
+  const io = memoryIo(files());
+  await openRun(io, STAGE_MODULE, 'task-cost', 10, 1);
+  const first = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'ReadTicket', answer(READ_BODY), PAID);
+  assert.equal(first.outcome, 'accepted');
+  const second = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'SaveTicket', answer(SAVE_BODY), PAID);
+  assert.equal(second.outcome, 'accepted');
+  assert.match(io.files[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`] ?? '', /ports\.transaction/);
+  const run = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/usecases/_run.json`] ?? '{}') as { cost: number; active: boolean; stoppedBy: string; calls: number };
+  assert.equal(run.cost, 1.2);
+  assert.equal(run.active, false);
+  assert.equal(run.stoppedBy, 'cost');
+  const calls = run.calls;
+  assert.equal(await gateCall(io, STAGE_MODULE, 'task-cost'), 'cost');
+  const after = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/usecases/_run.json`] ?? '{}') as { calls: number };
+  assert.equal(after.calls, calls);
+  useRealUsecaseCompiler();
+});
+
+void test('d1_495 s6: a use case that reads A and types B compiles with entities/B.ts', async () => {
+  useRealUsecaseCompiler();
+  const stored = files();
+  stored[`${STAGE_MODULE}/layer_3_domain/entities/Desk.ts`] = 'export type Desk = { id: string; version: number; title: string };\n';
+  stored[`l4/${STAGE_MODULE}/ontology/Desk.defs.ts`] = 'export const desk = { entityId: "Desk" } as const;\n';
+  const typed = stageDef('ReadDesk', { output: [{ name: 'desk', type: 'Desk', required: true }] });
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadDesk.defs.ts`] = `export const definition = ${JSON.stringify(typed)} as const;\n`;
+  const io = memoryIo(stored);
+  const body = `/**
+ * Reads one ticket and returns it as a desk. It does not change the ticket.
+ */
+const found = await ports.ticket.read_byId(input.id);
+if (!found) throw Object.assign(new Error('Not found.'), { code: 'NOT_FOUND' });
+return { desk: found };`;
+  const accepted = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'ReadDesk', answer(body), []);
+  assert.deepEqual(accepted.problems, [], accepted.problems.join('\n'));
+  assert.equal(accepted.outcome, 'accepted');
 });
 
 void test('d1_495 s1: a field name with dots becomes a nested type, and an object under which a field is required is required', () => {

@@ -72,7 +72,7 @@ function typecheck(dir: string): string {
       skipLibCheck: true,
       esModuleInterop: true,
       baseUrl: MLS,
-      paths: { '/_102034_/*': ['mls-102034/*'], '/_102029_/*': ['mls-102029/*'], '/_102021_/*': ['mls-102021/*'] },
+      paths: { '/_102034_/*': ['mls-102034/*'], '/_102029_/*': ['mls-102029/*'], '/_102021_/*': ['mls-102021/*'], [`/_${PROJECT}_/*`]: [`${dir}/*`] },
       typeRoots: [path.join(MLS, 'node_modules/@types')],
       types: ['node'],
     },

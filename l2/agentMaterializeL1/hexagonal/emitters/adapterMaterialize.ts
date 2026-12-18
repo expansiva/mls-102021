@@ -692,8 +692,8 @@ export function joinAdapter(
     .filter(name => name !== record);
   const lines = [
     `/// <mls fileReference="_${project}_/l1/${folder}/${adapter.artifactId}.ts" enhancement="_blank"/>`,
-    `import type { ${adapter.artifactId.replace(/Adapter$/u, 'Port')}, ${record} } from '../../layer_2_application/ports/${entity}Port.js';`,
-    ...foreign.map(name => `import type { ${name} } from '../../layer_2_application/ports/${name.slice(0, -'Record'.length)}Port.js';`),
+    `import type { ${adapter.artifactId.replace(/Adapter$/u, 'Port')}, ${record} } from '/_${project}_/l1/${adapter.moduleName}/layer_2_application/ports/${entity}Port.js';`,
+    ...foreign.map(name => `import type { ${name} } from '/_${project}_/l1/${adapter.moduleName}/layer_2_application/ports/${name.slice(0, -'Record'.length)}Port.js';`),
   ];
   if (adapter.data.binding.kind === 'table') {
     lines.push(`import type { ITableRepository } from '/_102034_/l1/server/layer_1_external/data/moduleDataRuntime.js';`);
@@ -701,7 +701,7 @@ export function joinAdapter(
     if (translators.some(method => method.includes('MdmEntityReadResult'))) {
       lines.push(`import type { MdmEntityReadResult } from '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js';`);
     }
-    lines.push(`import { tableDefinition } from '../persistence/${adapter.data.binding.artifactId}.js';`);
+    lines.push(`import { tableDefinition } from '/_${project}_/l1/${adapter.moduleName}/layer_1_external/persistence/${adapter.data.binding.artifactId}.js';`);
     lines.push('');
     lines.push(`export class ${entity}Adapter implements ${entity}Port {`);
     lines.push('  readonly table = tableDefinition;');
