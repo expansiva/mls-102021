@@ -180,6 +180,47 @@ void test('d1_495 s3b: two routes of two pages become two files, the next round 
   }
 });
 
+void test('d1_497 s12: a route join with no room does not open an empty parallel wave', async () => {
+  useRouteCompiler(() => '');
+  useDeclarationBuilder(input => input.usecases.map(file => ({ rel: file.rel, dts: 'export {};\n' })));
+  try {
+    const project = 9050;
+    install(project, true);
+    const phase = createPhase();
+    const worker = createFn();
+    const join = createJoin();
+    const ctx = context();
+    const run = JSON.stringify({ project, module: MODULE, scope: MODULE, target: '', force: false });
+    const phaseStep = step(4, run, 'routes10-s12');
+    const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 1);
+    const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+    assert.ok(fan && fan.type === 'add-step');
+    const parent = fan.step as mls.msg.AIAgentStep;
+    parent.stepId = 8;
+    const names = [...(fan.executionMode?.args ?? [])];
+    for (const [index, name] of names.entries()) {
+      const child = step(20 + index, name, `s12-fn-${index}`);
+      await worker.beforePromptStep!(worker, ctx, parent, child, index, name);
+      child.interaction = name === 'board.board_readTicket'
+        ? recorded('authorizeRoute(input, { actors: [], grants: [] });')
+        : recorded(READ_BODY);
+      await worker.afterPromptStep!(worker, ctx, parent, child, 4 + index);
+    }
+    const io = storEndpointsIo(project);
+    const runRef = `${MODULE}/pipeline/agentMaterializeL1/routes/_run.json`;
+    const runFile = JSON.parse((await io.read(runRef)) ?? '{}') as { limit: number; calls: number };
+    runFile.limit = runFile.calls;
+    await io.write(runRef, `${JSON.stringify(runFile, null, 2)}\n`);
+    const closed = await join.beforePromptStep!(join, ctx, phaseStep, step(10, run, `routes10-join-${MODULE}-1`), 6);
+    const parallel = closed.filter(item => item.type === 'add-step' && (item as { executionMode?: { type?: string; args?: unknown[] } }).executionMode?.type === 'parallel');
+    assert.equal(parallel.length, 0);
+    assert.match(JSON.stringify(closed), /Wave ceiling/);
+  } finally {
+    useRealRouteCompiler();
+    useRealDeclarationBuilder();
+  }
+});
+
 void test('d1_497 s7c: a missing contract fails the route unit and the step text carries the message', async () => {
   const project = 9044;
   const files = install(project, true);

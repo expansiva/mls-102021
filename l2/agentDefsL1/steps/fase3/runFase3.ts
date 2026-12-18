@@ -10,7 +10,7 @@ import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.j
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { legacyDefFiles } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION, type L1Authority, type L1Call, type L1EndpointDef, type L1NamedDef, type L1Need, type L1Unavailable, type L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { askUnit, inFlight, planWave, roundSettled, waitingReason, wantsAgain, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import { askUnit, inFlight, MAX_WAVES, planWave, roundSettled, waitingReason, wantsAgain, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { closeRoute } from '/_102021_/l2/agentDefsL1/steps/fase3/join4.js';
 import { l4NamesFrom, removeStaleDefs } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
 import { readL4Revision, reportToImprove, type Fase3ImproveReport } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
@@ -519,7 +519,7 @@ async function runJoin(
   if (plan.kind === 'ceiling') {
     for (const name of plan.open) {
       const row = state.routes.find(item => item.routeId === name);
-      if (row) await cutRoute(state, row, `FASE3_WAVE_CEILING: stopped after ${wave} waves`);
+      if (row) await cutOpen(wave, message => cutRoute(state, row, message), () => cutRoute(state, row));
     }
   }
   if (plan.kind === 'repair') {
@@ -854,7 +854,7 @@ async function runUsecaseJoin(
   if (plan.kind === 'ceiling') {
     for (const name of plan.open) {
       const row = rows.find(item => item.name === name);
-      if (row) await cutUsecase(state, row, `FASE3_WAVE_CEILING: stopped after ${wave} waves`);
+      if (row) await cutOpen(wave, message => cutUsecase(state, row, message), () => cutUsecase(state, row));
     }
   }
   if (plan.kind === 'repair') {
@@ -1581,6 +1581,12 @@ function routeUnits(state: Fase3State): WaveUnit[] {
 
 function usecaseUnits(state: Fase3State): WaveUnit[] {
   return (state.usecases ?? []).map(row => ({ name: row.name, status: row.status, calls: row.modelCalls ?? 0, attempts: row.attempts }));
+}
+
+/** A ceiling before `MAX_WAVES` is the call budget (`room` 0): the cut keeps its `FASE3_CALL_LIMIT` line. The wave cap names itself. */
+async function cutOpen(wave: number, atCeiling: (message: string) => Promise<void>, atBudget: () => Promise<void>): Promise<void> {
+  if (wave >= MAX_WAVES) await atCeiling(`FASE3_WAVE_CEILING: stopped after ${wave} waves`);
+  else await atBudget();
 }
 
 async function cutRoute(state: Fase3State, row: Fase3RouteRow, because = `FASE3_CALL_LIMIT: stopped after ${state.limit} calls`): Promise<void> {

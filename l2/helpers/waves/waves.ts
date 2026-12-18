@@ -71,6 +71,8 @@ export function planWave(units: readonly WaveUnit[], options: WaveOptions): Wave
   if (!ask.length) return waiting.length ? { kind: 'wait', waiting } : { kind: 'settled' };
   if (options.wave >= maxWaves) return { kind: 'ceiling', open: ask.map(unit => unit.name), waiting };
   const fit = Math.max(0, options.room);
+  // No calls left: an empty `run` is a ceiling. A join must not open a parallel step with no args.
+  if (fit === 0) return { kind: 'ceiling', open: ask.map(unit => unit.name), waiting };
   return { kind: 'repair', run: ask.slice(0, fit).map(unit => unit.name), cut: ask.slice(fit).map(unit => unit.name), waiting };
 }
 

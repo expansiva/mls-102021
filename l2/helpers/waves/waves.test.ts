@@ -110,7 +110,8 @@ void test('d1_475 s1: the join plan: wait, repair with the budget, ceiling, sett
   assert.deepEqual(planWave([repair('a', 2)], { wave: 2, room: 5 }), { kind: 'wait', waiting: ['a'] });
   assert.deepEqual(planWave([repair('a', 1), repair('b', 1), repair('c', 2)], { wave: 1, room: 1 }), { kind: 'repair', run: ['a'], cut: ['b'], waiting: ['c'] });
   assert.deepEqual(planWave([repair('a', 1)], { wave: MAX_WAVES, room: 5 }), { kind: 'ceiling', open: ['a'], waiting: [] });
-  assert.deepEqual(planWave([repair('a', 1)], { wave: 1, room: 0 }), { kind: 'repair', run: [], cut: ['a'], waiting: [] });
+  assert.deepEqual(planWave([repair('a', 1)], { wave: 1, room: 0 }), { kind: 'ceiling', open: ['a'], waiting: [] });
+  assert.deepEqual(planWave([repair('a', 1), repair('b', 1)], { wave: 1, room: 0 }), { kind: 'ceiling', open: ['a', 'b'], waiting: [] });
   // The first wave in flight: a unit still `pending` with a prompt sent and no answer read. The join waits (it used to see nothing to do and settle).
   assert.deepEqual(planWave([unit('a', { calls: 1, attempts: 0 }), unit('b', { status: 'accepted', calls: 1, attempts: 1 })], { wave: 1, room: 5 }), { kind: 'wait', waiting: ['a'] });
 });
