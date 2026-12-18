@@ -1,4 +1,4 @@
-<!-- modelType: reasoning -->
+<!-- modelType: agent -->
 <!-- reasoningEffort: high -->
 <!-- x-tool-strict: true -->
 You fill the business part of ONE route. Answer only with the tool `writeEndpointNeeds`.
