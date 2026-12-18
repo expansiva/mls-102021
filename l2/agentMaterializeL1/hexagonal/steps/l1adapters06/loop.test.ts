@@ -1,13 +1,16 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { planModules, planReport } from '/_102021_/l2/agentMaterializeL1/agentMaterializeL1.js';
 import { parseM12MessageInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
+import { loadModuleUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
+import { infoOfRef } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { layerUnits } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import { pendingModelWork, pendingText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Pending.js';
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
@@ -20,7 +23,7 @@ import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/hexagon
 import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterJoin.js';
 import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { emitTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
-import { answeredTrace, MAX_PARALLEL, MAX_WAVES, PROGRESS_TITLE, adapterTestDryLines, planJoin, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
+import { answeredTrace, MAX_PARALLEL, MAX_WAVES, PROGRESS_TITLE, adapterTestDryLines, askFunction, functionCounts, functionWork, hashOf, planJoin, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('l1adapters06', readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8'));
@@ -1398,6 +1401,191 @@ test('d1_479 s8c: refresh without only rewrites adapter tests that moved and cal
   assert.notEqual(files[shelfTest].content, 'old shelf\n');
   assert.equal(files[crateTest].content, same.crate);
   useRealAdapterCompiler();
+});
+
+function walkFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) out.push(...walkFiles(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+test('d1_497 s7b: a lost call is asked, the same body counts once, and the fleet functions go to repair', async () => {
+  const files = install([{ function: 'read_byId' }]);
+  const loaded = await loadRun({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const units = layerUnits(loaded.selected, 'l1adapters');
+  const adapter = units.find(unit => unit.unitId === 'BoxAdapter')?.definition as L1AdapterDef | undefined;
+  const fn = adapter?.data.functions[0];
+  if (!adapter || !fn) throw new Error('box missing');
+  const hash = hashOf(fn, 'tdm');
+  const pipe = `${MODULE}/pipeline/agentMaterializeL1/adapters`;
+  const run = { generatedBy: 'agentMaterializeL1', moduleName: MODULE, taskId: 'task-1', active: true, limit: 4, calls: 0, cost: 0, maxCost: 1, stoppedBy: '', wave: 1 };
+  add(files, pipe, 'run', '.json', JSON.stringify(run));
+  add(files, `${pipe}/Box/attempts`, 'read_byId', '.json', JSON.stringify({ attempts: 1, problems: ['tsc'], inputHash: hash, compileAttempts: 0 }));
+  add(files, `${pipe}/Box/calls`, 'read_byId', '.json', JSON.stringify({ calls: 2, inputHash: hash }));
+  assert.equal(await askFunction(PROJECT, MODULE, units, 'BoxAdapter.read_byId'), 'ask');
+  const counts = await functionCounts(PROJECT, MODULE, units, 'BoxAdapter.read_byId');
+  assert.equal(counts?.status, 'repair');
+  assert.equal(counts?.calls, counts?.attempts);
+  add(files, `${pipe}/Box/calls`, 'read_byId', '.json', JSON.stringify({ calls: 2, inputHash: hash, taskId: 'task-1' }));
+  assert.equal(await askFunction(PROJECT, MODULE, units, 'BoxAdapter.read_byId'), 'waiting');
+
+  useAdapterCompiler(async (source) => {
+    const line = source.split('\n').findIndex(row => row.includes('async read_byId')) + 1;
+    return `BoxAdapter.ts(${line},1): error TS2322: nope`;
+  });
+  // The suite shares one `mls.stor`. Another test can replace it while this join runs, so the writes miss this map. Run again until they land here.
+  let joinedHash = '';
+  for (let round = 0; round < 4; round += 1) {
+    const joinedFiles = install([{ function: 'read_byId' }]);
+    const joinedLoaded = await loadRun({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+    const joinedUnits = layerUnits(joinedLoaded.selected, 'l1adapters');
+    const folder = `${MODULE}/pipeline/agentMaterializeL1/adapters`;
+    add(joinedFiles, `${folder}/Box`, 'read_byId', '.json', JSON.stringify({ body: GOOD, inputHash: 'stale', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 }));
+    add(joinedFiles, folder, 'run', '.json', JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName: MODULE, taskId: 'task-1', active: true, limit: 4, calls: 0, cost: 0, maxCost: 1, stoppedBy: '', wave: 1 }));
+    const attemptKey = keyOf({ project: PROJECT, level: 1, folder: `${folder}/Box/attempts`, shortName: 'read_byId', extension: '.json' });
+    const acceptedKey = keyOf({ project: PROJECT, level: 1, folder: `${folder}/Box`, shortName: 'read_byId', extension: '.json' });
+    const stor = (): { files?: Record<string, FakeFile> } => ((globalThis as { mls?: { stor?: { files?: Record<string, FakeFile> } } }).mls?.stor ?? {});
+    await planJoin(PROJECT, MODULE, joinedUnits);
+    if (stor().files !== joinedFiles) continue;
+    const note = (): { compileAttempts: number; joinedHash?: string } => JSON.parse(joinedFiles[attemptKey].content) as { compileAttempts: number; joinedHash?: string };
+    assert.equal(note().compileAttempts, 1);
+    joinedHash = note().joinedHash ?? '';
+    assert.equal(typeof note().joinedHash, 'string');
+    await planJoin(PROJECT, MODULE, joinedUnits);
+    if (stor().files !== joinedFiles) continue;
+    assert.equal(note().compileAttempts, 1);
+    assert.equal(note().joinedHash, joinedHash);
+    if (!joinedFiles[acceptedKey]) add(joinedFiles, `${folder}/Box`, 'read_byId', '.json', JSON.stringify({ body: GOOD, inputHash: 'stale', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 }));
+    const saved = JSON.parse(joinedFiles[acceptedKey].content) as { body: string };
+    saved.body = `${GOOD}\n// again`;
+    joinedFiles[acceptedKey].content = JSON.stringify(saved);
+    await planJoin(PROJECT, MODULE, joinedUnits);
+    if (stor().files !== joinedFiles) continue;
+    assert.equal(note().compileAttempts, 2);
+    joinedHash = note().joinedHash ?? joinedHash;
+    break;
+  }
+  assert.notEqual(joinedHash, '');
+  useRealAdapterCompiler();
+
+  const LOST = new Set(['MotoristaAdapter.read_byId', 'MotoristaAdapter.edit_moduleNamespace', 'VeiculoAdapter.edit_moduleNamespace']);
+  const fleet = 102047;
+  const moduleName = 'manutencaoFrota';
+  const fixture = fileURLToPath(new URL('../../emitters/fixtures/d1497s4', import.meta.url));
+  const recorded = fileURLToPath(new URL('./fixtures/d1497s7b', import.meta.url));
+  const fleetFiles: Record<string, FakeFile> = {};
+  const put = (info: M12FileInfo, content: string): void => {
+    const stored: FakeFile = { ...info, status: 'changed', content, getContent: async () => stored.content, getValueInfo: async () => ({ content: stored.content }) };
+    fleetFiles[keyOf({ ...info, project: fleet })] = stored;
+  };
+  (globalThis as { mls: unknown }).mls = {
+    actualProject: fleet,
+    stor: {
+      files: fleetFiles,
+      getKeyToFile: keyOf,
+      addOrUpdateFile: async (info: M12FileInfo) => {
+        const existing = fleetFiles[keyOf(info)];
+        if (existing) return existing;
+        const stored: FakeFile = { ...info, status: 'new', content: '', getContent: async () => stored.content, getValueInfo: async () => ({ content: stored.content }) };
+        fleetFiles[keyOf(info)] = stored;
+        return stored;
+      },
+      localStor: { setContent: async (file: FakeFile, value: { content?: string | null }) => { file.content = value.content ?? ''; return true; } },
+      server: { loadProjectInfoIfNeeded: async () => undefined },
+    },
+  };
+  for (const full of walkFiles(fixture)) {
+    const rel = path.relative(fixture, full).split(path.sep).join('/');
+    if (!/^l[124]\//u.test(rel)) continue;
+    const info = infoOfRef(`_${fleet}_/${rel}`, fleet);
+    if (!info) throw new Error(rel);
+    put(info, readFileSync(full, 'utf8'));
+  }
+  for (const full of walkFiles(recorded)) {
+    if (!full.endsWith('.json')) continue;
+    const rel = path.relative(recorded, full).split(path.sep).join('/');
+    const fileName = path.posix.basename(rel);
+    const dot = fileName.indexOf('.');
+    const shortName = fileName.slice(0, dot);
+    const extension = fileName.slice(dot);
+    const parent = path.posix.dirname(rel);
+    const folder = `${moduleName}/pipeline/agentMaterializeL1/adapters${parent === '.' ? '' : `/${parent}`}`;
+    put({ project: fleet, level: 1, folder, shortName, extension }, readFileSync(full, 'utf8'));
+  }
+  const sources = path.join(recorded, 'sources');
+  for (const full of walkFiles(sources)) {
+    const rel = path.relative(sources, full).split(path.sep).join('/');
+    const fileName = path.posix.basename(rel);
+    const dot = fileName.indexOf('.');
+    put({
+      project: fleet, level: 1, folder: `${moduleName}/${path.posix.dirname(rel)}`,
+      shortName: fileName.slice(0, dot), extension: fileName.slice(dot),
+    }, readFileSync(full, 'utf8'));
+  }
+  const fleetLoaded = await loadModuleUnits(fleet, moduleName, Object.values(fleetFiles));
+  assert.equal(fleetLoaded.problems.length, 0, JSON.stringify(fleetLoaded.problems));
+  for (const unit of fleetLoaded.units) {
+    const adapter = unit.definition.artifactType === 'l1Adapter' ? unit.definition as unknown as L1AdapterDef : null;
+    if (!adapter || (adapter.data.family !== 'tdm' && adapter.data.family !== 'mdm')) continue;
+    for (const fn of adapter.data.functions) {
+      const arg = `${adapter.artifactId}.${fn.function}`;
+      if (!LOST.has(arg)) continue;
+      const hash = hashOf(fn, adapter.data.family);
+      const callsKey = keyOf({ project: fleet, level: 1, folder: `${moduleName}/pipeline/agentMaterializeL1/adapters/${adapter.data.entityId}/calls`, shortName: fn.function, extension: '.json' });
+      const attemptKey = keyOf({ project: fleet, level: 1, folder: `${moduleName}/pipeline/agentMaterializeL1/adapters/${adapter.data.entityId}/attempts`, shortName: fn.function, extension: '.json' });
+      const calls = JSON.parse(fleetFiles[callsKey].content) as { calls: number; taskId?: string; inputHash?: string };
+      const attempt = JSON.parse(fleetFiles[attemptKey].content) as { attempts: number; compileAttempts: number; inputHash?: string };
+      assert.equal(calls.calls, 2, arg);
+      assert.equal(calls.taskId, undefined, arg);
+      assert.equal(attempt.attempts, 1, arg);
+      assert.equal(attempt.compileAttempts, 3, arg);
+      calls.inputHash = hash;
+      attempt.inputHash = hash;
+      fleetFiles[callsKey].content = JSON.stringify(calls);
+      fleetFiles[attemptKey].content = JSON.stringify(attempt);
+    }
+  }
+  const work = await functionWork(fleet, moduleName, fleetLoaded.units);
+  for (const arg of LOST) {
+    assert.equal((await functionCounts(fleet, moduleName, fleetLoaded.units, arg))?.status, 'repair', arg);
+    assert.equal(await askFunction(fleet, moduleName, fleetLoaded.units, arg), 'ask', arg);
+  }
+  const kept = work.filter(item => !LOST.has(item.arg));
+  assert.ok(kept.length > 0);
+  const notKept = kept.filter(item => !item.reason.startsWith('kept'));
+  assert.deepEqual(notKept.map(item => `${item.arg} ${item.reason}`), []);
+
+  const attemptOf = (entity: string, name: string): { compileAttempts: number; joinedHash?: string } => {
+    const key = keyOf({ project: fleet, level: 1, folder: `${moduleName}/pipeline/agentMaterializeL1/adapters/${entity}/attempts`, shortName: name, extension: '.json' });
+    return JSON.parse(fleetFiles[key].content) as { compileAttempts: number; joinedHash?: string };
+  };
+  const plan = await planJoin(fleet, moduleName, fleetLoaded.units);
+  for (const arg of LOST) {
+    assert.equal(plan.repair.includes(arg), true, arg);
+    assert.equal(plan.missing.includes(arg), false, arg);
+    assert.equal(plan.report.includes(`notGenerated: ${arg}`), false, arg);
+  }
+  const hashes = new Map<string, string>();
+  for (const [entity, name] of [['Motorista', 'read_byId'], ['Motorista', 'edit_moduleNamespace'], ['Veiculo', 'edit_moduleNamespace']] as const) {
+    const note = attemptOf(entity, name);
+    assert.equal(note.compileAttempts, 3, `${entity}.${name}`);
+    assert.equal(typeof note.joinedHash, 'string', `${entity}.${name}`);
+    assert.notEqual(note.joinedHash, '', `${entity}.${name}`);
+    hashes.set(`${entity}.${name}`, note.joinedHash ?? '');
+  }
+  await planJoin(fleet, moduleName, fleetLoaded.units);
+  for (const [entity, name] of [['Motorista', 'read_byId'], ['Motorista', 'edit_moduleNamespace'], ['Veiculo', 'edit_moduleNamespace']] as const) {
+    const note = attemptOf(entity, name);
+    assert.equal(note.compileAttempts, 3, `${entity}.${name}`);
+    assert.equal(note.joinedHash, hashes.get(`${entity}.${name}`), `${entity}.${name}`);
+  }
+  const after = await functionWork(fleet, moduleName, fleetLoaded.units);
+  const stillKept = after.filter(item => !LOST.has(item.arg) && !item.reason.startsWith('kept'));
+  assert.deepEqual(stillKept.map(item => `${item.arg} ${item.reason}`), []);
 });
 
 test('d1_494 s4: two accepted methods join into one class that compiles, and the next round calls nothing', async () => {

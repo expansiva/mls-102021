@@ -130,6 +130,8 @@ interface AttemptNote {
   inputHash?: string;
   /** Compile failures of this input. A passing check does not reset it, and it always rises (d1_473 s4g). */
   compileAttempts?: number;
+  /** Hash of the method body the last join compiled. The same body joined again does not add a compile attempt (d1_497 s7b). */
+  joinedHash?: string;
 }
 
 export interface ModelCallRow {
@@ -478,6 +480,8 @@ export async function openAdapterRun(run: M12RunArgs, taskId: string, functions:
 interface CallsNote {
   calls: number;
   inputHash: string;
+  /** Task that sent these prompts (`adapters/run.json`). Missing, empty, or another task is a lost call (d1_497 s7b). */
+  taskId?: string;
 }
 
 function callsInfo(project: number, moduleName: string, entityId: string, functionName: string): M12FileInfo {
@@ -493,6 +497,20 @@ function resolveFunction(units: readonly M12Unit[], arg: string): { adapter: L1A
   return adapter && fn && family ? { adapter, fn, family } : null;
 }
 
+/**
+ * Prompts that still count as sent. `calls > attempts` is in flight only for this task.
+ * A note with no `taskId`, or with another task's id, is a call whose answer will never arrive:
+ * the decision sees `calls === attempts`, so the function can be asked again (d1_497 s7b).
+ */
+function callsForDecision(note: CallsNote | null, hash: string, answers: number, taskId: string): number {
+  const sent = note && note.inputHash === hash ? note.calls : 0;
+  const calls = Math.max(sent, answers);
+  if (calls <= answers) return calls;
+  const noted = note?.taskId ?? '';
+  if (!noted || noted !== taskId) return answers;
+  return calls;
+}
+
 /** `calls` prompts sent and `attempts` answers read for the function and its current input. `calls > attempts` is a call in flight. */
 export async function functionCounts(project: number, moduleName: string, units: readonly M12Unit[], arg: string): Promise<WaveUnit | null> {
   const found = resolveFunction(units, arg);
@@ -500,12 +518,13 @@ export async function functionCounts(project: number, moduleName: string, units:
   const hash = hashOf(found.fn, found.family);
   const note = await readJson<CallsNote>(callsInfo(project, moduleName, found.adapter.data.entityId, found.fn.function));
   const attempt = await readAttempt(project, moduleName, found.adapter.data.entityId, found.fn.function, hash);
+  const answers = attempt?.attempts ?? 0;
+  const taskId = (await readState(project, moduleName))?.taskId ?? '';
   return {
     name: arg,
     status: attempt && attempt.attempts > 0 && attempt.problems.length > 0 ? 'repair' : 'pending',
-    // A function recorded before `calls.json` existed has answers read and no file: its next prompt is one more than the answers, so the guard sees it in flight.
-    calls: Math.max(note && note.inputHash === hash ? note.calls : 0, attempt?.attempts ?? 0),
-    attempts: attempt?.attempts ?? 0,
+    calls: callsForDecision(note, hash, answers, taskId),
+    attempts: answers,
   };
 }
 
@@ -517,7 +536,8 @@ export async function countFunctionCall(project: number, moduleName: string, uni
   const info = callsInfo(project, moduleName, found.adapter.data.entityId, found.fn.function);
   const counts = await functionCounts(project, moduleName, units, arg);
   const calls = (counts?.calls ?? 0) + 1;
-  await writeText(info, `${JSON.stringify({ calls, inputHash: hash }, null, 2)}\n`);
+  const taskId = (await readState(project, moduleName))?.taskId ?? '';
+  await writeText(info, `${JSON.stringify({ calls, inputHash: hash, taskId }, null, 2)}\n`);
 }
 
 /** The function is asked, or waits for the answer in flight, or has used its calls. A function already refused by tsc may be asked until `COMPILE_STOP`. */
@@ -758,7 +778,7 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
       defSlice: slice,
     };
     await writeText(acceptedInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify(saved, null, 2)}\n`);
-    await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems: [], inputHash: hash, compileAttempts: prior?.compileAttempts ?? 0 }, null, 2)}\n`);
+    await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ attempts, problems: [], inputHash: hash, compileAttempts: prior?.compileAttempts ?? 0, joinedHash: '' }, null, 2)}\n`);
     await pushCall(project, moduleName, { ...meta, arg, attempts, outcome: attempts > 1 ? 'accepted' : 'accepted' });
     await addCost(project, moduleName, meta.cost);
     return { outcome: 'accepted', problems: [], attempts };
@@ -1037,8 +1057,15 @@ export async function planJoin(project: number, moduleName: string, units: reado
       const compileFamily = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
       const compileHash = compileFn && compileFamily ? hashOf(compileFn, compileFamily) : '';
       const attempt = await readAttempt(project, moduleName, adapter.data.entityId, name, compileHash);
-      const attempts = (attempt?.compileAttempts ?? 0) + 1;
-      await writeText(attemptInfo(project, moduleName, adapter.data.entityId, name), `${JSON.stringify({ attempts: attempt?.attempts ?? attempts, problems, inputHash: compileHash, compileAttempts: attempts }, null, 2)}\n`);
+      const body = bodies.get(name) ?? '';
+      const joinedHash = await sha256Text(body);
+      const priorAttempts = attempt?.compileAttempts ?? 0;
+      const storedHash = attempt?.joinedHash;
+      // No field and compileAttempts already set: a note from before joinedHash. Record the hash, do not add a failure.
+      // An empty hash is a new answer (acceptAnswer): count this body once.
+      const bump = storedHash ? storedHash !== joinedHash : storedHash === '' || priorAttempts === 0;
+      const attempts = bump ? priorAttempts + 1 : priorAttempts;
+      await writeText(attemptInfo(project, moduleName, adapter.data.entityId, name), `${JSON.stringify({ attempts: attempt?.attempts ?? attempts, problems, inputHash: compileHash, compileAttempts: attempts, joinedHash }, null, 2)}\n`);
       await removeStorFile(acceptedInfo(project, moduleName, adapter.data.entityId, name));
       await markCompileCall(project, moduleName, arg, attempts, problems);
       if (attempts >= COMPILE_STOP) {

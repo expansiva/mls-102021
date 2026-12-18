@@ -1,0 +1,8 @@
+{
+  "attempts": 1,
+  "problems": [
+    "(183,30): error TS2559: Type '{ details: { manutencaoFrota?: { motoristaId?: string | null | undefined; } | undefined; }; }' has no properties in common with type '{ identification?: Partial<{ name: string; countryCode: string; } | undefined>; assetVehicle?: Partial<{ plate: string; model: string; year: number; } | undefined>; manutencaoFrota?: { ...; } | undefined; }'."
+  ],
+  "inputHash": "8554e54ecc6d9f69339bbde73b08f2b5e58b5252ed1f49c362e0602965958137",
+  "compileAttempts": 3
+}

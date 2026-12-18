@@ -1,0 +1,8 @@
+{
+  "attempts": 1,
+  "problems": [
+    "(111,37): error TS2353: Object literal may only specify known properties, and 'loginEmail' does not exist in type 'Motorista'."
+  ],
+  "inputHash": "4a19cba7346f978c97d39a8bbcb604d195c61189dbdbacc27b5216aff70096ca",
+  "compileAttempts": 3
+}
