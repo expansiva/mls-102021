@@ -1,0 +1,63 @@
+{
+  "body": "async locate_byColumn(where: { id?: string; veiculoId?: string }, orderBy?: { field: \"id\" | \"veiculoId\"; direction: \"asc\" | \"desc\" }, limit?: number, offset?: number): Promise<{ items: PlanoManutencaoRecord[]; pageSize: number }> {\n  const pageSize = Math.min(limit ?? 20, 200);\n  const items = await this.repo.findMany({ where, orderBy, limit: pageSize, offset });\n  return { items, pageSize };\n}",
+  "inputHash": "4e91c106c7171bb11f9d50cb0d93fbc95144eb06f4687fe0df980592dbe9b809",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0079,
+  "seconds": 4.315,
+  "defHash": "06a694c90f8124b45488e7870c23c8513a790063d5e8fd6ba5c91d1f743c656d",
+  "defSlice": {
+    "capability": "locate.byColumn",
+    "function": "locate_byColumn",
+    "params": [
+      {
+        "name": "where",
+        "type": "{ id?: string; veiculoId?: string }"
+      },
+      {
+        "name": "orderBy",
+        "type": "{ field: \"id\" | \"veiculoId\"; direction: \"asc\" | \"desc\" }",
+        "optional": true
+      },
+      {
+        "name": "limit",
+        "type": "number",
+        "optional": true,
+        "default": 20
+      },
+      {
+        "name": "offset",
+        "type": "number",
+        "optional": true
+      }
+    ],
+    "returns": "{ items: Row[]; pageSize: number }",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "planoManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "body": "async count(where: { id?: string; veiculoId?: string; planoManutencaoId?: string; motivo?: \"preventivaVencida\" | \"defeito\"; dataEntrada?: string; dataSaida?: string }): Promise<number> {\n  return this.repo.count({ where });\n}",
+  "inputHash": "42b8690aa4d78515ab64af270a7312c215b13f8eec2e1f776bacc20b5f1552da",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0076,
+  "seconds": 2.794,
+  "defHash": "52cefdb860429097fce9fd930c190a6316ccbadd61ebf0731d6d8f59a313d557",
+  "defSlice": {
+    "capability": "count",
+    "function": "count",
+    "params": [
+      {
+        "name": "where",
+        "type": "{ id?: string; veiculoId?: string; planoManutencaoId?: string; motivo?: \"preventivaVencida\" | \"defeito\"; dataEntrada?: string; dataSaida?: string }"
+      }
+    ],
+    "returns": "number",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "ordemManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "planoManutencaoId",
+        "type": "record",
+        "required": false
+      },
+      {
+        "name": "motivo",
+        "type": "enum",
+        "required": true,
+        "enum": [
+          "preventivaVencida",
+          "defeito"
+        ]
+      },
+      {
+        "name": "dataEntrada",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "dataSaida",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

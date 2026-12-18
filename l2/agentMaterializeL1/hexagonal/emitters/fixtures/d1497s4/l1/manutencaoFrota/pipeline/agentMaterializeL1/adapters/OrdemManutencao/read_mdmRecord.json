@@ -1,0 +1,77 @@
+{
+  "body": "async read_mdmRecord(veiculoId: string): Promise<VeiculoRecord | null> {\n  const reads = await this.ctx.mdm.collection.getMany({ mdmIds: [veiculoId] });\n  const read = reads[0] ?? null;\n  if (!read || !this.hasRoleVeiculo(read)) return null;\n  return this.fromMdmVeiculo(read);\n}",
+  "inputHash": "a7f01dbf8b7b5ca52d928d93a7dcd3a8692eb7aec9b9d6fe9c1b192f03e8eb7c",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0081,
+  "seconds": 3.951,
+  "defHash": "ae372e139146d7ac0530a22ece197137258ab8d25e3296d9206c9c5f97639573",
+  "defSlice": {
+    "capability": "read.mdmRecord",
+    "function": "read_mdmRecord",
+    "params": [
+      {
+        "name": "veiculoId",
+        "type": "string"
+      }
+    ],
+    "returns": "VeiculoRecord | null",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "ordemManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "planoManutencaoId",
+        "type": "record",
+        "required": false
+      },
+      {
+        "name": "motivo",
+        "type": "enum",
+        "required": true,
+        "enum": [
+          "preventivaVencida",
+          "defeito"
+        ]
+      },
+      {
+        "name": "dataEntrada",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "dataSaida",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ],
+    "mdmTargets": [
+      {
+        "roleTag": "manutencaoFrota.Veiculo",
+        "subtype": "AssetVehicle"
+      }
+    ]
+  }
+}

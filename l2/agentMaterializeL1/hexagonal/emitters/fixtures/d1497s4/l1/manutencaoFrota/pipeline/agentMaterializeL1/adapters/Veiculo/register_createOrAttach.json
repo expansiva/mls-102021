@@ -1,0 +1,38 @@
+{
+  "body": "async register_createOrAttach(assetVehicle: { model: string; plate: string; year: number }, identification: { countryCode: string; name: string }): Promise<VeiculoRecord> {\n  const input = { details: { assetVehicle, identification } } as VeiculoRecord;\n  const created = await this.ctx.mdm.entity.create({ details: this.toMdmDetails(input) });\n  const attached = await this.ctx.mdm.entity.attachRole(created.mdmId, 'manutencaoFrota.Veiculo');\n  return this.fromMdm(attached);\n}",
+  "inputHash": "c3238b3b2dc0df4653b40f7052ca46018b79212d9399e0b51e2b84549af2ff81",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0091,
+  "seconds": 5.985,
+  "defHash": "b95a2d96467f181563f7a1829b051469b9d09b125b25291c93271053577add5f",
+  "defSlice": {
+    "capability": "register.createOrAttach",
+    "function": "register_createOrAttach",
+    "params": [
+      {
+        "name": "assetVehicle",
+        "type": "{ model: string; plate: string; year: number }"
+      },
+      {
+        "name": "identification",
+        "type": "{ countryCode: string; name: string }"
+      }
+    ],
+    "returns": "Row",
+    "writes": [
+      "details.assetVehicle.model",
+      "details.assetVehicle.plate",
+      "details.assetVehicle.year",
+      "details.identification.countryCode",
+      "details.identification.name"
+    ],
+    "missingFromL4": [
+      "lookupKey"
+    ],
+    "missingFromCatalog": [],
+    "roleTag": "manutencaoFrota.Veiculo",
+    "subtype": "AssetVehicle"
+  }
+}

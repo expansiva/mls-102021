@@ -1,0 +1,87 @@
+{
+  "body": "async locate_byColumn(where: { id?: string; veiculoId?: string; planoManutencaoId?: string; motivo?: \"preventivaVencida\" | \"defeito\"; dataEntrada?: string; dataSaida?: string }, orderBy?: { field: \"id\" | \"veiculoId\" | \"planoManutencaoId\" | \"motivo\" | \"dataEntrada\" | \"dataSaida\"; direction: \"asc\" | \"desc\" }, limit?: number, offset?: number): Promise<{ items: OrdemManutencaoRecord[]; pageSize: number }> {\n  const pageSize = Math.min(limit ?? 20, 200);\n  const items = await this.repo.findMany({ where, orderBy, limit: pageSize, offset });\n  return { items, pageSize };\n}",
+  "inputHash": "746ee13bfced4566ff32f2797634277acb9a6057bc7870f6c0530f8222b85923",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0087,
+  "seconds": 4.536,
+  "defHash": "30ea73e9bf30639333f1d839a908232a695a3b35515d82d745544d57ace99ae1",
+  "defSlice": {
+    "capability": "locate.byColumn",
+    "function": "locate_byColumn",
+    "params": [
+      {
+        "name": "where",
+        "type": "{ id?: string; veiculoId?: string; planoManutencaoId?: string; motivo?: \"preventivaVencida\" | \"defeito\"; dataEntrada?: string; dataSaida?: string }"
+      },
+      {
+        "name": "orderBy",
+        "type": "{ field: \"id\" | \"veiculoId\" | \"planoManutencaoId\" | \"motivo\" | \"dataEntrada\" | \"dataSaida\"; direction: \"asc\" | \"desc\" }",
+        "optional": true
+      },
+      {
+        "name": "limit",
+        "type": "number",
+        "optional": true,
+        "default": 20
+      },
+      {
+        "name": "offset",
+        "type": "number",
+        "optional": true
+      }
+    ],
+    "returns": "{ items: Row[]; pageSize: number }",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "ordemManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "planoManutencaoId",
+        "type": "record",
+        "required": false
+      },
+      {
+        "name": "motivo",
+        "type": "enum",
+        "required": true,
+        "enum": [
+          "preventivaVencida",
+          "defeito"
+        ]
+      },
+      {
+        "name": "dataEntrada",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "dataSaida",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

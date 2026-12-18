@@ -383,7 +383,7 @@ function isPlatformOnly(fn: AdapterFunction): boolean {
 }
 
 function hasRemoveRole(fn: AdapterFunction): boolean {
-  return (fn.missingFromCatalog ?? []).includes('removeRole') && fn.params.some(param => param.name === 'assign');
+  return fn.params.some(param => param.name === 'assign' && param.type.includes('boolean'));
 }
 
 function platformTest(title: string, fn: AdapterFunction): string {

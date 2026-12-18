@@ -1,0 +1,30 @@
+{
+  "body": "async edit_moduleNamespace(mdmId: string, assign: boolean): Promise<MotoristaRecord> {\n  if (!assign) {\n    throw new AppError('PLATFORM_NO_ROLE_REMOVAL', 'The platform has no role removal', 501);\n  }\n  const read = await this.ctx.mdm.entity.attachRole(mdmId, 'manutencaoFrota.Motorista');\n  const loginEmail = await this.ctx.mdm.identity.getLoginEmail(mdmId);\n  return { ...this.fromMdm(read), loginEmail: loginEmail ?? undefined };\n}",
+  "inputHash": "4a19cba7346f978c97d39a8bbcb604d195c61189dbdbacc27b5216aff70096ca",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0086,
+  "seconds": 4.876,
+  "defHash": "cb256a08d30e871c452dc93ec82457bdf8dae2dcde2145b1533b8d3a462f5065",
+  "defSlice": {
+    "capability": "edit.moduleNamespace",
+    "function": "edit_moduleNamespace",
+    "params": [
+      {
+        "name": "mdmId",
+        "type": "string"
+      },
+      {
+        "name": "assign",
+        "type": "boolean"
+      }
+    ],
+    "returns": "Row",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "roleTag": "manutencaoFrota.Motorista",
+    "subtype": "Person"
+  }
+}

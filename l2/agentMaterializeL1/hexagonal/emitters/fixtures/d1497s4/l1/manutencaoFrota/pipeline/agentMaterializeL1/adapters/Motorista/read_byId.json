@@ -1,0 +1,26 @@
+{
+  "body": "async read_byId(mdmId: string): Promise<MotoristaRecord | null> {\n  const [read] = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  if (!read || !this.hasRole(read)) return null;\n  const loginEmail = await this.ctx.mdm.identity.getLoginEmail(mdmId);\n  return { ...this.fromMdm(read), loginEmail: loginEmail ?? undefined };\n}",
+  "inputHash": "b29fafa5c11d4904bf53777f7c9cae132b8235fa37d6bc55038659492910d9fe",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0079,
+  "seconds": 2.543,
+  "defHash": "af2da2cf0f9c3c33b1162d2426f7779be15500af05d9ea7b298b176db6b61405",
+  "defSlice": {
+    "capability": "read.byId",
+    "function": "read_byId",
+    "params": [
+      {
+        "name": "mdmId",
+        "type": "string"
+      }
+    ],
+    "returns": "Row | null",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "roleTag": "manutencaoFrota.Motorista",
+    "subtype": "Person"
+  }
+}

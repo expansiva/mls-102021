@@ -1,0 +1,51 @@
+{
+  "body": "async listByForeignKey(field: \"veiculoId\", value: string): Promise<PlanoManutencaoRecord[]> {\n  return this.repo.findMany({ where: { [field]: value } });\n}",
+  "inputHash": "9d633308d2b96c6146868a9ef53ac0c729539a9f0e07747ff3c74d61e83a0496",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0069,
+  "seconds": 2.228,
+  "defHash": "20c86908c1b67e9b7fca02f26fb093d57f7d11a7eade8ae0599e4e63a27641a2",
+  "defSlice": {
+    "capability": "listByForeignKey",
+    "function": "listByForeignKey",
+    "params": [
+      {
+        "name": "field",
+        "type": "\"veiculoId\""
+      },
+      {
+        "name": "value",
+        "type": "string"
+      }
+    ],
+    "returns": "Row[]",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "planoManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

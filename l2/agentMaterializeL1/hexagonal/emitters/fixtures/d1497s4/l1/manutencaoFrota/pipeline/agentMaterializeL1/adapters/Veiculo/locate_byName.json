@@ -1,0 +1,26 @@
+{
+  "body": "async locate_byName(name: string): Promise<VeiculoRecord[]> {\n  const records: VeiculoRecord[] = [];\n  let page = 1;\n\n  while (true) {\n    const result = await this.ctx.mdm.collection.listByType({\n      type: 'manutencaoFrota.Veiculo',\n      subtype: 'AssetVehicle',\n      tags: ['manutencaoFrota.Veiculo'],\n      name,\n      page,\n    });\n\n    if (result.items.length > 0) {\n      const reads = await this.ctx.mdm.collection.getMany({\n        mdmIds: result.items.map(item => item.mdmId),\n      });\n      records.push(...reads.filter(read => this.hasRole(read)).map(read => this.fromMdm(read)));\n    }\n\n    if (result.items.length === 0 || result.page * result.pageSize >= result.total) break;\n    page = result.page + 1;\n  }\n\n  return records;\n}",
+  "inputHash": "1c70f91231eaeb0b3fd82a7fe2d77a1444ea7b53874f72943e48570b1e227def",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0094,
+  "seconds": 6.271,
+  "defHash": "a801a6596efb50e414a240f149601af42d9f5bb7a2f14e83bba310e81c83bb46",
+  "defSlice": {
+    "capability": "locate.byName",
+    "function": "locate_byName",
+    "params": [
+      {
+        "name": "name",
+        "type": "string"
+      }
+    ],
+    "returns": "Row[]",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "roleTag": "manutencaoFrota.Veiculo",
+    "subtype": "AssetVehicle"
+  }
+}

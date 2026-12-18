@@ -1,0 +1,80 @@
+{
+  "body": "async create(record: { dataEntrada: string; dataSaida?: string; details: { custo?: string; descricao: string; oficina: string }; motivo: \"preventivaVencida\" | \"defeito\"; planoManutencaoId?: string; veiculoId: string }): Promise<OrdemManutencaoRecord> {\n  const created: OrdemManutencaoRecord = {\n    id: crypto.randomUUID(),\n    version: 1,\n    dataEntrada: record.dataEntrada,\n    dataSaida: record.dataSaida,\n    details: {\n      custo: record.details.custo,\n      descricao: record.details.descricao,\n      oficina: record.details.oficina,\n    },\n    motivo: record.motivo,\n    planoManutencaoId: record.planoManutencaoId,\n    veiculoId: record.veiculoId,\n  };\n  await this.repo.insert({ record: created });\n  return created;\n}",
+  "inputHash": "c6321471bf8392f4e48e055acc7c3007040100d6701b7560a4e3655eaa0dd8b8",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0095,
+  "seconds": 7.822,
+  "defHash": "978eec6256d3c87bee9a5516f6b77b7be86fba78d1834783ea96c437d0cb672c",
+  "defSlice": {
+    "capability": "create",
+    "function": "create",
+    "params": [
+      {
+        "name": "record",
+        "type": "{ dataEntrada: string; dataSaida?: string; details: { custo?: string; descricao: string; oficina: string }; motivo: \"preventivaVencida\" | \"defeito\"; planoManutencaoId?: string; veiculoId: string }"
+      }
+    ],
+    "returns": "Row",
+    "writes": [
+      "dataEntrada",
+      "dataSaida",
+      "details.custo",
+      "details.descricao",
+      "details.oficina",
+      "motivo",
+      "planoManutencaoId",
+      "veiculoId"
+    ],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "ordemManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "planoManutencaoId",
+        "type": "record",
+        "required": false
+      },
+      {
+        "name": "motivo",
+        "type": "enum",
+        "required": true,
+        "enum": [
+          "preventivaVencida",
+          "defeito"
+        ]
+      },
+      {
+        "name": "dataEntrada",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "dataSaida",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

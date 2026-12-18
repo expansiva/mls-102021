@@ -1,0 +1,52 @@
+{
+  "body": "async create(record: { details: { kmProximaPreventiva?: number; periodicidade: { intervalo: number; tipo: \"km\" | \"months\" } }; veiculoId: string }): Promise<PlanoManutencaoRecord> {\n  const row: PlanoManutencaoRecord = {\n    id: crypto.randomUUID(),\n    version: 1,\n    ...record,\n  };\n  await this.repo.insert({ record: row });\n  return row;\n}",
+  "inputHash": "7210804f88e5a1b4399bb04fca2365c26906ff0e0a8bcb00dfccd9a8a766f7c7",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0079,
+  "seconds": 4.676,
+  "defHash": "35cd35d659a1b2dcf29600760ce591be7cea40db52b73bf7d09bb96e5598ce39",
+  "defSlice": {
+    "capability": "create",
+    "function": "create",
+    "params": [
+      {
+        "name": "record",
+        "type": "{ details: { kmProximaPreventiva?: number; periodicidade: { intervalo: number; tipo: \"km\" | \"months\" } }; veiculoId: string }"
+      }
+    ],
+    "returns": "Row",
+    "writes": [
+      "details.kmProximaPreventiva",
+      "details.periodicidade.intervalo",
+      "details.periodicidade.tipo",
+      "veiculoId"
+    ],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "planoManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

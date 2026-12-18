@@ -1,0 +1,28 @@
+{
+  "body": "async inactivate(mdmId: string): Promise<VeiculoRecord> {\n  const read = await this.ctx.mdm.entity.get({ mdmId });\n  this.assertRole(read);\n  const result = await this.ctx.mdm.entity.inactivate({ mdmId, expectedVersion: read.version });\n  return this.fromMdm(result);\n}",
+  "inputHash": "460b4b9d0d1f704a64abeb1739dcf7fa3c9fea621e595cc043c87205aae81140",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0081,
+  "seconds": 2.467,
+  "defHash": "86b928d9a786e3dbcbc10b005babd597fbb58b8d03097b152b12605997bb2ab6",
+  "defSlice": {
+    "capability": "inactivate",
+    "function": "inactivate",
+    "params": [
+      {
+        "name": "mdmId",
+        "type": "string"
+      }
+    ],
+    "returns": "Row",
+    "writes": [
+      "status"
+    ],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "roleTag": "manutencaoFrota.Veiculo",
+    "subtype": "AssetVehicle"
+  }
+}

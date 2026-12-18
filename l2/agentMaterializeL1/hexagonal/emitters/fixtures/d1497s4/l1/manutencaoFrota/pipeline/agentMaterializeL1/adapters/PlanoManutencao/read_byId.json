@@ -1,0 +1,47 @@
+{
+  "body": "async read_byId(id: string): Promise<PlanoManutencaoRecord | null> {\n  return this.repo.findOne({ where: { id } });\n}",
+  "inputHash": "a020fcfb86945fb5679fc2c400c532bc091a1562b98fd252e9291cea7aab5574",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0068,
+  "seconds": 1.881,
+  "defHash": "8d835ec28b5f6fd44f0a3e4c4b92f933f5b2cdcb70d40c0e796fe17643c5f135",
+  "defSlice": {
+    "capability": "read.byId",
+    "function": "read_byId",
+    "params": [
+      {
+        "name": "id",
+        "type": "string"
+      }
+    ],
+    "returns": "Row | null",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "planoManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

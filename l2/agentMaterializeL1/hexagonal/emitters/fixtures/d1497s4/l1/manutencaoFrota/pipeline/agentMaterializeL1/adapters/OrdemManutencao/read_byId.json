@@ -1,0 +1,71 @@
+{
+  "body": "async read_byId(id: string): Promise<OrdemManutencaoRecord | null> {\n  const row = await this.repo.findOne({ where: { id } });\n  if (!row) return null;\n  return {\n    ...row,\n    planoManutencaoId: row.planoManutencaoId ?? undefined,\n    dataSaida: row.dataSaida ?? undefined,\n    details: {\n      ...row.details,\n      custo: row.details.custo ?? undefined,\n    },\n  };\n}",
+  "inputHash": "a020fcfb86945fb5679fc2c400c532bc091a1562b98fd252e9291cea7aab5574",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0085,
+  "seconds": 4.576,
+  "defHash": "42669d1ad82b470b2e949ef5b1aeeb76a618e2fc51a437ae7ba95b3166b36c1d",
+  "defSlice": {
+    "capability": "read.byId",
+    "function": "read_byId",
+    "params": [
+      {
+        "name": "id",
+        "type": "string"
+      }
+    ],
+    "returns": "Row | null",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "ordemManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "planoManutencaoId",
+        "type": "record",
+        "required": false
+      },
+      {
+        "name": "motivo",
+        "type": "enum",
+        "required": true,
+        "enum": [
+          "preventivaVencida",
+          "defeito"
+        ]
+      },
+      {
+        "name": "dataEntrada",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "dataSaida",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

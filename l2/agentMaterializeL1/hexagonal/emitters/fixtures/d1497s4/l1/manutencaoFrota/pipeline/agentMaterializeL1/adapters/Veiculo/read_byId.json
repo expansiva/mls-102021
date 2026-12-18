@@ -1,0 +1,26 @@
+{
+  "body": "async read_byId(mdmId: string): Promise<VeiculoRecord | null> {\n  const [read] = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  if (!read || !this.hasRole(read)) return null;\n  return this.fromMdm(read);\n}",
+  "inputHash": "b29fafa5c11d4904bf53777f7c9cae132b8235fa37d6bc55038659492910d9fe",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0082,
+  "seconds": 2.587,
+  "defHash": "49786b26b130145f42a1f2115d6d614d6e7e69b80e7c212c60fb8d9ee235da00",
+  "defSlice": {
+    "capability": "read.byId",
+    "function": "read_byId",
+    "params": [
+      {
+        "name": "mdmId",
+        "type": "string"
+      }
+    ],
+    "returns": "Row | null",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "roleTag": "manutencaoFrota.Veiculo",
+    "subtype": "AssetVehicle"
+  }
+}

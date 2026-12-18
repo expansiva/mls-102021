@@ -1,0 +1,58 @@
+{
+  "body": "async read_mdmRecord(veiculoId: string): Promise<VeiculoRecord | null> {\n  const reads = await this.ctx.mdm.collection.getMany({ mdmIds: [veiculoId] });\n  const read = reads[0] ?? null;\n  if (!read || !this.hasRoleVeiculo(read)) return null;\n  return this.fromMdmVeiculo(read);\n}",
+  "inputHash": "a7f01dbf8b7b5ca52d928d93a7dcd3a8692eb7aec9b9d6fe9c1b192f03e8eb7c",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.007,
+  "seconds": 2.419,
+  "defHash": "4a73119dd76cc787b99a690628ff832c6cb6144f13e2d9515f2cbbacf661e169",
+  "defSlice": {
+    "capability": "read.mdmRecord",
+    "function": "read_mdmRecord",
+    "params": [
+      {
+        "name": "veiculoId",
+        "type": "string"
+      }
+    ],
+    "returns": "VeiculoRecord | null",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "abastecimento",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "data",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ],
+    "mdmTargets": [
+      {
+        "roleTag": "manutencaoFrota.Veiculo",
+        "subtype": "AssetVehicle"
+      }
+    ]
+  }
+}

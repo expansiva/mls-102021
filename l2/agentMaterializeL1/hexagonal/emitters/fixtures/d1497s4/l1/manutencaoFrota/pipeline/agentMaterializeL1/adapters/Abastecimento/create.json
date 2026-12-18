@@ -1,0 +1,58 @@
+{
+  "body": "async create(record: { data: string; details: { kmPainel: number; litros: number; valor: string }; veiculoId: string }): Promise<AbastecimentoRecord> {\n  const created: AbastecimentoRecord = {\n    id: crypto.randomUUID(),\n    version: 1,\n    data: record.data,\n    details: {\n      kmPainel: record.details.kmPainel,\n      litros: record.details.litros,\n      valor: record.details.valor,\n    },\n    veiculoId: record.veiculoId,\n  };\n  await this.repo.insert({ record: created });\n  return created;\n}",
+  "inputHash": "9ea21f7280f83a862eada830579f73be017653536cce5f42627956fca8638939",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.008,
+  "seconds": 5.809,
+  "defHash": "bc19a80dba3ba134d897dd7df3e3eefa10414430f9b5c61d0ce638599340e946",
+  "defSlice": {
+    "capability": "create",
+    "function": "create",
+    "params": [
+      {
+        "name": "record",
+        "type": "{ data: string; details: { kmPainel: number; litros: number; valor: string }; veiculoId: string }"
+      }
+    ],
+    "returns": "Row",
+    "writes": [
+      "data",
+      "details.kmPainel",
+      "details.litros",
+      "details.valor",
+      "veiculoId"
+    ],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "abastecimento",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "data",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

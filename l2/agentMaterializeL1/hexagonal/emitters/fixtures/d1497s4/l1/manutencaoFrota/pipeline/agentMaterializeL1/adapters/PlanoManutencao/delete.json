@@ -1,0 +1,47 @@
+{
+  "body": "async delete(id: string): Promise<void> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'Maintenance plan not found', 404);\n  }\n  await this.repo.delete({ where: { id } });\n}",
+  "inputHash": "de4b0ea9264bdc93fbb4e1d9b6f72b8a6a02042e22a952643747fee87a797e0d",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0071,
+  "seconds": 3.014,
+  "defHash": "803b3a89c02c1795e58ad97cd0a16d6912b94f97a17d576b37aa48f84c11f661",
+  "defSlice": {
+    "capability": "delete",
+    "function": "delete",
+    "params": [
+      {
+        "name": "id",
+        "type": "string"
+      }
+    ],
+    "returns": "void",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "planoManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

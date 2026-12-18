@@ -1,0 +1,75 @@
+{
+  "body": "async listByForeignKey(field: \"veiculoId\" | \"planoManutencaoId\", value: string): Promise<OrdemManutencaoRecord[]> {\n  return this.repo.findMany({ where: { [field]: value } });\n}",
+  "inputHash": "8e78db87d2cec24fd4a33393a0c50f6e38bcea199e7c2cdb8cbe57b0f2919229",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0076,
+  "seconds": 2.33,
+  "defHash": "d6e1530863ec8eeda2528975b638090f731708fa0bdcf8986ed45c2665724a69",
+  "defSlice": {
+    "capability": "listByForeignKey",
+    "function": "listByForeignKey",
+    "params": [
+      {
+        "name": "field",
+        "type": "\"veiculoId\" | \"planoManutencaoId\""
+      },
+      {
+        "name": "value",
+        "type": "string"
+      }
+    ],
+    "returns": "Row[]",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "ordemManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "planoManutencaoId",
+        "type": "record",
+        "required": false
+      },
+      {
+        "name": "motivo",
+        "type": "enum",
+        "required": true,
+        "enum": [
+          "preventivaVencida",
+          "defeito"
+        ]
+      },
+      {
+        "name": "dataEntrada",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "dataSaida",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

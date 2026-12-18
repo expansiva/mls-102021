@@ -1,0 +1,36 @@
+{
+  "body": "async edit_platformFields(mdmId: string, patch: { assetVehicle?: { model?: string; plate?: string; year?: number }; identification?: { countryCode?: string; name?: string } }): Promise<VeiculoRecord> {\n  const read = await this.ctx.mdm.entity.get({ mdmId });\n  this.assertRole(read);\n  const result = await this.ctx.mdm.entity.update({\n    mdmId,\n    expectedVersion: read.version,\n    patch: this.toMdmPatch(patch, read),\n  });\n  return this.fromMdm(result);\n}",
+  "inputHash": "56666fb65947ef3b19df145c867d710e5dbb76710661ba077c0c54d4b309f9dd",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0086,
+  "seconds": 3.168,
+  "defHash": "0102de615e8e0a96a4d10759104939cebccde90a62a71ce05d19812ec569331c",
+  "defSlice": {
+    "capability": "edit.platformFields",
+    "function": "edit_platformFields",
+    "params": [
+      {
+        "name": "mdmId",
+        "type": "string"
+      },
+      {
+        "name": "patch",
+        "type": "{ assetVehicle?: { model?: string; plate?: string; year?: number }; identification?: { countryCode?: string; name?: string } }"
+      }
+    ],
+    "returns": "Row",
+    "writes": [
+      "details.assetVehicle.model",
+      "details.assetVehicle.plate",
+      "details.assetVehicle.year",
+      "details.identification.countryCode",
+      "details.identification.name"
+    ],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "roleTag": "manutencaoFrota.Veiculo",
+    "subtype": "AssetVehicle"
+  }
+}

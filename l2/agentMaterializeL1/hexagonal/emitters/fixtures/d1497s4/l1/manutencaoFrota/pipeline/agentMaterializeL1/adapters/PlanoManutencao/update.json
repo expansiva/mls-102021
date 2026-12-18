@@ -1,0 +1,60 @@
+{
+  "body": "async update(id: string, expectedVersion: number, patch: { details?: { kmProximaPreventiva?: number | null; periodicidade?: { intervalo?: number; tipo?: \"km\" | \"months\" } }; veiculoId?: string }): Promise<PlanoManutencaoRecord> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'Maintenance plan not found', 404);\n  }\n  const mergedPatch = this.tablePatch(existing, patch);\n  await this.repo.update({ where: { id, version: expectedVersion }, patch: mergedPatch });\n  return { ...existing, ...mergedPatch, version: expectedVersion + 1 };\n}",
+  "inputHash": "029c0a07d08ace221f3c58c1d16d44c8c8e38f2f22d186ffbd9de5cf8240517d",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0083,
+  "seconds": 5.704,
+  "defHash": "6dbed896e69b6457a7642e2ef1555cc0619cf3b76349cc9bd91d2ed98f3f67d8",
+  "defSlice": {
+    "capability": "update",
+    "function": "update",
+    "params": [
+      {
+        "name": "id",
+        "type": "string"
+      },
+      {
+        "name": "expectedVersion",
+        "type": "number"
+      },
+      {
+        "name": "patch",
+        "type": "{ details?: { kmProximaPreventiva?: number | null; periodicidade?: { intervalo?: number; tipo?: \"km\" | \"months\" } }; veiculoId?: string }"
+      }
+    ],
+    "returns": "Row",
+    "writes": [
+      "details.kmProximaPreventiva",
+      "details.periodicidade.intervalo",
+      "details.periodicidade.tipo",
+      "veiculoId"
+    ],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "planoManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

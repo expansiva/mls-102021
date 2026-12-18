@@ -1,0 +1,54 @@
+{
+  "body": "async locate_users(name?: string, status?: \"Active\" | \"Inactive\" | \"Merged\" | \"Blocked\" | \"all\", roleTag?: string, roleTagMode?: \"with\" | \"without\", pageSize?: number, cursor?: string): Promise<{ items: MotoristaRecord[]; nextCursor?: string }> {\n  const result = await this.ctx.mdm.identity.listUsers({\n    ...(name !== undefined ? { name } : {}),\n    ...(status !== undefined ? { status } : {}),\n    ...(roleTag !== undefined ? { roleTag } : {}),\n    ...(roleTagMode !== undefined ? { roleTagMode } : {}),\n    ...(pageSize !== undefined ? { pageSize } : {}),\n    ...(cursor !== undefined ? { cursor } : {})\n  });\n  const reads = await this.ctx.mdm.collection.getMany({ mdmIds: result.items.map(item => item.mdmId) });\n  const byId = new Map(reads.map(read => [read.mdmId, read]));\n  const items = await Promise.all(result.items.flatMap(item => {\n    const read = byId.get(item.mdmId);\n    if (!read) return [];\n    return [(async () => ({\n      ...this.fromMdm(read),\n      loginEmail: (await this.ctx.mdm.identity.getLoginEmail(read.mdmId)) ?? undefined\n    }))()];\n  }));\n  return { items, nextCursor: result.nextCursor ?? undefined };\n}",
+  "inputHash": "5c42a75dfc65a6f025cfda2ea423b13861f1a68a76750a838e1083bdf8dc8fcc",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0106,
+  "seconds": 8.296,
+  "defHash": "07572a5f80b9a6184b16b7cd7d0dbe9b1bc650f575ed8f1dc50e351ee85be341",
+  "defSlice": {
+    "capability": "locate.users",
+    "function": "locate_users",
+    "params": [
+      {
+        "name": "name",
+        "type": "string",
+        "optional": true
+      },
+      {
+        "name": "status",
+        "type": "\"Active\" | \"Inactive\" | \"Merged\" | \"Blocked\" | \"all\"",
+        "optional": true,
+        "default": "Active"
+      },
+      {
+        "name": "roleTag",
+        "type": "string",
+        "optional": true
+      },
+      {
+        "name": "roleTagMode",
+        "type": "\"with\" | \"without\"",
+        "optional": true
+      },
+      {
+        "name": "pageSize",
+        "type": "number",
+        "optional": true,
+        "default": 20
+      },
+      {
+        "name": "cursor",
+        "type": "string",
+        "optional": true
+      }
+    ],
+    "returns": "{ items: Row[]; nextCursor?: string }",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "roleTag": "manutencaoFrota.Motorista",
+    "subtype": "Person"
+  }
+}

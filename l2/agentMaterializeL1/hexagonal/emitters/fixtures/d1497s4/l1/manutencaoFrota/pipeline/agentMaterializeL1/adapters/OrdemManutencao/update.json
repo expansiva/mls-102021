@@ -1,0 +1,88 @@
+{
+  "body": "async update(id: string, expectedVersion: number, patch: { dataEntrada?: string; dataSaida?: string | null; details?: { custo?: string | null; descricao?: string; oficina?: string }; motivo?: \"preventivaVencida\" | \"defeito\"; planoManutencaoId?: string | null; veiculoId?: string }): Promise<OrdemManutencaoRecord> {\n  const existing = await this.repo.findOne({ where: { id } });\n  if (!existing) {\n    throw new AppError('NOT_FOUND', 'Maintenance order not found', 404);\n  }\n  const mergedPatch = this.tablePatch(existing, patch);\n  await this.repo.update({ where: { id, version: expectedVersion }, patch: mergedPatch });\n  return { ...existing, ...mergedPatch, version: expectedVersion + 1 };\n}",
+  "inputHash": "832695d21f7bd1e08f176a612019fb1ea800d0a60e0d0c663f415b0c8bf81b50",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0099,
+  "seconds": 10.066,
+  "defHash": "1b6dc8d227d3c8dbeb9902c20c47a3ae1eab84d2d6324c6e3f63b0eeb0bff22e",
+  "defSlice": {
+    "capability": "update",
+    "function": "update",
+    "params": [
+      {
+        "name": "id",
+        "type": "string"
+      },
+      {
+        "name": "expectedVersion",
+        "type": "number"
+      },
+      {
+        "name": "patch",
+        "type": "{ dataEntrada?: string; dataSaida?: string | null; details?: { custo?: string | null; descricao?: string; oficina?: string }; motivo?: \"preventivaVencida\" | \"defeito\"; planoManutencaoId?: string | null; veiculoId?: string }"
+      }
+    ],
+    "returns": "Row",
+    "writes": [
+      "dataEntrada",
+      "dataSaida",
+      "details.custo",
+      "details.descricao",
+      "details.oficina",
+      "motivo",
+      "planoManutencaoId",
+      "veiculoId"
+    ],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "ordemManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "planoManutencaoId",
+        "type": "record",
+        "required": false
+      },
+      {
+        "name": "motivo",
+        "type": "enum",
+        "required": true,
+        "enum": [
+          "preventivaVencida",
+          "defeito"
+        ]
+      },
+      {
+        "name": "dataEntrada",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "dataSaida",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

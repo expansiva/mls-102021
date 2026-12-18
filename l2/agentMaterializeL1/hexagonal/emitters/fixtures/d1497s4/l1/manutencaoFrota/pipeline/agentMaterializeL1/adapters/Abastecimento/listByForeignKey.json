@@ -1,0 +1,56 @@
+{
+  "body": "async listByForeignKey(field: \"veiculoId\", value: string): Promise<AbastecimentoRecord[]> {\n  return this.repo.findMany({ where: { [field]: value } });\n}",
+  "inputHash": "9d633308d2b96c6146868a9ef53ac0c729539a9f0e07747ff3c74d61e83a0496",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0067,
+  "seconds": 2.546,
+  "defHash": "ea51ca9cffefe0768e3357fd66ce5657de34029218f91564034028bad3f7bb4b",
+  "defSlice": {
+    "capability": "listByForeignKey",
+    "function": "listByForeignKey",
+    "params": [
+      {
+        "name": "field",
+        "type": "\"veiculoId\""
+      },
+      {
+        "name": "value",
+        "type": "string"
+      }
+    ],
+    "returns": "Row[]",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "abastecimento",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "data",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

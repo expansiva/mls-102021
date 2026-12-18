@@ -1,0 +1,32 @@
+{
+  "body": "async edit_moduleNamespace(mdmId: string, patch: { details: { manutencaoFrota?: { motoristaId?: string | null } } }): Promise<VeiculoRecord> {\n  const read = await this.ctx.mdm.entity.get({ mdmId });\n  this.assertRole(read);\n  const result = await this.ctx.mdm.entity.update({\n    mdmId,\n    expectedVersion: read.version,\n    patch: this.toMdmPatch(patch, read),\n  });\n  return this.fromMdm(result);\n}",
+  "inputHash": "8554e54ecc6d9f69339bbde73b08f2b5e58b5252ed1f49c362e0602965958137",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0086,
+  "seconds": 3.434,
+  "defHash": "4015946f55b12c94959dbac1eb5fdbfa9947fb94d0340b61e4361cb2c3575530",
+  "defSlice": {
+    "capability": "edit.moduleNamespace",
+    "function": "edit_moduleNamespace",
+    "params": [
+      {
+        "name": "mdmId",
+        "type": "string"
+      },
+      {
+        "name": "patch",
+        "type": "{ details: { manutencaoFrota?: { motoristaId?: string | null } } }"
+      }
+    ],
+    "returns": "Row",
+    "writes": [
+      "details.manutencaoFrota.motoristaId"
+    ],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "roleTag": "manutencaoFrota.Veiculo",
+    "subtype": "AssetVehicle"
+  }
+}

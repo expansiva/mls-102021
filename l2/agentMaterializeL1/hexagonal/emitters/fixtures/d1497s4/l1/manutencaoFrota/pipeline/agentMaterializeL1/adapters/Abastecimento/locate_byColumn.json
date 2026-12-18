@@ -1,0 +1,68 @@
+{
+  "body": "async locate_byColumn(where: { id?: string; veiculoId?: string; data?: string }, orderBy?: { field: \"id\" | \"veiculoId\" | \"data\"; direction: \"asc\" | \"desc\" }, limit?: number, offset?: number): Promise<{ items: AbastecimentoRecord[]; pageSize: number }> {\n  const pageSize = Math.min(limit ?? 20, 200);\n  const items = await this.repo.findMany({ where, orderBy, limit: pageSize, offset });\n  return { items, pageSize };\n}",
+  "inputHash": "2bdb86ff7117246f032db5abb01d2b863f29040477bdf3429aa2677fe28caa4a",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0074,
+  "seconds": 3.98,
+  "defHash": "8c8fc4119bded006c4192ad1502af85640b7c43855f1f75c91fe5560e5f5741d",
+  "defSlice": {
+    "capability": "locate.byColumn",
+    "function": "locate_byColumn",
+    "params": [
+      {
+        "name": "where",
+        "type": "{ id?: string; veiculoId?: string; data?: string }"
+      },
+      {
+        "name": "orderBy",
+        "type": "{ field: \"id\" | \"veiculoId\" | \"data\"; direction: \"asc\" | \"desc\" }",
+        "optional": true
+      },
+      {
+        "name": "limit",
+        "type": "number",
+        "optional": true,
+        "default": 20
+      },
+      {
+        "name": "offset",
+        "type": "number",
+        "optional": true
+      }
+    ],
+    "returns": "{ items: Row[]; pageSize: number }",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "abastecimento",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "data",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}

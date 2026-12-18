@@ -1,0 +1,71 @@
+{
+  "body": "async locate_byText(text: string): Promise<OrdemManutencaoRecord[]> {\n  throw new AppError('L4_NO_SEARCH_FIELDS', 'The L4 does not specify searchable text fields', 400);\n}",
+  "inputHash": "4c20349f56ae8b29e0c1885eec559818a6b7ec2460782e1b6055898d0c573649",
+  "attempts": 1,
+  "model": "gpt-6.1-terra",
+  "fallback": false,
+  "cost": 0.0086,
+  "seconds": 7.017,
+  "defHash": "5a2b845ee7217b5b3ffc5593ae5baee74b7d51c141155a16429595ff7c5062b8",
+  "defSlice": {
+    "capability": "locate.byText",
+    "function": "locate_byText",
+    "params": [
+      {
+        "name": "text",
+        "type": "string"
+      }
+    ],
+    "returns": "Row[]",
+    "writes": [],
+    "missingFromL4": [],
+    "missingFromCatalog": [],
+    "repositoryName": "ordemManutencao",
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "veiculoId",
+        "type": "record",
+        "required": true
+      },
+      {
+        "name": "planoManutencaoId",
+        "type": "record",
+        "required": false
+      },
+      {
+        "name": "motivo",
+        "type": "enum",
+        "required": true,
+        "enum": [
+          "preventivaVencida",
+          "defeito"
+        ]
+      },
+      {
+        "name": "dataEntrada",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "dataSaida",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "details",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+}
