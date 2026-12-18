@@ -47,7 +47,10 @@ const plain = emitAssembly(input());
 
 void test('d1_477 s2cca: a module without a derived def emits the assembly text from before this step', () => {
   assert.equal(emitAssembly(input()), plain);
-  assert.match(plain, /async function portsOf\(ctx: RequestContext, fills\?: readonly string\[\]\): Promise<Ports> \{\n  void fills;\n  return \{/u);
+  assert.match(plain, /async function portsOf\(ctx: RequestContext, fills\?: readonly string\[\]\): Promise<Ports> \{\n  void fills;\n  let face: Ports;/u);
+  assert.match(plain, /import type \{ Ports, SessionActor \} from '\/_9002_\/l1\/diner\/layer_2_application\/ports\/Ports\.js';/u);
+  assert.doesNotMatch(plain, /export interface Ports/u);
+  assert.doesNotMatch(plain, /export interface SessionActor/u);
   assert.match(plain, /return run\(input, await portsOf\(ctx, fills\)\);/u);
   assert.match(plain, /return run\(input, await portsOf\(tx, fills\)\);/u);
   assert.doesNotMatch(plain, /Derived|wrapBill|fills\?\.includes/u);
@@ -91,6 +94,7 @@ void test('d1_477 s2cca: the emitted assembly compiles in place and fills only t
   try {
     const write = (relative: string, body: string): void => { mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); writeFileSync(path.join(root, relative), body); };
     write(`l1/${MODULE}/layer_1_external/assembly.ts`, text);
+    write(`l1/${MODULE}/layer_2_application/ports/Ports.ts`, "import type { BillPort } from './BillPort.js';\nimport type { BillItemPort } from './BillItemPort.js';\nexport interface SessionActor { mdmId: string | null; organization: string; roles: string[] }\nexport interface Ports { bill: BillPort; billItem: BillItemPort; events: Record<string, never>; readonly sessionActor: SessionActor; transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>; }\n");
     write(`l1/${MODULE}/layer_2_application/ports/BillPort.ts`, 'export interface BillRecord { id: string; details: { total?: number } }\nexport interface BillPort { read_byId(id: string): Promise<BillRecord | null>; listOpen(): Promise<BillRecord[]>; countOpen(): Promise<number>; }\n');
     write(`l1/${MODULE}/layer_2_application/ports/BillItemPort.ts`, 'export interface BillItemRecord { id: string; billId: string; amount: number }\nexport interface BillItemPort { listByBill(billId: string): Promise<BillItemRecord[]>; }\n');
     write(`l1/${MODULE}/layer_2_application/derived/BillDerived.ts`, [
@@ -138,7 +142,7 @@ void test('d1_477 s2cca: the emitted assembly compiles in place and fills only t
     const require = (id: string): Record<string, unknown> => { const found = modules[id]; if (!found) throw new Error(`no stub for ${id}`); return found; };
     new Function('exports', 'require', js)(exports, require);
     const callRead = exports.callRead as (ctx: unknown, run: (input: unknown, ports: { bill: { read_byId(id: string): Promise<{ details: { total?: number } }> } }) => Promise<unknown>, input: unknown, fills?: readonly string[]) => Promise<unknown>;
-    const ctx = { data: { moduleData: { getTable: async () => ({}) } } };
+    const ctx = { sessionContext: { person: { mdmId: 'p-1' }, activeCompanyId: 'c-1', actorScope: ['server'] }, data: { moduleData: { getTable: async () => ({}) } } };
     const cited = await callRead(ctx, async (_input, ports) => ports.bill.read_byId('b1'), {}, ['Bill']) as { details: { total?: number } };
     assert.equal(cited.details.total, 4);
     assert.deepEqual(calls, ['b1']);
@@ -157,6 +161,7 @@ async function loadProjectOutput(): Promise<(results: Record<string, unknown>, m
   try {
     const write = (relative: string, body: string): void => { mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); writeFileSync(path.join(root, relative), body); };
     write(`l1/${MODULE}/layer_1_external/assembly.ts`, text);
+    write(`l1/${MODULE}/layer_2_application/ports/Ports.ts`, "import type { BillPort } from './BillPort.js';\nimport type { BillItemPort } from './BillItemPort.js';\nexport interface SessionActor { mdmId: string | null; organization: string; roles: string[] }\nexport interface Ports { bill: BillPort; billItem: BillItemPort; events: Record<string, never>; readonly sessionActor: SessionActor; transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>; }\n");
     write(`l1/${MODULE}/layer_2_application/ports/BillPort.ts`, 'export interface BillRecord { id: string }\nexport interface BillPort { read_byId(id: string): Promise<BillRecord | null> }\n');
     write(`l1/${MODULE}/layer_2_application/ports/BillItemPort.ts`, 'export interface BillItemRecord { id: string }\nexport interface BillItemPort { listByBill(billId: string): Promise<BillItemRecord[]> }\n');
     write(`l1/${MODULE}/layer_1_external/adapters/BillAdapter.ts`, "import type { BillPort, BillRecord } from '../../layer_2_application/ports/BillPort.js';\nexport class BillAdapter implements BillPort { constructor(private readonly repo: unknown, private readonly ctx: unknown) {} async read_byId(id: string): Promise<BillRecord | null> { void this.repo; void this.ctx; return { id }; } }\n");
@@ -217,4 +222,45 @@ void test('d1_479 s10: a missing parent stays off the target, and a list item ke
     { 'items[].details.group.leaf': 'rows[].details.group.leaf' },
   );
   assert.deepEqual(listed, { items: [{ details: { group: {} } }] });
+});
+
+void test('d1_497 s11c: transaction joins a context that is already open and otherwise opens one', async () => {
+  const text = emitAssembly(input());
+  assert.match(text, /sessionActor: actorOf\(ctx, ctx\.sessionContext\.actorScope \?\? \[\]\)/u);
+  assert.match(text, /openTx\.has\(ctx\)\) return cb\(face\)/u);
+  assert.match(text, /txCtx\.mdm = createMdmFacade\(txCtx\)/u);
+  const opens: string[] = [];
+  const facades: string[] = [];
+  const modules: Record<string, Record<string, unknown>> = {
+    '/_102034_/l1/server/layer_2_controllers/contracts.js': { AppError: class AppError extends Error {} },
+    '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js': { createMdmFacade: (ctx: { data: { tag: string } }) => { facades.push(ctx.data.tag); return { tag: ctx.data.tag }; } },
+    '/_102034_/l1/server/layer_1_external/cache/CacheRuntimeMemory.js': { CacheRuntimeMemory: class {} },
+    [`/_${PROJECT}_/l1/${MODULE}/layer_1_external/persistence/BillTable.js`]: { tableDefinition: { repositoryName: 'bill' } },
+    [`/_${PROJECT}_/l1/${MODULE}/layer_1_external/persistence/BillItemTable.js`]: { tableDefinition: { repositoryName: 'billItem' } },
+    [`/_${PROJECT}_/l1/${MODULE}/layer_1_external/adapters/BillAdapter.js`]: { BillAdapter: class { constructor(public repo: unknown) {} } },
+    [`/_${PROJECT}_/l1/${MODULE}/layer_1_external/adapters/BillItemAdapter.js`]: { BillItemAdapter: class { constructor(public repo: unknown) {} } },
+  };
+  const js = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const exports: Record<string, unknown> = {};
+  const require = (id: string): Record<string, unknown> => { const found = modules[id]; if (!found) throw new Error(`no stub for ${id}`); return found; };
+  new Function('exports', 'require', js)(exports, require);
+  interface Face { bill: { repo: unknown }; transaction<T>(cb: (ports: Face) => Promise<T>): Promise<T> }
+  const callRead = exports.callRead as (ctx: unknown, run: (input: unknown, ports: Face) => Promise<unknown>, input: unknown) => Promise<unknown>;
+  const sessionContext = { person: { mdmId: 'p-1' }, activeCompanyId: 'c-1', actorScope: ['server'] };
+  const data = {
+    tag: 'outer',
+    moduleData: { getTable: async () => ({ marker: 'repo' }) },
+    runInTransaction: async (callback: (runtime: { tag: string; moduleData: { getTable(): Promise<unknown> } }) => Promise<unknown>) => {
+      opens.push('open');
+      return callback({ tag: 'inner', moduleData: { getTable: async () => ({ marker: 'tx-repo' }) } });
+    },
+  };
+  const seen = await callRead({ sessionContext, data }, async (_input, ports) => ports.transaction(async (inner) => {
+    const again = await inner.transaction(async (same) => same.bill.repo);
+    return { first: inner.bill.repo, again };
+  }), {}) as { first: { marker: string }; again: { marker: string } };
+  assert.deepEqual(opens, ['open']);
+  assert.deepEqual(facades, ['inner']);
+  assert.deepEqual(seen.first, { marker: 'tx-repo' });
+  assert.deepEqual(seen.again, { marker: 'tx-repo' });
 });

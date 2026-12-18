@@ -62,15 +62,6 @@ export function portKeyOf(entityId: string): string {
 }
 
 const RUNTIME = String.raw`
-export interface SessionActor {
-  /** The person of the session; null when the session has none (a grant of the organization does not need one). A use case that compares it with the owner of a record must treat null: a record with no owner is not hers. */
-  mdmId: string | null;
-  /** The company the session acts for. */
-  organization: string;
-  /** The actors of the module the caller holds, from the verified authorities of the request. Never from the mark of the person in the MDM. */
-  roles: string[];
-}
-
 export interface RouteAccess {
   actors: readonly string[];
   grants: readonly string[];
@@ -248,6 +239,7 @@ export async function callRead<TInput, TOutput>(ctx: RequestContext, run: (input
 export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput, fills?: readonly string[]): Promise<TOutput> {
   return ctx.data.runInTransaction(async data => {
     const tx: RequestContext = { ...ctx, data, cache: new CacheRuntimeMemory() };
+    openTx.add(tx);
     tx.mdm = createMdmFacade(tx);
     return run(input, await portsOf(tx, fills));
   });
@@ -323,6 +315,7 @@ export function emitAssembly(input: AssemblyInput): string {
     '',
     "import { AppError, type IRequestEnvelope, type RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';",
     "import { createMdmFacade } from '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js';",
+    `import type { Ports, SessionActor } from '${base}/layer_2_application/ports/Ports.js';`,
     "import { CacheRuntimeMemory } from '/_102034_/l1/server/layer_1_external/cache/CacheRuntimeMemory.js';",
     ...(events.length ? ["import { publishModuleEvent } from '/_102034_/l1/server/layer_1_external/events/publishModuleEvent.js';"] : []),
   ];
@@ -340,7 +333,7 @@ export function emitAssembly(input: AssemblyInput): string {
   for (const item of derived) {
     lines.push(`import { ${derivedFunctionName(item.entityId)} } from '${base}/layer_2_application/derived/${item.entityId}Derived.js';`);
   }
-  lines.push('', `export const MODULE = ${JSON.stringify(input.moduleName)};`, '');
+  lines.push('', 'export type { Ports, SessionActor };', '', `export const MODULE = ${JSON.stringify(input.moduleName)};`, '');
   lines.push('/** The grants of the access of the module, one list: the actor that holds each and the scope of its data. The platform reads `entries` (grantId, actorRef) to give the actors of the module to who is logged in (alpha). */');
   lines.push('export const entries: Array<{ grantId: string; actorRef: string; scope: string }> = [');
   for (const grant of grants) lines.push(`  { grantId: ${JSON.stringify(grant.grantId)}, actorRef: ${JSON.stringify(grant.actorRef)}, scope: ${JSON.stringify(grant.scopeMode)} },`);
@@ -363,29 +356,40 @@ export function emitAssembly(input: AssemblyInput): string {
   } else {
     lines.push('export type Events = Record<string, never>;', '', 'function eventsOf(): Events {', '  return {};', '}', '');
   }
-  lines.push('/** What a use case receives: one port for each entity of the module and the publishers of the events. Never a repository, never a context. */');
-  lines.push('export interface Ports {');
-  for (const entity of entities) lines.push(`  ${portKeyOf(entity.entityId)}: ${entity.entityId}Port;`);
-  lines.push('  events: Events;', '}', '');
+  lines.push('/** Contexts whose `data` is already the runtime of an open transaction. A nested `ports.transaction` joins that one. */');
+  lines.push('const openTx = new WeakSet<RequestContext>();', '');
   const adapterLine = (entity: AssemblyEntity, key: string): string => (entity.family === 'tdm'
     ? `    ${key}: new ${entity.entityId}Adapter(await ctx.data.moduleData.getTable<${rowType(entity.entityId, entity.domainType === true)}>(${key}Table.repositoryName), ctx),`
     : `    ${key}: new ${entity.entityId}Adapter(ctx),`);
+  const facadeLines = [
+    '  let face: Ports;',
+    '  const transaction = async <T>(cb: (ports: Ports) => Promise<T>): Promise<T> => {',
+    '    if (openTx.has(ctx)) return cb(face);',
+    '    return ctx.data.runInTransaction(async (rt) => {',
+    '      const txCtx: RequestContext = { ...ctx, data: rt, cache: new CacheRuntimeMemory() };',
+    '      openTx.add(txCtx);',
+    '      txCtx.mdm = createMdmFacade(txCtx);',
+    '      return cb(await portsOf(txCtx, fills));',
+    '    });',
+    '  };',
+    '  const bare: Ports = {',
+  ];
+  const actorLine = '    sessionActor: actorOf(ctx, ctx.sessionContext.actorScope ?? []),';
+  const eventsLine = `    events: eventsOf(${events.length ? 'ctx' : ''}),`;
   if (derived.length === 0) {
     lines.push('async function portsOf(ctx: RequestContext, fills?: readonly string[]): Promise<Ports> {');
     lines.push('  void fills;');
-    lines.push('  return {');
+    lines.push(...facadeLines);
     for (const entity of entities) lines.push(adapterLine(entity, portKeyOf(entity.entityId)));
-    lines.push(`    events: eventsOf(${events.length ? 'ctx' : ''}),`);
-    lines.push('  };', '}');
+    lines.push(eventsLine, actorLine, '    transaction,', '  };', '  face = bare;', '  return face;', '}');
     return `${lines.join('\n')}\n${RUNTIME}`;
   }
   for (const item of derived) lines.push(...emitWrap(item, domainOf(item.entityId)));
   lines.push('async function portsOf(ctx: RequestContext, fills?: readonly string[]): Promise<Ports> {');
-  lines.push('  const bare: Ports = {');
+  lines.push(...facadeLines);
   for (const entity of entities) lines.push(adapterLine(entity, portKeyOf(entity.entityId)));
-  lines.push(`    events: eventsOf(${events.length ? 'ctx' : ''}),`);
-  lines.push('  };');
-  lines.push('  return {');
+  lines.push(eventsLine, actorLine, '    transaction,', '  };');
+  lines.push('  face = {');
   for (const entity of entities) {
     const key = portKeyOf(entity.entityId);
     const wrapped = derived.some(item => item.entityId === entity.entityId);
@@ -393,7 +397,6 @@ export function emitAssembly(input: AssemblyInput): string {
       ? `    ${key}: fills?.includes(${JSON.stringify(entity.entityId)}) ? wrap${entity.entityId}(bare) : bare.${key},`
       : `    ${key}: bare.${key},`);
   }
-  lines.push('    events: bare.events,');
-  lines.push('  };', '}');
+  lines.push('    events: bare.events,', '    sessionActor: bare.sessionActor,', '    transaction: bare.transaction,', '  };', '  return face;', '}');
   return `${lines.join('\n')}\n${RUNTIME}`;
 }
