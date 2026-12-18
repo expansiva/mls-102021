@@ -142,6 +142,39 @@ function load(content: string, path: string): StagePortDefinition | StagePortsIn
   return parseDefObject(content, path) as StagePortDefinition | StagePortsIndex;
 }
 
+void test('d1_498 s8: a module field enters table create and a platform field stays out', () => {
+  const crateL4 = wrap('shelfCrate', `{
+    "entityId": "Crate",
+    "kind": "entity",
+    "record": {
+      "fields": {
+        "id": { "type": "uuid", "required": true, "filledBy": "system" },
+        "tally": { "type": "string", "required": true, "filledBy": "module" },
+        "seal": { "type": "string", "filledBy": "platform" }
+      }
+    },
+    "capabilities": { "create": "Writes a row." }
+  }`);
+  const domain = buildDomain(PROJECT, MODULE, [
+    { path: `l4/${MODULE}/ontology/Crate.defs.ts`, text: crateL4 },
+  ]);
+  const entity = domain.find(file => file.path.endsWith('/Crate.defs.ts'));
+  assert.ok(entity);
+  const built = buildStagePorts(
+    PROJECT,
+    MODULE,
+    [{ path: `l4/${MODULE}/ontology/Crate.defs.ts`, text: crateL4 }],
+    [{ path: `l1/${MODULE}/${entity.path}`, text: entity.content }],
+  );
+  const port = built.files.find(file => file.path.endsWith('/CratePort.defs.ts'));
+  assert.ok(port);
+  const def = load(port.content, port.path) as StagePortDefinition;
+  const create = def.data.functions.find(fn => fn.name === 'create');
+  assert.ok(create);
+  assert.deepEqual(create.writeFields, ['tally']);
+  assert.equal(create.params.find(item => item.name === 'record')?.type, '{ tally: string }');
+});
+
 void test('d1_481 s2: ports take catalog signatures, module write fields and an index', () => {
   const input = sources(true);
   const built = buildStagePorts(PROJECT, MODULE, input.l4, input.entities);

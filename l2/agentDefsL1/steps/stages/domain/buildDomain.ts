@@ -12,9 +12,9 @@ const ERRORS_SCHEMA = '2026-12-16-l1-domain-v1';
 
 /**
  * Who writes the field.
- * `system`: The platform writes it (catalog root or `filledBy: system`).
+ * `system`: The platform writes it (catalog root, `filledBy: platform`, or the old `filledBy: system`).
  * `organization`: The organization registry owns it; the module only reads it.
- * `module`: The module writes it.
+ * `module`: The module writes it, or `filledBy: module`.
  */
 export type WrittenBy = 'module' | 'system' | 'organization';
 
@@ -28,9 +28,9 @@ export type DomainStorage = 'mdm' | 'table';
 export type DomainField = { path: string } & (
   | {
       /**
-       * `system`: The platform writes it (catalog root or `filledBy: system`).
+       * `system`: The platform writes it (catalog root, `filledBy: platform`, or the old `filledBy: system`).
        * `organization`: The organization registry owns it; the module only reads it.
-       * `module`: The module writes it.
+       * `module`: The module writes it, or `filledBy: module`.
        */
       writtenBy: WrittenBy;
       derived?: never;
@@ -124,12 +124,12 @@ const CATALOG_DEPENDENCY: Record<DomainStorage, string> = {
   mdm: '_102034_/l4/ontology/mdm.defs.ts',
 };
 
-/** Root field names the platform catalog marks `filledBy: system` (`id`, `version`). Read by stage 1. Nested `details` stay out. */
+/** Root field names the platform catalog marks `filledBy: system` or `platform` (`id`, `version`). Read by stage 1. Nested `details` stay out. */
 export function catalogSystemRoots(storage: DomainStorage): ReadonlySet<string> {
   const fields = (storage === 'mdm' ? mdm : tdm).record.fields as Record<string, { filledBy?: string; fields?: unknown }>;
   const names = new Set<string>();
   for (const [name, field] of Object.entries(fields)) {
-    if (!field || field.filledBy !== 'system' || field.fields) continue;
+    if (!field || (field.filledBy !== 'system' && field.filledBy !== 'platform') || field.fields) continue;
     if (name === 'details' || name.startsWith('<')) continue;
     names.add(name);
   }
@@ -177,9 +177,10 @@ function fieldOf(path: string, field: Record<string, unknown>, owner: string | u
   return { path, derived: true };
 }
 
-/** Catalog root and `filledBy: system` win, then the nearest `owner: organization`, then `derived`. The rest is `module`. `owner: platform` and `owner: module` do not change the mark. */
+/** `filledBy: module` is `module`. `filledBy: platform` or `system` is `system`. Then the nearest `owner: organization`, then `derived`. The rest is `module`. `owner: platform` and `owner: module` do not change the mark. */
 function writtenByOf(field: Record<string, unknown>, owner: string | undefined): WrittenBy | undefined {
-  if (field.filledBy === 'system') return 'system';
+  if (field.filledBy === 'module') return 'module';
+  if (field.filledBy === 'platform' || field.filledBy === 'system') return 'system';
   if (owner === 'organization') return 'organization';
   if (field.derived === true) return undefined;
   return 'module';

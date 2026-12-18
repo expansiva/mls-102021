@@ -716,7 +716,9 @@ function collectFields(nodes: unknown, prefix: string, out: Map<string, { derive
     for (const key of SHAPE_KEYS) shape[key] = rec[key];
     const ref = typeof rec.ref === 'string' ? rec.ref : '';
     const type = typeof rec.type === 'string' ? rec.type : '';
-    const system = rec.filledBy === 'system' && serverFillsField({ type, ref }, platform.has(ref));
+    const filledBy = rec.filledBy;
+    const userDoesNotSend = filledBy === 'system' || filledBy === 'platform' || filledBy === 'module';
+    const system = userDoesNotSend && serverFillsField({ type, ref }, platform.has(ref));
     out.set(path, { derived: rec.derived === true || system, shape: JSON.stringify(shape) });
     if (Array.isArray(rec.fields)) collectFields(rec.fields, path, out, platform);
   }

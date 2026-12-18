@@ -177,6 +177,30 @@ void test('d1_480 s10: organization owner and copied shape', () => {
   for (const field of byPath.values()) assertLean(field);
 });
 
+void test('d1_498 s8: filledBy module stays module; platform and system are system', () => {
+  const crate = wrap('shelfEntityCrate', `{
+    "entityId": "Crate",
+    "kind": "entity",
+    "record": {
+      "fields": {
+        "id": { "type": "uuid", "required": true, "filledBy": "system" },
+        "tally": { "type": "string", "required": true, "filledBy": "module" },
+        "seal": { "type": "string", "filledBy": "platform" },
+        "mark": { "type": "string", "filledBy": "system" }
+      }
+    }
+  }`);
+  const written = buildDomain(PROJECT, MODULE, [
+    { path: `l4/${MODULE}/ontology/Crate.defs.ts`, text: crate },
+  ]);
+  const crateDef = definition(written.find(file => file.path.endsWith('/Crate.defs.ts'))?.content ?? '');
+  const byPath = new Map((crateDef.data as DomainEntityData).fields.map(field => [field.path, field]));
+  assert.equal(byPath.get('tally')?.writtenBy, 'module');
+  assert.equal(byPath.get('seal')?.writtenBy, 'system');
+  assert.equal(byPath.get('mark')?.writtenBy, 'system');
+  assert.equal(byPath.get('id')?.writtenBy, 'system');
+});
+
 void test('d1_480 s9a: buildDomain ignores a missing rules.defs.ts', () => {
   const written = buildDomain(PROJECT, MODULE, [
     { path: `l4/${MODULE}/ontology/Note.defs.ts`, text: NOTE },
