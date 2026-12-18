@@ -238,6 +238,20 @@ export function emitStagePort(port: StagePortDefinition, project: number): strin
   ].join('\n');
 }
 
+/** One publisher per outbound event. No events still leave `events: {}`, so every module has the same field. */
+function eventPublishers(index: StagePortsIndex): { lines: string[]; entities: string[] } {
+  if (index.data.events.length === 0) return { lines: ['  readonly events: {};'], entities: [] };
+  const lines = ['  readonly events: {'];
+  const entities: string[] = [];
+  for (const event of index.data.events) {
+    if (!IDENT.test(event.name) || !IDENT.test(event.entity)) throw new Error(`stage ports event is not an identifier: ${event.name}`);
+    entities.push(event.entity);
+    lines.push(`    ${event.name}(payload: ${event.entity}): Promise<{ eventId: string }>;`);
+  }
+  lines.push('  };');
+  return { lines, entities };
+}
+
 /** d1_494 s3. `Ports.ts` from the stage index. One defs file, one ts file. */
 export function emitStagePortsIndex(index: StagePortsIndex, project: number): string {
   const actor = index.data.sessionActor;
@@ -245,7 +259,11 @@ export function emitStagePortsIndex(index: StagePortsIndex, project: number): st
     if (!IDENT.test(entry.field) || !IDENT.test(entry.port)) throw new Error(`stage ports entry is not an identifier: ${entry.field}`);
     return `  ${entry.field}: ${entry.port};`;
   });
-  const imports = index.data.ports.map(entry => `import type { ${entry.port} } from '${moduleJs(project, index.moduleName, `layer_2_application/ports/${entry.port}`)}';`);
+  const publishers = eventPublishers(index);
+  const imports = [
+    ...index.data.ports.map(entry => `import type { ${entry.port} } from '${moduleJs(project, index.moduleName, `layer_2_application/ports/${entry.port}`)}';`),
+    ...domainImports(project, index.moduleName, publishers.entities),
+  ];
   const events = index.data.events.map(event => `  { name: ${JSON.stringify(event.name)}, on: ${JSON.stringify(event.on)}, entity: ${JSON.stringify(event.entity)} },`);
   const folder = `${index.moduleName}/layer_2_application/ports`;
   return [
@@ -261,6 +279,7 @@ export function emitStagePortsIndex(index: StagePortsIndex, project: number): st
     '',
     'export interface Ports {',
     ...fields,
+    ...publishers.lines,
     '  readonly sessionActor: SessionActor;',
     '  /** Runs the callback inside the transaction recorded on the context, or opens one. */',
     '  transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>;',

@@ -689,3 +689,35 @@ test('d1_494 s3: a stage port uses the sentence as JSDoc and Row is the M1 type;
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('d1_497 s11b: Ports carries one publisher per index event, and an empty index still has events', () => {
+  const project = 102096;
+  const files = ticketDeskFiles(project);
+  const indexFile = files.find(file => file.shortName === 'Ports');
+  assert.ok(indexFile);
+  const index = parseDefObject(indexFile.content, 'Ports.defs.ts') as StagePortsIndex;
+  const empty = emitStagePortsIndex(index, project);
+  assert.match(empty, /readonly events: \{\};/u);
+  assert.match(empty, /export const events = \[\n\] as const;/u);
+  index.data.events = [
+    { name: 'ticketOpened', on: 'Ticket.create', entity: 'Ticket' },
+    { name: 'noteAdded', on: 'Ticket.update', entity: 'Note' },
+  ];
+  const source = emitStagePortsIndex(index, project);
+  assert.match(source, /import type \{ Note \} from '\/_102096_\/l1\/ticketDesk\/layer_3_domain\/entities\/Note\.js'/u);
+  assert.match(source, /import type \{ Ticket \} from '\/_102096_\/l1\/ticketDesk\/layer_3_domain\/entities\/Ticket\.js'/u);
+  assert.match(source, /readonly events: \{\n    ticketOpened\(payload: Ticket\): Promise<\{ eventId: string \}>;\n    noteAdded\(payload: Note\): Promise<\{ eventId: string \}>;\n  \};/u);
+  assert.match(source, /\{ name: "ticketOpened", on: "Ticket\.create", entity: "Ticket" \},/u);
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-ports-events-'));
+  try {
+    mkdirSync(path.join(dir, 'layer_3_domain/entities'), { recursive: true });
+    mkdirSync(path.join(dir, 'layer_2_application/ports'), { recursive: true });
+    writeFileSync(path.join(dir, 'layer_3_domain/entities/Ticket.ts'), 'export type Ticket = { id: string };\n');
+    writeFileSync(path.join(dir, 'layer_3_domain/entities/Note.ts'), 'export type Note = { id: string };\n');
+    writeFileSync(path.join(dir, 'layer_2_application/ports/TicketPort.ts'), "import type { Ticket } from '../../layer_3_domain/entities/Ticket.js';\nexport interface TicketPort { read_byId(id: string): Promise<Ticket | null>; }\n");
+    writeFileSync(path.join(dir, 'layer_2_application/ports/Ports.ts'), source);
+    assert.equal(typecheckStrict(dir), '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
