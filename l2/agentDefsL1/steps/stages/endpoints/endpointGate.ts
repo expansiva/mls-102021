@@ -97,8 +97,6 @@ export function parseEndpointAnswer(payload: unknown): EndpointAnswer {
   };
 }
 
-const PENDING = 'pending in Improve';
-
 /**
  * Form only. `functionName` is the name the code wrote; it must be `route` with `.` replaced by `_`.
  * When omitted, the check uses that name, so a caller that has not written the def yet does not fail it.
@@ -124,8 +122,6 @@ export function checkEndpointAnswer(route: EndpointRoutePlan, facts: EndpointFac
         continue;
       }
       if (citedInL4(facts, name)) errors.push(`gaps ${index} basedOn: ${name} exists in the L4`);
-      const cited = answer.needs.some(sentence => sentence.includes(name) && sentence.includes(PENDING));
-      if (!cited) errors.push(`gaps ${index}: ${name} is not in a needs sentence with "${PENDING}"`);
     }
   });
   return errors;

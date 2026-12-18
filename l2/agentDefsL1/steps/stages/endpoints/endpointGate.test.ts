@@ -79,7 +79,7 @@ function prose(partial: Partial<EndpointAnswer> = {}): EndpointAnswer {
   };
 }
 
-void test('a right answer passes and the form rejects an empty sentence, a wrong function and a gap the sentence does not cite', () => {
+void test('a right answer passes and the form rejects an empty sentence, a wrong function and a name the L4 already has', () => {
   const plan = route([need({ needId: KEY })]);
   const known = facts();
   assert.deepEqual(checkEndpointAnswer(plan, known, prose(), 'listItems'), []);
@@ -88,11 +88,13 @@ void test('a right answer passes and the form rejects an empty sentence, a wrong
   const withGap = prose({ needs: [pending], gaps: [{ what: 'no tint', basedOn: ['tint'] }] });
   assert.deepEqual(checkEndpointAnswer(plan, known, withGap, 'listItems'), []);
 
+  const uncited = prose({ gaps: [{ what: 'no tint', basedOn: ['tint'] }] });
+  assert.deepEqual(checkEndpointAnswer(plan, known, uncited, 'listItems'), [], 'gap-not-cited');
+
   const cases: Array<[string, EndpointAnswer, string | undefined, string]> = [
     ['empty-needs', prose({ needs: [] }), undefined, 'at least one sentence'],
     ['blank-sentence', prose({ needs: ['  '] }), undefined, 'empty sentence'],
     ['wrong-function', prose(), 'list_items', 'function:'],
-    ['gap-not-cited', prose({ gaps: [{ what: 'no tint', basedOn: ['tint'] }] }), undefined, 'pending in Improve'],
     ['gap-in-l4', prose({ needs: ['Item is missing (pending in Improve).'], gaps: [{ what: 'the record', basedOn: ['Item'] }] }), undefined, 'exists in the L4'],
   ];
   for (const [name, answer, functionName, snippet] of cases) {
@@ -231,6 +233,16 @@ void test('parseEndpointAnswer reads the tool payload', () => {
   const parsed = parseEndpointAnswer({ type: 'flexible', result: { toolName: 'writeEndpointNeeds', arguments: prose() } });
   assert.equal(parsed.needs.length, 2);
   assert.throws(() => parseEndpointAnswer({ type: 'flexible', result: { toolName: 'writeNeeds', arguments: prose() } }), /writeEndpointNeeds/);
+});
+
+void test('a gap whose name is absent from needs, and is not an L2 name, a port or L4 data, is accepted', () => {
+  const plan = route([need({ needId: KEY })]);
+  const known = facts();
+  const answer: EndpointAnswer = {
+    needs: ['From the record identified by input.parentId, I need the id and the label.'],
+    gaps: [{ what: 'no shade', basedOn: ['shade'] }],
+  };
+  assert.deepEqual(checkEndpointAnswer(plan, known, answer, 'listItems'), []);
 });
 
 void test('a port function is not a gap; missing L4 data is, and an answer with no gap stays accepted', () => {
