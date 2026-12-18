@@ -38,10 +38,10 @@ import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitt
 import { emitMdmAdapterTest, emitMdmRecordAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmAdapterTestEmitter.js';
 import { emitTable, shouldWriteTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 import type { L1PortDef, PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
-import { adapterRelFolder, entityDefLocation, fieldsFromDomainText, isStagePortValue, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
+import { adapterRelFolder, entityDefLocation, fieldsFromDomainText, isStagePortValue, moduleOntologyRef, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import type { M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { readOptional, removeStorFile, sha256Text, storExists, writeText, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
-import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
+import { infoOfRef, type M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { fileRef } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 
@@ -1156,7 +1156,10 @@ async function readPortFields(project: number, moduleName: string, entityId: str
     const text = where
       ? await readOptional({ project, level: 1, folder: where.folder, shortName: where.shortName, extension: '.defs.ts' })
       : null;
-    return { stage: true, fields: text ? fieldsFromDomainText(text) : [] };
+    const ontologyRef = text ? moduleOntologyRef(text, entityId) : null;
+    const ontologyInfo = ontologyRef ? infoOfRef(ontologyRef, project) : null;
+    const ontologyText = ontologyInfo ? await readOptional(ontologyInfo) : null;
+    return { stage: true, fields: text ? fieldsFromDomainText(text, ontologyText ?? undefined) : [] };
   }
   const fields = (port as L1PortDef).data?.record?.fields;
   if (!fields) return null;

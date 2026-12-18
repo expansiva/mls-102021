@@ -119,7 +119,8 @@ function child(parent: Slot, name: string): Slot {
   return created;
 }
 
-function leafType(field: Record<string, unknown>): string {
+/** TypeScript type of one ontology field. The domain type and the port fields share this. */
+export function ontologyLeafType(field: Record<string, unknown>): string {
   if (field.type === 'record') return field.collection === true ? 'string[]' : 'string';
   if (field.open === true && !isRecord(field.fields)) return 'Record<string, unknown>';
   if (field.type === 'enum') return enumType(field.values);
@@ -130,6 +131,10 @@ function leafType(field: Record<string, unknown>): string {
   return field.collection === true ? `${base}[]` : base;
 }
 
+function leafType(field: Record<string, unknown>): string {
+  return ontologyLeafType(field);
+}
+
 /** The entity ids a `record` leaf points at, `A | B`. Empty for any other leaf. */
 function recordTarget(field: Record<string, unknown>): string {
   if (field.type !== 'record') return '';
@@ -137,13 +142,18 @@ function recordTarget(field: Record<string, unknown>): string {
   return to.join(' | ');
 }
 
-function enumType(values: unknown): string {
-  if (!Array.isArray(values)) return 'string';
-  const names = values.flatMap(value => {
+/** Closed values of an ontology `enum`, in order. */
+export function ontologyEnumValues(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  return values.flatMap(value => {
     if (typeof value === 'string') return [value];
     if (isRecord(value) && typeof value.value === 'string') return [value.value];
     return [];
   });
+}
+
+function enumType(values: unknown): string {
+  const names = ontologyEnumValues(values);
   return names.length > 0 ? names.map(name => JSON.stringify(name)).join(' | ') : 'string';
 }
 

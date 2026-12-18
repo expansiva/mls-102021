@@ -10,7 +10,7 @@
 
 import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
-import { adapterRelFolder, quotedRelPath } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
+import { adapterRelFolder, quotedRelPath, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
 export interface AdapterTestEmitInput {
   adapter: L1AdapterDef;
@@ -40,7 +40,7 @@ export function materializeAdapterTest(files: Map<string, string>, adapterTsPath
 export function emitAdapterTest(input: AdapterTestEmitInput): string {
   const entity = input.adapter.data.entityId;
   const moduleName = input.adapter.moduleName;
-  const record = input.domainType ? entity : `${entity}Record`;
+  const record = rowTypeName(entity, input.domainType === true);
   const leaves = leafFields(input.fields);
   const columns = input.table.data.columns.map(column => column.name);
   const functions = input.adapter.data.functions.filter(fn => fn.capability !== 'read.mdmRecord');
@@ -375,7 +375,7 @@ function listTest(title: string, fn: AdapterFunction, record: string, leaves: re
   return `test(${JSON.stringify(`${title} returns one foreign key`)}, { skip: !optedIn && skipReason }, async () => {
   const seeded = ${JSON.stringify(rows)} as ${record}[];
   for (const row of seeded) await insertSql(row as unknown as Record<string, unknown>);
-  const found = await adapter.${fn.function}(${JSON.stringify(field)}, seeded[0]!.${field} as string);
+  const found = await adapter.${fn.function}(${JSON.stringify(field)}, seeded[0]!.${field});
   assert.deepEqual(found.map(row => row.id).sort(), [seeded[0]!.id, seeded[1]!.id].sort());
 });`;
 }
@@ -501,6 +501,10 @@ function setPath(target: Record<string, unknown>, pathName: string, value: unkno
 
 function sample(field: PortField, seed: number): unknown {
   if (field.enum && field.enum.length > 0) return field.enum[0];
+  if (field.type.endsWith('[]')) return [sample({ ...field, type: field.type.slice(0, -2) }, seed)];
+  const literals = [...field.type.matchAll(/"([^"]*)"/gu)].map(item => item[1] ?? '');
+  if (literals.length > 0) return literals[0];
+  if (field.type === 'Record<string, unknown>') return {};
   const min = field.min ?? 0;
   switch (field.type) {
     case 'string':

@@ -815,6 +815,13 @@ test('d1_473 s4l: a derived field filled from the platform is required on every 
     siblings: [{ name: 'locate_users', body: usersBody, returns: users.returns }],
   });
   assert.ok(missingDerived.some(item => item.includes('derived field loginEmail is filled by locate_users')), missingDerived.join('\n'));
+  const stageRead = { ...read, returns: 'Motorista | null' };
+  const stageBody = `${methodHead(stageRead, 'Motorista')} {\n  const rows = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  const found = rows[0] ?? null;\n  if (!found || !this.hasRole(found)) return null;\n  return this.fromMdm(found);\n}`;
+  const stageMissing = checkAdapterMethod(stageBody, stageRead, allowed, 'Motorista', methodCheckContext(motorista.adapter, read), {
+    derivedFields: ['loginEmail'],
+    siblings: [{ name: 'locate_users', body: usersBody, returns: 'Motorista[]' }],
+  });
+  assert.ok(stageMissing.some(item => item.includes('derived field loginEmail is filled by locate_users')), stageMissing.join('\n'));
   // s4l-b: a write that returns the record is not asked for the derived field.
   const edit = motorista.adapter.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
   assert.ok(edit);

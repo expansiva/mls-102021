@@ -7,6 +7,7 @@
 
 import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { STAGE_PORT_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
+import { ontologyEnumValues, ontologyLeafType } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
 
 export function isStagePortValue(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false;
@@ -19,24 +20,69 @@ export function rowTypeName(entityId: string, stage: boolean): string {
   return stage ? entityId : `${entityId}Record`;
 }
 
-/** Leaf paths of a stage-1 entity def. Type stays on the ontology, so a sample is text. */
-export function fieldsFromDomainText(text: string): PortField[] {
-  const start = text.indexOf('= ');
-  const end = text.indexOf(' as const', start);
-  if (start < 0 || end < 0) return [];
-  let parsed: unknown;
-  try { parsed = JSON.parse(text.slice(start + 2, end)); } catch { return []; }
+/**
+ * Leaf paths of a stage-1 entity def.
+ * With the ontology text, each type is `ontologyLeafType` (the domain emitter).
+ * Without it, the def has paths only and the sample stays text.
+ */
+export function fieldsFromDomainText(text: string, ontologyText?: string): PortField[] {
+  const parsed = parseDefJson(text);
   const data = parsed && typeof parsed === 'object' ? (parsed as { data?: { fields?: unknown } }).data : undefined;
   if (!data || !Array.isArray(data.fields)) return [];
+  const record = ontologyRecord(ontologyText);
   const fields: PortField[] = [];
   for (const item of data.fields) {
     if (!item || typeof item !== 'object') continue;
     const field = item as { path?: unknown; derived?: unknown };
     if (typeof field.path !== 'string' || !field.path) continue;
     const derived = field.derived === true;
-    fields.push({ name: field.path, type: 'string', required: !derived, ...(derived ? { derived: true } : {}) });
+    const node = record ? ontologyNode(record, field.path) : null;
+    const values = node?.type === 'enum' ? ontologyEnumValues(node.values) : [];
+    fields.push({
+      name: field.path,
+      type: node ? ontologyLeafType(node) : 'string',
+      required: !derived,
+      ...(derived ? { derived: true } : {}),
+      ...(values.length > 0 ? { enum: values } : {}),
+    });
   }
   return fields;
+}
+
+/** `_N_/l4/<module>/ontology/<Entity>.defs.ts` among the entity def dependencies. */
+export function moduleOntologyRef(entityDefText: string, entityId: string): string | null {
+  const parsed = parseDefJson(entityDefText);
+  const dependencies = parsed && typeof parsed === 'object' ? (parsed as { dependencies?: unknown }).dependencies : undefined;
+  if (!Array.isArray(dependencies)) return null;
+  const suffix = `/ontology/${entityId}.defs.ts`;
+  const found = dependencies.find(item => typeof item === 'string' && item.endsWith(suffix));
+  return typeof found === 'string' ? found : null;
+}
+
+function parseDefJson(text: string): unknown {
+  const start = text.indexOf('= ');
+  const end = text.indexOf(' as const', start);
+  if (start < 0 || end < 0) return null;
+  try { return JSON.parse(text.slice(start + 2, end)) as unknown; } catch { return null; }
+}
+
+function ontologyRecord(ontologyText: string | undefined): Record<string, unknown> | null {
+  if (!ontologyText) return null;
+  const parsed = parseDefJson(ontologyText);
+  if (!parsed || typeof parsed !== 'object') return null;
+  const record = (parsed as { record?: unknown }).record;
+  return record && typeof record === 'object' ? record as Record<string, unknown> : null;
+}
+
+function ontologyNode(record: Record<string, unknown>, path: string): Record<string, unknown> | null {
+  let current: unknown = record;
+  for (const part of path.split('.')) {
+    if (!current || typeof current !== 'object') return null;
+    const bag = (current as { fields?: unknown }).fields;
+    if (!bag || typeof bag !== 'object') return null;
+    current = (bag as Record<string, unknown>)[part];
+  }
+  return current && typeof current === 'object' ? current as Record<string, unknown> : null;
 }
 
 /**

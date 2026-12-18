@@ -13,7 +13,7 @@ import ts from 'typescript';
 import { filledDerivedLeaves } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
 
 import type { AdapterFunction, L1AdapterDef, L1TableDef, MdmFieldMapEntry, TableColumn } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
-import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
+import { adapterRelFolder, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { repositoryNameOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 
 const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -488,7 +488,10 @@ export function checkAdapterMethod(
 }
 
 function returnsRecord(returns: string): boolean {
-  return /\b(?:[A-Za-z0-9]+Record|Row)\b/u.test(returns);
+  if (/\b(?:[A-Za-z0-9]+Record|Row)\b/u.test(returns)) return true;
+  // A stage port returns the domain type (`Ticket | null`), not `<Entity>Record`.
+  const stripped = returns.replace(/\b(?:string|number|boolean|bigint|void|null|undefined|unknown|any|never|Date|Record|Partial|Promise|Array|Readonly)\b/gu, ' ');
+  return /\b[A-Z][A-Za-z0-9]*\b/u.test(stripped);
 }
 
 /** `fromMdm` → `hasRole`; `fromMdmVeiculo` → `hasRoleVeiculo`. An mdm adapter has no suffix. */
@@ -689,9 +692,9 @@ export function joinAdapter(
   const missing = adapter.data.functions.filter(fn => !bodies.has(fn.function)).map(fn => fn.function);
   if (missing.length > 0) return { missing };
   const entity = adapter.data.entityId;
-  const record = `${entity}Record`;
   const domain = usesDomainEntityTypes(entity, portSources);
-  const typeName = domain ? entity : record;
+  const record = rowTypeName(entity, domain);
+  const typeName = record;
   const folder = `${adapter.moduleName}/${adapterRelFolder(adapter.moduleName, defFolder)}`;
   const rendered = adapter.data.functions.map(fn => bodies.get(fn.function) ?? '');
   const translators = translatorMethods(adapter, portSources, entitySources);
@@ -920,7 +923,7 @@ interface PortLeaf {
 function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMapEntry[], portSource: string, subtype: string): string {
   const groups = groupEntries(entries);
   const locals: string[] = ['  const flat = read.details;'];
-  const lines = [`private ${name}(read: MdmEntityReadResult): ${entity}Record {`, '  return {', '    id: read.mdmId,', '    version: read.version,', '    details: {'];
+  const lines = [`private ${name}(read: MdmEntityReadResult): ${rowTypeName(entity, false)} {`, '  return {', '    id: read.mdmId,', '    version: read.version,', '    details: {'];
   const covered = new Set<string>();
   for (const [group, items] of groups) {
     lines.push(`      ${group}: {`);
@@ -1073,7 +1076,7 @@ function emitToMdmDetails(entity: string, subtype: string, entries: readonly Mdm
     fields.push(`    ${writeValue(entry, local)}`);
   }
   return [
-    `private toMdmDetails(input: ${entity}Record): MdmEntityCreateDetails {`,
+    `private toMdmDetails(input: ${rowTypeName(entity, false)}): MdmEntityCreateDetails {`,
     ...locals,
     '  return {',
     ...fields,
@@ -1126,7 +1129,7 @@ function emitToMdmPatch(entity: string, entries: readonly MdmFieldMapEntry[]): s
 /** One block of this entity: stored leaves, then the leaves the patch brought. `null` drops the key; a missing leaf is not in `leaves`. */
 /** Table `update`: merge `details` with the row just read. Objects nest; arrays and scalars replace; `undefined` is omitted. */
 function emitTablePatch(entity: string): string {
-  const record = `${entity}Record`;
+  const record = rowTypeName(entity, false);
   return [
     `private tablePatch(existing: ${record}, patch: { [key: string]: unknown }): Partial<${record}> {`,
     '  const mergeObject = (storedValue: unknown, brought: { [key: string]: unknown }): { [key: string]: unknown } => {',
@@ -1209,7 +1212,7 @@ function splitTo(to: string): [string, string] {
  * A group with only required leaves stays `Partial` of the record, which already says that.
  */
 function patchGroupType(entity: string, group: string, items: readonly MdmFieldMapEntry[]): string {
-  if (items.every(item => item.required)) return `Partial<${entity}Record['details']['${group}']>`;
+  if (items.every(item => item.required)) return `Partial<${rowTypeName(entity, false)}['details']['${group}']>`;
   return renderPatchLeaves(items.map(item => ({
     path: item.from.startsWith(`${group}.`) ? item.from.slice(group.length + 1) : item.from,
     required: item.required,
