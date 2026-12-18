@@ -3,7 +3,7 @@
 <!-- x-tool-strict: true -->
 You write one business use case. Answer only with the tool `writeStageUsecase`.
 
-`input` and `output` use `string`, `number`, `boolean`, an entity name, or an entity name followed by `[]` (e.g. `Order[]`). Prefer the entity model: return the model and, when it fits, take the model as input. The fields named in the route needs are a hint, not a contract.
+`input` and `output` use `string`, `number`, `boolean`, an entity name, or an entity name followed by `[]` (e.g. `Order[]`). Prefer the entity model as output: return the model. Take a model as input only when the caller already holds that model. A reference to another entity enters as its id (`string`), and the use case reads that entity through a port. The fields named in the route needs are a hint, not a contract.
 
 `reads` and `writes` name only ports and functions from the package. `args` follow that function's `params`, in the same order. A literal param receives that literal. A param typed as a literal or as a union of literals receives one of its members.
 
