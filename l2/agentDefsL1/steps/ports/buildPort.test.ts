@@ -878,3 +878,57 @@ test('d1_477 s1ia: an altering patch adds null only on optional leaves inside de
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('d1_498 s4: a platform-owned base branch types a string collection, and a missing or organization path is a gap', () => {
+  const beacon = {
+    entityId: 'HarborBeacon',
+    kind: 'role',
+    subtype: 'Beacon',
+    roleTag: 'harbor.beacon',
+    capabilities: { 'register.createOrAttach': 'Registers the beacon.' },
+    record: {
+      fields: {
+        details: {
+          type: 'object',
+          fields: {
+            base: {
+              type: 'object',
+              owner: 'platform',
+              fields: {
+                aliases: { type: 'string', collection: true, required: true },
+                computed: { type: 'string', derived: true },
+              },
+            },
+            quay: {
+              type: 'object',
+              owner: 'organization',
+              fields: {
+                berth: { type: 'string', required: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const registered = assemblePort('harbor', beacon, null, {
+    writeFields: ['details.base.aliases'],
+  });
+  const create = registered.port.data.functions.find(item => item.function === 'register_createOrAttach');
+  const base = create?.params.find(item => item.name === 'base');
+  assert.equal(base?.type, '{ aliases: string[] }');
+  assert.equal(JSON.stringify(create?.params).includes('berth'), false);
+  assert.equal(JSON.stringify(create?.params).includes('computed'), false);
+  assert.equal(registered.genericSignatures.length, 0);
+
+  const missing = assemblePort('harbor', beacon, null, {
+    writeFields: ['details.base.absent'],
+  });
+  assert.deepEqual(missing.genericSignatures.map(item => item.missing), ['writeType:base.absent']);
+
+  const organization = assemblePort('harbor', beacon, null, {
+    writeFields: ['details.quay.berth'],
+  });
+  assert.deepEqual(organization.genericSignatures.map(item => item.missing), ['writeType:quay.berth']);
+  assert.equal(JSON.stringify(organization.port.data.functions.find(item => item.function === 'register_createOrAttach')?.params).includes('berth'), false);
+});

@@ -515,12 +515,15 @@ function recordShape(entity: Record<string, unknown>): { fields: PortField[] } {
 
 function tsOf(row: Record<string, unknown>): string | null {
   const type = row.type;
-  if (type === 'string' || type === 'text' || type === 'uuid' || type === 'date' || type === 'datetime' || type === 'timestamp' || type === 'money' || type === 'record') return 'string';
-  if (type === 'number' || type === 'integer') return 'number';
-  if (type === 'boolean') return 'boolean';
+  const listed = (scalar: string) => row.collection === true
+    ? `${scalar.includes('|') ? `(${scalar})` : scalar}[]`
+    : scalar;
+  if (type === 'string' || type === 'text' || type === 'uuid' || type === 'date' || type === 'datetime' || type === 'timestamp' || type === 'money' || type === 'record') return listed('string');
+  if (type === 'number' || type === 'integer') return listed('number');
+  if (type === 'boolean') return listed('boolean');
   if (type === 'enum') {
     const values = enumValues(row);
-    return values.length > 0 ? values.map(value => JSON.stringify(value)).join(' | ') : null;
+    return values.length > 0 ? listed(values.map(value => JSON.stringify(value)).join(' | ')) : null;
   }
   if (type === 'object' && typeof row.of === 'string') {
     const body = structural(row.of);
@@ -632,6 +635,33 @@ function platformLeaves(entity: Record<string, unknown>, moduleName: string): Pl
   return leaves;
 }
 
+/**
+ * Leaves for the `writeFields` path. A branch marked `owner: 'platform'` is writable.
+ * A branch with no `owner` still uses identification and the subtype: the port fixtures
+ * that predate `owner` do not declare it, and those files stay outside this change.
+ * Any other `owner` stays out. Derived fields stay out.
+ */
+function platformWriteLeaves(entity: Record<string, unknown>, moduleName: string): PlatformLeaf[] | 'no-record' {
+  if (!record(entity.record)) return 'no-record';
+  const branches = record(record(record(record(entity.record)?.fields)?.details)?.fields);
+  if (!branches) return [];
+  const subtype = typeof entity.subtype === 'string' ? uncapitalize(entity.subtype) : '';
+  const unmarked = new Set(['identification']);
+  if (subtype && subtype !== moduleName) unmarked.add(subtype);
+  const leaves: PlatformLeaf[] = [];
+  for (const [branch, raw] of Object.entries(branches)) {
+    const body = record(raw);
+    const owner = body?.owner;
+    const accepted = owner === 'platform' || (owner === undefined && unmarked.has(branch));
+    if (!accepted) continue;
+    walkFields(record(body?.fields), branch, (path, row) => {
+      if (row.derived === true) return;
+      leaves.push({ path, row });
+    });
+  }
+  return leaves;
+}
+
 function leafType(row: Record<string, unknown>, path: string): string {
   const type = tsOf(row);
   if (!type) throw new Error(`agentDefsL1 cannot type the platform field ${path}`);
@@ -714,14 +744,18 @@ function registerParams(leaves: readonly PlatformLeaf[], entity: Record<string, 
 }
 
 /** Register parameters taken from `writeFields`, one object per platform branch. */
-function paramsFromPlatformWrites(writes: readonly string[], entity: Record<string, unknown>, moduleName: string): PortParam[] {
-  const leaves = platformLeaves(entity, moduleName);
-  if (leaves === 'no-record') return [];
+function paramsFromPlatformWrites(
+  writes: readonly string[],
+  entity: Record<string, unknown>,
+  moduleName: string,
+): { params: PortParam[]; missing: string | null } {
+  const leaves = platformWriteLeaves(entity, moduleName);
+  if (leaves === 'no-record') return { params: [], missing: null };
   const byPath = new Map(leaves.map(leaf => [leaf.path, leaf]));
   const branches = new Map<string, PlatformLeaf[]>();
   for (const write of writes) {
     const leaf = byPath.get(write);
-    if (!leaf) throw new Error(`agentDefsL1: writeFields path ${write} is not a platform field`);
+    if (!leaf || !tsOf(leaf.row)) return { params: [], missing: `writeType:${write}` };
     const head = leaf.path.split('.')[0] ?? leaf.path;
     const group = branches.get(head) ?? [];
     group.push(leaf);
@@ -732,12 +766,12 @@ function paramsFromPlatformWrites(writes: readonly string[], entity: Record<stri
     const body = group.map(leaf => ({ ...leaf, path: leaf.path.slice(name.length + 1) }));
     params.push({ name, type: nestedObject(body, false) });
   }
-  return params;
+  return { params, missing: null };
 }
 
 function platformPatch(writes: readonly string[], entity: Record<string, unknown>, moduleName: string): { type: string; missing: string | null } {
   if (writes.length === 0) return { type: 'Record<string, never>', missing: 'platformFields' };
-  const leaves = platformLeaves(entity, moduleName);
+  const leaves = platformWriteLeaves(entity, moduleName);
   if (leaves === 'no-record') return { type: '', missing: 'platformFields' };
   const byPath = new Map(leaves.map(leaf => [leaf.path, leaf]));
   const chosen: PlatformLeaf[] = [];
@@ -865,17 +899,25 @@ function updatePatchType(entity: Record<string, unknown>): string {
   return render(root);
 }
 
-/** Type of the given record paths. A patch makes every leaf optional; only an optional leaf is `T | null`. */
-function objectTypeFromPaths(entity: Record<string, unknown>, paths: readonly string[], patch: boolean): string {
+/**
+ * Type of the given record paths. A patch makes every leaf optional; only an optional leaf is `T | null`.
+ * Reached only from `create` and `update` when `writeFields` is set, so a path that is not a field
+ * is a declared gap instead of a throw.
+ */
+function objectTypeFromPaths(
+  entity: Record<string, unknown>,
+  paths: readonly string[],
+  patch: boolean,
+): { type: string; missing: string | null } {
   const rows = new Map<string, Record<string, unknown>>();
   walkFields(record(record(entity.record)?.fields), '', (path, row) => {
     rows.set(path, row);
   });
-  if (paths.length === 0) return 'Record<string, never>';
+  if (paths.length === 0) return { type: 'Record<string, never>', missing: null };
   const root = new Map<string, PatchNode>();
   for (const path of paths) {
     const row = rows.get(path);
-    if (!row) throw new Error(`agentDefsL1: writeFields path ${path} is not a field of the record`);
+    if (!row) return { type: '', missing: `writeType:${path}` };
     const type = tsOf(row) ?? 'unknown';
     const parts = path.split('.');
     let map = root;
@@ -910,7 +952,7 @@ function objectTypeFromPaths(entity: Record<string, unknown>, paths: readonly st
     }
     return `{ ${parts.join('; ')} }`;
   };
-  return render(root);
+  return { type: render(root), missing: null };
 }
 
 function applyWritableRecord(params: PortParam[], entity: Record<string, unknown>): void {
@@ -973,7 +1015,9 @@ function signatureOf(
   };
   if (options.writeFields && (id === 'create' || id === 'update')) {
     const writes = writeSelection(id, moduleName, entity, '', options) ?? [];
-    setType(id === 'create' ? 'record' : 'patch', objectTypeFromPaths(entity, writes, id === 'update'));
+    const typed = objectTypeFromPaths(entity, writes, id === 'update');
+    if (typed.missing) return seal(params, returns, typed.missing);
+    setType(id === 'create' ? 'record' : 'patch', typed.type);
   }
   if (params.some(item => item.type === 'Where')) {
     const where = whereType(entity);
@@ -1029,7 +1073,8 @@ function signatureOf(
   }
   if (options.writeFields && id === 'register.createOrAttach') {
     const writes = writeSelection(id, moduleName, entity, '', options) ?? [];
-    return { params: paramsFromPlatformWrites(writes, entity, moduleName), returns, missing: null };
+    const written = paramsFromPlatformWrites(writes, entity, moduleName);
+    return { params: written.params, returns, missing: written.missing };
   }
   if (options.writeFields && (id === 'edit.platformFields' || id === 'edit.moduleNamespace')) {
     const writes = writeSelection(id, moduleName, entity, '', options);
