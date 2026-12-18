@@ -64,6 +64,7 @@ export function emitUsecaseDeclarations(input: UsecaseDeclarationsInput): Usecas
         strict: true,
         declaration: true,
         emitDeclarationOnly: true,
+        noEmitOnError: true,
         removeComments: false,
         outDir,
         rootDir: root,

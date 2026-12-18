@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseDeclarations.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -132,4 +132,48 @@ void test('d1_495 s7: an assembly file that imports outside the tree does not st
   });
   assert.ok(declared);
   assert.match(declared.dts, /export declare function readTicket/u);
+});
+
+void test('d1_498 s8c: a sibling that imports a file outside rootDir throws and writes no .d.ts beside that file', () => {
+  const outside = path.join(tmpdir(), `l1-s8c-outside-${process.pid}`);
+  const outsideFile = path.join(outside, 'lib.ts');
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(outsideFile, 'export function tag(id: string): string { return id; }\n');
+  const moduleName = 'shelfMarks';
+  const bridge = 'layer_2_application/bridge.ts';
+  const usecase = 'layer_2_application/usecases/ReadMark.ts';
+  try {
+    assert.throws(
+      () => emitUsecaseDeclarations({
+        project: PROJECT,
+        moduleName,
+        usecases: [{
+          rel: usecase,
+          text: `import { mark } from '/_${PROJECT}_/l1/${moduleName}/layer_2_application/bridge.js';\nexport async function readMark(input: { id: string }, ports: Record<string, never>): Promise<{ id: string }> {\n  return { id: mark(input.id) };\n}\n`,
+        }],
+        siblings: [{
+          rel: bridge,
+          text: `import { tag } from '../../../../${path.basename(outside)}/lib.js';\nexport function mark(id: string): string { return tag(id); }\n`,
+        }],
+      }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /error TS6059/u);
+        return true;
+      },
+    );
+    const walked: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir, { withFileTypes: true })) {
+        const next = path.join(dir, name.name);
+        if (name.isDirectory()) walk(next);
+        else walked.push(next);
+      }
+    };
+    walk(outside);
+    assert.deepEqual(walked.filter(file => file.endsWith('.d.ts')), []);
+    assert.equal(existsSync(outsideFile), true);
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
 });
