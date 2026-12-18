@@ -78,6 +78,8 @@ interface EndpointReport {
   openAt?: { name: string; at: number };
   task: string;
   taskCalls: number;
+  /** USD spent by calls of `task`. A new task starts at 0. The cost ceiling reads this, not `cost`. */
+  taskCost: number;
   queue: string[];
 }
 
@@ -454,10 +456,10 @@ async function guardCall(
   const taskId = context.task?.PK || '';
   const sameTask = !report?.task || report.task === taskId;
   const taskCalls = sameTask ? report?.taskCalls ?? 0 : 0;
-  const cost = report?.cost ?? 0;
-  if (cost >= ENDPOINT_COST_LIMIT || taskCalls >= ENDPOINT_CALL_LIMIT) {
-    const reason = cost >= ENDPOINT_COST_LIMIT
-      ? `cost ${cost} reached the limit ${ENDPOINT_COST_LIMIT}`
+  const taskCost = sameTask ? report?.taskCost ?? 0 : 0;
+  if (taskCost >= ENDPOINT_COST_LIMIT || taskCalls >= ENDPOINT_CALL_LIMIT) {
+    const reason = taskCost >= ENDPOINT_COST_LIMIT
+      ? `cost ${taskCost} reached the limit ${ENDPOINT_COST_LIMIT}`
       : `calls ${taskCalls} reached the limit ${ENDPOINT_CALL_LIMIT}`;
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', `stage 3 stopped before the call: ${reason}.`)];
   }
@@ -466,6 +468,7 @@ async function guardCall(
     calls: (report?.calls ?? 0) + 1,
     task: taskId,
     taskCalls: taskCalls + 1,
+    taskCost,
     openAt: { name: job.unit, at: Date.now() },
   });
   return null;
@@ -572,8 +575,9 @@ async function remember(
     units.push({ name: job.unit, model, cost: spent, calls: 1, ms: elapsed, gate, errors, attempts: [attempt], signature, packageChars: await packageCharsOf(job) });
   }
   const cost = units.reduce((sum, item) => sum + item.cost, 0);
+  const taskCost = (report?.taskCost ?? 0) + spent;
   const notes = mergeNotes(report?.notes ?? [], note ? [note] : []);
-  await writeReport(job.project, job.module, { ...blankReport(job.module, report), units, cost, notes, openAt: undefined });
+  await writeReport(job.project, job.module, { ...blankReport(job.module, report), units, cost, taskCost, notes, openAt: undefined });
 }
 
 async function signatureOf(job: EndpointJob): Promise<string> {
@@ -613,6 +617,7 @@ function blankReport(moduleName: string, report: EndpointReport | null): Endpoin
     ...(report?.openAt ? { openAt: report.openAt } : {}),
     task: report?.task ?? '',
     taskCalls: report?.taskCalls ?? 0,
+    taskCost: report?.taskCost ?? 0,
     queue: report?.queue ?? [],
   };
 }

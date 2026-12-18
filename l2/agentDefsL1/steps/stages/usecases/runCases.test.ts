@@ -102,6 +102,16 @@ function parentOf(ctx: mls.msg.ExecutionContext): mls.msg.AIAgentStep {
   return ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
 }
 
+function listStep(): mls.msg.AIAgentStep {
+  return {
+    type: 'agent', stepId: 2, interaction: null, stepTitle: 'stage4-list', status: 'waiting_human_input', nextSteps: [],
+    agentName: 'agentDefsL1',
+    prompt: JSON.stringify({ project: PROJECT, module: MODULE, kind: 'list', unit: 'list', attempt: 1, cost: 0, errors: [], previousAnswer: '', queue: ['list'] }),
+    rags: [],
+    planning: { planId: 'stage4-list', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  } as mls.msg.AIAgentStep;
+}
+
 function withAnswer(step: mls.msg.AIAgentStep, tool: string, answer: unknown, cost = 0.01): mls.msg.AIAgentStep {
   step.interaction = {
     model: 'test',
@@ -302,7 +312,7 @@ void test('d1_491 s5c: a list accepted twice-refused stops, and the cost ceiling
   const capped = installStudio();
   seedWorld(capped.files, made[0]?.text ?? '');
   seed(capped.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
-    generatedBy: 'agentDefsL1', stage: 'cases', module: MODULE, units: [], notGenerated: [], cost: CASES_COST_LIMIT, calls: 1, notes: [], task: 'task-1', taskCalls: 1, queue: ['list'],
+    generatedBy: 'agentDefsL1', stage: 'cases', module: MODULE, units: [], notGenerated: [], cost: CASES_COST_LIMIT, calls: 1, notes: [], task: 'task-1', taskCalls: 1, taskCost: CASES_COST_LIMIT, queue: ['list'],
   })}\n`);
   const ctx = context();
   const cappedStep = {
@@ -316,6 +326,36 @@ void test('d1_491 s5c: a list accepted twice-refused stops, and the cost ceiling
   assert.equal(statusOf(stopped), 'failed');
   assert.match(traceOf(stopped), /before the call/u);
   assert.equal(stopped.some(intent => intent.type === 'prompt_ready'), false);
+});
+
+void test('a new task passes when an earlier task already spent past the cost limit', async () => {
+  const { files } = installStudio();
+  const made = controllers();
+  seedWorld(files, made[0]?.text ?? '');
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
+    generatedBy: 'agentDefsL1', stage: 'cases', module: MODULE, units: [], notGenerated: [], cost: 3.05, calls: 4, notes: [], task: 'earlier', taskCalls: 4, taskCost: 3.05, queue: ['list'],
+  })}\n`);
+  const ctx = context();
+  const ready = await beforeStageCases(ctx, parentOf(ctx), listStep(), 1);
+  assert.equal(ready.some(intent => intent.type === 'prompt_ready'), true);
+  assert.equal(ready.some(intent => intent.type === 'update-status' && (intent as mls.msg.AgentIntentUpdateStatus).status === 'failed'), false);
+  const saved = reportFile(files) as { cost: number; task: string; taskCost: number };
+  assert.equal(saved.cost, 3.05);
+  assert.equal(saved.task, 'task-1');
+  assert.equal(saved.taskCost, 0);
+});
+
+void test('the same task stops when its own cost reaches the limit', async () => {
+  const { files } = installStudio();
+  const made = controllers();
+  seedWorld(files, made[0]?.text ?? '');
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
+    generatedBy: 'agentDefsL1', stage: 'cases', module: MODULE, units: [], notGenerated: [], cost: 3.05, calls: 4, notes: [], task: 'task-1', taskCalls: 2, taskCost: CASES_COST_LIMIT, queue: ['list'],
+  })}\n`);
+  const ctx = context();
+  const stopped = await beforeStageCases(ctx, parentOf(ctx), listStep(), 1);
+  assert.equal(statusOf(stopped), 'failed');
+  assert.match(traceOf(stopped), /stage 4 stopped before the call: cost 3 reached the limit 3/u);
 });
 
 void test('d1_491 s5c: the stage writes bodies, a verified gap, a not-generated case, and only usecases on the controllers', async () => {

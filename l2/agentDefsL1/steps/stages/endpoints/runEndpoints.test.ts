@@ -349,13 +349,45 @@ test('cost at the limit stops before the call', async () => {
   await recorded(files);
   const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
   const row = report(files);
-  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({ ...row, cost: ENDPOINT_COST_LIMIT }, null, 2)}\n`);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({ ...row, cost: ENDPOINT_COST_LIMIT, taskCost: ENDPOINT_COST_LIMIT }, null, 2)}\n`);
   const agent = createAgent();
   const ctx = context();
   const stopped = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), opened.step as mls.msg.AIAgentStep, 2);
   const status = stopped.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
   assert.equal(status?.status, 'failed');
   assert.match(status?.traceMsg ?? '', /stopped before the call/u);
+});
+
+test('a new task passes when an earlier task already spent past the cost limit', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  const row = report(files);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({ ...row, cost: 3.05, task: 'earlier', taskCalls: 4, taskCost: 3.05 }, null, 2)}\n`);
+  const agent = createAgent();
+  const ctx = context();
+  const ready = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), opened.step as mls.msg.AIAgentStep, 2);
+  assert.equal(ready.some(intent => intent.type === 'prompt_ready'), true);
+  const saved = report(files) as { cost: number; task: string; taskCost: number };
+  assert.equal(saved.cost, 3.05);
+  assert.equal(saved.task, 'task-1');
+  assert.equal(saved.taskCost, 0);
+});
+
+test('the same task stops when its own cost reaches the limit', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  const row = report(files);
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({ ...row, cost: 3.05, task: 'task-1', taskCost: ENDPOINT_COST_LIMIT }, null, 2)}\n`);
+  const agent = createAgent();
+  const ctx = context();
+  const stopped = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), opened.step as mls.msg.AIAgentStep, 2);
+  const status = stopped.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
+  assert.equal(status?.status, 'failed');
+  assert.match(status?.traceMsg ?? '', /stage 3 stopped before the call: cost 2 reached the limit 2/u);
 });
 
 test('stage 4 starts only when stage 3 is complete', async () => {
