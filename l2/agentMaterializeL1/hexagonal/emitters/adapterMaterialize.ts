@@ -880,7 +880,6 @@ function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, str
       emitToMdmDetails(adapter.data.entityId, adapter.data.subtype, adapter.data.fieldMap),
       emitToMdmPatch(adapter.data.entityId, adapter.data.fieldMap),
       emitPatchedBlock(),
-      ...(adapter.data.fieldMap.some(entry => entry.type === 'list' || entry.type === 'object') ? [readBoundaryMethod()] : []),
       ...(adapter.data.roleTag ? [roleHelpers('', adapter.data.roleTag)] : []),
     ]
     : [
@@ -892,7 +891,6 @@ function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, str
         target.subtype,
       )),
       ...(adapter.data.mdmTargets ?? []).map(target => roleHelpers(target.entityId, target.roleTag)),
-      ...((adapter.data.mdmTargets ?? []).some(target => target.fieldMap.some(entry => entry.type === 'list' || entry.type === 'object')) ? [readBoundaryMethod()] : []),
     ];
   if (methods.length > 0) methods.push(translatorHelpers());
   return methods;
@@ -909,15 +907,6 @@ function roleHelpers(suffix: string, roleTag: string): string {
     '}',
     `private ${assertName}(read: MdmEntityReadResult): void {`,
     `  if (!this.${has}(read)) throw new AppError('NOT_FOUND', 'the record does not carry the role tag', 404);`,
-    '}',
-  ].join('\n');
-}
-
-/** `Array.isArray` narrows to `any[]`, which TypeScript will not cast straight to the model field. `unknown` is the allowed boundary. */
-function readBoundaryMethod(): string {
-  return [
-    'private readBoundary(value: unknown): unknown {',
-    '  return value;',
     '}',
   ].join('\n');
 }
@@ -1101,7 +1090,7 @@ function readAssign(entry: MdmFieldMapEntry, local: string, entity: string, grou
   const check = guard(local, entry.type);
   const compound = entry.type === 'list' || entry.type === 'object';
   const model = `NonNullable<NonNullable<${rowTypeName(entity, false)}['details']>['${group}']>['${leaf}']`;
-  const value = compound ? `this.readBoundary(${local}) as ${model}` : local;
+  const value = compound ? `${local} as ${model}` : local;
   const note = compound
     ? '// The value passed the list or object guard. The cast is this boundary, not any.\n        '
     : '';

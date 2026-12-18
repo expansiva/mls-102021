@@ -13,6 +13,9 @@ import { createRequestContext } from '/_102034_/l1/server/layer_2_controllers/ex
 import { createMemoryDataRuntime } from '/_102034_/l1/mdm/layer_1_external/data/memory/MdmDataRuntimeMemory.js';
 import { buildFase2, mdmFieldMap, type AdapterFunction, type L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { buildPort, type L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { buildDomain, parseDefObject, type DomainEntityData } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { buildStagePorts, type StagePortDefinition } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
+import { runPersistenceStage5 } from '/_102021_/l2/agentDefsL1/steps/stages/persistence/runPersistence.js';
 import {
   acceptedFunctionPath,
   checkAdapterMethod,
@@ -32,7 +35,8 @@ import {
   writesAllowedByCapability,
   type AcceptedFunction,
 } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
-import { emitPort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
+import { emitDomainEntity } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
+import { emitPort, emitStagePort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { emitTable, materializeTableFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 
@@ -1104,21 +1108,56 @@ test('d1_500 s3: a list and an object round-trip through the memory MDM; a readO
       },
     },
   };
-  const options = { project: 102099, sourceFile: `l4/${moduleName}/ontology/${entity}.defs.ts` };
-  const port = buildPort(moduleName, l4, null, options);
-  const built = buildFase2(moduleName, l4, null, options, 102099);
-  const portSource = emitPort(port, 102099);
-  const register = built.adapter.data.functions.find(fn => fn.function === 'register_createOrAttach');
-  const read = built.adapter.data.functions.find(fn => fn.function === 'read_byId');
-  const edit = built.adapter.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
+  const project = 102099;
+  const l4Path = `l4/${moduleName}/ontology/${entity}.defs.ts`;
+  const l4Text = `export const company = ${JSON.stringify(l4)} as const;\nexport default company;\n`;
+  const domainFiles = buildDomain(project, moduleName, [{ path: l4Path, text: l4Text }]);
+  const entityDef = domainFiles.find(file => file.path.endsWith(`/${entity}.defs.ts`));
+  assert.ok(entityDef);
+  const entityDefinition = parseDefObject(entityDef.content, entityDef.path) as { artifactId: string; data: DomainEntityData };
+  const modelSource = emitDomainEntity({
+    project,
+    moduleName,
+    artifactId: entityDefinition.artifactId,
+    data: entityDefinition.data,
+    ontology: l4,
+  });
+  const stage = buildStagePorts(
+    project,
+    moduleName,
+    [{ path: l4Path, text: l4Text }],
+    domainFiles.map(file => ({ path: `l1/${moduleName}/${file.path}`, text: file.content })),
+  );
+  const portDefFile = stage.files.find(file => file.path.endsWith(`/${entity}Port.defs.ts`));
+  assert.ok(portDefFile);
+  const portDef = parseDefObject(portDefFile.content, portDefFile.path) as StagePortDefinition;
+  const portSource = emitStagePort(portDef, project);
+  const previousMls = (globalThis as { mls?: unknown }).mls;
+  (globalThis as { mls: unknown }).mls = stageStudio(project, [
+    { level: 4, folder: `${moduleName}/ontology`, shortName: entity, extension: '.defs.ts', content: l4Text },
+    ...domainFiles.map(file => stageSeed(moduleName, 1, file.path, file.content)),
+    ...stage.files.map(file => stageSeed(moduleName, 1, file.path, file.content)),
+  ]);
+  let adapterDef: L1AdapterDef;
+  try {
+    const persisted = await runPersistenceStage5({ project, moduleName, unitsDone: [] });
+    const adapterWritten = persisted.files.find(file => file.path.endsWith(`/${entity}Adapter.defs.ts`));
+    assert.ok(adapterWritten);
+    adapterDef = parseDefObject(adapterWritten.content, adapterWritten.path) as L1AdapterDef;
+  } finally {
+    (globalThis as { mls?: unknown }).mls = previousMls;
+  }
+  const register = adapterDef.data.functions.find(fn => fn.function === 'register_createOrAttach');
+  const read = adapterDef.data.functions.find(fn => fn.function === 'read_byId');
+  const edit = adapterDef.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
   assert.ok(register && read && edit);
   const rates = [{ itemId: 'item-1', amount: '1', currency: 'USD' }];
   const bodies = new Map([
-    ['register_createOrAttach', `${methodHead(register, `${entity}Record`)} {\n  const rates = JSON.parse('${JSON.stringify(rates)}') as NonNullable<NonNullable<${entity}Record['details']>['ledger']>['rates'];\n  const input = { id: 'new', version: 0, details: { identification, company, base: { contacts: {}, relationshipRefs: {} }, ledger: { rates, settings: { mode: 'a' }, note: 'n' } } } as ${entity}Record;\n  const created = await this.ctx.mdm.entity.create({ details: this.toMdmDetails(input) });\n  const attached = await this.ctx.mdm.entity.attachRole(created.mdmId, 'ledger.Company');\n  return this.fromMdm(attached);\n}`],
+    ['register_createOrAttach', `${methodHead(register, `${entity}Record`)} {\n  const rates = JSON.parse('${JSON.stringify(rates)}') as NonNullable<NonNullable<${entity}Record['details']>['ledger']>['rates'];\n  const input = { id: 'new', version: 0, details: { identification, company, base: { contacts: [], relationshipRefs: {} }, ledger: { rates, settings: { mode: 'a' }, note: 'n' } } } as ${entity}Record;\n  const created = await this.ctx.mdm.entity.create({ details: this.toMdmDetails(input) });\n  const attached = await this.ctx.mdm.entity.attachRole(created.mdmId, 'ledger.Company');\n  return this.fromMdm(attached);\n}`],
     ['read_byId', `${methodHead(read, `${entity}Record`)} {\n  const [found] = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  if (!found || !this.hasRole(found)) return null;\n  return this.fromMdm(found);\n}`],
     ['edit_moduleNamespace', `${methodHead(edit, `${entity}Record`)} {\n  const found = await this.ctx.mdm.entity.get({ mdmId });\n  this.assertRole(found);\n  const result = await this.ctx.mdm.entity.update({ mdmId, expectedVersion: found.version, patch: this.toMdmPatch(patch.details, found) });\n  return this.fromMdm(result);\n}`],
   ]);
-  const joined = joinAdapter(built.adapter, bodies, 102099, new Map([[entity, portSource]]));
+  const joined = joinAdapter(adapterDef, bodies, project, new Map([[entity, portSource]]), new Map([[entity, modelSource]]));
   assert.ok('source' in joined);
   assert.match(joined.source, /Array\.isArray\(/u);
   assert.match(joined.source, /!== null && typeof \w+ === 'object' && !Array\.isArray\(/u);
@@ -1128,16 +1167,17 @@ test('d1_500 s3: a list and an object round-trip through the memory MDM; a readO
   assert.equal(written.includes('contacts'), false);
   assert.equal(written.includes('relationshipRefs'), false);
   const dir = mkdtempSync(path.join(tmpdir(), 'l1-list-object-'));
+  mkdirSync(path.join(dir, 'layer_3_domain/entities'), { recursive: true });
   mkdirSync(path.join(dir, 'layer_2_application/ports'), { recursive: true });
   mkdirSync(path.join(dir, 'layer_1_external/adapters'), { recursive: true });
-  const portFile = path.join(dir, 'layer_2_application/ports/CompanyPort.ts');
+  writeFileSync(path.join(dir, 'layer_3_domain/entities/Company.ts'), modelSource);
   const adapterFile = path.join(dir, 'layer_1_external/adapters/CompanyAdapter.ts');
-  writeFileSync(portFile, portSource);
+  writeFileSync(path.join(dir, 'layer_2_application/ports/CompanyPort.ts'), portSource);
   writeFileSync(adapterFile, joined.source);
   assert.equal(typecheckStrict(dir), '');
   const loaded = await import(pathToFileURL(adapterFile).href) as {
     CompanyAdapter: new (ctx: unknown) => {
-      register_createOrAttach(identification: { name: string }, company: { legalName: string }): Promise<{ id: string; details: { ledger: { rates: unknown; settings: unknown; note: unknown } } }>;
+      register_createOrAttach(company: { legalName: string }, identification: { name: string }): Promise<{ id: string; details: { ledger: { rates: unknown; settings: unknown; note: unknown } } }>;
       read_byId(mdmId: string): Promise<{ id: string; version: number; details: { ledger: { rates: unknown; settings: unknown; note: unknown } } } | null>;
       edit_moduleNamespace(mdmId: string, patch: { details: { ledger?: { rates?: unknown } } }): Promise<{ version: number; details: { ledger: { rates: unknown; settings: unknown; note: unknown } } }>;
     };
@@ -1157,7 +1197,7 @@ test('d1_500 s3: a list and an object round-trip through the memory MDM; a readO
     return update(input);
   };
   const adapter = new loaded.CompanyAdapter(ctx);
-  const created = await adapter.register_createOrAttach({ name: 'North' }, { legalName: 'North Ltd' });
+  const created = await adapter.register_createOrAttach({ legalName: 'North Ltd' }, { name: 'North' });
   const again = await adapter.read_byId(created.id);
   assert.ok(again);
   assert.deepEqual(again.details.ledger.rates, rates);
@@ -1186,6 +1226,66 @@ test('d1_500 s3: a list and an object round-trip through the memory MDM; a readO
   }
   rmSync(dir, { recursive: true, force: true });
 });
+
+interface StageSeed {
+  level: number;
+  folder: string;
+  shortName: string;
+  extension: string;
+  content: string;
+}
+
+function stageSeed(moduleName: string, level: number, relative: string, content: string): StageSeed {
+  const slash = relative.lastIndexOf('/');
+  const base = slash < 0 ? relative : relative.slice(slash + 1);
+  const dot = base.indexOf('.');
+  return {
+    level,
+    folder: slash < 0 ? moduleName : `${moduleName}/${relative.slice(0, slash)}`,
+    shortName: base.slice(0, dot),
+    extension: base.slice(dot),
+    content,
+  };
+}
+
+/** The same stor shape `runPersistenceStage5` reads. Kept local so the suite does not share it. */
+function stageStudio(project: number, seeds: readonly StageSeed[]): { stor: { files: Record<string, unknown> } } {
+  const files: Record<string, {
+    project: number;
+    level: number;
+    folder: string;
+    shortName: string;
+    extension: string;
+    status: string;
+    content: string;
+    getValueInfo: () => Promise<{ content: string }>;
+    getContent: () => Promise<string>;
+  }> = {};
+  const keyOf = (info: { project: number; level: number; folder: string; shortName: string; extension: string }): string =>
+    `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
+  for (const seed of seeds) {
+    const file = {
+      project,
+      level: seed.level,
+      folder: seed.folder,
+      shortName: seed.shortName,
+      extension: seed.extension,
+      status: 'changed',
+      content: seed.content,
+      getValueInfo: async () => ({ content: file.content }),
+      getContent: async () => file.content,
+    };
+    files[keyOf(file)] = file;
+  }
+  return {
+    stor: {
+      files,
+      getKeyToFile: keyOf,
+      addOrUpdateFile: async () => { throw new Error('stageStudio: this test only reads'); },
+      localStor: { setContent: async () => true },
+    },
+  } as { stor: { files: Record<string, unknown> } };
+}
 
 test('d1_477 s7b: an optional patch leaf accepts null and a required leaf does not', () => {
   const entity = 'Bin';
