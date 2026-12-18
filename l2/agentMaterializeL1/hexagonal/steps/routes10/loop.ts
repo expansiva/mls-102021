@@ -276,6 +276,14 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
   return { outcome: 'accepted', problems: reportNote ? [reportNote] : [] };
 }
 
+/** An exception outside the answer (a missing contract, a missing page) stops the unit. Calls stay; the attempt counts. */
+export async function failRoute(io: EndpointsIo, moduleName: string, name: string, message: string): Promise<void> {
+  const loaded = (await loadRoutes(io, moduleName)).get(name);
+  if (!loaded) return;
+  const unit = await readUnit(io, moduleName, name, loaded.hash);
+  await writeJson(io, unitRef(moduleName, name), { ...unit, status: 'failed', problems: [message], attempts: unit.attempts + 1 });
+}
+
 async function siblingFiles(io: EndpointsIo, moduleName: string): Promise<Array<{ rel: string; text: string }>> {
   const files: Array<{ rel: string; text: string }> = [];
   const folders = [

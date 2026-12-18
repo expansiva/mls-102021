@@ -13,7 +13,8 @@ import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Nam
 import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12Routes.js';
 import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteFn.js';
 import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteJoin.js';
-import { useDeclarationBuilder, useRealDeclarationBuilder, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { countRouteCall, useDeclarationBuilder, useRealDeclarationBuilder, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 interface FakeFile extends M12FileInfo {
   status: string;
@@ -177,4 +178,26 @@ void test('d1_495 s3b: two routes of two pages become two files, the next round 
     useRealRouteCompiler();
     useRealDeclarationBuilder();
   }
+});
+
+void test('d1_497 s7c: a missing contract fails the route unit and the step text carries the message', async () => {
+  const project = 9044;
+  const files = install(project, true);
+  delete files[keyOf({ project, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'desk', extension: '.ts' })];
+  const name = 'desk.desk_readTicket';
+  const io = storEndpointsIo(project);
+  await countRouteCall(io, MODULE, name);
+  const worker = createFn();
+  const parent = step(8, JSON.stringify({ project, module: MODULE, scope: MODULE, target: '', force: false }), 'routes10-s7c');
+  const child = step(20, name, 'fn-s7c');
+  child.interaction = recorded(READ_BODY);
+  const closed = await worker.afterPromptStep!(worker, context(), parent, child, 4);
+  const message = 'the contract l2/ticketDesk/web/contracts/desk.ts is absent';
+  const status = closed.find(item => item.type === 'update-status') as { traceMsg?: string } | undefined;
+  assert.match(status?.traceMsg ?? '', new RegExp(message));
+  const unit = JSON.parse(files[keyOf({ project, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/routes`, shortName: 'desk--desk_readTicket', extension: '.json' })].content) as { status: string; problems: string[]; calls: number; attempts: number };
+  assert.equal(unit.status, 'failed');
+  assert.deepEqual(unit.problems, [message]);
+  assert.equal(unit.calls, 1);
+  assert.equal(unit.attempts, 1);
 });

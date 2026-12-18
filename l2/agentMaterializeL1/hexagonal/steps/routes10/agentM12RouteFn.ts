@@ -6,7 +6,7 @@ import { m12PromptReady, m12ToolPayload, updateM12Status } from '/_102021_/l2/ag
 import { waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
 import { scheduleRouteJoinAgain } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/agentM12RouteJoin.js';
 import { ANSWER_SCHEMA, ANSWER_TOOL } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
-import { acceptRoute, askRoute, countRouteCall, gateCall, humanFor, loadRoutes, promptAlias, promptFor } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { acceptRoute, askRoute, countRouteCall, failRoute, gateCall, humanFor, loadRoutes, promptAlias, promptFor } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
 import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
@@ -62,6 +62,8 @@ async function afterPromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCon
     const closed = updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${name} ${result.outcome}: ${text}`), 'input');
     return again ? [again, closed] : [closed];
   } catch (error) {
-    return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(errorText(error)))];
+    const message = errorText(error);
+    await failRoute(storEndpointsIo(parsed.project), parsed.module, name, message);
+    return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(message))];
   }
 }
