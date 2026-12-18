@@ -537,9 +537,9 @@ function emptyNamespacePatch(moduleName: string, fn: AdapterFunction): string {
 }
 
 /** The required `fieldMap` keys the runtime stores flat (`plate`, `year`), with a sample value of the declared type. `name`, `countryCode` and nested module paths are set elsewhere. */
-function roleDetailsFor(fieldMap: readonly MdmFieldMapEntry[]): string {
+export function roleDetailsFor(fieldMap: readonly MdmFieldMapEntry[]): string {
   const entries = fieldMap
-    .filter(entry => entry.required && !entry.to.includes('.') && entry.to !== 'name' && entry.to !== 'countryCode')
+    .filter(entry => entry.required && !entry.readOnly && entry.type !== 'list' && entry.type !== 'object' && !entry.to.includes('.') && entry.to !== 'name' && entry.to !== 'countryCode')
     .map(entry => `${JSON.stringify(entry.to)}: ${entry.type === 'number' ? '2020' : entry.type === 'boolean' ? 'true' : JSON.stringify(`sample-${entry.to}`)}`);
   return `{ ${entries.join(', ')} }`;
 }

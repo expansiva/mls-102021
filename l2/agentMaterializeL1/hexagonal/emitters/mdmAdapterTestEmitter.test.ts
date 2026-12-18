@@ -14,6 +14,7 @@ import { joinAdapter, methodHead, type AdapterFunction } from '/_102021_/l2/agen
 import {
   emitMdmAdapterTest,
   emitMdmRecordAdapterTest,
+  roleDetailsFor,
   materializeMdmAdapterTest,
   materializeMdmRecordAdapterTest,
 } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmAdapterTestEmitter.js';
@@ -92,6 +93,20 @@ function typecheck(dir: string): string {
 function counts(source: string): string[] {
   return [...source.matchAll(/^test\((.+),/gmu)].map(match => match[1] ?? '');
 }
+
+test('d1_500 s5: the emitted role seed skips a list, an object, and a read-only field', () => {
+  const details = roleDetailsFor([
+    { from: 'base.contacts', to: 'contacts', required: true, type: 'list', readOnly: true },
+    { from: 'base.relationshipRefs', to: 'relationshipRefs', required: true, type: 'object', readOnly: true },
+    { from: 'ledger.rates', to: 'ledger.rates', required: true, type: 'list' },
+    { from: 'ledger.settings', to: 'ledger.settings', required: false, type: 'object' },
+    { from: 'ledger.note', to: 'note', required: true, type: 'string' },
+  ]);
+  assert.equal(details.includes('contacts'), false);
+  assert.equal(details.includes('rates'), false);
+  assert.equal(details.includes('relationshipRefs'), false);
+  assert.match(details, /"note": "sample-note"/u);
+});
 
 test('fleet mdm adapter tests compile, skip without the database, and a second write does nothing', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'l1-mdm-adapter-test-'));

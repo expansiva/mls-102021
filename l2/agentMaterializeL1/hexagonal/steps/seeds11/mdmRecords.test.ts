@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { STAGE_MODULE } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { seedWork, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
-import { planMdmSeed, useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
+import { detailsFromL4, planMdmSeed, useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
 
 const PROJECT = 102096;
 
@@ -53,6 +53,49 @@ function stored(entityId: string, subtype: string): Record<string, string> {
     [`l4/${STAGE_MODULE}/ontology/${entityId}.defs.ts`]: `export const definition = ${JSON.stringify(ontology)} as const;\n`,
   };
 }
+
+test('d1_500 s5: a collection with fields is one seeded item, and a collection without fields is empty', () => {
+  const source = `export const definition = ${JSON.stringify({
+    record: {
+      fields: {
+        details: {
+          type: 'object',
+          fields: {
+            base: {
+              type: 'object',
+              fields: {
+                contacts: { type: 'object', collection: true, required: true, filledBy: 'platform' },
+                relationshipRefs: { type: 'object', required: true, filledBy: 'platform' },
+              },
+            },
+            ledger: {
+              type: 'object',
+              fields: {
+                rates: {
+                  type: 'object',
+                  collection: true,
+                  fields: {
+                    itemId: { type: 'record', required: true },
+                    amount: { type: 'money', required: true },
+                    currency: { type: 'enum', required: true },
+                  },
+                },
+                settings: { fields: { mode: { type: 'string' } } },
+                note: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+    },
+  })} as const;\n`;
+  const details = detailsFromL4(source);
+  const ledger = details.ledger as Record<string, unknown>;
+  assert.deepEqual(ledger.rates, [{ amount: 'sample', currency: 'sample' }]);
+  assert.equal('settings' in ledger, false);
+  assert.equal('note' in ledger, false);
+  assert.deepEqual((details.base as Record<string, unknown>).contacts, []);
+});
 
 void test('d1_495 s5c: an Asset pointed at by a required column gets three stable rows in both MDM tables', async () => {
   const io = memoryIo(stored('Asset', 'Asset'));

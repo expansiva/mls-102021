@@ -93,6 +93,12 @@ function fillObject(node: Record<string, unknown>): Record<string, unknown> | un
   for (const [name, meta] of Object.entries(fields)) {
     const field = record(meta);
     if (entityKey(name, field)) continue;
+    // A collection is one value at its own path: one item when it has required leaves, otherwise an empty list.
+    if (field.collection === true) {
+      const child = Object.keys(record(field.fields)).length > 0 ? fillObject(field) : undefined;
+      out[name] = child && Object.keys(child).length > 0 ? [child] : [];
+      continue;
+    }
     if (text(field.type) === 'object' || Object.keys(record(field.fields)).length > 0) {
       const child = fillObject(field);
       if (child && Object.keys(child).length > 0) out[name] = child;
