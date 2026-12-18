@@ -674,8 +674,12 @@ function nullOnOptional(row: Record<string, unknown>, type: string): string {
   return `${type} | null`;
 }
 
-/** One TypeScript object. `leafOptional` makes every leaf optional (an edit patch). */
-function nestedObject(leaves: readonly PlatformLeaf[], leafOptional: boolean): string {
+/**
+ * One TypeScript object.
+ * `leafOptional` makes every leaf optional and nullable (an edit patch).
+ * `markUnrequired` puts `?` only on a leaf that is not `required: true` (a register body). Nested objects stay required.
+ */
+function nestedObject(leaves: readonly PlatformLeaf[], leafOptional: boolean, markUnrequired = false): string {
   const root = new Map<string, { type: string | null; row: Record<string, unknown> | null; children: PlatformLeaf[] }>();
   for (const leaf of leaves) {
     const dot = leaf.path.indexOf('.');
@@ -693,10 +697,12 @@ function nestedObject(leaves: readonly PlatformLeaf[], leafOptional: boolean): s
   }
   const parts: string[] = [];
   for (const [name, node] of root) {
-    const type = node.children.length > 0 ? nestedObject(node.children, leafOptional) : node.type;
+    const type = node.children.length > 0 ? nestedObject(node.children, leafOptional, markUnrequired) : node.type;
     if (!type) throw new Error(`agentDefsL1 cannot type the platform field ${name}`);
-    const shown = leafOptional && node.children.length === 0 && node.row ? nullOnOptional(node.row, type) : type;
-    parts.push(`${prop(name)}${leafOptional ? '?' : ''}: ${shown}`);
+    const leaf = node.children.length === 0;
+    const shown = leafOptional && leaf && node.row ? nullOnOptional(node.row, type) : type;
+    const optional = leafOptional || (markUnrequired && leaf && node.row?.required !== true);
+    parts.push(`${prop(name)}${optional ? '?' : ''}: ${shown}`);
   }
   return `{ ${parts.join('; ')} }`;
 }
@@ -764,7 +770,7 @@ function paramsFromPlatformWrites(
   const params: PortParam[] = [];
   for (const [name, group] of branches) {
     const body = group.map(leaf => ({ ...leaf, path: leaf.path.slice(name.length + 1) }));
-    params.push({ name, type: nestedObject(body, false) });
+    params.push({ name, type: nestedObject(body, false, true) });
   }
   return { params, missing: null };
 }

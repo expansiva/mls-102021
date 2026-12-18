@@ -932,3 +932,43 @@ test('d1_498 s4: a platform-owned base branch types a string collection, and a m
   assert.deepEqual(organization.genericSignatures.map(item => item.missing), ['writeType:quay.berth']);
   assert.equal(JSON.stringify(organization.port.data.functions.find(item => item.function === 'register_createOrAttach')?.params).includes('berth'), false);
 });
+
+test('d1_498 s8b: a register leaf without required stays optional and a required leaf does not', () => {
+  const slip = {
+    entityId: 'DockSlip',
+    kind: 'role',
+    subtype: 'Slip',
+    roleTag: 'harbor.slip',
+    capabilities: {
+      'register.createOrAttach': 'Registers the slip.',
+      'edit.platformFields': 'Patches the company names.',
+    },
+    record: {
+      fields: {
+        details: {
+          type: 'object',
+          fields: {
+            company: {
+              type: 'object',
+              owner: 'platform',
+              fields: {
+                legalName: { type: 'string', required: true },
+                tradeName: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const built = assemblePort('harbor', slip, null, {
+    writeFields: ['details.company.legalName', 'details.company.tradeName'],
+  });
+  const register = built.port.data.functions.find(item => item.function === 'register_createOrAttach');
+  assert.equal(register?.params.find(item => item.name === 'company')?.type, '{ legalName: string; tradeName?: string }');
+  const edit = built.port.data.functions.find(item => item.function === 'edit_platformFields');
+  assert.equal(
+    edit?.params.find(item => item.name === 'patch')?.type,
+    '{ company?: { legalName?: string; tradeName?: string | null } }',
+  );
+});
