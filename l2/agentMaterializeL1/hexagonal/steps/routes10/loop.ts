@@ -285,12 +285,12 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
     const compileAttempts = (base.compileAttempts ?? 0) + 1;
     const problems = errors.split('\n').filter(Boolean);
     if (compileAttempts >= COMPILE_STOP) {
-      const reason = problems.join(' ');
       const code = codes[0] ?? 'ROUTE_NOT_DEFINED';
-      const reportNote = `notGenerated: ${name}: ${reason}`;
-      const fallback: PageRouteEmit = { ...emit, body: declaredBody(code, reason), usecases: [] };
+      const phrase = `route ${loaded.route.function} was not generated`;
+      const reportNote = `notGenerated: ${name}: ${problems.join(' ')}`;
+      const fallback: PageRouteEmit = { ...emit, body: declaredBody(code, phrase), usecases: [] };
       await io.write(pageRef(moduleName, loaded.page), await pageSource(io, project, moduleName, loaded.page, fallback));
-      await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems: [], compileAttempts, reportNote, body: fallback.body, note: reportNote });
+      await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems, compileAttempts, reportNote, body: fallback.body, note: reportNote });
       return { outcome: 'accepted', problems: [reportNote] };
     }
     await writeJson(io, unitRef(moduleName, name), { ...base, status: 'repair', problems, compileAttempts, body: answer.body, note: answer.note });

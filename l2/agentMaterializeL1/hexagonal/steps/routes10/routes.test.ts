@@ -249,7 +249,7 @@ void test('d1_495 s3: a route that cannot be calculated is written with the decl
   assert.equal(again.find(row => row.name === 'desk.countOpen')?.pending, false);
 });
 
-void test('d1_495 s3: two tsc refusals select reasoning, and the fourth writes the declared error', async () => {
+void test('d1_495 s3 + d1_497 s8b: the fourth tsc refusal writes a declared phrase, and the tsc stays on the unit', async () => {
   useRouteCompiler(() => 'http_controllers/desk.ts(1,1): error TS2322: Type number is not assignable to type string.');
   const io = memoryIo(files());
   const aliases: Array<'code' | 'reasoning'> = [];
@@ -260,7 +260,13 @@ void test('d1_495 s3: two tsc refusals select reasoning, and the fourth writes t
   assert.deepEqual(aliases, ['code', 'code', 'reasoning', 'reasoning']);
   const page = io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] ?? '';
   assert.match(page, /NOT_FOUND/);
-  assert.match(page, /TS2322/);
+  assert.match(page, /route desk_readTicket was not generated/);
+  assert.equal(/error TS/u.test(page), false);
+  assert.equal(/\.ts\(/u.test(page), false);
+  const unit = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/routes/desk--desk_readTicket.json`] ?? '{}') as { problems: string[]; reportNote: string };
+  assert.match(unit.problems.join('\n'), /error TS2322/u);
+  assert.match(unit.problems.join('\n'), /http_controllers\/desk\.ts/u);
+  assert.match(unit.reportNote, /error TS2322/u);
   const again = await routeWork(io, STAGE_MODULE);
   assert.equal(again.find(row => row.name === 'desk.desk_readTicket')?.pending, false);
   useRealRouteCompiler();
