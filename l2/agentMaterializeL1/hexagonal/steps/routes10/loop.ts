@@ -261,8 +261,23 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
   const paid = traceCost(trace);
   await addCost(io, moduleName, paid.cost);
   const base: RouteUnit = { ...unit, attempts: unit.attempts + 1 };
-  const refuse = async (problems: string[], answer?: RouteAnswer): Promise<AcceptResult> => {
+  const refuse = async (problems: string[], answer?: RouteAnswer, declare = false): Promise<AcceptResult> => {
     const failed = base.attempts >= 2 && (base.compileAttempts ?? 0) === (unit.compileAttempts ?? 0);
+    if (failed && declare) {
+      const code = (await errorCodes(io, moduleName))[0] ?? 'ROUTE_NOT_DEFINED';
+      const phrase = `route ${loaded.route.function} was not generated`;
+      const reportNote = `notGenerated: ${name}: ${problems.join(' ')}`;
+      const fallback: PageRouteEmit = {
+        route: loaded.route.route,
+        functionName: loaded.route.function,
+        body: declaredBody(code, phrase),
+        usecases: [],
+        access: { actors: [], grants: [] },
+      };
+      await io.write(pageRef(moduleName, loaded.page), await pageSource(io, project, moduleName, loaded.page, fallback));
+      await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems, reportNote, body: fallback.body, note: reportNote });
+      return { outcome: 'accepted', problems: [reportNote] };
+    }
     await writeJson(io, unitRef(moduleName, name), { ...base, status: failed ? 'failed' : 'repair', problems, ...(answer ? { body: answer.body, note: answer.note } : {}) });
     return { outcome: failed ? 'failed' : 'repair', problems };
   };
@@ -271,7 +286,7 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
   const codes = await errorCodes(io, moduleName);
   const kinds = await kindsOf(io, moduleName, loaded.route.usecases);
   const conferred = checkRouteAnswer(loaded.route, answer, codes, kinds);
-  if (conferred.length) return refuse(conferred, answer);
+  if (conferred.length) return refuse(conferred, answer, true);
   const emit: PageRouteEmit = {
     route: loaded.route.route,
     functionName: loaded.route.function,

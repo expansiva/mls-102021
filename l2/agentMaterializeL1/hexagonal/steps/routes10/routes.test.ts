@@ -272,6 +272,27 @@ void test('d1_495 s3 + d1_497 s8b: the fourth tsc refusal writes a declared phra
   useRealRouteCompiler();
 });
 
+void test('d1_497 s8c: two conference refusals write the declared body, and the unit keeps notGenerated', async () => {
+  useRealRouteCompiler();
+  const io = memoryIo(files());
+  const refused = `${READ_BODY}\nvoid ports;`;
+  const first = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(refused));
+  assert.equal(first.outcome, 'repair');
+  const second = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(refused));
+  assert.equal(second.outcome, 'accepted');
+  const page = io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] ?? '';
+  assert.match(page, /function desk_readTicket/);
+  assert.match(page, /NOT_FOUND/);
+  assert.match(page, /route desk_readTicket was not generated/);
+  assert.equal(/void ports/u.test(page), false);
+  const unit = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/routes/desk--desk_readTicket.json`] ?? '{}') as { status: string; reportNote: string };
+  assert.equal(unit.status, 'accepted');
+  assert.match(unit.reportNote, /^notGenerated: desk\.desk_readTicket: /u);
+  assert.match(unit.reportNote, /does not use a port/u);
+  const again = await routeWork(io, STAGE_MODULE);
+  assert.equal(again.find(row => row.name === 'desk.desk_readTicket')?.pending, false);
+});
+
 const FLEET = 'manutencaoFrota';
 const FLEET_FIXTURE = join(here, '../../emitters/fixtures/d1497s4');
 const FLEET_ROUTE = 'inicio_motorista.manutencaoFrota_inicio_motorista_listarVeiculosAtribuidos';
