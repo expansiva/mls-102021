@@ -14,16 +14,17 @@ export const WRITE_ENDPOINT_NEEDS_PARAMETERS = {
   additionalProperties: false,
   required: ['needs', 'gaps'],
   properties: {
-    needs: STRING_ARRAY,
+    needs: { ...STRING_ARRAY, description: 'Business needs of this route, one English sentence each: where each input comes from and what comes back. The use case stage reads them to choose and write use cases; the route materializer reads them as a hint.' },
     gaps: {
       type: 'array',
+      description: 'L4 data this route needs that the L4 does not give. Each item becomes an open suggestion in Improve. [] when there is none.',
       items: {
         type: 'object',
         additionalProperties: false,
         required: ['what', 'basedOn'],
         properties: {
-          what: { type: 'string' },
-          basedOn: STRING_ARRAY,
+          what: { type: 'string', description: 'What is missing from the L4, in English without accents.' },
+          basedOn: { ...STRING_ARRAY, description: 'The names this gap is about. None of them exists in the L4.' },
         },
       },
     },
