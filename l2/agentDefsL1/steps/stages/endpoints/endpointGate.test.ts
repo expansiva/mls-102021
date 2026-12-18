@@ -163,6 +163,70 @@ export interface ShelfContracts {
   assert.equal(fields.find(field => field.path === 'label')?.values, undefined);
 });
 
+void test('d1_501: endpoint facts keep collection only on the L4 list, and an entity without a list stays unchanged', () => {
+  const withList = `export const definition = ${JSON.stringify({
+    entityId: 'Ledger', title: 'Ledger', description: '', kind: 'record', class: 'Ledger', roleTag: '',
+    rules: [],
+    record: { fields: {
+      details: { type: 'object', fields: {
+        ledger: { type: 'object', fields: {
+          rates: { type: 'object', collection: true, fields: {
+            itemId: { type: 'string', required: true },
+            amount: { type: 'number', required: true },
+          } },
+          note: { type: 'string' },
+        } },
+      } },
+    } },
+    capabilities: {},
+  })} as const;\n`;
+  const contract = `/// <mls fileReference="_1_/l2/shelf/web/contracts/bins.defs.ts" enhancement="_blank"/>
+
+export interface ItemRow { id: string }
+export interface ShelfContracts {
+  /**
+   * Purpose: List items.
+   * Input: The page.
+   * Processing: Pages the rows.
+   * Output: The page.
+   */
+  'shelf.bins.listItems': {
+    kind: 'qry';
+    input: { page: number };
+    output: { items: ItemRow[] };
+    rules: [];
+    access: { actors: ['clerk']; grants: ['see']; scope: 'organization' };
+  };
+}
+`;
+  const listed = endpointFacts(inventoryFromFiles([
+    { path: 'l2/shelf/web/contracts/bins.defs.ts', text: contract },
+    { path: 'l4/shelf/ontology/Ledger.defs.ts', text: withList },
+  ]));
+  const rates = listed.entities[0]?.fields ?? [];
+  const byPath = Object.fromEntries(rates.map(field => [field.path, field]));
+  assert.equal(byPath['details.ledger.rates']?.collection, true);
+  assert.equal('collection' in (byPath['details.ledger.note'] ?? {}), false);
+  assert.equal('collection' in (byPath['details.ledger.rates.itemId'] ?? {}), false);
+  assert.equal('collection' in (byPath['details.ledger.rates.amount'] ?? {}), false);
+
+  const plain = endpointFacts(inventoryFromFiles([
+    { path: 'l2/shelf/web/contracts/bins.defs.ts', text: contract },
+    { path: 'l4/shelf/ontology/Item.defs.ts', text: `export const definition = ${JSON.stringify({
+      entityId: 'Item', title: 'Item', description: '', kind: 'record', class: 'Item', roleTag: '',
+      rules: ['keepShape'],
+      record: { fields: { label: { type: 'string', required: true } } },
+      capabilities: {},
+    })} as const;\n` },
+  ]));
+  assert.deepEqual(plain.entities, [{
+    entityId: 'Item',
+    fields: [{ path: 'label', type: 'string', derived: false }],
+    ruleIds: ['keepShape'],
+    references: [],
+  }]);
+});
+
 void test('parseEndpointAnswer reads the tool payload', () => {
   const parsed = parseEndpointAnswer({ type: 'flexible', result: { toolName: 'writeEndpointNeeds', arguments: prose() } });
   assert.equal(parsed.needs.length, 2);

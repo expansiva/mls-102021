@@ -54,6 +54,8 @@ export interface InventoryField {
   default?: string | number | boolean;
   /** `value` of each item in the L4 `values` list. Absent when the field has no list. */
   values?: string[];
+  /** The L4 marks the field `collection: true`: a list of that value. Absent otherwise. */
+  collection?: true;
 }
 
 export interface InventoryCapability {
@@ -411,6 +413,7 @@ function walkFields(fields: Record<string, unknown> | null, prefix: string, out:
       });
       if (values.length) field.values = values;
     }
+    if (row.collection === true) field.collection = true;
     out.push(field);
     walkFields(asRecord(row.fields), path, out);
   }

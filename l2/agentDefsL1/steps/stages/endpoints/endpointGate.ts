@@ -44,7 +44,7 @@ export interface EndpointAnswer {
 
 export interface EndpointFactEntity {
   entityId: string;
-  fields: Array<{ path: string; type: string; derived: boolean; values?: string[] }>;
+  fields: Array<{ path: string; type: string; derived: boolean; values?: string[]; collection?: true }>;
   ruleIds: string[];
   references: Array<{ field: string; to: string }>;
 }
@@ -68,6 +68,7 @@ export function endpointFacts(inventory: ModuleInventory, stage1: readonly Stage
         type: field.type,
         derived: field.derived,
         ...(field.values ? { values: [...field.values] } : {}),
+        ...(field.collection === true ? { collection: true as const } : {}),
       })).sort((a, b) => a.path.localeCompare(b.path, 'en')),
       ruleIds: [...entity.ruleIds].sort((a, b) => a.localeCompare(b, 'en')),
       references: entity.references.map(ref => ({ field: ref.field, to: ref.to })).sort((a, b) => a.field.localeCompare(b.field, 'en')),
