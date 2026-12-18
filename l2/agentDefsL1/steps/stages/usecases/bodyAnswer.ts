@@ -21,86 +21,101 @@ const fieldSchema = {
   },
 } as const;
 
+const describedField = {
+  ...fieldSchema,
+  properties: {
+    name: { ...fieldSchema.properties.name, description: 'Field name. A dotted path makes a nested object.' },
+    type: { ...fieldSchema.properties.type, description: 'string, number, boolean, an entity name, or an entity name followed by [] for a list.' },
+    required: { ...fieldSchema.properties.required, description: 'false makes the field optional in the generated type.' },
+  },
+};
+
 /** Strict tool parameters. Every property is required. An empty list is `[]`. */
 export const WRITE_STAGE_USECASE_PARAMETERS = {
   type: 'object',
   additionalProperties: false,
   required: ['input', 'output', 'reads', 'writes', 'rules', 'access', 'gaps', 'errors'],
   properties: {
-    input: { type: 'array', items: fieldSchema },
-    output: { type: 'array', items: fieldSchema },
+    input: { type: 'array', description: 'Fields the use case receives. They become the <Name>Input type.', items: describedField },
+    output: { type: 'array', description: 'Fields the use case returns, never empty. They become the <Name>Output type.', items: describedField },
     reads: {
       type: 'array',
+      description: 'Port functions the use case reads. The materializer lets the body call only these and the writes.',
       items: {
         type: 'object',
         additionalProperties: false,
         required: ['port', 'function', 'args'],
         properties: {
-          port: { type: 'string' },
-          function: { type: 'string' },
-          args: { type: 'array', items: { type: 'string' } },
+          port: { type: 'string', description: 'Port name, as the package lists it.' },
+          function: { type: 'string', description: 'Function of that port, as the package lists it.' },
+          args: { type: 'array', description: 'One value per param of that function, in the same order.', items: { type: 'string' } },
         },
       },
     },
     writes: {
       type: 'array',
+      description: 'Port functions the use case writes. A use case with a write runs inside a transaction.',
       items: {
         type: 'object',
         additionalProperties: false,
         required: ['port', 'function', 'fields'],
         properties: {
-          port: { type: 'string' },
-          function: { type: 'string' },
-          fields: { type: 'array', items: { type: 'string' } },
+          port: { type: 'string', description: 'Port name, as the package lists it.' },
+          function: { type: 'string', description: 'Function of that port, as the package lists it.' },
+          fields: { type: 'array', description: 'Fields of the record this call sets.', items: { type: 'string' } },
         },
       },
     },
     rules: {
       type: 'array',
+      description: "L4 rules this operation applies. The body's JSDoc must cite each one.",
       items: {
         type: 'object',
         additionalProperties: false,
         required: ['rule', 'how'],
         properties: {
-          rule: { type: 'string' },
-          how: { type: 'string' },
+          rule: { type: 'string', description: 'Rule id from the L4 rules.' },
+          how: { type: 'string', description: 'English prose: how this operation applies the rule.' },
         },
       },
     },
     access: {
       type: 'array',
+      description: 'How each actor may use this operation.',
       items: {
         type: 'object',
         additionalProperties: false,
         required: ['actor', 'how'],
         properties: {
-          actor: { type: 'string' },
-          how: { type: 'string' },
+          actor: { type: 'string', description: 'Actor name, from the context.' },
+          how: { type: 'string', description: 'English prose: what this actor may do here.' },
         },
       },
     },
     gaps: {
       type: 'array',
+      description: 'Values the L4 does not say how to calculate. The body throws the matching error and returns nothing.',
       items: {
         type: 'object',
         additionalProperties: false,
         required: ['name', 'text'],
         properties: {
-          name: { type: 'string' },
-          text: { type: 'string' },
+          name: { type: 'string', description: 'Gap name, l4Gap.<camelCase>.' },
+          text: { type: 'string', description: 'English: what the L4 does not give.' },
         },
       },
     },
     errors: {
       type: 'array',
+      description: 'Business errors the use case may throw.',
       items: {
         type: 'object',
         additionalProperties: false,
         required: ['code', 'category', 'defaultTextEn'],
         properties: {
-          code: { type: 'string' },
-          category: { type: 'string', enum: [...CATEGORIES] },
-          defaultTextEn: { type: 'string' },
+          code: { type: 'string', description: "Error code. A gap's error uses the gap name." },
+          category: { type: 'string', enum: [...CATEGORIES], description: 'Kind of error. The route maps it to the HTTP status.' },
+          defaultTextEn: { type: 'string', description: 'English message of the error.' },
         },
       },
     },
