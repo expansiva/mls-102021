@@ -789,16 +789,35 @@ function platformPatch(writes: readonly string[], entity: Record<string, unknown
   return { type: nestedObject(chosen, true), missing: null };
 }
 
+/** A `collection` is a list. `fields` without `collection`, or `type: 'object'`, is an object. */
+function compoundKind(row: Record<string, unknown>): 'list' | 'object' | null {
+  if (row.collection === true) return 'list';
+  const hasFields = !!row.fields && typeof row.fields === 'object';
+  if (hasFields || row.type === 'object') return 'object';
+  return null;
+}
+
 function namespacePatch(writes: readonly string[], moduleName: string, entity: Record<string, unknown>): { type: string; missing: string | null } {
   const details = record(record(record(entity.record)?.fields)?.details);
   const branch = record(record(details?.fields)?.[moduleName]);
   const fields = record(branch?.fields);
+  const prefix = `details.${moduleName}.`;
   const parts: string[] = [];
+  const grouped = new Set<string>();
   for (const write of writes) {
-    const prefix = `details.${moduleName}.`;
     if (!write.startsWith(prefix)) continue;
     const name = write.slice(prefix.length);
-    const row = fields ? record(fields[name]) : null;
+    const segment = name.split('.')[0] ?? name;
+    const head = fields ? record(fields[segment]) : null;
+    if (!head) return { type: '', missing: `namespace:${segment}` };
+    if (compoundKind(head)) {
+      if (grouped.has(segment)) continue;
+      grouped.add(segment);
+      const model = `NonNullable<Row['details']['${moduleName}']>['${segment}']`;
+      parts.push(`${prop(segment)}?: ${nullOnOptional(head, model)}`);
+      continue;
+    }
+    const row = name === segment ? head : (fields ? record(fields[name]) : null);
     if (!row) return { type: '', missing: `namespace:${name}` };
     const type = tsOf(row);
     if (!type) return { type: '', missing: `type:${write}` };

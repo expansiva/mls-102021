@@ -972,3 +972,59 @@ test('d1_498 s8b: a register leaf without required stays optional and a required
     '{ company?: { legalName?: string; tradeName?: string | null } }',
   );
 });
+
+test('d1_500 s4: a namespace list or object is one model-typed property, and a missing segment stays missing', () => {
+  const clerk = {
+    entityId: 'Clerk',
+    kind: 'role',
+    capabilities: { 'edit.moduleNamespace': 'Changes the namespace.' },
+    record: {
+      fields: {
+        details: {
+          type: 'object',
+          fields: {
+            ledger: {
+              type: 'object',
+              fields: {
+                rates: {
+                  type: 'object',
+                  collection: true,
+                  fields: {
+                    itemId: { type: 'record', required: true },
+                    amount: { type: 'money', required: true },
+                    currency: { type: 'enum', required: true },
+                  },
+                },
+                settings: {
+                  fields: { mode: { type: 'string' } },
+                },
+                note: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const built = assemblePort('ledger', clerk);
+  const edit = built.port.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
+  assert.equal(
+    edit?.params.find(param => param.name === 'patch')?.type,
+    "{ details: { ledger?: { rates?: NonNullable<Row['details']['ledger']>['rates'] | null; settings?: NonNullable<Row['details']['ledger']>['settings'] | null; note?: string | null } } }",
+  );
+  assert.equal(built.genericSignatures.some(item => item.missing.startsWith('namespace:')), false);
+
+  const nested = assemblePort('ledger', clerk, null, {
+    writeFields: ['details.ledger.rates.itemId', 'details.ledger.rates.amount', 'details.ledger.note'],
+  });
+  const nestedEdit = nested.port.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
+  assert.equal(
+    nestedEdit?.params.find(param => param.name === 'patch')?.type,
+    "{ details: { ledger?: { rates?: NonNullable<Row['details']['ledger']>['rates'] | null; note?: string | null } } }",
+  );
+
+  const absent = assemblePort('ledger', clerk, null, {
+    writeFields: ['details.ledger.absent'],
+  });
+  assert.deepEqual(absent.genericSignatures.map(item => item.missing), ['namespace:absent']);
+});
