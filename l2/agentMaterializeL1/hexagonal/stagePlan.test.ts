@@ -72,7 +72,10 @@ void test('d1_495 s4: the stage fixture plans M5 after M4 and the declarations, 
   assert.deepEqual(depends(`domain10-${moduleName}`), []);
   assert.deepEqual(depends(`ports05-${moduleName}`), [`domain10-${moduleName}`]);
   assert.deepEqual(depends(`l1adapters06-${moduleName}`), depends(`usecases08-${moduleName}`));
-  assert.deepEqual(depends(`usecaseDts-${moduleName}`), [`usecases08-${moduleName}`]);
+  // usecaseDts reads assembly.ts, so it waits for endpoints07 as well as M4. It never runs before that step.
+  assert.deepEqual(depends(`usecaseDts-${moduleName}`), [`usecases08-${moduleName}`, `endpoints07-${moduleName}`]);
+  const planIds = steps.map(item => item.planning?.planId ?? '');
+  assert.ok(planIds.indexOf(`endpoints07-${moduleName}`) >= 0 && planIds.indexOf(`endpoints07-${moduleName}`) < planIds.indexOf(`usecaseDts-${moduleName}`));
   // The routes compile against assembly.ts (endpoints07, on the adapter branch): they wait for the declarations and for that branch.
   assert.deepEqual(depends(`routes10-${moduleName}`), [`usecaseDts-${moduleName}`, `endpoints07-${moduleName}`]);
   assert.equal(depends(`routes10-${moduleName}`).includes(`l1adapters06-${moduleName}`), false);
@@ -84,6 +87,6 @@ void test('d1_495 s4: flow.json is valid JSON and records the M5 chain', () => {
   const flow = JSON.parse(readFileSync(fileURLToPath(new URL('../flow.json', import.meta.url)), 'utf8')) as { steps?: Array<{ planId?: string; dependsOn?: string[] }>; phases?: Array<{ planId?: string; dependsOn?: string[] }> };
   const rows = flow.steps ?? flow.phases ?? [];
   const byId = new Map(rows.map(row => [row.planId ?? '', row]));
-  assert.deepEqual(byId.get('usecaseDts-<module>')?.dependsOn, ['usecases08-<module>']);
+  assert.deepEqual(byId.get('usecaseDts-<module>')?.dependsOn, ['usecases08-<module>', 'endpoints07-<module>']);
   assert.deepEqual(byId.get('routes10-<module>')?.dependsOn, ['usecaseDts-<module>', 'endpoints07-<module>']);
 });

@@ -224,7 +224,7 @@ export const M12_HELP = [
   'Optional "force": true regenerates reusable units from scratch and overwrites outputs this agent did not write.',
   '{"scope":"<module>","refresh":true}: rewrites a port, a table, an assembly and an endpoint only when the text the def emits now differs from the file. With "dry": true it lists each file and writes nothing. Not with "target" or "force". "only" is a comma-separated list: an adapter id (it ends in Adapter) is redone whole; any other name is a derived entity or a use case id, reopened once. Adapters with no adapter id in "only" stay, and with no "only" at all the adapter phase refuses.',
   'Order per module: ports05 (recipe, no model; writes a .ts only when the .defs.ts exists and the .ts does not) -> l1adapters06 (tables by code; one model call per adapter function, then a code join) -> domain10 -> persistence20 (recipes) -> seedRows25 (model, only tables the l4 says the module seed loads) -> usecases40 -> requests50 (model) -> usesFromCode (writes the def when the code calls more) -> controllers30 (recipe, imports the request service) -> tests60 (model) -> register70 -> finalize80. A unit whose dependency is not ready is blocked.',
-  'Hexagonal path: l1adapters06 (M3) and usecases08 (M4) share one predecessor and run in the same wave. usecaseDts then emits the .d.ts, and routes10 (M5) starts only after that.',
+  'Hexagonal path: l1adapters06 (M3) and usecases08 (M4) share one predecessor and run in the same wave. usecaseDts emits the .d.ts only after usecases08 and endpoints07 (it reads assembly.ts). routes10 (M5) starts only after the declarations.',
   '{"scope":"<module>","only":"<Entity>Adapter.<function>"} calls the model for that one adapter function. "maxCost" is the USD ceiling of that phase (default 5). "calls" is the number of model calls that phase may send (0: none; default 3 per function). "lost" frees one adapter function whose answer was lost (the call stays counted). "dry" lists how many adapter calls the run would make and calls nothing.',
 ].join('\n');
 
@@ -351,8 +351,8 @@ const ADAPTER_BRANCH: ReadonlySet<M12StepId> = new Set(['derived09', 'endpoints0
 /**
  * Phase steps for each module, then the l5 registration when the whole module is in scope, then its report.
  * A phase that hosts LLM workers stays open until they finish, so `dependsOn` waits for the generated files.
- * On the hexagonal path, adapters (M3) and use cases (M4) share one predecessor. Declarations follow M4,
- * and routes (M5) wait for the declarations.
+ * On the hexagonal path, adapters (M3) and use cases (M4) share one predecessor. Declarations follow M4
+ * and the assembly (`endpoints07`): `prepareDeclarations` reads `assembly.ts`. Routes (M5) wait for the declarations.
  */
 export function buildM12PlannedSteps(
   project: number,
@@ -403,8 +403,8 @@ export function buildM12PlannedSteps(
         dependsOn = [adapterTail];
         seedTail = planId;
       } else if (stepId === 'usecaseDts' || stepId === 'routes10') {
-        // The routes compile against `assembly.ts`, which endpoints07 writes on the adapter branch: they wait for both branches.
-        dependsOn = stepId === 'routes10' ? [usecaseTail || fork[0] || '', adapterTail].filter(Boolean) : (usecaseTail ? [usecaseTail] : fork);
+        // usecaseDts reads assembly.ts (endpoints07). routes10 compiles against that file and the declarations.
+        dependsOn = [usecaseTail || fork[0] || '', adapterTail].filter(Boolean);
         usecaseTail = planId;
       } else if (branched) {
         dependsOn = [adapterTail, usecaseTail, seedTail].filter(Boolean);
