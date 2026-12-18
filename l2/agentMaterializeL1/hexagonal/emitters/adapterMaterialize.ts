@@ -880,6 +880,7 @@ function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, str
       emitToMdmDetails(adapter.data.entityId, adapter.data.subtype, adapter.data.fieldMap),
       emitToMdmPatch(adapter.data.entityId, adapter.data.fieldMap),
       emitPatchedBlock(),
+      ...(adapter.data.fieldMap.some(entry => entry.type === 'list' || entry.type === 'object') ? [readBoundaryMethod()] : []),
       ...(adapter.data.roleTag ? [roleHelpers('', adapter.data.roleTag)] : []),
     ]
     : [
@@ -891,6 +892,7 @@ function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, str
         target.subtype,
       )),
       ...(adapter.data.mdmTargets ?? []).map(target => roleHelpers(target.entityId, target.roleTag)),
+      ...((adapter.data.mdmTargets ?? []).some(target => target.fieldMap.some(entry => entry.type === 'list' || entry.type === 'object')) ? [readBoundaryMethod()] : []),
     ];
   if (methods.length > 0) methods.push(translatorHelpers());
   return methods;
@@ -907,6 +909,15 @@ function roleHelpers(suffix: string, roleTag: string): string {
     '}',
     `private ${assertName}(read: MdmEntityReadResult): void {`,
     `  if (!this.${has}(read)) throw new AppError('NOT_FOUND', 'the record does not carry the role tag', 404);`,
+    '}',
+  ].join('\n');
+}
+
+/** `Array.isArray` narrows to `any[]`, which TypeScript will not cast straight to the model field. `unknown` is the allowed boundary. */
+function readBoundaryMethod(): string {
+  return [
+    'private readBoundary(value: unknown): unknown {',
+    '  return value;',
     '}',
   ].join('\n');
 }
@@ -944,7 +955,7 @@ function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMap
     for (const entry of items) {
       const local = localName(entry);
       locals.push(`  const ${local} = ${readSource(entry)};`);
-      lines.push(`        ${readAssign(entry, local)}`);
+      lines.push(`        ${readAssign(entry, local, entity, group)}`);
       covered.add(`${group}.${entry.from.slice(entry.from.lastIndexOf('.') + 1)}`);
     }
     for (const leaf of portLeaves(portSource, entity, group)) {
@@ -1026,19 +1037,40 @@ function parsePortGroups(source: string, entity: string): Map<string, PortLeaf[]
   return groups;
 }
 
+/** A `{…}`, `{…}[]`, `Array<` or `unknown[]` field is one value, read from the field map. Nested lines are not leaves of the group. */
 function leavesOf(inner: string): PortLeaf[] {
   const leaves: PortLeaf[] = [];
+  let depth = 0;
   for (const raw of inner.split('\n')) {
     const line = raw.trim().replace(/,$/u, '').replace(/;$/u, '');
-    const match = /^([A-Za-z_][A-Za-z0-9_]*)(\?)?\s*:\s*(.+)$/u.exec(line);
-    if (!match) continue;
-    const type = (match[3] ?? '').trim();
-    if (type.startsWith('{') || type.startsWith('Record<')) continue;
-    const literals = [...type.matchAll(/"([^"]+)"/gu)].map(item => item[1] ?? '');
-    const scalar = type === 'string' ? 'string' : type === 'number' ? 'number' : type === 'boolean' ? 'boolean' : null;
-    leaves.push({ name: match[1] ?? '', optional: match[2] === '?', literals: literals.length > 0 ? literals : null, scalar });
+    if (depth === 0) {
+      const match = /^([A-Za-z_][A-Za-z0-9_]*)(\?)?\s*:\s*(.+)$/u.exec(line);
+      if (match) {
+        const type = (match[3] ?? '').trim();
+        if (!compoundLeafType(type)) {
+          const literals = [...type.matchAll(/"([^"]+)"/gu)].map(item => item[1] ?? '');
+          const scalar = type === 'string' ? 'string' : type === 'number' ? 'number' : type === 'boolean' ? 'boolean' : null;
+          leaves.push({ name: match[1] ?? '', optional: match[2] === '?', literals: literals.length > 0 ? literals : null, scalar });
+        }
+      }
+    }
+    depth += braceDelta(raw);
+    if (depth < 0) depth = 0;
   }
   return leaves;
+}
+
+function compoundLeafType(type: string): boolean {
+  return type.startsWith('{') || type.startsWith('Record<') || type.startsWith('Array<') || type.startsWith('unknown[]');
+}
+
+function braceDelta(text: string): number {
+  let delta = 0;
+  for (const char of text) {
+    if (char === '{') delta += 1;
+    else if (char === '}') delta -= 1;
+  }
+  return delta;
 }
 
 function braceBlock(source: string, open: number): string | null {
@@ -1064,11 +1096,17 @@ function readSource(entry: MdmFieldMapEntry): string {
   return `this.mdmBlock(this.mdmKey(flat, ${quote(group)})).${leaf}`;
 }
 
-function readAssign(entry: MdmFieldMapEntry, local: string): string {
+function readAssign(entry: MdmFieldMapEntry, local: string, entity: string, group: string): string {
   const leaf = entry.from.slice(entry.from.lastIndexOf('.') + 1);
   const check = guard(local, entry.type);
-  if (!entry.required) return `...(${check} ? { ${leaf}: ${local} } : {}),`;
-  return `${leaf}: ${check} ? ${local} : this.missing(${quote(entry.to)}),`;
+  const compound = entry.type === 'list' || entry.type === 'object';
+  const model = `NonNullable<NonNullable<${rowTypeName(entity, false)}['details']>['${group}']>['${leaf}']`;
+  const value = compound ? `this.readBoundary(${local}) as ${model}` : local;
+  const note = compound
+    ? '// The value passed the list or object guard. The cast is this boundary, not any.\n        '
+    : '';
+  if (!entry.required) return `${note}...(${check} ? { ${leaf}: ${value} } : {}),`;
+  return `${note}${leaf}: ${check} ? ${value} : this.missing(${quote(entry.to)}),`;
 }
 
 function quote(value: string): string {
@@ -1078,17 +1116,29 @@ function quote(value: string): string {
 function guard(source: string, type: MdmFieldMapEntry['type']): string {
   if (type === 'number') return `typeof ${source} === 'number'`;
   if (type === 'boolean') return `typeof ${source} === 'boolean'`;
+  if (type === 'list') return `Array.isArray(${source})`;
+  if (type === 'object') return `${source} !== null && typeof ${source} === 'object' && !Array.isArray(${source})`;
   return `typeof ${source} === 'string'`;
 }
 
 function emitToMdmDetails(entity: string, subtype: string, entries: readonly MdmFieldMapEntry[]): string {
   const locals: string[] = [];
   const fields: string[] = [`    subtype: ${quote(subtype)},`];
-  for (const entry of entries) {
+  const writable = entries.filter(entry => entry.readOnly !== true);
+  const nested = new Map<string, MdmFieldMapEntry[]>();
+  for (const entry of writable) {
     const local = localName(entry);
     locals.push(`  const ${local} = input.details${entry.from.split('.').map(part => `?.${part}`).join('')};`);
-    fields.push(`    ${writeValue(entry, local)}`);
+    if (!entry.to.includes('.')) {
+      fields.push(`    ${writeValue(entry, local)}`);
+      continue;
+    }
+    const [group] = splitTo(entry.to);
+    const list = nested.get(group) ?? [];
+    list.push(entry);
+    nested.set(group, list);
   }
+  for (const [group, items] of nested) fields.push(writeGroup(group, items));
   return [
     `private toMdmDetails(input: ${rowTypeName(entity, false)}): MdmEntityCreateDetails {`,
     ...locals,
@@ -1097,6 +1147,20 @@ function emitToMdmDetails(entity: string, subtype: string, entries: readonly Mdm
     '  };',
     '}',
   ].join('\n');
+}
+
+/** One module block. A single leaf keeps the old line. Several leaves share one object, so a later leaf does not replace the block. */
+function writeGroup(group: string, items: readonly MdmFieldMapEntry[]): string {
+  const first = items[0];
+  if (!first) return '';
+  if (items.length === 1) return `    ${writeValue(first, localName(first))}`;
+  const parts = items.map(entry => {
+    const local = localName(entry);
+    const leaf = splitTo(entry.to)[1];
+    return `...(${local} !== undefined ? { ${leaf}: ${local} } : {})`;
+  });
+  const present = items.map(entry => `${localName(entry)} !== undefined`).join(' || ');
+  return `    ...(${present} ? { ${group}: { ${parts.join(', ')} } } : {}),`;
 }
 
 function writeValue(entry: MdmFieldMapEntry, local: string): string {
@@ -1109,7 +1173,8 @@ function writeValue(entry: MdmFieldMapEntry, local: string): string {
 }
 
 function emitToMdmPatch(entity: string, entries: readonly MdmFieldMapEntry[]): string {
-  const params = [...groupEntries(entries).entries()]
+  const writable = entries.filter(entry => entry.readOnly !== true);
+  const params = [...groupEntries(writable).entries()]
     .map(([group, items]) => `${group}?: ${patchGroupType(entity, group, items)}`)
     .join('; ');
   const lines = [
@@ -1117,7 +1182,7 @@ function emitToMdmPatch(entity: string, entries: readonly MdmFieldMapEntry[]): s
     '  return {',
   ];
   const blocks = new Map<string, MdmFieldMapEntry[]>();
-  for (const entry of entries) {
+  for (const entry of writable) {
     if (!entry.to.includes('.')) {
       lines.push(...writeLeaf(entry, 'patch', '    ', true));
       continue;
@@ -1227,14 +1292,14 @@ function splitTo(to: string): [string, string] {
  */
 function patchGroupType(entity: string, group: string, items: readonly MdmFieldMapEntry[]): string {
   if (items.every(item => item.required)) return `Partial<${rowTypeName(entity, false)}['details']['${group}']>`;
-  return renderPatchLeaves(items.map(item => ({
+  return renderPatchLeaves(entity, group, items.map(item => ({
     path: item.from.startsWith(`${group}.`) ? item.from.slice(group.length + 1) : item.from,
     required: item.required,
     type: item.type,
   })));
 }
 
-function renderPatchLeaves(leaves: readonly { path: string; required: boolean; type: MdmFieldMapEntry['type'] }[]): string {
+function renderPatchLeaves(entity: string, group: string, leaves: readonly { path: string; required: boolean; type: MdmFieldMapEntry['type'] }[]): string {
   const root = new Map<string, { leaf: { required: boolean; type: MdmFieldMapEntry['type'] } | null; children: { path: string; required: boolean; type: MdmFieldMapEntry['type'] }[] }>();
   for (const leaf of leaves) {
     const dot = leaf.path.indexOf('.');
@@ -1250,8 +1315,12 @@ function renderPatchLeaves(leaves: readonly { path: string; required: boolean; t
   }
   const parts: string[] = [];
   for (const [name, node] of root) {
-    if (node.children.length > 0) parts.push(`${name}?: ${renderPatchLeaves(node.children)}`);
-    else if (node.leaf) parts.push(`${name}?: ${node.leaf.required ? node.leaf.type : `${node.leaf.type} | null`}`);
+    if (node.children.length > 0) parts.push(`${name}?: ${renderPatchLeaves(entity, group, node.children)}`);
+    else if (node.leaf) {
+      const model = `NonNullable<NonNullable<${rowTypeName(entity, false)}['details']>['${group}']>['${name}']`;
+      const type = node.leaf.type === 'list' || node.leaf.type === 'object' ? model : node.leaf.type;
+      parts.push(`${name}?: ${node.leaf.required ? type : `${type} | null`}`);
+    }
   }
   return `{ ${parts.join('; ')} }`;
 }

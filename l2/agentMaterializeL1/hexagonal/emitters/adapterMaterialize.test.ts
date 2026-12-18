@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
+import { createRequestContext } from '/_102034_/l1/server/layer_2_controllers/execBff.js';
 import { createMemoryDataRuntime } from '/_102034_/l1/mdm/layer_1_external/data/memory/MdmDataRuntimeMemory.js';
 import { buildFase2, mdmFieldMap, type AdapterFunction, type L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { buildPort, type L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
@@ -1043,6 +1044,146 @@ test('d1_477 s1ib: a module block merges with the stored record; another module 
     }),
     (error: unknown) => error instanceof AppError && error.statusCode === 409,
   );
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('d1_500 s3: a list and an object round-trip through the memory MDM; a readOnly field is not written', async () => {
+  const entity = 'Company';
+  const moduleName = 'ledger';
+  const l4 = {
+    entityId: entity,
+    kind: 'role',
+    subtype: 'Company',
+    roleTag: 'ledger.Company',
+    capabilities: {
+      'register.createOrAttach': 'Registers the company.',
+      'read.byId': 'Reads one company.',
+      'edit.moduleNamespace': 'Changes the ledger namespace.',
+    },
+    record: {
+      fields: {
+        id: { type: 'uuid', required: true },
+        version: { type: 'number', required: true },
+        details: {
+          type: 'object',
+          required: true,
+          fields: {
+            identification: {
+              type: 'object',
+              fields: { name: { type: 'string', required: true } },
+            },
+            base: {
+              type: 'object',
+              fields: {
+                contacts: { type: 'object', collection: true, required: true, filledBy: 'platform' },
+                relationshipRefs: { type: 'object', required: true, filledBy: 'platform' },
+              },
+            },
+            company: {
+              type: 'object',
+              fields: { legalName: { type: 'string', required: true } },
+            },
+            ledger: {
+              type: 'object',
+              fields: {
+                rates: {
+                  type: 'object',
+                  collection: true,
+                  fields: {
+                    itemId: { type: 'record', required: true },
+                    amount: { type: 'money', required: true },
+                    currency: { type: 'string', required: true },
+                  },
+                },
+                settings: { type: 'object', fields: { mode: { type: 'string' } } },
+                note: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const options = { project: 102099, sourceFile: `l4/${moduleName}/ontology/${entity}.defs.ts` };
+  const port = buildPort(moduleName, l4, null, options);
+  const built = buildFase2(moduleName, l4, null, options, 102099);
+  const portSource = emitPort(port, 102099);
+  const register = built.adapter.data.functions.find(fn => fn.function === 'register_createOrAttach');
+  const read = built.adapter.data.functions.find(fn => fn.function === 'read_byId');
+  const edit = built.adapter.data.functions.find(fn => fn.function === 'edit_moduleNamespace');
+  assert.ok(register && read && edit);
+  const rates = [{ itemId: 'item-1', amount: '1', currency: 'USD' }];
+  const bodies = new Map([
+    ['register_createOrAttach', `${methodHead(register, `${entity}Record`)} {\n  const rates = JSON.parse('${JSON.stringify(rates)}') as NonNullable<NonNullable<${entity}Record['details']>['ledger']>['rates'];\n  const input = { id: 'new', version: 0, details: { identification, company, base: { contacts: {}, relationshipRefs: {} }, ledger: { rates, settings: { mode: 'a' }, note: 'n' } } } as ${entity}Record;\n  const created = await this.ctx.mdm.entity.create({ details: this.toMdmDetails(input) });\n  const attached = await this.ctx.mdm.entity.attachRole(created.mdmId, 'ledger.Company');\n  return this.fromMdm(attached);\n}`],
+    ['read_byId', `${methodHead(read, `${entity}Record`)} {\n  const [found] = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  if (!found || !this.hasRole(found)) return null;\n  return this.fromMdm(found);\n}`],
+    ['edit_moduleNamespace', `${methodHead(edit, `${entity}Record`)} {\n  const found = await this.ctx.mdm.entity.get({ mdmId });\n  this.assertRole(found);\n  const result = await this.ctx.mdm.entity.update({ mdmId, expectedVersion: found.version, patch: this.toMdmPatch(patch.details, found) });\n  return this.fromMdm(result);\n}`],
+  ]);
+  const joined = joinAdapter(built.adapter, bodies, 102099, new Map([[entity, portSource]]));
+  assert.ok('source' in joined);
+  assert.match(joined.source, /Array\.isArray\(/u);
+  assert.match(joined.source, /!== null && typeof \w+ === 'object' && !Array\.isArray\(/u);
+  assert.match(joined.source, /The value passed the list or object guard\. The cast is this boundary, not any\./u);
+  assert.doesNotMatch(joined.source, /as unknown as|as any/u);
+  const written = joined.source.slice(joined.source.indexOf('private toMdmDetails'), joined.source.indexOf('private toMdmPatch'));
+  assert.equal(written.includes('contacts'), false);
+  assert.equal(written.includes('relationshipRefs'), false);
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-list-object-'));
+  mkdirSync(path.join(dir, 'layer_2_application/ports'), { recursive: true });
+  mkdirSync(path.join(dir, 'layer_1_external/adapters'), { recursive: true });
+  const portFile = path.join(dir, 'layer_2_application/ports/CompanyPort.ts');
+  const adapterFile = path.join(dir, 'layer_1_external/adapters/CompanyAdapter.ts');
+  writeFileSync(portFile, portSource);
+  writeFileSync(adapterFile, joined.source);
+  assert.equal(typecheckStrict(dir), '');
+  const loaded = await import(pathToFileURL(adapterFile).href) as {
+    CompanyAdapter: new (ctx: unknown) => {
+      register_createOrAttach(identification: { name: string }, company: { legalName: string }): Promise<{ id: string; details: { ledger: { rates: unknown; settings: unknown; note: unknown } } }>;
+      read_byId(mdmId: string): Promise<{ id: string; version: number; details: { ledger: { rates: unknown; settings: unknown; note: unknown } } } | null>;
+      edit_moduleNamespace(mdmId: string, patch: { details: { ledger?: { rates?: unknown } } }): Promise<{ version: number; details: { ledger: { rates: unknown; settings: unknown; note: unknown } } }>;
+    };
+  };
+  const ctx = createRequestContext(createMemoryDataRuntime({ sandbox: true }), { sandbox: true, moduleId: moduleName });
+  const sent: Array<Record<string, unknown>> = [];
+  const entityApi = ctx.mdm.entity;
+  const create = entityApi.create.bind(entityApi);
+  const update = entityApi.update.bind(entityApi);
+  const get = entityApi.get.bind(entityApi);
+  entityApi.create = async (input) => {
+    sent.push(input.details as Record<string, unknown>);
+    return create(input);
+  };
+  entityApi.update = async (input) => {
+    sent.push(input.patch as Record<string, unknown>);
+    return update(input);
+  };
+  const adapter = new loaded.CompanyAdapter(ctx);
+  const created = await adapter.register_createOrAttach({ name: 'North' }, { legalName: 'North Ltd' });
+  const again = await adapter.read_byId(created.id);
+  assert.ok(again);
+  assert.deepEqual(again.details.ledger.rates, rates);
+  assert.deepEqual(again.details.ledger.settings, { mode: 'a' });
+  assert.equal(again.details.ledger.note, 'n');
+  const added = [...(again.details.ledger.rates as unknown[]), { itemId: 'item-2', amount: '2', currency: 'USD' }];
+  const edited = await adapter.edit_moduleNamespace(created.id, { details: { ledger: { rates: added } } });
+  assert.deepEqual(edited.details.ledger.rates, added);
+  assert.deepEqual(edited.details.ledger.settings, { mode: 'a' });
+  assert.equal(edited.details.ledger.note, 'n');
+  let stale: number | null = again.version;
+  entityApi.get = async (input) => {
+    const found = await get(input);
+    if (stale === null) return found;
+    const version = stale;
+    stale = null;
+    return { ...found, version };
+  };
+  await assert.rejects(
+    adapter.edit_moduleNamespace(created.id, { details: { ledger: { rates: added } } }),
+    (error: unknown) => error instanceof AppError && error.code === 'CONCURRENCY_CONFLICT',
+  );
+  for (const payload of sent) {
+    assert.equal('contacts' in payload, false);
+    assert.equal('relationshipRefs' in payload, false);
+  }
   rmSync(dir, { recursive: true, force: true });
 });
 
