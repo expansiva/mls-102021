@@ -178,7 +178,7 @@ function fieldOf(path: string, field: Record<string, unknown>, owner: string | u
 }
 
 /** `filledBy: module` is `module`. `filledBy: platform` or `system` is `system`. Then the nearest `owner: organization`, then `derived`. The rest is `module`. `owner: platform` and `owner: module` do not change the mark. */
-function writtenByOf(field: Record<string, unknown>, owner: string | undefined): WrittenBy | undefined {
+export function writtenByOf(field: Record<string, unknown>, owner: string | undefined): WrittenBy | undefined {
   if (field.filledBy === 'module') return 'module';
   if (field.filledBy === 'platform' || field.filledBy === 'system') return 'system';
   if (owner === 'organization') return 'organization';

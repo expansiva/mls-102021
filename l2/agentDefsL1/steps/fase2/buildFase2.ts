@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { writtenByOf } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import {
   assemblePort,
@@ -92,7 +93,15 @@ export interface MdmFieldMapEntry {
   from: string;
   to: string;
   required: boolean;
-  type: 'string' | 'number' | 'boolean';
+  /**
+   * Runtime value kind.
+   * `string` | `number` | `boolean`: one scalar leaf.
+   * `list`: a whole `collection` value, stored at its own path.
+   * `object`: a whole object (`fields` without `collection`, or `type: 'object'`), stored at its own path.
+   */
+  type: 'string' | 'number' | 'boolean' | 'list' | 'object';
+  /** The platform writes this value (`writtenBy: system`). Absent when the module writes it. */
+  readOnly?: true;
 }
 
 export interface MdmTargetMap {
@@ -574,25 +583,24 @@ export function mdmFieldMap(moduleName: string, entity: Record<string, unknown>)
     const row = record(raw);
     const children = record(row?.fields);
     if (!children) continue;
+    const owner = typeof row?.owner === 'string' ? row.owner : undefined;
     for (const [name, childRaw] of Object.entries(children)) {
       const child = record(childRaw);
-      if (!child || typeof child.type !== 'string' || child.derived === true) continue;
+      if (!child || child.derived === true) continue;
       if (NOT_WRITE.has(name)) continue;
+      const compound = compoundOf(child);
+      if (!compound && typeof child.type !== 'string') continue;
       const from = `${group}.${name}`;
       const nested = group === moduleName || group === 'general';
       if (nested) {
-        const type = scalarOf(child.type);
-        if (!type) throw new Error(`agentDefsL1: ${from} is stored with a type the runtime map does not name`);
-        fieldMap.push({ from, to: from, required: child.required === true, type });
+        fieldMap.push(mapEntry(child, from, from, owner));
         continue;
       }
       const allowed = group === 'identification' || group === 'base'
         ? sets.identification
         : group === groupName ? subtypeFields : null;
       if (allowed && sets.platform.has(name) && allowed.has(name)) {
-        const type = scalarOf(child.type);
-        if (!type) throw new Error(`agentDefsL1: ${from} is stored with a type the runtime map does not name`);
-        fieldMap.push({ from, to: name, required: child.required === true, type });
+        fieldMap.push(mapEntry(child, from, name, owner));
       } else {
         missingFromRuntime.push(from);
       }
@@ -601,7 +609,23 @@ export function mdmFieldMap(moduleName: string, entity: Record<string, unknown>)
   return { fieldMap, missingFromRuntime };
 }
 
-function scalarOf(type: string): MdmFieldMapEntry['type'] | null {
+/** A `collection` is a list. `fields` without `collection`, or `type: 'object'`, is an object. Scalars stay with `scalarOf`. */
+function compoundOf(child: Record<string, unknown>): 'list' | 'object' | null {
+  if (child.collection === true) return 'list';
+  const hasFields = !!child.fields && typeof child.fields === 'object';
+  if (hasFields || child.type === 'object') return 'object';
+  return null;
+}
+
+function mapEntry(child: Record<string, unknown>, from: string, to: string, owner: string | undefined): MdmFieldMapEntry {
+  const type = compoundOf(child) ?? (typeof child.type === 'string' ? scalarOf(child.type) : null);
+  if (!type) throw new Error(`agentDefsL1: ${from} is stored with a type the runtime map does not name`);
+  const entry: MdmFieldMapEntry = { from, to, required: child.required === true, type };
+  if (writtenByOf(child, owner) === 'system') entry.readOnly = true;
+  return entry;
+}
+
+function scalarOf(type: string): 'string' | 'number' | 'boolean' | null {
   if (type === 'string' || type === 'text' || type === 'uuid' || type === 'date' || type === 'datetime' || type === 'money' || type === 'record' || type === 'enum') return 'string';
   if (type === 'number' || type === 'integer') return 'number';
   if (type === 'boolean') return 'boolean';
