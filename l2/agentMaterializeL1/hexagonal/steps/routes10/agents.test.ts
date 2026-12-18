@@ -58,7 +58,7 @@ function install(project: number, withUsecaseTs: boolean): Record<string, FakeFi
   if (withUsecaseTs) {
     add(`${MODULE}/layer_2_application/usecases`, 'ReadTicket', '.ts', `export async function readTicket(input: { id: string }): Promise<{ id: string }> {\n  void input;\n  return { id: '' };\n}\n`);
   }
-  add(`l2/${MODULE}/web/contracts`, 'desk', '.ts', CONTRACT, 1);
+  add(`${MODULE}/web/contracts`, 'desk', '.ts', CONTRACT, 2);
   add(`${MODULE}/layer_1_external`, 'assembly', '.ts', 'export function authorizeRoute(): string[] { return []; }\n');
   (globalThis as { mls: unknown }).mls = {
     actualProject: project,

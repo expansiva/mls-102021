@@ -13,7 +13,8 @@ import { emitStagePort, emitStagePortsIndex } from '/_102021_/l2/agentMaterializ
 import { routeAccess } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/pageEmitter.js';
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
-import { acceptRoute, promptAlias, promptFor, routePackageText, routeWork, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { infoOfModuleRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
+import { acceptRoute, contractImport, promptAlias, promptFor, routePackageText, routeWork, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('routes10', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
@@ -263,4 +264,52 @@ void test('d1_495 s3: two tsc refusals select reasoning, and the fourth writes t
   const again = await routeWork(io, STAGE_MODULE);
   assert.equal(again.find(row => row.name === 'desk.desk_readTicket')?.pending, false);
   useRealRouteCompiler();
+});
+
+const FLEET = 'manutencaoFrota';
+const FLEET_FIXTURE = join(here, '../../emitters/fixtures/d1497s4');
+const FLEET_ROUTE = 'inicio_motorista.manutencaoFrota_inicio_motorista_listarVeiculosAtribuidos';
+const FLEET_CONTRACT = `l2/${FLEET}/web/contracts/inicio_motorista.defs.ts`;
+
+function fleetRouteFiles(withContract: boolean): Record<string, string> {
+  const stored: Record<string, string> = {
+    [`${FLEET}/layer_1_external/http_controllers/inicio_motorista.defs.ts`]: readFileSync(join(FLEET_FIXTURE, `l1/${FLEET}/layer_1_external/http_controllers/inicio_motorista.defs.ts`), 'utf8'),
+    [`${FLEET}/layer_1_external/auth/authorityMap.defs.ts`]: readFileSync(join(FLEET_FIXTURE, `l1/${FLEET}/layer_1_external/auth/authorityMap.defs.ts`), 'utf8'),
+  };
+  if (withContract) stored[FLEET_CONTRACT] = readFileSync(join(FLEET_FIXTURE, FLEET_CONTRACT), 'utf8');
+  return stored;
+}
+
+void test('d1_497 s7a: l2/ is level 2 and l2abc/ stays on level 1', () => {
+  const contract = infoOfModuleRef(102047, 'l2/x/a.defs.ts');
+  assert.equal(contract.level, 2);
+  assert.equal(contract.folder, 'x');
+  assert.equal(contract.shortName, 'a');
+  const moduleFolder = infoOfModuleRef(102047, 'l2abc/x/a.defs.ts');
+  assert.equal(moduleFolder.level, 1);
+  assert.equal(moduleFolder.folder, 'l2abc/x');
+});
+
+void test('d1_497 s7a: a real route package contains the level-2 contract and routeAccess accepts it', async () => {
+  const stored = fleetRouteFiles(true);
+  const io = memoryIo(stored);
+  const pack = await routePackageText(io, FLEET, FLEET_ROUTE);
+  assert.match(pack, /VeiculoAtribuido/);
+  assert.doesNotThrow(() => routeAccess(stored[FLEET_CONTRACT] ?? '', 'manutencaoFrota.inicio_motorista.listarVeiculosAtribuidos', stored[`${FLEET}/layer_1_external/auth/authorityMap.defs.ts`] ?? ''));
+});
+
+void test('d1_497 s7a: a missing contract is a declared error', async () => {
+  const io = memoryIo(fleetRouteFiles(false));
+  await assert.rejects(() => routePackageText(io, FLEET, FLEET_ROUTE), /the contract l2\/manutencaoFrota\/web\/contracts\/inicio_motorista\.defs\.ts is absent/u);
+  await assert.rejects(() => acceptRoute(io, 102047, FLEET, FLEET_ROUTE, answer('return { ok: true, data: null, error: null };')), /the contract l2\/manutencaoFrota\/web\/contracts\/inicio_motorista\.defs\.ts is absent/u);
+});
+
+void test('d1_497 s7a: contractImport does not duplicate the project prefix', () => {
+  const page = 'l2/desk/web/contracts/desk.defs.ts';
+  assert.equal(contractImport(102047, `_102047_/${page}`), `/_102047_/${page.replace(/\.defs\.ts$/u, '.defs.js')}`);
+  assert.equal(contractImport(102047, `/_102047_/${page}`), `/_102047_/${page.replace(/\.defs\.ts$/u, '.defs.js')}`);
+  assert.equal(contractImport(102047, page), `/_102047_/${page.replace(/\.defs\.ts$/u, '.defs.js')}`);
+  for (const value of [`/_102047_/${page}`, `_102047_/${page}`, page]) {
+    assert.equal(contractImport(102047, value).includes('/_102047_/_102047_/'), false);
+  }
 });

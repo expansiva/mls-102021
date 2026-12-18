@@ -151,21 +151,35 @@ async function kindsOf(io: EndpointsIo, moduleName: string, names: readonly stri
   return kinds;
 }
 
-function contractImport(project: number, contract: string): string {
+/** The stor ref of a contract. `_N_/l2/…` and `/_N_/l2/…` are read as `l2/…`. */
+export function contractReadRef(contract: string): string {
+  return contract.replace(/^\/?_\d+_\/(?=l2\/)/u, '').replace(/^\//u, '');
+}
+
+async function readContractText(io: EndpointsIo, contract: string): Promise<string> {
+  const ref = contractReadRef(contract);
+  const text = await io.read(ref);
+  if (!text) throw new Error(`the contract ${ref} is absent`);
+  return text;
+}
+
+/** Import path of a contract. `_N_/…` gains one leading `/`; `/_…` stays; a ref without `_N_` gains `/_<project>_/`. */
+export function contractImport(project: number, contract: string): string {
   const file = contract.replace(/\.defs\.ts$/u, '.defs.js').replace(/\.ts$/u, '.js');
   if (file.startsWith('/_')) return file;
+  if (/^_\d+_\//u.test(file)) return `/${file}`;
   return `/_${project}_/${file.replace(/^\//u, '')}`;
 }
 
 async function packageOf(io: EndpointsIo, moduleName: string, loaded: LoadedRoute): Promise<string> {
   const declarations: Record<string, string> = {};
   for (const name of loaded.route.usecases) declarations[name] = (await io.read(declarationRef(moduleName, name))) ?? '';
-  const contract = await io.read(loaded.route.contract.replace(/^\/?_?\d+_\/l2\//u, '').replace(/^\//u, ''));
+  const contract = await readContractText(io, loaded.route.contract);
   const authority = (await io.read(`${moduleName}/layer_1_external/auth/authorityMap.defs.ts`)) ?? '';
   return routePackage({
     route: loaded.route,
     page: loaded.page,
-    contractText: contract ?? '',
+    contractText: contract,
     declarations,
     kinds: await kindsOf(io, moduleName, loaded.route.usecases),
     authorityText: authority,
@@ -187,7 +201,7 @@ async function pageSource(io: EndpointsIo, project: number, moduleName: string, 
     if (loaded.page !== page) continue;
     if (!contract) contract = contractImport(project, loaded.route.contract);
     const authority = (await io.read(`${moduleName}/layer_1_external/auth/authorityMap.defs.ts`)) ?? '';
-    const contractText = (await io.read(loaded.route.contract.replace(/^\/?_?\d+_\/l2\//u, '').replace(/^\//u, ''))) ?? '';
+    const contractText = await readContractText(io, loaded.route.contract);
     const access = routeAccess(contractText, loaded.route.route, authority);
     if (extra && loaded.route.function === extra.functionName) {
       bodies.push({ ...extra, access });
@@ -284,7 +298,7 @@ async function siblingFiles(io: EndpointsIo, moduleName: string): Promise<Array<
   const routes = await loadRoutes(io, moduleName);
   const seen = new Set<string>();
   for (const loaded of routes.values()) {
-    const clean = loaded.route.contract.replace(/^\/?_?\d+_\/l2\//u, '').replace(/^\//u, '');
+    const clean = contractReadRef(loaded.route.contract);
     if (seen.has(clean)) continue;
     seen.add(clean);
     const text = await io.read(clean);

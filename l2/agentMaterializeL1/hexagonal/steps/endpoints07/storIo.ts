@@ -8,10 +8,16 @@ import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/step
 
 const DOUBLE_EXTENSIONS = ['.defs.ts', '.test.ts', '.d.ts'];
 
-/** `<module>/layer_1_external/assembly.ts` is a file of the l1; `l4/<module>/access.defs.ts` is one of the l4. A pipeline `.json` keeps its extension. */
+/** Level of a module ref. Only a prefix `l2/` or `l4/` leaves level 1; `l2abc/…` stays on level 1. */
+function levelOfModuleRef(ref: string): { level: number; path: string } {
+  if (ref.startsWith('l4/')) return { level: 4, path: ref.slice('l4/'.length) };
+  if (ref.startsWith('l2/')) return { level: 2, path: ref.slice('l2/'.length) };
+  return { level: 1, path: ref };
+}
+
+/** `<module>/layer_1_external/assembly.ts` is a file of the l1; `l4/<module>/access.defs.ts` is one of the l4; `l2/<module>/web/contracts/…` is one of the l2. A pipeline `.json` keeps its extension. */
 export function infoOfModuleRef(project: number, ref: string): M12FileInfo {
-  const level = ref.startsWith('l4/') ? 4 : 1;
-  const path = level === 4 ? ref.slice('l4/'.length) : ref;
+  const { level, path } = levelOfModuleRef(ref);
   const slash = path.lastIndexOf('/');
   const folder = slash < 0 ? '' : path.slice(0, slash);
   const name = path.slice(slash + 1);
@@ -28,11 +34,11 @@ export function storEndpointsIo(project: number): EndpointsIo {
     read: ref => readOptional(infoOfModuleRef(project, ref)),
     write: async (ref, text) => { await writeText(infoOfModuleRef(project, ref), text); },
     list: async folder => {
-      const level = folder.startsWith('l4/') ? 4 : 1;
-      const where = level === 4 ? folder.slice('l4/'.length) : folder;
+      const { level, path: where } = levelOfModuleRef(folder);
+      const prefix = level === 4 ? 'l4/' : level === 2 ? 'l2/' : '';
       return storEntries()
         .filter(file => file.project === project && file.level === level && file.folder === where && file.extension === '.defs.ts' && file.status !== 'deleted')
-        .map(file => `${level === 4 ? 'l4/' : ''}${where}/${file.shortName}.defs.ts`)
+        .map(file => `${prefix}${where}/${file.shortName}.defs.ts`)
         .sort();
     },
   };

@@ -84,7 +84,7 @@ function put(files: Record<string, FakeFile>, info: M12FileInfo, content: string
 function loadFixture(files: Record<string, FakeFile>): void {
   for (const full of walk(FIXTURE)) {
     const rel = path.relative(FIXTURE, full).split(path.sep).join('/');
-    const level = rel.startsWith('l1/') ? 1 : rel.startsWith('l4/') ? 4 : 0;
+    const level = rel.startsWith('l1/') ? 1 : rel.startsWith('l4/') ? 4 : rel.startsWith('l2/') ? 2 : 0;
     if (!level) continue;
     const info = infoOfRef(`_${PROJECT}_/${rel}`, PROJECT);
     if (!info) throw new Error(`fixture path is not a stor file: ${rel}`);
@@ -93,7 +93,7 @@ function loadFixture(files: Record<string, FakeFile>): void {
 }
 
 function refInfo(ref: string): M12FileInfo | null {
-  if (ref.startsWith('l4/') || ref.startsWith('l1/')) return infoOfRef(ref, PROJECT);
+  if (ref.startsWith('l4/') || ref.startsWith('l2/') || ref.startsWith('l1/')) return infoOfRef(ref, PROJECT);
   return infoOfRef(`l1/${ref}`, PROJECT);
 }
 
