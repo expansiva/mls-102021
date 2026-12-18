@@ -52,6 +52,14 @@ function isDerivedPlan(parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentSte
   return (step.planning?.planId || parentStep.planning?.planId || '').startsWith('derived-');
 }
 
+/** A fan-out child has no `planning`; its plan is the parent's. `stage3-join` and `stage3-join-<n>` are the single writer. */
+function stage3Role(parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep): 'child' | 'join' | null {
+  const plan = step.planning?.planId || parentStep.planning?.planId || '';
+  if (/^stage3-join(?:-\d+)?(?:-again)?$/u.test(plan)) return 'join';
+  if (plan === 'stage3-endpoint' || /^stage3-endpoint-\d+$/u.test(plan)) return 'child';
+  return null;
+}
+
 async function beforePromptStep(
   _agent: IAgentMeta,
   context: mls.msg.ExecutionContext,
@@ -63,7 +71,7 @@ async function beforePromptStep(
   if (step.planning?.planId === 'rebuild' || step.planning?.planId === 'stage') {
     return beforeStage(context, parentStep, step, hookSequential);
   }
-  if (step.planning?.planId === 'stage3-endpoint') return beforeStageEndpoint(context, parentStep, step, hookSequential);
+  if (stage3Role(parentStep, step)) return beforeStageEndpoint(context, parentStep, step, hookSequential, args);
   if (step.planning?.planId === 'stage4-list' || step.planning?.planId === 'stage4-body') return beforeStageCases(context, parentStep, step, hookSequential);
   if (isDerivedPlan(parentStep, step)) return beforeDerived(context, parentStep, step, hookSequential, args);
   if (isFase3Plan(parentStep, step)) {
@@ -93,7 +101,7 @@ async function afterPromptStep(
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
-  if (step.planning?.planId === 'stage3-endpoint') return afterStageEndpoint(context, parentStep, step, hookSequential);
+  if (stage3Role(parentStep, step) === 'child') return afterStageEndpoint(context, parentStep, step, hookSequential);
   if (step.planning?.planId === 'stage4-list' || step.planning?.planId === 'stage4-body') return afterStageCases(context, parentStep, step, hookSequential);
   if (isDerivedPlan(parentStep, step)) return afterDerived(context, parentStep, step, hookSequential);
   if (isFase3Plan(parentStep, step)) {

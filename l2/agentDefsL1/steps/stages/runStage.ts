@@ -71,7 +71,7 @@ export type StageRunner = (request: StageRunRequest) => Promise<StageRunResult>;
 /**
  * Stage 1. The domain writer lives in `runDomain`: code only.
  * Stage 2 lives in `runPorts`: code only.
- * Stage 3 lives in `runEndpoints`: code writes the endpoint defs, then one model step per route.
+ * Stage 3 lives in `runEndpoints`: code writes the endpoint defs, then one fan-out of the routes that still need a call.
  * Stage 4 lives in `runCases`: one list call, then one body call per new use case.
  * Stage 5 lives in `runPersistence`: code only.
  * Stage 6 lives in `runAssembly`: code only.
@@ -181,7 +181,8 @@ export async function beforeStage(
         : await runStage(project, moduleName, Number(body.stage), body.reopen === true, body.redo ?? [], body.keepNext === true, body.improve === true);
     const done = updateStatus(context, parentStep, step, hookSequential, 'completed', outcome.trace);
     // The new step goes in before this one completes: once it completes with nothing pending, the host closes the root step and refuses a child (HTTP 409, measured 16/12).
-    return outcome.modelStep ? [addHookStep(context, outcome.modelStep), done] : [done];
+    const planted = plantStageModel(context, outcome.modelStep);
+    return planted.length ? [...planted, done] : [done];
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', message)];
@@ -647,6 +648,21 @@ function addStep(context: mls.msg.ExecutionContext, step: mls.msg.AIAgentStep): 
     parentStepId: 1,
     step,
   };
+}
+
+/**
+ * Plants the model step. A stage 3 fan-out carries `executionMode` and its join in `nextSteps`;
+ * both have to be intents or the host runs one route and never joins.
+ */
+function plantStageModel(context: mls.msg.ExecutionContext, step: mls.msg.AIAgentStep | undefined): mls.msg.AgentIntent[] {
+  if (!step) return [];
+  const extra = step as mls.msg.AIAgentStep & { executionMode?: mls.msg.ExecutionMode };
+  const joins = (step.nextSteps ?? []).filter((item): item is mls.msg.AIAgentStep =>
+    item.type === 'agent' && !!item.planning?.planId?.startsWith('stage3-join'));
+  const fanStep = { ...step, nextSteps: [] } as mls.msg.AIAgentStep & { executionMode?: mls.msg.ExecutionMode };
+  const fan = addHookStep(context, fanStep);
+  if (extra.executionMode) fan.executionMode = extra.executionMode;
+  return [fan, ...joins.map(item => addHookStep(context, item))];
 }
 
 /** A step added from inside a hook carries the ids of its message and task; only the opening of a command uses blank ids. */

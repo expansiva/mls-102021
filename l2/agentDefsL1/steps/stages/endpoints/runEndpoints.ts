@@ -21,7 +21,7 @@ import {
   type EndpointAnswer,
   type EndpointFacts,
 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
-import { askUnit, planWave, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import { askUnit, MAX_WAVES, planWave, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { IMPROVE_PRIORITIES, type ImproveArtifact, type ImproveContribution, type ImprovePriority } from '/_102035_/l2/solution/improve/types.js';
 import { readImproveStore, writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
 import { improveSuggestionIdForReport } from '/_102035_/l2/solution/improve/model.js';
@@ -33,6 +33,10 @@ export const ENDPOINT_COST_LIMIT = 2;
 export const ENDPOINT_CALL_LIMIT = 40;
 
 const PLAN_ID = 'stage3-endpoint';
+const JOIN_ID = 'stage3-join';
+/** The host runs at most this many routes of one wave at once. A wave may pass the call ceiling by this many calls. */
+const MAX_PARALLEL = 10;
+
 
 interface EndpointJob {
   project: number;
@@ -148,7 +152,7 @@ function canonicalRoute(name: string, ids: readonly string[], moduleName: string
   throw new Error(`unknown route ${name}`);
 }
 
-/** Stage 3 runner. Writes the endpoint defs, then opens one model step per route that still needs one. */
+/** Stage 3 runner. Writes the endpoint defs, then opens one fan-out of the routes that still need a call, and the join that writes the shared state. */
 export async function runEndpointsStage3(request: StageRunRequest): Promise<StageRunResult> {
   const loaded = await loadModule(request.project, request.moduleName);
   const ids = loaded.plan.routes.map(route => route.routeId);
@@ -191,6 +195,11 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
       continue;
     }
     await deleteRouteFile(request.project, request.moduleName, route.routeId);
+    // A kept row goes back to the queue (the signature moved, or the route was refused or failed). The old tries do not count again; the cost stays.
+    if (kept) {
+      kept.calls = 0;
+      kept.attempts = [];
+    }
     queue.push(route.routeId);
   }
   const answers = await answersFor(request.project, request.moduleName, loaded.plan, new Set(done));
@@ -201,15 +210,12 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
     queue,
     notes: mergeNotes(prior?.notes ?? [], loaded.plan.routes.flatMap(route => route.divergences)),
   });
-  const next = queue[0];
-  const job: EndpointJob | undefined = next
-    ? { project: request.project, module: request.moduleName, unit: next, attempt: 1, cost: 0, errors: [], previousAnswer: '', queue }
-    : undefined;
+  const prompt = JSON.stringify({ project: request.project, module: request.moduleName, queue });
   return {
     files,
     units: loaded.plan.routes.map(route => route.routeId),
     finishedUnits: done,
-    ...(job ? { modelStep: endpointStep(job) } : {}),
+    ...(queue.length ? { modelStep: stageFan(prompt, PLAN_ID, queue, stageJoin(prompt, JOIN_ID, PLAN_ID)) } : {}),
   };
 }
 
@@ -219,9 +225,13 @@ export async function beforeStageEndpoint(
   parentStep: mls.msg.AIAgentStep,
   step: mls.msg.AIAgentStep,
   hookSequential: number,
+  args?: string,
 ): Promise<mls.msg.AgentIntent[]> {
+  const joinWave = stage3JoinWave(step.planning?.planId || '');
+  if (joinWave !== null) return openNextWave(context, parentStep, step, hookSequential, joinWave);
   try {
-    const job = parseJob(step.prompt || '');
+    const job = await jobOf(parentStep, step, args);
+    if (!job) return [updateStatus(context, parentStep, step, hookSequential, 'completed', 'Stage 3 fan-out has no route on this step.')];
     const stopped = await guardCall(context, parentStep, step, hookSequential, job);
     if (stopped) return stopped;
     const file = await readRouteFile(job.project, job.module, job.unit);
@@ -245,7 +255,9 @@ export async function afterStageEndpoint(
 ): Promise<mls.msg.AgentIntent[]> {
   let job: EndpointJob;
   try {
-    job = parseJob(step.prompt || '');
+    const parsed = await jobOf(parentStep, step);
+    if (!parsed) return [updateStatus(context, parentStep, step, hookSequential, 'failed', 'Stage 3 fan-out has no route on this step.')];
+    job = parsed;
   } catch (error) {
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', error instanceof Error ? error.message : String(error))];
   }
@@ -275,15 +287,7 @@ export async function afterStageEndpoint(
         raw: JSON.stringify(parsed.answer),
         improveAttempt: file?.improveAttempt,
       });
-      const rest = job.queue.filter(name => name !== route.routeId);
-      if (!rest.length) {
-        return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${route.routeId}. Stage 3 of ${job.module} is closed.`)];
-      }
-      const next = endpointStep({ ...job, unit: rest[0] ?? '', attempt: 1, cost: 0, errors: [], previousAnswer: '', queue: rest });
-      return [
-        addStep(context, parentStep.stepId, next),
-        updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${route.routeId}. Next: ${rest[0]}.`),
-      ];
+      return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${route.routeId}.`)];
     }
     const calls = file?.calls ?? job.attempt;
     const attempts = (file?.attempts.length ?? 0) + 1;
@@ -301,14 +305,8 @@ export async function afterStageEndpoint(
       raw: rawAnswerText(step),
       improveAttempt: file?.improveAttempt,
     });
-    if (!verdict.ask) {
-      return [updateStatus(context, parentStep, step, hookSequential, 'failed', `failed:\n${errors.join('\n')}`)];
-    }
-    const next = endpointStep({ ...job, attempt: job.attempt + 1, cost: job.cost + spent, errors, previousAnswer: rawAnswerText(step) });
-    return [
-      addStep(context, parentStep.stepId, next),
-      updateStatus(context, parentStep, step, hookSequential, 'completed', `Repair ${job.attempt}: ${errors.join(' | ')}`),
-    ];
+    const trace = verdict.ask ? `Repair ${job.attempt}: ${errors.join(' | ')}` : `failed:\n${errors.join('\n')}`;
+    return [updateStatus(context, parentStep, step, hookSequential, 'completed', trace)];
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', message)];
@@ -483,7 +481,7 @@ export interface EndpointJoinResult {
  * `stages.json` once, and the Improve gaps of newly accepted routes one route at a time.
  * The ceiling is checked here, before the next wave. A wave already opened is not cut, so it may pass the call ceiling by up to 10 calls.
  */
-export async function joinStageEndpoints(project: number, moduleName: string, taskId: string): Promise<EndpointJoinResult> {
+export async function joinStageEndpoints(project: number, moduleName: string, taskId: string, wave = 1): Promise<EndpointJoinResult> {
   const loaded = await loadModule(project, moduleName);
   const report = await readReport(project, moduleName);
   const files = await readRouteFiles(project, moduleName, loaded.plan.routes.map(route => route.routeId));
@@ -555,8 +553,10 @@ export async function joinStageEndpoints(project: number, moduleName: string, ta
       : `calls ${taskCalls} reached the limit ${ENDPOINT_CALL_LIMIT}`;
   } else {
     const room = Math.max(0, ENDPOINT_CALL_LIMIT - taskCalls);
-    const planned = planWave(waveUnits, { wave: 1, room });
-    if (planned.kind === 'repair') {
+    const planned = planWave(waveUnits, { wave, room, maxWaves: MAX_WAVES });
+    if (planned.kind === 'ceiling') {
+      stopped = `wave ceiling ${MAX_WAVES}: still open: ${planned.open.join(', ')}`;
+    } else if (planned.kind === 'repair') {
       next = planned.run.map(name => {
         const file = files.get(name);
         return { unit: name, attempt: (file?.attempts.length ?? 0) + 1, errors: file?.errors ?? [], previousAnswer: file?.raw ?? '' };
@@ -632,7 +632,7 @@ async function preparePrompt(
   const route = loaded.plan.routes.find(item => item.routeId === job.unit);
   if (!route) throw new Error(`runEndpoints: ${job.module} has no route ${job.unit}`);
   const system = await readAgentText('agentDefsL1/steps/stages/endpoints', 'promptStageEndpoint', '.md');
-  return [promptReady(context, parentStep, step, hookSequential, system.trim(), humanPrompt(route, loaded, job))];
+  return [promptReady(context, parentStep, step, hookSequential, system.trim(), humanPrompt(route, loaded, job), job.unit)];
 }
 
 function humanPrompt(route: EndpointRoutePlan, loaded: Loaded, job: EndpointJob): string {
@@ -717,37 +717,109 @@ function blankReport(moduleName: string, report: EndpointReport | null): Endpoin
   };
 }
 
-function endpointStep(job: EndpointJob): mls.msg.AIAgentStep {
+/** `stage3-join`, `stage3-join-<wave>` and the same ids with `-again`. A fan-out child is not a join. */
+function stage3JoinWave(plan: string): number | null {
+  const match = /^stage3-join(?:-(\d+))?(?:-again)?$/u.exec(plan);
+  if (!match) return null;
+  return match[1] ? Number(match[1]) : 1;
+}
+
+/** The join of one wave. Opens the next fan-out only for routes still in repair, until the round settles or a ceiling holds it. */
+async function openNextWave(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+  wave: number,
+): Promise<mls.msg.AgentIntent[]> {
+  const raw: unknown = JSON.parse(step.prompt || parentStep.prompt || '{}');
+  const body = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as { project?: unknown; module?: unknown } : {};
+  const project = Number(body.project);
+  const moduleName = typeof body.module === 'string' ? body.module : '';
+  if (!moduleName || !Number.isInteger(project) || project <= 0) {
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', 'Stage 3 join needs module and project.')];
+  }
+  const joined = await joinStageEndpoints(project, moduleName, context.task?.PK || '', wave);
+  if (joined.stopped || joined.next.length === 0) {
+    return [updateStatus(context, parentStep, step, hookSequential, 'completed', joined.stopped ?? `Stage 3 of ${moduleName} is settled.`)];
+  }
+  const nextWave = wave + 1;
+  const args = joined.next.map(item => item.unit);
+  const prompt = JSON.stringify({ project, module: moduleName, queue: args });
+  const fanId = `${PLAN_ID}-${nextWave}`;
+  return [
+    { ...addStep(context, parentStep.stepId, fanoutStep(prompt, fanId, args.length)), executionMode: { type: 'parallel', args, maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
+    addStep(context, parentStep.stepId, stageJoin(prompt, `${JOIN_ID}-${nextWave}`, fanId)),
+    updateStatus(context, parentStep, step, hookSequential, 'completed', `Repair: ${args.join(', ')}`),
+  ];
+}
+
+function fanoutStep(prompt: string, planId: string, total: number): mls.msg.AIAgentStep {
+  return {
+    type: 'agent',
+    stepId: 0,
+    interaction: { input: [{ type: 'system', content: '<!-- modelType: agent -->' }], cost: 0, trace: [`queued ${total} routes with maxParallel=${MAX_PARALLEL}`], payload: null },
+    stepTitle: 'stage3 endpoints',
+    status: 'in_progress',
+    nextSteps: [],
+    agentName: 'agentDefsL1',
+    prompt,
+    rags: [],
+    onFailure: 'continue',
+    progress: { total, completed: 0, failed: 0, templateTitle: 'stage3 endpoints' },
+    planning: { planId, dependsOn: [], executionMode: 'parallel_dynamic', executionHost: 'client' },
+  } as unknown as mls.msg.AIAgentStep;
+}
+
+function stageJoin(prompt: string, planId: string, dependsOn: string): mls.msg.AIAgentStep {
   return {
     type: 'agent',
     stepId: 0,
     interaction: null,
-    stepTitle: PLAN_ID,
-    status: 'waiting_human_input',
+    stepTitle: 'stage3 join',
+    status: 'waiting_dependency',
     nextSteps: [],
     agentName: 'agentDefsL1',
-    prompt: JSON.stringify(job),
+    prompt,
     rags: [],
-    onFailure: 'wait_after_prompt',
-    planning: { planId: PLAN_ID, dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+    planning: { planId, dependsOn: dependsOn ? [dependsOn] : [], executionMode: 'sequential', executionHost: 'client' },
   } as mls.msg.AIAgentStep;
 }
 
-function parseJob(prompt: string): EndpointJob {
-  const parsed: unknown = JSON.parse(String(prompt || ''));
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Endpoint step prompt must be a JSON object.');
-  const raw = parsed as Record<string, unknown>;
-  const moduleName = typeof raw.module === 'string' ? raw.module : '';
-  const unit = typeof raw.unit === 'string' ? raw.unit : '';
-  const project = Number(raw.project);
-  const attempt = Number(raw.attempt);
-  const cost = Number(raw.cost);
-  const errors = Array.isArray(raw.errors) ? raw.errors.filter((item): item is string => typeof item === 'string') : [];
-  const previousAnswer = typeof raw.previousAnswer === 'string' ? raw.previousAnswer : '';
-  const queue = Array.isArray(raw.queue) ? raw.queue.filter((item): item is string => typeof item === 'string') : [];
-  if (!moduleName || !unit || !Number.isInteger(project) || project <= 0) throw new Error('Endpoint step prompt needs module, unit and project.');
-  if (!Number.isInteger(attempt) || attempt < 1) throw new Error('Endpoint step prompt needs attempt.');
-  return { project, module: moduleName, unit, attempt, cost: Number.isFinite(cost) ? cost : 0, errors, previousAnswer, queue };
+/** Fan-out step returned by the runner: the parallel mode sits on the step until `beforeStage` copies it onto the intent, and the join is the first next step. */
+function stageFan(prompt: string, planId: string, args: readonly string[], join: mls.msg.AIAgentStep): mls.msg.AIAgentStep {
+  const step = fanoutStep(prompt, planId, args.length) as mls.msg.AIAgentStep & { executionMode?: mls.msg.ExecutionMode };
+  step.executionMode = { type: 'parallel', args: [...args], maxParallel: MAX_PARALLEL };
+  step.nextSteps = [join];
+  return step;
+}
+
+/** A fan-out child is `args`, a prompt that names `unit`, or a bare route id. The parent fan-out step carries the shared JSON and names no route. */
+async function jobOf(parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, args?: string): Promise<EndpointJob | null> {
+  const own = readPromptBody(step.prompt || '');
+  const shared = readPromptBody(parentStep.prompt || '') ?? own;
+  if (!shared) throw new Error('Endpoint step prompt must be a JSON object.');
+  const bare = (step.prompt || '').trim();
+  const unit = args?.trim() || (typeof own?.unit === 'string' ? own.unit : '') || (bare.startsWith('{') ? '' : bare);
+  if (!unit) return null;
+  const moduleName = typeof shared.module === 'string' ? shared.module : '';
+  const project = Number(shared.project);
+  if (!moduleName || !Number.isInteger(project) || project <= 0) throw new Error('Endpoint step prompt needs module and project.');
+  const file = await readRouteFile(project, moduleName, unit);
+  const repair = file?.gate === 'refused';
+  const attempt = repair ? file.attempts.length + 1 : Number(own?.attempt ?? 1);
+  const errors = repair ? file.errors : Array.isArray(own?.errors) ? own.errors.filter((item): item is string => typeof item === 'string') : [];
+  const previousAnswer = repair ? file.raw : typeof own?.previousAnswer === 'string' ? own.previousAnswer : '';
+  const queue = Array.isArray(shared.queue) ? shared.queue.filter((item): item is string => typeof item === 'string') : [];
+  const cost = typeof own?.cost === 'number' ? own.cost : 0;
+  return { project, module: moduleName, unit, attempt: Number.isInteger(attempt) && attempt >= 1 ? attempt : 1, cost, errors, previousAnswer, queue };
+}
+
+function readPromptBody(prompt: string): Record<string, unknown> | null {
+  if (!prompt.startsWith('{')) return null;
+  const parsed: unknown = JSON.parse(prompt);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  return parsed as Record<string, unknown>;
 }
 
 function modelOf(step: mls.msg.AIAgentStep): string {
@@ -991,11 +1063,12 @@ function promptReady(
   hookSequential: number,
   systemPrompt: string,
   humanPromptText: string,
+  routeId: string,
 ): mls.msg.AgentIntentPromptReady {
   requireDefsSystemPrompt(step.agentName || 'agentDefsL1', systemPrompt);
   return {
     type: 'prompt_ready',
-    args: step.prompt || '',
+    args: routeId,
     messageId: context.message.orderAt,
     threadId: context.message.threadId,
     taskId: context.task?.PK || '',
