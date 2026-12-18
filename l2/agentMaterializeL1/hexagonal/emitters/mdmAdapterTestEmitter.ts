@@ -8,11 +8,14 @@
 
 import type { AdapterFunction, L1AdapterDef, MdmFieldMapEntry } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
 export interface MdmAdapterTestEmitInput {
   adapter: L1AdapterDef;
   fields: readonly PortField[];
   project: number;
+  /** Folder of the adapter `.defs.ts`. The test is written there. */
+  folder?: string;
 }
 
 export interface MdmAdapterTestEmit {
@@ -60,6 +63,7 @@ export function emitMdmAdapterTest(input: MdmAdapterTestEmitInput): MdmAdapterTe
     construct: `new ${entity}Adapter(ctx)`,
     extraImports: [`import { ${entity}Adapter } from './${entity}Adapter.js';`],
     roleDetails: roleDetailsFor(input.adapter.data.fieldMap ?? []),
+    folder: input.folder,
   }) + '\n' + HELPERS + '\n\n' + body + '\n';
   return { source, pending, testCount: countTests(source) };
 }
@@ -87,6 +91,7 @@ export function emitMdmRecordAdapterTest(input: MdmAdapterTestEmitInput): MdmAda
     construct: `new ${entity}Adapter(null as never, ctx)`,
     extraImports: [`import { ${entity}Adapter } from './${entity}Adapter.js';`],
     roleDetails: roleDetailsFor(target?.fieldMap ?? []),
+    folder: input.folder,
   }) + '\n' + HELPERS + '\n\n' + body + '\n';
   return { source, pending, testCount: countTests(source) };
 }
@@ -100,11 +105,12 @@ interface FileHeaderInput {
   extraImports: string[];
   /** Flat runtime keys the entity needs to be readable by the adapter translator (required fieldMap entries). */
   roleDetails: string;
+  folder?: string;
 }
 
 function fileHeader(input: FileHeaderInput): string {
   return [
-    `/// <mls fileReference="_${input.project}_/l1/${input.moduleName}/layer_1_external/adapters/${input.shortName}" enhancement="_blank"/>`,
+    `/// <mls fileReference="_${input.project}_/l1/${input.moduleName}/${adapterRelFolder(input.moduleName, input.folder)}/${input.shortName}" enhancement="_blank"/>`,
     `import assert from 'node:assert/strict';`,
     `import { randomBytes } from 'node:crypto';`,
     `import test from 'node:test';`,

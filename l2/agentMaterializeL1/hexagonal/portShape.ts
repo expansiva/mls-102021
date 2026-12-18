@@ -39,6 +39,28 @@ export function fieldsFromDomainText(text: string): PortField[] {
   return fields;
 }
 
+/**
+ * Relative folder of an adapter file, taken from where its `.defs.ts` is stored.
+ * `ledger/layer_1_external/persistence` and `layer_1_external/persistence` both yield `layer_1_external/persistence`.
+ * With no folder (an emitter test that has no def), the older place remains `layer_1_external/adapters`.
+ */
+export function adapterRelFolder(moduleName: string, storedFolder?: string): string {
+  if (!storedFolder) return 'layer_1_external/adapters';
+  const prefix = `${moduleName}/`;
+  return storedFolder.startsWith(prefix) ? storedFolder.slice(prefix.length) : storedFolder;
+}
+
+/** `path.join` arguments from `fromDir` to `toDir`, already quoted (`'..', 'persistence'` or `'.'`). */
+export function quotedRelPath(fromDir: string, toDir: string): string {
+  const from = fromDir.split('/').filter(Boolean);
+  const to = toDir.split('/').filter(Boolean);
+  let shared = 0;
+  while (shared < from.length && shared < to.length && from[shared] === to[shared]) shared += 1;
+  const parts = [...Array<string>(from.length - shared).fill('..'), ...to.slice(shared)];
+  if (parts.length === 0) return "'.'";
+  return parts.map(part => `'${part}'`).join(', ');
+}
+
 /** `_9002_/l1/<module>/layer_3_domain/entities/Ticket.defs.ts` → folder + short name under l1. */
 export function entityDefLocation(entityDef: string): { folder: string; shortName: string } | null {
   const match = /^_\d+_\/l1\/(.+)\/([^/]+)\.defs\.ts$/u.exec(entityDef);

@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.ts" enhancement="_blank"/>
 
 import { STAGE_PORT_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
+import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { assemblyDefRef, checkAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
 import type { AssemblyDerived, AssemblyInput, AssemblyPortFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { derivedDependencyStop } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
@@ -25,6 +26,14 @@ export function parseDefsText(text: string): unknown {
 
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {});
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/** Adapter defs of the module, in the folder where each `.defs.ts` is stored. */
+export async function adapterDefRefs(reader: Pick<ModuleReader, 'list'>, moduleName: string): Promise<string[]> {
+  return [...new Set([
+    ...(await reader.list(`${moduleName}/layer_1_external/adapters`)),
+    ...(await reader.list(`${moduleName}/layer_1_external/persistence`)),
+  ])].filter(ref => ref.endsWith('Adapter.defs.ts')).sort();
+}
 
 /**
  * d1_477 s2ccb r1. The computed derived fields of the module, read from its `l1Derived` defs.
@@ -87,11 +96,7 @@ export async function loadAssemblyInput(reader: ModuleReader, project: number, m
   const integration = record(parseDefsText((await reader.read(integrationRef)) ?? ''));
   const grantRows = Array.isArray(access.grants) ? access.grants.map(record) : [];
   const outbound = (Array.isArray(integration.outbound) ? integration.outbound.map(record) : []).filter(item => item.kind === 'event');
-  // The adapter defs of the stage format are in `persistence`; the older path keeps `adapters`.
-  const adapterRefs = [...new Set([
-    ...(await reader.list(`${moduleName}/layer_1_external/adapters`)),
-    ...(await reader.list(`${moduleName}/layer_1_external/persistence`)),
-  ])].filter(ref => ref.endsWith('Adapter.defs.ts'));
+  const adapterRefs = await adapterDefRefs(reader, moduleName);
   const errors = checkAssemblyDef(def, moduleName, {
     adapterDefs: adapterRefs,
     grantIds: grantRows.map(item => text(item.grantId)).filter(Boolean),
@@ -101,7 +106,7 @@ export async function loadAssemblyInput(reader: ModuleReader, project: number, m
   if (!accessRef || (await reader.read(accessRef)) === null) errors.push(`access ${accessRef || '(none)'} does not exist`);
   if (!integrationRef || (await reader.read(integrationRef)) === null) errors.push(`integration ${integrationRef || '(none)'} does not exist`);
   if (errors.length) return { input: null, errors };
-  const entities: Array<{ entityId: string; family: 'tdm' | 'ddm' | 'mdm' }> = [];
+  const entities: Array<{ entityId: string; family: 'tdm' | 'ddm' | 'mdm'; folder: string }> = [];
   for (const ref of row.adapters as string[]) {
     const adapter = record(record(parseDefsText((await reader.read(ref)) ?? '')).data);
     const entityId = text(adapter.entityId);
@@ -110,7 +115,8 @@ export async function loadAssemblyInput(reader: ModuleReader, project: number, m
     const portRef = `${moduleName}/layer_2_application/ports/${entityId}Port.defs.ts`;
     const portDef = record(parseDefsText((await reader.read(portRef)) ?? ''));
     const domainType = portDef.schemaVersion === STAGE_PORT_SCHEMA;
-    entities.push({ entityId, family, ...(domainType ? { domainType: true as const } : {}) });
+    const stored = ref.replace(/\/[^/]+\.defs\.ts$/u, '');
+    entities.push({ entityId, family, folder: adapterRelFolder(moduleName, stored), ...(domainType ? { domainType: true as const } : {}) });
   }
   const grants = (row.grants as string[]).map(grantId => {
     const found = grantRows.find(item => text(item.grantId) === grantId);

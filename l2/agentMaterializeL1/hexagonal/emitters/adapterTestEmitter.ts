@@ -10,6 +10,7 @@
 
 import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { adapterRelFolder, quotedRelPath } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
 export interface AdapterTestEmitInput {
   adapter: L1AdapterDef;
@@ -19,6 +20,8 @@ export interface AdapterTestEmitInput {
   project: number;
   /** Stage port: the row type is the domain entity, not `<Entity>Record` on the port. */
   domainType?: boolean;
+  /** Folder of the adapter `.defs.ts`. The test and the adapter `.ts` are written there. */
+  folder?: string;
 }
 
 export function shouldWriteAdapterTest(presence: { adapterTsExists: boolean; testTsExists: boolean }): boolean {
@@ -42,8 +45,10 @@ export function emitAdapterTest(input: AdapterTestEmitInput): string {
   const columns = input.table.data.columns.map(column => column.name);
   const functions = input.adapter.data.functions.filter(fn => fn.capability !== 'read.mdmRecord');
   const body = functions.map(fn => renderTest(fn, entity, record, leaves)).join('\n\n');
+  const folder = adapterRelFolder(moduleName, input.folder);
+  const tableWalk = quotedRelPath(folder, 'layer_1_external/persistence');
   return [
-    `/// <mls fileReference="_${input.project}_/l1/${moduleName}/layer_1_external/adapters/${entity}Adapter.test.ts" enhancement="_blank"/>`,
+    `/// <mls fileReference="_${input.project}_/l1/${moduleName}/${folder}/${entity}Adapter.test.ts" enhancement="_blank"/>`,
     `import assert from 'node:assert/strict';`,
     `import { randomBytes } from 'node:crypto';`,
     `import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';`,
@@ -58,7 +63,7 @@ export function emitAdapterTest(input: AdapterTestEmitInput): string {
     `import { buildCreateIndexSql, buildCreateTableSql } from '/_102034_/l1/server/layer_1_external/persistence/schemaBootstrap.js';`,
     `import { loadResolvedTableDefinitions, resetResolvedTableDefinitionsCache } from '/_102034_/l1/server/layer_1_external/persistence/registry.js';`,
     `import { AppError, type RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`,
-    `import { ${entity}Adapter } from '/_${input.project}_/l1/${moduleName}/layer_1_external/adapters/${entity}Adapter.js';`,
+    `import { ${entity}Adapter } from '/_${input.project}_/l1/${moduleName}/${folder}/${entity}Adapter.js';`,
     input.domainType
       ? `import type { ${entity} } from '/_${input.project}_/l1/${moduleName}/layer_3_domain/entities/${entity}.js';`
       : `import type { ${record} } from '/_${input.project}_/l1/${moduleName}/layer_2_application/ports/${entity}Port.js';`,
@@ -79,7 +84,7 @@ export function emitAdapterTest(input: AdapterTestEmitInput): string {
     `let sqlTable = '';`,
     `let adapter: ${entity}Adapter;`,
     '',
-    HELPERS.replaceAll('AdapterPlaceholder', `${entity}Adapter`),
+    HELPERS.replaceAll('AdapterPlaceholder', `${entity}Adapter`).replace('/*TABLE_WALK*/', tableWalk),
     '',
     body,
     '',
@@ -197,7 +202,7 @@ async function open(): Promise<void> {
     projectsDir = mkdtempSync(path.join(tmpdir(), 'l1f2-projects-'));
     const persistence = path.join(projectsDir, 'mls-' + PROJECT_ID, 'l1', MODULE_ID, 'layer_1_external', 'persistence');
     mkdirSync(persistence, { recursive: true });
-    const sourceDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'persistence');
+    const sourceDir = path.join(path.dirname(fileURLToPath(import.meta.url)), /*TABLE_WALK*/);
     for (const name of readdirSync(sourceDir)) {
       if (!name.endsWith('Table.ts') || name.endsWith('.defs.ts') || name.includes('.test.')) continue;
       writeFileSync(path.join(persistence, name), readFileSync(path.join(sourceDir, name), 'utf8'));

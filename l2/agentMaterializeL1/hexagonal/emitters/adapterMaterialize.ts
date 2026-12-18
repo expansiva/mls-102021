@@ -13,6 +13,7 @@ import ts from 'typescript';
 import { filledDerivedLeaves } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
 
 import type { AdapterFunction, L1AdapterDef, L1TableDef, MdmFieldMapEntry, TableColumn } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { repositoryNameOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 
 const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -682,6 +683,8 @@ export function joinAdapter(
   portSources: ReadonlyMap<string, string> = new Map(),
   /** Domain entity `.ts` by entity id, when the port no longer declares `<Entity>Record`. */
   entitySources: ReadonlyMap<string, string> = new Map(),
+  /** Folder of the adapter `.defs.ts` (`<module>/layer_1_external/persistence` or the relative folder). */
+  defFolder?: string,
 ): JoinResult {
   const missing = adapter.data.functions.filter(fn => !bodies.has(fn.function)).map(fn => fn.function);
   if (missing.length > 0) return { missing };
@@ -689,7 +692,7 @@ export function joinAdapter(
   const record = `${entity}Record`;
   const domain = usesDomainEntityTypes(entity, portSources);
   const typeName = domain ? entity : record;
-  const folder = `${adapter.moduleName}/layer_1_external/adapters`;
+  const folder = `${adapter.moduleName}/${adapterRelFolder(adapter.moduleName, defFolder)}`;
   const rendered = adapter.data.functions.map(fn => bodies.get(fn.function) ?? '');
   const translators = translatorMethods(adapter, portSources, entitySources);
   const shown = domain ? rendered.map(dropRecordSuffix) : rendered;

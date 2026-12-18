@@ -2,7 +2,7 @@
 
 // d1_495 s5c. MDM rows a required foreign key of a module table points at. Written by code, before the table fan-out. Person stays out.
 
-import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
+import { adapterDefRefs, parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { readOptional } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { ACTOR_SEED_AT, buildMdmSeedRows, columnsOfRepository, mdmColumnDefaults, stableUuid } from '/_102021_/l2/agentMaterializeL1/helpers/mdmSeedRows.js';
@@ -105,7 +105,7 @@ function fillObject(node: Record<string, unknown>): Record<string, unknown> | un
 }
 
 async function adaptersOf(io: EndpointsIo, moduleName: string): Promise<MdmAdapter[]> {
-  const refs = (await io.list(`${moduleName}/layer_1_external/persistence`)).filter(ref => ref.endsWith('Adapter.defs.ts')).sort();
+  const refs = await adapterDefRefs(io, moduleName);
   const adapters: MdmAdapter[] = [];
   for (const ref of refs) {
     const data = record(record(parseDefsText((await io.read(ref)) ?? '')).data);

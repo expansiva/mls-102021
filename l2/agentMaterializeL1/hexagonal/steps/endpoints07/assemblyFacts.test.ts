@@ -31,7 +31,10 @@ function reader(patch: Record<string, string | null> = {}, list: string[] = ADAP
 void test('d1_477 s1c: the materialization reads the assembly def and follows what it points: family and entity from the adapter def, actor and scope from the access, the entity of the event from the integration', async () => {
   const { input, errors } = await loadAssemblyInput(reader(), 9002, 'library');
   assert.deepEqual(errors, []);
-  assert.deepEqual(input?.entities, [{ entityId: 'Book', family: 'tdm' }, { entityId: 'Member', family: 'mdm' }]);
+  assert.deepEqual(input?.entities, [
+    { entityId: 'Book', family: 'tdm', folder: 'layer_1_external/adapters' },
+    { entityId: 'Member', family: 'mdm', folder: 'layer_1_external/adapters' },
+  ]);
   assert.deepEqual(input?.grants, [{ grantId: 'browse', actorRef: 'reader', scopeMode: 'organization' }, { grantId: 'myLoans', actorRef: 'member', scopeMode: 'own' }]);
   assert.deepEqual(input?.events, [{ eventId: 'bookLent', entityId: 'Book' }]);
 });

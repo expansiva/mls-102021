@@ -38,7 +38,7 @@ import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitt
 import { emitMdmAdapterTest, emitMdmRecordAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmAdapterTestEmitter.js';
 import { emitTable, shouldWriteTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 import type { L1PortDef, PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
-import { entityDefLocation, fieldsFromDomainText, isStagePortValue, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
+import { adapterRelFolder, entityDefLocation, fieldsFromDomainText, isStagePortValue, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import type { M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { readOptional, removeStorFile, sha256Text, storExists, writeText, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
@@ -811,6 +811,8 @@ interface CompileRequest {
   project: number;
   moduleName: string;
   artifactId: string;
+  /** Folder of the adapter `.defs.ts`. */
+  defFolder: string;
 }
 
 const COMPILE_ERROR = /^(.+)\((\d+),(\d+)\): error TS\d+:/u;
@@ -859,7 +861,7 @@ async function compileJoinedReal(source: string, request: CompileRequest): Promi
   const siblings = await siblingSources(request.project, request.moduleName);
   return compileAdapterTree({
     moduleName: request.moduleName,
-    adapterRel: `layer_1_external/adapters/${request.artifactId}.ts`,
+    adapterRel: `${adapterRelFolder(request.moduleName, request.defFolder)}/${request.artifactId}.ts`,
     source,
     siblings,
   });
@@ -984,7 +986,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
       const text = await readOptional({ project, level: 1, folder: `${moduleName}/layer_3_domain/entities`, shortName: target.entityId, extension: '.ts' });
       if (text) entities.set(target.entityId, text);
     }
-    const joined = joinAdapter(adapter, bodies, project, ports, entities);
+    const joined = joinAdapter(adapter, bodies, project, ports, entities, unit.def.folder);
     if ('missing' in joined) {
       for (const name of joined.missing) missing.push(functionArg(adapter.artifactId, name));
       await writeUnitStatus(project, moduleName, {
@@ -993,7 +995,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
       });
       continue;
     }
-    const compiler = await compileJoined(joined.source, { project, moduleName, artifactId: adapter.artifactId });
+    const compiler = await compileJoined(joined.source, { project, moduleName, artifactId: adapter.artifactId, defFolder: unit.def.folder });
     const hits = parseCompileErrors(compiler);
     if (!compiler.trim()) {
       if (refreshThis && (await readOptional(unit.output)) === joined.source) {
@@ -1083,7 +1085,7 @@ export async function adapterTestDryLines(project: number, moduleName: string, u
       continue;
     }
     const source = await tdmAdapterTestSource(project, moduleName, units, adapter);
-    const testInfo = adapterTestInfo(project, adapter);
+    const testInfo = adapterTestInfo(project, adapter, unit.def.folder);
     const current = storExists(testInfo) ? await readOptional(testInfo) : null;
     lines.push(!source || source === current ? `${name}: kept` : `${name}: would redo: ${rewriteMoved ? 'the test moved' : 'the def moved'}`);
   }
@@ -1102,11 +1104,11 @@ export async function adapterTestDryLines(project: number, moduleName: string, u
     const loaded = await readPortFields(project, moduleName, adapter.data.entityId);
     const source = loaded
       ? (mdm
-        ? emitMdmAdapterTest({ adapter, fields: loaded.fields, project }).source
-        : emitMdmRecordAdapterTest({ adapter, fields: loaded.fields, project }).source)
+        ? emitMdmAdapterTest({ adapter, fields: loaded.fields, project, folder: unit.def.folder }).source
+        : emitMdmRecordAdapterTest({ adapter, fields: loaded.fields, project, folder: unit.def.folder }).source)
       : null;
     const testInfo: M12FileInfo = {
-      project, level: 1, folder: `${adapter.moduleName}/layer_1_external/adapters`,
+      project, level: 1, folder: unit.def.folder,
       shortName: mdm ? `${adapter.data.entityId}Adapter` : `${adapter.data.entityId}AdapterMdmRecord`,
       extension: '.test.ts',
     };
@@ -1161,9 +1163,9 @@ async function readPortFields(project: number, moduleName: string, entityId: str
   return { stage: false, fields };
 }
 
-function adapterTestInfo(project: number, adapter: L1AdapterDef): M12FileInfo {
+function adapterTestInfo(project: number, adapter: L1AdapterDef, folder: string): M12FileInfo {
   return {
-    project, level: 1, folder: `${adapter.moduleName}/layer_1_external/adapters`, shortName: `${adapter.data.entityId}Adapter`, extension: '.test.ts',
+    project, level: 1, folder, shortName: `${adapter.data.entityId}Adapter`, extension: '.test.ts',
   };
 }
 
@@ -1178,7 +1180,8 @@ async function tdmAdapterTestSource(project: number, moduleName: string, units: 
   if (!table) return null;
   const loaded = await readPortFields(project, moduleName, adapter.data.entityId);
   if (!loaded) return null;
-  return emitAdapterTest({ adapter, table, fields: loaded.fields, project, domainType: loaded.stage });
+  const unit = units.find(item => adapterDef(item)?.artifactId === adapter.artifactId);
+  return emitAdapterTest({ adapter, table, fields: loaded.fields, project, domainType: loaded.stage, folder: unit?.def.folder });
 }
 
 /** After the join, a tdm adapter that already has a `.ts` gets a test per function. An existing test is rewritten when `refresh` redid one of its functions and the text moved. */
@@ -1188,7 +1191,7 @@ async function emitTdmAdapterTests(project: number, moduleName: string, units: r
     if (!adapter || adapter.data.family !== 'tdm' || adapter.data.binding.kind !== 'table') continue;
     if (!storExists(unit.output)) continue;
     const touched = rewriteMoved || namedInRefresh(adapter, refreshRedo);
-    const testInfo = adapterTestInfo(project, adapter);
+    const testInfo = adapterTestInfo(project, adapter, unit.def.folder);
     if (storExists(testInfo) && !touched) continue;
     const source = await tdmAdapterTestSource(project, moduleName, units, adapter);
     if (!source) continue;
@@ -1210,7 +1213,7 @@ async function emitMdmAdapterTests(project: number, moduleName: string, units: r
         project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}Adapter`, extension: '.test.ts',
       };
       if (storExists(testInfo) && !touched) continue;
-      const source = emitMdmAdapterTest({ adapter, fields: loaded.fields, project }).source;
+      const source = emitMdmAdapterTest({ adapter, fields: loaded.fields, project, folder: unit.def.folder }).source;
       if (storExists(testInfo) && (await readOptional(testInfo)) === source) continue;
       await writeText(testInfo, source);
       continue;
@@ -1221,7 +1224,7 @@ async function emitMdmAdapterTests(project: number, moduleName: string, units: r
       project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}AdapterMdmRecord`, extension: '.test.ts',
     };
     if (storExists(testInfo) && !touched) continue;
-    const source = emitMdmRecordAdapterTest({ adapter, fields: loaded.fields, project }).source;
+    const source = emitMdmRecordAdapterTest({ adapter, fields: loaded.fields, project, folder: unit.def.folder }).source;
     if (storExists(testInfo) && (await readOptional(testInfo)) === source) continue;
     await writeText(testInfo, source);
   }

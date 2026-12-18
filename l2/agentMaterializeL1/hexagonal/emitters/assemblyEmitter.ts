@@ -3,12 +3,15 @@
 /** d1_477 s1. The assembly of a module (`layer_1_external/assembly.ts`), written by code, the same text for every module apart from its facts. No model writes it. */
 
 import { derivedFunctionName } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
+import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
 export interface AssemblyEntity {
   entityId: string;
   family: 'tdm' | 'ddm' | 'mdm';
   /** Stage port: the row type is the domain entity, not `<Entity>Record` on the port. */
   domainType?: boolean;
+  /** Folder of the adapter `.defs.ts` under the module. Absent only when the caller has no def. */
+  folder?: string;
 }
 
 export interface AssemblyGrant {
@@ -330,7 +333,8 @@ export function emitAssembly(input: AssemblyInput): string {
       ? `import type { ${entity.entityId}Port } from '${port}';`
       : `import type { ${entity.entityId}Port, ${entity.entityId}Record } from '${port}';`);
     if (entity.domainType) lines.push(`import type { ${entity.entityId} } from '${base}/layer_3_domain/entities/${entity.entityId}.js';`);
-    lines.push(`import { ${entity.entityId}Adapter } from '${base}/layer_1_external/adapters/${entity.entityId}Adapter.js';`);
+    const folder = adapterRelFolder(input.moduleName, entity.folder);
+    lines.push(`import { ${entity.entityId}Adapter } from '${base}/${folder}/${entity.entityId}Adapter.js';`);
     if (entity.family === 'tdm') lines.push(`import { tableDefinition as ${portKeyOf(entity.entityId)}Table } from '${base}/layer_1_external/persistence/${entity.entityId}Table.js';`);
   }
   for (const item of derived) {

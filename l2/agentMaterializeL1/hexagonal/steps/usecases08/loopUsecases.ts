@@ -8,7 +8,7 @@ import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.j
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
 import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseTypes.js';
-import { derivedFieldRefs, parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
+import { adapterDefRefs, derivedFieldRefs, parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { checkUsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.js';
 import { ANSWER_TOOL, checkStageUsecase, emitStageNotGenerated, emitStageUsecaseFile, isStageUsecase, readUsecaseAnswer, refusalTexts, stageEntitiesOf, stageUsecasePackage, usecasePackage, type StageUsecaseDef, type UsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
@@ -245,7 +245,7 @@ export async function moduleFacts(io: EndpointsIo, project: number, moduleName: 
     else ports[entity] = parsed;
     await take(ref.replace(/\.defs\.ts$/u, '.ts'));
   }
-  for (const ref of (await io.list(`${moduleName}/layer_1_external/adapters`)).filter(item => item.endsWith('Adapter.defs.ts'))) await take(ref.replace(/\.defs\.ts$/u, '.ts'));
+  for (const ref of await adapterDefRefs(io, moduleName)) await take(ref.replace(/\.defs\.ts$/u, '.ts'));
   for (const ref of (await io.list(`${moduleName}/layer_1_external/persistence`)).filter(item => item.endsWith('Table.defs.ts'))) await take(ref.replace(/\.defs\.ts$/u, '.ts'));
   await take(`${moduleName}/layer_1_external/assembly.ts`);
   const integration = parseDefsText((await io.read(`l4/${moduleName}/integration.defs.ts`)) ?? '') as { outbound?: Array<{ kind?: string; event?: string; on?: string }> } | null;
