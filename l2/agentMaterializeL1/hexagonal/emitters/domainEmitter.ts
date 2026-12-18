@@ -23,6 +23,8 @@ interface Slot {
   /** A `record` leaf: the entities it points at. The value is the id of the record. */
   target?: string;
   leaf?: string;
+  /** A group with `fields` and `collection: true` is one list of that object. */
+  list?: boolean;
   children: Map<string, Slot>;
 }
 
@@ -86,6 +88,7 @@ function walk(node: Record<string, unknown>, prefix: string, parent: Slot): void
     const nested = isRecord(raw.fields);
     if (nested) {
       slot.optional = raw.required !== true;
+      slot.list = raw.collection === true;
       walk(raw, path, slot);
       continue;
     }
@@ -119,7 +122,23 @@ function child(parent: Slot, name: string): Slot {
   return created;
 }
 
-/** TypeScript type of one ontology field. The domain type and the port fields share this. */
+/**
+ * TypeScript of one L4 field, a leaf or a group.
+ * A group uses the same `walk` and `render` as the domain type.
+ */
+export function ontologyFieldType(node: Record<string, unknown>): string {
+  if (!isRecord(node.fields)) return ontologyLeafType(node);
+  const slot: Slot = {
+    optional: node.required !== true,
+    doc: '',
+    list: node.collection === true,
+    children: new Map(),
+  };
+  walk(node, '', slot);
+  return render(slot, '');
+}
+
+/** TypeScript type of one ontology leaf. The domain type and the port fields share this. */
 export function ontologyLeafType(field: Record<string, unknown>): string {
   if (field.type === 'record') return field.collection === true ? 'string[]' : 'string';
   if (field.open === true && !isRecord(field.fields)) return 'Record<string, unknown>';
@@ -167,7 +186,8 @@ function render(slot: Slot, indent: string): string {
     lines.push(`${doc}${indent}  ${name}${optional}: ${render(childSlot, `${indent}  `)};`);
   }
   lines.push(`${indent}}`);
-  return lines.join('\n');
+  const body = lines.join('\n');
+  return slot.list ? `${body}[]` : body;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -9,6 +9,7 @@ import test from 'node:test';
 import { parseDefObject, type DomainEntityData } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { emitDomainEntity } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
 import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
+import { fieldsFromDomainText } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 
 const PROJECT = 102096;
@@ -53,4 +54,93 @@ void test('d1_494 s2: an optional L4 field stays optional, id and version are pr
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const LEDGER = {
+  entityId: 'Company',
+  kind: 'entity',
+  record: {
+    fields: {
+      id: { type: 'uuid', required: true },
+      version: { type: 'integer', required: true },
+      details: {
+        type: 'object',
+        required: true,
+        fields: {
+          base: {
+            type: 'object',
+            fields: {
+              contacts: { type: 'object', collection: true, required: true, filledBy: 'platform' },
+              relationshipRefs: { type: 'object', required: true, filledBy: 'platform' },
+            },
+          },
+          ledger: {
+            type: 'object',
+            fields: {
+              rates: {
+                type: 'object',
+                collection: true,
+                fields: {
+                  itemId: { type: 'record', required: true },
+                  amount: { type: 'money', required: true },
+                  currency: { type: 'enum', required: true },
+                },
+              },
+              settings: { fields: { mode: { type: 'string' } } },
+              note: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+void test('d1_500 s2: a collection group is one list, and the port field is the group', () => {
+  const source = emitDomainEntity({
+    project: PROJECT,
+    moduleName: 'desk',
+    artifactId: 'Company',
+    data: {
+      storage: 'mdm',
+      fields: [
+        { path: 'id', writtenBy: 'system' },
+        { path: 'version', writtenBy: 'system' },
+        { path: 'details.base.contacts', writtenBy: 'system' },
+        { path: 'details.base.relationshipRefs', writtenBy: 'system' },
+        { path: 'details.ledger.rates.itemId', writtenBy: 'module' },
+        { path: 'details.ledger.rates.amount', writtenBy: 'module' },
+        { path: 'details.ledger.rates.currency', writtenBy: 'module' },
+        { path: 'details.ledger.settings.mode', writtenBy: 'module' },
+        { path: 'details.ledger.note', writtenBy: 'module' },
+      ],
+    },
+    ontology: { record: LEDGER.record },
+  });
+  assert.match(source, /rates\?: \{\n {8}\/\*\* writtenBy: module \*\/\n {8}itemId: string;\n {8}\/\*\* writtenBy: module \*\/\n {8}amount: string;\n {8}\/\*\* writtenBy: module \*\/\n {8}currency: string;\n {6}\}\[\];/u);
+  assert.match(source, /settings\?: \{\n {8}\/\*\* writtenBy: module \*\/\n {8}mode\?: string;\n {6}\};/u);
+  const ontologyText = `export const company = ${JSON.stringify(LEDGER)} as const;\n`;
+  const entityText = `export const definition = ${JSON.stringify({
+    data: {
+      fields: [
+        { path: 'details.ledger.rates.itemId' },
+        { path: 'details.ledger.rates.amount' },
+        { path: 'details.ledger.rates.currency' },
+        { path: 'details.ledger.settings.mode' },
+        { path: 'details.ledger.note' },
+      ],
+    },
+  })} as const;\n`;
+  const fields = fieldsFromDomainText(entityText, ontologyText);
+  const rates = fields.find(field => field.name === 'details.ledger.rates');
+  assert.equal(rates?.type.includes('[]'), true);
+  assert.equal(rates?.type.includes('itemId'), true);
+  assert.equal(fields.some(field => field.name === 'details.ledger.rates.itemId'), false);
+  assert.equal(fields.filter(field => field.name.startsWith('details.ledger.rates')).length, 1);
+  const settings = fields.find(field => field.name === 'details.ledger.settings');
+  assert.equal(settings?.type.includes('mode'), true);
+  assert.equal(fields.some(field => field.name === 'details.ledger.settings.mode'), false);
+  assert.equal(fields.find(field => field.name === 'details.ledger.note')?.type, 'string');
+  const leaves = fieldsFromDomainText(entityText);
+  assert.equal(leaves.some(field => field.name === 'details.ledger.rates.itemId'), true);
 });

@@ -7,7 +7,7 @@
 
 import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { STAGE_PORT_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
-import { ontologyEnumValues, ontologyLeafType } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
+import { ontologyEnumValues, ontologyFieldType } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
 
 export function isStagePortValue(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false;
@@ -31,22 +31,52 @@ export function fieldsFromDomainText(text: string, ontologyText?: string): PortF
   if (!data || !Array.isArray(data.fields)) return [];
   const record = ontologyRecord(ontologyText);
   const fields: PortField[] = [];
+  const seen = new Set<string>();
   for (const item of data.fields) {
     if (!item || typeof item !== 'object') continue;
     const field = item as { path?: unknown; derived?: unknown };
     if (typeof field.path !== 'string' || !field.path) continue;
+    const name = record ? valuePath(record, field.path) : field.path;
+    if (seen.has(name)) continue;
+    seen.add(name);
     const derived = field.derived === true;
-    const node = record ? ontologyNode(record, field.path) : null;
+    const node = record ? ontologyNode(record, name) : null;
     const values = node?.type === 'enum' ? ontologyEnumValues(node.values) : [];
     fields.push({
-      name: field.path,
-      type: node ? ontologyLeafType(node) : 'string',
+      name,
+      type: node ? ontologyFieldType(node) : 'string',
       required: !derived,
       ...(derived ? { derived: true } : {}),
       ...(values.length > 0 ? { enum: values } : {}),
     });
   }
   return fields;
+}
+
+/**
+ * A list (`collection`) or an object inside a details group is one value.
+ * Leaves under that path share the group path. The first leaf keeps `required` and `derived`.
+ * `details` and `details.<group>` stay bags of fields, so a module without a list or an object is unchanged.
+ */
+function valuePath(record: Record<string, unknown>, path: string): string {
+  const parts = path.split('.');
+  let current: unknown = record;
+  const walked: string[] = [];
+  for (let index = 0; index < parts.length; index += 1) {
+    if (!current || typeof current !== 'object') return path;
+    const bag = (current as { fields?: unknown }).fields;
+    if (!bag || typeof bag !== 'object') return path;
+    const part = parts[index] ?? '';
+    current = (bag as Record<string, unknown>)[part];
+    if (!current || typeof current !== 'object') return path;
+    const node = current as Record<string, unknown>;
+    walked.push(part);
+    const here = walked.join('.');
+    if (node.collection === true) return here;
+    const hasFields = !!node.fields && typeof node.fields === 'object';
+    if (index >= 2 && (node.type === 'object' || hasFields)) return here;
+  }
+  return path;
 }
 
 /** `_N_/l4/<module>/ontology/<Entity>.defs.ts` among the entity def dependencies. */
