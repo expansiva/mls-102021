@@ -837,6 +837,7 @@ async function siblingSources(project: number, moduleName: string): Promise<{ re
   const folders = new Set([
     `${moduleName}/layer_2_application/ports`,
     `${moduleName}/layer_1_external/persistence`,
+    `${moduleName}/layer_3_domain/entities`,
   ]);
   const index = mls.stor.files as Record<string, StorSibling>;
   const out: { rel: string; text: string }[] = [];
@@ -973,7 +974,14 @@ export async function planJoin(project: number, moduleName: string, units: reado
       const text = await readOptional({ project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${target.entityId}Port`, extension: '.ts' });
       if (text) ports.set(target.entityId, text);
     }
-    const joined = joinAdapter(adapter, bodies, project, ports);
+    const entities = new Map<string, string>();
+    const ownEntity = await readOptional({ project, level: 1, folder: `${moduleName}/layer_3_domain/entities`, shortName: adapter.data.entityId, extension: '.ts' });
+    if (ownEntity) entities.set(adapter.data.entityId, ownEntity);
+    for (const target of adapter.data.mdmTargets ?? []) {
+      const text = await readOptional({ project, level: 1, folder: `${moduleName}/layer_3_domain/entities`, shortName: target.entityId, extension: '.ts' });
+      if (text) entities.set(target.entityId, text);
+    }
+    const joined = joinAdapter(adapter, bodies, project, ports, entities);
     if ('missing' in joined) {
       for (const name of joined.missing) missing.push(functionArg(adapter.artifactId, name));
       await writeUnitStatus(project, moduleName, {

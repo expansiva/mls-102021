@@ -1248,3 +1248,56 @@ test('d1_477 s1ic: a table update merges details with the stored row and omits u
   rmSync(dir, { recursive: true, force: true });
 });
 
+test('d1_495 s7: a stage port adapter imports the domain type, not Record from the port', () => {
+  const entity = 'Ticket';
+  const fn: AdapterFunction = {
+    capability: 'read.byId',
+    function: 'read_byId',
+    params: [{ name: 'id', type: 'string' }],
+    returns: 'TicketRecord | null',
+    catalog: 'read one ticket',
+    writes: [],
+  };
+  const note: AdapterFunction = {
+    capability: 'read.byId',
+    function: 'read_note',
+    params: [{ name: 'id', type: 'string' }],
+    returns: 'NoteRecord | null',
+    catalog: 'read one note',
+    writes: [],
+  };
+  const adapter: L1AdapterDef = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: `${entity}Adapter`,
+    moduleName: 'desk',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: entity,
+      family: 'tdm',
+      source: 'l4/desk/ontology/Ticket.defs.ts',
+      binding: { kind: 'table', artifactId: `${entity}Table` },
+      functions: [fn, note],
+    },
+  };
+  const body = (item: AdapterFunction): string => `${methodHead(item, `${entity}Record`)} {\n  return null;\n}`;
+  const port = [
+    'import type { Ticket } from \'/_102099_/l1/desk/layer_3_domain/entities/Ticket.js\';',
+    'export interface TicketPort {',
+    '  read_byId(id: string): Promise<Ticket | null>;',
+    '}',
+    '',
+  ].join('\n');
+  const joined = joinAdapter(adapter, new Map([[fn.function, body(fn)], [note.function, body(note)]]), 102099, new Map([[entity, port]]));
+  assert.ok('source' in joined);
+  assert.equal(/Record[^;\n]*Port\.js/u.test(joined.source), false);
+  assert.match(joined.source, /import type \{ TicketPort \} from '\/_102099_\/l1\/desk\/layer_2_application\/ports\/TicketPort\.js';/u);
+  assert.match(joined.source, /import type \{ Note \} from '\/_102099_\/l1\/desk\/layer_3_domain\/entities\/Note\.js';/u);
+  assert.match(joined.source, /import type \{ Ticket \} from '\/_102099_\/l1\/desk\/layer_3_domain\/entities\/Ticket\.js';/u);
+  assert.match(joined.source, /ITableRepository<Ticket>/u);
+  assert.match(joined.source, /async read_byId\(id: string\): Promise<Ticket \| null>/u);
+  assert.equal(joined.source.includes('TicketRecord'), false);
+});
+

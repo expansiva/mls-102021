@@ -95,3 +95,41 @@ void test('d1_495 s2: the declaration of one fixture use case keeps the signatur
     rmSync(moduleDisk, { recursive: true, force: true });
   }
 });
+
+void test('d1_495 s7: an assembly file that imports outside the tree does not stop the use case declarations', () => {
+  const stored = new Map(ticketDeskFiles(PROJECT).map(file => [`${file.folder}/${file.shortName}.defs.ts`, file.content]));
+  const entity = parse(stored.get(`${STAGE_MODULE}/layer_3_domain/entities/Ticket.defs.ts`) ?? '') as { moduleName: string; artifactId: string; data: DomainEntityData };
+  const port = parse(stored.get(`${STAGE_MODULE}/layer_2_application/ports/TicketPort.defs.ts`) ?? '') as unknown as StagePortDefinition;
+  const index = parse(stored.get(`${STAGE_MODULE}/layer_2_application/ports/Ports.defs.ts`) ?? '') as unknown as StagePortsIndex;
+  const def: StageUsecaseDef = {
+    schemaVersion: USECASE_SCHEMA,
+    artifactType: 'l1Usecase',
+    name: 'ReadTicket',
+    description: 'Read one ticket.',
+    input: [{ name: 'id', type: 'string', required: true }],
+    output: [{ name: 'ticket', type: 'Ticket', required: true }],
+    reads: [{ port: 'TicketPort', function: 'read_byId', args: ['input.id'] }],
+    writes: [],
+    rules: [],
+    access: [{ actor: 'clerk', how: 'The clerk comes from the session.' }],
+    gaps: [],
+    errors: [],
+    events: [],
+    transaction: false,
+  };
+  const rel = 'layer_2_application/usecases/ReadTicket.ts';
+  const source = emitStageUsecaseFile(def, PROJECT, STAGE_MODULE, BODY, '');
+  const [declared] = emitUsecaseDeclarations({
+    project: PROJECT,
+    moduleName: STAGE_MODULE,
+    usecases: [{ rel, text: source }],
+    siblings: [
+      { rel: 'layer_3_domain/entities/Ticket.ts', text: emitDomainEntity({ project: PROJECT, moduleName: entity.moduleName, artifactId: entity.artifactId, data: entity.data, ontology: ONTOLOGY }) },
+      { rel: 'layer_2_application/ports/TicketPort.ts', text: emitStagePort(port, PROJECT) },
+      { rel: 'layer_2_application/ports/Ports.ts', text: emitStagePortsIndex(index, PROJECT) },
+      { rel: 'layer_1_external/assembly.ts', text: 'import { missing } from \'/_102034_/l1/notAFile.js\';\nexport const assembly = missing;\n' },
+    ],
+  });
+  assert.ok(declared);
+  assert.match(declared.dts, /export declare function readTicket/u);
+});

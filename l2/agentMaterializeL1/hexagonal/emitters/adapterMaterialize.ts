@@ -678,22 +678,28 @@ export function joinAdapter(
   project: number,
   /** Port `.ts` by entity id. The translator fills record fields the field map does not write. */
   portSources: ReadonlyMap<string, string> = new Map(),
+  /** Domain entity `.ts` by entity id, when the port no longer declares `<Entity>Record`. */
+  entitySources: ReadonlyMap<string, string> = new Map(),
 ): JoinResult {
   const missing = adapter.data.functions.filter(fn => !bodies.has(fn.function)).map(fn => fn.function);
   if (missing.length > 0) return { missing };
   const entity = adapter.data.entityId;
   const record = `${entity}Record`;
+  const domain = usesDomainEntityTypes(entity, portSources);
+  const typeName = domain ? entity : record;
   const folder = `${adapter.moduleName}/layer_1_external/adapters`;
   const rendered = adapter.data.functions.map(fn => bodies.get(fn.function) ?? '');
-  const translators = translatorMethods(adapter, portSources);
+  const translators = translatorMethods(adapter, portSources, entitySources);
+  const shown = domain ? rendered.map(dropRecordSuffix) : rendered;
+  const shownTranslators = domain ? translators.map(dropRecordSuffix) : translators;
   const usesAppError = translators.length > 0 || rendered.some(body => /\bAppError\b/u.test(body));
   const blob = `${adapter.data.functions.map(fn => methodHead(fn, record)).join(' ')} ${rendered.join(' ')} ${translators.join(' ')}`;
   const foreign = [...new Set([...blob.matchAll(/\b([A-Z][A-Za-z0-9]*Record)\b/gu)].map(match => match[1]))]
     .filter(name => name !== record);
+  const portName = adapter.artifactId.replace(/Adapter$/u, 'Port');
   const lines = [
     `/// <mls fileReference="_${project}_/l1/${folder}/${adapter.artifactId}.ts" enhancement="_blank"/>`,
-    `import type { ${adapter.artifactId.replace(/Adapter$/u, 'Port')}, ${record} } from '/_${project}_/l1/${adapter.moduleName}/layer_2_application/ports/${entity}Port.js';`,
-    ...foreign.map(name => `import type { ${name} } from '/_${project}_/l1/${adapter.moduleName}/layer_2_application/ports/${name.slice(0, -'Record'.length)}Port.js';`),
+    ...adapterTypeImports(project, adapter.moduleName, portName, entity, foreign, domain),
   ];
   if (adapter.data.binding.kind === 'table') {
     lines.push(`import type { ITableRepository } from '/_102034_/l1/server/layer_1_external/data/moduleDataRuntime.js';`);
@@ -706,7 +712,7 @@ export function joinAdapter(
     lines.push(`export class ${entity}Adapter implements ${entity}Port {`);
     lines.push('  readonly table = tableDefinition;');
     lines.push('');
-    lines.push(`  constructor(private readonly repo: ITableRepository<${record}>, private readonly ctx: RequestContext) {}`);
+    lines.push(`  constructor(private readonly repo: ITableRepository<${typeName}>, private readonly ctx: RequestContext) {}`);
   } else {
     lines.push(contextImport(usesAppError));
     lines.push(`import type { MdmEntityCreateDetails, MdmEntityReadResult } from '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js';`);
@@ -716,14 +722,14 @@ export function joinAdapter(
   }
   lines.push('');
   const methods: JoinedMethod[] = [];
-  for (const method of translators) {
+  for (const method of shownTranslators) {
     const body = indent(method);
     const startLine = joinedLineCount(lines) + 1;
     lines.push(body, '');
     methods.push({ name: methodName(method), startLine, endLine: startLine + body.split('\n').length - 1 });
   }
   for (const fn of adapter.data.functions) {
-    const body = indent(bodies.get(fn.function) ?? '');
+    const body = indent(shown[adapter.data.functions.indexOf(fn)] ?? '');
     const startLine = joinedLineCount(lines) + 1;
     lines.push(body, '');
     methods.push({ name: fn.function, startLine, endLine: startLine + body.split('\n').length - 1 });
@@ -731,13 +737,48 @@ export function joinAdapter(
   // After the model methods. A helper in front of them occupies the first method line, and a compile
   // error there is reported as a translator defect, which stops the repair waves.
   if (adapter.data.binding.kind === 'table') {
-    const body = indent(emitTablePatch(adapter.data.entityId));
+    const patch = emitTablePatch(adapter.data.entityId);
+    const body = indent(domain ? dropRecordSuffix(patch) : patch);
     const startLine = joinedLineCount(lines) + 1;
     lines.push(body, '');
     methods.push({ name: 'tablePatch', startLine, endLine: startLine + body.split('\n').length - 1 });
   }
   lines.push('}', '');
   return { source: lines.join('\n'), methods };
+}
+
+/** A stage port names the domain type. An older port still exports `<Entity>Record`. */
+function usesDomainEntityTypes(entity: string, portSources: ReadonlyMap<string, string>): boolean {
+  const source = portSources.get(entity);
+  if (!source) return false;
+  return !source.includes(`export interface ${entity}Record`);
+}
+
+/** `TicketRecord` becomes `Ticket`. A bare `Record<…>` stays. */
+function dropRecordSuffix(text: string): string {
+  return text.replace(/\b([A-Z][A-Za-z0-9]*)Record\b/gu, '$1');
+}
+
+function adapterTypeImports(
+  project: number,
+  moduleName: string,
+  portName: string,
+  entity: string,
+  foreign: readonly string[],
+  domain: boolean,
+): string[] {
+  const port = `import type { ${domain ? portName : `${portName}, ${entity}Record`} } from '/_${project}_/l1/${moduleName}/layer_2_application/ports/${entity}Port.js';`;
+  if (!domain) {
+    return [
+      port,
+      ...foreign.map(name => `import type { ${name} } from '/_${project}_/l1/${moduleName}/layer_2_application/ports/${name.slice(0, -'Record'.length)}Port.js';`),
+    ];
+  }
+  const names = [...new Set([entity, ...foreign.map(name => name.slice(0, -'Record'.length))])].sort();
+  return [
+    port,
+    ...names.map(name => `import type { ${name} } from '/_${project}_/l1/${moduleName}/layer_3_domain/entities/${name}.js';`),
+  ];
 }
 
 /** Lines already occupied by `parts.join('\\n')`. The next part starts on this plus one. */
@@ -806,10 +847,14 @@ function methodName(method: string): string {
   return match?.[1] ?? 'translator';
 }
 
-function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, string>): string[] {
+function shapeOf(entity: string, ports: ReadonlyMap<string, string>, entities: ReadonlyMap<string, string>): string {
+  return entities.get(entity) || ports.get(entity) || '';
+}
+
+function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, string>, entities: ReadonlyMap<string, string> = new Map()): string[] {
   const methods = adapter.data.family === 'mdm' && adapter.data.fieldMap && adapter.data.subtype
     ? [
-      emitFromMdm('fromMdm', adapter.data.entityId, adapter.data.fieldMap, ports.get(adapter.data.entityId) ?? '', adapter.data.subtype),
+      emitFromMdm('fromMdm', adapter.data.entityId, adapter.data.fieldMap, shapeOf(adapter.data.entityId, ports, entities), adapter.data.subtype),
       emitToMdmDetails(adapter.data.entityId, adapter.data.subtype, adapter.data.fieldMap),
       emitToMdmPatch(adapter.data.entityId, adapter.data.fieldMap),
       emitPatchedBlock(),
@@ -820,7 +865,7 @@ function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, str
         `fromMdm${target.entityId}`,
         target.entityId,
         target.fieldMap,
-        ports.get(target.entityId) ?? '',
+        shapeOf(target.entityId, ports, entities),
         target.subtype,
       )),
       ...(adapter.data.mdmTargets ?? []).map(target => roleHelpers(target.entityId, target.roleTag)),
@@ -927,7 +972,9 @@ function portLeaves(source: string, entity: string, group: string): PortLeaf[] {
 /** Object groups of `<Entity>Record['details']`. `Record<string, unknown>` groups are skipped. */
 function parsePortGroups(source: string, entity: string): Map<string, PortLeaf[]> {
   const groups = new Map<string, PortLeaf[]>();
-  const header = source.indexOf(`export interface ${entity}Record`);
+  const recordHeader = source.indexOf(`export interface ${entity}Record`);
+  const typeHeader = source.search(new RegExp(`export\\s+(?:type|interface)\\s+${entity}\\b`, 'u'));
+  const header = recordHeader >= 0 ? recordHeader : typeHeader;
   if (header < 0) return groups;
   const details = source.indexOf('details:', header);
   if (details < 0) return groups;

@@ -84,7 +84,7 @@ export function emitUsecaseDeclarations(input: UsecaseDeclarationsInput): Usecas
         typeRoots: [path.join(MLS, 'node_modules/@types')],
         types: ['node'],
       },
-      include: [`l1/${input.moduleName}/**/*.ts`],
+      files: input.usecases.map(file => `l1/${input.moduleName}/${file.rel.split('\\').join('/')}`),
     };
     const tsconfig = path.join(root, 'tsconfig.json');
     writeFileSync(tsconfig, JSON.stringify(config));
