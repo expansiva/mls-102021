@@ -16,6 +16,8 @@ Do not write the signature, an `import`, an `export`, `authorizeRoute`, `actorOf
 
 The package gives the needs of the route (prose), the L2 contract of the route, the `.d.ts` of each candidate use case (with its JSDoc and `kind: read` or `kind: write`), the map from an error category to an HTTP status, and the authority map.
 
+The needs are a hint, not a contract: a candidate whose output already holds what a need asks satisfies that need, even when the need describes other steps.
+
 - Call a candidate that only reads with `callRead(input.ctx, <name>, <args>)`. Call a candidate that writes with `callWrite(input.ctx, <name>, <args>)`. `<name>` is the function in that candidate's `.d.ts`. Pass the arguments that signature asks for. Call no other use case.
 - Read a parameter with `pick(input.request.params, '<path>')`. Shape a result with `projectOutput` when the contract asks for it.
 - Do not call a port, a repository, or a rule. Do not mention `ports`, `rules`, or `sessionContext`.
