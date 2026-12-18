@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.ts" enhancement="_blank"/>
 
+import { STAGE_PORT_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import { assemblyDefRef, checkAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
 import type { AssemblyDerived, AssemblyInput, AssemblyPortFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { derivedDependencyStop } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
@@ -106,7 +107,10 @@ export async function loadAssemblyInput(reader: ModuleReader, project: number, m
     const entityId = text(adapter.entityId);
     const family = text(adapter.family);
     if (!entityId || (family !== 'tdm' && family !== 'ddm' && family !== 'mdm')) { errors.push(`adapter def ${ref} does not say its entity and its family`); continue; }
-    entities.push({ entityId, family });
+    const portRef = `${moduleName}/layer_2_application/ports/${entityId}Port.defs.ts`;
+    const portDef = record(parseDefsText((await reader.read(portRef)) ?? ''));
+    const domainType = portDef.schemaVersion === STAGE_PORT_SCHEMA;
+    entities.push({ entityId, family, ...(domainType ? { domainType: true as const } : {}) });
   }
   const grants = (row.grants as string[]).map(grantId => {
     const found = grantRows.find(item => text(item.grantId) === grantId);

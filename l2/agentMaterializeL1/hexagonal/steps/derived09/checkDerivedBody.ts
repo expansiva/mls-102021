@@ -84,9 +84,9 @@ function skipString(text: string, start: number): number {
   return text.length;
 }
 
-/** Field paths of `export interface <Entity>Record` in a port file. Nested objects keep the dotted path. */
+/** Field paths of `export interface <Entity>Record` in a port file, or of `export interface <Entity>` in the domain file. Nested objects keep the dotted path. */
 export function recordFieldPaths(source: string, entityId: string): string[] {
-  const open = new RegExp(String.raw`export interface ${entityId}Record\s*\{`, 'u').exec(source);
+  const open = new RegExp(String.raw`export interface ${entityId}(?:Record)?\s*\{`, 'u').exec(source);
   if (!open || open.index === undefined) return [];
   const start = open.index + open[0].length;
   let depth = 1;

@@ -296,7 +296,9 @@ export function checkAdapterMethod(
   }
   const head = printedHead(method);
   const expected = normalize(methodHead(fn, recordName));
-  if (head !== expected) problems.push(`signature is ${head || '(unreadable)'}; the port says ${expected}`);
+  // A body accepted against `<Entity>Record` still matches after the prompt names the domain type. The prompt is not in the hash.
+  const legacy = /Record$/u.test(recordName) ? expected : normalize(methodHead(fn, `${recordName}Record`));
+  if (head !== expected && head !== legacy) problems.push(`signature is ${head || '(unreadable)'}; the port says ${expected}`);
   if (fn.capability === 'locate.byTag' && source.includes('PLATFORM_NO_TAG_NAMESPACE')) {
     problems.push('locate_byRole() takes no namespace; do not throw PLATFORM_NO_TAG_NAMESPACE');
   }

@@ -37,7 +37,8 @@ import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/em
 import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterTestEmitter.js';
 import { emitMdmAdapterTest, emitMdmRecordAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmAdapterTestEmitter.js';
 import { emitTable, shouldWriteTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
-import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { L1PortDef, PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { entityDefLocation, fieldsFromDomainText, isStagePortValue, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import type { M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { readOptional, removeStorFile, sha256Text, storExists, writeText, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
@@ -341,7 +342,7 @@ async function decideFunction(
       saved.body,
       fn,
       extractOf(familyOf(adapter) ?? 'tdm').allowed,
-      `${adapter.data.entityId}Record`,
+      await rowName(project, moduleName, adapter.data.entityId),
       methodCheckContext(adapter, fn),
       await methodExtra(project, moduleName, adapter, fn),
     );
@@ -632,13 +633,13 @@ async function methodExtra(project: number, moduleName: string, adapter: L1Adapt
   return { derivedFields: portText ? derivedLeafNames(portText) : [], siblings };
 }
 
-function translatorsText(adapter: L1AdapterDef): string {
+function translatorsText(adapter: L1AdapterDef, row: string, stage: boolean): string {
   const data = adapter.data as { entityId: string; family: string; roleTag?: string; mdmTargets?: Array<{ entityId: string; roleTag?: string }> };
   if (data.family === 'mdm') {
     return [
       'Translators of this class (call them; the runtime details are flat, the record is nested):',
-      `- this.fromMdm(read: MdmEntityReadResult): ${data.entityId}Record`,
-      `- this.toMdmDetails(input: ${data.entityId}Record): MdmEntityCreateDetails`,
+      `- this.fromMdm(read: MdmEntityReadResult): ${row}`,
+      `- this.toMdmDetails(input: ${row}): MdmEntityCreateDetails`,
       '- this.toMdmPatch(patch, read): the flat patch for entity.update; read is the record just read',
       '- this.hasRole(read: MdmEntityReadResult): boolean',
       '- this.assertRole(read: MdmEntityReadResult): void',
@@ -649,12 +650,12 @@ function translatorsText(adapter: L1AdapterDef): string {
     ? ['Translators of this class (call them; the runtime details are flat, the record is nested):']
     : ['Translators of this class:'];
   for (const target of targets) {
-    lines.push(`- this.fromMdm${target.entityId}(read: MdmEntityReadResult): ${target.entityId}Record`);
+    lines.push(`- this.fromMdm${target.entityId}(read: MdmEntityReadResult): ${stage ? target.entityId : `${target.entityId}Record`}`);
     lines.push(`- this.hasRole${target.entityId}(read: MdmEntityReadResult): boolean`);
     lines.push(`- this.assertRole${target.entityId}(read: MdmEntityReadResult): void`);
   }
   if (adapter.data.binding.kind === 'table') {
-    lines.push(`- this.tablePatch(existing, patch): Partial<${data.entityId}Record>. A table update is update(id, expectedVersion, patch) and a table delete is delete(id). Read with findOne({ where: { id } }) only for tablePatch and the 404. Write with this.repo.update({ where: { id, version: expectedVersion }, patch: this.tablePatch(existing, patch) }). The engine returns 409 when the version is not current. Never use the version of the row you read. A missing id throws AppError NOT_FOUND 404. repo.delete stays where: { id }. Another key is a read (locate_byColumn or read_byId) and then this id. existing is the row just read.`);
+    lines.push(`- this.tablePatch(existing, patch): Partial<${row}>. A table update is update(id, expectedVersion, patch) and a table delete is delete(id). Read with findOne({ where: { id } }) only for tablePatch and the 404. Write with this.repo.update({ where: { id, version: expectedVersion }, patch: this.tablePatch(existing, patch) }). The engine returns 409 when the version is not current. Never use the version of the row you read. A missing id throws AppError NOT_FOUND 404. repo.delete stays where: { id }. Another key is a read (locate_byColumn or read_byId) and then this id. existing is the row just read.`);
   }
   if (lines.length === 1) return 'Translators of this class: none.';
   return lines.join('\n');
@@ -683,11 +684,13 @@ export async function humanFor(project: number, moduleName: string, units: reado
     ? await readOptional({ project, level: 1, folder: `${moduleName}/layer_1_external/persistence`, shortName: adapter.data.binding.artifactId, extension: '.defs.ts' })
     : null;
   const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, adapter.data.family));
+  const stage = await stagePort(project, moduleName, adapter.data.entityId);
+  const row = rowTypeName(adapter.data.entityId, stage);
   const lines = [
     `Function: ${arg}`,
-    `Signature (the first line of the answer, exactly as given, then the body): ${methodHead(fn, `${adapter.data.entityId}Record`)}`,
+    `Signature (the first line of the answer, exactly as given, then the body): ${methodHead(fn, row)}`,
     `Entry: ${JSON.stringify(fn)}`,
-    translatorsText(adapter),
+    translatorsText(adapter, row, stage),
     'Runtime values use null for absent: where the port record or result has an optional field (nextCursor, loginEmail, …), convert with `?? undefined`; never assign a `string | null` to a `string | undefined`.',
     `Catalog: ${fn.catalog}`,
     `Writes: ${JSON.stringify(fn.writes ?? [])}`,
@@ -734,7 +737,7 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
     source,
     fn,
     extractOf(family).allowed,
-    `${adapter.data.entityId}Record`,
+    await rowName(project, moduleName, adapter.data.entityId),
     methodCheckContext(adapter, fn),
     await methodExtra(project, moduleName, adapter, fn),
   );
@@ -1096,11 +1099,11 @@ export async function adapterTestDryLines(project: number, moduleName: string, u
       lines.push(`${name}: kept`);
       continue;
     }
-    const port = await readPortDef(project, moduleName, adapter.data.entityId);
-    const source = port
+    const loaded = await readPortFields(project, moduleName, adapter.data.entityId);
+    const source = loaded
       ? (mdm
-        ? emitMdmAdapterTest({ adapter, fields: port.data.record.fields, project }).source
-        : emitMdmRecordAdapterTest({ adapter, fields: port.data.record.fields, project }).source)
+        ? emitMdmAdapterTest({ adapter, fields: loaded.fields, project }).source
+        : emitMdmRecordAdapterTest({ adapter, fields: loaded.fields, project }).source)
       : null;
     const testInfo: M12FileInfo = {
       project, level: 1, folder: `${adapter.moduleName}/layer_1_external/adapters`,
@@ -1123,7 +1126,7 @@ function namedInRefresh(adapter: L1AdapterDef, refreshRedo: readonly string[]): 
   return adapter.data.functions.some(fn => refreshRedo.includes(functionArg(adapter.artifactId, fn.function)));
 }
 
-async function readPortDef(project: number, moduleName: string, entityId: string): Promise<L1PortDef | null> {
+async function readPortValue(project: number, moduleName: string, entityId: string): Promise<unknown | null> {
   const portText = await readOptional({
     project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${entityId}Port`, extension: '.defs.ts',
   });
@@ -1131,7 +1134,31 @@ async function readPortDef(project: number, moduleName: string, entityId: string
   const start = portText.indexOf('= ');
   const end = portText.indexOf(' as const', start);
   if (start < 0 || end < 0) return null;
-  return JSON.parse(portText.slice(start + 2, end)) as L1PortDef;
+  return JSON.parse(portText.slice(start + 2, end)) as unknown;
+}
+
+async function stagePort(project: number, moduleName: string, entityId: string): Promise<boolean> {
+  return isStagePortValue(await readPortValue(project, moduleName, entityId));
+}
+
+async function rowName(project: number, moduleName: string, entityId: string): Promise<string> {
+  return rowTypeName(entityId, await stagePort(project, moduleName, entityId));
+}
+
+async function readPortFields(project: number, moduleName: string, entityId: string): Promise<{ stage: boolean; fields: PortField[] } | null> {
+  const port = await readPortValue(project, moduleName, entityId);
+  if (!port) return null;
+  if (isStagePortValue(port)) {
+    const entityDef = (port as { data: { entityDef?: string } }).data.entityDef ?? '';
+    const where = entityDefLocation(entityDef);
+    const text = where
+      ? await readOptional({ project, level: 1, folder: where.folder, shortName: where.shortName, extension: '.defs.ts' })
+      : null;
+    return { stage: true, fields: text ? fieldsFromDomainText(text) : [] };
+  }
+  const fields = (port as L1PortDef).data?.record?.fields;
+  if (!fields) return null;
+  return { stage: false, fields };
 }
 
 function adapterTestInfo(project: number, adapter: L1AdapterDef): M12FileInfo {
@@ -1148,15 +1175,10 @@ async function tdmAdapterTestSource(project: number, moduleName: string, units: 
     if (table) tables.set(table.artifactId, table);
   }
   const table = tables.get(adapter.data.binding.artifactId);
-  const portText = await readOptional({
-    project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${adapter.data.entityId}Port`, extension: '.defs.ts',
-  });
-  if (!table || !portText) return null;
-  const start = portText.indexOf('= ');
-  const end = portText.indexOf(' as const', start);
-  if (start < 0 || end < 0) return null;
-  const port = JSON.parse(portText.slice(start + 2, end)) as L1PortDef;
-  return emitAdapterTest({ adapter, table, fields: port.data.record.fields, project });
+  if (!table) return null;
+  const loaded = await readPortFields(project, moduleName, adapter.data.entityId);
+  if (!loaded) return null;
+  return emitAdapterTest({ adapter, table, fields: loaded.fields, project, domainType: loaded.stage });
 }
 
 /** After the join, a tdm adapter that already has a `.ts` gets a test per function. An existing test is rewritten when `refresh` redid one of its functions and the text moved. */
@@ -1180,15 +1202,15 @@ async function emitMdmAdapterTests(project: number, moduleName: string, units: r
   for (const unit of units) {
     const adapter = adapterDef(unit);
     if (!adapter || !storExists(unit.output)) continue;
-    const port = await readPortDef(project, moduleName, adapter.data.entityId);
-    if (!port) continue;
+    const loaded = await readPortFields(project, moduleName, adapter.data.entityId);
+    if (!loaded) continue;
     const touched = rewriteMoved || namedInRefresh(adapter, refreshRedo);
     if (adapter.data.family === 'mdm') {
       const testInfo: M12FileInfo = {
         project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}Adapter`, extension: '.test.ts',
       };
       if (storExists(testInfo) && !touched) continue;
-      const source = emitMdmAdapterTest({ adapter, fields: port.data.record.fields, project }).source;
+      const source = emitMdmAdapterTest({ adapter, fields: loaded.fields, project }).source;
       if (storExists(testInfo) && (await readOptional(testInfo)) === source) continue;
       await writeText(testInfo, source);
       continue;
@@ -1199,7 +1221,7 @@ async function emitMdmAdapterTests(project: number, moduleName: string, units: r
       project, level: 1, folder: unit.output.folder, shortName: `${adapter.data.entityId}AdapterMdmRecord`, extension: '.test.ts',
     };
     if (storExists(testInfo) && !touched) continue;
-    const source = emitMdmRecordAdapterTest({ adapter, fields: port.data.record.fields, project }).source;
+    const source = emitMdmRecordAdapterTest({ adapter, fields: loaded.fields, project }).source;
     if (storExists(testInfo) && (await readOptional(testInfo)) === source) continue;
     await writeText(testInfo, source);
   }

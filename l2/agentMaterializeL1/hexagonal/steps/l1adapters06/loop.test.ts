@@ -486,7 +486,7 @@ test('a compile error outside a method stops the step and names the generator de
 
 void test('d1_473 s3: the call input gives the exact signature, with the record name and not the placeholder Row', () => {
   const source = readFileSync(fileURLToPath(new URL('loop.ts', import.meta.url)), 'utf8');
-  assert.match(source, /Signature \(the first line of the answer, exactly as given, then the body\): \$\{methodHead\(fn, `\$\{adapter\.data\.entityId\}Record`\)\}/u);
+  assert.match(source, /Signature \(the first line of the answer, exactly as given, then the body\): \$\{methodHead\(fn, row\)\}/u);
   assert.match(promptText(), /never `Row`/u);
 });
 
@@ -621,8 +621,8 @@ function installWithTarget(fns: Array<{ function: string; writes?: string[] }>):
 void test('d1_473 s4f: the call input names the translators of the class (fromMdm, toMdmDetails, toMdmPatch, fromMdm<Target>)', () => {
   const source = readFileSync(fileURLToPath(new URL('loop.ts', import.meta.url)), 'utf8');
   assert.match(source, /this\.fromMdm\$\{target\.entityId\}\(read: MdmEntityReadResult\)/u);
-  assert.match(source, /this\.toMdmDetails\(input: \$\{data\.entityId\}Record\)/u);
-  assert.match(source, /translatorsText\(adapter\)/u);
+  assert.match(source, /this\.toMdmDetails\(input: \$\{row\}\)/u);
+  assert.match(source, /translatorsText\(adapter, row, stage\)/u);
 });
 
 void test('d1_473 s4g: a paid answer with no usable method costs and counts as a failed attempt; the run cost is the sum of the paid trace lines', async () => {

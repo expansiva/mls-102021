@@ -7,6 +7,8 @@ import { derivedFunctionName } from '/_102021_/l2/agentMaterializeL1/hexagonal/e
 export interface AssemblyEntity {
   entityId: string;
   family: 'tdm' | 'ddm' | 'mdm';
+  /** Stage port: the row type is the domain entity, not `<Entity>Record` on the port. */
+  domainType?: boolean;
 }
 
 export interface AssemblyGrant {
@@ -263,12 +265,17 @@ export function derivedDependencyStop(derived: readonly AssemblyDerived[]): stri
   return null;
 }
 
-function fnSignature(fn: AssemblyPortFn, entityId: string): string {
+function rowType(entityId: string, domain: boolean): string {
+  return domain ? entityId : `${entityId}Record`;
+}
+
+function fnSignature(fn: AssemblyPortFn, entityId: string, domain: boolean): string {
+  const type = rowType(entityId, domain);
   const params = fn.params.map(param => {
     const name = IDENT.test(param.name) ? param.name : 'arg';
-    return `${name}${param.optional ? '?' : ''}: ${param.type.replace(/\bRow\b/gu, `${entityId}Record`)}`;
+    return `${name}${param.optional ? '?' : ''}: ${param.type.replace(/\bRow\b/gu, type)}`;
   }).join(', ');
-  return `(${params}): Promise<${fn.returns.replace(/\bRow\b/gu, `${entityId}Record`)}>`;
+  return `(${params}): Promise<${fn.returns.replace(/\bRow\b/gu, type)}>`;
 }
 
 function fnArgs(fn: AssemblyPortFn): string {
@@ -276,9 +283,9 @@ function fnArgs(fn: AssemblyPortFn): string {
 }
 
 /** The port with the functions that give the record back passing through the fill. The fill receives the bare ports, so a fill never fills again. */
-function emitWrap(item: AssemblyDerived): string[] {
+function emitWrap(item: AssemblyDerived, domain: boolean): string[] {
   const key = portKeyOf(item.entityId);
-  const record = `${item.entityId}Record`;
+  const record = rowType(item.entityId, domain);
   const ports = item.portEntities.map(entityId => `${portKeyOf(entityId)}: bare.${portKeyOf(entityId)}`).join(', ');
   const lines = [
     `function wrap${item.entityId}(bare: Ports): ${item.entityId}Port {`,
@@ -287,7 +294,7 @@ function emitWrap(item: AssemblyDerived): string[] {
     '  return {',
   ];
   for (const fn of item.functions) {
-    const head = `    ${fn.name}: async ${fnSignature(fn, item.entityId)} =>`;
+    const head = `    ${fn.name}: async ${fnSignature(fn, item.entityId, domain)} =>`;
     const args = fnArgs(fn);
     if (fn.shape === 'list') lines.push(`${head} fill(await port.${fn.name}(${args})),`);
     else if (fn.shape === 'page') lines.push(`${head} { const page = await port.${fn.name}(${args}); return { ...page, items: await fill(page.items) }; },`);
@@ -316,8 +323,13 @@ export function emitAssembly(input: AssemblyInput): string {
     "import { CacheRuntimeMemory } from '/_102034_/l1/server/layer_1_external/cache/CacheRuntimeMemory.js';",
     ...(events.length ? ["import { publishModuleEvent } from '/_102034_/l1/server/layer_1_external/events/publishModuleEvent.js';"] : []),
   ];
+  const domainOf = (entityId: string): boolean => entities.some(entity => entity.entityId === entityId && entity.domainType === true);
   for (const entity of entities) {
-    lines.push(`import type { ${entity.entityId}Port, ${entity.entityId}Record } from '${base}/layer_2_application/ports/${entity.entityId}Port.js';`);
+    const port = `${base}/layer_2_application/ports/${entity.entityId}Port.js`;
+    lines.push(entity.domainType
+      ? `import type { ${entity.entityId}Port } from '${port}';`
+      : `import type { ${entity.entityId}Port, ${entity.entityId}Record } from '${port}';`);
+    if (entity.domainType) lines.push(`import type { ${entity.entityId} } from '${base}/layer_3_domain/entities/${entity.entityId}.js';`);
     lines.push(`import { ${entity.entityId}Adapter } from '${base}/layer_1_external/adapters/${entity.entityId}Adapter.js';`);
     if (entity.family === 'tdm') lines.push(`import { tableDefinition as ${portKeyOf(entity.entityId)}Table } from '${base}/layer_1_external/persistence/${entity.entityId}Table.js';`);
   }
@@ -333,7 +345,7 @@ export function emitAssembly(input: AssemblyInput): string {
   lines.push('/** One publisher for each event the module publishes. It queues the event in the transaction of the use case that calls it; a refusal of the platform is thrown, so the transaction rolls back. */');
   if (events.length) {
     lines.push('export interface Events {');
-    for (const event of events) lines.push(`  ${event.eventId}(payload: ${event.entityId}Record): Promise<{ eventId: string }>;`);
+    for (const event of events) lines.push(`  ${event.eventId}(payload: ${rowType(event.entityId, domainOf(event.entityId))}): Promise<{ eventId: string }>;`);
     lines.push('}', '');
     lines.push('function eventsOf(ctx: RequestContext): Events {');
     lines.push('  const publish = async (eventId: string, payload: object): Promise<{ eventId: string }> => {');
@@ -352,7 +364,7 @@ export function emitAssembly(input: AssemblyInput): string {
   for (const entity of entities) lines.push(`  ${portKeyOf(entity.entityId)}: ${entity.entityId}Port;`);
   lines.push('  events: Events;', '}', '');
   const adapterLine = (entity: AssemblyEntity, key: string): string => (entity.family === 'tdm'
-    ? `    ${key}: new ${entity.entityId}Adapter(await ctx.data.moduleData.getTable<${entity.entityId}Record>(${key}Table.repositoryName), ctx),`
+    ? `    ${key}: new ${entity.entityId}Adapter(await ctx.data.moduleData.getTable<${rowType(entity.entityId, entity.domainType === true)}>(${key}Table.repositoryName), ctx),`
     : `    ${key}: new ${entity.entityId}Adapter(ctx),`);
   if (derived.length === 0) {
     lines.push('async function portsOf(ctx: RequestContext, fills?: readonly string[]): Promise<Ports> {');
@@ -363,7 +375,7 @@ export function emitAssembly(input: AssemblyInput): string {
     lines.push('  };', '}');
     return `${lines.join('\n')}\n${RUNTIME}`;
   }
-  for (const item of derived) lines.push(...emitWrap(item));
+  for (const item of derived) lines.push(...emitWrap(item, domainOf(item.entityId)));
   lines.push('async function portsOf(ctx: RequestContext, fills?: readonly string[]): Promise<Ports> {');
   lines.push('  const bare: Ports = {');
   for (const entity of entities) lines.push(adapterLine(entity, portKeyOf(entity.entityId)));

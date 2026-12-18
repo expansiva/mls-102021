@@ -44,19 +44,25 @@ export interface DerivedParts {
  * `fill<Entity>Derived(records, ports)`. The code copies the records (`structuredClone`) and returns that copy.
  * The body and the helpers are the model's; the body only writes on `next`.
  */
-export function emitDerivedFile(def: L1DerivedDef, parts: DerivedParts, project: number, moduleName: string): string {
+export function emitDerivedFile(def: L1DerivedDef, parts: DerivedParts, project: number, moduleName: string, domain = false): string {
   const entityId = def.entityId;
   const calls = portCallsOf(def);
   const portEntities = [...new Set(calls.map(call => call.entityId))].sort();
+  const row = domain ? entityId : `${entityId}Record`;
+  const base = `/_${project}_/l1/${moduleName}`;
   const imports = [
-    `import type { ${entityId}Record } from '/_${project}_/l1/${moduleName}/layer_2_application/ports/${entityId}Port.js';`,
+    domain
+      ? `import type { ${entityId} } from '${base}/layer_3_domain/entities/${entityId}.js';`
+      : `import type { ${entityId}Record } from '${base}/layer_2_application/ports/${entityId}Port.js';`,
   ];
   for (const portEntity of portEntities) {
     if (portEntity === entityId) continue;
-    imports.push(`import type { ${portEntity}Port } from '/_${project}_/l1/${moduleName}/layer_2_application/ports/${portEntity}Port.js';`);
+    imports.push(`import type { ${portEntity}Port } from '${base}/layer_2_application/ports/${portEntity}Port.js';`);
   }
   if (portEntities.includes(entityId)) {
-    imports[0] = `import type { ${entityId}Record, ${entityId}Port } from '/_${project}_/l1/${moduleName}/layer_2_application/ports/${entityId}Port.js';`;
+    imports[0] = domain
+      ? `import type { ${entityId} } from '${base}/layer_3_domain/entities/${entityId}.js';\nimport type { ${entityId}Port } from '${base}/layer_2_application/ports/${entityId}Port.js';`
+      : `import type { ${entityId}Record, ${entityId}Port } from '${base}/layer_2_application/ports/${entityId}Port.js';`;
   }
   const fields = portEntities.map(portEntity => `${lowerFirst(portEntity)}: ${portEntity}Port;`);
   const portsType = fields.length ? `{ ${fields.join(' ')} }` : 'Record<string, never>';
@@ -66,8 +72,8 @@ export function emitDerivedFile(def: L1DerivedDef, parts: DerivedParts, project:
     '',
     ...imports,
     '',
-    `export async function ${derivedFunctionName(entityId)}(records: readonly ${entityId}Record[], ports: ${portsType}): Promise<${entityId}Record[]> {`,
-    `  const next = structuredClone(records) as ${entityId}Record[];`,
+    `export async function ${derivedFunctionName(entityId)}(records: readonly ${row}[], ports: ${portsType}): Promise<${row}[]> {`,
+    `  const next = structuredClone(records) as ${row}[];`,
     indent(parts.body),
     '  return next;',
     '}',

@@ -14,9 +14,11 @@ import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.j
 export interface AdapterTestEmitInput {
   adapter: L1AdapterDef;
   table: L1TableDef;
-  /** Port record fields, dotted (`details.litros`). */
+  /** Port record fields, dotted (`details.litros`), or the entity def paths on a stage port. */
   fields: readonly PortField[];
   project: number;
+  /** Stage port: the row type is the domain entity, not `<Entity>Record` on the port. */
+  domainType?: boolean;
 }
 
 export function shouldWriteAdapterTest(presence: { adapterTsExists: boolean; testTsExists: boolean }): boolean {
@@ -35,7 +37,7 @@ export function materializeAdapterTest(files: Map<string, string>, adapterTsPath
 export function emitAdapterTest(input: AdapterTestEmitInput): string {
   const entity = input.adapter.data.entityId;
   const moduleName = input.adapter.moduleName;
-  const record = `${entity}Record`;
+  const record = input.domainType ? entity : `${entity}Record`;
   const leaves = leafFields(input.fields);
   const columns = input.table.data.columns.map(column => column.name);
   const functions = input.adapter.data.functions.filter(fn => fn.capability !== 'read.mdmRecord');
@@ -57,7 +59,9 @@ export function emitAdapterTest(input: AdapterTestEmitInput): string {
     `import { loadResolvedTableDefinitions, resetResolvedTableDefinitionsCache } from '/_102034_/l1/server/layer_1_external/persistence/registry.js';`,
     `import { AppError, type RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`,
     `import { ${entity}Adapter } from '/_${input.project}_/l1/${moduleName}/layer_1_external/adapters/${entity}Adapter.js';`,
-    `import type { ${record} } from '/_${input.project}_/l1/${moduleName}/layer_2_application/ports/${entity}Port.js';`,
+    input.domainType
+      ? `import type { ${entity} } from '/_${input.project}_/l1/${moduleName}/layer_3_domain/entities/${entity}.js';`
+      : `import type { ${record} } from '/_${input.project}_/l1/${moduleName}/layer_2_application/ports/${entity}Port.js';`,
     `import { tableDefinition } from '/_${input.project}_/l1/${moduleName}/layer_1_external/persistence/${input.table.artifactId}.js';`,
     '',
     `const MODULE_ID = ${JSON.stringify(moduleName)};`,

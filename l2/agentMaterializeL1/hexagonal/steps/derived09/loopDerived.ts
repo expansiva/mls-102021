@@ -9,6 +9,7 @@ import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/em
 import { emitDerivedFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
+import { fieldsFromDomainText } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { checkDerivedBody, recordFieldPaths } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/checkDerivedBody.js';
 import { derivedPackage, readDerivedAnswer, type DerivedAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/derivedPackage.js';
 
@@ -288,12 +289,17 @@ export async function acceptDerived(io: EndpointsIo, project: number, moduleName
     return { outcome: 'failed', attempts: base.attempts, problems };
   };
   if (!portText?.trim()) return stopPort('the port file is missing, so the record fields are not conferred');
-  const recordPaths = recordFieldPaths(portText, entityId);
+  const domain = !new RegExp(String.raw`export interface ${entityId}Record\b`, 'u').test(portText);
+  let recordPaths = recordFieldPaths(portText, entityId);
+  if (recordPaths.length === 0) {
+    const entityText = await io.read(`${moduleName}/layer_3_domain/entities/${entityId}.defs.ts`);
+    recordPaths = entityText ? fieldsFromDomainText(entityText).map(field => field.name) : [];
+  }
   if (recordPaths.length === 0) return stopPort('the port has no record fields, so the conference does not run');
   const conferred = checkDerivedBody(found.def, answer, recordPaths);
   if (conferred.length) return refuse(conferred, answer);
   if (facts.missing.length) return refuse([`the files of the module are not all in place: ${facts.missing.join(', ')}`], answer);
-  const source = emitDerivedFile(found.def, answer, project, moduleName);
+  const source = emitDerivedFile(found.def, answer, project, moduleName, domain);
   const errors = compiler({ project, moduleName, derivedRel: `layer_2_application/derived/${entityId}Derived.ts`, source, siblings: facts.siblings });
   if (errors) return refuse(errors.split('\n').filter(Boolean), answer);
   await io.write(derivedFileRef(moduleName, entityId), source);
