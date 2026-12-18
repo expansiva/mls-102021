@@ -24,6 +24,7 @@ import {
   defSlice,
   extractRuntimeSignatures,
   inputHash,
+  declaredUnavailableMethod,
   joinAdapter,
   reuseDecision,
   methodAtLine,
@@ -33,6 +34,7 @@ import {
   type JoinedMethod,
   type ReuseDecision,
 } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
+import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterTestEmitter.js';
 import { emitMdmAdapterTest, emitMdmRecordAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmAdapterTestEmitter.js';
@@ -936,6 +938,23 @@ async function markCompileCall(project: number, moduleName: string, arg: string,
   await writeCalls(project, moduleName, calls);
 }
 
+/** A tsc refusal that has not reached the stop. The stub on disk is not a finished adapter. */
+async function compileOpen(project: number, moduleName: string, adapter: L1AdapterDef, fn: AdapterFunction): Promise<boolean> {
+  const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
+  if (!family) return false;
+  const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, family));
+  if (!attempt || (attempt.compileAttempts ?? 0) >= COMPILE_STOP) return false;
+  // `joinedHash: ''` is a new answer still to be joined. An empty problem list here is that answer, not a finished file.
+  return attempt.problems.length > 0 || attempt.joinedHash === '';
+}
+
+async function moduleErrorCode(project: number, moduleName: string): Promise<string> {
+  const text = await readOptional({ project, level: 1, folder: `${moduleName}/layer_3_domain`, shortName: 'errors', extension: '.defs.ts' });
+  const parsed = parseDefsText(text ?? '') as { data?: { errors?: Array<{ code?: unknown }> } } | null;
+  const code = parsed?.data?.errors?.find(item => typeof item.code === 'string' && item.code)?.code;
+  return typeof code === 'string' ? code : 'NOT_GENERATED';
+}
+
 async function needsRepair(project: number, moduleName: string, units: readonly M12Unit[], adapter: L1AdapterDef, fn: AdapterFunction): Promise<boolean> {
   const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
   if (!family) return false;
@@ -959,7 +978,14 @@ export async function planJoin(project: number, moduleName: string, units: reado
   if (state?.active) {
     for (const unit of units) {
       const adapter = adapterDef(unit);
-      if (!adapter || storExists(unit.output)) continue;
+      if (!adapter) continue;
+      if (storExists(unit.output)) {
+        let open = false;
+        for (const fn of adapter.data.functions) {
+          if (await compileOpen(project, moduleName, adapter, fn)) open = true;
+        }
+        if (!open) continue;
+      }
       for (const fn of adapter.data.functions) {
         if (await needsRepair(project, moduleName, units, adapter, fn)) repair.push(functionArg(adapter.artifactId, fn.function));
       }
@@ -981,7 +1007,11 @@ export async function planJoin(project: number, moduleName: string, units: reado
     const adapter = adapterDef(unit);
     if (!adapter) continue;
     const refreshThis = (state?.refreshRedo ?? []).some(arg => arg.startsWith(`${adapter.artifactId}.`));
-    if (storExists(unit.output) && !refreshThis) {
+    let compileStillOpen = false;
+    for (const fn of adapter.data.functions) {
+      if (await compileOpen(project, moduleName, adapter, fn)) compileStillOpen = true;
+    }
+    if (storExists(unit.output) && !refreshThis && !compileStillOpen) {
       await writeUnitStatus(project, moduleName, { layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'reused', code: '', attempt: 0, diagnostic: 'kept: already exists', inputHash: '', outputs: {} });
       continue;
     }
@@ -1024,6 +1054,15 @@ export async function planJoin(project: number, moduleName: string, units: reado
       }
       const hash = await writeText(unit.output, joined.source);
       wrote.push(unit.outputRef);
+      for (const fn of adapter.data.functions) {
+        const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
+        if (!family) continue;
+        const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, family));
+        if (!attempt) continue;
+        const joinedHash = await sha256Text(bodies.get(fn.function) ?? '');
+        if (attempt.problems.length === 0 && attempt.joinedHash === joinedHash) continue;
+        await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ ...attempt, problems: [], joinedHash }, null, 2)}\n`);
+      }
       await writeUnitStatus(project, moduleName, {
         layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'done', code: '', attempt: 0,
         diagnostic: '', inputHash: '', outputs: { [fileRef(unit.output)]: hash },
@@ -1075,13 +1114,26 @@ export async function planJoin(project: number, moduleName: string, units: reado
     }
     const stoppedHere = [...assigned.byFunction.entries()].filter(([, problems]) => problems.length > 0);
     const fourth = [...assigned.byFunction.keys()].filter(name => missing.includes(functionArg(adapter.artifactId, name)));
+    const code = await moduleErrorCode(project, moduleName);
+    const record = await rowName(project, moduleName, adapter.data.entityId);
+    for (const name of assigned.byFunction.keys()) {
+      const fn = adapter.data.functions.find(item => item.function === name);
+      if (fn) bodies.set(name, declaredUnavailableMethod(adapter.artifactId, fn, code, record));
+    }
+    const stubbed = joinAdapter(adapter, bodies, project, ports, entities, unit.def.folder);
+    const outputs: Record<string, string> = {};
+    if (!('missing' in stubbed)) {
+      const hash = await writeText(unit.output, stubbed.source);
+      if (!wrote.includes(unit.outputRef)) wrote.push(unit.outputRef);
+      outputs[fileRef(unit.output)] = hash;
+    }
     await writeUnitStatus(project, moduleName, {
       layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef,
       status: fourth.length ? 'failed' : 'blocked',
       code: fourth.length ? 'notGenerated' : 'COMPILE_FAILED',
       attempt: 0,
       diagnostic: stoppedHere.map(([name, problems]) => `${name}: ${problems.join(' ')}`).join(' | '),
-      inputHash: '', outputs: {},
+      inputHash: '', outputs,
     });
   }
   const callsAfter = await readCalls(project, moduleName);

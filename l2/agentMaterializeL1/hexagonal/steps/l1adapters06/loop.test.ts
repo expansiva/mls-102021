@@ -1,10 +1,14 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
+import ts from 'typescript';
 
 import { planModules, planReport } from '/_102021_/l2/agentMaterializeL1/agentMaterializeL1.js';
 import { parseM12MessageInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
@@ -21,7 +25,7 @@ import { writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1Adapters.js';
 import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterFn.js';
 import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterJoin.js';
-import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
+import { compileAdapterTree, typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { emitTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 import { answeredTrace, MAX_PARALLEL, MAX_WAVES, PROGRESS_TITLE, adapterTestDryLines, askFunction, functionCounts, functionWork, hashOf, planJoin, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
@@ -415,7 +419,8 @@ test('a type error is returned to the function, and a second valid body is writt
   const repairText = repaired.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
   assert.match(repairText, /error TS2352/);
   assert.match(repairText, /Repair: BoxAdapter\.read_byId/);
-  assert.equal(files[key], undefined);
+  assert.match(files[key]?.content ?? '', /BoxAdapter\.read_byId was not generated/);
+  assert.equal((files[key]?.content ?? '').includes('error TS'), false);
   const repairFan = repaired.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
   assert.ok(repairFan && repairFan.type === 'add-step');
   assert.deepEqual(repairFan.executionMode?.args, ['BoxAdapter.read_byId']);
@@ -458,7 +463,9 @@ test('two type errors stay in repair and leave the adapter unwritten', async () 
   assert.match(text, /error TS2352/);
   assert.match(text, /Repair: BoxAdapter\.read_byId/);
   assert.equal(blocked.some(item => item.type === 'add-step'), true);
-  assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })], undefined);
+  const stub = files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })]?.content ?? '';
+  assert.match(stub, /BoxAdapter\.read_byId was not generated/);
+  assert.equal(stub.includes('error TS'), false);
 });
 
 test('a compile error outside a method stops the step and names the generator defect', async () => {
@@ -584,7 +591,9 @@ test('d1_473 s4g: two compile failures stay inside three waves and a refused cos
   const text = second.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
   assert.match(text, /Refused: BoxAdapter\.read_byId/);
   assert.ok(waves <= MAX_WAVES);
-  assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })], undefined);
+  const stub = files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })]?.content ?? '';
+  assert.match(stub, /BoxAdapter\.read_byId was not generated/);
+  assert.equal(stub.includes('error TS'), false);
   const state = JSON.parse(files[keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1/adapters`, shortName: 'run', extension: '.json' })].content) as { calls: number; cost: number; limit: number };
   assert.equal(state.cost, 0.04);
   assert.ok(state.calls <= 1 * 3);
@@ -1677,6 +1686,71 @@ test('d1_494 s4: two tsc refusals make the third call use reasoning, and the fou
   const text = again.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
   assert.match(text, /adapter calls: 0/);
   assert.equal(again.some(item => item.type === 'add-step'), false);
+});
+
+test('d1_497 s8a: a blocked function is written as a declared error and the assembly compiles', async () => {
+  useAdapterCompiler(async (source) => {
+    if (!source.includes('as number')) return '';
+    const line = source.split('\n').findIndex(row => row.includes('as number')) + 1;
+    return `BoxAdapter.ts(${line},3): error TS2352: Conversion of type '{ id: string; }' to type 'number' may be a mistake.`;
+  });
+  const files = install([{ function: 'read_byId' }, { function: 'count' }]);
+  add(files, PORTS, 'BoxPort', '.ts', [
+    'export interface BoxRecord { id: string }',
+    'export interface BoxPort {',
+    '  read_byId(id: string): Promise<BoxRecord | null>;',
+    '  count(id: string): Promise<BoxRecord | null>;',
+    '}',
+    '',
+  ].join('\n'));
+  add(files, PERSIST, 'BoxTable', '.ts', emitTable(table() as unknown as L1TableDef, PROJECT).source);
+  add(files, `${MODULE}/layer_3_domain`, 'errors', '.defs.ts', [
+    'export const definition = {',
+    '  "data": { "errors": [{ "code": "NOT_FOUND" }] }',
+    '} as const;',
+    '',
+  ].join('\n'));
+  const loaded = await loadRun({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const units = layerUnits(loaded.selected, 'l1adapters');
+  const adapterDef = units.find(unit => unit.unitId === 'BoxAdapter')?.definition as L1AdapterDef | undefined;
+  const readFn = adapterDef?.data.functions.find(fn => fn.function === 'read_byId');
+  if (!adapterDef || !readFn) throw new Error('box missing');
+  const hash = hashOf(readFn, 'tdm');
+  const pipe = `${MODULE}/pipeline/agentMaterializeL1/adapters`;
+  const saved = (body: string) => JSON.stringify({ body, inputHash: hash, attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 });
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box`, shortName: 'read_byId', extension: '.json' }, `${saved(TYPE_BAD)}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box`, shortName: 'count', extension: '.json' }, `${saved(GOOD.replaceAll('read_byId', 'count'))}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box/attempts`, shortName: 'read_byId', extension: '.json' }, `${JSON.stringify({ attempts: 1, problems: ['tsc'], inputHash: hash, compileAttempts: 3, joinedHash: '' })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'run', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName: MODULE, taskId: 'task-1', active: true, limit: 4, calls: 0, cost: 0, maxCost: 1, stoppedBy: '', wave: 1 })}\n`);
+  const plan = await planJoin(PROJECT, MODULE, units);
+  assert.match(plan.report, /notGenerated: BoxAdapter\.read_byId/);
+  assert.match(plan.report, /TS2352/);
+  assert.equal(plan.repair.includes('BoxAdapter.read_byId'), false);
+  const source = files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })]?.content ?? '';
+  assert.match(source, /export class BoxAdapter/);
+  assert.match(source, /async count\(id: string\)/);
+  assert.match(source, /return this\.repo\.findOne\(\{ where: \{ id \} \}\)/);
+  assert.match(source, /throw new AppError\("NOT_FOUND", "BoxAdapter\.read_byId was not generated", STATUS\.unavailable\)/);
+  assert.equal(source.includes('error TS'), false);
+  assert.equal(source.includes('as number'), false);
+  const dir = mkdtempSync(path.join(tmpdir(), 'd1497-s8a-'));
+  const write = (rel: string, text: string) => {
+    const full = path.join(dir, rel);
+    mkdirSync(path.dirname(full), { recursive: true });
+    writeFileSync(full, text);
+  };
+  write('layer_2_application/ports/BoxPort.ts', files[keyOf({ project: PROJECT, level: 1, folder: PORTS, shortName: 'BoxPort', extension: '.ts' })].content);
+  write('layer_1_external/persistence/BoxTable.ts', files[keyOf({ project: PROJECT, level: 1, folder: PERSIST, shortName: 'BoxTable', extension: '.ts' })].content);
+  write('layer_1_external/adapters/BoxAdapter.ts', source);
+  write('layer_1_external/assembly.ts', `import { BoxAdapter } from '/_${PROJECT}_/l1/${MODULE}/layer_1_external/adapters/BoxAdapter.js';\nexport const adapters = { box: BoxAdapter };\n`);
+  assert.equal(typecheckStrict(dir), '');
+  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+  const body = js.split('\n').filter(line => !line.startsWith('import ') && !line.startsWith('const STATUS')).join('\n').replace('export class', 'class');
+  const factory = new Function('AppError', 'STATUS', 'tableDefinition', `${body}\nreturn BoxAdapter;`) as (error: typeof AppError, status: { unavailable: number }, table: unknown) => new (repo: unknown, ctx: unknown) => { read_byId(id: string): Promise<unknown> };
+  const Adapter = factory(AppError, { unavailable: 501 }, {});
+  await assert.rejects(() => new Adapter({}, {}).read_byId('a'), (error: unknown) => error instanceof AppError && error.code === 'NOT_FOUND' && error.message === 'BoxAdapter.read_byId was not generated' && error.statusCode === 501);
+  rmSync(dir, { recursive: true, force: true });
+  useRealAdapterCompiler();
 });
 
 test('d1_477 s1kbc: the adapter loop schedules one join when the last late answer arrives, and the normal order adds none', async () => {

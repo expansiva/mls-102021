@@ -185,6 +185,12 @@ function changedDefKeys(previous: FunctionDefSlice | undefined, next: FunctionDe
   return [...keys].filter(key => stable(left[key]) !== stable(right[key])).sort();
 }
 
+/** A function the join could not close. The message is declared; the `tsc` text stays out of the file. */
+export function declaredUnavailableMethod(artifactId: string, fn: AdapterFunction, code: string, recordName: string): string {
+  const message = `${artifactId}.${fn.function} was not generated`;
+  return `${methodHead(fn, recordName)} {\n  throw new AppError(${JSON.stringify(code)}, ${JSON.stringify(message)}, STATUS.unavailable);\n}`;
+}
+
 /** `Row` in the def is the entity record, the same replacement the port emitter writes. */
 export function methodHead(fn: AdapterFunction, recordName = 'Row'): string {
   const params = fn.params.map(param => {
@@ -717,6 +723,7 @@ export function joinAdapter(
     }
     lines.push(`import { tableDefinition } from '/_${project}_/l1/${adapter.moduleName}/layer_1_external/persistence/${adapter.data.binding.artifactId}.js';`);
     lines.push('');
+    pushUnavailableStatus(lines, shown);
     lines.push(`export class ${entity}Adapter implements ${entity}Port {`);
     lines.push('  readonly table = tableDefinition;');
     lines.push('');
@@ -725,6 +732,7 @@ export function joinAdapter(
     lines.push(contextImport(usesAppError));
     lines.push(`import type { MdmEntityCreateDetails, MdmEntityReadResult } from '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js';`);
     lines.push('');
+    pushUnavailableStatus(lines, shown);
     lines.push(`export class ${entity}Adapter implements ${entity}Port {`);
     lines.push(`  constructor(private readonly ctx: RequestContext) {}`);
   }
@@ -753,6 +761,12 @@ export function joinAdapter(
   }
   lines.push('}', '');
   return { source: lines.join('\n'), methods };
+}
+
+/** `501` is `REFUSALS.unavailable`, the status a route page names `STATUS.unavailable`. */
+function pushUnavailableStatus(lines: string[], bodies: readonly string[]): void {
+  if (!bodies.some(body => body.includes('STATUS.unavailable'))) return;
+  lines.push('const STATUS = { unavailable: 501 } as const;', '');
 }
 
 /** A stage port names the domain type. An older port still exports `<Entity>Record`. */
