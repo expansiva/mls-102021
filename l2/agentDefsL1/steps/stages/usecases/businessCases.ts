@@ -14,25 +14,27 @@ export const WRITE_BUSINESS_CASES_PARAMETERS = {
   properties: {
     create: {
       type: 'array',
+      description: 'Only the new use cases. [] when every route uses a use case that already exists. Each one becomes a use case def that this stage then writes.',
       items: {
         type: 'object',
         additionalProperties: false,
         required: ['name', 'description'],
         properties: {
-          name: { type: 'string' },
-          description: { type: 'string' },
+          name: { type: 'string', description: 'Name of the use case in camelCase English. It says the operation, not a field.' },
+          description: { type: 'string', description: 'One English sentence: the operation the actor does.' },
         },
       },
     },
     candidates: {
       type: 'array',
+      description: 'Every route of the package, once, with the use cases it may call. The route materializer calls only these.',
       items: {
         type: 'object',
         additionalProperties: false,
         required: ['route', 'usecases'],
         properties: {
-          route: { type: 'string' },
-          usecases: STRING_ARRAY,
+          route: { type: 'string', description: 'The route as the package names it.' },
+          usecases: { ...STRING_ARRAY, description: 'Names of the use cases this route may call, existing or new.' },
         },
       },
     },
