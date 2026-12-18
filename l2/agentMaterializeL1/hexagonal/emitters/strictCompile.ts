@@ -26,6 +26,11 @@ function absoluteModulePaths(dir: string): Record<string, string[]> {
         if (match[1] === '102034' || match[1] === '102029' || match[1] === '102036' || match[1] === '102027' || match[1] === '102021') continue;
         paths[`/_${match[1]}_/l1/${match[2]}/*`] = [`${dir}/*`];
       }
+      // A page imports its L2 contract. The proof copies that contract under __l2.
+      for (const match of text.matchAll(/\/_(\d+)_\/l2\/([A-Za-z0-9_]+)\//gu)) {
+        if (match[1] === '102034' || match[1] === '102029' || match[1] === '102036' || match[1] === '102027' || match[1] === '102021') continue;
+        paths[`/_${match[1]}_/l2/${match[2]}/*`] = [`${dir}/__l2/*`];
+      }
     }
   }
   return paths;

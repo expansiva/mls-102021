@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -236,6 +236,17 @@ void test('d1_497 s4: the module the code emitters build compiles, except the kn
     try {
       assert.ok(built.files.includes('layer_2_application/usecases/viewVehicle.ts'));
       assert.equal(built.files.filter(file => file.startsWith('layer_2_application/usecases/') && file.endsWith('.ts') && !file.endsWith('.defs.ts')).length, 15);
+      const page = 'layer_1_external/http_controllers/veiculos_da_frota_selecao.ts';
+      assert.ok(built.files.includes(page));
+      const pageText = readFileSync(path.join(built.dir, page), 'utf8');
+      assert.match(pageText, /callRead\(input\.ctx, listFleetVehicles/u);
+      assert.match(pageText, /callWrite\(input\.ctx, registerMaintenancePlan/u);
+      const contractDir = path.join(built.dir, '__l2', 'web', 'contracts');
+      mkdirSync(contractDir, { recursive: true });
+      copyFileSync(
+        path.join(FIXTURE, 'l2', MODULE, 'web', 'contracts', 'veiculos_da_frota_selecao.defs.ts'),
+        path.join(contractDir, 'veiculos_da_frota_selecao.defs.ts'),
+      );
       const raw = typecheckStrict(built.dir);
       const { known, outside } = hitsOf(raw, methods);
       assert.deepEqual(outside, [], raw);
