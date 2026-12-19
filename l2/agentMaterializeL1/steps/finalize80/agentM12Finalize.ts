@@ -12,6 +12,11 @@ import { emitterTargetLayer, registersModule, requestModules, storEntries, type 
 import { smokeInputsHash, smokeState, type M12SmokeState, type SmokeFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
 import { arrivalPendingText, type D1PendingArrival } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Contracts.js';
 import { readD1Input } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Io.js';
+import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
+import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
+import { loadRoutes } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { loadUsecaseDefs, usecaseFileRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { isStageUsecase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 export function createAgent(): IAgentAsync {
   return { agentName: M12_FINALIZE_AGENT_NAME, agentProject: 102021, agentFolder: 'agentMaterializeL1/steps/finalize80', agentDescription: 'Report every unit of the run from its status file', visibility: 'private', beforePromptStep };
@@ -43,7 +48,16 @@ export interface M12Report {
   seedDrops?: string[];
   /** d1_415: arrivals the defs left ungenerated. Omitted when there is none, so a report without one stays the same. */
   pendingArrivals?: M12PendingArrival[];
+  /** d1_506: defs counted on disk. Omitted when the module has no hexagonal use case and no route. */
+  coverage?: { usecases: HexBucket; routes: HexBucket };
   createdAt: string;
+}
+
+export interface HexBucket {
+  defs: number;
+  generated: number;
+  notGenerated: number;
+  absent: string[];
 }
 
 export interface M12PendingArrival {
@@ -155,7 +169,57 @@ export function summarizeM12Report(report: M12Report): string {
   if (report.seedDrops?.length) lines.push('', `SEED_ROWS_DROPPED ${report.seedDrops.length}: ${report.seedDrops.map(item => clip(item, 200)).join(' || ')}`);
   if (report.registration) lines.push('', `l5 registration: ${clip(report.registration.detail, 600)}`);
   if (report.smoke) lines.push('', report.smoke.ok ? `Smoke: ${report.smoke.detail}.` : `Smoke ${report.smoke.code}: ${clip(report.smoke.detail, 600)}`);
+  if (report.coverage) {
+    const usecases = report.coverage.usecases;
+    const routes = report.coverage.routes;
+    lines.push('', `Coverage: use cases ${usecases.defs} = ${usecases.generated} + ${usecases.notGenerated} + absent ${usecases.absent.length}`);
+    lines.push(`Coverage: routes ${routes.defs} = ${routes.generated} + ${routes.notGenerated} + absent ${routes.absent.length}`);
+    for (const name of usecases.absent) lines.push(`- use case ${name}`);
+    for (const name of routes.absent) lines.push(`- route ${name}`);
+  }
   return lines.join('\n');
+}
+
+function noteOf(text: string | null): string {
+  if (!text) return '';
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { return ''; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return '';
+  const note = Object.getOwnPropertyDescriptor(value, 'reportNote')?.value;
+  return typeof note === 'string' ? note : '';
+}
+
+const isDeclared = (note: string): boolean => note.startsWith('notGenerated:');
+
+/** Counts use cases and routes from the files. It does not write and it does not decide the run. */
+export async function hexCoverage(io: EndpointsIo, moduleName: string): Promise<{ usecases: HexBucket; routes: HexBucket }> {
+  const usecases: HexBucket = { defs: 0, generated: 0, notGenerated: 0, absent: [] };
+  const loaded = await loadUsecaseDefs(io, moduleName);
+  for (const [name, { def }] of [...loaded.defs].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
+    usecases.defs += 1;
+    const file = await io.read(usecaseFileRef(moduleName, name));
+    if (file === null) { usecases.absent.push(name); continue; }
+    const declared = (isStageUsecase(def) && def.notGenerated === true) || isDeclared(noteOf(await io.read(`${moduleName}/pipeline/agentMaterializeL1/usecases/${name}.json`)));
+    if (declared) usecases.notGenerated += 1;
+    else usecases.generated += 1;
+  }
+  const routes: HexBucket = { defs: 0, generated: 0, notGenerated: 0, absent: [] };
+  for (const [name, row] of [...await loadRoutes(io, moduleName)].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
+    routes.defs += 1;
+    const page = (await io.read(`${moduleName}/layer_1_external/http_controllers/${row.page}.ts`)) ?? '';
+    if (!page.includes(`function ${row.route.function}(`)) { routes.absent.push(name); continue; }
+    const note = noteOf(await io.read(`${moduleName}/pipeline/agentMaterializeL1/routes/${name.replaceAll('.', '--')}.json`));
+    if (isDeclared(note)) routes.notGenerated += 1;
+    else routes.generated += 1;
+  }
+  return { usecases, routes };
+}
+
+/** Attaches the disk count. No hexagonal def: the report stays as it was. An absent name makes the module partial. */
+export function applyHexCoverage(report: M12Report, coverage: { usecases: HexBucket; routes: HexBucket }): void {
+  if (coverage.usecases.defs === 0 && coverage.routes.defs === 0) return;
+  report.coverage = coverage;
+  if (coverage.usecases.absent.length > 0 || coverage.routes.absent.length > 0) report.status = 'partial';
 }
 
 /**
@@ -209,6 +273,7 @@ export async function writeModuleReport(run: M12RunArgs, selected: readonly M12U
   if (dropped?.drops?.length) report.seedDrops = dropped.drops;
   const snapshot = await readD1Input(project, moduleName);
   applyPendingArrivals(report, snapshot?.selection.pendingArrivals);
+  applyHexCoverage(report, await hexCoverage(storEndpointsIo(project), moduleName));
   await writeJson(reportFile(project, moduleName), { ...report, scope: run.scope, target: run.target, force: run.force });
   return { report };
 }
