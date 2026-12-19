@@ -19,6 +19,8 @@ export interface RoutePackageInput {
   authorityText: string;
   /** Error codes the module declares. A route that cannot calculate throws one of these. */
   errorCodes: readonly string[];
+  /** Signatures of the helpers the route may call, read from `assembly.ts`. */
+  helpers: string;
 }
 
 const section = (title: string, body: string): string => `## ${title}\n${body}`;
@@ -29,6 +31,67 @@ export function kindOfDef(value: unknown): RouteKind {
   const transaction = (value as Record<string, unknown>).transaction;
   if (transaction === true || transaction === 'write' || transaction === 'one') return 'write';
   return 'read';
+}
+
+const SKIP_HELPERS = new Set(['authorizeRoute', 'actorOf']);
+
+/** JSDoc sitting immediately before `exportAt`, or empty. */
+function precedingJsdoc(source: string, exportAt: number): string {
+  const before = source.slice(0, exportAt);
+  if (!before.trimEnd().endsWith('*/')) return '';
+  const close = before.lastIndexOf('*/');
+  const open = before.lastIndexOf('/**', close);
+  if (open < 0) return '';
+  return source.slice(open, close + 2).trim();
+}
+
+/** Index of the `{` that opens the function body, after the parameter list. */
+function bodyBrace(source: string, exportAt: number): number {
+  const head = /^export (?:async )?function [A-Za-z0-9_]+/u.exec(source.slice(exportAt));
+  let i = exportAt + (head?.[0].length ?? 0);
+  const skipAngles = (): void => {
+    if (source[i] !== '<') return;
+    let depth = 0;
+    for (; i < source.length; i++) {
+      if (source[i] === '<') depth++;
+      else if (source[i] === '>') {
+        depth--;
+        if (depth === 0) { i++; return; }
+      }
+    }
+  };
+  skipAngles();
+  if (source[i] !== '(') return source.indexOf('{', exportAt);
+  let depth = 0;
+  for (; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') {
+      depth--;
+      if (depth === 0) { i++; break; }
+    }
+  }
+  return source.indexOf('{', i);
+}
+
+/**
+ * JSDoc and signature of each exported function in `assembly.ts`, in file order.
+ * The code writes `authorizeRoute` and `actorOf` itself, so they stay out. Bodies stay out.
+ * No file, or no callable helper, is `(none)`.
+ */
+export function assemblyHelpers(source: string): string {
+  const blocks: string[] = [];
+  for (const match of source.matchAll(/^export (?:async )?function ([A-Za-z0-9_]+)/gm)) {
+    const name = match[1] ?? '';
+    if (SKIP_HELPERS.has(name)) continue;
+    const start = match.index ?? 0;
+    const brace = bodyBrace(source, start);
+    if (brace < 0) continue;
+    const signature = source.slice(start, brace).trim();
+    const jsdoc = precedingJsdoc(source, start);
+    blocks.push(jsdoc ? `${jsdoc}\n${signature}` : signature);
+  }
+  return blocks.join('\n\n') || '(none)';
 }
 
 /** What the model receives for one route. */
@@ -44,6 +107,7 @@ export function routePackage(input: RoutePackageInput): string {
     section('Needs', route.needs.map(line => `- ${line}`).join('\n') || '(none)'),
     section('L2 contract', input.contractText.trim() ? `\`\`\`ts\n${input.contractText.trim()}\n\`\`\`` : '(none)'),
     section('Candidate use cases', declarations.join('\n\n') || '(none)'),
+    section('Helpers of the page', input.helpers.trim() || '(none)'),
     section('Error category to status', Object.entries(REFUSALS).map(([category, status]) => `- ${category}: ${status}`).join('\n')),
     section('Authority map', input.authorityText.trim() || '(none)'),
     section('Declared errors', input.errorCodes.map(code => `- ${code}`).join('\n') || '(none)'),

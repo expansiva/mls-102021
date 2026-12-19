@@ -15,7 +15,7 @@ import { emitUsecaseDeclarations, type UsecaseDeclarationsInput, type UsecaseDec
 import { emitPage, routeAccess, type PageRouteEmit } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/pageEmitter.js';
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
-import { calledUsecases, checkRouteAnswer, kindOfDef, readRouteAnswer, routePackage, type RouteAnswer, type RouteKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
+import { assemblyHelpers, calledUsecases, checkRouteAnswer, kindOfDef, readRouteAnswer, routePackage, type RouteAnswer, type RouteKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
 
 export const MAX_PARALLEL = 10;
 /** Four waves so the 4th tsc refusal of a route still runs. */
@@ -191,6 +191,7 @@ async function packageOf(io: EndpointsIo, moduleName: string, loaded: LoadedRout
   for (const name of loaded.route.usecases) declarations[name] = (await io.read(declarationRef(moduleName, name))) ?? '';
   const contract = await readContractText(io, loaded.route.contract);
   const authority = (await io.read(`${moduleName}/layer_1_external/auth/authorityMap.defs.ts`)) ?? '';
+  const assembly = (await io.read(`${moduleName}/layer_1_external/assembly.ts`)) ?? '';
   return routePackage({
     route: loaded.route,
     page: loaded.page,
@@ -199,6 +200,7 @@ async function packageOf(io: EndpointsIo, moduleName: string, loaded: LoadedRout
     kinds: await kindsOf(io, moduleName, loaded.route.usecases),
     authorityText: authority,
     errorCodes: await errorCodes(io, moduleName),
+    helpers: assemblyHelpers(assembly),
   });
 }
 

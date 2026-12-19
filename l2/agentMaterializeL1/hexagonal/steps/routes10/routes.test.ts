@@ -21,7 +21,7 @@ import { parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('routes10', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
-import { checkRouteAnswer, type RouteAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
+import { assemblyHelpers, checkRouteAnswer, routePackage, type RouteAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
 import type { L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 const PROJECT = 102096;
@@ -566,6 +566,69 @@ void test('d1_511 s4b: a page whose only route is in repair is rewritten with th
   assert.equal(coverage.routes.notGenerated, 1);
   assert.deepEqual(coverage.routes.absent, []);
   useRealRouteCompiler();
+});
+
+const HELPER_SOURCE = `export const MODULE = 'desk';
+export const entries = [] as const;
+
+/** A 403 when the caller has none of the actors. */
+export function authorizeRoute(input: { ctx: unknown }, route: { actors: readonly string[] }): string[] {
+  return [...route.actors];
+}
+export function actorOf(ctx: { id: string }, roles: readonly string[]): { roles: string[] } {
+  return { roles: [...roles] };
+}
+
+/** The output of the route from the results of its calls. */
+export function projectOutput(results: Record<string, unknown>, map: Readonly<Record<string, string>>): Record<string, unknown> {
+  return { stamped: true, results, map };
+}
+export function pick(value: unknown, path: string): unknown {
+  return value ?? path;
+}
+`;
+
+void test('d1_511 s4c: assembly helpers keep the signature and the JSDoc, and drop the code-written calls', () => {
+  const text = assemblyHelpers(HELPER_SOURCE);
+  assert.match(text, /\/\*\* The output of the route from the results of its calls\. \*\//);
+  assert.match(text, /export function projectOutput\(results: Record<string, unknown>, map: Readonly<Record<string, string>>\): Record<string, unknown>/);
+  assert.match(text, /export function pick\(value: unknown, path: string\): unknown/);
+  assert.equal(text.includes('authorizeRoute'), false);
+  assert.equal(text.includes('actorOf'), false);
+  assert.equal(text.includes('stamped'), false);
+  assert.equal(text.includes('MODULE'), false);
+  const pack = routePackage({
+    route: route('desk_readTicket', ['ReadTicket'], 'desk.readTicket'),
+    page: 'desk',
+    contractText: '',
+    declarations: {},
+    kinds: {},
+    authorityText: '',
+    errorCodes: [],
+    helpers: text,
+  });
+  const section = pack.indexOf('## Helpers of the page');
+  const next = pack.indexOf('## Error category to status');
+  assert.ok(section >= 0 && next > section);
+  assert.match(pack.slice(section, next), /projectOutput\(results: Record<string, unknown>, map: Readonly<Record<string, string>>\)/);
+  const empty = routePackage({
+    route: route('desk_readTicket', ['ReadTicket'], 'desk.readTicket'),
+    page: 'desk',
+    contractText: '',
+    declarations: {},
+    kinds: {},
+    authorityText: '',
+    errorCodes: [],
+    helpers: assemblyHelpers(''),
+  });
+  assert.match(empty, /## Helpers of the page\n\(none\)/);
+});
+
+void test('d1_511 s4c: a route package without assembly.ts says the helpers are none', async () => {
+  const stored = files();
+  delete stored[`${STAGE_MODULE}/layer_1_external/assembly.ts`];
+  const pack = await routePackageText(memoryIo(stored), STAGE_MODULE, 'desk.desk_readTicket');
+  assert.match(pack, /## Helpers of the page\n\(none\)/);
 });
 
 void test('d1_497 s7a: contractImport does not duplicate the project prefix', () => {
