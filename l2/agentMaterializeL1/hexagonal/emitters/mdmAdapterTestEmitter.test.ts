@@ -8,7 +8,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildFase2 } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { buildFase2, type L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { buildPort } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { joinAdapter, methodHead, type AdapterFunction } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
 import {
@@ -198,6 +199,119 @@ test('fleet mdm adapter tests compile, skip without the database, and a second w
     assert.equal(titles.get('Veiculo')?.length, 7);
     assert.equal(titles.get('Motorista')?.length, 3);
     assert.equal(titles.get('AbastecimentoMdmRecord')?.length, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function vendorAdapter(writes: string[], patchType: string): L1AdapterDef {
+  return {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: 'VendorAdapter',
+    moduleName: 'supply',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Vendor',
+      family: 'mdm',
+      source: 'l4/supply/ontology/Vendor.defs.ts',
+      binding: { kind: 'mdm' },
+      roleTag: 'supply.Vendor',
+      subtype: 'Company',
+      fieldMap: [{ from: 'supply.prices', to: 'supply.prices', required: false, type: 'list' }],
+      functions: [
+        {
+          capability: 'register.createOrAttach',
+          function: 'register_createOrAttach',
+          params: [{ name: 'identification', type: '{ countryCode: string; docType: "X"; name: string }' }],
+          returns: 'Vendor',
+          catalog: 'register',
+        },
+        {
+          capability: 'edit.moduleNamespace',
+          function: 'edit_moduleNamespace',
+          params: [
+            { name: 'mdmId', type: 'string' },
+            { name: 'patch', type: patchType },
+          ],
+          returns: 'Vendor',
+          writes,
+          catalog: 'edit the namespace',
+        },
+        {
+          capability: 'read.mdmRecord',
+          function: 'read_mdmRecord',
+          params: [
+            { name: 'field', type: '"aId" | "bId"' },
+            { name: 'value', type: 'string' },
+          ],
+          returns: 'Vendor | null',
+          catalog: 'read one linked record',
+        },
+      ],
+      mdmTargets: [{
+        entityId: 'Part',
+        roleTag: 'supply.Part',
+        subtype: 'AssetGeneric',
+        fieldMap: [],
+        missingFromRuntime: [],
+      }],
+    },
+  };
+}
+
+test('d1_505 s1: a literal leaf is filled, a list namespace write is skipped, and a record selector uses its first literal', () => {
+  const listed = vendorAdapter(
+    ['details.supply.prices.amount'],
+    '{ details: { supply?: { prices?: { amount: string }[] } } }',
+  );
+  const emitted = emitMdmAdapterTest({ adapter: listed, fields: [], project: PROJECT });
+  const record = emitMdmRecordAdapterTest({ adapter: listed, fields: [], project: PROJECT });
+  assert.match(emitted.source, /"docType":"X"/u);
+  assert.match(emitted.source, /"countryCode":"BR"/u);
+  assert.match(emitted.source, /"name":"name-1"/u);
+  assert.match(emitted.source, /skip: "not measured: the namespace write is a list of objects"/u);
+  assert.equal(emitted.pending.some(item => item.includes('the namespace write is a list of objects')), true);
+  assert.match(record.source, /read_mdmRecord\("aId",/u);
+  assert.equal(record.source.includes('"field"'), false);
+
+  const literalWrite = vendorAdapter(
+    ['details.supply.status'],
+    '{ details: { supply?: { status?: "open" | "closed" } } }',
+  );
+  literalWrite.data.fieldMap = [];
+  const literal = emitMdmAdapterTest({ adapter: literalWrite, fields: [], project: PROJECT });
+  assert.match(literal.source, /"status":"open"/u);
+  assert.equal(literal.source.includes('00000000-0000-4000-8000-000000000077'), false);
+
+  const root = mkdtempSync(path.join(tmpdir(), 'l1-mdm-literal-'));
+  try {
+    const dir = path.join(root, 'l1', 'supply', 'layer_1_external', 'persistence');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'VendorAdapter.test.ts'), emitted.source);
+    writeFileSync(path.join(dir, 'VendorAdapterMdmRecord.test.ts'), record.source);
+    writeFileSync(path.join(dir, 'VendorAdapter.ts'), `export class VendorAdapter {
+  constructor(_ctx: unknown, _record?: unknown) {}
+  async register_createOrAttach(identification: { countryCode: string; docType: "X"; name: string }): Promise<{ id: string }> {
+    void identification;
+    return { id: '1' };
+  }
+  async edit_moduleNamespace(mdmId: string, patch: { details: { supply?: { prices?: { amount: string }[] } } }): Promise<{ id: string }> {
+    void mdmId;
+    void patch;
+    return { id: '1' };
+  }
+  async read_mdmRecord(field: "aId" | "bId", value: string): Promise<{ id: string } | null> {
+    void field;
+    void value;
+    return null;
+  }
+}
+`);
+    const errors = typecheck(root);
+    assert.equal(errors, '', errors);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

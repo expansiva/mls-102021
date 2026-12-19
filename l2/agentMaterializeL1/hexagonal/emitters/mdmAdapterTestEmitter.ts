@@ -481,11 +481,20 @@ function editNamespaceTest(title: string, fn: AdapterFunction, ctx: RenderCtx): 
   await assert.rejects(() => adapter.${fn.function}(id, false), (error: unknown) => isPlatformError(error));
 });`;
   }
-  const write = (fn.writes ?? []).find(path => path.includes('.') && !path.startsWith('roleTag:') && !path.startsWith('details[')) ?? 'details.module.field';
-  const mapped = ctx.fieldMap.find(entry => entry.from === write.replace(/^details\./u, '') || entry.from === write)?.to
-    ?? write.split('.').slice(-2).join('.');
-  const value = '00000000-0000-4000-8000-000000000077';
-  const inner = patchFromWrite(write.startsWith('details.') ? write.slice('details.'.length) : write, value);
+  const candidates = (fn.writes ?? []).filter(path => path.includes('.') && !path.startsWith('roleTag:') && !path.startsWith('details['));
+  const write = candidates.find(path => !pathCrossesList(path, ctx.fieldMap));
+  if (candidates.length > 0 && write === undefined) {
+    ctx.pending.push(`${title}: the namespace write is a list of objects`);
+    return `test(${JSON.stringify(title)}, { skip: ${JSON.stringify('not measured: the namespace write is a list of objects')} }, () => undefined);`;
+  }
+  const chosen = write ?? 'details.module.field';
+  const mapped = ctx.fieldMap.find(entry => entry.from === chosen.replace(/^details\./u, '') || entry.from === chosen)?.to
+    ?? chosen.split('.').slice(-2).join('.');
+  const patchType = fn.params.find(param => param.name === 'patch')?.type ?? '';
+  const leaf = chosen.split('.').pop() ?? chosen;
+  const literal = firstLiteralUnion(fieldKind(patchType, leaf) ?? '');
+  const value = literal ?? '00000000-0000-4000-8000-000000000077';
+  const inner = patchFromWrite(chosen.startsWith('details.') ? chosen.slice('details.'.length) : chosen, value);
   const patch = { details: inner };
   const emptyPatch = emptyNamespacePatch(ctx.moduleName, fn);
   return `test(${JSON.stringify(`${title} writes the namespace, bumps an empty patch, and refuses a row without the role`)}, { skip: !optedIn && skipReason }, async () => {
@@ -517,9 +526,11 @@ function inactivateTest(title: string, fn: AdapterFunction, ctx: RenderCtx): str
 
 function renderMdmRecordTest(fn: AdapterFunction, input: { entity: string; roleTag: string; subtype: string; pending: string[] }): string {
   const title = `${input.entity}.${fn.function}`;
+  const selector = fn.params[0];
+  const literal = selector ? firstLiteralUnion(selector.type) : null;
   const call = fn.params.length <= 1
     ? `adapter.${fn.function}(ID)`
-    : `adapter.${fn.function}(${JSON.stringify(fn.params[0]?.name ?? 'field')}, ID)`;
+    : `adapter.${fn.function}(${JSON.stringify(literal ?? selector?.name ?? 'field')}, ID)`;
   return `test(${JSON.stringify(`${title} returns the role row and null otherwise`)}, { skip: !optedIn && skipReason }, async () => {
   const withRole = await seedWithRole(${JSON.stringify(input.subtype)}, ${JSON.stringify(input.roleTag)}, 'mdm-row', false);
   const withoutRole = await seedBare(${JSON.stringify(input.subtype)}, 'mdm-bare');
@@ -577,9 +588,30 @@ function registerArgs(fn: AdapterFunction, ctx: RenderCtx, seed: number): string
   return fn.params.map(param => JSON.stringify(fillObject(param.type, param.name, ctx, seed))).join(', ');
 }
 
+/** First member of a literal or a union of literals (`"A"` or `"A" | "B"`). Anything else is not a literal. */
+function firstLiteralUnion(kind: string): string | null {
+  const trimmed = kind.trim().replace(/;$/, '');
+  if (!/^"(?:[^"\\]|\\.)*"(?:\s*\|\s*"(?:[^"\\]|\\.)*")*$/u.test(trimmed)) return null;
+  const match = trimmed.match(/^"((?:[^"\\]|\\.)*)"/u);
+  return match?.[1] ?? null;
+}
+
+function fieldKind(type: string, field: string): string | null {
+  const match = type.match(new RegExp(`\\b${field}(\\?)?:\\s*([^;{}]+)`, 'u'));
+  return match?.[2]?.trim() ?? null;
+}
+
+/** A `list` entry is on the path when its `from` is the path, or a prefix of it, after `details.` is removed. */
+function pathCrossesList(pathName: string, fieldMap: readonly MdmFieldMapEntry[]): boolean {
+  const bare = pathName.replace(/^details\./u, '');
+  return fieldMap.some(entry => entry.type === 'list' && (bare === entry.from || bare.startsWith(`${entry.from}.`)));
+}
+
 function fillObject(type: string, name: string, ctx: RenderCtx, seed: number): unknown {
-  const fields = [...type.matchAll(/([A-Za-z_][A-Za-z0-9_]*)(\?)?:\s*(string|number|boolean)/gu)];
+  const fields = [...type.matchAll(/([A-Za-z_][A-Za-z0-9_]*)(\?)?:\s*([^;{}]+)/gu)];
   if (fields.length === 0) {
+    const literal = firstLiteralUnion(type);
+    if (literal !== null) return literal;
     if (/string/u.test(type)) return name === 'countryCode' ? 'BR' : `${name}${seed}`;
     if (/number/u.test(type)) return seed;
     return {};
@@ -588,12 +620,14 @@ function fillObject(type: string, name: string, ctx: RenderCtx, seed: number): u
   for (const match of fields) {
     const field = match[1] ?? 'field';
     const optional = match[2] === '?';
-    const kind = match[3];
+    const kind = (match[3] ?? '').trim();
     if (optional) continue;
-    if (field === 'countryCode') value[field] = 'BR';
+    const literal = firstLiteralUnion(kind);
+    if (literal !== null) value[field] = literal;
+    else if (field === 'countryCode') value[field] = 'BR';
     else if (kind === 'number') value[field] = 2018 + (seed % 8);
     else if (kind === 'boolean') value[field] = true;
-    else value[field] = `${field}-${seed}`;
+    else if (kind === 'string') value[field] = `${field}-${seed}`;
   }
   if (name === 'identification' && value.countryCode === undefined && /countryCode/u.test(type)) value.countryCode = 'BR';
   void ctx;
