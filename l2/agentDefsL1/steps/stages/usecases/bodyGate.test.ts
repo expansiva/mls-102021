@@ -276,6 +276,43 @@ test('d1_511 s2a: a model field named actor collides with the field the code add
   assert.deepEqual(checkUsecaseBody(base, userId), []);
 });
 
+test('d1_511 s2d: an input that is the acting user is refused unless the use case writes that field', () => {
+  const base = facts();
+  base.actorIds = ['agent', 'guest'];
+  base.actorPersons = [{ actorId: 'agent', personEntity: 'Agent' }];
+  base.entityIds = ['Ticket', 'Agent'];
+  base.recordLeaves = { Ticket: [{ name: 'agentId', to: ['Agent'] }] };
+  base.ports = base.ports.map(port => port.function === 'save'
+    ? { ...port, writeFields: ['title', 'agentId'] }
+    : port);
+  const refused = answer({
+    input: [{ name: 'agentId', type: 'string', required: true }],
+    access: [{ actor: 'agent', how: 'The agent comes from the context.' }],
+    writes: [],
+  });
+  assert.ok(checkUsecaseBody(base, refused).some(line =>
+    line === 'input agentId is the id of the acting user; the acting user comes from input.actor'));
+  const dotted = answer({
+    input: [{ name: 'details.ext.agentId', type: 'string', required: true }],
+    access: [{ actor: 'agent', how: 'The agent comes from the context.' }],
+    writes: [],
+  });
+  assert.ok(checkUsecaseBody(base, dotted).some(line =>
+    line === 'input details.ext.agentId is the id of the acting user; the acting user comes from input.actor'));
+  const writing = answer({
+    input: [{ name: 'agentId', type: 'string', required: true }],
+    access: [{ actor: 'agent', how: 'The agent comes from the context.' }],
+    writes: [{ port: 'TicketPort', function: 'save', fields: ['agentId'] }],
+  });
+  assert.deepEqual(checkUsecaseBody(base, writing), []);
+  const noAccess = answer({
+    input: [{ name: 'agentId', type: 'string', required: true }],
+    access: [],
+    writes: [],
+  });
+  assert.deepEqual(checkUsecaseBody(base, noAccess), []);
+});
+
 test('(h) refuses an empty output', () => {
   const empty = answer({ output: [] });
   assert.ok(checkUsecaseBody(facts(), empty).some(line => line === 'output is empty: a use case returns something'));
