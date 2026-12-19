@@ -9,6 +9,7 @@ import {
   mdmFieldMap,
   mdmTargetsOf,
   tableDef,
+  withSystemColumnDefaults,
   type L1AdapterDef,
   type L1TableDef,
   type TableColumn,
@@ -160,7 +161,7 @@ function tableFromModel(
     added.push({ name: field.path, type: field.path === 'version' ? 'integer' : 'uuid', required: true });
   }
   if (added.length > 0) {
-    table.data.columns = [...table.data.columns, ...added];
+    table.data.columns = withSystemColumnDefaults([...table.data.columns, ...added]);
     if (table.data.columns.some(column => column.name === 'id')) table.data.primaryKey = ['id'];
   }
   return table;

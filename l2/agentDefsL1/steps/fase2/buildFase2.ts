@@ -150,6 +150,19 @@ function literalDefault(value: unknown): string | number | boolean | null | unde
   return undefined;
 }
 
+/**
+ * A system `version` column is NOT NULL. Without a default, migrating a table that already has rows fails.
+ * A default the L4 already set stays. Any other column is unchanged.
+ */
+export function withSystemColumnDefaults(columns: readonly TableColumn[]): TableColumn[] {
+  return columns.map(column => {
+    if (column.name === 'version' && column.type === 'integer' && column.required && column.default === undefined) {
+      return { ...column, default: 1 };
+    }
+    return column;
+  });
+}
+
 function columnsOf(fields: Record<string, unknown> | null): { columns: TableColumn[]; gaps: string[] } {
   const columns: TableColumn[] = [];
   const gaps: string[] = [];
@@ -457,7 +470,7 @@ export function tableDef(moduleName: string, entityId: string, source: string, e
     entityId,
     source,
     tableName,
-    columns: columns.columns,
+    columns: withSystemColumnDefaults(columns.columns),
     primaryKey,
     foreignKeys: foreign.keys,
     indexes: indexesOf(entity, columns.columns, primaryKey),
