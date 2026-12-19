@@ -59,8 +59,7 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): s
       errors.push(`input ${field.name} is a derived field and cannot be required`);
     }
     if (HTTP_INPUT.has(field.name)) errors.push(`input ${field.name} is an HTTP form`);
-    const actor = sessionActor(facts, answer, field.name);
-    if (actor) errors.push(`input ${field.name} is the session actor ${actor}; the actor comes from the context`);
+    if (field.name === 'actor') errors.push('input actor collides with the actor the code adds');
   }
   const seenCode = new Set<string>();
   for (const error of answer.errors) {
@@ -216,32 +215,6 @@ function hitsLeaf(name: string, leaves: ReadonlySet<string>): boolean {
 
 function lastSegment(name: string): string {
   return name.split('.').at(-1) ?? name;
-}
-
-/**
- * The actor id when this input is the signed-in person and the use case does
- * not write that field. Empty when any condition fails.
- */
-function sessionActor(facts: BodyGateFacts, answer: UsecaseAnswer, inputName: string): string {
-  if (answer.access.length === 0) return '';
-  const persons: string[] = [];
-  for (const access of answer.access) {
-    const person = facts.actorPersons.find(row => row.actorId === access.actor)?.personEntity ?? '';
-    if (person === '') return '';
-    persons.push(person);
-  }
-  if (new Set(persons).size !== 1) return '';
-  const person = persons[0];
-  const leaf = lastSegment(inputName);
-  const linked = Object.values(facts.recordLeaves).some(rows => rows.some(row =>
-    (row.name === inputName || row.name === leaf) && row.to.includes(person),
-  ));
-  if (!linked) return '';
-  const written = answer.writes.some(write => write.fields.some(field =>
-    field === inputName || field === leaf || lastSegment(field) === leaf,
-  ));
-  if (written) return '';
-  return answer.access.map(access => access.actor).join(', ');
 }
 
 /** One quoted literal, or a union of quoted literals. Any other type is unchecked. */

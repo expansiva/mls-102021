@@ -86,7 +86,9 @@ export function renderUsecaseDef(
     name,
     description,
     dependencies: derived.dependencies,
-    input: answer.input,
+    input: answer.access.length === 0
+      ? answer.input
+      : [...answer.input, { name: 'actor', type: 'SessionActor', required: true }],
     output: answer.output,
     reads: answer.reads,
     writes: answer.writes,

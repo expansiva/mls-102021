@@ -392,7 +392,14 @@ void test('d1_491 s5c: the stage writes bodies, a verified gap, a not-generated 
     const accepted = await drive(nextStep(listed), 'writeStageUsecase', bodyAnswer());
     assert.deepEqual((reportFile(files) as { newRelease?: unknown }).newRelease, { diff: [], touched: [] });
     const written = stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts');
-    const body = parseDefObject(written, 'restock') as { transaction: boolean; events: unknown[]; dependencies: string[]; description: string };
+    const body = parseDefObject(written, 'restock') as {
+      transaction: boolean;
+      events: unknown[];
+      dependencies: string[];
+      description: string;
+      input: Array<{ name: string; type: string; required: boolean }>;
+    };
+    assert.deepEqual(body.input.at(-1), { name: 'actor', type: 'SessionActor', required: true });
     assert.equal(body.transaction, false);
     assert.deepEqual(body.events, []);
     assert.equal(body.description, 'The clerk restocks a bin.');

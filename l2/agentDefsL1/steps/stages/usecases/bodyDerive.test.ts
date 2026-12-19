@@ -99,3 +99,22 @@ void test('d1_491 s4b: the rendered def is importable and keeps the key order', 
   assert.equal(refusedErrors[0].i18nKey, 'shelf.errors.USECASE_NOT_DEFINED');
   assert.equal(refusedValue.transaction, false);
 });
+
+void test('d1_511 s2a: access puts actor at the end of the rendered input, and an empty access does not', () => {
+  const written = answer([{ port: 'TicketPort', function: 'create', fields: ['details.title'] }]);
+  const derived = deriveBody(102021, 'shelf', written, PORTS, INDEX);
+  const without = parseDefObject(
+    renderUsecaseDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', written, derived).content,
+    'restockBin',
+  ) as { input: Array<{ name: string }> };
+  assert.deepEqual(without.input.map(field => field.name), ['ticket']);
+  const withAccess = { ...written, access: [{ actor: 'clerk', how: 'The clerk restocks the bin.' }] };
+  const accessed = parseDefObject(
+    renderUsecaseDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', withAccess, derived).content,
+    'restockBin',
+  ) as { input: Array<{ name: string; type: string; required: boolean }> };
+  assert.deepEqual(accessed.input, [
+    { name: 'ticket', type: 'Ticket', required: true },
+    { name: 'actor', type: 'SessionActor', required: true },
+  ]);
+});

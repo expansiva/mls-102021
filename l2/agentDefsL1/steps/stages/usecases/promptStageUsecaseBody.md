@@ -9,7 +9,7 @@ Prefer the entity model as output: return the model. Take a model as input only 
 
 The rule lives here. Repeating a rule across use cases is accepted. There is no separate rule use case.
 
-The actor comes from the context. The acting user comes from the context: an input never carries the id of the acting user unless the use case writes that field.
+The code adds `actor` (the session actor) to the input of every use case that has `access`. The model does not declare `actor`, nor the id of the acting user, in the input, and reads the actor at `input.actor`.
 
 When the L4 does not say how to calculate a value, return the error and write the gap in `gaps`. Add an `errors` entry with the gap name as `code` and category `unavailable`. There is no partial output. When an open suggestion in `improve` is the same gap, use that suggestion's name. Write a gap only when it is real.
 
