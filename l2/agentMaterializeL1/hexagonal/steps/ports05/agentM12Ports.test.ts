@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,9 @@ import { writeModuleReport } from '/_102021_/l2/agentMaterializeL1/steps/finaliz
 import { createAgent } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/ports05/agentM12Ports.js';
 import { runPortLayer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/ports05/runPorts.js';
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
+import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
+
+useStepPrompt('l1adapters06', readFileSync(fileURLToPath(new URL('../l1adapters06/prompt.md', import.meta.url)), 'utf8'));
 
 const PROJECT = 1;
 const MODULE = 'alpha';

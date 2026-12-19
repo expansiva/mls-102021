@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent as finalizeAgent } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
@@ -19,6 +20,9 @@ import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Nam
 
 import { reportScope } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
 import { pendingScope } from '/_102021_/l2/agentMaterializeL1/helpers/m12Pending.js';
+import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
+
+useStepPrompt('l1adapters06', readFileSync(fileURLToPath(new URL('../hexagonal/steps/l1adapters06/prompt.md', import.meta.url)), 'utf8'));
 
 const PROJECT = 1;
 const USECASES = 'mod/layer_2_application/usecases';

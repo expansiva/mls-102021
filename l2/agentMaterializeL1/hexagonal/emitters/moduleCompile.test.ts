@@ -24,6 +24,9 @@ import { emitTables, planJoin, useRealAdapterCompiler } from '/_102021_/l2/agent
 import { runPortLayer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/ports05/runPorts.js';
 import { writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
 import { useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
+import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
+
+useStepPrompt('l1adapters06', readFileSync(fileURLToPath(new URL('../steps/l1adapters06/prompt.md', import.meta.url)), 'utf8'));
 
 const PROJECT = 102047;
 const MODULE = 'manutencaoFrota';
