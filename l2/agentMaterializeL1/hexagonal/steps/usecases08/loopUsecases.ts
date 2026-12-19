@@ -144,16 +144,31 @@ export async function usecaseWork(io: EndpointsIo, moduleName: string, force: bo
 
 /**
  * A stage use case already `failed` or `stopped`, with no `.ts`, becomes the declared stub.
- * No model call. `pending` and `repair` stay as they are. The older def shape has no stub.
+ * An `accepted` record whose note is `notGenerated:` and whose `.ts` is not that stub is rewritten
+ * from the note, with no model call. A def marked `notGenerated` was written by the model and stays.
+ * `pending` and `repair` stay as they are. The older def shape has no stub.
  */
 export async function stubClosedStage(io: EndpointsIo, project: number, moduleName: string): Promise<void> {
   const { defs } = await loadUsecaseDefs(io, moduleName);
   for (const [name, { def, hash }] of defs) {
     if (!isStageUsecase(def)) continue;
-    if ((await io.read(usecaseFileRef(moduleName, name))) !== null) continue;
+    const ref = usecaseFileRef(moduleName, name);
+    const text = await io.read(ref);
+    if (text === null) {
+      const unit = await readUnit(io, moduleName, name, hash);
+      if (unit.status !== 'failed' && unit.status !== 'stopped') continue;
+      await writeStageStub(io, project, moduleName, name, def, unit, unit.problems);
+      continue;
+    }
+    if (def.notGenerated === true) continue;
     const unit = await readUnit(io, moduleName, name, hash);
-    if (unit.status !== 'failed' && unit.status !== 'stopped') continue;
-    await writeStageStub(io, project, moduleName, name, def, unit, unit.problems);
+    if (unit.status !== 'accepted') continue;
+    const prefix = `notGenerated: ${name}: `;
+    const note = unit.reportNote ?? '';
+    if (!note.startsWith(prefix)) continue;
+    const next = emitStageNotGenerated(def, project, moduleName, note.slice(prefix.length));
+    if (text === next) continue;
+    await io.write(ref, next);
   }
 }
 

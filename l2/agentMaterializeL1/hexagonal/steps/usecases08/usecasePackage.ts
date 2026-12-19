@@ -206,12 +206,11 @@ export function emitStageUsecaseFile(def: StageUsecaseDef, project: number, modu
   return lines.join('\n');
 }
 
-/** The function left when the compiler refused four times. It throws the declared error and names the reason. */
+/** The function left when the stage stops. It always throws USECASE_NOT_DEFINED and names the reason. */
 export function emitStageNotGenerated(def: StageUsecaseDef, project: number, moduleName: string, reason: string): string {
-  const declared = def.errors[0] ?? { code: 'USECASE_NOT_DEFINED', defaultTextEn: 'This use case is not defined.' };
   const body = [
-    '  throw Object.assign(new Error(' + JSON.stringify(declared.defaultTextEn) + '), {',
-    `    code: ${JSON.stringify(declared.code)},`,
+    '  throw Object.assign(new Error("This use case is not defined."), {',
+    '    code: "USECASE_NOT_DEFINED",',
     `    reason: ${JSON.stringify(reason)},`,
     '  });',
   ].join('\n');

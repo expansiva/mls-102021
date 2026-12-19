@@ -34,21 +34,41 @@ void test('d1_506 s1: coverage counts a body, a stub and a missing file, and an 
     [`${MODULE}/pipeline/agentMaterializeL1/routes/hold--holdHome.json`]: `${JSON.stringify({ reportNote: 'notGenerated: hold.holdHome: declared' })}\n`,
   });
   const coverage = await hexCoverage(io, MODULE);
-  assert.deepEqual(coverage.usecases, { defs: 3, generated: 1, notGenerated: 1, absent: ['goneRow'] });
-  assert.deepEqual(coverage.routes, { defs: 3, generated: 1, notGenerated: 1, absent: ['gone.goneHome'] });
+  assert.deepEqual(coverage.usecases, { defs: 3, generated: 1, declaredByModel: 0, notGenerated: 1, absent: ['goneRow'] });
+  assert.deepEqual(coverage.routes, { defs: 3, generated: 1, declaredByModel: 0, notGenerated: 1, absent: ['gone.goneHome'] });
   const report = buildM12Report(1, MODULE, [], [], [], null);
   assert.equal(report.status, 'complete');
   applyHexCoverage(report, coverage);
   assert.equal(report.status, 'partial');
   const text = summarizeM12Report(report);
   assert.match(text, /Coverage: use cases 3 = 1 \+ 1 \+ absent 1/);
-  assert.match(text, /Coverage: routes 3 = 1 \+ 1 \+ absent 1/);
+  assert.match(text, /Coverage: routes 3 = 1 \+ 0 \+ 1 \+ absent 1/);
   assert.match(text, /- use case goneRow/);
   assert.match(text, /- route gone\.goneHome/);
 
   const empty = buildM12Report(1, MODULE, [], [], [], null);
   const bare = summarizeM12Report(empty);
-  applyHexCoverage(empty, { usecases: { defs: 0, generated: 0, notGenerated: 0, absent: [] }, routes: { defs: 0, generated: 0, notGenerated: 0, absent: [] } });
+  applyHexCoverage(empty, { usecases: { defs: 0, generated: 0, declaredByModel: 0, notGenerated: 0, absent: [] }, routes: { defs: 0, generated: 0, declaredByModel: 0, notGenerated: 0, absent: [] } });
   assert.equal('coverage' in empty, false);
   assert.equal(summarizeM12Report(empty), bare);
+});
+
+void test('d1_508 s3: a route is generated, declared by the model, notGenerated, or absent', async () => {
+  const page = (fn: string, body: string): string => `export async function ${fn}(input: Input): Promise<void> {\n${body}\n}\n`;
+  const io = memoryIo({
+    [`${MODULE}/layer_1_external/http_controllers/home.defs.ts`]: pageDef('home', 'openHome'),
+    [`${MODULE}/layer_1_external/http_controllers/said.defs.ts`]: pageDef('said', 'saidHome'),
+    [`${MODULE}/layer_1_external/http_controllers/hold.defs.ts`]: pageDef('hold', 'holdHome'),
+    [`${MODULE}/layer_1_external/http_controllers/gone.defs.ts`]: pageDef('gone', 'goneHome'),
+    [`${MODULE}/layer_1_external/http_controllers/home.ts`]: page('openHome', '  const roles = authorizeRoute(input, { actors: ["clerk"], grants: ["read"] });\n  const actor = actorOf(input.ctx, roles);\n  return { ok: true };'),
+    [`${MODULE}/layer_1_external/http_controllers/said.ts`]: page('saidHome', '  const roles = authorizeRoute(input, { actors: ["clerk"], grants: ["read"] });\n  const actor = actorOf(input.ctx, roles);\n  throw new Error("The model left this route.");'),
+    [`${MODULE}/pipeline/agentMaterializeL1/routes/said--saidHome.json`]: `${JSON.stringify({ reportNote: 'The model left the route.' })}\n`,
+    [`${MODULE}/layer_1_external/http_controllers/hold.ts`]: page('holdHome', '  const roles = authorizeRoute(input, { actors: ["clerk"], grants: ["read"] });\n  const actor = actorOf(input.ctx, roles);\n  throw new Error("notGenerated");'),
+    [`${MODULE}/pipeline/agentMaterializeL1/routes/hold--holdHome.json`]: `${JSON.stringify({ reportNote: 'notGenerated: hold.holdHome: declared' })}\n`,
+  });
+  const coverage = await hexCoverage(io, MODULE);
+  assert.deepEqual(coverage.routes, { defs: 4, generated: 1, declaredByModel: 1, notGenerated: 1, absent: ['gone.goneHome'] });
+  const report = buildM12Report(1, MODULE, [], [], [], null);
+  applyHexCoverage(report, coverage);
+  assert.match(summarizeM12Report(report), /Coverage: routes 4 = 1 \+ 1 \+ 1 \+ absent 1/);
 });

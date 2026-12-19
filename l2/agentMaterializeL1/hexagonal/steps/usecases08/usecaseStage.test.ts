@@ -19,7 +19,7 @@ import { acceptUsecase, gateCall, openRun, promptAlias, promptFor, stubClosedSta
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('usecases08', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
-import { checkStageUsecase, emitStageUsecaseFile, type StageUsecaseDef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+import { checkStageUsecase, emitStageNotGenerated, emitStageUsecaseFile, type StageUsecaseDef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 const PROJECT = 102096;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -207,7 +207,7 @@ return { ticket: { id: input.id, version: 1, title: input.title } };`));
   assert.ok(missingThrow.some(line => line.includes('l4Gap.shelf') && line.includes('does not throw')));
 });
 
-void test('d1_495 s1: two tsc refusals select reasoning, and the fourth writes the declared error', async () => {
+void test('d1_495 s1: two tsc refusals select reasoning, and the fourth writes USECASE_NOT_DEFINED', async () => {
   useUsecaseCompiler(() => 'usecases/ReadTicket.ts(1,1): error TS2322: Type number is not assignable to type string.');
   const io = memoryIo(files());
   const aliases: Array<'code' | 'reasoning'> = [];
@@ -217,7 +217,8 @@ void test('d1_495 s1: two tsc refusals select reasoning, and the fourth writes t
   }
   assert.deepEqual(aliases, ['code', 'code', 'reasoning', 'reasoning']);
   const written = io.files[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.ts`] ?? '';
-  assert.match(written, /NOT_FOUND/);
+  assert.match(written, /USECASE_NOT_DEFINED/);
+  assert.equal(written.includes('NOT_FOUND'), false);
   assert.match(written, /TS2322/);
   const again = await usecaseWork(io, STAGE_MODULE, false);
   assert.equal(again.find(row => row.name === 'ReadTicket')?.pending, false);
@@ -274,7 +275,9 @@ void test('d1_506 s2: a stage use case refused to the end writes the stub', asyn
   const second = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'ReadTicket', bad, []);
   assert.equal(second.outcome, 'accepted');
   const written = io.files[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.ts`] ?? '';
-  assert.match(written, /NOT_FOUND/);
+  assert.match(written, /code: "USECASE_NOT_DEFINED"/);
+  assert.match(written, /This use case is not defined\./);
+  assert.equal(written.includes('NOT_FOUND'), false);
   const record = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/usecases/ReadTicket.json`] ?? '{}') as { status: string; reportNote: string; body: string; problems: string[] };
   assert.equal(record.status, 'accepted');
   assert.match(record.reportNote, /^notGenerated: ReadTicket: /u);
@@ -310,6 +313,36 @@ void test('d1_506 s2: an old failed record without a file becomes a stub when th
   assert.equal(record.calls, 1);
   assert.equal(record.reportNote, 'notGenerated: ReadTicket: the body is empty');
   assert.equal(io.files[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`], undefined);
+});
+
+void test('d1_508 s3: an accepted stub whose file is the old declared error is rewritten without a call', async () => {
+  const stored = files();
+  const defText = stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.defs.ts`] ?? '';
+  const hash = packageHash(JSON.stringify(parseDefsText(defText)));
+  const reason = 'the body is empty';
+  const old = emitStageUsecaseFile(stageDef('ReadTicket', {}), PROJECT, STAGE_MODULE, '  throw Object.assign(new Error("Not found."), { code: "NOT_FOUND", reason: "the body is empty" });', '');
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.ts`] = old;
+  stored[`${STAGE_MODULE}/pipeline/agentMaterializeL1/usecases/ReadTicket.json`] = `${JSON.stringify({
+    defHash: hash, calls: 4, attempts: 4, status: 'accepted', problems: [reason], body: 'old', helpers: '', unexplained: [], cost: 0, model: '',
+    reportNote: `notGenerated: ReadTicket: ${reason}`,
+  })}\n`;
+  const saveRef = `${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.defs.ts`;
+  stored[saveRef] = (stored[saveRef] ?? '').replace('"transaction":true', '"transaction":true,"notGenerated":true');
+  const saveHash = packageHash(JSON.stringify(parseDefsText(stored[saveRef] ?? '')));
+  const modelStub = 'export async function saveTicket() { throw new Error("model"); }\n';
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`] = modelStub;
+  stored[`${STAGE_MODULE}/pipeline/agentMaterializeL1/usecases/SaveTicket.json`] = `${JSON.stringify({
+    defHash: saveHash, calls: 2, attempts: 2, status: 'accepted', problems: [], body: '', helpers: '', unexplained: [], cost: 0, model: '',
+    reportNote: 'notGenerated: SaveTicket: written by the model',
+  })}\n`;
+  const io = memoryIo(stored);
+  await stubClosedStage(io, PROJECT, STAGE_MODULE);
+  const written = io.files[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.ts`] ?? '';
+  assert.equal(written, emitStageNotGenerated(stageDef('ReadTicket', {}), PROJECT, STAGE_MODULE, reason));
+  const record = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/usecases/ReadTicket.json`] ?? '{}') as { calls: number; status: string };
+  assert.equal(record.calls, 4);
+  assert.equal(record.status, 'accepted');
+  assert.equal(io.files[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`], modelStub);
 });
 
 void test('d1_495 s1: a field name with dots becomes a nested type, and an object under which a field is required is required', () => {

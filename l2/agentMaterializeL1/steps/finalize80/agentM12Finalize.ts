@@ -56,6 +56,8 @@ export interface M12Report {
 export interface HexBucket {
   defs: number;
   generated: number;
+  /** A route whose body, aside from authorizeRoute and actorOf, is only a throw, and whose record is not `notGenerated:`. */
+  declaredByModel: number;
   notGenerated: number;
   absent: string[];
 }
@@ -173,7 +175,7 @@ export function summarizeM12Report(report: M12Report): string {
     const usecases = report.coverage.usecases;
     const routes = report.coverage.routes;
     lines.push('', `Coverage: use cases ${usecases.defs} = ${usecases.generated} + ${usecases.notGenerated} + absent ${usecases.absent.length}`);
-    lines.push(`Coverage: routes ${routes.defs} = ${routes.generated} + ${routes.notGenerated} + absent ${routes.absent.length}`);
+    lines.push(`Coverage: routes ${routes.defs} = ${routes.generated} + ${routes.declaredByModel} + ${routes.notGenerated} + absent ${routes.absent.length}`);
     for (const name of usecases.absent) lines.push(`- use case ${name}`);
     for (const name of routes.absent) lines.push(`- route ${name}`);
   }
@@ -191,9 +193,69 @@ function noteOf(text: string | null): string {
 
 const isDeclared = (note: string): boolean => note.startsWith('notGenerated:');
 
+/** Statements of a function body. Strings and nested brackets stay inside one statement. */
+function statementsOf(body: string): string[] {
+  const out: string[] = [];
+  let current = '';
+  let quote = '';
+  let depth = 0;
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i] ?? '';
+    if (quote) {
+      current += ch;
+      if (ch === '\\') { current += body[i + 1] ?? ''; i += 1; continue; }
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; current += ch; continue; }
+    if (ch === '(' || ch === '{' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === '}' || ch === ']') depth = Math.max(0, depth - 1);
+    if (ch === ';' && depth === 0) {
+      if (current.trim()) out.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) out.push(current.trim());
+  return out;
+}
+
+function routeFunctionBody(page: string, fn: string): string {
+  const start = page.indexOf(`function ${fn}(`);
+  if (start < 0) return '';
+  const open = page.indexOf('{', start);
+  if (open < 0) return '';
+  let depth = 0;
+  let quote = '';
+  for (let i = open; i < page.length; i += 1) {
+    const ch = page[i] ?? '';
+    if (quote) {
+      if (ch === '\\') { i += 1; continue; }
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; continue; }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return page.slice(open + 1, i);
+    }
+  }
+  return '';
+}
+
+const isAuthLine = (statement: string): boolean => /^(?:const|let)\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:authorizeRoute|actorOf)\s*\(/u.test(statement);
+
+/** The body, aside from authorizeRoute and actorOf, is one throw. */
+function declaredThrow(body: string): boolean {
+  const kept = statementsOf(body).filter(statement => !isAuthLine(statement));
+  return kept.length === 1 && kept[0]?.startsWith('throw ') === true;
+}
+
 /** Counts use cases and routes from the files. It does not write and it does not decide the run. */
 export async function hexCoverage(io: EndpointsIo, moduleName: string): Promise<{ usecases: HexBucket; routes: HexBucket }> {
-  const usecases: HexBucket = { defs: 0, generated: 0, notGenerated: 0, absent: [] };
+  const usecases: HexBucket = { defs: 0, generated: 0, declaredByModel: 0, notGenerated: 0, absent: [] };
   const loaded = await loadUsecaseDefs(io, moduleName);
   for (const [name, { def }] of [...loaded.defs].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
     usecases.defs += 1;
@@ -203,13 +265,14 @@ export async function hexCoverage(io: EndpointsIo, moduleName: string): Promise<
     if (declared) usecases.notGenerated += 1;
     else usecases.generated += 1;
   }
-  const routes: HexBucket = { defs: 0, generated: 0, notGenerated: 0, absent: [] };
+  const routes: HexBucket = { defs: 0, generated: 0, declaredByModel: 0, notGenerated: 0, absent: [] };
   for (const [name, row] of [...await loadRoutes(io, moduleName)].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
     routes.defs += 1;
     const page = (await io.read(`${moduleName}/layer_1_external/http_controllers/${row.page}.ts`)) ?? '';
     if (!page.includes(`function ${row.route.function}(`)) { routes.absent.push(name); continue; }
     const note = noteOf(await io.read(`${moduleName}/pipeline/agentMaterializeL1/routes/${name.replaceAll('.', '--')}.json`));
     if (isDeclared(note)) routes.notGenerated += 1;
+    else if (declaredThrow(routeFunctionBody(page, row.route.function))) routes.declaredByModel += 1;
     else routes.generated += 1;
   }
   return { usecases, routes };
