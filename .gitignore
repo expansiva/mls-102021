@@ -22,6 +22,7 @@ Temporary Items
 .apdisk
 #
 /node_modules/
+/.scratch/
 /dist/
 /obj/
 .collab-fs.json

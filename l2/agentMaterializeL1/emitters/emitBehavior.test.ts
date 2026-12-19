@@ -4,11 +4,12 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
 import { emitBehavior } from '/_102021_/l2/agentMaterializeL1/emitters/emitBehavior.js';
+import { scratchDir, scratchTsconfigExtends } from '/_102021_/l2/agentMaterializeL1/testing/scratchDir.js';
 import { M1_DEFINITION_SCHEMA, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../..');
@@ -81,14 +82,14 @@ async function emitPort(name: string): Promise<string> {
 }
 
 function compile(name: string, source: string): string {
-  const dir = mkdtempSync(path.join(ROOT, '.f-table-'));
+  const dir = scratchDir('f-table-');
   try {
     const entityImport = source.match(/import type \{ \w+ \} from '([^']+)';/u)?.[1] ?? '';
     const local = source.replace(entityImport, './entity.js');
     writeFileSync(path.join(dir, 'entity.ts'), `export interface ${name} { id: string }\n`);
     writeFileSync(path.join(dir, 'port.ts'), local);
     writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({
-      extends: '../tsconfig.base.json',
+      extends: scratchTsconfigExtends,
       compilerOptions: { noEmit: true, skipLibCheck: true },
       files: ['port.ts'],
     }));

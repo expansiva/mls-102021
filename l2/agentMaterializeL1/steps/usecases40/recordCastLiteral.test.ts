@@ -6,10 +6,11 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { recordCastProblems } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
+import { scratchDir, scratchTsconfigExtends } from '/_102021_/l2/agentMaterializeL1/testing/scratchDir.js';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const ROOT = path.resolve(HERE, '../../../../..');
@@ -53,7 +54,7 @@ void test('d1_229: the versions that check the text against the union and give t
   assert.deepEqual(recordCastProblems(FIXED_CREATE), []);
   assert.deepEqual(recordCastProblems(FIXED_UPDATE), []);
   assert.equal(FIXED_CREATE.includes('as PublicationRecord;'), false);
-  const dir = mkdtempSync(path.join(ROOT, '.literal-proof-'));
+  const dir = scratchDir('literal-proof-');
   try {
     const flat = (source: string): string => source
       .replace(/\/_102047_\/l1\/repoHost\/layer_1_external\/connections\/github\.js/gu, './github.js')
@@ -65,7 +66,7 @@ void test('d1_229: the versions that check the text against the union and give t
     writeFileSync(path.join(dir, 'outbound.ts'), "import type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';\nimport type { GravarArquivoInput, GravarArquivoOutput } from './github.js';\nexport interface GithubGateway { gravarArquivo(input: GravarArquivoInput, ctx: RequestContext): Promise<GravarArquivoOutput>; }\n");
     writeFileSync(path.join(dir, 'createContentFile.ts'), flat(FIXED_CREATE));
     writeFileSync(path.join(dir, 'updateContentFile.ts'), flat(FIXED_UPDATE));
-    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ extends: '../tsconfig.base.json', compilerOptions: { noEmit: true, skipLibCheck: true }, files: ['createContentFile.ts', 'updateContentFile.ts'] }));
+    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ extends: scratchTsconfigExtends, compilerOptions: { noEmit: true, skipLibCheck: true }, files: ['createContentFile.ts', 'updateContentFile.ts'] }));
     let diagnostics = '';
     try { execFileSync(path.join(ROOT, 'node_modules', '.bin', 'tsc'), ['--pretty', 'false', '-p', path.join(dir, 'tsconfig.json')], { cwd: ROOT, encoding: 'utf8' }); } catch (error) {
       const failed = error as { stdout?: string; stderr?: string };

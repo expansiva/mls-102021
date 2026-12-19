@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -14,6 +14,7 @@ import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.j
 import { loadUsecaseContext, usecaseAnswerProblems } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
 import { M1_DEFINITION_SCHEMA, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { MODULE_EVENT_PUBLISH } from '/_102021_/l2/helpers/l1Defs/moduleEvent.js';
+import { scratchDir, scratchTsconfigExtends } from '/_102021_/l2/agentMaterializeL1/testing/scratchDir.js';
 import type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
 import { registerRepository, clearRepositories } from '/_102034_/l1/server/layer_2_application/repositoryRegistry.js';
 import { recordedModuleEvents } from '/_102034_/testing/events/eventFixtures.js';
@@ -132,7 +133,7 @@ test('the recorded usecase compiles against the generated publisher, publishes w
   } as M1Definition, OUTBOUND_REF, async () => null);
   assert.equal('code' in emitted, false);
   if ('code' in emitted) return;
-  const dir = mkdtempSync(path.join(ROOT, '.usecase-proof-'));
+  const dir = scratchDir('usecase-proof-');
   try {
     const port = [
       'export interface RepositoryChangeRepository {',
@@ -146,7 +147,7 @@ test('the recorded usecase compiles against the generated publisher, publishes w
     writeFileSync(path.join(dir, 'outbound.ts'), emitted.source);
     writeFileSync(path.join(dir, 'usecase.ts'), usecase);
     writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({
-      extends: '../tsconfig.base.json',
+      extends: scratchTsconfigExtends,
       compilerOptions: { noEmit: true, skipLibCheck: true },
       files: ['usecase.ts'],
     }));

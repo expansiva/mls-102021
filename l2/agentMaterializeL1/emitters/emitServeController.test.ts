@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -11,6 +12,7 @@ import { emitController, membersOfType, type StructureRead } from '/_102021_/l2/
 import { stage2 } from '/_102021_/l2/agentMaterializeL1/helpers/m12Stage2.js';
 import { catalogOperations } from '/_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.js';
 import { M1_DEFINITION_SCHEMA, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
+import { scratchDir, scratchTsconfigExtends } from '/_102021_/l2/agentMaterializeL1/testing/scratchDir.js';
 import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../..');
@@ -211,9 +213,9 @@ function envelope(params: unknown) {
 }
 
 function checkTypes(source: string): { clean: string; injected: string } {
-  const dir = mkdtempSync(path.join(ROOT, '.serve-proof-'));
+  const dir = scratchDir('serve-proof-');
   const config = {
-    extends: '../tsconfig.base.json',
+    extends: scratchTsconfigExtends,
     compilerOptions: { noEmit: true, skipLibCheck: true },
     files: ['controller.ts'],
   };
@@ -242,7 +244,7 @@ function tsc(dir: string): string {
 }
 
 async function loadEmitted(source: string, recordExecution: (input: unknown) => Promise<unknown>): Promise<{ routes: Array<{ key: string; handler: (input: { request: unknown; ctx: unknown }) => Promise<{ ok: boolean }> }> }> {
-  const dir = mkdtempSync(path.join(ROOT, '.serve-proof-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'serve-proof-'));
   const rewritten = source
     .replace(/from '\/_102099_\/l1\/agents\/layer_2_application\/access\/accessScope\.js';/, "from './scope.js';")
     .replace(/from '\/_102099_\/l1\/agents\/layer_2_application\/requests\/cm\.js';/, "from './requests.js';");

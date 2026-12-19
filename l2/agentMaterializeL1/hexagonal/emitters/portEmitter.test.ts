@@ -87,7 +87,7 @@ test('a port file is written only when the defs file exists and the ts file does
 });
 
 test('each fixture port compiles, names every function, and a second run writes nothing', () => {
-  const dir = mkdtempSync(path.join(MLS, '.port-emit-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'port-emit-'));
   const tsc = path.join(MLS, 'node_modules/typescript/bin/tsc');
   try {
     const files = new Map<string, string>();

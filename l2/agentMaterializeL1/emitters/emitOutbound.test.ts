@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -12,6 +13,7 @@ import type { StructureRead } from '/_102021_/l2/agentMaterializeL1/emitters/emi
 import { outbound } from '/_102021_/l2/agentMaterializeL1/fixtures/cases.js';
 import { M1_DEFINITION_SCHEMA, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { handlerFor } from '/_102021_/l2/agentMaterializeL1/emitters/registry.js';
+import { scratchDir, scratchTsconfigExtends } from '/_102021_/l2/agentMaterializeL1/testing/scratchDir.js';
 import type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
 import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
 import { recordedModuleEvents } from '/_102034_/testing/events/eventFixtures.js';
@@ -246,9 +248,9 @@ test('publishers and gateways share one file, and an event with another mechanis
 });
 
 function checkTypes(source: string): { clean: string; injected: string } {
-  const dir = mkdtempSync(path.join(ROOT, '.outbound-proof-'));
+  const dir = scratchDir('outbound-proof-');
   writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({
-    extends: '../tsconfig.base.json',
+    extends: scratchTsconfigExtends,
     compilerOptions: { noEmit: true, skipLibCheck: true },
     files: ['outbound.ts'],
   }));
@@ -284,7 +286,7 @@ function tsc(dir: string): string {
 
 /** Loads the emitted file. This runner has no `mock.module`, so only the connector import is pointed at the fake. */
 async function loadEmitted(source: string, fake: ReturnType<typeof createFakeCallConnection>): Promise<{ createCmGateway: (ctx: RequestContext) => { readAgent: Function; simulateAgent: Function; updateAgent: Function } }> {
-  const dir = mkdtempSync(path.join(ROOT, '.outbound-proof-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'outbound-proof-'));
   const connector = '/_102034_/l1/server/layer_1_external/connections/callConnection.js';
   writeFileSync(path.join(dir, 'outboundFake.ts'), `export async function callConnection(...args) { return globalThis.__outboundProof(...args); }\n`);
   writeFileSync(path.join(dir, 'outbound.ts'), source.replace(`from '${connector}'`, `from './outboundFake.js'`));
@@ -298,7 +300,7 @@ async function loadEmitted(source: string, fake: ReturnType<typeof createFakeCal
 
 /** Loads the emitted publishers. The platform publisher import is pointed at the fake of the platform, or at an inline stub. */
 async function loadPublishers(source: string, stub?: string): Promise<{ publishRepositorioAlterado: (payload: unknown, ctx: RequestContext, opts?: { requestId?: string }) => Promise<{ eventId: string }> }> {
-  const dir = mkdtempSync(path.join(ROOT, '.outbound-proof-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'outbound-proof-'));
   const fixtures = '/_102034_/testing/events/eventFixtures.js';
   if (stub) writeFileSync(path.join(dir, 'publishStub.ts'), stub);
   writeFileSync(path.join(dir, 'outbound.ts'), source.replace(`from '${MODULE_EVENT_PUBLISH.importPath}'`, stub ? `from './publishStub.js'` : `from '${fixtures}'`));

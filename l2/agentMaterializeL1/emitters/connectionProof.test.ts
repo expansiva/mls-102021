@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -12,6 +13,7 @@ import { emitPersistence } from '/_102021_/l2/agentMaterializeL1/emitters/emitPe
 import { M1_DEFINITION_SCHEMA, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { AppError, type RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
 import { createFakeCallConnection } from '/_102034_/testing/connections/connectionFixtures.js';
+import { scratchDir, scratchTsconfigExtends } from '/_102021_/l2/agentMaterializeL1/testing/scratchDir.js';
 
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../..');
@@ -232,10 +234,10 @@ function place(files: { outbound: string; registration: string; scope: string; a
 }
 
 function checkTypes(files: { outbound: string; registration: string; scope: string; authority: string; controller: string }): { clean: string; injected: string } {
-  const dir = mkdtempSync(path.join(ROOT, '.connection-proof-'));
+  const dir = scratchDir('connection-proof-');
   const written = place(files);
   writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({
-    extends: '../tsconfig.base.json',
+    extends: scratchTsconfigExtends,
     compilerOptions: { noEmit: true, skipLibCheck: true },
     files: Object.keys(written),
   }));
@@ -258,7 +260,7 @@ function tsc(dir: string): string {
 }
 
 async function loadOutbound(source: string, fake: ReturnType<typeof createFakeCallConnection>): Promise<{ createCmGateway: (ctx: RequestContext) => { listAgents: (input: unknown, ctx: RequestContext) => Promise<unknown> } }> {
-  const dir = mkdtempSync(path.join(ROOT, '.connection-proof-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'connection-proof-'));
   const connector = '/_102034_/l1/server/layer_1_external/connections/callConnection.js';
   writeFileSync(path.join(dir, 'outboundFake.ts'), 'export async function callConnection(...args: unknown[]) { return (globalThis as { __connectionProof?: (...value: unknown[]) => unknown }).__connectionProof?.(...args); }\n');
   writeFileSync(path.join(dir, 'outbound.ts'), source.replace(`from '${connector}'`, "from './outboundFake.js'"));
@@ -271,7 +273,7 @@ async function loadOutbound(source: string, fake: ReturnType<typeof createFakeCa
 }
 
 async function loadController(controller: string, scope: string, authority: string): Promise<{ routes: Array<{ key: string; handler: (input: { request: unknown; ctx: unknown }) => Promise<{ ok: boolean }> }> }> {
-  const dir = mkdtempSync(path.join(ROOT, '.connection-proof-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'connection-proof-'));
   const written = place({ outbound: '', registration: '', scope, authority, controller });
   writeFileSync(path.join(dir, 'accessScope.ts'), written['accessScope.ts']);
   writeFileSync(path.join(dir, 'authorityMap.ts'), written['authorityMap.ts']);

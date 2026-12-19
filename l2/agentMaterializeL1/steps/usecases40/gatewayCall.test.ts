@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
@@ -14,6 +14,7 @@ import { emitPersistence } from '/_102021_/l2/agentMaterializeL1/emitters/emitPe
 import { M1_DEFINITION_SCHEMA, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { repositoryProblems } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
 import { consumerCallsOf, connectionGatewaySection, loadUsecaseContext, usecaseAnswerProblems } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
+import { scratchDir, scratchTsconfigExtends } from '/_102021_/l2/agentMaterializeL1/testing/scratchDir.js';
 
 const PROJECT = 102099;
 const MODULE = 'conteudo';
@@ -131,7 +132,7 @@ void test('d1_219 s1: the usecase that calls the gateway compiles against the ga
   } as M1Definition, `_${PROJECT}_/l1/${MODULE}/layer_1_external/adapters/integration/outbound.ts`, (ctx as unknown as { read: (ref: string) => Promise<string | null> }).read);
   assert.equal('code' in emitted, false, JSON.stringify(emitted));
   if ('code' in emitted) return;
-  const dir = mkdtempSync(path.join(root, '.gateway-proof-'));
+  const dir = scratchDir('gateway-proof-');
   try {
     const flat = (source: string): string => source
       .replace(/\/_102099_\/l1\/repoHost\/layer_1_external\/connections\/github\.js/gu, './github.js')
@@ -143,7 +144,7 @@ void test('d1_219 s1: the usecase that calls the gateway compiles against the ga
     writeFileSync(path.join(dir, 'entity.ts'), 'export interface ContentFile { id: string; version: number; folderId: string; path: string; title: string; lastChangedAt?: string; details: { fileName: string; repositoryRevision?: string; changeOrigin?: \'module\' | \'external\'; lastPublishedAt?: string } }\n');
     writeFileSync(path.join(dir, 'port.ts'), "import type { ContentFile } from './entity.js';\nexport interface ContentFileRepository { create(record: ContentFile): Promise<ContentFile>; list(filter: { path?: string }): Promise<ContentFile[]>; }\n");
     writeFileSync(path.join(dir, 'usecase.ts'), flat(CALLS_GATEWAY.replace(/_102047_/gu, '_102099_')));
-    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ extends: '../tsconfig.base.json', compilerOptions: { noEmit: true, skipLibCheck: true }, files: ['usecase.ts'] }));
+    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ extends: scratchTsconfigExtends, compilerOptions: { noEmit: true, skipLibCheck: true }, files: ['usecase.ts'] }));
     let diagnostics = '';
     try {
       execFileSync(path.join(root, 'node_modules', '.bin', 'tsc'), ['--pretty', 'false', '-p', path.join(dir, 'tsconfig.json')], { cwd: root, encoding: 'utf8' });

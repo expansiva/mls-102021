@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -15,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 import { emitController } from '/_102021_/l2/agentMaterializeL1/emitters/emit.js';
 import { consumeMessageTypeName } from '/_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.js';
 import { M1_DEFINITION_SCHEMA, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
+import { scratchDir, scratchTsconfigExtends } from '/_102021_/l2/agentMaterializeL1/testing/scratchDir.js';
 import { confirmOnlySource } from '/_102021_/l2/agentMaterializeL1/steps/requests50/confirmOnly.js';
 import { consumeMessageProblems, requestGate, requestsTypeOfConsume } from '/_102021_/l2/agentMaterializeL1/steps/requests50/context.js';
 import type { ModuleEventEnvelope } from '/_102034_/l1/server/layer_1_external/events/types.js';
@@ -39,7 +41,7 @@ interface Loaded { routes: Array<{ key: string; handler: (input: { request: unkn
 
 /** The controller as emitted, run against a request service and stubs for the scope and the usecase. */
 async function load(controller: string, requestsSource: string, calls: unknown[]): Promise<Loaded> {
-  const dir = mkdtempSync(path.join(ROOT, '.envelope-proof-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'envelope-proof-'));
   try {
     const flat = (source: string): string => source
       .replace(/\/_102099_\/l1\/stock\/layer_2_application\/access\/accessScope\.js/gu, './scope.js')
@@ -142,7 +144,7 @@ void test('d1_225: an event line that writes nothing is a request service writte
   } as never);
   assert.deepEqual(gate, []);
   // It compiles against the platform contracts, and the real envelope of the runtime is a value of its message type.
-  const dir = mkdtempSync(path.join(ROOT, '.envelope-proof-'));
+  const dir = scratchDir('envelope-proof-');
   try {
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, 'requests.ts'), source);
@@ -153,7 +155,7 @@ void test('d1_225: an event line that writes nothing is a request service writte
       "export const run = (envelope: ModuleEventEnvelope, ctx: Parameters<typeof requests['" + CONTEUDO_ROW.route + "']>[1]) => requests['" + CONTEUDO_ROW.route + "'](message(envelope), ctx);",
       '',
     ].join('\n'));
-    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ extends: '../tsconfig.base.json', compilerOptions: { noEmit: true, skipLibCheck: true }, files: ['check.ts'] }));
+    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ extends: scratchTsconfigExtends, compilerOptions: { noEmit: true, skipLibCheck: true }, files: ['check.ts'] }));
     let diagnostics = '';
     try { execFileSync(TSC, ['--pretty', 'false', '-p', path.join(dir, 'tsconfig.json')], { cwd: ROOT, encoding: 'utf8' }); } catch (error) {
       const failed = error as { stdout?: string; stderr?: string };

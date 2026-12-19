@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -104,7 +105,7 @@ void test('d1_209 s1: fetch, a client, child_process, eval, import(), a function
 
 /** Loads the recorded adapter as code: its imports are types only, so they leave nothing to resolve. */
 async function loadAdapter(source: string): Promise<{ default: Record<string, (input: unknown, ctx: ExternalAdapterContext) => Promise<{ ok: boolean; output?: unknown; code?: string; message?: string }>> }> {
-  const dir = mkdtempSync(path.join(ROOT, '.adapter-proof-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'adapter-proof-'));
   writeFileSync(path.join(dir, 'adapter.ts'), source);
   try {
     return await import(pathToFileURL(path.join(dir, 'adapter.ts')).href);

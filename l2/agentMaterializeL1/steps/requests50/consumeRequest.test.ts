@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -12,6 +12,7 @@ import { M1_DEFINITION_SCHEMA, type M1Definition } from '/_102021_/l2/helpers/l1
 import { loadRequestContext, normalizeRequestsTyping, readsPayloadPath, requestGate } from '/_102021_/l2/agentMaterializeL1/steps/requests50/context.js';
 import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { requestServiceServes } from '/_102021_/l2/agentMaterializeL1/steps/tests60/context.js';
+import { scratchDir, scratchTsconfigExtends } from '/_102021_/l2/agentMaterializeL1/testing/scratchDir.js';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const PROJECT = 102099;
@@ -185,7 +186,7 @@ void test('d1_219 s2: a file that declares RequestContext keeps one declaration,
   const plain = normalizeRequestsTyping(RECORDED.replace("import type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';\n", ''), "{ 'stock.purchasing.goodsReceived': (input: PurchasingGoodsReceivedMessage, ctx: RequestContext) => Promise<{ received: true }> }", '');
   assert.match(plain, /import type \{ RequestContext \} from '\/_102034_\/l1\/server\/layer_2_controllers\/contracts\.js';/u);
 
-  const dir = mkdtempSync(path.join(root, '.consume-proof-'));
+  const dir = scratchDir('consume-proof-');
   const tsc = (source: string): string => {
     writeFileSync(path.join(dir, 'route.ts'), source.replace('/_102047_/l1/conteudo/layer_2_application/usecases/updateContentFile.js', './updateContentFile.js'));
     try {
@@ -197,7 +198,7 @@ void test('d1_219 s2: a file that declares RequestContext keeps one declaration,
     }
   };
   try {
-    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ extends: '../tsconfig.base.json', compilerOptions: { noEmit: true, skipLibCheck: true }, files: ['route.ts'] }));
+    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ extends: scratchTsconfigExtends, compilerOptions: { noEmit: true, skipLibCheck: true }, files: ['route.ts'] }));
     writeFileSync(path.join(dir, 'updateContentFile.ts'), "import type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';\nexport async function updateContentFile(input: Record<string, unknown>, ctx: RequestContext): Promise<void> { void input; void ctx; }\n");
     assert.equal(tsc(typed), '');
     const doubled = typed.replace('\n', "\nimport type { RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';\n");

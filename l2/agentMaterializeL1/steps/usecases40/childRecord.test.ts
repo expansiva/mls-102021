@@ -6,13 +6,14 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import type { M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { childRecordProblems } from '/_102021_/l2/agentMaterializeL1/helpers/m12Gates.js';
 import { childRecordFieldsOf, childRecordSection, childRecordsOf, loadUsecaseContext, systemFieldsOf, systemFieldsSection, usecaseAnswerProblems } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
+import { scratchDir, scratchTsconfigExtends } from '/_102021_/l2/agentMaterializeL1/testing/scratchDir.js';
 
 const PROJECT = 102099;
 const MODULE = 'conteudo';
@@ -134,7 +135,7 @@ void test('d1_221 s2: an import, a comment, a read of the port or a record befor
 
 void test('d1_221 s2: the usecase that records the publication compiles against the ports', async () => {
   const root = path.resolve(HERE, '../../../../..');
-  const dir = mkdtempSync(path.join(root, '.child-proof-'));
+  const dir = scratchDir('child-proof-');
   try {
     const flat = (source: string): string => source
       .replace(/\/_102099_\/l1\/repoHost\/layer_1_external\/connections\/github\.js/gu, './github.js')
@@ -150,7 +151,7 @@ void test('d1_221 s2: the usecase that records the publication compiles against 
     writeFileSync(path.join(dir, 'port.ts'), "import type { ContentFile } from './entity.js';\nexport interface ContentFileRepository { create(record: ContentFile): Promise<ContentFile>; list(filter: { path?: string }): Promise<ContentFile[]>; }\n");
     writeFileSync(path.join(dir, 'publicationPort.ts'), "import type { Publication } from './publication.js';\nexport interface PublicationRepository { create(record: Publication): Promise<Publication>; list(filter: object): Promise<Publication[]>; }\n");
     writeFileSync(path.join(dir, 'usecase.ts'), flat(RECORDS));
-    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ extends: '../tsconfig.base.json', compilerOptions: { noEmit: true, skipLibCheck: true }, files: ['usecase.ts'] }));
+    writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ extends: scratchTsconfigExtends, compilerOptions: { noEmit: true, skipLibCheck: true }, files: ['usecase.ts'] }));
     let diagnostics = '';
     try {
       execFileSync(path.join(root, 'node_modules', '.bin', 'tsc'), ['--pretty', 'false', '-p', path.join(dir, 'tsconfig.json')], { cwd: root, encoding: 'utf8' });

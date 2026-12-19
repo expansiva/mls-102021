@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -142,7 +143,7 @@ test('ports layer plans two units and zero model calls, writes once, and keeps a
   for (const id of ['OnePort', 'TwoPort']) {
     const text = files[`${PROJECT}_1_${FOLDER}/${id}.ts`].content;
     assert.match(text, new RegExp(`\\b${id === 'OnePort' ? 'read_one' : 'read_two'}\\(`));
-    const dir = mkdtempSync(path.join(MLS, '.port-layer-'));
+    const dir = mkdtempSync(path.join(tmpdir(), 'port-layer-'));
     try {
       writeFileSync(path.join(dir, `${id}.ts`), text);
       writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({

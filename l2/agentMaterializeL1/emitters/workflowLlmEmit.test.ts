@@ -18,6 +18,7 @@ import { parseRegistrationRows, registrationModule, renderRegistration } from '/
 import { bindHumanPages, moduleTickSource, workflowEngineSource, workflowTablesFromL4 } from '/_102021_/l2/agentMaterializeL1/emitters/workflowEmit.js';
 import { workflowRecoverName, workflowWakeHandlerName } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { MDM_LIST_USERS_PAGE_SIZE_MAX } from '/_102021_/l2/agentMaterializeL1/helpers/mdmPlatformLimits.js';
+import { scratchDir, scratchTsconfigExtends } from '/_102021_/l2/agentMaterializeL1/testing/scratchDir.js';
 
 function l4(processId: string, tasks: unknown[]): string {
   return `export const workflows = ${JSON.stringify({ moduleName: 'pedido', processes: [{ processId, title: 'Processo do pedido', tasks }] })} as const;`;
@@ -345,11 +346,11 @@ test('the engine types the plans it iterates, so a plan without a human step sti
 
   // The same source goes through tsc, in the shape of the platform paths: only errors in the engine file count.
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-  const dir = mkdtempSync(path.join(root, '.workflow-engine-proof-'));
+  const dir = scratchDir('workflow-engine-proof-');
   try {
     writeFileSync(path.join(dir, 'engine.ts'), engine);
     writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({
-      extends: '../tsconfig.base.json',
+      extends: scratchTsconfigExtends,
       compilerOptions: { noEmit: true, skipLibCheck: true },
       files: ['engine.ts'],
     }));
