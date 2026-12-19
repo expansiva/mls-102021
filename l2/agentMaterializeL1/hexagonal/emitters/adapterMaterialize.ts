@@ -932,8 +932,12 @@ interface PortLeaf {
   /** String-literal union, one literal, or `string` / `number` / `boolean`. */
   literals: string[] | null;
   scalar: 'string' | 'number' | 'boolean' | null;
-  /** `string[]` / `number[]` / `boolean[]`. Nested and `unknown[]` stay out. */
+  /** `string[]` / `number[]` / `boolean[]`. */
   list: 'string' | 'number' | 'boolean' | null;
+  /** List whose item is not a scalar (`unknown[]`, `Array<…>`, `{…}[]`). */
+  openList: boolean;
+  /** Nested `{…}` or `Record<…>`. Optional ones stay out of the read. */
+  nestedObject: boolean;
 }
 
 function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMapEntry[], portSource: string, subtype: string): string {
@@ -988,6 +992,13 @@ function unreadLeaf(leaf: PortLeaf, subtype: string, locals: string[], group: st
     const fallback = leaf.optional ? 'undefined' : `this.missing(${quote(leaf.name)})`;
     return `${leaf.name}: ${kept} : ${fallback},`;
   }
+  if (leaf.openList) {
+    const fallback = leaf.optional ? 'undefined' : `this.missing(${quote(leaf.name)})`;
+    return `${leaf.name}: Array.isArray(${local}) ? ${local} : ${fallback},`;
+  }
+  if (leaf.nestedObject) {
+    return `${leaf.name}: typeof ${local} === 'object' && ${local} !== null ? ${local} : this.missing(${quote(leaf.name)}),`;
+  }
   if (leaf.optional) return `${leaf.name}: (typeof ${local} === '${leaf.scalar ?? 'string'}' ? ${local} : null) ?? undefined,`;
   return `${leaf.name}: typeof ${local} === '${leaf.scalar ?? 'string'}' ? ${local} : this.missing(${quote(leaf.name)}),`;
 }
@@ -1035,29 +1046,44 @@ function parsePortGroups(source: string, entity: string): Map<string, PortLeaf[]
   return groups;
 }
 
-/** A `{…}`, `{…}[]`, `Array<` or `unknown[]` field is one value, read from the field map. Nested lines are not leaves of the group. */
+/** Nested lines belong to the field that opened them, not to the group. A required compound leaf is still a leaf. */
 function leavesOf(inner: string): PortLeaf[] {
   const leaves: PortLeaf[] = [];
-  let depth = 0;
-  for (const raw of inner.split('\n')) {
-    const line = raw.trim().replace(/,$/u, '').replace(/;$/u, '');
-    if (depth === 0) {
-      const match = /^([A-Za-z_][A-Za-z0-9_]*)(\?)?\s*:\s*(.+)$/u.exec(line);
-      if (match) {
-        const type = (match[3] ?? '').trim();
-        if (!compoundLeafType(type)) {
-          const listMatch = /^(string|number|boolean)\[\]$/u.exec(type);
-          const list = listMatch?.[1] === 'string' || listMatch?.[1] === 'number' || listMatch?.[1] === 'boolean' ? listMatch[1] : null;
-          const literals = list ? [] : [...type.matchAll(/"([^"]+)"/gu)].map(item => item[1] ?? '');
-          const scalar = list ? null : type === 'string' ? 'string' : type === 'number' ? 'number' : type === 'boolean' ? 'boolean' : null;
-          leaves.push({ name: match[1] ?? '', optional: match[2] === '?', literals: literals.length > 0 ? literals : null, scalar, list });
-        }
-      }
+  const rows = inner.split('\n');
+  for (let index = 0; index < rows.length; index += 1) {
+    const line = rows[index]?.trim().replace(/,$/u, '').replace(/;$/u, '') ?? '';
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)(\?)?\s*:\s*(.*)$/u.exec(line);
+    if (!match) continue;
+    let type = (match[3] ?? '').trim();
+    let depth = braceDelta(type);
+    while (depth > 0 && index + 1 < rows.length) {
+      index += 1;
+      const more = rows[index]?.trim().replace(/,$/u, '').replace(/;$/u, '') ?? '';
+      type += more;
+      depth += braceDelta(more);
     }
-    depth += braceDelta(raw);
-    if (depth < 0) depth = 0;
+    const name = match[1] ?? '';
+    const optional = match[2] === '?';
+    if (compoundLeafType(type)) {
+      const kind = compoundKind(type);
+      if (kind === 'openList' || (kind === 'nestedObject' && !optional)) {
+        leaves.push({ name, optional, literals: null, scalar: null, list: null, openList: kind === 'openList', nestedObject: kind === 'nestedObject' });
+      }
+      continue;
+    }
+    const listMatch = /^(string|number|boolean)\[\]$/u.exec(type);
+    const list = listMatch?.[1] === 'string' || listMatch?.[1] === 'number' || listMatch?.[1] === 'boolean' ? listMatch[1] : null;
+    const literals = list ? [] : [...type.matchAll(/"([^"]+)"/gu)].map(item => item[1] ?? '');
+    const scalar = list ? null : type === 'string' ? 'string' : type === 'number' ? 'number' : type === 'boolean' ? 'boolean' : null;
+    leaves.push({ name, optional, literals: literals.length > 0 ? literals : null, scalar, list, openList: false, nestedObject: false });
   }
   return leaves;
+}
+
+function compoundKind(type: string): 'openList' | 'nestedObject' | 'skip' {
+  if (type.endsWith('[]') || type.startsWith('Array<')) return 'openList';
+  if (type.startsWith('{') || type.startsWith('Record<')) return 'nestedObject';
+  return 'skip';
 }
 
 function compoundLeafType(type: string): boolean {

@@ -1617,3 +1617,71 @@ test('d1_504: a literal field-map leaf and a scalar list outside it compile', ()
   assert.match(joined.source, /labels: Array\.isArray\(extra_identification_labels\) \? extra_identification_labels\.filter\(\(item\): item is string => typeof item === 'string'\) : undefined/u);
 });
 
+test('d1_508 s5: a required non-scalar list and a required nested object outside the field map are read', () => {
+  const entity = 'Supplier';
+  const portSource = [
+    'export interface SupplierRecord {',
+    '  id: string;',
+    '  version: number;',
+    '  details: {',
+    '    base: {',
+    '      name: string;',
+    '      contacts: unknown[];',
+    '      notes?: unknown[];',
+    '      extra?: { note: string };',
+    '    };',
+    '  };',
+    '}',
+    'export interface SupplierPort {',
+    '  read_byId(mdmId: string): Promise<SupplierRecord | null>;',
+    '}',
+    '',
+  ].join('\n');
+  const fn: AdapterFunction = {
+    capability: 'read.byId',
+    function: 'read_byId',
+    params: [{ name: 'mdmId', type: 'string' }],
+    returns: 'SupplierRecord | null',
+    catalog: 'read one supplier',
+    writes: [],
+  };
+  const adapter: L1AdapterDef = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: `${entity}Adapter`,
+    moduleName: 'vendor',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: entity,
+      family: 'mdm',
+      source: 'l4/vendor/ontology/Supplier.defs.ts',
+      binding: { kind: 'mdm' },
+      roleTag: 'vendor.Supplier',
+      subtype: 'Company',
+      functions: [fn],
+      fieldMap: [
+        { from: 'base.name', to: 'base.name', required: true, type: 'string' },
+      ],
+    },
+  };
+  const body = `${methodHead(fn, 'SupplierRecord')} {\n  const [found] = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  if (!found) return null;\n  return this.fromMdm(found);\n}`;
+  const joined = joinAdapter(adapter, new Map([[fn.function, body]]), 102099, new Map([[entity, portSource]]));
+  assert.ok('source' in joined);
+  assert.match(joined.source, /contacts: Array\.isArray\(extra_base_contacts\) \? extra_base_contacts : this\.missing\('contacts'\)/u);
+  assert.match(joined.source, /notes: Array\.isArray\(extra_base_notes\) \? extra_base_notes : undefined/u);
+  assert.doesNotMatch(joined.source, /extra_base_extra/u);
+  const withCard = portSource.replace('name: string;', 'name: string;\n      card: { last4: string };');
+  const cardJoined = joinAdapter(adapter, new Map([[fn.function, body]]), 102099, new Map([[entity, withCard]]));
+  assert.ok('source' in cardJoined);
+  assert.match(cardJoined.source, /card: typeof extra_base_card === 'object' && extra_base_card !== null \? extra_base_card : this\.missing\('card'\)/u);
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-open-list-'));
+  mkdirSync(path.join(dir, 'layer_2_application/ports'), { recursive: true });
+  mkdirSync(path.join(dir, 'layer_1_external/adapters'), { recursive: true });
+  writeFileSync(path.join(dir, 'layer_2_application/ports/SupplierPort.ts'), portSource);
+  writeFileSync(path.join(dir, 'layer_1_external/adapters/SupplierAdapter.ts'), joined.source);
+  assert.equal(typecheckStrict(dir), '');
+  rmSync(dir, { recursive: true, force: true });
+});
+
