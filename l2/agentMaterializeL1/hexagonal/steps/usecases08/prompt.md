@@ -26,4 +26,4 @@ When the def is the stage shape (`name`, `rules`, `access`, `gaps`, `reads[].por
 - A gap throws the declared error and returns nothing. No partial object.
 - Throw a business error (`code` and message). Never an HTTP status and never a `status` field.
 - A write runs inside `ports.transaction(...)`. That call uses the transaction already on the context, or opens one. A read does not open a transaction.
-- Call only the ports the def names. The actor is `ports.sessionActor`.
+- Call only the ports the def names. The actor is `input.actor` (the input of every use case with `access` brings it), also inside the callback of `ports.transaction(async tx => …)`, where `tx` has no actor: read `input.actor`, never `tx.sessionActor` or `ports.sessionActor` (those ports no longer exist).

@@ -12,7 +12,7 @@ const roles = authorizeRoute(input, { actors, grants });
 const actor = actorOf(input.ctx, roles);
 ```
 
-Do not write the signature, an `import`, an `export`, `authorizeRoute`, `actorOf`, or `roles`. `actor` and `roles` are already in scope. You may read them. You may read `input`.
+Do not write the signature, an `import`, an `export`, `authorizeRoute`, `actorOf`, or `roles`. `actor` and `roles` are already in scope. You may read them. You may read `input`. When the `.d.ts` of a use case the route calls declares `actor` on `Input`, pass the `actor` already in scope in the arguments (`callRead`/`callWrite(input.ctx, <name>, { ..., actor })`). Do not build an actor. Do not read `sessionContext`.
 
 The package gives the needs of the route (prose), the L2 contract of the route, the `.d.ts` of each candidate use case (with its JSDoc and `kind: read` or `kind: write`), the map from an error category to an HTTP status, and the authority map.
 
