@@ -350,7 +350,7 @@ void test('d1_477 s1: the generated files compile with strict, against the real 
   try {
     const module = path.join(root, 'l1', MODULE);
     const write = (relative: string, text: string): void => { mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); writeFileSync(path.join(root, relative), text); };
-    write(`l1/${MODULE}/layer_2_application/ports/Ports.ts`, "import type { OrderPort, OrderRecord } from './OrderPort.js';\nimport type { CustomerPort } from './CustomerPort.js';\nexport interface SessionActor { mdmId: string | null; organization: string; roles: string[] }\nexport interface Ports { order: OrderPort; customer: CustomerPort; events: { orderPlaced(payload: OrderRecord): Promise<{ eventId: string }> }; readonly sessionActor: SessionActor; transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>; }\n");
+    write(`l1/${MODULE}/layer_2_application/ports/Ports.ts`, "import type { OrderPort, OrderRecord } from './OrderPort.js';\nimport type { CustomerPort } from './CustomerPort.js';\nexport interface SessionActor { mdmId: string | null; organization: string; roles: string[] }\nexport interface Ports { order: OrderPort; customer: CustomerPort; events: { orderPlaced(payload: OrderRecord): Promise<{ eventId: string }> }; transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>; }\n");
     write(`l1/${MODULE}/layer_1_external/assembly.ts`, assemblyText());
     write(`l1/${MODULE}/layer_2_application/endpoints/orders.ts`, endpointText());
     write(`l2/${MODULE}/web/contracts/orders.defs.ts`, [
@@ -466,7 +466,7 @@ void test('d1_477 s2ccb: a route that cites a derived field is filled; a body th
   const itemReads: string[] = [];
   try {
     const write = (relative: string, body: string): void => { mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); writeFileSync(path.join(root, relative), body); };
-    write(`l1/${diner}/layer_2_application/ports/Ports.ts`, "import type { BillPort } from './BillPort.js';\nimport type { BillItemPort } from './BillItemPort.js';\nexport interface SessionActor { mdmId: string | null; organization: string; roles: string[] }\nexport interface Ports { bill: BillPort; billItem: BillItemPort; events: Record<string, never>; readonly sessionActor: SessionActor; transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>; }\n");
+    write(`l1/${diner}/layer_2_application/ports/Ports.ts`, "import type { BillPort } from './BillPort.js';\nimport type { BillItemPort } from './BillItemPort.js';\nexport interface SessionActor { mdmId: string | null; organization: string; roles: string[] }\nexport interface Ports { bill: BillPort; billItem: BillItemPort; events: Record<string, never>; transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>; }\n");
     write(`l1/${diner}/layer_1_external/assembly.ts`, assembly);
     write(`l1/${diner}/layer_2_application/endpoints/bills.ts`, endpoint);
     write(`l2/${diner}/web/contracts/bills.defs.ts`, [

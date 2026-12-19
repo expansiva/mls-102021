@@ -1,8 +1,9 @@
 /// <mls fileReference="_102047_/l1/manutencaoFrota/layer_2_application/usecases/viewAssignedVehicle.ts" enhancement="_blank"/>
 
-import type { Ports } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
+import type { Ports, SessionActor } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
 
 export interface viewAssignedVehicleInput {
+  actor: SessionActor;
   veiculoId: string;
 }
 
@@ -30,7 +31,7 @@ if (!veiculo) {
   throw Object.assign(new Error("Vehicle not found."), { code: "veiculoNaoEncontrado" });
 }
 
-if (ports.sessionActor.mdmId === null || veiculo.details.manutencaoFrota?.motoristaId !== ports.sessionActor.mdmId) {
+if (input.actor.mdmId === null || veiculo.details.manutencaoFrota?.motoristaId !== input.actor.mdmId) {
   throw Object.assign(new Error("The vehicle is not assigned to the authenticated driver."), { code: "veiculoNaoAtribuidoAoMotorista" });
 }
 

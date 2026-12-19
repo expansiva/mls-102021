@@ -23,6 +23,6 @@ export async function manutencaoFrota_veiculos_da_frota_selecao_listarVeiculosFr
 export async function manutencaoFrota_veiculos_da_frota_selecao_cadastrarPlano(input: IRequestEnvelope): Promise<BffResponse> {
   const roles = authorizeRoute(input, { actors: ["gestor"], grants: ["gerirManutencao"] });
   const actor = actorOf(input.ctx, roles);
-  const data = await callWrite(input.ctx, registerMaintenancePlan, { veiculoId: '', tipo: 'km', intervalo: 1 });
+  const data = await callWrite(input.ctx, registerMaintenancePlan, { veiculoId: '', tipo: 'km', intervalo: 1, actor });
   return { ok: true, data, error: null };
 }

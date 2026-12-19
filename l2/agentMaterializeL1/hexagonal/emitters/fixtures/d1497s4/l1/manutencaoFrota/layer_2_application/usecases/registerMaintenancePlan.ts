@@ -1,8 +1,9 @@
 /// <mls fileReference="_102047_/l1/manutencaoFrota/layer_2_application/usecases/registerMaintenancePlan.ts" enhancement="_blank"/>
 
-import type { Ports } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
+import type { Ports, SessionActor } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
 
 export interface registerMaintenancePlanInput {
+  actor: SessionActor;
   veiculoId: string;
   tipo: string;
   intervalo: number;
@@ -22,7 +23,7 @@ export async function registerMaintenancePlan(input: registerMaintenancePlanInpu
  * Registers a preventive maintenance plan and publishes its creation event; it does not read existing records.
  * Applies planoPreventivaPeriodicidadePorKmOuMeses, with intervals in km or months according to the type.
  */
-if (!ports.sessionActor.roles.includes("gestor")) {
+if (!input.actor.roles.includes("gestor")) {
   throw Object.assign(new Error("The actor is not allowed."), { code: "FORBIDDEN_ACTOR" });
 }
 if (input.tipo !== "km" && input.tipo !== "months") {

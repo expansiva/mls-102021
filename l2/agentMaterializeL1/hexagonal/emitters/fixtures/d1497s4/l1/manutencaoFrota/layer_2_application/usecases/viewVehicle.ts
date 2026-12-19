@@ -1,9 +1,10 @@
 /// <mls fileReference="_102047_/l1/manutencaoFrota/layer_2_application/usecases/viewVehicle.ts" enhancement="_blank"/>
 
-import type { Ports } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
+import type { Ports, SessionActor } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
 import type { PlanoManutencao } from '/_102047_/l1/manutencaoFrota/layer_3_domain/entities/PlanoManutencao.js';
 
 export interface viewVehicleInput {
+  actor: SessionActor;
   id: string;
 }
 
@@ -38,7 +39,7 @@ if (!vehicle) {
   throw Object.assign(new Error("Vehicle not found."), { code: "vehicleNotFound" });
 }
 
-const actor = ports.sessionActor;
+const actor = input.actor;
 const motoristaId = vehicle.details.manutencaoFrota?.motoristaId;
 if (!actor.roles.includes("gestor")) {
   if (!actor.roles.includes("motorista")) {

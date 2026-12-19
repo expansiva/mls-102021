@@ -94,7 +94,7 @@ void test('d1_477 s2cca: the emitted assembly compiles in place and fills only t
   try {
     const write = (relative: string, body: string): void => { mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); writeFileSync(path.join(root, relative), body); };
     write(`l1/${MODULE}/layer_1_external/assembly.ts`, text);
-    write(`l1/${MODULE}/layer_2_application/ports/Ports.ts`, "import type { BillPort } from './BillPort.js';\nimport type { BillItemPort } from './BillItemPort.js';\nexport interface SessionActor { mdmId: string | null; organization: string; roles: string[] }\nexport interface Ports { bill: BillPort; billItem: BillItemPort; events: Record<string, never>; readonly sessionActor: SessionActor; transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>; }\n");
+    write(`l1/${MODULE}/layer_2_application/ports/Ports.ts`, "import type { BillPort } from './BillPort.js';\nimport type { BillItemPort } from './BillItemPort.js';\nexport interface SessionActor { mdmId: string | null; organization: string; roles: string[] }\nexport interface Ports { bill: BillPort; billItem: BillItemPort; events: Record<string, never>; transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>; }\n");
     write(`l1/${MODULE}/layer_2_application/ports/BillPort.ts`, 'export interface BillRecord { id: string; details: { total?: number } }\nexport interface BillPort { read_byId(id: string): Promise<BillRecord | null>; listOpen(): Promise<BillRecord[]>; countOpen(): Promise<number>; }\n');
     write(`l1/${MODULE}/layer_2_application/ports/BillItemPort.ts`, 'export interface BillItemRecord { id: string; billId: string; amount: number }\nexport interface BillItemPort { listByBill(billId: string): Promise<BillItemRecord[]>; }\n');
     write(`l1/${MODULE}/layer_2_application/derived/BillDerived.ts`, [
@@ -161,7 +161,7 @@ async function loadProjectOutput(): Promise<(results: Record<string, unknown>, m
   try {
     const write = (relative: string, body: string): void => { mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); writeFileSync(path.join(root, relative), body); };
     write(`l1/${MODULE}/layer_1_external/assembly.ts`, text);
-    write(`l1/${MODULE}/layer_2_application/ports/Ports.ts`, "import type { BillPort } from './BillPort.js';\nimport type { BillItemPort } from './BillItemPort.js';\nexport interface SessionActor { mdmId: string | null; organization: string; roles: string[] }\nexport interface Ports { bill: BillPort; billItem: BillItemPort; events: Record<string, never>; readonly sessionActor: SessionActor; transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>; }\n");
+    write(`l1/${MODULE}/layer_2_application/ports/Ports.ts`, "import type { BillPort } from './BillPort.js';\nimport type { BillItemPort } from './BillItemPort.js';\nexport interface SessionActor { mdmId: string | null; organization: string; roles: string[] }\nexport interface Ports { bill: BillPort; billItem: BillItemPort; events: Record<string, never>; transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>; }\n");
     write(`l1/${MODULE}/layer_2_application/ports/BillPort.ts`, 'export interface BillRecord { id: string }\nexport interface BillPort { read_byId(id: string): Promise<BillRecord | null> }\n');
     write(`l1/${MODULE}/layer_2_application/ports/BillItemPort.ts`, 'export interface BillItemRecord { id: string }\nexport interface BillItemPort { listByBill(billId: string): Promise<BillItemRecord[]> }\n');
     write(`l1/${MODULE}/layer_1_external/adapters/BillAdapter.ts`, "import type { BillPort, BillRecord } from '../../layer_2_application/ports/BillPort.js';\nexport class BillAdapter implements BillPort { constructor(private readonly repo: unknown, private readonly ctx: unknown) {} async read_byId(id: string): Promise<BillRecord | null> { void this.repo; void this.ctx; return { id }; } }\n");
@@ -226,7 +226,8 @@ void test('d1_479 s10: a missing parent stays off the target, and a list item ke
 
 void test('d1_497 s11c: transaction joins a context that is already open and otherwise opens one', async () => {
   const text = emitAssembly(input());
-  assert.match(text, /sessionActor: actorOf\(ctx, ctx\.sessionContext\.actorScope \?\? \[\]\)/u);
+  assert.match(text, /export function actorOf\(ctx: RequestContext, roles: readonly string\[\]\): SessionActor/u);
+  assert.doesNotMatch(text, /sessionActor:/u);
   assert.match(text, /openTx\.has\(ctx\)\) return cb\(face\)/u);
   assert.match(text, /txCtx\.mdm = createMdmFacade\(txCtx\)/u);
   const opens: string[] = [];

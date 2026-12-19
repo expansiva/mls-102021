@@ -1,8 +1,9 @@
 /// <mls fileReference="_102047_/l1/manutencaoFrota/layer_2_application/usecases/viewDriver.ts" enhancement="_blank"/>
 
-import type { Ports } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
+import type { Ports, SessionActor } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
 
 export interface viewDriverInput {
+  actor: SessionActor;
   id: string;
 }
 
@@ -25,7 +26,7 @@ export async function viewDriver(input: viewDriverInput, ports: Ports): Promise<
 /**
  * Reads a driver's details for a gestor; it does not write any records.
  */
-if (!ports.sessionActor.roles.includes("gestor")) {
+if (!input.actor.roles.includes("gestor")) {
   throw Object.assign(new Error("The actor is not allowed."), { code: "FORBIDDEN_ACTOR" });
 }
 

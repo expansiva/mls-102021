@@ -1,9 +1,10 @@
 /// <mls fileReference="_102047_/l1/manutencaoFrota/layer_2_application/usecases/selectVehicle.ts" enhancement="_blank"/>
 
-import type { Ports } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
+import type { Ports, SessionActor } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
 import type { Veiculo } from '/_102047_/l1/manutencaoFrota/layer_3_domain/entities/Veiculo.js';
 
 export interface selectVehicleInput {
+  actor: SessionActor;
 }
 
 export interface selectVehicleOutput {
@@ -15,7 +16,7 @@ export async function selectVehicle(input: selectVehicleInput, ports: Ports): Pr
  * Lists fleet vehicles without writing data. Applies motoristaVeApenasVeiculosAtribuidos:
  * managers see the fleet, while drivers see only vehicles assigned to them.
  */
-const actor = ports.sessionActor;
+const actor = input.actor;
 const isGestor = actor.roles.includes("gestor");
 const isMotorista = actor.roles.includes("motorista");
 

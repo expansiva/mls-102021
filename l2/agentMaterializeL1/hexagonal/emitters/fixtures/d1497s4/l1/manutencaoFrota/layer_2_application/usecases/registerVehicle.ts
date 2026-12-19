@@ -1,8 +1,9 @@
 /// <mls fileReference="_102047_/l1/manutencaoFrota/layer_2_application/usecases/registerVehicle.ts" enhancement="_blank"/>
 
-import type { Ports } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
+import type { Ports, SessionActor } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
 
 export interface registerVehicleInput {
+  actor: SessionActor;
   details: {
     identification: {
       name: string;
@@ -43,7 +44,7 @@ export async function registerVehicle(input: registerVehicleInput, ports: Ports)
  * Registers a vehicle in the fleet and optionally assigns its driver; this is a write, not a read-only operation.
  * Applies quilometragemAtualIgualKmPainelAbastecimentoMaisRecente and veiculoAlemKmProximaPreventiva for a newly registered vehicle.
  */
-if (!ports.sessionActor.roles.includes("gestor")) {
+if (!input.actor.roles.includes("gestor")) {
   throw Object.assign(new Error("The actor is not allowed."), { code: "FORBIDDEN_ACTOR" });
 }
 

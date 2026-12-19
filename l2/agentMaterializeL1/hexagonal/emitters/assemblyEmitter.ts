@@ -374,21 +374,20 @@ export function emitAssembly(input: AssemblyInput): string {
     '  };',
     '  const bare: Ports = {',
   ];
-  const actorLine = '    sessionActor: actorOf(ctx, ctx.sessionContext.actorScope ?? []),';
   const eventsLine = `    events: eventsOf(${events.length ? 'ctx' : ''}),`;
   if (derived.length === 0) {
     lines.push('async function portsOf(ctx: RequestContext, fills?: readonly string[]): Promise<Ports> {');
     lines.push('  void fills;');
     lines.push(...facadeLines);
     for (const entity of entities) lines.push(adapterLine(entity, portKeyOf(entity.entityId)));
-    lines.push(eventsLine, actorLine, '    transaction,', '  };', '  face = bare;', '  return face;', '}');
+    lines.push(eventsLine, '    transaction,', '  };', '  face = bare;', '  return face;', '}');
     return `${lines.join('\n')}\n${RUNTIME}`;
   }
   for (const item of derived) lines.push(...emitWrap(item, domainOf(item.entityId)));
   lines.push('async function portsOf(ctx: RequestContext, fills?: readonly string[]): Promise<Ports> {');
   lines.push(...facadeLines);
   for (const entity of entities) lines.push(adapterLine(entity, portKeyOf(entity.entityId)));
-  lines.push(eventsLine, actorLine, '    transaction,', '  };');
+  lines.push(eventsLine, '    transaction,', '  };');
   lines.push('  face = {');
   for (const entity of entities) {
     const key = portKeyOf(entity.entityId);
@@ -397,6 +396,6 @@ export function emitAssembly(input: AssemblyInput): string {
       ? `    ${key}: fills?.includes(${JSON.stringify(entity.entityId)}) ? wrap${entity.entityId}(bare) : bare.${key},`
       : `    ${key}: bare.${key},`);
   }
-  lines.push('    events: bare.events,', '    sessionActor: bare.sessionActor,', '    transaction: bare.transaction,', '  };', '  return face;', '}');
+  lines.push('    events: bare.events,', '    transaction: bare.transaction,', '  };', '  return face;', '}');
   return `${lines.join('\n')}\n${RUNTIME}`;
 }

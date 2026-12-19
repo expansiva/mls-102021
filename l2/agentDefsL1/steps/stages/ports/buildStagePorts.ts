@@ -93,16 +93,6 @@ export interface StagePortsEvent {
 export interface StagePortsIndexData {
   /** One entry per entity port. Read by stages 3 and 6. */
   ports: StagePortsEntry[];
-  /**
-   * The person of the session.
-   * Roles come from the verified authorities, never from the mark on the MDM.
-   * Read by stages 3 and 4.
-   */
-  sessionActor: {
-    mdmId: 'string | null';
-    organization: 'string';
-    roles: 'string[]';
-  };
   /** Outbound L4 events. Empty when there is no integration file or no event. Read by stages 3 and 5. */
   events: StagePortsEvent[];
   /**
@@ -333,7 +323,6 @@ function portsIndex(
         port: port.artifactId,
         def: qualify(project, `l1/${moduleName}/${folder}/${port.artifactId}.defs.ts`),
       })),
-      sessionActor: { mdmId: 'string | null', organization: 'string', roles: 'string[]' },
       events: eventsOf(integration),
       transaction: {
         name: 'transaction',

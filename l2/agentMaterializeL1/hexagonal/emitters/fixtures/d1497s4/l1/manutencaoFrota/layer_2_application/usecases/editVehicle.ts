@@ -1,10 +1,11 @@
 /// <mls fileReference="_102047_/l1/manutencaoFrota/layer_2_application/usecases/editVehicle.ts" enhancement="_blank"/>
 
-import type { Ports } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
+import type { Ports, SessionActor } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
 import type { Motorista } from '/_102047_/l1/manutencaoFrota/layer_3_domain/entities/Motorista.js';
 import type { Veiculo } from '/_102047_/l1/manutencaoFrota/layer_3_domain/entities/Veiculo.js';
 
 export interface editVehicleInput {
+  actor: SessionActor;
   id: string;
   version: number;
   details: {
@@ -34,7 +35,7 @@ export async function editVehicle(input: editVehicleInput, ports: Ports): Promis
  * Applies quilometragemAtualIgualKmPainelAbastecimentoMaisRecente and
  * veiculoAlemKmProximaPreventiva. There are no declared gaps.
  */
-if (!ports.sessionActor.roles.includes("gestor")) {
+if (!input.actor.roles.includes("gestor")) {
   throw Object.assign(new Error("The actor is not allowed."), { code: "FORBIDDEN_ACTOR" });
 }
 

@@ -252,9 +252,17 @@ function eventPublishers(index: StagePortsIndex): { lines: string[]; entities: s
   return { lines, entities };
 }
 
+/** The session actor lives on the use-case input. One shape, written here, not on the ports index. */
+const SESSION_ACTOR = [
+  'export interface SessionActor {',
+  '  mdmId: string | null;',
+  '  organization: string;',
+  '  roles: string[];',
+  '}',
+].join('\n');
+
 /** d1_494 s3. `Ports.ts` from the stage index. One defs file, one ts file. */
 export function emitStagePortsIndex(index: StagePortsIndex, project: number): string {
-  const actor = index.data.sessionActor;
   const fields = index.data.ports.map(entry => {
     if (!IDENT.test(entry.field) || !IDENT.test(entry.port)) throw new Error(`stage ports entry is not an identifier: ${entry.field}`);
     return `  ${entry.field}: ${entry.port};`;
@@ -271,16 +279,11 @@ export function emitStagePortsIndex(index: StagePortsIndex, project: number): st
     '',
     ...imports,
     '',
-    'export interface SessionActor {',
-    `  mdmId: ${actor.mdmId};`,
-    `  organization: ${actor.organization};`,
-    `  roles: ${actor.roles};`,
-    '}',
+    SESSION_ACTOR,
     '',
     'export interface Ports {',
     ...fields,
     ...publishers.lines,
-    '  readonly sessionActor: SessionActor;',
     '  /** Runs the callback inside the transaction recorded on the context, or opens one. */',
     '  transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>;',
     '}',

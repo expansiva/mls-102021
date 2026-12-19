@@ -1,10 +1,11 @@
 /// <mls fileReference="_102047_/l1/manutencaoFrota/layer_2_application/usecases/openMaintenanceOrder.ts" enhancement="_blank"/>
 
-import type { Ports } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
+import type { Ports, SessionActor } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
 import type { PlanoManutencao } from '/_102047_/l1/manutencaoFrota/layer_3_domain/entities/PlanoManutencao.js';
 import type { Veiculo } from '/_102047_/l1/manutencaoFrota/layer_3_domain/entities/Veiculo.js';
 
 export interface openMaintenanceOrderInput {
+  actor: SessionActor;
   veiculoId: Veiculo;
   planoManutencaoId?: PlanoManutencao;
   motivo: string;
@@ -32,7 +33,7 @@ export async function openMaintenanceOrder(input: openMaintenanceOrderInput, por
  * Opens a maintenance order in a transaction; it does not read existing records.
  * Applies dataSaidaAposDataEntrada and motivoCoerenteComPlano.
  */
-if (!ports.sessionActor.roles.includes("gestor")) {
+if (!input.actor.roles.includes("gestor")) {
   throw Object.assign(new Error("The actor is not allowed."), { code: "FORBIDDEN_ACTOR" });
 }
 

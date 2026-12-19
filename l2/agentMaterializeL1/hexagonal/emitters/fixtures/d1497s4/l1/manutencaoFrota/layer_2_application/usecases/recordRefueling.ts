@@ -1,8 +1,9 @@
 /// <mls fileReference="_102047_/l1/manutencaoFrota/layer_2_application/usecases/recordRefueling.ts" enhancement="_blank"/>
 
-import type { Ports } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
+import type { Ports, SessionActor } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
 
 export interface recordRefuelingInput {
+  actor: SessionActor;
   veiculoId: string;
   data: string;
   details: {
@@ -41,8 +42,8 @@ return ports.transaction(async (ports) => {
   const veiculo = await ports.veiculo.read_byId(input.veiculoId);
   if (
     !veiculo ||
-    ports.sessionActor.mdmId === null ||
-    veiculo.details.manutencaoFrota?.motoristaId !== ports.sessionActor.mdmId
+    input.actor.mdmId === null ||
+    veiculo.details.manutencaoFrota?.motoristaId !== input.actor.mdmId
   ) {
     throw Object.assign(new Error('Vehicle not found.'), { code: 'NOT_FOUND' });
   }

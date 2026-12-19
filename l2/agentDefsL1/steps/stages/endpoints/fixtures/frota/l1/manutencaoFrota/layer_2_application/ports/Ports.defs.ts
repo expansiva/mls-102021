@@ -42,11 +42,6 @@ export const definition = {
         "def": "_102047_/l1/manutencaoFrota/layer_2_application/ports/VeiculoPort.defs.ts"
       }
     ],
-    "sessionActor": {
-      "mdmId": "string | null",
-      "organization": "string",
-      "roles": "string[]"
-    },
     "events": [
       {
         "name": "abastecimentoRegistrado",

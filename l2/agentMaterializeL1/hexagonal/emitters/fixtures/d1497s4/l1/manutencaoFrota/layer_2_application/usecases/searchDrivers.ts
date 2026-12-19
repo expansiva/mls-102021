@@ -1,9 +1,10 @@
 /// <mls fileReference="_102047_/l1/manutencaoFrota/layer_2_application/usecases/searchDrivers.ts" enhancement="_blank"/>
 
-import type { Ports } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
+import type { Ports, SessionActor } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
 import type { Motorista } from '/_102047_/l1/manutencaoFrota/layer_3_domain/entities/Motorista.js';
 
 export interface searchDriversInput {
+  actor: SessionActor;
   nome?: string;
 }
 
@@ -16,7 +17,7 @@ export async function searchDrivers(input: searchDriversInput, ports: Ports): Pr
 /**
  * Searches the organization's drivers and their login emails; this is a read and does not write records.
  */
-if (!ports.sessionActor.roles.includes("gestor")) {
+if (!input.actor.roles.includes("gestor")) {
   throw Object.assign(new Error("The actor is not allowed."), { code: "FORBIDDEN_ACTOR" });
 }
 

@@ -263,7 +263,7 @@ void test('d1_481 s2: ports take catalog signatures, module write fields and an 
     { field: 'clerk', port: 'ClerkPort', def: `_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/ClerkPort.defs.ts` },
     { field: 'ticket', port: 'TicketPort', def: `_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/TicketPort.defs.ts` },
   ]);
-  assert.deepEqual(index.data.sessionActor, { mdmId: 'string | null', organization: 'string', roles: 'string[]' });
+  assert.equal(Object.hasOwn(index.data, 'sessionActor'), false);
   assert.deepEqual(index.data.events, [{ name: 'ticketOpened', on: 'Ticket.create', entity: 'Ticket' }]);
   assert.ok(index.dependencies.includes(`_${PROJECT}_/l4/${MODULE}/integration.defs.ts`));
 

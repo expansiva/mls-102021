@@ -18,7 +18,6 @@ export interface Ports {
   ordemManutencao: OrdemManutencaoPort;
   planoManutencao: PlanoManutencaoPort;
   veiculo: VeiculoPort;
-  readonly sessionActor: SessionActor;
   /** Runs the callback inside the transaction recorded on the context, or opens one. */
   transaction<T>(cb: (ports: Ports) => Promise<T>): Promise<T>;
 }

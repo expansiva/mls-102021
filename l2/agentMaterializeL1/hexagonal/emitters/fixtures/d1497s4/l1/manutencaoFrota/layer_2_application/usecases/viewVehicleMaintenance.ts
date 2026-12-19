@@ -1,10 +1,11 @@
 /// <mls fileReference="_102047_/l1/manutencaoFrota/layer_2_application/usecases/viewVehicleMaintenance.ts" enhancement="_blank"/>
 
-import type { Ports } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
+import type { Ports, SessionActor } from '/_102047_/l1/manutencaoFrota/layer_2_application/ports/Ports.js';
 import type { OrdemManutencao } from '/_102047_/l1/manutencaoFrota/layer_3_domain/entities/OrdemManutencao.js';
 import type { PlanoManutencao } from '/_102047_/l1/manutencaoFrota/layer_3_domain/entities/PlanoManutencao.js';
 
 export interface viewVehicleMaintenanceInput {
+  actor: SessionActor;
   veiculoId: string;
 }
 
@@ -24,7 +25,7 @@ export async function viewVehicleMaintenance(input: viewVehicleMaintenanceInput,
  * Reads a vehicle's maintenance plans, orders and preventive warnings; it does not write data.
  * Applies quilometragemAtualIgualKmPainelAbastecimentoMaisRecente and veiculoAlemKmProximaPreventiva.
  */
-if (!ports.sessionActor.roles.includes("gestor")) {
+if (!input.actor.roles.includes("gestor")) {
   throw Object.assign(new Error("The actor is not allowed."), { code: "FORBIDDEN_ACTOR" });
 }
 

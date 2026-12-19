@@ -43,7 +43,6 @@ export function ticketDeskFiles(project: number): StageFixtureFile[] {
       schemaVersion: '2026-12-16-l1-port-v1', artifactType: 'l1Ports', artifactId: 'Ports', moduleName, status: 'pending', dependencies: [portDef],
       data: {
         ports: [{ field: 'ticket', port: 'TicketPort', def: portDef }],
-        sessionActor: { mdmId: 'string | null', organization: 'string', roles: 'string[]' },
         events: [],
         transaction: { name: 'transaction', params: [{ name: 'cb', type: '(ports: Ports) => Promise<T>' }], returns: 'Promise<T>' },
       },
