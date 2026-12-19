@@ -34,6 +34,10 @@ export interface StageRecord {
   complete?: boolean;
   /** Set by `reopen keep` on a later stage: its files stay, but it is pending and no longer counts as the last stage. Running it again rebuilds it. */
   stale?: boolean;
+  /** Notes from this run. Absent when the stage reported none. */
+  notes?: string[];
+  /** Files this run wrote outside `l1/<module>`. Absent when none were written. */
+  outside?: string[];
 }
 
 export interface StagesDocument {
@@ -64,6 +68,10 @@ export interface StageRunResult {
   finishedUnits?: readonly string[];
   /** Model step the stage still needs. Read by `beforeStage`, which plants it after the code part. */
   modelStep?: mls.msg.AIAgentStep;
+  /** One line per declared gap. The stage still writes its files. */
+  notes?: readonly string[];
+  /** Paths written outside `l1/<module>`, such as the Improve file. */
+  outside?: readonly string[];
 }
 
 export type StageRunner = (request: StageRunRequest) => Promise<StageRunResult>;
@@ -326,8 +334,9 @@ export async function executeStage(project: number, moduleName: string, stage: n
   await writeStages(project, moduleName, doc);
   const dropped = (removed.length ? ` Removed: ${removed.join(', ')}.` : '') + (pendingLater.length ? ` Later stages kept and pending: ${pendingLater.join(', ')}.` : '');
   const pending = entry.complete === false ? ` Pending units: ${pendingUnits(entry, result).join(', ')}.` : '';
+  const notes = result.notes?.length ? `\n${result.notes.join('\n')}` : '';
   return {
-    trace: `Stage ${stage} written for ${moduleName}: ${entry.files.length} file(s).${dropped}${pending}`,
+    trace: `Stage ${stage} written for ${moduleName}: ${entry.files.length} file(s).${dropped}${pending}${notes}`,
     modelStep: result.modelStep,
   };
 }
@@ -353,6 +362,7 @@ function freshEntry(stage: number, written: StageFileRecord[], result: StageRunR
     entry.unitsDone = finished;
     entry.complete = finished.length === units.length;
   }
+  rememberStageNotes(entry, result);
   return entry;
 }
 
@@ -370,7 +380,13 @@ function mergeEntry(current: StageRecord, written: StageFileRecord[], result: St
     entry.unitsDone = done;
     entry.complete = done.length === units.length;
   }
+  rememberStageNotes(entry, result);
   return entry;
+}
+
+function rememberStageNotes(entry: StageRecord, result: StageRunResult): void {
+  if (result.notes?.length) entry.notes = [...result.notes];
+  if (result.outside?.length) entry.outside = [...result.outside];
 }
 
 function normalizeUnits(result: StageRunResult): string[] | undefined {

@@ -2,6 +2,8 @@
 
 import { parseDefObject, type DomainField, type DomainStorage } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
+import { improveFileOf } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
+import { recordModuleGaps } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import type { StageRunRequest, StageRunResult, StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { STAGE_PORT_SCHEMA, type StagePortFunction } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import {
@@ -89,8 +91,93 @@ export async function runPersistenceStage5(request: StageRunRequest): Promise<St
   const ontology = await readOntology(project, moduleName);
   const integration = await readIntegration(project, moduleName);
   const built = buildPersistence(project, moduleName, ports, entities, ontology, integration);
+  const found = await newRequiredColumns(project, moduleName, built);
   const files = await omitUnchanged(project, moduleName, built);
-  return { files };
+  const notes = found.map(gap => requiredColumnNote(gap.entity, gap.column));
+  let outside: string[] | undefined;
+  if (found.length > 0) {
+    const reason = await recordModuleGaps({
+      project,
+      module: moduleName,
+      gaps: found.map(gap => ({
+        name: requiredColumnGapName(gap.entity, gap.column),
+        text: requiredColumnNote(gap.entity, gap.column),
+        evidenceRefs: [gap.path],
+      })),
+    });
+    if (reason) notes.push(`Improve was not written: ${reason}`);
+    else outside = [improveFileOf(moduleName)];
+  }
+  return { files, ...(notes.length > 0 ? { notes } : {}), ...(outside ? { outside } : {}) };
+}
+
+export interface RequiredColumn {
+  name: string;
+  required: boolean;
+  default?: string | number | boolean | null;
+}
+
+/**
+ * A column that is new on a table that already exists, required, and without a default.
+ * `previous` null means the table file was not there. A default, including `null`, is not a gap.
+ */
+export function newRequiredColumnGaps(previous: readonly RequiredColumn[] | null, next: readonly RequiredColumn[]): string[] {
+  if (!previous) return [];
+  const had = new Set(previous.map(column => column.name));
+  const gaps: string[] = [];
+  for (const column of next) {
+    if (had.has(column.name) || !column.required || column.default !== undefined) continue;
+    gaps.push(column.name);
+  }
+  return gaps;
+}
+
+export function requiredColumnNote(entity: string, column: string): string {
+  return `Table ${entity}: new required column ${column} has no default; the publish stops until the L4 gives a default or the module is reset.`;
+}
+
+export function requiredColumnGapName(entity: string, column: string): string {
+  const head = (part: string) => part ? `${part[0].toUpperCase()}${part.slice(1)}` : part;
+  return `l4Gap.newRequiredColumn${head(entity)}${head(column)}`;
+}
+
+interface ColumnGap {
+  entity: string;
+  column: string;
+  path: string;
+}
+
+async function newRequiredColumns(project: number, moduleName: string, files: readonly StageWrittenFile[]): Promise<ColumnGap[]> {
+  const gaps: ColumnGap[] = [];
+  for (const file of files) {
+    if (!file.path.endsWith('Table.defs.ts')) continue;
+    const previousText = await readRel(project, moduleName, file.path);
+    const next = columnsOfTable(file.content, file.path);
+    const previous = previousText === undefined ? null : columnsOfTable(previousText, file.path).columns;
+    for (const column of newRequiredColumnGaps(previous, next.columns)) {
+      gaps.push({ entity: next.entity, column, path: file.path });
+    }
+  }
+  return gaps;
+}
+
+function columnsOfTable(text: string, where: string): { entity: string; columns: RequiredColumn[] } {
+  const value = asRecord(parseDefObject(text, where), where);
+  const data = asRecord(value.data, `${where} data`);
+  const entity = typeof data.entityId === 'string' && data.entityId
+    ? data.entityId
+    : typeof value.artifactId === 'string' ? value.artifactId.replace(/Table$/u, '') : '';
+  const columns: RequiredColumn[] = [];
+  if (Array.isArray(data.columns)) {
+    for (const item of data.columns) {
+      const row = asRecord(item, `${where} column`);
+      if (typeof row.name !== 'string' || !row.name) continue;
+      const column: RequiredColumn = { name: row.name, required: row.required === true };
+      if ('default' in row) column.default = row.default as RequiredColumn['default'];
+      columns.push(column);
+    }
+  }
+  return { entity, columns };
 }
 
 function buildPersistence(

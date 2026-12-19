@@ -693,3 +693,29 @@ test('d1_496 s5: a redo is accepted with stages after it (they go stale) and on 
   assert.deepEqual(recorded[1]?.unitsDone, ['list']);
   assert.equal(recorded[1]?.files.length, 1);
 });
+
+test('d1_512 g1b: stage notes go on the trace and on the stage record, and the stage still completes', async () => {
+  const host = installStudio();
+  const note = 'Table Ticket: new required column plate has no default; the publish stops until the L4 gives a default or the module is reset.';
+  const doc: StagesDocument = {
+    module: MODULE,
+    stages: [1, 2, 3, 4].map(n => ({ n, files: [], finishedAt: 't', complete: true })),
+  };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc)}\n`);
+  const restore = bindStageRunner(5, async (_request: StageRunRequest) => ({
+    files: [{ path: 'layer_1_external/persistence/TicketTable.defs.ts', content: 'table' }],
+    notes: [note],
+    outside: [`l4/${MODULE}/improve.defs.ts`],
+  }));
+  try {
+    const ran = await drive(`@@agentDefsL1 ${MODULE} /stage 5`);
+    assert.equal(ran.status, 'completed');
+    assert.match(ran.text, new RegExp(`Stage 5 written for ${MODULE}: 1 file\\(s\\)\\.\\n${note.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}`));
+    const stage = stagesDoc(host.files).stages.find(item => item.n === 5);
+    assert.deepEqual(stage?.notes, [note]);
+    assert.deepEqual(stage?.outside, [`l4/${MODULE}/improve.defs.ts`]);
+    assert.equal(stage?.files[0]?.path, 'layer_1_external/persistence/TicketTable.defs.ts');
+  } finally {
+    restore();
+  }
+});
