@@ -44,7 +44,9 @@ export function emitAdapterTest(input: AdapterTestEmitInput): string {
   const leaves = leafFields(input.fields);
   const columns = input.table.data.columns.map(column => column.name);
   const functions = input.adapter.data.functions.filter(fn => fn.capability !== 'read.mdmRecord');
-  const body = functions.map(fn => renderTest(fn, entity, record, leaves)).join('\n\n');
+  const optional = optionalNames(functions);
+  const shape = richestObject(functions);
+  const body = functions.map(fn => renderTest(fn, entity, record, leaves, optional, shape)).join('\n\n');
   const folder = adapterRelFolder(moduleName, input.folder);
   const tableWalk = quotedRelPath(folder, 'layer_1_external/persistence');
   return [
@@ -280,7 +282,7 @@ function leafFields(fields: readonly PortField[]): PortField[] {
   return fields.filter(field => !fields.some(other => other.name.startsWith(`${field.name}.`)));
 }
 
-function renderTest(fn: AdapterFunction, entity: string, record: string, leaves: readonly PortField[]): string {
+function renderTest(fn: AdapterFunction, entity: string, record: string, leaves: readonly PortField[], optional: ReadonlySet<string>, shape: string): string {
   const title = `${entity}.${fn.function}`;
   const gap = [...(fn.missingFromL4 ?? []), ...(fn.missingFromCatalog ?? [])];
   if (gap.length > 0) {
@@ -293,19 +295,27 @@ function renderTest(fn: AdapterFunction, entity: string, record: string, leaves:
   await assert.rejects(() => adapter.${fn.function}(${args}), (error: unknown) => error instanceof AppError && error.code === ${JSON.stringify(code)});
 });`;
   }
-  if (fn.capability === 'create') return createTest(title, fn, record, leaves);
-  if (fn.capability === 'read.byId') return readTest(title, fn, record, leaves);
-  if (fn.capability === 'locate.byColumn') return locateTest(title, fn, record, leaves);
-  if (fn.capability === 'listByForeignKey') return listTest(title, fn, record, leaves);
-  if (fn.capability === 'count') return countTest(title, fn, record, leaves);
-  if (fn.capability === 'update') return updateTest(title, fn, record, leaves);
-  if (fn.capability === 'delete') return deleteTest(title, fn, record, leaves);
-  return `test(${JSON.stringify(title)}, { skip: ${JSON.stringify(`not measured: ${fn.capability} is outside the table proof`)} }, () => undefined);`;
+  try {
+    if (fn.capability === 'create') return createTest(title, fn, record, leaves, shape);
+    if (fn.capability === 'read.byId') return readTest(title, fn, record, leaves, shape);
+    if (fn.capability === 'locate.byColumn') return locateTest(title, fn, record, leaves, shape);
+    if (fn.capability === 'listByForeignKey') return listTest(title, fn, record, leaves, optional, shape);
+    if (fn.capability === 'count') return countTest(title, fn, record, leaves, optional, shape);
+    if (fn.capability === 'update') return updateTest(title, fn, record, leaves, shape);
+    if (fn.capability === 'delete') return deleteTest(title, fn, record, leaves, shape);
+    return `test(${JSON.stringify(title)}, { skip: ${JSON.stringify(`not measured: ${fn.capability} is outside the table proof`)} }, () => undefined);`;
+  } catch (error) {
+    if (error instanceof UnmeasuredField) {
+      return `test(${JSON.stringify(title)}, { skip: ${JSON.stringify(`not measured: ${error.fieldName} (${error.fieldType})`)} }, () => undefined);`;
+    }
+    throw error;
+  }
 }
 
-function createTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
-  const row = rowOf(leaves, 40);
+function createTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], shape: string): string {
   const param = fn.params.find(item => item.name === 'record');
+  const built = unwrapToParam(rowOf(leaves, 40, shape), param?.type ?? shape);
+  const row: Record<string, unknown> = isBag(built) ? built : {};
   const omitId = param?.type.includes('Omit') === true;
   if (omitId) {
     delete row.id;
@@ -329,8 +339,8 @@ ${checks}
 });`;
 }
 
-function readTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
-  const row = rowOf(leaves, 50);
+function readTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], shape: string): string {
+  const row = rowOf(leaves, 50, shape);
   return `test(${JSON.stringify(`${title} returns the seeded row`)}, { skip: !optedIn && skipReason }, async () => {
   const input = ${cast(record, row)};
   await insertSql(input as unknown as Record<string, unknown>);
@@ -341,12 +351,12 @@ function readTest(title: string, fn: AdapterFunction, record: string, leaves: re
 });`;
 }
 
-function locateTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
+function locateTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], shape: string): string {
   const orderField = firstLiteral(fn, 'orderBy') ?? 'id';
   const filterField = whereColumn(fn, orderField);
-  const shared = sample(leafNamed(leaves, filterField), 60);
+  const shared = sample(leafNamed(leaves, filterField), 60, false, shape);
   const rows = [0, 1, 2].map(index => {
-    const row = rowOf(leaves, 60 + index);
+    const row = rowOf(leaves, 60 + index, shape);
     setPath(row, filterField, shared);
     setPath(row, orderField, sample(leafNamed(leaves, orderField), 60 + index));
     return row;
@@ -362,50 +372,51 @@ function locateTest(title: string, fn: AdapterFunction, record: string, leaves: 
 });`;
 }
 
-function listTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
+function listTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], optional: ReadonlySet<string>, shape: string): string {
   const field = firstLiteral(fn, 'field') ?? 'id';
   const leaf = leafNamed(leaves, field);
-  const wanted = sample(leaf, 70);
-  const other = sample(leaf, 79);
+  const wanted = sample(leaf, 70, false, shape);
+  const other = sample(leaf, 79, false, shape);
   const rows = [0, 1, 2].map(index => {
-    const row = rowOf(leaves, 70 + index);
+    const row = rowOf(leaves, 70 + index, shape);
     setPath(row, field, index === 2 ? other : wanted);
     return row;
   });
   return `test(${JSON.stringify(`${title} returns one foreign key`)}, { skip: !optedIn && skipReason }, async () => {
   const seeded = ${JSON.stringify(rows)} as ${record}[];
   for (const row of seeded) await insertSql(row as unknown as Record<string, unknown>);
-  const found = await adapter.${fn.function}(${JSON.stringify(field)}, seeded[0]!.${field});
+  const found = await adapter.${fn.function}(${JSON.stringify(field)}, ${readSample(field, wanted, optional)});
   assert.deepEqual(found.map(row => row.id).sort(), [seeded[0]!.id, seeded[1]!.id].sort());
 });`;
 }
 
-function countTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
+function countTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], optional: ReadonlySet<string>, shape: string): string {
   const field = whereColumn(fn, 'id');
   const leaf = leafNamed(leaves, field);
-  const wanted = sample(leaf, 80);
-  const other = sample(leaf, 89);
+  const wanted = sample(leaf, 80, false, shape);
+  const other = sample(leaf, 89, false, shape);
   const rows = [0, 1, 2].map(index => {
-    const row = rowOf(leaves, 80 + index);
+    const row = rowOf(leaves, 80 + index, shape);
     setPath(row, field, index === 2 ? other : wanted);
     return row;
   });
+  const read = readSample(field, wanted, optional);
   return `test(${JSON.stringify(`${title} matches count(*)`)}, { skip: !optedIn && skipReason }, async () => {
   const seeded = ${JSON.stringify(rows)} as ${record}[];
   for (const row of seeded) await insertSql(row as unknown as Record<string, unknown>);
-  const counted = await adapter.${fn.function}({ ${field}: seeded[0]!.${field} });
-  const sql = await pool!.query<{ count: string }>('SELECT count(*)::text AS count FROM ' + sqlTable + ' WHERE ' + quoteIdent(${JSON.stringify(field)}) + ' = $1', [seeded[0]!.${field}]);
+  const counted = await adapter.${fn.function}({ ${field}: ${read} });
+  const sql = await pool!.query<{ count: string }>('SELECT count(*)::text AS count FROM ' + sqlTable + ' WHERE ' + quoteIdent(${JSON.stringify(field)}) + ' = $1', [${read}]);
   assert.equal(counted, Number(sql.rows[0]?.count ?? 0));
 });`;
 }
 
-function updateTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
-  const row = rowOf(leaves, 90);
-  const conflict = rowOf(leaves, 100);
+function updateTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], shape: string): string {
+  const row = rowOf(leaves, 90, shape);
+  const conflict = rowOf(leaves, 100, shape);
   const target = (fn.writes ?? []).find(path => path !== 'id' && path !== 'version')
     ?? leaves.find(leaf => leaf.name !== 'id' && leaf.name !== 'version')?.name
     ?? 'id';
-  const changed = sample(leafNamed(leaves, target), 91);
+  const changed = sample(leafNamed(leaves, target), 91, true, shape);
   const patch = patchValue(row, target, changed);
   const unchanged = leaves
     .filter(leaf => leaf.name !== target && leaf.name !== 'id' && leaf.name !== 'version')
@@ -445,8 +456,8 @@ function patchValue(row: Record<string, unknown>, pathName: string, value: unkno
   return { [head]: copy };
 }
 
-function deleteTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[]): string {
-  const row = rowOf(leaves, 95);
+function deleteTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], shape: string): string {
+  const row = rowOf(leaves, 95, shape);
   return `test(${JSON.stringify(`${title} removes the row`)}, { skip: !optedIn && skipReason }, async () => {
   const input = ${cast(record, row)};
   await insertSql(input as unknown as Record<string, unknown>);
@@ -475,9 +486,9 @@ function leafNamed(leaves: readonly PortField[], name: string): PortField {
   return leaves.find(leaf => leaf.name === name) ?? { name, type: 'string', required: true };
 }
 
-function rowOf(leaves: readonly PortField[], seed: number): Record<string, unknown> {
+function rowOf(leaves: readonly PortField[], seed: number, shape = ''): Record<string, unknown> {
   const value: Record<string, unknown> = {};
-  for (const leaf of leaves) setPath(value, leaf.name, sample(leaf, seed));
+  for (const leaf of leaves) setPath(value, leaf.name, sample(leaf, seed, false, shape));
   return value;
 }
 
@@ -499,14 +510,59 @@ function setPath(target: Record<string, unknown>, pathName: string, value: unkno
   current[parts[parts.length - 1] ?? pathName] = value;
 }
 
-function sample(field: PortField, seed: number): unknown {
-  if (field.enum && field.enum.length > 0) return field.enum[0];
-  if (field.type.endsWith('[]')) return [sample({ ...field, type: field.type.slice(0, -2) }, seed)];
-  const literals = [...field.type.matchAll(/"([^"]*)"/gu)].map(item => item[1] ?? '');
-  if (literals.length > 0) return literals[0];
-  if (field.type === 'Record<string, unknown>') return {};
+class UnmeasuredField extends Error {
+  readonly fieldName: string;
+  readonly fieldType: string;
+  constructor(fieldName: string, fieldType: string) {
+    super(`not measured: ${fieldName} (${fieldType})`);
+    this.fieldName = fieldName;
+    this.fieldType = fieldType;
+  }
+}
+
+/** Names written `name?:` on a function parameter. Reading one off the row is `T | undefined`. */
+function optionalNames(functions: readonly AdapterFunction[]): Set<string> {
+  const names = new Set<string>();
+  for (const fn of functions) {
+    for (const param of fn.params) {
+      if (param.name === 'where' || param.name === 'patch' || param.name === 'orderBy') continue;
+      for (const match of param.type.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\?:/gu)) names.add(match[1] ?? '');
+    }
+  }
+  return names;
+}
+
+/** A required column is read off the row. An optional one uses the sample, so the argument is not `T | undefined`. */
+function readSample(field: string, value: unknown, optional: ReadonlySet<string>): string {
+  const leaf = field.split('.').pop() ?? field;
+  if (!optional.has(leaf) && !field.includes('.')) return `seeded[0]!.${field}`;
+  return `seeded[0]!.${field} ?? ${JSON.stringify(value)}`;
+}
+
+function sample(field: PortField, seed: number, alternate = false, shape = ''): unknown {
   const min = field.min ?? 0;
-  switch (field.type) {
+  const typed = sampleType(field.name, field.type, seed, alternate, min);
+  const at = shape ? typeAt(shape, field.name) : null;
+  return at ? alignToShape(typed, at, seed, alternate, min) : typed;
+}
+
+function sampleType(name: string, typeName: string, seed: number, alternate: boolean, min: number): unknown {
+  const members = splitUnion(typeName).filter(member => member !== 'null' && member !== 'undefined');
+  if (members.length === 0) throw new UnmeasuredField(name, typeName);
+  if (members.length > 1) {
+    if (members.every(member => /^"(?:[^"\\]|\\.)*"$/u.test(member))) {
+      const chosen = alternate && members.length > 1 ? members[1] ?? members[0] ?? '""' : members[0] ?? '""';
+      return literalText(chosen);
+    }
+    const scalar = members.find(member => /^(string|text|uuid|record|date|datetime|timestamp|integer|number|money|boolean)\b/u.test(member));
+    if (!scalar) throw new UnmeasuredField(name, typeName);
+    return sampleType(name, scalar, seed, alternate, min);
+  }
+  const type = members[0] ?? typeName;
+  if (type.endsWith('[]')) return [sampleType(name, type.slice(0, -2).trim(), seed, alternate, min)];
+  if (type.startsWith('{')) return fillObject(type, seed, alternate, min);
+  if (type === 'Record<string, unknown>') return {};
+  switch (type) {
     case 'string':
     case 'text':
       return `v${seed}`;
@@ -527,6 +583,149 @@ function sample(field: PortField, seed: number): unknown {
     case 'boolean':
       return true;
     default:
-      throw new Error(`adapter test emitter does not know how to fill ${field.name} (${field.type})`);
+      if (type.startsWith('string')) return `v${seed}`;
+      if (type.startsWith('boolean')) return true;
+      if (type.startsWith('integer')) return Math.max(min, seed);
+      if (type.startsWith('number')) return Math.max(min, seed) + 0.5;
+      throw new UnmeasuredField(name, typeName);
   }
+}
+
+function fillObject(type: string, seed: number, alternate: boolean, min: number): Record<string, unknown> {
+  const value: Record<string, unknown> = {};
+  for (const prop of objectProps(type)) {
+    if (prop.optional) continue;
+    value[prop.name] = sampleType(prop.name, prop.type, seed, alternate, min);
+  }
+  return value;
+}
+
+function objectProps(type: string): Array<{ name: string; optional: boolean; type: string }> {
+  const open = type.indexOf('{');
+  if (open < 0) return [];
+  let depth = 0;
+  let end = -1;
+  for (let index = open; index < type.length; index += 1) {
+    const char = type[index];
+    if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        end = index;
+        break;
+      }
+    }
+  }
+  if (end < 0) return [];
+  const body = type.slice(open + 1, end);
+  const chunks: string[] = [];
+  let current = '';
+  depth = 0;
+  for (const char of body) {
+    if (char === '{') depth += 1;
+    if (char === '}') depth -= 1;
+    if (char === ';' && depth === 0) {
+      chunks.push(current);
+      current = '';
+      continue;
+    }
+    current += char;
+  }
+  if (current.trim()) chunks.push(current);
+  const props: Array<{ name: string; optional: boolean; type: string }> = [];
+  for (const chunk of chunks) {
+    const text = chunk.replace(/\/\*\*[\s\S]*?\*\//gu, '').trim();
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)(\??)\s*:\s*([\s\S]+)$/u.exec(text);
+    if (!match) continue;
+    props.push({ name: match[1] ?? 'field', optional: match[2] === '?', type: (match[3] ?? '').trim() });
+  }
+  return props;
+}
+
+function richestObject(functions: readonly AdapterFunction[]): string {
+  let best = '';
+  for (const fn of functions) {
+    for (const param of fn.params) {
+      if (param.name === 'where' || param.name === 'patch' || param.name === 'orderBy') continue;
+      if (param.type.includes('{') && param.type.length > best.length) best = param.type;
+    }
+  }
+  return best;
+}
+
+function typeAt(type: string, pathName: string): string | null {
+  let current = type;
+  for (const part of pathName.split('.')) {
+    const found = objectProps(current).find(prop => prop.name === part);
+    if (!found) return null;
+    current = found.type;
+  }
+  return current;
+}
+
+function isBag(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** The field type wins. A string sample is replaced when the parameter type is a literal, a number or a boolean. */
+function alignToShape(value: unknown, shape: string, seed: number, alternate: boolean, min: number): unknown {
+  if (Array.isArray(value)) {
+    const element = shape.trim().endsWith('[]') ? shape.trim().slice(0, -2).trim() : shape;
+    return value.map(item => alignToShape(item, element, seed, alternate, min));
+  }
+  if (isBag(value) && shape.includes('{')) {
+    const copy: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      const prop = objectProps(shape).find(item => item.name === key);
+      copy[key] = prop ? alignToShape(value[key], prop.type, seed, alternate, min) : value[key];
+    }
+    return copy;
+  }
+  if (typeof value !== 'string') return value;
+  const members = splitUnion(shape).filter(member => member !== 'null' && member !== 'undefined');
+  if (members.length > 0 && members.every(member => /^"(?:[^"\\]|\\.)*"$/u.test(member))) {
+    const texts = members.map(literalText);
+    if (texts.includes(value)) return value;
+    return alternate && texts.length > 1 ? texts[1] ?? texts[0] : texts[0];
+  }
+  if (/^(number|integer)\b/u.test(shape)) return sampleType('value', shape.startsWith('integer') ? 'integer' : 'number', seed, alternate, min);
+  if (/^boolean\b/u.test(shape)) return true;
+  return value;
+}
+
+/** The create parameter sometimes names one object where the field type is a list of that object. */
+function unwrapToParam(value: unknown, shape: string): unknown {
+  if (Array.isArray(value) && shape.trim().length > 0 && !shape.trim().endsWith('[]')) return value[0];
+  if (isBag(value) && shape.includes('{')) {
+    const copy: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      const prop = objectProps(shape).find(item => item.name === key);
+      copy[key] = prop ? unwrapToParam(value[key], prop.type) : value[key];
+    }
+    return copy;
+  }
+  return value;
+}
+
+function literalText(token: string): string {
+  const match = /^"((?:[^"\\]|\\.)*)"$/u.exec(token);
+  return (match?.[1] ?? '').replace(/\\"/gu, '"').replace(/\\\\/gu, '\\');
+}
+
+function splitUnion(type: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let depth = 0;
+  for (const char of type) {
+    if (char === '{' || char === '(' || char === '<') depth += 1;
+    else if (char === '}' || char === ')' || char === '>') depth -= 1;
+    if (char === '|' && depth === 0) {
+      parts.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += char;
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
 }

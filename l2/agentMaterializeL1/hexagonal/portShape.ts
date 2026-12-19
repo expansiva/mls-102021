@@ -90,10 +90,11 @@ export function moduleOntologyRef(entityDefText: string, entityId: string): stri
 }
 
 function parseDefJson(text: string): unknown {
-  const start = text.indexOf('= ');
-  const end = text.indexOf(' as const', start);
-  if (start < 0 || end < 0) return null;
-  try { return JSON.parse(text.slice(start + 2, end)) as unknown; } catch { return null; }
+  const opening = /\bexport const [A-Za-z0-9_]+\s*=\s*\{/u.exec(text);
+  const end = text.lastIndexOf('} as const');
+  if (!opening || end < opening.index) return null;
+  const start = opening.index + opening[0].length - 1;
+  try { return JSON.parse(text.slice(start, end + 1)) as unknown; } catch { return null; }
 }
 
 function ontologyRecord(ontologyText: string | undefined): Record<string, unknown> | null {

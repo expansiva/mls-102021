@@ -458,7 +458,8 @@ function locateUsersTest(title: string, fn: AdapterFunction, ctx: RenderCtx): st
 function editPlatformTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
   const write = (fn.writes ?? []).find(path => !path.startsWith('roleTag:')) ?? 'identification.name';
   const mapped = ctx.fieldMap.find(entry => entry.from === write)?.to ?? write.split('.').pop() ?? 'name';
-  const patch = patchFromWrite(write, sampleFor(write, ctx.fields));
+  const written = writtenValue(write, fn, ctx);
+  const patch = patchFromWrite(write, written);
   return `test(${JSON.stringify(`${title} writes the document and refuses a row without the role`)}, { skip: !optedIn && skipReason }, async () => {
   const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'edit-me', false);
   const before = Number((await sqlDocument(withRole))?.version ?? 0);
@@ -466,7 +467,7 @@ function editPlatformTest(title: string, fn: AdapterFunction, ctx: RenderCtx): s
   const document = await sqlDocument(withRole);
   assert.equal(Number(document?.version), before + 1);
   const details = document?.details as Record<string, unknown>;
-  assert.deepEqual(readMapped(details, ${JSON.stringify(mapped)}), ${JSON.stringify(sampleFor(write, ctx.fields))});
+  assert.deepEqual(readMapped(details, ${JSON.stringify(mapped)}), ${JSON.stringify(written)});
   const withoutRole = await seedBare(${JSON.stringify(ctx.subtype)}, 'edit-bare');
   await assert.rejects(() => adapter.${fn.function}(withoutRole, ${JSON.stringify(patch)}), (error: unknown) => error instanceof AppError && error.code === 'NOT_FOUND' && error.statusCode === 404);
 });`;
@@ -493,7 +494,12 @@ function editNamespaceTest(title: string, fn: AdapterFunction, ctx: RenderCtx): 
   const patchType = fn.params.find(param => param.name === 'patch')?.type ?? '';
   const leaf = chosen.split('.').pop() ?? chosen;
   const literal = firstLiteralUnion(fieldKind(patchType, leaf) ?? '');
-  const value = literal ?? '00000000-0000-4000-8000-000000000077';
+  const portType = ctx.fields.find(field => field.name === chosen || field.name.endsWith(`.${leaf}`))?.type ?? '';
+  const value = literal
+    ?? (portType === 'boolean' || portType.startsWith('boolean') ? true
+      : portType === 'number' || portType === 'integer' || portType.startsWith('number') ? 2020
+        : portType.includes('{') || portType.endsWith('[]') ? fillObject(portType, leaf, ctx, 1)
+          : '00000000-0000-4000-8000-000000000077');
   const inner = patchFromWrite(chosen.startsWith('details.') ? chosen.slice('details.'.length) : chosen, value);
   const patch = { details: inner };
   const emptyPatch = emptyNamespacePatch(ctx.moduleName, fn);
@@ -609,9 +615,11 @@ function pathCrossesList(pathName: string, fieldMap: readonly MdmFieldMapEntry[]
   return fieldMap.some(entry => entry.type === 'list' && (bare === entry.from || bare.startsWith(`${entry.from}.`)));
 }
 
-function fillObject(type: string, name: string, ctx: RenderCtx, seed: number): unknown {
-  const fields = [...type.matchAll(/([A-Za-z_][A-Za-z0-9_]*)(\?)?:\s*([^;{}]+)/gu)];
-  if (fields.length === 0) {
+function fillObject(type: string, name: string, ctx: RenderCtx, seed: number, alternate = false): unknown {
+  const trimmed = type.trim();
+  if (trimmed.endsWith('[]')) return [fillObject(trimmed.slice(0, -2).trim(), name, ctx, seed, alternate)];
+  const props = objectProps(trimmed);
+  if (props.length === 0) {
     const literal = firstLiteralUnion(type);
     if (literal !== null) return literal;
     if (/string/u.test(type)) return name === 'countryCode' ? 'BR' : `${name}${seed}`;
@@ -619,22 +627,63 @@ function fillObject(type: string, name: string, ctx: RenderCtx, seed: number): u
     return {};
   }
   const value: Record<string, unknown> = {};
-  for (const match of fields) {
-    const field = match[1] ?? 'field';
-    const optional = match[2] === '?';
-    const kind = (match[3] ?? '').trim();
-    if (optional) continue;
-    const literal = firstLiteralUnion(kind);
+  for (const prop of props) {
+    if (prop.optional) continue;
+    const kind = prop.type;
+    const literals = literalMembers(kind);
     const scalar = kind.match(/^(string|number|boolean)/u)?.[1];
-    if (literal !== null) value[field] = literal;
-    else if (field === 'countryCode') value[field] = 'BR';
-    else if (scalar === 'number') value[field] = 2018 + (seed % 8);
-    else if (scalar === 'boolean') value[field] = true;
-    else if (scalar === 'string') value[field] = `${field}-${seed}`;
+    if (literals.length > 0) value[prop.name] = alternate && literals.length > 1 ? literals[1] : literals[0];
+    else if (kind.includes('{') || kind.endsWith('[]')) value[prop.name] = fillObject(kind, prop.name, ctx, seed, alternate);
+    else if (prop.name === 'countryCode') value[prop.name] = 'BR';
+    else if (scalar === 'number') value[prop.name] = 2018 + (seed % 8);
+    else if (scalar === 'boolean') value[prop.name] = true;
+    else if (scalar === 'string') value[prop.name] = `${prop.name}-${seed}`;
   }
   if (name === 'identification' && value.countryCode === undefined && /countryCode/u.test(type)) value.countryCode = 'BR';
   void ctx;
   return value;
+}
+
+function objectProps(type: string): Array<{ name: string; optional: boolean; type: string }> {
+  const open = type.indexOf('{');
+  if (open < 0) return [];
+  let depth = 0;
+  let end = -1;
+  for (let index = open; index < type.length; index += 1) {
+    const char = type[index];
+    if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        end = index;
+        break;
+      }
+    }
+  }
+  if (end < 0) return [];
+  const body = type.slice(open + 1, end);
+  const chunks: string[] = [];
+  let current = '';
+  depth = 0;
+  for (const char of body) {
+    if (char === '{') depth += 1;
+    if (char === '}') depth -= 1;
+    if (char === ';' && depth === 0) {
+      chunks.push(current);
+      current = '';
+      continue;
+    }
+    current += char;
+  }
+  if (current.trim()) chunks.push(current);
+  const props: Array<{ name: string; optional: boolean; type: string }> = [];
+  for (const chunk of chunks) {
+    const text = chunk.replace(/\/\*\*[\s\S]*?\*\//gu, '').trim();
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)(\??)\s*:\s*([\s\S]+)$/u.exec(text);
+    if (!match) continue;
+    props.push({ name: match[1] ?? 'field', optional: match[2] === '?', type: (match[3] ?? '').trim() });
+  }
+  return props;
 }
 
 function patchFromWrite(pathName: string, value: unknown): Record<string, unknown> {
@@ -650,10 +699,43 @@ function patchFromWrite(pathName: string, value: unknown): Record<string, unknow
   return root;
 }
 
-function sampleFor(pathName: string, fields: readonly PortField[]): unknown {
+function writtenValue(pathName: string, fn: AdapterFunction, ctx: RenderCtx): unknown {
+  const patchType = fn.params.find(param => param.name === 'patch')?.type ?? '';
+  const richer = typeAt(patchType, pathName.replace(/^details\./u, ''));
+  const leafName = pathName.split('.').pop() ?? pathName;
+  if (richer && (richer.includes('{') || richer.endsWith('[]'))) return fillObject(richer, leafName, ctx, 1, true);
+  return sampleFor(pathName, ctx.fields, ctx);
+}
+
+function typeAt(type: string, pathName: string): string | null {
+  let current = type;
+  for (const part of pathName.split('.')) {
+    if (!part) continue;
+    const found = objectProps(current).find(prop => prop.name === part);
+    if (!found) return null;
+    current = found.type;
+  }
+  return current;
+}
+
+function sampleFor(pathName: string, fields: readonly PortField[], ctx: RenderCtx): unknown {
   const leaf = fields.find(field => field.name === pathName || field.name.endsWith(`.${pathName.split('.').pop() ?? ''}`));
-  if (leaf?.type === 'number' || leaf?.type === 'integer') return 2020;
+  if (!leaf) return 'changed-name';
+  if (leaf.type === 'number' || leaf.type === 'integer') return 2020;
+  const literals = literalMembers(leaf.type);
+  if (literals.length > 1) return literals[1];
+  if (literals.length === 1) return literals[0];
+  if (leaf.type === 'boolean' || leaf.type.startsWith('boolean')) return true;
+  if (leaf.type.includes('{') || leaf.type.endsWith('[]')) return fillObject(leaf.type, leaf.name.split('.').pop() ?? leaf.name, ctx, 1);
   return 'changed-name';
+}
+
+function literalMembers(kind: string): string[] {
+  const members = kind.trim().replace(/;$/u, '').split(/\s*\|\s*/u).map(member => member.trim()).filter(member => member.length > 0);
+  const literals = members.filter(member => /^"(?:[^"\\]|\\.)*"$/u.test(member));
+  const other = members.some(member => member !== 'null' && member !== 'undefined' && !/^"(?:[^"\\]|\\.)*"$/u.test(member));
+  if (other || literals.length === 0) return [];
+  return literals.map(token => token.slice(1, -1));
 }
 
 

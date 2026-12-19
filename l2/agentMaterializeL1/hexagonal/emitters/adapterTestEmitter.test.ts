@@ -8,10 +8,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildFase2 } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { buildFase2, type L1AdapterDef, type L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
+import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { buildPort } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { joinAdapter, methodHead, type AdapterFunction } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
 import { emitAdapterTest, materializeAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterTestEmitter.js';
+import { fieldsFromDomainText } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { emitPort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import { emitTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 
@@ -173,3 +176,98 @@ test('the path inside the emitted text is the one of the module, not the one of 
   assert.match(source, /path\.dirname\(fileURLToPath\(import\.meta\.url\)\), '\.\.', 'persistence'\)/u);
   assert.equal(source.includes("'..', '..', 'persistence'"), false, 'one level up from adapters/ is layer_1_external/, never two');
 });
+
+test('a written value comes from the port type: the changed literal is the next one, a list of objects has one item, and an unknown field is skipped', () => {
+  const fields: PortField[] = [
+    { name: 'id', type: 'string', required: true },
+    { name: 'version', type: 'integer', required: true },
+    { name: 'kind', type: '"Phone" | "Email" | "WhatsApp"', required: true },
+    { name: 'addresses', type: '{ type: "Home" | "Work"; line1: string }[]', required: true },
+  ];
+  const update = emitAdapterTest({
+    adapter: probeAdapter('update', '{ kind: "Phone" | "Email" | "WhatsApp" }', ['kind']),
+    table: probeTable(),
+    fields,
+    project: PROJECT,
+  });
+  assert.match(update, /"kind":"Email"/u);
+  assert.match(update, /"addresses":\[\{"type":"Home","line1":"v90"\}\]/u);
+  const skipped = emitAdapterTest({
+    adapter: probeAdapter('create', 'Record', []),
+    table: probeTable(),
+    fields: [...fields, { name: 'note', type: 'unknown', required: true }],
+    project: PROJECT,
+  });
+  assert.match(skipped, /skip: "not measured: note \(unknown\)"/u);
+  assert.equal(skipped.includes('does not know how to fill'), false);
+});
+
+test('a version leaf keeps the port type when a note before the export contains an equals sign', () => {
+  const entityText = 'export const definition = {"data":{"fields":[{"path":"id"},{"path":"version"}]}} as const;\n';
+  const ontologyText = '// decided = keep\nexport const entity = {"record":{"fields":{"id":{"type":"uuid","required":true},"version":{"type":"integer","required":true}}}} as const;\n';
+  const fields = fieldsFromDomainText(entityText, ontologyText);
+  assert.equal(fields.find(field => field.name === 'version')?.type, 'number');
+  const source = emitAdapterTest({
+    adapter: probeAdapter('read.byId', 'string', []),
+    table: probeTable(),
+    fields,
+    project: PROJECT,
+  });
+  assert.match(source, /"version":50\.5/u);
+  assert.equal(source.includes('"version":"v'), false);
+});
+
+function probeTable(): L1TableDef {
+  return {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Table',
+    artifactId: 'ProbeTable',
+    moduleName: 'probe',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Probe',
+      source: 'l4/probe/ontology/Probe.defs.ts',
+      tableName: 'probe',
+      columns: [{ name: 'id', type: 'string', required: true }],
+      primaryKey: ['id'],
+      foreignKeys: [],
+      indexes: [],
+      uniqueKeys: [],
+    },
+  };
+}
+
+function probeAdapter(capability: string, patchType: string, writes: string[]): L1AdapterDef {
+  const params = capability === 'update'
+    ? [
+      { name: 'id', type: 'string' },
+      { name: 'expectedVersion', type: 'number' },
+      { name: 'patch', type: patchType },
+    ]
+    : [{ name: 'record', type: '{ id: string; kind: "Phone" | "Email"; addresses: { type: "Home" | "Work"; line1: string }[] }' }];
+  return {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: 'ProbeAdapter',
+    moduleName: 'probe',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Probe',
+      family: 'tdm',
+      source: 'l4/probe/ontology/Probe.defs.ts',
+      binding: { kind: 'table', artifactId: 'ProbeTable' },
+      functions: [{
+        capability,
+        function: capability,
+        params,
+        returns: 'Probe',
+        writes,
+        catalog: '',
+      }],
+    },
+  };
+}
