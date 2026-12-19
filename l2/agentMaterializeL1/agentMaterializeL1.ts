@@ -154,7 +154,10 @@ async function unitNames(project: number, moduleName: string, entries: readonly 
     if (!derived && !usecase) continue;
     const text = await readOptional({ project, level: 1, folder: file.folder, shortName: file.shortName, extension: file.extension });
     const id = (derived ? /"entityId"\s*:\s*"([A-Za-z][A-Za-z0-9]*)"/u : /"usecaseId"\s*:\s*"([A-Za-z][A-Za-z0-9]*)"/u).exec(text ?? '');
+    // A stage use case (`l1Usecase`) names itself with `name`, not `usecaseId`.
+    const stageName = usecase ? /"name"\s*:\s*"([A-Za-z][A-Za-z0-9]*)"/u.exec(text ?? '') : null;
     if (id) names.add(id[1]);
+    else if (stageName) names.add(stageName[1]);
     else if (derived) names.add(file.shortName.slice(0, -'Derived'.length));
   }
   for (const name of (await loadRoutes(storEndpointsIo(project), moduleName)).keys()) names.add(name);

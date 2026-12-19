@@ -219,6 +219,41 @@ void test('d1_508 s6c: onlyUnits accepts a route key and refuses one the module 
   assert.equal(missing.modules.length, 0);
 });
 
+void test('d1_508 s6d: onlyUnits accepts the stage use case name from the real compras defs', async () => {
+  const files = installStor();
+  const fixture = path.join(HERE, 'fixtures', 'comprasReal');
+  // Copies of the real defs. `assembly.defs.ts` is extra: `hasHexagonalDefs` requires
+  // `layer_1_external/assembly.defs.ts`, otherwise `planModules` drops the module before it checks names.
+  const putDir = (dir: string, folder: string): void => {
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.defs.ts')) continue;
+      const info = { project: PROJECT, level: 1, folder, shortName: name.slice(0, -'.defs.ts'.length), extension: '.defs.ts' };
+      files[keyOf(info)] = fakeFile(info, readFileSync(path.join(dir, name), 'utf8'));
+    }
+  };
+  putDir(path.join(fixture, 'usecases'), 'compras/layer_2_application/usecases');
+  putDir(path.join(fixture, 'http_controllers'), 'compras/layer_1_external/http_controllers');
+  const assembly = { project: PROJECT, level: 1, folder: 'compras/layer_1_external', shortName: 'assembly', extension: '.defs.ts' };
+  files[keyOf(assembly)] = fakeFile(assembly, readFileSync(path.join(fixture, 'assembly.defs.ts'), 'utf8'));
+  const onlyUnits = [
+    'authorizeRequest', 'createRequest', 'rejectRequest', 'listDelayedOrders', 'listSuppliers', 'linkProductsToSupplier', 'listOrders',
+    'fornecedores.compras_fornecedores_listarFornecedores', 'fornecedores.compras_fornecedores_buscarFornecedor', 'fornecedores.compras_fornecedores_vincularProdutos',
+    'inicio_almoxarife.compras_inicio_almoxarife_listarAlertas',
+    'painel_compras.compras_painel_compras_autorizarSolicitacao', 'painel_compras.compras_painel_compras_rejeitarSolicitacao',
+    'pedidos_compra_almoxarife.compras_pedidos_compra_almoxarife_pedidos', 'pedidos_compra_almoxarife.compras_pedidos_compra_almoxarife_destaquesPedidos',
+    'pedidos_compra_comprador.compras_pedidos_compra_comprador_listPedidos', 'pedidos_compra_comprador.compras_pedidos_compra_comprador_resumoPedidos',
+    'pedidos_compra_gerenteCompras.compras_pedidos_compra_gerenteCompras_listarPedidos',
+    'produtos.compras_produtos_criarSolicitacao',
+    'recebimentos.compras_recebimentos_listPedidoCompra',
+    'solicitacoes_comprador.compras_solicitacoes_comprador_criarSolicitacao',
+    'solicitacoes_gerente.compras_solicitacoes_gerente_autorizarSolicitacao', 'solicitacoes_gerente.compras_solicitacoes_gerente_rejeitarSolicitacao',
+  ];
+  const request = { scope: 'compras', target: '', force: false };
+  assert.equal((await planModules(PROJECT, { ...request, onlyUnits })).refusal, '');
+  const missing = await planModules(PROJECT, { ...request, onlyUnits: ['authorizeRequestX'] });
+  assert.equal(missing.refusal, 'only names a unit the module does not have: authorizeRequestX');
+});
+
 void test('refs read in every form the emitters pass', () => {
   assert.deepEqual(infoOfRef('_102047_/l1/m/layer_3_domain/entities/mesa.defs.ts', 1), { project: 102047, level: 1, folder: 'm/layer_3_domain/entities', shortName: 'mesa', extension: '.defs.ts' });
   assert.deepEqual(infoOfRef('/_102034_/l1/server/layer_2_controllers/contracts.js', 1), { project: 102034, level: 1, folder: 'server/layer_2_controllers', shortName: 'contracts', extension: '.ts' });
