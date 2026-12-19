@@ -21,7 +21,7 @@ import { parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('routes10', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
-import { assemblyHelpers, checkRouteAnswer, routePackage, type RouteAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
+import { PLATFORM_GUARANTEE, assemblyHelpers, checkRouteAnswer, routePackage, type RouteAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
 import type { L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 const PROJECT = 102096;
@@ -622,6 +622,34 @@ void test('d1_511 s4c: assembly helpers keep the signature and the JSDoc, and dr
     helpers: assemblyHelpers(''),
   });
   assert.match(empty, /## Helpers of the page\n\(none\)/);
+});
+
+void test('d1_512 g4: the package states the platform guarantee and each candidate description', async () => {
+  const pack = routePackage({
+    route: route('desk_readTicket', ['ReadTicket', 'Bare'], 'desk.readTicket'),
+    page: 'desk',
+    contractText: '',
+    declarations: { ReadTicket: 'export function readTicket(): void;', Bare: '' },
+    kinds: { ReadTicket: 'read', Bare: 'write' },
+    authorityText: '',
+    errorCodes: [],
+    helpers: '',
+    descriptions: { ReadTicket: 'List the tickets.' },
+  });
+  const helpers = pack.indexOf('## Helpers of the page');
+  const guarantees = pack.indexOf('## Platform guarantees');
+  const errors = pack.indexOf('## Error category to status');
+  assert.ok(helpers >= 0 && guarantees > helpers && errors > guarantees);
+  assert.match(pack, new RegExp(PLATFORM_GUARANTEE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(pack, /### ReadTicket\nkind: read\ndescription: List the tickets\.\n```ts/);
+  assert.match(pack, /### Bare\nkind: write\n```ts\n\(declaration missing\)/);
+  assert.equal(pack.includes('### Bare\nkind: write\ndescription:'), false);
+  const stored = files();
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.defs.ts`] = 'export const definition = { "artifactType": "l1Usecase", "name": "ReadTicket", "description": "Read one ticket.", "transaction": false } as const;\n';
+  const live = await routePackageText(memoryIo(stored), STAGE_MODULE, 'desk.desk_readTicket');
+  assert.match(live, /kind: read\ndescription: Read one ticket\./);
+  const save = await routePackageText(memoryIo(stored), STAGE_MODULE, 'desk.desk_saveTicket');
+  assert.equal(save.includes('description:'), false);
 });
 
 void test('d1_511 s4c: a route package without assembly.ts says the helpers are none', async () => {

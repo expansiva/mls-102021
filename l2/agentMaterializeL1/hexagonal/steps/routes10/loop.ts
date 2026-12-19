@@ -157,13 +157,26 @@ async function errorCodes(io: EndpointsIo, moduleName: string): Promise<string[]
   return (parsed?.data?.errors ?? []).map(item => item.code).filter((code): code is string => typeof code === 'string');
 }
 
-async function kindsOf(io: EndpointsIo, moduleName: string, names: readonly string[]): Promise<Record<string, RouteKind>> {
+function descriptionOf(value: unknown): string {
+  if (!value || typeof value !== 'object') return '';
+  const description = (value as Record<string, unknown>).description;
+  return typeof description === 'string' ? description.trim() : '';
+}
+
+async function factsOf(io: EndpointsIo, moduleName: string, names: readonly string[]): Promise<{ kinds: Record<string, RouteKind>; descriptions: Record<string, string> }> {
   const kinds: Record<string, RouteKind> = {};
+  const descriptions: Record<string, string> = {};
   for (const name of names) {
     const parsed = parseDefsText((await io.read(`${moduleName}/layer_2_application/usecases/${name}.defs.ts`)) ?? '');
     kinds[name] = kindOfDef(parsed);
+    const description = descriptionOf(parsed);
+    if (description) descriptions[name] = description;
   }
-  return kinds;
+  return { kinds, descriptions };
+}
+
+async function kindsOf(io: EndpointsIo, moduleName: string, names: readonly string[]): Promise<Record<string, RouteKind>> {
+  return (await factsOf(io, moduleName, names)).kinds;
 }
 
 /** The stor ref of a contract. `_N_/l2/…` and `/_N_/l2/…` are read as `l2/…`. */
@@ -197,10 +210,10 @@ async function packageOf(io: EndpointsIo, moduleName: string, loaded: LoadedRout
     page: loaded.page,
     contractText: contract,
     declarations,
-    kinds: await kindsOf(io, moduleName, loaded.route.usecases),
     authorityText: authority,
     errorCodes: await errorCodes(io, moduleName),
     helpers: assemblyHelpers(assembly),
+    ...(await factsOf(io, moduleName, loaded.route.usecases)),
   });
 }
 

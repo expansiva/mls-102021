@@ -21,6 +21,8 @@ export interface RoutePackageInput {
   errorCodes: readonly string[];
   /** Signatures of the helpers the route may call, read from `assembly.ts`. */
   helpers: string;
+  /** `description` of each candidate def, by use case name. Absent when the def has none. */
+  descriptions?: Readonly<Record<string, string>>;
 }
 
 const section = (title: string, body: string): string => `## ${title}\n${body}`;
@@ -94,13 +96,18 @@ export function assemblyHelpers(source: string): string {
   return blocks.join('\n\n') || '(none)';
 }
 
+/** Reads already belong to the actor's organization. The route must not refuse them for lack of a scope. */
+export const PLATFORM_GUARANTEE = 'Every read through the platform is already limited to the organization of the actor. A use case does not scope by organization again and a route must not refuse a read for lack of an organization scope.';
+
 /** What the model receives for one route. */
 export function routePackage(input: RoutePackageInput): string {
   const { route } = input;
   const declarations = route.usecases.map(name => {
     const text = input.declarations[name]?.trim();
     const kind = input.kinds[name] ?? 'read';
-    return `### ${name}\nkind: ${kind}\n\`\`\`ts\n${text || '(declaration missing)'}\n\`\`\``;
+    const description = input.descriptions?.[name]?.trim();
+    const descriptionLine = description ? `description: ${description}\n` : '';
+    return `### ${name}\nkind: ${kind}\n${descriptionLine}\`\`\`ts\n${text || '(declaration missing)'}\n\`\`\``;
   });
   return [
     section('Route', `${input.page} ${route.route}\nfunction: ${route.function}`),
@@ -108,6 +115,7 @@ export function routePackage(input: RoutePackageInput): string {
     section('L2 contract', input.contractText.trim() ? `\`\`\`ts\n${input.contractText.trim()}\n\`\`\`` : '(none)'),
     section('Candidate use cases', declarations.join('\n\n') || '(none)'),
     section('Helpers of the page', input.helpers.trim() || '(none)'),
+    section('Platform guarantees', PLATFORM_GUARANTEE),
     section('Error category to status', Object.entries(REFUSALS).map(([category, status]) => `- ${category}: ${status}`).join('\n')),
     section('Authority map', input.authorityText.trim() || '(none)'),
     section('Declared errors', input.errorCodes.map(code => `- ${code}`).join('\n') || '(none)'),
