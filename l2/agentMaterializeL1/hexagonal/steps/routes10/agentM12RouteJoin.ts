@@ -5,7 +5,7 @@ import { M12_ROUTE_FN_AGENT_NAME, M12_ROUTE_JOIN_AGENT_NAME, clip, errorText, pa
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { readOptional, writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { planWave, wantsAgain, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { COMPILE_STOP, MAX_PARALLEL, MAX_WAVES, fanoutStep, joinStep, repairList, roundRoom, routeWork, unitCounts } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { COMPILE_STOP, MAX_PARALLEL, MAX_WAVES, declareOpenRoutes, fanoutStep, joinStep, repairList, roundRoom, routeWork, unitCounts } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
 import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { infoOfModuleRef, storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
@@ -67,7 +67,11 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
       return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(waitingReason(first.map(item => item.name)), 3000))];
     }
     const { repair, report } = await repairList(io, parsed.module);
-    if (!repair.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(report, 3000))];
+    // Nothing left to ask, the wave cap, or no calls left (`roundRoom` 0 is `ceiling`): declare the open routes.
+    if (!repair.length) {
+      await declareOpenRoutes(io, parsed.project, parsed.module);
+      return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(report, 3000))];
+    }
     const current = waveNumber(step.planning?.planId || '');
     const counts = (await Promise.all(repair.map(name => unitCounts(io, parsed.module, name)))).filter((item): item is NonNullable<typeof item> => item !== null);
     const next = planWave(counts, { wave: current, room: await roundRoom(io, parsed.module), maxWaves: MAX_WAVES, attemptCap: COMPILE_STOP });
@@ -75,8 +79,14 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
       await markJoinWaited(parsed.project, parsed.module, current);
       return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${report}\n${waitingReason(next.waiting)}`, 3000))];
     }
-    if (next.kind === 'ceiling') return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${report}\nWave ceiling ${MAX_WAVES}: stopped. Still open: ${next.open.join(', ')}.`, 3000))];
-    if (next.kind === 'settled') return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(report, 3000))];
+    if (next.kind === 'ceiling') {
+      await declareOpenRoutes(io, parsed.project, parsed.module);
+      return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(`${report}\nWave ceiling ${MAX_WAVES}: stopped. Still open: ${next.open.join(', ')}.`, 3000))];
+    }
+    if (next.kind === 'settled') {
+      await declareOpenRoutes(io, parsed.project, parsed.module);
+      return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(report, 3000))];
+    }
     const wave = current + 1;
     const prompt = runArgsJson(parsed);
     const fanId = `routes10-fns-${parsed.module}-${wave}`;

@@ -224,7 +224,8 @@ async function pageSource(io: EndpointsIo, project: number, moduleName: string, 
       continue;
     }
     const unit = await readUnit(io, moduleName, name, loaded.hash);
-    if (unit.status !== 'accepted' || !unit.body.trim()) continue;
+    const declared = unit.reportNote?.startsWith('notGenerated:') === true;
+    if (!unit.body.trim() || (unit.status !== 'accepted' && !declared)) continue;
     bodies.push({
       route: loaded.route.route,
       functionName: loaded.route.function,
@@ -331,6 +332,30 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
   const reportNote = answer.note.trim() ? answer.note.trim() : undefined;
   await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems: [], body: answer.body, note: answer.note, reportNote, compileAttempts: base.compileAttempts ?? 0 });
   return { outcome: 'accepted', problems: reportNote ? [reportNote] : [] };
+}
+
+/**
+ * A round that will not ask again writes the declared error for every route still `repair` or `failed`.
+ * `attempts === 0` stays absent. `status` stays, so a later named reopen can ask again.
+ */
+export async function declareOpenRoutes(io: EndpointsIo, project: number, moduleName: string): Promise<void> {
+  const routes = await loadRoutes(io, moduleName);
+  const pages = new Set<string>();
+  const code = (await errorCodes(io, moduleName))[0] ?? 'ROUTE_NOT_DEFINED';
+  for (const [name, loaded] of routes) {
+    const unit = await readUnit(io, moduleName, name, loaded.hash);
+    if (unit.attempts < 1) continue;
+    if (unit.status !== 'repair' && unit.status !== 'failed') continue;
+    if (unit.reportNote?.startsWith('notGenerated:') === true) continue;
+    const phrase = `route ${loaded.route.function} was not generated`;
+    const reportNote = `notGenerated: ${name}: ${unit.problems.join(' ')}`;
+    const body = declaredBody(code, phrase);
+    await writeJson(io, unitRef(moduleName, name), { ...unit, reportNote, body, note: reportNote });
+    pages.add(loaded.page);
+  }
+  for (const page of pages) {
+    await io.write(pageRef(moduleName, page), await pageSource(io, project, moduleName, page, null));
+  }
 }
 
 /** An exception outside the answer (a missing contract, a missing page) stops the unit. Calls stay; the attempt counts. */
@@ -491,7 +516,7 @@ export async function repairList(io: EndpointsIo, moduleName: string): Promise<{
     const cap = (unit.compileAttempts ?? 0) > 0 ? COMPILE_STOP : ATTEMPTS_PER_UNIT;
     const note = unit.reportNote ? `\n    ${unit.reportNote}` : '';
     lines.push(`${name}: ${unit.status} (calls ${unit.calls}, answers ${unit.attempts})${unit.problems.length && unit.status !== 'accepted' ? `\n    ${unit.problems.join('\n    ')}` : ''}${note}`);
-    if (unit.status === 'repair' && unit.attempts < cap) repair.push(name);
+    if (unit.status === 'repair' && unit.attempts < cap && unit.reportNote?.startsWith('notGenerated:') !== true) repair.push(name);
   }
   return { repair, report: lines.join('\n') };
 }

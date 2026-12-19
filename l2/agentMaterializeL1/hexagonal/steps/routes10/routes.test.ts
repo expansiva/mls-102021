@@ -14,7 +14,9 @@ import { routeAccess } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { infoOfModuleRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
-import { acceptRoute, contractImport, countRouteCall, gateCall, openRun, prepareDeclarations, promptAlias, promptFor, resetRouteRound, routePackageText, routeWork, useDeclarationBuilder, useRealDeclarationBuilder, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { acceptRoute, contractImport, countRouteCall, declareOpenRoutes, gateCall, openRun, prepareDeclarations, promptAlias, promptFor, repairList, resetRouteRound, routePackageText, routeWork, useDeclarationBuilder, useRealDeclarationBuilder, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { routeKeysOf } from '/_102021_/l2/agentMaterializeL1/helpers/reconcileL5.js';
+import { hexCoverage } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
 import { parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
@@ -484,6 +486,86 @@ void test('d1_508 s6a: dry names the reopen without asking the other route', asy
   const work = await routeWork(io, STAGE_MODULE, { onlyUnits: ['desk.desk_readTicket'], reopenNamed: true, dry: true });
   assert.equal(work.find(item => item.name === 'desk.desk_readTicket')?.reason, 'would reopen: named in only');
   useRealDeclarationBuilder();
+});
+
+function withSkipRoute(stored: Record<string, string>): void {
+  const contract = stored[`l2/${STAGE_MODULE}/web/contracts/desk.ts`] ?? '';
+  stored[`l2/${STAGE_MODULE}/web/contracts/desk.ts`] = contract.replace(
+    "  'desk.saveTicket': {\n    access: { actors: ['clerk'], grants: ['saveTickets'], scope: 'organization' }\n  }",
+    "  'desk.saveTicket': {\n    access: { actors: ['clerk'], grants: ['saveTickets'], scope: 'organization' }\n  },\n  'desk.skipTicket': {\n    access: { actors: ['clerk'], grants: ['readTickets'], scope: 'organization' }\n  }",
+  );
+  const ref = `${STAGE_MODULE}/layer_1_external/http_controllers/desk.defs.ts`;
+  const start = (stored[ref] ?? '').indexOf('{');
+  const end = (stored[ref] ?? '').lastIndexOf('}');
+  const page = JSON.parse((stored[ref] ?? '').slice(start, end + 1)) as { routes: L1EndpointProse[] };
+  page.routes.push(route('desk_skipTicket', ['ReadTicket'], 'desk.skipTicket'));
+  stored[ref] = `export const definition = ${JSON.stringify(page)} as const;\n`;
+}
+
+void test('d1_511 s4b: a named repair stays on the page as a declared error, and a route never asked stays absent', async () => {
+  useRealRouteCompiler();
+  const stored = files();
+  withSkipRoute(stored);
+  const io = memoryIo(stored);
+  assert.equal((await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(READ_BODY))).outcome, 'accepted');
+  assert.equal((await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_saveTicket', answer(SAVE_BODY))).outcome, 'accepted');
+  await resetRouteRound(io, STAGE_MODULE, 'desk.desk_saveTicket', true);
+  useRouteCompiler(() => 'error TS2345: string[] is not a record');
+  const refused = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_saveTicket', answer('const bad: number = "x";'));
+  assert.equal(refused.outcome, 'repair');
+  const raw = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/routes/desk--desk_saveTicket.json`] ?? '{}') as { compileAttempts?: number };
+  assert.equal(raw.compileAttempts, 1);
+  await declareOpenRoutes(io, PROJECT, STAGE_MODULE);
+  const page = io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] ?? '';
+  assert.match(page, /function desk_readTicket\(/);
+  assert.match(page, /function desk_saveTicket\(/);
+  assert.match(page, /route desk_saveTicket was not generated/);
+  assert.equal(page.includes('const bad'), false);
+  assert.equal(page.includes('function desk_skipTicket('), false);
+  assert.deepEqual(routeKeysOf(page).sort(), ['desk.readTicket', 'desk.saveTicket']);
+  const coverage = await hexCoverage(io, STAGE_MODULE);
+  assert.equal(coverage.routes.notGenerated, 1);
+  assert.deepEqual(coverage.routes.absent, ['desk.desk_skipTicket']);
+  const unit = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/routes/desk--desk_saveTicket.json`] ?? '{}') as { status: string; reportNote: string; body: string };
+  assert.equal(unit.status, 'repair');
+  assert.match(unit.reportNote, /^notGenerated: desk\.desk_saveTicket: /u);
+  assert.match(unit.body, /route desk_saveTicket was not generated/);
+  assert.equal((await repairList(io, STAGE_MODULE)).repair.includes('desk.desk_saveTicket'), false);
+  const snapshot = page;
+  const record = io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/routes/desk--desk_saveTicket.json`];
+  await declareOpenRoutes(io, PROJECT, STAGE_MODULE);
+  assert.equal(io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`], snapshot);
+  assert.equal(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/routes/desk--desk_saveTicket.json`], record);
+  useRealRouteCompiler();
+});
+
+void test('d1_511 s4b: a page whose only route is in repair is rewritten with the declared error', async () => {
+  useRealRouteCompiler();
+  const stored = files();
+  const ref = `${STAGE_MODULE}/layer_1_external/http_controllers/desk.defs.ts`;
+  const start = (stored[ref] ?? '').indexOf('{');
+  const end = (stored[ref] ?? '').lastIndexOf('}');
+  const pageDef = JSON.parse((stored[ref] ?? '').slice(start, end + 1)) as { routes: L1EndpointProse[] };
+  pageDef.routes = pageDef.routes.filter(item => item.function === 'desk_readTicket');
+  stored[ref] = `export const definition = ${JSON.stringify(pageDef)} as const;\n`;
+  const io = memoryIo(stored);
+  assert.equal((await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(READ_BODY))).outcome, 'accepted');
+  const oldPage = io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] ?? '';
+  await resetRouteRound(io, STAGE_MODULE, 'desk.desk_readTicket', true);
+  useRouteCompiler(() => 'error TS2345: string[] is not a record');
+  const refused = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer('const bad: number = "x";'));
+  assert.equal(refused.outcome, 'repair');
+  assert.equal(io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`], oldPage);
+  await declareOpenRoutes(io, PROJECT, STAGE_MODULE);
+  const page = io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] ?? '';
+  assert.match(page, /function desk_readTicket\(/);
+  assert.match(page, /route desk_readTicket was not generated/);
+  assert.equal(page.includes('pick(input.request.params'), false);
+  assert.deepEqual(routeKeysOf(page), ['desk.readTicket']);
+  const coverage = await hexCoverage(io, STAGE_MODULE);
+  assert.equal(coverage.routes.notGenerated, 1);
+  assert.deepEqual(coverage.routes.absent, []);
+  useRealRouteCompiler();
 });
 
 void test('d1_497 s7a: contractImport does not duplicate the project prefix', () => {

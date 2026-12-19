@@ -427,7 +427,7 @@ function sameModuleImports(source: string, project: number, moduleName: string):
   return refs;
 }
 
-function routeKeysOf(source: string): string[] {
+export function routeKeysOf(source: string): string[] {
   if (!/export const routes\b/.test(source) && !/export const \w+: ControllerRoute\[\]/.test(source)) return [];
   const keys: string[] = [];
   const pattern = /key:\s*'([^']+)'/g;
