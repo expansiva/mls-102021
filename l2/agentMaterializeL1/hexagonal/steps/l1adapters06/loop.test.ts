@@ -1566,35 +1566,40 @@ test('d1_497 s7b: a lost call is asked, the same body counts once, and the fleet
   const kept = work.filter(item => !LOST.has(item.arg));
   assert.ok(kept.length > 0);
   const notKept = kept.filter(item => !item.reason.startsWith('kept'));
-  assert.deepEqual(notKept.map(item => `${item.arg} ${item.reason}`), []);
+  const derivedRedo = ['MotoristaAdapter.locate_users redo: check (derived field loginEmail must be at details.manutencaoFrota.loginEmail of the returned record, not at the top)'];
+  assert.deepEqual(notKept.map(item => `${item.arg} ${item.reason}`), derivedRedo);
 
   const attemptOf = (entity: string, name: string): { compileAttempts: number; joinedHash?: string } => {
     const key = keyOf({ project: fleet, level: 1, folder: `${moduleName}/pipeline/agentMaterializeL1/adapters/${entity}/attempts`, shortName: name, extension: '.json' });
     return JSON.parse(fleetFiles[key].content) as { compileAttempts: number; joinedHash?: string };
   };
   const plan = await planJoin(fleet, moduleName, fleetLoaded.units);
-  for (const arg of LOST) {
-    assert.equal(plan.repair.includes(arg), true, arg);
-    assert.equal(plan.missing.includes(arg), false, arg);
+  // The two Motorista reads put loginEmail at the top. The check refuses them, so the join has no body and they are missing. The edit never reaches tsc. Veiculo's lost call still repairs.
+  const refused = ['MotoristaAdapter.read_byId', 'MotoristaAdapter.locate_users'];
+  for (const arg of refused) {
+    assert.equal(plan.missing.includes(arg), true, arg);
+    assert.equal(plan.repair.includes(arg), false, arg);
     assert.equal(plan.report.includes(`notGenerated: ${arg}`), false, arg);
   }
-  const hashes = new Map<string, string>();
-  for (const [entity, name] of [['Motorista', 'read_byId'], ['Motorista', 'edit_moduleNamespace'], ['Veiculo', 'edit_moduleNamespace']] as const) {
-    const note = attemptOf(entity, name);
-    assert.equal(note.compileAttempts, 3, `${entity}.${name}`);
-    assert.equal(typeof note.joinedHash, 'string', `${entity}.${name}`);
-    assert.notEqual(note.joinedHash, '', `${entity}.${name}`);
-    hashes.set(`${entity}.${name}`, note.joinedHash ?? '');
+  assert.equal(plan.repair.includes('VeiculoAdapter.edit_moduleNamespace'), true);
+  assert.equal(plan.missing.includes('VeiculoAdapter.edit_moduleNamespace'), false);
+  assert.equal(plan.repair.includes('MotoristaAdapter.edit_moduleNamespace'), false);
+  assert.equal(plan.missing.includes('MotoristaAdapter.edit_moduleNamespace'), false);
+  for (const [entity, name] of [['Motorista', 'read_byId'], ['Motorista', 'edit_moduleNamespace']] as const) {
+    assert.equal(attemptOf(entity, name).compileAttempts, 3, `${entity}.${name}`);
   }
+  const veiculo = attemptOf('Veiculo', 'edit_moduleNamespace');
+  assert.equal(veiculo.compileAttempts, 3);
+  assert.equal(typeof veiculo.joinedHash, 'string');
+  assert.notEqual(veiculo.joinedHash, '');
   await planJoin(fleet, moduleName, fleetLoaded.units);
-  for (const [entity, name] of [['Motorista', 'read_byId'], ['Motorista', 'edit_moduleNamespace'], ['Veiculo', 'edit_moduleNamespace']] as const) {
-    const note = attemptOf(entity, name);
-    assert.equal(note.compileAttempts, 3, `${entity}.${name}`);
-    assert.equal(note.joinedHash, hashes.get(`${entity}.${name}`), `${entity}.${name}`);
+  for (const [entity, name] of [['Motorista', 'read_byId'], ['Motorista', 'edit_moduleNamespace']] as const) {
+    assert.equal(attemptOf(entity, name).compileAttempts, 3, `${entity}.${name}`);
   }
+  assert.equal(attemptOf('Veiculo', 'edit_moduleNamespace').joinedHash, veiculo.joinedHash);
   const after = await functionWork(fleet, moduleName, fleetLoaded.units);
   const stillKept = after.filter(item => !LOST.has(item.arg) && !item.reason.startsWith('kept'));
-  assert.deepEqual(stillKept.map(item => `${item.arg} ${item.reason}`), []);
+  assert.deepEqual(stillKept.map(item => `${item.arg} ${item.reason}`), derivedRedo);
 });
 
 test('d1_494 s4: two accepted methods join into one class that compiles, and the next round calls nothing', async () => {

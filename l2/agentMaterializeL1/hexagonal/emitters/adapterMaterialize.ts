@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { filledDerivedLeaves } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
+import { filledDerivedLeaves, filledDerivedPaths } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
 
 import type { AdapterFunction, L1AdapterDef, L1TableDef, MdmFieldMapEntry, TableColumn } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { adapterRelFolder, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
@@ -258,7 +258,10 @@ export interface DerivedSibling {
 
 /** What the check needs besides the function entry. Both lists are optional. */
 export interface AdapterMethodCheck {
-  /** Leaf names the port or the table marks `derived` (`loginEmail`, not the full path). */
+  /**
+   * Derived fields. A name (`leafName`) is the port form: any depth counts.
+   * A path (`details.<ns>.leafName`) is the entity form: the read must assign it on that path.
+   */
   derivedFields?: readonly string[];
   siblings?: readonly DerivedSibling[];
 }
@@ -278,6 +281,21 @@ export function derivedLeafNames(portDefText: string): string[] {
     if (leaf && !names.includes(leaf)) names.push(leaf);
   }
   return names;
+}
+
+/** Paths the entity def marks `derived` (`details.<ns>.<leaf>`). The port form stays in `derivedLeafNames`. */
+export function derivedEntityPaths(entityDefText: string): string[] {
+  const paths: string[] = [];
+  for (const hit of entityDefText.matchAll(/"derived"\s*:\s*true/gu)) {
+    const at = hit.index ?? 0;
+    const open = entityDefText.lastIndexOf('{', at);
+    const close = entityDefText.indexOf('}', at);
+    if (open < 0 || close < 0) continue;
+    const path = /"path"\s*:\s*"([^"]+)"/u.exec(entityDefText.slice(open, close + 1));
+    const value = path?.[1] ?? '';
+    if (value && !paths.includes(value)) paths.push(value);
+  }
+  return paths;
 }
 
 /** Problems found in one model answer. Empty means the method can be joined. */
@@ -480,11 +498,35 @@ export function checkAdapterMethod(
   const derived = extra?.derivedFields ?? [];
   // d1_473 s4l-b: the rule is about reads. A write returns what the runtime returned and is not asked for the derived field.
   if (derived.length > 0 && returnsRecord(fn.returns) && /^(?:read|locate)\./u.test(fn.capability)) {
-    const mine = new Set(filledDerivedLeaves(source, derived));
-    for (const sibling of extra?.siblings ?? []) {
-      if (sibling.name === fn.function || !returnsRecord(sibling.returns)) continue;
-      for (const leaf of filledDerivedLeaves(sibling.body, derived)) {
-        if (!mine.has(leaf)) {
+    const bare = derived.filter(field => !field.includes('.'));
+    const paths = derived.filter(field => field.includes('.'));
+    if (bare.length > 0) {
+      const mine = new Set(filledDerivedLeaves(source, bare));
+      for (const sibling of extra?.siblings ?? []) {
+        if (sibling.name === fn.function || !returnsRecord(sibling.returns)) continue;
+        for (const leaf of filledDerivedLeaves(sibling.body, bare)) {
+          if (!mine.has(leaf)) {
+            problems.push(`derived field ${leaf} is filled by ${sibling.name} from a platform call; this function returns the record and must fill it the same way`);
+          }
+        }
+      }
+    }
+    if (paths.length > 0) {
+      const leaves = [...new Set(paths.map(field => field.split('.').pop() ?? '').filter(Boolean))];
+      const minePaths = new Set(filledDerivedPaths(source, leaves));
+      for (const wanted of paths) {
+        const leaf = wanted.split('.').pop() ?? '';
+        if (!leaf) continue;
+        const filledHere = [...minePaths].some(path => path === leaf || path.endsWith(`.${leaf}`));
+        const atPath = minePaths.has(wanted);
+        if (filledHere && !atPath) {
+          problems.push(`derived field ${leaf} must be at ${wanted} of the returned record, not at the top`);
+          continue;
+        }
+        if (filledHere) continue;
+        for (const sibling of extra?.siblings ?? []) {
+          if (sibling.name === fn.function || !returnsRecord(sibling.returns)) continue;
+          if (!filledDerivedLeaves(sibling.body, [leaf]).includes(leaf)) continue;
           problems.push(`derived field ${leaf} is filled by ${sibling.name} from a platform call; this function returns the record and must fill it the same way`);
         }
       }

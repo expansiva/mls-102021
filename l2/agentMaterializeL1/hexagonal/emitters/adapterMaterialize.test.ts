@@ -19,6 +19,7 @@ import { runPersistenceStage5 } from '/_102021_/l2/agentDefsL1/steps/stages/pers
 import {
   acceptedFunctionPath,
   checkAdapterMethod,
+  derivedEntityPaths,
   derivedLeafNames,
   methodCheckContext,
   extractRuntimeSignatures,
@@ -1683,5 +1684,95 @@ test('d1_508 s5: a required non-scalar list and a required nested object outside
   writeFileSync(path.join(dir, 'layer_1_external/adapters/SupplierAdapter.ts'), joined.source);
   assert.equal(typecheckStrict(dir), '');
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('d1_512 g5: a platform derived field is required on the entity path', () => {
+  const pathField = 'details.ns.loginEmail';
+  const readFn: AdapterFunction = {
+    capability: 'read.byId',
+    function: 'read_byId',
+    params: [{ name: 'mdmId', type: 'string', optional: false }],
+    returns: 'Motorista | null',
+    catalog: 'ctx.mdm.collection.getMany',
+  };
+  const locateFn: AdapterFunction = {
+    capability: 'locate.users',
+    function: 'locate_users',
+    params: [],
+    returns: '{ items: Motorista[]; nextCursor?: string }',
+    catalog: 'ctx.mdm.identity.listUsers',
+  };
+  const allowed = allowedCalls('mdm');
+  const readBody = [
+    'async read_byId(mdmId: string): Promise<Motorista | null> {',
+    '  const results = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });',
+    '  const read = results[0] ?? null;',
+    '  if (read === null || !this.hasRole(read)) return null;',
+    '  return this.fromMdm(read);',
+    '}',
+  ].join('\n');
+  const locateTop = [
+    'async locate_users(): Promise<{ items: Motorista[]; nextCursor?: string }> {',
+    '  const result = await this.ctx.mdm.identity.listUsers({});',
+    '  const reads = await this.ctx.mdm.collection.getMany({ mdmIds: result.items.map(item => item.mdmId) });',
+    '  const items = await Promise.all(reads.map(async read => ({',
+    '    ...this.fromMdm(read),',
+    '    loginEmail: (await this.ctx.mdm.identity.getLoginEmail(read.mdmId)) ?? undefined',
+    '  })));',
+    '  return { items, nextCursor: result.nextCursor ?? undefined };',
+    '}',
+  ].join('\n');
+  const nested = (body: string): string => body.replace(
+    'loginEmail: (await this.ctx.mdm.identity.getLoginEmail(read.mdmId)) ?? undefined',
+    'details: { ns: { loginEmail: (await this.ctx.mdm.identity.getLoginEmail(read.mdmId)) ?? undefined } }',
+  );
+  const readNested = [
+    'async read_byId(mdmId: string): Promise<Motorista | null> {',
+    '  const results = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });',
+    '  const read = results[0] ?? null;',
+    '  if (read === null || !this.hasRole(read)) return null;',
+    '  const translated = this.fromMdm(read);',
+    '  const loginEmail = (await this.ctx.mdm.identity.getLoginEmail(read.mdmId)) ?? undefined;',
+    '  return { ...translated, details: { ...translated.details, ns: { loginEmail } } };',
+    '}',
+  ].join('\n');
+  const extra = {
+    derivedFields: [pathField],
+    siblings: [{ name: 'locate_users', body: locateTop, returns: locateFn.returns }],
+  };
+  const missing = checkAdapterMethod(readBody, readFn, allowed, 'Row', undefined, extra);
+  assert.ok(missing.some(item => item.includes('derived field loginEmail is filled by locate_users') && item.includes('must fill it the same way')), missing.join('\n'));
+  const outside = checkAdapterMethod(locateTop, locateFn, allowed, 'Row', undefined, {
+    derivedFields: [pathField],
+    siblings: [{ name: 'read_byId', body: readBody, returns: readFn.returns }],
+  });
+  assert.ok(outside.some(item => item === `derived field loginEmail must be at ${pathField} of the returned record, not at the top`), outside.join('\n'));
+  const locateNested = nested(locateTop);
+  assert.deepEqual(checkAdapterMethod(readNested, readFn, allowed, 'Row', undefined, {
+    derivedFields: [pathField],
+    siblings: [{ name: 'locate_users', body: locateNested, returns: locateFn.returns }],
+  }), []);
+  assert.deepEqual(checkAdapterMethod(locateNested, locateFn, allowed, 'Row', undefined, {
+    derivedFields: [pathField],
+    siblings: [{ name: 'read_byId', body: readNested, returns: readFn.returns }],
+  }), []);
+  const bareMissing = checkAdapterMethod(readBody, readFn, allowed, 'Row', undefined, {
+    derivedFields: ['loginEmail'],
+    siblings: [{ name: 'locate_users', body: locateTop, returns: locateFn.returns }],
+  });
+  assert.ok(bareMissing.some(item => item.includes('derived field loginEmail is filled by locate_users')), bareMissing.join('\n'));
+  assert.equal(bareMissing.some(item => item.includes('must be at')), false);
+  const noEvidence = checkAdapterMethod(readBody, readFn, allowed, 'Row', undefined, {
+    derivedFields: [pathField],
+    siblings: [{ name: 'locate_users', body: readBody, returns: locateFn.returns }],
+  });
+  assert.equal(noEvidence.some(item => item.includes('derived field')), false, noEvidence.join('\n'));
+  const entity = [
+    '{ "path": "details.ns.loginEmail", "derived": true }',
+    '{ "path": "id", "writtenBy": "system" }',
+    '{ "path": "details.ns.note", "derived": false }',
+  ].join('\n');
+  assert.deepEqual(derivedEntityPaths(entity), ['details.ns.loginEmail']);
+  assert.deepEqual(derivedEntityPaths('{ "path": "id" }'), []);
 });
 

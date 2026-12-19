@@ -65,6 +65,56 @@ export function filledDerivedLeaves(source: string, leaves: readonly string[]): 
 }
 
 /**
+ * Object path of each derived leaf assigned from a `ctx.*` call.
+ * `leafName` at the top of the record, or `details.<ns>.leafName` when the assignment is nested there.
+ * `leaves` are leaf names. Callers that still want only the name keep using `filledDerivedLeaves`.
+ */
+export function filledDerivedPaths(source: string, leaves: readonly string[]): string[] {
+  const file = ts.createSourceFile('host.ts', `class Host {\n${source}\n}`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const host = file.statements.find(ts.isClassDeclaration) ?? null;
+  const method = host?.members.find(ts.isMethodDeclaration) ?? null;
+  if (!method) return [];
+  const inits = new Map<string, ts.Expression>();
+  visit(method, node => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) inits.set(node.name.text, node.initializer);
+  });
+  const leafSet = new Set(leaves);
+  const found = new Set<string>();
+  const fromCall = (expression: ts.Expression): boolean => {
+    if (ts.isIdentifier(expression)) {
+      const init = inits.get(expression.text);
+      return init ? containsCtxCall(init) : false;
+    }
+    return containsCtxCall(expression);
+  };
+  const objectPath = (node: ts.PropertyAssignment | ts.ShorthandPropertyAssignment): string | null => {
+    if (!ts.isIdentifier(node.name)) return null;
+    const parts = [node.name.text];
+    let literal: ts.Node = node.parent;
+    while (ts.isObjectLiteralExpression(literal)) {
+      const owner: ts.Node = literal.parent;
+      if (!ts.isPropertyAssignment(owner) || !ts.isIdentifier(owner.name)) break;
+      parts.unshift(owner.name.text);
+      literal = owner.parent;
+    }
+    return parts.join('.');
+  };
+  visit(method, node => {
+    if (ts.isShorthandPropertyAssignment(node) && leafSet.has(node.name.text)) {
+      const init = inits.get(node.name.text);
+      if (!(init && containsCtxCall(init))) return;
+      const path = objectPath(node);
+      if (path) found.add(path);
+    }
+    if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && leafSet.has(node.name.text) && fromCall(node.initializer)) {
+      const path = objectPath(node);
+      if (path) found.add(path);
+    }
+  });
+  return [...found];
+}
+
+/**
  * The derived leaves a whole adapter `.ts` fills from a platform call, by the method that fills them: `{ method: [leaf, …] }`. A leaf is a name (`loginEmail`, not its path).
  */
 export function adapterFilledLeaves(adapterSource: string, leaves: readonly string[]): Record<string, string[]> {

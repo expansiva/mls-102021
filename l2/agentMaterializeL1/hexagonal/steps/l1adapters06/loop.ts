@@ -17,6 +17,7 @@ import {
   acceptedFunctionPath,
   allowedCalls,
   checkAdapterMethod,
+  derivedEntityPaths,
   derivedLeafNames,
   methodCheckContext,
   type AdapterMethodCheck,
@@ -646,13 +647,15 @@ function familyOf(adapter: L1AdapterDef): 'tdm' | 'mdm' | null {
 /** Derived leaves and the other accepted bodies. Reads only. */
 async function methodExtra(project: number, moduleName: string, adapter: L1AdapterDef, fn: AdapterFunction): Promise<AdapterMethodCheck> {
   const portText = await readOptional({ project, level: 1, folder: `${moduleName}/layer_2_application/ports`, shortName: `${adapter.data.entityId}Port`, extension: '.defs.ts' });
+  const entityText = await readOptional({ project, level: 1, folder: `${moduleName}/layer_3_domain/entities`, shortName: adapter.data.entityId, extension: '.defs.ts' });
   const siblings: { name: string; body: string; returns: string }[] = [];
   for (const item of adapter.data.functions) {
     if (item.function === fn.function) continue;
     const saved = await readAccepted(project, moduleName, adapter.data.entityId, item.function);
     if (saved?.body) siblings.push({ name: item.function, body: saved.body, returns: item.returns });
   }
-  return { derivedFields: portText ? derivedLeafNames(portText) : [], siblings };
+  const derivedFields = [...(portText ? derivedLeafNames(portText) : []), ...(entityText ? derivedEntityPaths(entityText) : [])];
+  return { derivedFields, siblings };
 }
 
 function translatorsText(adapter: L1AdapterDef, row: string, stage: boolean): string {
