@@ -74,6 +74,17 @@ void test('d1_495 s5: the seed of one fixture table compiles and keeps a require
   assert.match(io.files[`${STAGE_MODULE}/layer_1_external/persistence/seeds.ts`] ?? '', /Open/);
 });
 
+void test('d1_510 s2x: acceptSeed keeps an owned table initial and rewrites an outside table to test', async () => {
+  const io = memoryIo(files());
+  const ref = `${STAGE_MODULE}/layer_1_external/persistence/seeds.ts`;
+  io.files[ref] = 'export const seedRows0 = {"seedFor":"mdmEntityIndex","purpose":"initial","rows":[{"mdmId":"old"}]} satisfies TableSeedRows;\n';
+  const accepted = await acceptSeed(io, PROJECT, STAGE_MODULE, 'TicketTable', JSON.stringify({ rows: [{ id: '6ba7b810-9dad-11d1-80b4-00c04fd430c8', title: 'Open' }] }));
+  assert.deepEqual(accepted.problems, []);
+  const source = io.files[ref] ?? '';
+  assert.match(source, /"seedFor":"ticket","purpose":"initial"/);
+  assert.match(source, /"seedFor":"mdmEntityIndex","purpose":"test"/);
+});
+
 void test('d1_495 s5: a row that skips a required field is refused and writes nothing', async () => {
   const io = memoryIo(files());
   const refused = await acceptSeed(io, PROJECT, STAGE_MODULE, 'TicketTable', JSON.stringify({ rows: [{ id: '6ba7b810-9dad-11d1-80b4-00c04fd430c8' }] }));

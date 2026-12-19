@@ -293,7 +293,18 @@ function parseRows(answer: string): { rows: Record<string, unknown>[] } | { prob
   return { rows: rows as Record<string, unknown>[] };
 }
 
-function renderSeeds(project: number, moduleName: string, datasets: ReadonlyArray<{ tableName: string; rows: Record<string, unknown>[] }>): string {
+/** Names `matchesTableLookup` accepts for a table this module declares: `tableName`, `tableId`, `entityId`. */
+function ownedTableNames(tables: readonly SeedTable[]): Set<string> {
+  const names = new Set<string>();
+  for (const table of tables) {
+    for (const name of [table.tableName, table.tableId, table.entityId]) {
+      if (name) names.add(name);
+    }
+  }
+  return names;
+}
+
+export function renderSeeds(project: number, moduleName: string, datasets: ReadonlyArray<{ tableName: string; rows: Record<string, unknown>[] }>, owned: ReadonlySet<string>): string {
   const lines = [
     `/// <mls fileReference="_${project}_/l1/${moduleName}/layer_1_external/persistence/seeds.ts" enhancement="_blank"/>`,
     '',
@@ -301,7 +312,8 @@ function renderSeeds(project: number, moduleName: string, datasets: ReadonlyArra
     '',
   ];
   datasets.forEach((dataset, index) => {
-    lines.push(`export const seedRows${index} = ${JSON.stringify({ seedFor: dataset.tableName, purpose: 'initial', rows: dataset.rows })} satisfies TableSeedRows;`);
+    const purpose = owned.has(dataset.tableName) ? 'initial' : 'test';
+    lines.push(`export const seedRows${index} = ${JSON.stringify({ seedFor: dataset.tableName, purpose, rows: dataset.rows })} satisfies TableSeedRows;`);
   });
   lines.push(
     '',
@@ -314,7 +326,7 @@ function renderSeeds(project: number, moduleName: string, datasets: ReadonlyArra
   return lines.join('\n');
 }
 
-function datasetsOf(source: string): Array<{ tableName: string; rows: Record<string, unknown>[] }> {
+export function datasetsOf(source: string): Array<{ tableName: string; rows: Record<string, unknown>[] }> {
   const datasets: Array<{ tableName: string; rows: Record<string, unknown>[] }> = [];
   const marker = 'export const seedRows';
   let from = 0;
@@ -376,7 +388,8 @@ export interface SeedAccept {
  */
 export async function acceptSeed(io: EndpointsIo, project: number, moduleName: string, tableId: string, answer: string, trace: readonly string[] = []): Promise<SeedAccept> {
   await addCost(io, moduleName, paidCost(trace));
-  const table = (await tablesOf(io, moduleName)).find(item => item.tableId === tableId);
+  const tables = await tablesOf(io, moduleName);
+  const table = tables.find(item => item.tableId === tableId);
   if (!table) return { problems: [`seed table ${tableId} is not a table of ${moduleName}`], written: false };
   const ref = seedsRef(moduleName);
   const current = (await io.read(ref)) ?? '';
@@ -395,7 +408,7 @@ export async function acceptSeed(io: EndpointsIo, project: number, moduleName: s
   if (problems.length > 0) return refuse(problems);
   const datasets = current ? datasetsOf(current) : [];
   datasets.push({ tableName: table.tableName, rows: parsed.rows });
-  await io.write(ref, renderSeeds(project, moduleName, datasets));
+  await io.write(ref, renderSeeds(project, moduleName, datasets, ownedTableNames(tables)));
   await writeUnit(io, moduleName, tableId, { ...base, status: 'accepted', problems: [], rows: parsed.rows, reportNote: '' });
   return { problems: [], written: true };
 }
@@ -411,7 +424,7 @@ export async function writeMdmSeed(io: EndpointsIo, project: number, moduleName:
   if (!missing.length) return;
   const datasets = current ? datasetsOf(current) : [];
   datasets.push(...missing);
-  await io.write(ref, renderSeeds(project, moduleName, datasets));
+  await io.write(ref, renderSeeds(project, moduleName, datasets, ownedTableNames(await tablesOf(io, moduleName))));
 }
 
 export async function promptAlias(io: EndpointsIo, moduleName: string, tableId: string): Promise<'code' | 'reasoning'> {

@@ -126,6 +126,17 @@ void test('d1_495 s5c: an Asset pointed at by a required column gets three stabl
   assert.deepEqual(index[0]?.tags, ['asset', STAGE_MODULE]);
 });
 
+void test('d1_510 s2x: writeMdmSeed marks tables outside the module as test and restores an owned table to initial', async () => {
+  const io = memoryIo(stored('Asset', 'Asset'));
+  const ref = `${STAGE_MODULE}/layer_1_external/persistence/seeds.ts`;
+  io.files[ref] = 'export const seedRows0 = {"seedFor":"ticket","purpose":"test","rows":[{"id":"kept"}]} satisfies TableSeedRows;\n';
+  await writeMdmSeed(io, PROJECT, STAGE_MODULE);
+  const source = io.files[ref] ?? '';
+  assert.match(source, /"seedFor":"ticket","purpose":"initial"/);
+  assert.match(source, /"seedFor":"mdmEntityIndex","purpose":"test"/);
+  assert.match(source, /"seedFor":"mdmDocumentCache","purpose":"test"/);
+});
+
 void test('d1_495 s5c: a required column that points at Person stays named and gets no MDM rows', async () => {
   const io = memoryIo(stored('Person', 'Person'));
   const plan = await planMdmSeed(io, STAGE_MODULE);
