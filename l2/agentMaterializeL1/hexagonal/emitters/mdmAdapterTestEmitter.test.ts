@@ -317,6 +317,18 @@ test('d1_505 s1: a literal leaf is filled, a list namespace write is skipped, an
   }
 });
 
+test('d1_505 s1b: a required nullable scalar stays in the fixture and a literal union drops null', () => {
+  const adapter = vendorAdapter([], '{ details: { supply?: { status?: string } } }');
+  const register = adapter.data.functions[0];
+  assert.ok(register);
+  register.params = [{
+    name: 'identification',
+    type: '{ a: string | null; b: number | undefined; d: string; e: boolean | null; s: "X" | null }',
+  }];
+  const emitted = emitMdmAdapterTest({ adapter, fields: [], project: PROJECT });
+  assert.match(emitted.source, /\{"a":"a-1","b":2019,"d":"d-1","e":true,"s":"X"\}/u);
+});
+
 test('d1_474 s6e: locate.byTag of a role adapter is proved by listing the role row by its tag, and the entry has no missing piece', () => {
   const { built, port } = builtOf('Veiculo');
   const byTag = built.adapter.data.functions.find(fn => fn.capability === 'locate.byTag');

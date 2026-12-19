@@ -588,11 +588,13 @@ function registerArgs(fn: AdapterFunction, ctx: RenderCtx, seed: number): string
   return fn.params.map(param => JSON.stringify(fillObject(param.type, param.name, ctx, seed))).join(', ');
 }
 
-/** First member of a literal or a union of literals (`"A"` or `"A" | "B"`). Anything else is not a literal. */
+/** First member of a literal or a union of literals (`"A"`, `"A" | "B"`, `"A" | null`). `null` and `undefined` members are ignored. Anything else is not a literal. */
 function firstLiteralUnion(kind: string): string | null {
-  const trimmed = kind.trim().replace(/;$/, '');
-  if (!/^"(?:[^"\\]|\\.)*"(?:\s*\|\s*"(?:[^"\\]|\\.)*")*$/u.test(trimmed)) return null;
-  const match = trimmed.match(/^"((?:[^"\\]|\\.)*)"/u);
+  const members = kind.trim().replace(/;$/, '').split(/\s*\|\s*/u).map(member => member.trim()).filter(member => member.length > 0);
+  const literals = members.filter(member => /^"(?:[^"\\]|\\.)*"$/u.test(member));
+  const other = members.some(member => member !== 'null' && member !== 'undefined' && !/^"(?:[^"\\]|\\.)*"$/u.test(member));
+  if (other || literals.length === 0) return null;
+  const match = literals[0]?.match(/^"((?:[^"\\]|\\.)*)"/u);
   return match?.[1] ?? null;
 }
 
@@ -623,11 +625,12 @@ function fillObject(type: string, name: string, ctx: RenderCtx, seed: number): u
     const kind = (match[3] ?? '').trim();
     if (optional) continue;
     const literal = firstLiteralUnion(kind);
+    const scalar = kind.match(/^(string|number|boolean)/u)?.[1];
     if (literal !== null) value[field] = literal;
     else if (field === 'countryCode') value[field] = 'BR';
-    else if (kind === 'number') value[field] = 2018 + (seed % 8);
-    else if (kind === 'boolean') value[field] = true;
-    else if (kind === 'string') value[field] = `${field}-${seed}`;
+    else if (scalar === 'number') value[field] = 2018 + (seed % 8);
+    else if (scalar === 'boolean') value[field] = true;
+    else if (scalar === 'string') value[field] = `${field}-${seed}`;
   }
   if (name === 'identification' && value.countryCode === undefined && /countryCode/u.test(type)) value.countryCode = 'BR';
   void ctx;
