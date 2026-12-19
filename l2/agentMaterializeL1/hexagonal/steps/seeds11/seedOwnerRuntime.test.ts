@@ -10,9 +10,11 @@ import { fileURLToPath } from 'node:url';
 
 const base = fileURLToPath(new URL('../../../../../../', import.meta.url));
 
+// Persons of the l4 actors sit on the same two tables: Frota +2, Compras +3.
+// The seeds.ts on disk still have only the entity rows, so these counts fail until that file is rewritten.
 const expectedRows = {
-  manutencaoFrota: 3,
-  compras: 6,
+  manutencaoFrota: 3 + 2,
+  compras: 6 + 3,
 } as const;
 
 function workspaceFor(moduleId: string): string {
@@ -56,9 +58,11 @@ const config = await import('/_102034_/l1/server/layer_1_external/config/project
 config.resetProjectsConfigCache();
 registry.resetResolvedTableDefinitionsCache();
 const names = ['mdmEntityIndex', 'mdmDocumentCache'];
+const context = await import('/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js');
 try {
   const definitions = await registry.loadResolvedTableDefinitions({ appEnv: 'development' });
   const counts = {};
+  const byName = {};
   for (const name of names) {
     const table = definitions.find((item) => item.repositoryName === name);
     if (!table) {
@@ -69,12 +73,24 @@ try {
       logicalTableName: table.logicalTableName,
       projectMode: 'production',
     };
+    const presentation = policy.selectEligibleSeedRows(table, { ...input, serverMode: 'presentation' });
+    byName[name] = presentation;
     counts[name] = {
-      presentation: policy.selectEligibleSeedRows(table, { ...input, serverMode: 'presentation' }).length,
+      presentation: presentation.length,
       production: policy.selectEligibleSeedRows(table, { ...input, serverMode: 'production' }).length,
     };
   }
-  process.stdout.write(JSON.stringify({ ok: true, counts }));
+  const index = byName.mdmEntityIndex ?? [];
+  const cache = byName.mdmDocumentCache ?? [];
+  const motoristaIds = index
+    .filter((row) => row.subtype === 'AssetVehicle')
+    .map((row) => {
+      const doc = cache.find((item) => item.mdmId === row.mdmId);
+      const details = doc && doc.details && doc.details.manutencaoFrota;
+      return details ? details.motoristaId ?? null : null;
+    });
+  const expectedMotorista = await context.stableActorMdmId('manutencaoFrota', 'motorista');
+  process.stdout.write(JSON.stringify({ ok: true, counts, motoristaIds, expectedMotorista }));
 } catch (error) {
   const failed = error;
   process.stdout.write(JSON.stringify({
@@ -101,11 +117,19 @@ try {
         code?: string | null;
         message?: string;
         counts?: Record<string, { presentation: number; production: number }>;
+        motoristaIds?: Array<string | null>;
+        expectedMotorista?: string;
       };
       assert.equal(parsed.ok, true, `${moduleId} ${parsed.code ?? ''} ${parsed.message ?? result.stderr ?? ''}`);
       for (const name of ['mdmEntityIndex', 'mdmDocumentCache']) {
         assert.equal(parsed.counts?.[name]?.presentation, rows, `${moduleId} ${name} presentation`);
         assert.equal(parsed.counts?.[name]?.production, 0, `${moduleId} ${name} production`);
+      }
+      if (moduleId === 'manutencaoFrota') {
+        assert.equal(parsed.motoristaIds?.length, 3, 'seeded vehicles');
+        for (const motoristaId of parsed.motoristaIds ?? []) {
+          assert.equal(motoristaId, parsed.expectedMotorista, 'motoristaId of each seeded vehicle');
+        }
       }
     } finally {
       rmSync(root, { recursive: true, force: true });

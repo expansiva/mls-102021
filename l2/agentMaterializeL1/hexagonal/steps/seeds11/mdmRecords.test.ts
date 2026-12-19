@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { STAGE_MODULE } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
-import { seedWork, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
+import { datasetsOf, seedWork, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
 import { detailsFromL4, planMdmSeed, useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
+import { stableActorMdmId } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
 
 const PROJECT = 102096;
 
@@ -147,4 +148,48 @@ void test('d1_495 s5c: a required column that points at Person stays named and g
   const ticket = work.find(row => row.tableId === 'TicketTable');
   assert.equal(ticket?.pending, false);
   assert.match(ticket?.reason ?? '', /^notGenerated: TicketTable: the required column personId points at Person,/u);
+});
+
+void test('d1_510 s5: an actor personEntity fills the record link, and each actor is a test Person in both MDM tables', async () => {
+  const storedFiles = stored('Asset', 'Asset');
+  const ontology = JSON.parse(storedFiles[`l4/${STAGE_MODULE}/ontology/Asset.defs.ts`].replace(/^export const definition = /, '').replace(/ as const;\n$/, ''));
+  ontology.record.fields.details.fields.branch = {
+    type: 'object',
+    fields: {
+      driverId: { type: 'record', to: ['Driver'] },
+      note: { type: 'string' },
+      otherId: { type: 'record', to: ['Stranger'] },
+    },
+  };
+  storedFiles[`l4/${STAGE_MODULE}/ontology/Asset.defs.ts`] = `export const definition = ${JSON.stringify(ontology)} as const;\n`;
+  storedFiles[`l4/${STAGE_MODULE}/access.defs.ts`] = `export const access = ${JSON.stringify({
+    actors: [
+      { actorId: 'driver', title: 'Driver', personEntity: 'Driver' },
+      { actorId: 'clerk', title: 'Clerk' },
+    ],
+  })} as const;\n`;
+  storedFiles[`l4/${STAGE_MODULE}/ontology/Driver.defs.ts`] = 'export const driver = { "roleTag": "desk.Driver" } as const;\n';
+  const driverId = await stableActorMdmId(STAGE_MODULE, 'driver');
+  const io = memoryIo(storedFiles);
+  const plan = await planMdmSeed(io, STAGE_MODULE);
+  const details = (plan.datasets.find(item => item.tableName === 'mdmDocumentCache')?.rows[0]?.details ?? {}) as Record<string, unknown>;
+  const branch = details.branch as Record<string, unknown>;
+  assert.equal(branch.driverId, driverId);
+  assert.equal('note' in branch, false);
+  assert.equal('otherId' in branch, false);
+  await writeMdmSeed(io, PROJECT, STAGE_MODULE);
+  const source = io.files[`${STAGE_MODULE}/layer_1_external/persistence/seeds.ts`] ?? '';
+  const datasets = datasetsOf(source);
+  assert.equal(datasets.length, 2);
+  for (const dataset of datasets) assert.match(source, new RegExp(`"seedFor":"${dataset.tableName}","purpose":"test"`));
+  const index = datasets.find(dataset => dataset.tableName === 'mdmEntityIndex');
+  const documents = datasets.find(dataset => dataset.tableName === 'mdmDocumentCache');
+  const persons = (index?.rows ?? []).filter(row => row.subtype === 'Person');
+  assert.deepEqual(persons.map(row => row.name), ['Driver', 'Clerk']);
+  const personIds = new Set(persons.map(row => row.mdmId));
+  const documentPersons = (documents?.rows ?? []).filter(row => personIds.has(row.mdmId));
+  assert.equal(documentPersons.length, 2);
+  const again = source;
+  await writeMdmSeed(io, PROJECT, STAGE_MODULE);
+  assert.equal(io.files[`${STAGE_MODULE}/layer_1_external/persistence/seeds.ts`], again);
 });

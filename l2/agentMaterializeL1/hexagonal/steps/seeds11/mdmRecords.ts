@@ -5,7 +5,7 @@
 import { adapterDefRefs, parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { readOptional } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
-import { ACTOR_SEED_AT, buildMdmSeedRows, columnsOfRepository, mdmColumnDefaults, stableUuid } from '/_102021_/l2/agentMaterializeL1/helpers/mdmSeedRows.js';
+import { ACTOR_SEED_AT, buildMdmSeedRows, columnsOfRepository, l4ActorsOf, mdmColumnDefaults, stableActorMdmId, stableUuid } from '/_102021_/l2/agentMaterializeL1/helpers/mdmSeedRows.js';
 
 export const MDM_SEED_COUNT = 3;
 
@@ -30,6 +30,11 @@ let sourceReader: () => Promise<MdmSources> = readPlatformSources;
 
 export function useMdmSources(reader: (() => Promise<MdmSources>) | null): void {
   sourceReader = reader ?? readPlatformSources;
+}
+
+/** The MDM table and ontology the seed is reading now. A test replaces them with `useMdmSources`. */
+export function mdmSources(): Promise<MdmSources> {
+  return sourceReader();
 }
 
 export interface MdmSeedPlan {
@@ -79,28 +84,43 @@ function sample(field: Record<string, unknown>): unknown {
   return 'sample';
 }
 
-/** Required leaves under `record.fields.details`. An optional leaf is left out. An object is kept when it holds a required leaf. */
-export function detailsFromL4(source: string): Record<string, unknown> {
+/** Id of the actor whose `personEntity` this `record` field points at. Empty when `to` names none. */
+function actorLink(field: Record<string, unknown>, personIds: ReadonlyMap<string, string>): string {
+  if (text(field.type) !== 'record' || personIds.size === 0) return '';
+  const named = Array.isArray(field.to) ? field.to : typeof field.to === 'string' ? [field.to] : [];
+  for (const item of named) {
+    if (typeof item === 'string' && personIds.has(item)) return personIds.get(item) ?? '';
+  }
+  return '';
+}
+
+/** Required leaves under `record.fields.details`. An optional leaf is left out. An object is kept when it holds a required leaf or an actor link. */
+export function detailsFromL4(source: string, personIds: ReadonlyMap<string, string> = new Map()): Record<string, unknown> {
   let parsed: Record<string, unknown> = {};
   try { parsed = record(parseDefsText(source)); } catch { parsed = {}; }
   const details = record(record(record(parsed.record).fields).details);
-  return fillObject(details) ?? {};
+  return fillObject(details, personIds) ?? {};
 }
 
-function fillObject(node: Record<string, unknown>): Record<string, unknown> | undefined {
+function fillObject(node: Record<string, unknown>, personIds: ReadonlyMap<string, string>): Record<string, unknown> | undefined {
   const fields = record(node.fields);
   const out: Record<string, unknown> = {};
   for (const [name, meta] of Object.entries(fields)) {
     const field = record(meta);
+    const linked = actorLink(field, personIds);
+    if (linked) {
+      out[name] = linked;
+      continue;
+    }
     if (entityKey(name, field)) continue;
     // A collection is one value at its own path: one item when it has required leaves, otherwise an empty list.
     if (field.collection === true) {
-      const child = Object.keys(record(field.fields)).length > 0 ? fillObject(field) : undefined;
+      const child = Object.keys(record(field.fields)).length > 0 ? fillObject(field, personIds) : undefined;
       out[name] = child && Object.keys(child).length > 0 ? [child] : [];
       continue;
     }
     if (text(field.type) === 'object' || Object.keys(record(field.fields)).length > 0) {
-      const child = fillObject(field);
+      const child = fillObject(field, personIds);
       if (child && Object.keys(child).length > 0) out[name] = child;
       continue;
     }
@@ -108,6 +128,16 @@ function fillObject(node: Record<string, unknown>): Record<string, unknown> | un
     out[name] = sample(field);
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** `personEntity` of each actor that has one, mapped to `stableActorMdmId`. An actor without `personEntity` is absent. */
+export async function personIdsOf(io: EndpointsIo, moduleName: string): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  for (const actor of l4ActorsOf(await io.read(`l4/${moduleName}/access.defs.ts`))) {
+    if (!actor.personEntity) continue;
+    ids.set(actor.personEntity, await stableActorMdmId(moduleName, actor.actorId));
+  }
+  return ids;
 }
 
 async function adaptersOf(io: EndpointsIo, moduleName: string): Promise<MdmAdapter[]> {
@@ -142,6 +172,7 @@ export async function planMdmSeed(io: EndpointsIo, moduleName: string): Promise<
   const adapters = (await adaptersOf(io, moduleName)).filter(adapter => needed.has(adapter.entityId) && !isPerson(adapter));
   if (adapters.length === 0) return { targets: [], rowsByTarget: new Map(), datasets: [] };
   const sources = await sourceReader();
+  const personIds = await personIdsOf(io, moduleName);
   const defaults = mdmColumnDefaults(sources.ontology);
   const indexColumns = columnsOfRepository(sources.table, 'mdmEntityIndex');
   const documentColumns = columnsOfRepository(sources.table, 'mdmDocumentCache');
@@ -149,7 +180,7 @@ export async function planMdmSeed(io: EndpointsIo, moduleName: string): Promise<
   const rowsByTarget = new Map<string, Record<string, unknown>[]>();
   for (const adapter of adapters) {
     const l4 = (await io.read(`l4/${moduleName}/ontology/${adapter.entityId}.defs.ts`)) ?? '';
-    const details = l4 ? detailsFromL4(l4) : {};
+    const details = l4 ? detailsFromL4(l4, personIds) : {};
     const tags = [adapter.roleTag, moduleName].filter(tag => tag.length > 0);
     for (let index = 1; index <= MDM_SEED_COUNT; index += 1) {
       const name = `${adapter.entityId} ${index}`;

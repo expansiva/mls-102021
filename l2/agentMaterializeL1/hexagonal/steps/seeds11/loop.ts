@@ -7,7 +7,8 @@ import { stepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/step
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
-import { planMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
+import { mdmSources, planMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
+import { actorMdmSeedRows, l4ActorsOf } from '/_102021_/l2/agentMaterializeL1/helpers/mdmSeedRows.js';
 
 const PROMPT_FOLDER = 'seeds11';
 
@@ -413,14 +414,44 @@ export async function acceptSeed(io: EndpointsIo, project: number, moduleName: s
   return { problems: [], written: true };
 }
 
-/** Writes the MDM index and document rows once. A file that already holds both sets is left as it is. */
+/** One Person per l4 actor, in the same two MDM tables. No actor, no row. */
+async function actorDatasets(io: EndpointsIo, moduleName: string): Promise<Array<{ tableName: string; rows: Record<string, unknown>[] }>> {
+  const accessSource = await io.read(`l4/${moduleName}/access.defs.ts`);
+  if (l4ActorsOf(accessSource).length === 0) return [];
+  const sources = await mdmSources();
+  const built = await actorMdmSeedRows({
+    moduleName,
+    accessSource,
+    roleSource: personEntity => io.read(`l4/${moduleName}/ontology/${personEntity}.defs.ts`),
+    tableSource: sources.table,
+    ontologySource: sources.ontology,
+  });
+  return built.filter(item => item.rows.length > 0).map(item => ({ tableName: item.seedFor, rows: item.rows }));
+}
+
+function withActorRows(
+  datasets: Array<{ tableName: string; rows: Record<string, unknown>[] }>,
+  actors: Array<{ tableName: string; rows: Record<string, unknown>[] }>,
+): Array<{ tableName: string; rows: Record<string, unknown>[] }> {
+  if (actors.length === 0) return datasets;
+  const merged = datasets.map(dataset => ({ tableName: dataset.tableName, rows: [...dataset.rows] }));
+  for (const actor of actors) {
+    const found = merged.find(dataset => dataset.tableName === actor.tableName);
+    if (found) found.rows.push(...actor.rows);
+    else merged.push({ tableName: actor.tableName, rows: [...actor.rows] });
+  }
+  return merged;
+}
+
+/** Writes the MDM index and document rows once, including one Person per l4 actor. A file that already holds both sets is left as it is. */
 export async function writeMdmSeed(io: EndpointsIo, project: number, moduleName: string): Promise<void> {
   const planned = await planMdmSeed(io, moduleName);
-  if (!planned.datasets.length) return;
+  const incoming = withActorRows(planned.datasets, await actorDatasets(io, moduleName));
+  if (!incoming.length) return;
   const ref = seedsRef(moduleName);
   const current = (await io.read(ref)) ?? '';
   const present = new Set(datasetsOf(current).map(dataset => dataset.tableName));
-  const missing = planned.datasets.filter(dataset => !present.has(dataset.tableName));
+  const missing = incoming.filter(dataset => !present.has(dataset.tableName));
   if (!missing.length) return;
   const datasets = current ? datasetsOf(current) : [];
   datasets.push(...missing);
