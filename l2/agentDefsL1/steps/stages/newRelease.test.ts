@@ -5,6 +5,7 @@ import test from 'node:test';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
+import { runNewReleaseStages, type NewReleaseHooks } from '/_102021_/l2/agentDefsL1/steps/stages/newRelease.js';
 import { bindStageRunner, sha256Hex, type StageRunRequest, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 
 const PROJECT = 102099;
@@ -320,4 +321,119 @@ test('d1_496 s2: a missing diff and an unknown kind fail before any stage runs',
   } finally {
     restore();
   }
+});
+
+const COLUMN_NOTE = 'Table X: new required column y has no default; the publish stops until the L4 gives a default or the module is reset.';
+
+function noted(trace: string): string {
+  return `${trace}\n${COLUMN_NOTE}`;
+}
+
+function releaseHooks(stage3: { trace: string; modelStep?: mls.msg.AIAgentStep }, stage4Trace: string): NewReleaseHooks {
+  return {
+    executeStage: async (_project, _moduleName, stage) => {
+      if (stage === 3) return stage3;
+      if (stage === 4) return { trace: stage4Trace };
+      return { trace: noted(`stage ${stage}`) };
+    },
+    restoreStaleStage: async () => {},
+  };
+}
+
+function stage4Saved(files: Record<string, StoredFile>): {
+  list?: { create?: Array<{ name?: string }> };
+  units?: unknown;
+  newRelease?: { state?: string; diff?: unknown; routes?: string[] };
+} {
+  const key = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' });
+  return JSON.parse(files[key].content) as {
+    list?: { create?: Array<{ name?: string }> };
+    units?: unknown;
+    newRelease?: { state?: string; diff?: unknown; routes?: string[] };
+  };
+}
+
+test('d1_512 g6: stage 3 still in the model ends on newRelease: repeat and keeps the report', async () => {
+  const host = installStudio();
+  await seedModule(host.files);
+  const prior = {
+    list: { create: [{ name: 'readDue' }] },
+    units: [{ name: 'list', gate: 'accepted' }],
+    newRelease: { diff: [], routes: ['desk.readDue'] },
+  };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify(prior)}\n`);
+  const outcome = await runNewReleaseStages(PROJECT, MODULE, releaseHooks({
+    trace: noted('Stage 3 written.'),
+    modelStep: { type: 'agent', stepId: 9 } as mls.msg.AIAgentStep,
+  }, noted('unused')));
+  assert.equal(outcome.trace.split('\n').at(-1), 'newRelease: repeat');
+  assert.match(outcome.trace, /New release waits for stage 3 before any body\./);
+  assert.match(outcome.trace, /Table X: new required column y has no default/);
+  const saved = stage4Saved(host.files);
+  assert.equal(saved.newRelease?.state, 'repeat');
+  assert.deepEqual(saved.newRelease?.diff, []);
+  assert.deepEqual(saved.newRelease?.routes, ['desk.readDue']);
+  assert.equal(saved.list?.create?.[0]?.name, 'readDue');
+});
+
+test('d1_512 g6: opening the use-case list once ends on newRelease: repeat', async () => {
+  const host = installStudio();
+  await seedModule(host.files);
+  const prior = { list: { create: [{ name: 'readDue' }] }, newRelease: { routes: ['desk.readDue'], diff: [{ changeId: 'older' }] } };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify(prior)}\n`);
+  const outcome = await runNewReleaseStages(PROJECT, MODULE, releaseHooks({ trace: noted('Stage 3 written.') }, noted('Stage 4 listed.')));
+  assert.equal(outcome.trace.split('\n').at(-1), 'newRelease: repeat');
+  assert.match(outcome.trace, /New release opened the use-case list once\./);
+  assert.match(outcome.trace, /Table X: new required column y has no default/);
+  const saved = stage4Saved(host.files);
+  assert.equal(saved.newRelease?.state, 'repeat');
+  assert.deepEqual(saved.newRelease?.routes, ['desk.readDue']);
+  assert.deepEqual(saved.newRelease?.diff, [{ changeId: 'older' }]);
+  assert.equal(saved.list?.create?.[0]?.name, 'readDue');
+});
+
+test('d1_512 g6: the same diff already recorded ends on newRelease: done', async () => {
+  const host = installStudio();
+  await seedModule(host.files);
+  const item = { changeId: 'field:Ticket.details.dueDate', kind: 'field', op: 'added', entity: 'Ticket', source: 'ontology/Ticket.defs.ts' };
+  const prior = {
+    list: { create: [{ name: 'readDue' }] },
+    units: [{ name: 'list', gate: 'accepted' }],
+    newRelease: { diff: [item], routes: ['desk.readDue'] },
+  };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify(prior)}\n`);
+  const outcome = await runNewReleaseStages(PROJECT, MODULE, releaseHooks({ trace: noted('Stage 3 written.') }, noted('unused')));
+  assert.equal(outcome.trace.split('\n').at(-1), 'newRelease: done');
+  assert.match(outcome.trace, /0 unit\(s\)\. The same diff is already recorded\./);
+  const saved = stage4Saved(host.files);
+  assert.equal(saved.newRelease?.state, 'done');
+  assert.deepEqual(saved.newRelease?.diff, [item]);
+  assert.deepEqual(saved.newRelease?.routes, ['desk.readDue']);
+  assert.equal(saved.list?.create?.[0]?.name, 'readDue');
+  assert.ok(saved.units);
+});
+
+test('d1_512 g6: a touched body ends on newRelease: done and keeps the list', async () => {
+  const host = installStudio();
+  await seedModule(host.files);
+  const outcome = await runNewReleaseStages(PROJECT, MODULE, releaseHooks({ trace: noted('Stage 3 written.') }, noted('Stage 4 body.')));
+  assert.equal(outcome.trace.split('\n').at(-1), 'newRelease: done');
+  assert.match(outcome.trace, /New release touched: readDue\./);
+  assert.match(outcome.trace, /Table X: new required column y has no default/);
+  const saved = stage4Saved(host.files);
+  assert.equal(saved.newRelease?.state, 'done');
+  assert.equal(saved.list?.create?.some(item => item.name === 'readDue'), true);
+  assert.ok(Array.isArray(saved.newRelease?.diff));
+});
+
+test('d1_512 g6: a wait before stage 4 exists writes only newRelease.state', async () => {
+  const host = installStudio();
+  seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/pool/l1/web`, shortName: 'l4diff', extension: '.json' }, diffFile());
+  const outcome = await runNewReleaseStages(PROJECT, MODULE, releaseHooks({
+    trace: noted('Stage 3 written.'),
+    modelStep: { type: 'agent', stepId: 9 } as mls.msg.AIAgentStep,
+  }, noted('unused')));
+  assert.equal(outcome.trace.split('\n').at(-1), 'newRelease: repeat');
+  const saved = stage4Saved(host.files);
+  assert.deepEqual(saved, { newRelease: { state: 'repeat' } });
 });

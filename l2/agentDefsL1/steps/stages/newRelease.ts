@@ -35,13 +35,15 @@ interface Touch {
   units: string[];
 }
 
+type NewReleaseState = 'repeat' | 'done';
+
 interface Stage4Report {
   list?: {
     create?: Array<{ name?: string }>;
     candidates?: Array<{ route?: string; usecases?: string[] }>;
   };
   units?: Array<{ name?: string; gate?: string }>;
-  newRelease?: { diff?: L4DiffItem[]; routes?: string[] };
+  newRelease?: { diff?: L4DiffItem[]; routes?: string[]; state?: NewReleaseState };
   [key: string]: unknown;
 }
 
@@ -54,16 +56,16 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
   if (stage3.modelStep) {
     // The next run finds stage 3 closed with an empty queue. The routes it redid stay in stage4.json until a run uses them.
     await rememberRoutes(project, moduleName, await readStage3Queue(project, moduleName));
-    return { ...stage3, trace: `${stage3.trace} New release waits for stage 3 before any body.` };
+    return finishNewRelease(project, moduleName, { ...stage3, trace: `${stage3.trace} New release waits for stage 3 before any body.` }, 'repeat');
   }
   const report = await readStage4(project, moduleName);
   if (!listAccepted(report)) {
     const listed = await hooks.executeStage(project, moduleName, 4, false);
-    return { ...listed, trace: `${listed.trace} New release opened the use-case list once.` };
+    return finishNewRelease(project, moduleName, { ...listed, trace: `${listed.trace} New release opened the use-case list once.` }, 'repeat');
   }
   if (sameDiff(report?.newRelease?.diff, diff)) {
     await hooks.restoreStaleStage(project, moduleName, 4);
-    return { trace: `New release for ${moduleName}: 0 unit(s). The same diff is already recorded.` };
+    return finishNewRelease(project, moduleName, { trace: `New release for ${moduleName}: 0 unit(s). The same diff is already recorded.` }, 'done');
   }
   const routes = new Set([...await readStage3Queue(project, moduleName), ...(report?.newRelease?.routes ?? [])]);
   const bodies = await readBodies(project, moduleName);
@@ -75,7 +77,15 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
     : { trace: `Stage 4 of ${moduleName} has no touched body.` };
   await writeNewRelease(project, moduleName, diff, touched);
   const listed = units.length ? units.join(', ') : 'none';
-  return { ...outcome, trace: `${outcome.trace} New release touched: ${listed}.` };
+  return finishNewRelease(project, moduleName, { ...outcome, trace: `${outcome.trace} New release touched: ${listed}.` }, 'done');
+}
+
+/** Last line of every return, and `newRelease.state` on the stage 4 report. Written after the report's other fields. */
+async function finishNewRelease(project: number, moduleName: string, outcome: StageOutcome, state: NewReleaseState): Promise<StageOutcome> {
+  const current = await readStage4(project, moduleName) ?? {};
+  const next = { ...current, newRelease: { ...current.newRelease, state } };
+  await writeStored(stage4Info(project, moduleName), `${JSON.stringify(next, null, 2)}\n`);
+  return { ...outcome, trace: `${outcome.trace}\nnewRelease: ${state}` };
 }
 
 function listAccepted(report: Stage4Report | undefined): boolean {
@@ -230,20 +240,18 @@ async function rememberRoutes(project: number, moduleName: string, queued: Reado
   if (!current || queued.size === 0) return;
   const routes = [...new Set([...(current.newRelease?.routes ?? []), ...queued])].sort((a, b) => a.localeCompare(b, 'en'));
   const next = { ...current, newRelease: { ...current.newRelease, routes } };
-  await writeStored(
-    { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' },
-    `${JSON.stringify(next, null, 2)}\n`,
-  );
+  await writeStored(stage4Info(project, moduleName), `${JSON.stringify(next, null, 2)}\n`);
 }
 
 /** The routes are consumed with the diff: they were used for this `touched`. */
 async function writeNewRelease(project: number, moduleName: string, diff: readonly L4DiffItem[], touched: readonly Touch[]): Promise<void> {
   const current = await readStage4(project, moduleName) ?? {};
   const next = { ...current, newRelease: { diff, touched } };
-  await writeStored(
-    { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' },
-    `${JSON.stringify(next, null, 2)}\n`,
-  );
+  await writeStored(stage4Info(project, moduleName), `${JSON.stringify(next, null, 2)}\n`);
+}
+
+function stage4Info(project: number, moduleName: string): FileInfo {
+  return { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' };
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
