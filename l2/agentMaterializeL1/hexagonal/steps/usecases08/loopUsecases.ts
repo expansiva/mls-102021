@@ -142,6 +142,37 @@ export async function usecaseWork(io: EndpointsIo, moduleName: string, force: bo
   return rows;
 }
 
+/**
+ * A stage use case already `failed` or `stopped`, with no `.ts`, becomes the declared stub.
+ * No model call. `pending` and `repair` stay as they are. The older def shape has no stub.
+ */
+export async function stubClosedStage(io: EndpointsIo, project: number, moduleName: string): Promise<void> {
+  const { defs } = await loadUsecaseDefs(io, moduleName);
+  for (const [name, { def, hash }] of defs) {
+    if (!isStageUsecase(def)) continue;
+    if ((await io.read(usecaseFileRef(moduleName, name))) !== null) continue;
+    const unit = await readUnit(io, moduleName, name, hash);
+    if (unit.status !== 'failed' && unit.status !== 'stopped') continue;
+    await writeStageStub(io, project, moduleName, name, def, unit, unit.problems);
+  }
+}
+
+async function writeStageStub(
+  io: EndpointsIo,
+  project: number,
+  moduleName: string,
+  name: string,
+  def: StageUsecaseDef,
+  base: UnitFile,
+  problems: string[],
+): Promise<AcceptResult> {
+  const reason = problems.join(' ');
+  const reportNote = `notGenerated: ${name}: ${reason}`;
+  await io.write(usecaseFileRef(moduleName, name), emitStageNotGenerated(def, project, moduleName, reason));
+  await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems, reportNote });
+  return { outcome: 'accepted', attempts: base.attempts, problems: [reportNote] };
+}
+
 export async function openRun(io: EndpointsIo, moduleName: string, taskId: string, limit: number, maxCost: number): Promise<void> {
   await writeJson(io, runRef(moduleName), { taskId, active: true, limit, calls: 0, cost: 0, maxCost, stoppedBy: '' } satisfies RunFile);
 }
@@ -426,14 +457,18 @@ export async function acceptUsecase(io: EndpointsIo, project: number, moduleName
   const base: UnitFile = { ...unit, attempts: unit.attempts + 1, cost: unit.cost + paid.cost, model: paid.model || unit.model };
   const refuse = async (problems: string[], answer?: UsecaseAnswer): Promise<AcceptResult> => {
     const failed = base.attempts >= ATTEMPTS_PER_UNIT;
-    await writeJson(io, unitRef(moduleName, name), { ...base, status: failed ? 'failed' : 'repair', problems, ...(answer ? { body: answer.body, helpers: answer.helpers } : {}) });
+    const recorded: UnitFile = { ...base, problems, ...(answer ? { body: answer.body, helpers: answer.helpers } : {}) };
+    if (failed && isStageUsecase(found.def)) return writeStageStub(io, project, moduleName, name, found.def, recorded, problems);
+    await writeJson(io, unitRef(moduleName, name), { ...recorded, status: failed ? 'failed' : 'repair' });
     return { outcome: failed ? 'failed' : 'repair', attempts: base.attempts, problems };
   };
   let answer: UsecaseAnswer;
   try { answer = readUsecaseAnswer(payload); } catch (error) { return refuse([`no usable answer: ${error instanceof Error ? error.message : String(error)}`]); }
   if (answer.unexplained.length) {
     const problems = [`STOPPED ${name}: the def does not explain ${answer.unexplained.join(', ')}`];
-    await writeJson(io, unitRef(moduleName, name), { ...base, status: 'stopped', problems, unexplained: answer.unexplained, body: answer.body, helpers: answer.helpers });
+    const recorded: UnitFile = { ...base, problems, unexplained: answer.unexplained, body: answer.body, helpers: answer.helpers };
+    if (isStageUsecase(found.def)) return writeStageStub(io, project, moduleName, name, found.def, recorded, problems);
+    await writeJson(io, unitRef(moduleName, name), { ...recorded, status: 'stopped' });
     return { outcome: 'stopped', attempts: base.attempts, problems };
   }
   if (isStageUsecase(found.def)) return acceptStage(io, project, moduleName, name, found.def, found.hash, base, answer, refuse);

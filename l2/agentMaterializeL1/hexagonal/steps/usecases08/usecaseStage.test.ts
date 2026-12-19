@@ -13,7 +13,9 @@ import { emitDomainEntity, emitDomainErrors } from '/_102021_/l2/agentMaterializ
 import { emitStagePort, emitStagePortsIndex } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
-import { acceptUsecase, gateCall, openRun, promptAlias, promptFor, useRealUsecaseCompiler, useUsecaseCompiler, usecaseWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
+import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
+import { acceptUsecase, gateCall, openRun, promptAlias, promptFor, stubClosedStage, useRealUsecaseCompiler, useUsecaseCompiler, usecaseWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('usecases08', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
@@ -238,6 +240,53 @@ return { desk: found };`;
   const accepted = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'ReadDesk', answer(body), []);
   assert.deepEqual(accepted.problems, [], accepted.problems.join('\n'));
   assert.equal(accepted.outcome, 'accepted');
+});
+
+void test('d1_506 s2: a stage use case refused to the end writes the stub', async () => {
+  useRealUsecaseCompiler();
+  const io = memoryIo(files());
+  const bad = answer('return { ticket: { id: input.id } };');
+  const first = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'ReadTicket', bad, []);
+  assert.equal(first.outcome, 'repair');
+  const second = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'ReadTicket', bad, []);
+  assert.equal(second.outcome, 'accepted');
+  const written = io.files[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.ts`] ?? '';
+  assert.match(written, /NOT_FOUND/);
+  const record = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/usecases/ReadTicket.json`] ?? '{}') as { status: string; reportNote: string; body: string; problems: string[] };
+  assert.equal(record.status, 'accepted');
+  assert.match(record.reportNote, /^notGenerated: ReadTicket: /u);
+  assert.ok(record.problems.length > 0);
+  assert.equal(record.body, bad.body);
+});
+
+void test('d1_506 s2: a stopped stage use case writes the stub', async () => {
+  const io = memoryIo(files());
+  const payload = { body: 'return {};', helpers: '', unexplained: ['ticket'] };
+  const stopped = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'ReadTicket', payload, []);
+  assert.equal(stopped.outcome, 'accepted');
+  const written = io.files[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.ts`] ?? '';
+  assert.match(written, /does not explain ticket/u);
+  const record = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/usecases/ReadTicket.json`] ?? '{}') as { status: string; reportNote: string };
+  assert.equal(record.status, 'accepted');
+  assert.match(record.reportNote, /^notGenerated: ReadTicket: STOPPED ReadTicket: the def does not explain ticket$/u);
+});
+
+void test('d1_506 s2: an old failed record without a file becomes a stub when the step opens', async () => {
+  const stored = files();
+  const io = memoryIo(stored);
+  const defText = stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.defs.ts`] ?? '';
+  const hash = packageHash(JSON.stringify(parseDefsText(defText)));
+  io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/usecases/ReadTicket.json`] = `${JSON.stringify({
+    defHash: hash, calls: 1, attempts: 2, status: 'failed', problems: ['the body is empty'], body: 'old', helpers: '', unexplained: [], cost: 0, model: '',
+  })}\n`;
+  await stubClosedStage(io, PROJECT, STAGE_MODULE);
+  const written = io.files[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.ts`] ?? '';
+  assert.match(written, /the body is empty/u);
+  const record = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/usecases/ReadTicket.json`] ?? '{}') as { status: string; reportNote: string; calls: number };
+  assert.equal(record.status, 'accepted');
+  assert.equal(record.calls, 1);
+  assert.equal(record.reportNote, 'notGenerated: ReadTicket: the body is empty');
+  assert.equal(io.files[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`], undefined);
 });
 
 void test('d1_495 s1: a field name with dots becomes a nested type, and an object under which a field is required is required', () => {
