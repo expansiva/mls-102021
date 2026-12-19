@@ -338,7 +338,8 @@ async function capacityLine(project: number, moduleName: string, state: DerivedS
   const reads = await entitiesReadingPorts(project, moduleName, Object.entries(state.entities).filter(([, record]) => record.status === 'accepted').map(([name]) => name));
   if (!reads.length) return '';
   const capacity = await reportReadCapacity({ project, moduleName, entities: reads, seenAt: new Date().toISOString() });
-  return `\nImprove (should): ${capacity.written ? 'read by several ids' : `not written: ${capacity.why}`}`;
+  const outside = capacity.outside?.length ? ` ${capacity.outside.join(' ')}` : '';
+  return `\nImprove (should): ${capacity.written ? 'read by several ids' : `not written: ${capacity.why}`}${outside}`;
 }
 
 async function joinDerived(context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep, step: mls.msg.AIAgentStep, hookSequential: number, project: number, moduleName: string, current: number): Promise<mls.msg.AgentIntent[]> {

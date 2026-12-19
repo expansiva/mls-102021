@@ -196,7 +196,7 @@ function stagesDoc(files: Record<string, StoredFile>): StagesDocument {
   return JSON.parse(file.content) as StagesDocument;
 }
 
-function report(files: Record<string, StoredFile>): { cost: number; calls: number; notes?: string[]; queue?: string[]; units: Array<{ name: string; gate: string; calls: number; packageChars?: number; noModelCall?: boolean; signature: string; answer?: unknown }> } {
+function report(files: Record<string, StoredFile>): { cost: number; calls: number; notes?: string[]; outside?: string[]; queue?: string[]; units: Array<{ name: string; gate: string; calls: number; packageChars?: number; noModelCall?: boolean; signature: string; answer?: unknown }> } {
   const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })];
   return JSON.parse(file.content);
 }
@@ -643,6 +643,7 @@ export interface TicketsContracts {
   try {
     const text = await republishEndpointGaps(PROJECT, MODULE);
     assert.match(text, /1 gap\(s\) written again as verified: l4Gap\.dueDate/u);
+    assert.match(text, new RegExp(`l4/${MODULE}/improve\\.defs\\.ts`));
     assert.match(text, /l4Gap\.overdueFlag \(a name the L2 asks for\)/u);
     assert.match(text, /l4Gap\.TicketPort\.update \(a port of the L1\)/u);
     assert.equal(artifact.suggestions.length, 1);
@@ -679,9 +680,37 @@ test('`3 improve` writes again, as verified, the gaps reported as not measured; 
     assert.equal(artifact.suggestions[0]?.motivation, 'tint is not defined (motivation)', 'the text stays as it was written');
     const again = await republishEndpointGaps(PROJECT, MODULE);
     assert.match(again, /0 gap\(s\)/u);
+    assert.doesNotMatch(again, /improve\.defs\.ts/u);
     assert.equal(artifact.suggestions.length, 1);
   } finally {
     useEndpointImproveReader(null);
+    useEndpointImproveWriter(null);
+    useRevisionReader(null);
+  }
+});
+
+test('d1_510 s3: a thrown Improve writer leaves stage 3 without the file outside l1', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  useRevisionReader(async () => 'rev-1');
+  useEndpointImproveWriter(async () => { throw new Error('disk full'); });
+  try {
+    const agent = createAgent();
+    const ctx = context();
+    const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+    const routeId = fanMode(opened.step).args[0] ?? '';
+    const fan = opened.step as mls.msg.AIAgentStep;
+    const step = childStep(fan, routeId);
+    await agent.beforePromptStep!(meta(), ctx, fan, step, 2, routeId);
+    await agent.afterPromptStep!(meta(), ctx, fan, withAnswer(step, {
+      needs: ['From input.code, I need the code; the L4 does not define tint (pending in Improve).'],
+      gaps: [{ what: 'the L4 does not define tint', basedOn: ['tint'] }],
+    }), 3);
+    await joinStageEndpoints(PROJECT, MODULE, 'task-1');
+    assert.match((report(files).notes ?? []).join('\n'), /disk full/u);
+    assert.equal(report(files).outside, undefined);
+  } finally {
     useEndpointImproveWriter(null);
     useRevisionReader(null);
   }
@@ -711,6 +740,7 @@ test('an accepted gap is written to Improve and a redo merges on the same key', 
     const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
     assert.match(status?.traceMsg ?? '', /Accepted/u);
     assert.equal(batches.length, 1);
+    assert.deepEqual(report(files).outside, [`l4/${MODULE}/improve.defs.ts`]);
     const row = batches[0]?.[0];
     assert.equal(row?.requirement, 'l4Gap.tint');
     assert.equal(row?.target, 'l4Gap.tint');

@@ -175,7 +175,29 @@ void test('d1_477 s1h: a revision reader that throws shows the reason and writes
     const empty = await reportReadCapacity({ project: PROJECT, moduleName: MODULE, entities: ['Tab'], seenAt: '2026-12-15T00:00:00.000Z' });
     assert.equal(empty.written, false);
     assert.equal(empty.why, 'the current L4 revision is empty');
+    assert.equal(empty.outside, undefined);
+    assert.equal(thrown.outside, undefined);
     assert.equal(written.length, 0);
+  } finally {
+    useImproveWriter(null);
+    useRevisionReader(async () => 'rev-1');
+  }
+});
+
+void test('d1_510 s3: a capacity write names the Improve file; a thrown writer and an empty entity list do not', async () => {
+  const { reportReadCapacity, useImproveWriter, useRevisionReader } = await import('/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js');
+  useRevisionReader(async () => 'rev-1');
+  useImproveWriter(async () => undefined);
+  try {
+    const written = await reportReadCapacity({ project: PROJECT, moduleName: MODULE, entities: ['Tab'], seenAt: '2026-12-15T00:00:00.000Z' });
+    assert.equal(written.written, true);
+    assert.deepEqual(written.outside, [`l4/${MODULE}/improve.defs.ts`]);
+    const none = await reportReadCapacity({ project: PROJECT, moduleName: MODULE, entities: [], seenAt: '2026-12-15T00:00:00.000Z' });
+    assert.equal(none.outside, undefined);
+    useImproveWriter(async () => { throw new Error('disk full'); });
+    const refused = await reportReadCapacity({ project: PROJECT, moduleName: MODULE, entities: ['Tab'], seenAt: '2026-12-15T00:00:00.000Z' });
+    assert.equal(refused.written, false);
+    assert.equal(refused.outside, undefined);
   } finally {
     useImproveWriter(null);
     useRevisionReader(async () => 'rev-1');

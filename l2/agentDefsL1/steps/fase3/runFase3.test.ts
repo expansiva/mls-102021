@@ -1839,6 +1839,7 @@ void test('d1_475 s5: the report goes to the Improve with the group of the missi
   assert.equal(written[0].proposedChange, 'Change the module definition so that it states everything code needs to be applied. What is missing today: the L4 has no overdue field.');
   const state = await readState(PROJECT, MODULE);
   assert.equal(state?.improve?.written, true);
+  assert.deepEqual(state?.improve?.outside, [`l4/${MODULE}/improve.defs.ts`]);
   assert.match(reportText(state!), /improve: written on revision rev-test/);
 });
 
@@ -1849,6 +1850,7 @@ void test('d1_475 s5: noimprove writes nothing and says what it would have writt
   const state = await readState(PROJECT, MODULE);
   assert.equal(state?.noImprove, true);
   assert.equal(state?.improve?.written, false);
+  assert.equal(state?.improve?.outside, undefined);
   assert.equal(state?.improve?.groups[0].cause, 'l4Gap.overdue');
   assert.match(reportText(state!), /improve: NOT written \(the round asked not to write the Improve/);
   assert.equal((skipped.step4.find(item => item.type === 'update-status') as { status: string }).status, 'completed');
@@ -3077,6 +3079,7 @@ void test('d1_477 s1h3: an Improve writer that throws fails the round with the r
     const status = fase3Status(refused.step4);
     assert.equal(status.status, 'failed');
     assert.match(status.traceMsg, /the Improve store refused the write: disk full/u);
+    assert.equal((await readState(PROJECT, MODULE))?.improve?.outside, undefined);
   } finally {
     useImproveWriter(async (_project, _module, contributions) => { improveWrites.push([...contributions]); });
   }
@@ -3093,4 +3096,5 @@ void test('d1_477 s1h3: a round with no l4 gap and no reading completes', async 
   const state = await readState(PROJECT, MODULE);
   assert.equal(state?.improve?.groups.length ?? 0, 0);
   assert.equal(state?.improve?.readings.length ?? 0, 0);
+  assert.equal(state?.improve?.outside, undefined);
 });

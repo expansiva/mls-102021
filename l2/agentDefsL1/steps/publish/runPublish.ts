@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/publish/runPublish.ts" enhancement="_blank"/>
 
 import type { ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
-import { writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
+import { improveFileOf, writeRoundImprove } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import type { InventoryGrant } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { RoutePackage } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { checkRouteAnswer } from '/_102021_/l2/agentDefsL1/steps/routeGate.js';
@@ -52,6 +52,8 @@ export interface PublishReport {
   /** Defs of an earlier generation that this one does not write, removed because they carry `generatedBy: agentDefsL1`. */
   removedStale?: string[];
   improveError?: string;
+  /** Files this publish wrote outside `l1/<module>`. Absent when Improve was not written. */
+  outside?: string[];
 }
 
 interface CauseHit {
@@ -274,9 +276,11 @@ export async function publishModule(
   const toImprove = holdGaps ? contributions.filter(item => !(item.cause ?? '').startsWith('l4Gap.')) : contributions;
   const readingConflicts = ambiguityConflicts(catalog.routes);
   let improveError = '';
+  let outside: string[] | undefined;
   if (toImprove.length) {
     try {
-      await writeImproveContribution(project, moduleName, toImprove);
+      await writeRoundImprove(project, moduleName, toImprove);
+      outside = [improveFileOf(moduleName)];
     } catch (error) {
       improveError = error instanceof Error ? error.message : String(error);
     }
@@ -306,6 +310,7 @@ export async function publishModule(
     ...(removedStale.length ? { removedStale } : {}),
     ...(holdGaps ? { heldGapReports } : {}),
     ...(improveError ? { improveError } : {}),
+    ...(outside ? { outside } : {}),
   };
   await writeText(
     { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'report', extension: '.json' },

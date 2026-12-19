@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import type { RoutePackage } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
+import { useImproveWriter } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { applyCatalog, improveContributions, publishModule, type PublishRoute } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
 
 const TARGET = fileURLToPath(new URL('../../fixtures/manutencaoFrota/target/', import.meta.url));
@@ -149,6 +150,22 @@ test('writing the target yields the 15 files', async () => {
   }
   assert.equal(report.blindPoints.length, 1);
   assert.ok(report.ports.length > 0);
+  assert.deepEqual(report.outside, [`l4/${MODULE}/improve.defs.ts`]);
+});
+
+test('d1_510 s3: Improve written names the file outside l1; a thrown writer and an empty publish do not', async () => {
+  installStudio();
+  const empty = await publishModule(PROJECT, MODULE, []);
+  assert.equal(empty.improve.length, 0);
+  assert.equal(empty.outside, undefined);
+  useImproveWriter(async () => { throw new Error('disk full'); });
+  try {
+    const refused = await publishModule(PROJECT, MODULE, targetRoutes());
+    assert.equal(refused.outside, undefined);
+    assert.match(refused.improveError ?? '', /disk full/u);
+  } finally {
+    useImproveWriter(null);
+  }
 });
 
 test('an existing file without generatedBy is refused and stays intact', async () => {

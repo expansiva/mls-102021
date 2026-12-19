@@ -144,6 +144,7 @@ function reportFile(files: Record<string, StoredFile>): {
   list?: { create: Array<{ name: string; description: string }>; candidates: Array<{ route: string; usecases: string[] }> };
   notGenerated?: Array<{ name: string; reason: string }>;
   notes?: string[];
+  outside?: string[];
   cost: number;
   units: Array<{ name: string; gate: string; errors: string[]; cost: number; calls: number }>;
 } {
@@ -546,12 +547,14 @@ void test('d1_491 s7b: a gap already open in Improve is not written; a new key i
     assert.equal(statusOf(skipped), 'completed');
     assert.equal(contributions.length, 0);
     assert.equal(reportFile(files).notes?.includes('already in Improve: l4Gap.shelfLimit'), true);
+    assert.equal(reportFile(files).outside, undefined);
 
     useEndpointImproveReader(async () => emptyImproveArtifact(MODULE));
     const fresh = await drive(nextStep(skipped), 'writeStageUsecase', bodyAnswer());
     assert.equal(statusOf(fresh), 'completed');
     assert.equal(contributions.length, 1);
     assert.equal(contributions[0]?.requirement, 'l4Gap.shelfLimit');
+    assert.deepEqual(reportFile(files).outside, [`l4/${MODULE}/improve.defs.ts`]);
   } finally {
     useEndpointImproveWriter(null);
     useEndpointImproveReader(null);
@@ -576,6 +579,28 @@ void test('d1_491 s7b: a gap already open in Improve is not written; a new key i
     assert.equal(statusOf(stopped), 'completed');
     assert.equal(written.length, 0);
     assert.match(reportFile(failed.files).notes?.join('\n') ?? '', /Improve was not read: improve store is down/u);
+    assert.equal(reportFile(failed.files).outside, undefined);
+  } finally {
+    useEndpointImproveWriter(null);
+    useEndpointImproveReader(null);
+    useRevisionReader(null);
+  }
+});
+
+void test('d1_510 s3: a thrown Improve writer leaves stage 4 without the file outside l1', async () => {
+  const { files } = installStudio();
+  const made = controllers();
+  seedWorld(files, made[0]?.text ?? '');
+  seedAcceptedList(files, ['restock', 'audit']);
+  useRevisionReader(async () => 'rev-1');
+  useEndpointImproveReader(async () => emptyImproveArtifact(MODULE));
+  useEndpointImproveWriter(async () => { throw new Error('disk full'); });
+  try {
+    const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list'] });
+    const stopped = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', bodyAnswer());
+    assert.equal(statusOf(stopped), 'completed');
+    assert.match(reportFile(files).notes?.join('\n') ?? '', /disk full/u);
+    assert.equal(reportFile(files).outside, undefined);
   } finally {
     useEndpointImproveWriter(null);
     useEndpointImproveReader(null);

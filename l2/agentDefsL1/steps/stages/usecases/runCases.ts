@@ -2,7 +2,7 @@
 
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
-import { readL4Revision } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
+import { improveFileOf, readL4Revision } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { openImproveKeys, recordModuleGaps } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import { levelFiles, readStageFiles, readText, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
@@ -84,6 +84,8 @@ interface CasesReport {
   newRelease?: unknown;
   /** Set when the current L4 revision could not be read: every open Improve suggestion entered the packages. Cleared when a redo opens. */
   improveRead?: { ok: false; reason: string };
+  /** Files this stage wrote outside `l1/<module>`. Absent when Improve was not written. */
+  outside?: string[];
 }
 
 interface FileInfo {
@@ -300,8 +302,9 @@ async function afterBody(
   if (parsed.answer && !errors.length) {
     await writeBody(job, loaded, report.list, parsed.answer);
     const routes = routesFor(report.list, job.unit);
-    const note = await gapsNote(job, parsed.answer, routes);
-    await remember(job, model, spent, elapsed, 'accepted', [], note);
+    const noted = await gapsNote(job, parsed.answer, routes);
+    await remember(job, model, spent, elapsed, 'accepted', [], noted.note);
+    if (noted.wrote) await markImproveFile(job.project, job.module);
     await dropNotGenerated(job);
     return advance(context, parentStep, step, hookSequential, job, `Accepted ${job.unit}.`);
   }
@@ -428,17 +431,18 @@ async function writeBody(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswe
  * A newer contribution overwrites title, motivation, priority and proposedChange of an existing suggestion.
  * A key already open in Improve is not written. A failed read writes nothing.
  */
-async function gapsNote(job: CasesJob, answer: UsecaseAnswer, routes: readonly string[]): Promise<string | undefined> {
-  if (answer.gaps.length === 0) return undefined;
+async function gapsNote(job: CasesJob, answer: UsecaseAnswer, routes: readonly string[]): Promise<{ note?: string; wrote: boolean }> {
+  if (answer.gaps.length === 0) return { wrote: false };
   let open: Set<string>;
   try {
     open = await openImproveKeys(job.project, job.module);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return `Improve was not read: ${message}`;
+    return { note: `Improve was not read: ${message}`, wrote: false };
   }
   const fresh = answer.gaps.filter(gap => !open.has(gap.name));
   const lines = answer.gaps.filter(gap => open.has(gap.name)).map(gap => `already in Improve: ${gap.name}`);
+  let wrote = false;
   if (fresh.length > 0) {
     const reason = await recordModuleGaps({
       project: job.project,
@@ -446,8 +450,14 @@ async function gapsNote(job: CasesJob, answer: UsecaseAnswer, routes: readonly s
       gaps: fresh.map(gap => ({ name: gap.name, text: gap.text, evidenceRefs: routes })),
     });
     if (reason) lines.push(`Improve was not written for ${job.unit}: ${reason}`);
+    else wrote = true;
   }
-  return lines.length > 0 ? lines.join('; ') : undefined;
+  return { note: lines.length > 0 ? lines.join('; ') : undefined, wrote };
+}
+
+async function markImproveFile(project: number, moduleName: string): Promise<void> {
+  const report = await readReport(project, moduleName);
+  await writeReport(project, moduleName, { ...blankReport(moduleName, report), outside: [improveFileOf(moduleName)] });
 }
 
 async function dropNotGenerated(job: CasesJob): Promise<void> {
@@ -685,6 +695,7 @@ function blankReport(moduleName: string, report: CasesReport | null): CasesRepor
     queue: report?.queue ?? [],
     ...(report?.newRelease !== undefined ? { newRelease: report.newRelease } : {}),
     ...(report?.improveRead ? { improveRead: report.improveRead } : {}),
+    ...(report?.outside?.length ? { outside: report.outside } : {}),
   };
 }
 

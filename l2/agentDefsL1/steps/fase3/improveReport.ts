@@ -19,6 +19,8 @@ export interface Fase3ImproveReport {
   readingsOutside: Array<{ cause: string; route: string; reading: string }>;
   /** The contract gaps, for the L2 (they are not suggestions to the L4). */
   contract: Array<{ cause: string; routes: string[]; what: string[] }>;
+  /** Files this round wrote outside `l1/<module>`. Empty when the Improve store was not written. */
+  outside?: string[];
 }
 
 export interface ReadingRow {
@@ -32,6 +34,19 @@ let improveWriter: (project: number, moduleName: string, contributions: readonly
 /** A test gives the writer of the Improve store. */
 export function useImproveWriter(writer: ((project: number, moduleName: string, contributions: readonly ImproveContribution[]) => Promise<unknown>) | null): void {
   improveWriter = writer ?? writeImproveContribution;
+}
+
+/**
+ * Path of the L4 Improve file this round writes outside `l1/<module>`.
+ * The store reads `l4/<module>/improve.defs.ts` (mls-102035/l2/solution/improve/store.ts:6).
+ */
+export function improveFileOf(moduleName: string): string {
+  return `l4/${moduleName}/improve.defs.ts`;
+}
+
+/** The Improve writer of this round. `/publish` uses the same hook as step 4. */
+export async function writeRoundImprove(project: number, moduleName: string, contributions: readonly ImproveContribution[]): Promise<void> {
+  await improveWriter(project, moduleName, contributions);
 }
 
 /** A test gives the reader of the current L4 revision (the one the Improve compares). */
@@ -161,6 +176,7 @@ export async function reportToImprove(input: {
     try {
       await improveWriter(input.project, input.moduleName, contributions);
       report.written = true;
+      report.outside = [improveFileOf(input.moduleName)];
     } catch (error) {
       report.why = `the Improve store refused the write: ${error instanceof Error ? error.message : String(error)}`;
     }
@@ -172,7 +188,7 @@ export async function reportToImprove(input: {
  * d1_477 s1e. A capacity the ports do not have is a suggestion of its own (priority `should`): the lists that show a derived field read the other data one id at a time, once per row.
  * `entities` are the ones whose derived def computes a field with a port call; nothing is written when there is none or when the revision cannot be read.
  */
-export async function reportReadCapacity(input: { project: number; moduleName: string; entities: readonly string[]; seenAt: string }): Promise<{ written: boolean; why?: string }> {
+export async function reportReadCapacity(input: { project: number; moduleName: string; entities: readonly string[]; seenAt: string }): Promise<{ written: boolean; why?: string; outside?: string[] }> {
   if (!input.entities.length) return { written: false, why: 'no computed field reads another port' };
   const read = await readL4Revision(input.project, input.moduleName);
   if (!read.revision) return { written: false, why: read.reason };
@@ -196,7 +212,7 @@ export async function reportReadCapacity(input: { project: number; moduleName: s
   };
   try {
     await improveWriter(input.project, input.moduleName, [contribution]);
-    return { written: true };
+    return { written: true, outside: [improveFileOf(input.moduleName)] };
   } catch (error) {
     return { written: false, why: `the Improve store refused the write: ${error instanceof Error ? error.message : String(error)}` };
   }

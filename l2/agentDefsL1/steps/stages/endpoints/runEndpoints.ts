@@ -2,7 +2,7 @@
 
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
-import { readL4Revision } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
+import { improveFileOf, readL4Revision } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument, type StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { portsForEntity, readStageFiles, scopeContract, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
@@ -85,6 +85,8 @@ interface EndpointReport {
   /** USD spent by calls of `task`. A new task starts at 0. The cost ceiling reads this, not `cost`. */
   taskCost: number;
   queue: string[];
+  /** Files this stage wrote outside `l1/<module>`. Absent when Improve was not written. */
+  outside?: string[];
 }
 
 interface StorFile {
@@ -526,12 +528,14 @@ export async function joinStageEndpoints(project: number, moduleName: string, ta
   const done = loaded.plan.routes.filter(route => accepted.has(route.routeId)).map(route => route.routeId);
   if (written.length > 0) await recordFiles(project, moduleName, written, done, loaded.plan.routes.map(route => route.routeId));
   const notes = [...(report?.notes ?? [])];
+  let wroteImprove = false;
   for (const route of loaded.plan.routes) {
     const file = files.get(route.routeId);
     if (!file || file.gate !== 'accepted') continue;
     if (file.improveAttempt === file.attempts.length) continue;
     const note = await recordGaps(project, moduleName, route.routeId, { needs: file.needs, gaps: file.gaps });
     if (note && !notes.includes(note)) notes.push(note);
+    if (file.gaps.length > 0 && !note) wroteImprove = true;
     file.improveAttempt = file.attempts.length;
     await writeRouteFile(project, moduleName, route.routeId, file);
   }
@@ -577,6 +581,7 @@ export async function joinStageEndpoints(project: number, moduleName: string, ta
     taskCalls,
     taskCost,
     queue,
+    ...(wroteImprove || report?.outside?.length ? { outside: wroteImprove ? [improveFileOf(moduleName)] : report?.outside } : {}),
   };
   delete saved.openAt;
   await writeReport(project, moduleName, saved);
@@ -714,6 +719,7 @@ function blankReport(moduleName: string, report: EndpointReport | null): Endpoin
     taskCalls: report?.taskCalls ?? 0,
     taskCost: report?.taskCost ?? 0,
     queue: report?.queue ?? [],
+    ...(report?.outside?.length ? { outside: report.outside } : {}),
   };
 }
 
@@ -1159,7 +1165,14 @@ export async function republishEndpointGaps(project: number, moduleName: string)
       source,
     });
   }
-  if (contributions.length > 0) await improveWriter(project, moduleName, contributions);
+  // No structured report of its own: the runner returns this string as the stage trace. The path is on that string only after a write.
+  let writtenOutside = '';
+  if (contributions.length > 0) {
+    await improveWriter(project, moduleName, contributions);
+    writtenOutside = ` ${improveFileOf(moduleName)}`;
+    const current = await readReport(project, moduleName);
+    if (current) await writeReport(project, moduleName, { ...current, outside: [improveFileOf(moduleName)] });
+  }
   const skippedText = skipped.length ? ` Left alone: ${skipped.join(', ')}.` : '';
-  return `Improve: ${contributions.length} gap(s) written again as verified: ${contributions.map(row => row.cause).join(', ') || '(none)'}.${skippedText}`;
+  return `Improve: ${contributions.length} gap(s) written again as verified: ${contributions.map(row => row.cause).join(', ') || '(none)'}.${skippedText}${writtenOutside}`;
 }
