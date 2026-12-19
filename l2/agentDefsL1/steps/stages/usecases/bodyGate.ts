@@ -34,6 +34,7 @@ export interface BodyGateFacts {
 
 const SCALAR = new Set(['string', 'number', 'boolean']);
 const HTTP_INPUT = new Set(['page', 'pageSize', 'hasMore', 'offset', 'items']);
+const HTTP_OUTPUT = new Set(['page', 'pageSize', 'hasMore', 'offset']);
 const GAP_NAME = /^l4Gap\.[a-z][A-Za-z0-9]*$/u;
 
 /** Empty list means the answer is accepted. One line per violation. */
@@ -54,6 +55,9 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): s
   }
   for (const field of [...answer.input, ...answer.output]) checkType(facts, field.name, field.type, errors);
   for (const gap of answer.gaps) checkGap(answer, gap.name, gap.text, errors);
+  for (const field of answer.output) {
+    if (HTTP_OUTPUT.has(lastSegment(field.name))) errors.push(`output ${field.name} is an HTTP form`);
+  }
   for (const field of answer.input) {
     if (field.required && isDerivedName(field.name, facts.derivedPaths)) {
       errors.push(`input ${field.name} is a derived field and cannot be required`);

@@ -186,6 +186,25 @@ test('(g) accepts version and refuses an HTTP form input', () => {
   assert.ok(checkUsecaseBody(facts(), page).some(line => line.includes('HTTP form')));
 });
 
+test('d1_512 g3: HTTP paging is refused on output, and a list without it is accepted', () => {
+  const base = facts();
+  for (const name of ['page', 'pageSize', 'hasMore', 'offset', 'rows.page']) {
+    const body = answer({ output: [{ name, type: 'number', required: true }] });
+    assert.ok(checkUsecaseBody(base, body).includes(`output ${name} is an HTTP form`));
+  }
+  const items = answer({ output: [{ name: 'items', type: 'Ticket[]', required: true }] });
+  assert.deepEqual(checkUsecaseBody(base, items), []);
+  const list = answer({ output: [{ name: 'rows', type: 'Ticket[]', required: true }] });
+  assert.deepEqual(checkUsecaseBody(base, list), []);
+  for (const name of ['page', 'pageSize', 'hasMore', 'offset', 'items']) {
+    const body = answer({ input: [{ name, type: 'number', required: false }] });
+    assert.ok(checkUsecaseBody(base, body).includes(`input ${name} is an HTTP form`));
+  }
+  const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'promptStageUsecaseBody.md'), 'utf8');
+  assert.match(prompt, /reads every page of the port, following the cursor until it ends, and returns the whole list/u);
+  assert.match(prompt, /Neither the input nor the output of the use case carries `page`, `pageSize`, `hasMore` or `offset`/u);
+});
+
 test('normalizeUsecaseBody clears required on optional leaves of entities the use case reads or writes', () => {
   const base = facts();
   base.optionalLeaves = { Ticket: ['stock', 'note'], Clerk: ['badge'] };

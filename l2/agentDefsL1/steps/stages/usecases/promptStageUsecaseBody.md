@@ -21,7 +21,7 @@ A value the L4 does not give is absent. It is never zero and never empty.
 
 Decide a gap from the L4 alone. A note in a route need that something is pending in Improve is not a gap by itself. Compute every case the L4 defines; return the gap error only for the case the L4 leaves undefined.
 
-No `input` is an HTTP shape: `page`, `pageSize`, `hasMore`, `offset` or `items`. An update takes the `version` of the record it changes, for optimistic concurrency.
+No `input` is an HTTP shape: `page`, `pageSize`, `hasMore`, `offset` or `items`. A list use case that reads a port paged by cursor reads every page of the port, following the cursor until it ends, and returns the whole list. Paging for the client belongs to the route, not to the use case. Neither the input nor the output of the use case carries `page`, `pageSize`, `hasMore` or `offset`. An update takes the `version` of the record it changes, for optimistic concurrency.
 
 When the L2 contract of the route declares a field with `| null` to clear the stored value, the input field uses ` | null`, and the port, which already accepts null, receives `null`.
 
