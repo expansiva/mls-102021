@@ -328,7 +328,7 @@ export function parseM12StepInvocation(value: string, currentProject: number): M
   if (raw.refresh === true && (target || raw.force === true)) return { kind: 'refusal', diagnostic: 'M12_ARGS_REFRESH' };
   const onlyAdapters = Array.isArray(raw.onlyAdapters) && raw.onlyAdapters.every(item => typeof item === 'string') && raw.onlyAdapters.length ? raw.onlyAdapters as string[] : undefined;
   if (raw.onlyAdapters !== undefined && !onlyAdapters) return { kind: 'refusal', diagnostic: 'M12_ARGS_ONLY' };
-  const onlyUnits = Array.isArray(raw.onlyUnits) && raw.onlyUnits.every(item => typeof item === 'string' && /^[A-Za-z][A-Za-z0-9]*$/u.test(item)) && raw.onlyUnits.length ? raw.onlyUnits as string[] : undefined;
+  const onlyUnits = Array.isArray(raw.onlyUnits) && raw.onlyUnits.every(item => typeof item === 'string' && /^[A-Za-z][A-Za-z0-9_.-]*$/u.test(item)) && raw.onlyUnits.length ? raw.onlyUnits as string[] : undefined;
   if (raw.onlyUnits !== undefined && !onlyUnits) return { kind: 'refusal', diagnostic: 'M12_ARGS_ONLY' };
   return { kind: 'run', project, module: moduleName, scope, target, force: raw.force === true, ...(typeof raw.scratch === 'boolean' ? { scratch: raw.scratch } : {}), ...(raw.asserted === true ? { asserted: true } : {}), ...(Array.isArray(raw.only) && raw.only.every(item => typeof item === 'string') && raw.only.length ? { only: raw.only as string[] } : {}), ...(onlyFunction ? { onlyFunction } : {}), ...(onlyAdapters ? { onlyAdapters } : {}), ...(onlyUnits ? { onlyUnits } : {}), ...(maxCost !== undefined ? { maxCost } : {}), ...(calls !== undefined ? { calls } : {}), ...(lost !== undefined ? { lost } : {}), ...(raw.refresh === true ? { refresh: true } : {}), ...(raw.dry === true ? { dry: true } : {}) };
 }

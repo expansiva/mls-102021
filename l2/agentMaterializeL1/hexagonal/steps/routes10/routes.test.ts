@@ -14,7 +14,8 @@ import { routeAccess } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { infoOfModuleRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
-import { acceptRoute, contractImport, gateCall, openRun, prepareDeclarations, promptAlias, promptFor, routePackageText, routeWork, useDeclarationBuilder, useRealDeclarationBuilder, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { acceptRoute, contractImport, countRouteCall, gateCall, openRun, prepareDeclarations, promptAlias, promptFor, resetRouteRound, routePackageText, routeWork, useDeclarationBuilder, useRealDeclarationBuilder, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('routes10', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
@@ -414,6 +415,74 @@ void test('d1_506 s3: an accepted route whose function is on the page stays kept
   assert.equal(kept?.pending, false);
   assert.equal(kept?.reason, 'kept: file exists');
   assert.equal(work.find(item => item.name === 'desk.desk_saveTicket')?.pending, false);
+  useRealDeclarationBuilder();
+});
+
+void test('d1_508 s6a: a named accepted route is pending and reopened', async () => {
+  useDeclarationBuilder(input => input.usecases.map(file => ({ rel: file.rel.replace(/\.ts$/u, '.d.ts'), dts: 'export {};\n' })));
+  useRealRouteCompiler();
+  const io = memoryIo(files());
+  const list = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(READ_BODY));
+  assert.equal(list.outcome, 'accepted');
+  await countRouteCall(io, STAGE_MODULE, 'desk.desk_readTicket');
+  const pick = { onlyUnits: ['desk.desk_readTicket'], reopenNamed: true, dry: false };
+  const work = await routeWork(io, STAGE_MODULE, pick);
+  const named = work.find(item => item.name === 'desk.desk_readTicket');
+  assert.equal(named?.pending, true);
+  assert.equal(named?.reason, 'pending');
+  await resetRouteRound(io, STAGE_MODULE, 'desk.desk_readTicket', pick.onlyUnits.includes('desk.desk_readTicket'));
+  const unit = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/routes/desk--desk_readTicket.json`] ?? '{}') as { status: string; calls: number };
+  assert.equal(unit.status, 'pending');
+  assert.equal(unit.calls, 0);
+  useRealDeclarationBuilder();
+});
+
+void test('d1_508 s6a: a named notGenerated route is pending', async () => {
+  useDeclarationBuilder(input => input.usecases.map(file => ({ rel: file.rel.replace(/\.ts$/u, '.d.ts'), dts: 'export {};\n' })));
+  const stored = files();
+  delete stored[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`];
+  const io = memoryIo(stored);
+  await prepareDeclarations(io, PROJECT, STAGE_MODULE);
+  const work = await routeWork(io, STAGE_MODULE, { onlyUnits: ['desk.desk_saveTicket'], reopenNamed: true });
+  const named = work.find(row => row.name === 'desk.desk_saveTicket');
+  assert.equal(named?.pending, true);
+  assert.equal(named?.reason, 'pending');
+  useRealDeclarationBuilder();
+});
+
+void test('d1_508 s6a: an accepted route outside onlyUnits stays kept', async () => {
+  useDeclarationBuilder(input => input.usecases.map(file => ({ rel: file.rel.replace(/\.ts$/u, '.d.ts'), dts: 'export {};\n' })));
+  useRealRouteCompiler();
+  const io = memoryIo(files());
+  const list = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(READ_BODY));
+  assert.equal(list.outcome, 'accepted');
+  const work = await routeWork(io, STAGE_MODULE, { onlyUnits: ['desk.desk_saveTicket'], reopenNamed: true });
+  const kept = work.find(item => item.name === 'desk.desk_readTicket');
+  assert.equal(kept?.pending, false);
+  assert.equal(kept?.reason, 'kept: file exists');
+  useRealDeclarationBuilder();
+});
+
+void test('d1_508 s6a: onlyUnits accepts a route key and refuses a space or a slash', () => {
+  const base = { project: PROJECT, module: STAGE_MODULE, scope: STAGE_MODULE, target: '', force: false };
+  const ok = parseM12StepInvocation(JSON.stringify({ ...base, onlyUnits: ['page.fn_com_underscore'] }), PROJECT);
+  assert.equal(ok.kind, 'run');
+  if (ok.kind === 'run') assert.deepEqual(ok.onlyUnits, ['page.fn_com_underscore']);
+  const space = parseM12StepInvocation(JSON.stringify({ ...base, onlyUnits: ['page.fn com'] }), PROJECT);
+  assert.equal(space.kind, 'refusal');
+  if (space.kind === 'refusal') assert.equal(space.diagnostic, 'M12_ARGS_ONLY');
+  const slash = parseM12StepInvocation(JSON.stringify({ ...base, onlyUnits: ['page/fn'] }), PROJECT);
+  assert.equal(slash.kind, 'refusal');
+  if (slash.kind === 'refusal') assert.equal(slash.diagnostic, 'M12_ARGS_ONLY');
+});
+
+void test('d1_508 s6a: dry names the reopen without asking the other route', async () => {
+  useDeclarationBuilder(input => input.usecases.map(file => ({ rel: file.rel.replace(/\.ts$/u, '.d.ts'), dts: 'export {};\n' })));
+  useRealRouteCompiler();
+  const io = memoryIo(files());
+  await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(READ_BODY));
+  const work = await routeWork(io, STAGE_MODULE, { onlyUnits: ['desk.desk_readTicket'], reopenNamed: true, dry: true });
+  assert.equal(work.find(item => item.name === 'desk.desk_readTicket')?.reason, 'would reopen: named in only');
   useRealDeclarationBuilder();
 });
 

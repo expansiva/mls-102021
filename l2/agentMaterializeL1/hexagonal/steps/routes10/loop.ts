@@ -61,6 +61,17 @@ export interface RouteWork {
   reason: string;
 }
 
+/** `onlyUnits` reopens the named routes on the first wave (`reopenNamed`). A later wave leaves them closed. */
+export interface NamedUnits {
+  onlyUnits?: readonly string[];
+  reopenNamed?: boolean;
+  dry?: boolean;
+}
+
+function namedOpen(name: string, pick?: NamedUnits): boolean {
+  return pick?.reopenNamed === true && (pick.onlyUnits ?? []).includes(name);
+}
+
 interface LoadedRoute {
   page: string;
   route: L1EndpointProse;
@@ -114,8 +125,8 @@ async function readUnit(io: EndpointsIo, moduleName: string, name: string, hash:
   return { defHash: hash, calls: 0, attempts: 0, status: 'pending', problems: [], body: '', note: '' };
 }
 
-/** What the round asks. Kept and notGenerated both require `function <name>(` in the page file. */
-export async function routeWork(io: EndpointsIo, moduleName: string): Promise<RouteWork[]> {
+/** What the round asks. Kept and notGenerated both require `function <name>(` in the page file. A named route with `reopenNamed` is asked again. */
+export async function routeWork(io: EndpointsIo, moduleName: string, pick?: NamedUnits): Promise<RouteWork[]> {
   const routes = await loadRoutes(io, moduleName);
   const rows: RouteWork[] = [];
   for (const [name, loaded] of [...routes].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
@@ -123,7 +134,10 @@ export async function routeWork(io: EndpointsIo, moduleName: string): Promise<Ro
     const page = (await io.read(pageRef(moduleName, loaded.page))) ?? '';
     const present = page.includes(`function ${loaded.route.function}(`);
     const noted = unit.reportNote?.startsWith('notGenerated:') === true;
-    if (present && noted) rows.push({ name, pending: false, reason: unit.reportNote ?? '' });
+    const open = namedOpen(name, pick);
+    const dryNamed = pick?.dry === true && (pick.onlyUnits ?? []).includes(name);
+    if (open) rows.push({ name, pending: true, reason: dryNamed ? 'would reopen: named in only' : 'pending' });
+    else if (present && noted) rows.push({ name, pending: false, reason: unit.reportNote ?? '' });
     else if (present && unit.status === 'accepted') rows.push({ name, pending: false, reason: 'kept: file exists' });
     else if (unit.status === 'failed' && !noted) rows.push({ name, pending: false, reason: 'failed: not asked again' });
     else rows.push({ name, pending: true, reason: 'pending' });
