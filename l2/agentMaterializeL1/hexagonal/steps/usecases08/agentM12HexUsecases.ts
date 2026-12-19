@@ -4,7 +4,7 @@ import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_BUILD, M12_HEX_USECASES_AGENT_NAME, M12_HEX_USECASE_FN_AGENT_NAME, M12_HEX_USECASE_JOIN_AGENT_NAME, clip, errorText, parseM12StepInvocation, runArgsJson } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { ATTEMPTS_PER_UNIT, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { DEFAULT_MAX_COST, MAX_PARALLEL, fanoutStep, joinStep, moduleFacts, openRun, repairList, resetUsecaseRound, stubClosedStage, unitCounts, usecaseWork, type NamedUnits } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { DEFAULT_MAX_COST, MAX_PARALLEL, fanoutStep, joinStep, moduleFacts, openRun, releaseLostCall, repairList, resetUsecaseRound, stubClosedStage, unitCounts, usecaseWork, type NamedUnits } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
@@ -38,7 +38,9 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     }
     lines.push(`build ${M12_BUILD}`);
     if (!pending.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([...lines, (await repairList(io, parsed.module)).report].join('\n'), 3000))];
-    // A def with a prompt in flight is not asked again: it waits for its answer.
+    // A prompt still in flight for this task is not asked again. A call left by another task is asked (d1_508 s2).
+    const taskId = context.task?.PK || '';
+    for (const name of pending) await releaseLostCall(io, parsed.module, name, taskId);
     const counts = await Promise.all(pending.map(name => unitCounts(io, parsed.module, name)));
     const flying = counts.filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts).map(item => item.name);
     pending = pending.filter(name => !flying.includes(name));
@@ -47,7 +49,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     if (parsed.calls !== undefined && pending.length > parsed.calls) {
       return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([`call cap reached: ${pending[0]} needed a model call (cap ${parsed.calls}, round needs ${pending.length})`, ...lines].join('\n'), 3000))];
     }
-    for (const name of pending) await resetUsecaseRound(io, parsed.module, name, parsed.force === true || parsed.onlyFunction === name || (parsed.onlyUnits ?? []).includes(name));
+    for (const name of pending) await resetUsecaseRound(io, parsed.module, name, parsed.force === true || parsed.onlyFunction === name || (parsed.onlyUnits ?? []).includes(name), taskId);
     await openRun(io, parsed.module, context.task?.PK || '', parsed.calls ?? pending.length * ATTEMPTS_PER_UNIT, parsed.maxCost ?? DEFAULT_MAX_COST);
     const prompt = runArgsJson(parsed);
     const fanId = `usecases08-fns-${parsed.module}-1`;

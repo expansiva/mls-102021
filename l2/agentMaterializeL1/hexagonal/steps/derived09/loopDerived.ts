@@ -81,11 +81,11 @@ export async function readUnit(io: EndpointsIo, moduleName: string, entityId: st
 }
 
 /** `force` or `only` asks again: the record of the entity starts over, unless a call is still in flight. */
-export async function resetDerivedRound(io: EndpointsIo, moduleName: string, entityId: string, reopen: boolean): Promise<void> {
+export async function resetDerivedRound(io: EndpointsIo, moduleName: string, entityId: string, reopen: boolean, taskId = ''): Promise<void> {
   const found = (await loadDerivedDefs(io, moduleName)).defs.get(entityId);
   if (!found || !reopen) return;
   const unit = await readUnit(io, moduleName, entityId, found.hash);
-  if (unit.calls > unit.attempts) return;
+  if (callsForDecision(unit.calls, unit.attempts, await readRun(io, moduleName), taskId) > unit.attempts) return;
   await writeJson(io, unitRef(moduleName, entityId), fresh(found.hash));
 }
 
@@ -138,6 +138,27 @@ export async function derivedWork(io: EndpointsIo, moduleName: string, force: bo
 
 export async function openRun(io: EndpointsIo, moduleName: string, taskId: string, limit: number, maxCost: number): Promise<void> {
   await writeJson(io, runRef(moduleName), { taskId, active: true, limit, calls: 0, cost: 0, maxCost, stoppedBy: '' } satisfies RunFile);
+}
+
+export async function readRun(io: EndpointsIo, moduleName: string): Promise<RunFile | null> {
+  return readJson<RunFile>(io, runRef(moduleName));
+}
+
+/** `calls > attempts` is in flight only while this task's `_run.json` is active. Any other run counts as `calls === attempts` (d1_508 s2). */
+export function callsForDecision(calls: number, attempts: number, run: RunFile | null, taskId: string): number {
+  if (calls <= attempts) return calls;
+  if (run?.active === true && run.taskId !== '' && run.taskId === taskId) return calls;
+  return attempts;
+}
+
+/** Writes that decision onto the record, so the next run does not see a call that already ended. */
+export async function releaseLostCall(io: EndpointsIo, moduleName: string, entityId: string, taskId: string): Promise<void> {
+  const found = (await loadDerivedDefs(io, moduleName)).defs.get(entityId);
+  if (!found) return;
+  const unit = await readUnit(io, moduleName, entityId, found.hash);
+  const seen = callsForDecision(unit.calls, unit.attempts, await readRun(io, moduleName), taskId);
+  if (seen === unit.calls) return;
+  await writeJson(io, unitRef(moduleName, entityId), { ...unit, calls: seen });
 }
 
 export async function roundRoom(io: EndpointsIo, moduleName: string): Promise<number> {

@@ -443,6 +443,26 @@ export async function openRun(io: EndpointsIo, moduleName: string, taskId: strin
   await io.write(runRef(moduleName), `${JSON.stringify({ taskId, active: true, limit, calls: 0, cost: 0, maxCost, stoppedBy: '' } satisfies RunFile, null, 2)}\n`);
 }
 
+export async function readRun(io: EndpointsIo, moduleName: string): Promise<RunFile | null> {
+  return readJson<RunFile>(io, runRef(moduleName));
+}
+
+/** `calls > attempts` is in flight only while this task's `_run.json` is active. Any other run counts as `calls === attempts` (d1_508 s2). */
+export function callsForDecision(calls: number, attempts: number, run: RunFile | null, taskId: string): number {
+  if (calls <= attempts) return calls;
+  if (run?.active === true && run.taskId !== '' && run.taskId === taskId) return calls;
+  return attempts;
+}
+
+/** Writes that decision onto the record, so the next run does not see a call that already ended. */
+export async function releaseLostCall(io: EndpointsIo, moduleName: string, tableId: string, taskId: string): Promise<void> {
+  if (!(await tablesReady(io, moduleName)).has(tableId)) return;
+  const unit = await readUnit(io, moduleName, tableId);
+  const seen = callsForDecision(unit.calls, unit.attempts, await readRun(io, moduleName), taskId);
+  if (seen === unit.calls) return;
+  await writeUnit(io, moduleName, tableId, { ...unit, calls: seen });
+}
+
 export async function roundRoom(io: EndpointsIo, moduleName: string): Promise<number> {
   const run = await readJson<RunFile>(io, runRef(moduleName));
   return run ? run.limit - run.calls : Number.MAX_SAFE_INTEGER;
@@ -502,10 +522,10 @@ export async function countSeedCall(io: EndpointsIo, moduleName: string, tableId
   await writeUnit(io, moduleName, tableId, { ...unit, calls: unit.calls + 1 });
 }
 
-export async function resetSeedRound(io: EndpointsIo, moduleName: string, tableId: string, reopen: boolean): Promise<void> {
+export async function resetSeedRound(io: EndpointsIo, moduleName: string, tableId: string, reopen: boolean, taskId = ''): Promise<void> {
   if (!reopen) return;
   const unit = await readUnit(io, moduleName, tableId);
-  if (unit.calls > unit.attempts) return;
+  if (callsForDecision(unit.calls, unit.attempts, await readRun(io, moduleName), taskId) > unit.attempts) return;
   await writeUnit(io, moduleName, tableId, emptyUnit());
 }
 

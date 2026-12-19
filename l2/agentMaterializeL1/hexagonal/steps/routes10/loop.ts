@@ -386,6 +386,27 @@ export async function openRun(io: EndpointsIo, moduleName: string, taskId: strin
   await writeJson(io, runRef(moduleName), { taskId, active: true, limit, calls: 0, cost: 0, maxCost, stoppedBy: '' } satisfies RunFile);
 }
 
+export async function readRun(io: EndpointsIo, moduleName: string): Promise<RunFile | null> {
+  return readJson<RunFile>(io, runRef(moduleName));
+}
+
+/** `calls > attempts` is in flight only while this task's `_run.json` is active. Any other run counts as `calls === attempts` (d1_508 s2). */
+export function callsForDecision(calls: number, attempts: number, run: RunFile | null, taskId: string): number {
+  if (calls <= attempts) return calls;
+  if (run?.active === true && run.taskId !== '' && run.taskId === taskId) return calls;
+  return attempts;
+}
+
+/** Writes that decision onto the record, so the next run does not see a call that already ended. */
+export async function releaseLostCall(io: EndpointsIo, moduleName: string, name: string, taskId: string): Promise<void> {
+  const loaded = (await loadRoutes(io, moduleName)).get(name);
+  if (!loaded) return;
+  const unit = await readUnit(io, moduleName, name, loaded.hash);
+  const seen = callsForDecision(unit.calls, unit.attempts, await readRun(io, moduleName), taskId);
+  if (seen === unit.calls) return;
+  await writeJson(io, unitRef(moduleName, name), { ...unit, calls: seen });
+}
+
 export async function roundRoom(io: EndpointsIo, moduleName: string): Promise<number> {
   const run = await readJson<RunFile>(io, runRef(moduleName));
   return run ? run.limit - run.calls : Number.MAX_SAFE_INTEGER;
@@ -426,11 +447,11 @@ export async function countRouteCall(io: EndpointsIo, moduleName: string, name: 
 }
 
 /** A route asked on purpose starts from zero. A repair keeps its history. A call still in flight is not reset. */
-export async function resetRouteRound(io: EndpointsIo, moduleName: string, name: string, reopen: boolean): Promise<void> {
+export async function resetRouteRound(io: EndpointsIo, moduleName: string, name: string, reopen: boolean, taskId = ''): Promise<void> {
   const loaded = (await loadRoutes(io, moduleName)).get(name);
   if (!loaded || !reopen) return;
   const unit = await readUnit(io, moduleName, name, loaded.hash);
-  if (unit.calls > unit.attempts) return;
+  if (callsForDecision(unit.calls, unit.attempts, await readRun(io, moduleName), taskId) > unit.attempts) return;
   await writeJson(io, unitRef(moduleName, name), { defHash: loaded.hash, calls: 0, attempts: 0, status: 'pending', problems: [], body: '', note: '' } satisfies RouteUnit);
 }
 

@@ -4,7 +4,7 @@ import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_BUILD, M12_HEX_DERIVED_AGENT_NAME, M12_HEX_DERIVED_FN_AGENT_NAME, M12_HEX_DERIVED_JOIN_AGENT_NAME, clip, errorText, parseM12StepInvocation, runArgsJson } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { ATTEMPTS_PER_UNIT, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { DEFAULT_MAX_COST, MAX_PARALLEL, derivedFileRef, derivedWork, fanoutStep, joinStep, openRun, repairList, resetDerivedRound, unitCounts, type NamedUnits } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/loopDerived.js';
+import { DEFAULT_MAX_COST, MAX_PARALLEL, derivedFileRef, derivedWork, fanoutStep, joinStep, openRun, releaseLostCall, repairList, resetDerivedRound, unitCounts, type NamedUnits } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/loopDerived.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
 export function createAgent(): IAgentAsync {
@@ -29,6 +29,8 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     const lines = [`derived calls: ${pending.length}`, ...work.map(item => `${derivedFileRef(parsed.module, item.name)} ${item.reason}`), `call ceiling: ${parsed.calls ?? pending.length * ATTEMPTS_PER_UNIT}`, `build ${M12_BUILD}`];
     if (parsed.dry) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(lines.join('\n'), 3000))];
     if (!pending.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([...lines, (await repairList(io, parsed.module)).report].join('\n'), 3000))];
+    const taskId = context.task?.PK || '';
+    for (const name of pending) await releaseLostCall(io, parsed.module, name, taskId);
     const counts = await Promise.all(pending.map(name => unitCounts(io, parsed.module, name)));
     const flying = counts.filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts).map(item => item.name);
     pending = pending.filter(name => !flying.includes(name));
@@ -36,7 +38,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     if (parsed.calls !== undefined && pending.length > parsed.calls) {
       return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([`call cap reached: ${pending[0]} needed a model call (cap ${parsed.calls}, round needs ${pending.length})`, ...lines].join('\n'), 3000))];
     }
-    for (const name of pending) await resetDerivedRound(io, parsed.module, name, parsed.force === true || parsed.onlyFunction === name || (parsed.onlyUnits ?? []).includes(name));
+    for (const name of pending) await resetDerivedRound(io, parsed.module, name, parsed.force === true || parsed.onlyFunction === name || (parsed.onlyUnits ?? []).includes(name), taskId);
     await openRun(io, parsed.module, context.task?.PK || '', parsed.calls ?? pending.length * ATTEMPTS_PER_UNIT, parsed.maxCost ?? DEFAULT_MAX_COST);
     const prompt = runArgsJson(parsed);
     const fanId = `derived09-fns-${parsed.module}-1`;

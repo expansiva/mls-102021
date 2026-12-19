@@ -177,6 +177,30 @@ export async function openRun(io: EndpointsIo, moduleName: string, taskId: strin
   await writeJson(io, runRef(moduleName), { taskId, active: true, limit, calls: 0, cost: 0, maxCost, stoppedBy: '' } satisfies RunFile);
 }
 
+export async function readRun(io: EndpointsIo, moduleName: string): Promise<RunFile | null> {
+  return readJson<RunFile>(io, runRef(moduleName));
+}
+
+/**
+ * Prompts that still count as sent. `calls > attempts` is in flight only while this task's `_run.json` is active.
+ * Any other run is a call whose answer will never arrive: the decision sees `calls === attempts` (d1_508 s2).
+ */
+export function callsForDecision(calls: number, attempts: number, run: RunFile | null, taskId: string): number {
+  if (calls <= attempts) return calls;
+  if (run?.active === true && run.taskId !== '' && run.taskId === taskId) return calls;
+  return attempts;
+}
+
+/** Writes the decision above onto the record, so the next run does not see a call that already ended. */
+export async function releaseLostCall(io: EndpointsIo, moduleName: string, name: string, taskId: string): Promise<void> {
+  const found = (await loadUsecaseDefs(io, moduleName)).defs.get(name);
+  if (!found) return;
+  const unit = await readUnit(io, moduleName, name, found.hash);
+  const seen = callsForDecision(unit.calls, unit.attempts, await readRun(io, moduleName), taskId);
+  if (seen === unit.calls) return;
+  await writeJson(io, unitRef(moduleName, name), { ...unit, calls: seen });
+}
+
 export async function roundRoom(io: EndpointsIo, moduleName: string): Promise<number> {
   const run = await readJson<RunFile>(io, runRef(moduleName));
   return run ? run.limit - run.calls : Number.MAX_SAFE_INTEGER;
@@ -239,11 +263,11 @@ export async function countUsecaseCall(io: EndpointsIo, moduleName: string, name
 }
 
 /** The round starts a def from zero when it is asked on purpose (`only` or `force`), and keeps the history when it is only a repair. */
-export async function resetUsecaseRound(io: EndpointsIo, moduleName: string, name: string, reopen: boolean): Promise<void> {
+export async function resetUsecaseRound(io: EndpointsIo, moduleName: string, name: string, reopen: boolean, taskId = ''): Promise<void> {
   const found = (await loadUsecaseDefs(io, moduleName)).defs.get(name);
   if (!found || !reopen) return;
   const unit = await readUnit(io, moduleName, name, found.hash);
-  if (unit.calls > unit.attempts) return;
+  if (callsForDecision(unit.calls, unit.attempts, await readRun(io, moduleName), taskId) > unit.attempts) return;
   await writeJson(io, unitRef(moduleName, name), fresh(found.hash));
 }
 
