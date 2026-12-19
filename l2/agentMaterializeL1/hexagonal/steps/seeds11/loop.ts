@@ -7,6 +7,7 @@ import { stepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/step
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import { recordModuleGaps } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import { mdmSources, planMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
 import { actorMdmSeedRows, l4ActorsOf } from '/_102021_/l2/agentMaterializeL1/helpers/mdmSeedRows.js';
 
@@ -443,19 +444,43 @@ function withActorRows(
   return merged;
 }
 
-/** Writes the MDM index and document rows once, including one Person per l4 actor. A file that already holds both sets is left as it is. */
-export async function writeMdmSeed(io: EndpointsIo, project: number, moduleName: string): Promise<void> {
+/** Writes the MDM index and document rows once, including one Person per l4 actor. A file that already holds both sets is left as it is. Returns the gap report. */
+export async function writeMdmSeed(io: EndpointsIo, project: number, moduleName: string): Promise<string> {
   const planned = await planMdmSeed(io, moduleName);
+  const improve = await recordL4SeedGaps(project, moduleName, planned.gaps);
+  const report = improve ? `${planned.report}${planned.report ? '\n' : ''}${improve}` : planned.report;
   const incoming = withActorRows(planned.datasets, await actorDatasets(io, moduleName));
-  if (!incoming.length) return;
+  if (!incoming.length) return report;
   const ref = seedsRef(moduleName);
   const current = (await io.read(ref)) ?? '';
   const present = new Set(datasetsOf(current).map(dataset => dataset.tableName));
   const missing = incoming.filter(dataset => !present.has(dataset.tableName));
-  if (!missing.length) return;
+  if (!missing.length) return report;
   const datasets = current ? datasetsOf(current) : [];
   datasets.push(...missing);
   await io.write(ref, renderSeeds(project, moduleName, datasets, ownedTableNames(await tablesOf(io, moduleName))));
+  return report;
+}
+
+async function recordL4SeedGaps(project: number, moduleName: string, gaps: readonly { table: string; column: string; mdmId: string; origin: 'l4' | 'platform' }[]): Promise<string> {
+  const l4 = gaps.filter(gap => gap.origin === 'l4');
+  if (l4.length === 0) return '';
+  const byColumn = new Map<string, typeof l4>();
+  for (const gap of l4) {
+    const list = byColumn.get(gap.column) ?? [];
+    list.push(gap);
+    byColumn.set(gap.column, list);
+  }
+  const reason = await recordModuleGaps({
+    project,
+    module: moduleName,
+    gaps: [...byColumn].map(([column, items]) => ({
+      name: `l4Gap.mdmSeed${column.charAt(0).toUpperCase()}${column.slice(1)}`,
+      text: items.map(gap => `${gap.table} ${gap.column} ${gap.mdmId}: NOT NULL column has no value and no default; the row was not seeded.`).join('\n'),
+      evidenceRefs: items.map(gap => gap.table),
+    })),
+  });
+  return reason ? `Improve was not written: ${reason}` : '';
 }
 
 export async function promptAlias(io: EndpointsIo, moduleName: string, tableId: string): Promise<'code' | 'reasoning'> {

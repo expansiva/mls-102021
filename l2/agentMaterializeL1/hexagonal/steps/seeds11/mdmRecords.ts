@@ -5,7 +5,7 @@
 import { adapterDefRefs, parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { readOptional } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
-import { ACTOR_SEED_AT, buildMdmSeedRows, columnsOfRepository, l4ActorsOf, mdmColumnDefaults, stableActorMdmId, stableUuid } from '/_102021_/l2/agentMaterializeL1/helpers/mdmSeedRows.js';
+import { ACTOR_SEED_AT, buildMdmSeedRows, columnsOfRepository, l4ActorsOf, mdmColumnDefaults, mdmStatusDefault, stableActorMdmId, stableUuid, type MdmSeedGap } from '/_102021_/l2/agentMaterializeL1/helpers/mdmSeedRows.js';
 
 export const MDM_SEED_COUNT = 3;
 
@@ -43,6 +43,15 @@ export interface MdmSeedPlan {
   /** Index rows, keyed by the entity the module table points at. */
   rowsByTarget: ReadonlyMap<string, Record<string, unknown>[]>;
   datasets: Array<{ tableName: string; rows: Record<string, unknown>[] }>;
+  /** Rows left out because a NOT NULL column had no value and no default. */
+  gaps: MdmSeedGapReport[];
+  /** One line per gap. Empty when every record was emitted. */
+  report: string;
+}
+
+export interface MdmSeedGapReport extends MdmSeedGap {
+  /** `l4` when the column is a required field of the module ontology that stayed empty. Otherwise the column belongs to the platform. */
+  origin: 'l4' | 'platform';
 }
 
 interface MdmAdapter {
@@ -170,22 +179,27 @@ export async function planMdmSeed(io: EndpointsIo, moduleName: string): Promise<
     }
   }
   const adapters = (await adaptersOf(io, moduleName)).filter(adapter => needed.has(adapter.entityId) && !isPerson(adapter));
-  if (adapters.length === 0) return { targets: [], rowsByTarget: new Map(), datasets: [] };
+  if (adapters.length === 0) return { targets: [], rowsByTarget: new Map(), datasets: [], gaps: [], report: '' };
   const sources = await sourceReader();
   const personIds = await personIdsOf(io, moduleName);
   const defaults = mdmColumnDefaults(sources.ontology);
   const indexColumns = columnsOfRepository(sources.table, 'mdmEntityIndex');
   const documentColumns = columnsOfRepository(sources.table, 'mdmDocumentCache');
   const records = [];
+  const l4Required = new Map<string, Set<string>>();
   const rowsByTarget = new Map<string, Record<string, unknown>[]>();
+  const status = mdmStatusDefault(sources.ontology);
   for (const adapter of adapters) {
     const l4 = (await io.read(`l4/${moduleName}/ontology/${adapter.entityId}.defs.ts`)) ?? '';
     const details = l4 ? detailsFromL4(l4, personIds) : {};
+    const required = requiredLeafNames(l4);
     const tags = [adapter.roleTag, moduleName].filter(tag => tag.length > 0);
     for (let index = 1; index <= MDM_SEED_COUNT; index += 1) {
       const name = `${adapter.entityId} ${index}`;
+      const mdmId = await stableUuid(`${moduleName}:${adapter.entityId}:${index}`);
+      l4Required.set(mdmId, required);
       records.push({
-        mdmId: await stableUuid(`${moduleName}:${adapter.entityId}:${index}`),
+        mdmId,
         subtype: adapter.subtype,
         name,
         tags,
@@ -195,12 +209,19 @@ export async function planMdmSeed(io: EndpointsIo, moduleName: string): Promise<
           createdAt: ACTOR_SEED_AT,
           updatedAt: ACTOR_SEED_AT,
           version: 1,
+          ...(status != null ? { status } : {}),
         },
       });
     }
   }
-  const built = records.length ? buildMdmSeedRows(indexColumns, documentColumns, records, defaults) : [];
-  const indexRows = built.find(item => item.seedFor === 'mdmEntityIndex')?.rows ?? [];
+  const built = records.length
+    ? buildMdmSeedRows(indexColumns, documentColumns, records, defaults)
+    : { datasets: [], gaps: [] };
+  const gaps: MdmSeedGapReport[] = built.gaps.map(gap => ({
+    ...gap,
+    origin: l4Required.get(gap.mdmId)?.has(gap.column) ? 'l4' as const : 'platform' as const,
+  }));
+  const indexRows = built.datasets.find(item => item.seedFor === 'mdmEntityIndex')?.rows ?? [];
   for (const adapter of adapters) {
     const prefix = `${adapter.entityId} `;
     rowsByTarget.set(adapter.entityId, indexRows.filter(row => typeof row.name === 'string' && row.name.startsWith(prefix)));
@@ -208,6 +229,32 @@ export async function planMdmSeed(io: EndpointsIo, moduleName: string): Promise<
   return {
     targets: adapters.map(adapter => adapter.entityId),
     rowsByTarget,
-    datasets: built.map(item => ({ tableName: item.seedFor, rows: item.rows })),
+    datasets: built.datasets.map(item => ({ tableName: item.seedFor, rows: item.rows })),
+    gaps,
+    report: mdmSeedGapReport(gaps),
   };
+}
+
+/** One line per gap: the table, the column and the mdmId. */
+export function mdmSeedGapReport(gaps: readonly MdmSeedGapReport[]): string {
+  return gaps.map(gap => `${gap.table} ${gap.column} ${gap.mdmId}: NOT NULL column has no value and no default; the row was not seeded.`).join('\n');
+}
+
+/** Required leaf names of an l4 ontology. A gap on one of these names is a gap of the l4, not of the platform. */
+function requiredLeafNames(source: string): Set<string> {
+  const names = new Set<string>();
+  let parsed: Record<string, unknown> = {};
+  try { parsed = record(parseDefsText(source)); } catch { return names; }
+  const walk = (node: Record<string, unknown>) => {
+    const fields = record(node.fields);
+    for (const [name, meta] of Object.entries(fields)) {
+      const field = record(meta);
+      if (field.required === true && Object.keys(record(field.fields)).length === 0 && field.collection !== true) names.add(name);
+      if (Object.keys(record(field.fields)).length > 0) walk(field);
+    }
+  };
+  walk(record(record(parsed.record).fields));
+  const details = record(record(record(parsed.record).fields).details);
+  if (Object.keys(details).length > 0) walk(details);
+  return names;
 }

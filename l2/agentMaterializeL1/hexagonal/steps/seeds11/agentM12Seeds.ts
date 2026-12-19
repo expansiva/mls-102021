@@ -25,10 +25,11 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   try {
     await loadStepPrompt('seeds11');
     const io = storEndpointsIo(parsed.project);
-    await writeMdmSeed(io, parsed.project, parsed.module);
+    const mdmReport = await writeMdmSeed(io, parsed.project, parsed.module);
     const work = await seedWork(io, parsed.module);
     let pending = work.filter(item => item.pending).map(item => item.tableId);
     const lines = [`seed calls: ${pending.length}`, ...work.map(item => `${item.tableId} ${item.reason}`), `call ceiling: ${parsed.calls ?? pending.length * SEED_ATTEMPTS}`, `build ${M12_BUILD}`];
+    if (mdmReport) lines.push(mdmReport);
     if (!pending.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([...(await repairList(io, parsed.module)).report.split('\n'), ...lines].join('\n'), 3000))];
     const taskId = context.task?.PK || '';
     for (const name of pending) await releaseLostCall(io, parsed.module, name, taskId);

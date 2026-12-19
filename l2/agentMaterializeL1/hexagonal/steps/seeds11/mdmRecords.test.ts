@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { STAGE_MODULE } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { datasetsOf, seedWork, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
-import { detailsFromL4, planMdmSeed, useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
-import { stableActorMdmId } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
+import { detailsFromL4, mdmSeedGapReport, planMdmSeed, useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
+import { buildMdmSeedRows, mdmStatusDefault, stableActorMdmId } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
 
 const PROJECT = 102096;
 
@@ -125,6 +125,40 @@ void test('d1_495 s5c: an Asset pointed at by a required column gets three stabl
   assert.equal(index[0]?.name, 'Asset 1');
   assert.equal(index[0]?.subtype, 'Asset');
   assert.deepEqual(index[0]?.tags, ['asset', STAGE_MODULE]);
+  const status = mdmStatusDefault(readFileSync(fileURLToPath(new URL('../../../../../../mls-102034/l1/mdm/defs/ontology.ts', import.meta.url)), 'utf8'));
+  assert.equal(status, 'Active');
+  for (const row of index) assert.equal(row.status, status);
+});
+
+test('d1_512 g7: a NOT NULL column with no value stays out of both datasets and is named in the report', () => {
+  const columns = [
+    { name: 'mdmId', nullable: false, postgresType: 'TEXT' },
+    { name: 'name', nullable: false, postgresType: 'TEXT' },
+    { name: 'label', nullable: false, postgresType: 'TEXT' },
+    { name: 'note', nullable: true, postgresType: 'TEXT' },
+    { name: 'code', nullable: false, postgresType: 'TEXT', defaultSql: "''" },
+  ];
+  const dropped = 'dropped-id';
+  const kept = 'kept-id';
+  const built = buildMdmSeedRows(columns, columns, [
+    { mdmId: dropped, subtype: 'Asset', name: 'Dropped', tags: ['a'] },
+    { mdmId: kept, subtype: 'Asset', name: 'Kept', tags: ['a'], extra: { label: 'yes' } },
+  ], new Map());
+  const ids = (seedFor: string) => built.datasets.find(item => item.seedFor === seedFor)?.rows.map(row => row.mdmId) ?? [];
+  assert.deepEqual(ids('mdmEntityIndex'), [kept]);
+  assert.deepEqual(ids('mdmDocumentCache'), [kept]);
+  const row = built.datasets[0].rows[0];
+  assert.equal(row.label, 'yes');
+  assert.equal(row.note, null);
+  assert.equal('code' in row, false);
+  assert.equal(built.gaps.length, 2);
+  for (const gap of built.gaps) {
+    assert.equal(gap.column, 'label');
+    assert.equal(gap.mdmId, dropped);
+  }
+  const report = mdmSeedGapReport(built.gaps.map(gap => ({ ...gap, origin: 'platform' as const })));
+  assert.match(report, /mdmEntityIndex label dropped-id/u);
+  assert.match(report, /mdmDocumentCache label dropped-id/u);
 });
 
 void test('d1_510 s2x: writeMdmSeed marks tables outside the module as test and restores an owned table to initial', async () => {

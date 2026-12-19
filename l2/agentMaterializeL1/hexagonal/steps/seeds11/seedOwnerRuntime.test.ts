@@ -82,6 +82,16 @@ try {
   }
   const index = byName.mdmEntityIndex ?? [];
   const cache = byName.mdmDocumentCache ?? [];
+  const nulls = [];
+  for (const name of names) {
+    const table = definitions.find((item) => item.repositoryName === name);
+    for (const row of byName[name] ?? []) {
+      for (const column of table.columns) {
+        if (column.nullable === true) continue;
+        if (row[column.name] === null) nulls.push(name + '.' + column.name + '=' + row.mdmId);
+      }
+    }
+  }
   const motoristaIds = index
     .filter((row) => row.subtype === 'AssetVehicle')
     .map((row) => {
@@ -90,7 +100,7 @@ try {
       return details ? details.motoristaId ?? null : null;
     });
   const expectedMotorista = await context.stableActorMdmId('manutencaoFrota', 'motorista');
-  process.stdout.write(JSON.stringify({ ok: true, counts, motoristaIds, expectedMotorista }));
+  process.stdout.write(JSON.stringify({ ok: true, counts, motoristaIds, expectedMotorista, nulls }));
 } catch (error) {
   const failed = error;
   process.stdout.write(JSON.stringify({
@@ -119,6 +129,7 @@ try {
         counts?: Record<string, { presentation: number; production: number }>;
         motoristaIds?: Array<string | null>;
         expectedMotorista?: string;
+        nulls?: string[];
       };
       assert.equal(parsed.ok, true, `${moduleId} ${parsed.code ?? ''} ${parsed.message ?? result.stderr ?? ''}`);
       for (const name of ['mdmEntityIndex', 'mdmDocumentCache']) {
@@ -131,6 +142,7 @@ try {
           assert.equal(motoristaId, parsed.expectedMotorista, 'motoristaId of each seeded vehicle');
         }
       }
+      assert.deepEqual(parsed.nulls ?? [], [], `${moduleId} null on a NOT NULL MDM column`);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
