@@ -71,6 +71,15 @@ export function deriveBody(
   };
 }
 
+/** The session actor on the input when the use case declares access. Empty access leaves the input as it is. */
+export function withActorInput<T extends { name: string }>(
+  input: readonly T[],
+  access: readonly unknown[],
+): readonly T[] {
+  if (access.length === 0) return input;
+  return [...input, { name: 'actor', type: 'SessionActor', required: true } as T];
+}
+
 /** The use case def, with the derived fields filled by code. */
 export function renderUsecaseDef(
   project: number,
@@ -86,9 +95,7 @@ export function renderUsecaseDef(
     name,
     description,
     dependencies: derived.dependencies,
-    input: answer.access.length === 0
-      ? answer.input
-      : [...answer.input, { name: 'actor', type: 'SessionActor', required: true }],
+    input: withActorInput(answer.input, answer.access),
     output: answer.output,
     reads: answer.reads,
     writes: answer.writes,
@@ -135,10 +142,15 @@ export function renderNotGeneratedDef(
   return render(project, moduleName, name, definition);
 }
 
-function render(project: number, moduleName: string, name: string, definition: object): RenderedUsecaseDef {
-  const fileName = `${name}.defs.ts`;
+export function render(
+  project: number,
+  moduleName: string,
+  name: string,
+  definition: object,
+  relative = `l1/${moduleName}/${folderFor('usecase').folder}/${name}.defs.ts`,
+): RenderedUsecaseDef {
+  const fileName = relative.slice(relative.lastIndexOf('/') + 1);
   if (!isDefFileName(fileName)) throw new Error(`bodyDerive: bad file name ${fileName}`);
-  const relative = `l1/${moduleName}/${folderFor('usecase').folder}/${fileName}`;
   const content = [
     `/// <mls fileReference="_${project}_/${relative}" enhancement="_blank"/>`,
     '',

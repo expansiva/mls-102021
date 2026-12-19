@@ -5,7 +5,7 @@ import test from 'node:test';
 
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { USECASE_SCHEMA, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
-import { deriveBody, renderNotGeneratedDef, renderUsecaseDef } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.js';
+import { deriveBody, renderNotGeneratedDef, renderUsecaseDef, withActorInput } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.js';
 import type { BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
 
 function wrap(body: unknown): string {
@@ -98,6 +98,15 @@ void test('d1_491 s4b: the rendered def is importable and keeps the key order', 
   assert.equal(refusedErrors[0].category, 'unavailable');
   assert.equal(refusedErrors[0].i18nKey, 'shelf.errors.USECASE_NOT_DEFINED');
   assert.equal(refusedValue.transaction, false);
+});
+
+void test('d1_511 s3a: withActorInput appends the actor only when access is not empty', () => {
+  const input = [{ name: 'id', type: 'string', required: true }];
+  assert.equal(withActorInput(input, []), input);
+  assert.deepEqual(withActorInput(input, [{ actor: 'clerk', how: 'reads' }]), [
+    { name: 'id', type: 'string', required: true },
+    { name: 'actor', type: 'SessionActor', required: true },
+  ]);
 });
 
 void test('d1_511 s2a: access puts actor at the end of the rendered input, and an empty access does not', () => {
