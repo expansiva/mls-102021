@@ -426,6 +426,67 @@ test('d1_512 g6: a touched body ends on newRelease: done and keeps the list', as
   assert.ok(Array.isArray(saved.newRelease?.diff));
 });
 
+test('d1_512 g6b: a throw after a previous done leaves repeat and keeps the report', async () => {
+  const host = installStudio();
+  await seedModule(host.files);
+  const item = { changeId: 'field:Ticket.details.dueDate', kind: 'field', op: 'added', entity: 'Ticket', source: 'ontology/Ticket.defs.ts' };
+  const prior = {
+    list: { create: [{ name: 'readDue' }] },
+    units: [{ name: 'list', gate: 'accepted' }],
+    newRelease: { state: 'done', diff: [item], routes: ['desk.readDue'] },
+  };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify(prior)}\n`);
+  await assert.rejects(
+    () => runNewReleaseStages(PROJECT, MODULE, {
+      executeStage: async (_project, _moduleName, stage) => {
+        if (stage === 2) throw new Error('stage 2 stopped');
+        return { trace: noted(`stage ${stage}`) };
+      },
+      restoreStaleStage: async () => {},
+    }),
+    /stage 2 stopped/,
+  );
+  const saved = stage4Saved(host.files);
+  assert.equal(saved.newRelease?.state, 'repeat');
+  assert.deepEqual(saved.newRelease?.diff, [item]);
+  assert.deepEqual(saved.newRelease?.routes, ['desk.readDue']);
+  assert.equal(saved.list?.create?.[0]?.name, 'readDue');
+  assert.ok(saved.units);
+});
+
+test('d1_512 g6b: a missing l4diff after a previous done leaves repeat', async () => {
+  const host = installStudio();
+  const prior = {
+    list: { create: [{ name: 'readDue' }] },
+    units: [{ name: 'list', gate: 'accepted' }],
+    newRelease: { state: 'done', diff: [{ changeId: 'older' }] },
+  };
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify(prior)}\n`);
+  await assert.rejects(
+    () => runNewReleaseStages(PROJECT, MODULE, releaseHooks({ trace: noted('unused') }, noted('unused'))),
+    /l4diff.json is missing/,
+  );
+  const saved = stage4Saved(host.files);
+  assert.equal(saved.newRelease?.state, 'repeat');
+  assert.deepEqual(saved.newRelease?.diff, [{ changeId: 'older' }]);
+  assert.equal(saved.list?.create?.[0]?.name, 'readDue');
+});
+
+test('d1_512 g6b: a throw with no stage 4 writes only newRelease.state repeat', async () => {
+  const host = installStudio();
+  seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/pool/l1/web`, shortName: 'l4diff', extension: '.json' }, diffFile());
+  await assert.rejects(
+    () => runNewReleaseStages(PROJECT, MODULE, {
+      executeStage: async () => {
+        throw new Error('stage stopped');
+      },
+      restoreStaleStage: async () => {},
+    }),
+    /stage stopped/,
+  );
+  assert.deepEqual(stage4Saved(host.files), { newRelease: { state: 'repeat' } });
+});
+
 test('d1_512 g6: a wait before stage 4 exists writes only newRelease.state', async () => {
   const host = installStudio();
   seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/pool/l1/web`, shortName: 'l4diff', extension: '.json' }, diffFile());

@@ -49,6 +49,7 @@ interface Stage4Report {
 
 /** `/stage <module> newRelease`. Stages 1–3 run by the existing stage command. Stage 4 redoes only the touched bodies. */
 export async function runNewReleaseStages(project: number, moduleName: string, hooks: NewReleaseHooks): Promise<StageOutcome> {
+  await markNewReleaseOpen(project, moduleName);
   const diff = await readDiff(project, moduleName);
   await hooks.executeStage(project, moduleName, 1, true, [], true);
   await hooks.executeStage(project, moduleName, 2, false);
@@ -80,12 +81,21 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
   return finishNewRelease(project, moduleName, { ...outcome, trace: `${outcome.trace} New release touched: ${listed}.` }, 'done');
 }
 
+/** A round that has not reached `done` must not keep a previous `done`. Written before `readDiff`, so a throw still leaves `repeat`. */
+async function markNewReleaseOpen(project: number, moduleName: string): Promise<void> {
+  await writeNewReleaseState(project, moduleName, 'repeat');
+}
+
 /** Last line of every return, and `newRelease.state` on the stage 4 report. Written after the report's other fields. */
 async function finishNewRelease(project: number, moduleName: string, outcome: StageOutcome, state: NewReleaseState): Promise<StageOutcome> {
+  await writeNewReleaseState(project, moduleName, state);
+  return { ...outcome, trace: `${outcome.trace}\nnewRelease: ${state}` };
+}
+
+async function writeNewReleaseState(project: number, moduleName: string, state: NewReleaseState): Promise<void> {
   const current = await readStage4(project, moduleName) ?? {};
   const next = { ...current, newRelease: { ...current.newRelease, state } };
   await writeStored(stage4Info(project, moduleName), `${JSON.stringify(next, null, 2)}\n`);
-  return { ...outcome, trace: `${outcome.trace}\nnewRelease: ${state}` };
 }
 
 function listAccepted(report: Stage4Report | undefined): boolean {
