@@ -117,7 +117,7 @@ export function isStageUsecase(value: unknown): value is StageUsecaseDef {
   return row.artifactType === 'l1Usecase' && row.schemaVersion === STAGE_USECASE_SCHEMA && typeof row.name === 'string';
 }
 
-const HTTP_STATUS = /\b(400|401|403|404|409|422|500|502)\b|status\s*:/u;
+const HTTP_STATUS = /\b(?:statusCode|httpStatus|status)\s*:\s*(?:400|401|403|404|409|422|500|502)\b/u;
 const BUILTIN_TYPES = new Set(['Promise', 'Array', 'Record', 'Partial', 'Readonly', 'Pick', 'Omit', 'string', 'number', 'boolean']);
 
 function camel(name: string): string {
@@ -270,8 +270,8 @@ function jsDocOf(body: string): string | null {
 
 /**
  * The conference of a stage answer, before the compiler.
- * The JSDoc is in English and cites every rule and every gap. A gap throws that error and returns nothing.
- * The body never carries an HTTP status. A write uses the transaction of the context.
+ * The JSDoc is in English and cites every rule and every gap. A gap throws that error.
+ * The body never assigns an HTTP status. A write uses the transaction of the context.
  */
 export function checkStageUsecase(def: StageUsecaseDef, answer: UsecaseAnswer): string[] {
   const errors: string[] = [];
@@ -286,7 +286,6 @@ export function checkStageUsecase(def: StageUsecaseDef, answer: UsecaseAnswer): 
   }
   if (HTTP_STATUS.test(text)) errors.push('a use case returns a business error, never an HTTP status');
   if (def.gaps.length) {
-    if (/\breturn\b/u.test(answer.body)) errors.push('a gap returns the declared error and no partial output');
     for (const gap of def.gaps) {
       if (!answer.body.includes(gap.name)) errors.push(`the gap ${gap.name} does not throw its declared error`);
     }

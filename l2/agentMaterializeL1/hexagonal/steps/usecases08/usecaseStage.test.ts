@@ -171,17 +171,40 @@ void test('d1_495 s1: a JSDoc that misses a rule is refused, and an HTTP status 
   assert.ok(status.some(line => /HTTP status/u.test(line)));
 });
 
-void test('d1_495 s1: a gap throws the declared error and returns nothing', async () => {
+void test('d1_495 s1: a gap throws the declared error', async () => {
   useRealUsecaseCompiler();
   const stored = files();
   withGap(stored);
   const io = memoryIo(stored);
-  const partial = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'HoldTicket', answer(`${GAP_BODY}\nreturn { ticket: { id: input.id, version: 1, title: '' } };`), []);
-  assert.equal(partial.outcome, 'repair');
-  assert.ok(partial.problems.some(line => /partial output/u.test(line)));
   const held = await acceptUsecase(io, PROJECT, STAGE_MODULE, 'HoldTicket', answer(GAP_BODY), []);
   assert.deepEqual(held.problems, [], held.problems.join('\n'));
   assert.match(io.files[`${STAGE_MODULE}/layer_2_application/usecases/HoldTicket.ts`] ?? '', /l4Gap\.shelf/);
+});
+
+void test('d1_508 s1: an entity status passes, an HTTP status is refused, and a conditional gap may return', () => {
+  const portCall = `/**
+ * Reads one ticket by id. It does not change the ticket.
+ */
+const found = await ports.ticket.read_byId({ status: "open" });
+if (!found) throw Object.assign(new Error('Not found.'), { code: 'NOT_FOUND' });
+return { ticket: found };`;
+  assert.deepEqual(checkStageUsecase(stageDef('ReadTicket', {}), answer(portCall)), []);
+  const http = checkStageUsecase(stageDef('ReadTicket', {}), answer(`${READ_BODY}\nreturn { statusCode: 404 };`));
+  assert.ok(http.some(line => /HTTP status/u.test(line)));
+  const gap = stageDef('HoldTicket', {
+    gaps: [{ name: 'l4Gap.shelf', text: 'The shelf limit is not defined.' }],
+  });
+  const branched = `/**
+ * Holds one ticket when the shelf is known. The shelf limit is a gap: l4Gap.shelf.
+ */
+if (!input.shelf) throw Object.assign(new Error('The shelf limit is not defined.'), { code: 'l4Gap.shelf' });
+return { ticket: { id: input.id, version: 1, title: input.title } };`;
+  assert.deepEqual(checkStageUsecase(gap, answer(branched)), []);
+  const missingThrow = checkStageUsecase(gap, answer(`/**
+ * Holds one ticket.
+ */
+return { ticket: { id: input.id, version: 1, title: input.title } };`));
+  assert.ok(missingThrow.some(line => line.includes('l4Gap.shelf') && line.includes('does not throw')));
 });
 
 void test('d1_495 s1: two tsc refusals select reasoning, and the fourth writes the declared error', async () => {
