@@ -50,6 +50,7 @@ import { contractRoutes } from '/_102021_/l2/agentMaterializeL1/steps/tests60/co
 import { exportSignatures, ruleTexts } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
 import { normalizeTestCases, orderCases, renderPageTests } from '/_102021_/l2/agentMaterializeL1/steps/tests60/render.js';
 import { applyPendingArrivals, buildM12Report, summarizeM12Report } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
+import { planModules } from '/_102021_/l2/agentMaterializeL1/agentMaterializeL1.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -170,6 +171,52 @@ void test('the invocation takes scope, target and force as the L22 does', () => 
   assert.equal(parseM12MessageInvocation('@@agentMaterializeL1 {"module":"x"}', PROJECT).kind, 'refusal');
   assert.equal(parseM12MessageInvocation('@@agentMaterializeL1 comandaRestaurante', PROJECT).kind, 'refusal');
   assert.equal(parseM12StepInvocation(JSON.stringify({ project: 1, module: 'x', scope: '', target: '', force: false }), PROJECT).kind, 'refusal');
+});
+
+void test('d1_508 s6b: onlyUnits reopens named units with scope and without refresh', () => {
+  const parsed = parseM12MessageInvocation('@@agentMaterializeL1 {"scope":"m","onlyUnits":["a","p.fn_x"]}', PROJECT);
+  assert.equal(parsed.kind, 'run');
+  if (parsed.kind === 'run') {
+    assert.deepEqual(parsed.onlyUnits, ['a', 'p.fn_x']);
+    assert.equal(parsed.refresh, undefined);
+    assert.equal(parsed.scope, 'm');
+  }
+  for (const bad of ['{"scope":"m","onlyUnits":[]}', '{"scope":"m","onlyUnits":["a b"]}', '{"scope":"m","onlyUnits":["a/b"]}', '{"scope":"m","onlyUnits":["ok",1]}']) {
+    const refused = parseM12MessageInvocation(`@@agentMaterializeL1 ${bad}`, PROJECT);
+    assert.equal(refused.kind, 'refusal', bad);
+    assert.match(refused.kind === 'refusal' ? refused.diagnostic : '', /"onlyUnits" is a non-empty list of unit names/u);
+  }
+  for (const bad of ['{"target":"x","onlyUnits":["a"]}', '{"scope":"m","force":true,"onlyUnits":["a"]}', '{"scope":"m","refresh":true,"onlyUnits":["a"]}', '{"stamp":true,"scope":"m","onlyUnits":["a"]}', '{"report":true,"scope":"m","onlyUnits":["a"]}']) {
+    assert.equal(parseM12MessageInvocation(`@@agentMaterializeL1 ${bad}`, PROJECT).kind, 'refusal', bad);
+  }
+  const refresh = parseM12MessageInvocation('@@agentMaterializeL1 {"scope":"m","refresh":true,"only":"BinAdapter,Crate"}', PROJECT);
+  assert.equal(refresh.kind, 'run');
+  if (refresh.kind === 'run') {
+    assert.equal(refresh.refresh, true);
+    assert.deepEqual(refresh.onlyAdapters, ['BinAdapter']);
+    assert.deepEqual(refresh.onlyUnits, ['Crate']);
+  }
+});
+
+void test('d1_508 s6c: onlyUnits accepts a route key and refuses one the module does not have', async () => {
+  const files = installStor();
+  const moduleName = 'routeKeyMod';
+  const put = (folder: string, shortName: string, content: string): void => {
+    const info = { project: PROJECT, level: 1, folder, shortName, extension: '.defs.ts' };
+    files[keyOf(info)] = fakeFile(info, content);
+  };
+  put(`${moduleName}/layer_1_external`, 'assembly', 'export const definition = {"artifactType":"l1Assembly"} as const;\n');
+  put(`${moduleName}/layer_2_application/usecases`, 'OpenBin', 'export const definition = {"usecaseId":"OpenBin"} as const;\n');
+  put(`${moduleName}/layer_2_application/derived`, 'BinDerived', 'export const definition = {"entityId":"Bin"} as const;\n');
+  const page = { page: 'desk', routes: [{ route: 'desk.read', function: 'desk_readTicket', contract: 'c', needs: [], usecases: ['OpenBin'] }] };
+  put(`${moduleName}/layer_1_external/http_controllers`, 'desk', `export const definition = ${JSON.stringify(page)} as const;\n`);
+  const request = { scope: moduleName, target: '', force: false };
+  assert.equal((await planModules(PROJECT, { ...request, onlyUnits: ['desk.desk_readTicket'] })).refusal, '');
+  assert.equal((await planModules(PROJECT, { ...request, onlyUnits: ['OpenBin'] })).refusal, '');
+  assert.equal((await planModules(PROJECT, { ...request, onlyUnits: ['Bin'] })).refusal, '');
+  const missing = await planModules(PROJECT, { ...request, onlyUnits: ['desk.naoExiste'] });
+  assert.equal(missing.refusal, 'only names a unit the module does not have: desk.naoExiste');
+  assert.equal(missing.modules.length, 0);
 });
 
 void test('refs read in every form the emitters pass', () => {

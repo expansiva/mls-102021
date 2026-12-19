@@ -20,6 +20,8 @@ import { M12_AGENT_NAME, M12_BUILD, M12_LAYERS, M12_HELP, buildM12PlannedSteps, 
 import { addM12Step, m12Result, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { EMITTER_TARGET_FORMS, emitterTargetLayer, loadModuleUnits, registersModule, requestModules, selectUnits, selectedLayers, storEntries, type M12StorEntry, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { readOptional } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
+import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
+import { loadRoutes } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
 import { orphanOfTarget, type M12Orphan } from '/_102021_/l2/agentMaterializeL1/helpers/m12Orphans.js';
 import { stampScope } from '/_102021_/l2/agentMaterializeL1/helpers/m12Stamp.js';
 import { pendingModelWork, pendingScope, pendingText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Pending.js';
@@ -142,7 +144,7 @@ export async function planModules(project: number, request: M12Request): Promise
   return { modules, refusal: '' };
 }
 
-/** Derived entity ids and use case ids of one module, read from the defs. */
+/** Derived entity ids, use case ids and route keys (`page.function`) of one module, read from the defs. */
 async function unitNames(project: number, moduleName: string, entries: readonly M12StorEntry[]): Promise<Set<string>> {
   const names = new Set<string>();
   for (const file of entries) {
@@ -155,6 +157,7 @@ async function unitNames(project: number, moduleName: string, entries: readonly 
     if (id) names.add(id[1]);
     else if (derived) names.add(file.shortName.slice(0, -'Derived'.length));
   }
+  for (const name of (await loadRoutes(storEndpointsIo(project), moduleName)).keys()) names.add(name);
   return names;
 }
 
