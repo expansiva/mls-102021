@@ -72,12 +72,12 @@ export function deriveBody(
 }
 
 /** The session actor on the input when the use case declares access. Empty access leaves the input as it is. */
-export function withActorInput<T extends { name: string }>(
-  input: readonly T[],
+export function withActorInput(
+  input: readonly UsecaseAnswer['input'][number][],
   access: readonly unknown[],
-): readonly T[] {
+): readonly UsecaseAnswer['input'][number][] {
   if (access.length === 0) return input;
-  return [...input, { name: 'actor', type: 'SessionActor', required: true } as T];
+  return [...input, { name: 'actor', type: 'SessionActor', required: true }];
 }
 
 /** The use case def, with the derived fields filled by code. */
