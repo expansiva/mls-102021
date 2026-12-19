@@ -356,3 +356,17 @@ void test('d1_495 s1: a field name with dots becomes a nested type, and an objec
   assert.equal(source.includes('details.ext'), false);
   assert.throws(() => emitStageUsecaseFile(stageDef('clash', { input: [{ name: 'a', type: 'string', required: true }, { name: 'a.b', type: 'string', required: true }] }), PROJECT, STAGE_MODULE, '', ''), /both a value and the start of a path/u);
 });
+
+void test('d1_512 g2: an optional nullable input is emitted as T | null and only the entity is imported', () => {
+  const source = emitStageUsecaseFile(stageDef('clearLink', {
+    input: [
+      { name: 'campo', type: 'string | null', required: false },
+      { name: 'row', type: 'Ticket | null', required: false },
+    ],
+    output: [{ name: 'ok', type: 'boolean', required: true }],
+  }), PROJECT, STAGE_MODULE, '  return { ok: true };', '');
+  assert.match(source, /campo\?: string \| null;/u);
+  assert.match(source, /import type \{ Ticket \} from /u);
+  assert.equal(source.includes('import type { null'), false);
+  assert.equal(source.includes('string | null }'), false);
+});

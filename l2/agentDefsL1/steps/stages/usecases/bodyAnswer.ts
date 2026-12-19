@@ -25,7 +25,7 @@ const describedField = {
   ...fieldSchema,
   properties: {
     name: { ...fieldSchema.properties.name, description: 'Field name. A dotted path makes a nested object.' },
-    type: { ...fieldSchema.properties.type, description: 'string, number, boolean, an entity name, or an entity name followed by [] for a list.' },
+    type: { ...fieldSchema.properties.type, description: 'string, number, boolean, an entity name, or an entity name followed by [] for a list. A field may end in ` | null`.' },
     required: { ...fieldSchema.properties.required, description: 'false makes the field optional in the generated type.' },
   },
 };

@@ -101,8 +101,10 @@ function checkWrite(
 }
 
 function checkType(facts: BodyGateFacts, name: string, type: string, errors: string[]): void {
-  if (SCALAR.has(type)) return;
-  const entity = type.endsWith('[]') ? type.slice(0, -2) : type;
+  const normalized = type.replace(/\s+/gu, ' ').trim();
+  const base = normalized.endsWith(' | null') ? normalized.slice(0, -' | null'.length) : normalized;
+  if (SCALAR.has(base)) return;
+  const entity = base.endsWith('[]') ? base.slice(0, -2) : base;
   if (!facts.entityIds.includes(entity)) {
     errors.push(`type ${name}: ${type} is not a scalar or an entity`);
   }

@@ -314,6 +314,7 @@ void test('d1_477 s1c: the file of a use case is joined by code: the head (impor
   const placed = emitUsecaseFile(USECASES.get('PlaceOrder')!, { body: 'return { order: { id: "x" } };', helpers: '' }, PROJECT, MODULE);
   assert.match(placed, /tags\?: Array<string>;/u);
   assert.match(placed, /note\?: string \| null;/u);
+  assert.match(endpointText(), /nullable: \["note"\]/u);
   assert.match(placed, /price\?: string;/u, 'the money of the platform is a decimal text');
   assert.match(emitUsecaseFile(USECASES.get('AuditOrder')!, { body: 'return { ok: true };', helpers: '' }, PROJECT, MODULE), /extra\?: unknown;/u);
 });

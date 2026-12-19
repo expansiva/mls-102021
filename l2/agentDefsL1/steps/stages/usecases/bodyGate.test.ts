@@ -220,6 +220,23 @@ test('the body prompt states the s7a rules and the L4 gap rule, and not output r
   assert.match(prompt, /The code adds `actor` \(the session actor\) to the input of every use case that has `access`/u);
   assert.match(prompt, /reads the actor at `input\.actor`/u);
   assert.equal(prompt.includes('A derived field in `output` is `required: false`'), false);
+  assert.match(prompt, /When the L2 contract of the route declares a field with `\| null` to clear the stored value, the input field uses ` \| null`/u);
+});
+
+test('d1_512 g2: T | null is accepted on input and output, and any other union is refused', () => {
+  const base = facts();
+  for (const type of ['string | null', 'number | null', 'Ticket | null', 'Ticket[] | null', '  boolean   |   null  ']) {
+    assert.deepEqual(checkUsecaseBody(base, answer({
+      input: [{ name: 'value', type, required: false }],
+      output: [{ name: 'value', type, required: false }],
+    })), [], type);
+  }
+  for (const type of ['foo | null', 'null | string', 'string | number', 'string | undefined', 'null']) {
+    const refused = checkUsecaseBody(base, answer({ output: [{ name: 'value', type, required: true }] }));
+    assert.ok(refused.some(line => line.includes('is not a scalar or an entity')), `${type}: ${refused.join('; ')}`);
+  }
+  const described = WRITE_STAGE_USECASE_PARAMETERS.properties.input.items.properties.type.description;
+  assert.match(described, /may end in ` \| null`/u);
 });
 
 test('s8 B: an output matches an optional leaf by the full name or the last segment', () => {

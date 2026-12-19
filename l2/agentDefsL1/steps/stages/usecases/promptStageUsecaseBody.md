@@ -23,4 +23,6 @@ Decide a gap from the L4 alone. A note in a route need that something is pending
 
 No `input` is an HTTP shape: `page`, `pageSize`, `hasMore`, `offset` or `items`. An update takes the `version` of the record it changes, for optimistic concurrency.
 
+When the L2 contract of the route declares a field with `| null` to clear the stored value, the input field uses ` | null`, and the port, which already accepts null, receives `null`.
+
 Every list is present. An unused list is `[]`.
