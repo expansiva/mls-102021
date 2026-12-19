@@ -14,7 +14,7 @@ import { routeAccess } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { infoOfModuleRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
-import { acceptRoute, contractImport, gateCall, openRun, promptAlias, promptFor, routePackageText, routeWork, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { acceptRoute, contractImport, gateCall, openRun, prepareDeclarations, promptAlias, promptFor, routePackageText, routeWork, useDeclarationBuilder, useRealDeclarationBuilder, useRealRouteCompiler, useRouteCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('routes10', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
@@ -363,6 +363,58 @@ void test('d1_497 s7d: two paid answers of 0.01 and 0.02 under a ceiling of 0.02
   assert.equal(run.stoppedBy, 'cost');
   assert.equal(await gateCall(io, STAGE_MODULE, 'task-cost'), 'cost');
   useRealRouteCompiler();
+});
+
+void test('d1_506 s3: a route whose use case has no .ts is written with the declared body', async () => {
+  useDeclarationBuilder(input => input.usecases.map(file => ({ rel: file.rel.replace(/\.ts$/u, '.d.ts'), dts: 'export {};\n' })));
+  const stored = files();
+  delete stored[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`];
+  const io = memoryIo(stored);
+  await prepareDeclarations(io, PROJECT, STAGE_MODULE);
+  const page = io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] ?? '';
+  assert.match(page, /function desk_saveTicket\(/);
+  assert.match(page, /throw new AppError\(/);
+  assert.match(page, /route desk_saveTicket was not generated/);
+  const unit = JSON.parse(io.files[`${STAGE_MODULE}/pipeline/agentMaterializeL1/routes/desk--desk_saveTicket.json`] ?? '{}') as { status: string; body: string; reportNote: string };
+  assert.equal(unit.status, 'accepted');
+  assert.equal(unit.body, '  throw new AppError("NOT_FOUND", "route desk_saveTicket was not generated", STATUS.unavailable);');
+  assert.match(unit.reportNote, /^notGenerated: desk\.desk_saveTicket: use case SaveTicket not generated/u);
+  const work = await routeWork(io, STAGE_MODULE);
+  assert.equal(work.find(row => row.name === 'desk.desk_saveTicket')?.pending, false);
+  useRealDeclarationBuilder();
+});
+
+void test('d1_506 s3: a notGenerated record whose function is absent returns to pending', async () => {
+  useDeclarationBuilder(input => input.usecases.map(file => ({ rel: file.rel.replace(/\.ts$/u, '.d.ts'), dts: 'export {};\n' })));
+  const stored = files();
+  delete stored[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`];
+  const io = memoryIo(stored);
+  await prepareDeclarations(io, PROJECT, STAGE_MODULE);
+  delete io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`];
+  const work = await routeWork(io, STAGE_MODULE);
+  assert.equal(work.find(row => row.name === 'desk.desk_saveTicket')?.pending, true);
+  assert.equal(work.find(row => row.name === 'desk.desk_saveTicket')?.reason, 'pending');
+  useRealDeclarationBuilder();
+});
+
+void test('d1_506 s3: an accepted route whose function is on the page stays kept', async () => {
+  useDeclarationBuilder(input => input.usecases.map(file => ({ rel: file.rel.replace(/\.ts$/u, '.d.ts'), dts: 'export {};\n' })));
+  useRealRouteCompiler();
+  const stored = files();
+  delete stored[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`];
+  const io = memoryIo(stored);
+  await prepareDeclarations(io, PROJECT, STAGE_MODULE);
+  const list = await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(READ_BODY));
+  assert.equal(list.outcome, 'accepted');
+  const page = io.files[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`] ?? '';
+  assert.match(page, /function desk_readTicket\(/);
+  assert.match(page, /function desk_saveTicket\(/);
+  const work = await routeWork(io, STAGE_MODULE);
+  const kept = work.find(item => item.name === 'desk.desk_readTicket');
+  assert.equal(kept?.pending, false);
+  assert.equal(kept?.reason, 'kept: file exists');
+  assert.equal(work.find(item => item.name === 'desk.desk_saveTicket')?.pending, false);
+  useRealDeclarationBuilder();
 });
 
 void test('d1_497 s7a: contractImport does not duplicate the project prefix', () => {

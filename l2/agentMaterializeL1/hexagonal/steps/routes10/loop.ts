@@ -114,7 +114,7 @@ async function readUnit(io: EndpointsIo, moduleName: string, name: string, hash:
   return { defHash: hash, calls: 0, attempts: 0, status: 'pending', problems: [], body: '', note: '' };
 }
 
-/** What the round asks. A route whose function is already in the page file, and whose record is accepted, is kept. */
+/** What the round asks. Kept and notGenerated both require `function <name>(` in the page file. */
 export async function routeWork(io: EndpointsIo, moduleName: string): Promise<RouteWork[]> {
   const routes = await loadRoutes(io, moduleName);
   const rows: RouteWork[] = [];
@@ -122,9 +122,10 @@ export async function routeWork(io: EndpointsIo, moduleName: string): Promise<Ro
     const unit = await readUnit(io, moduleName, name, loaded.hash);
     const page = (await io.read(pageRef(moduleName, loaded.page))) ?? '';
     const present = page.includes(`function ${loaded.route.function}(`);
-    if (unit.reportNote?.startsWith('notGenerated:')) rows.push({ name, pending: false, reason: unit.reportNote });
+    const noted = unit.reportNote?.startsWith('notGenerated:') === true;
+    if (present && noted) rows.push({ name, pending: false, reason: unit.reportNote ?? '' });
     else if (present && unit.status === 'accepted') rows.push({ name, pending: false, reason: 'kept: file exists' });
-    else if (unit.status === 'failed') rows.push({ name, pending: false, reason: 'failed: not asked again' });
+    else if (unit.status === 'failed' && !noted) rows.push({ name, pending: false, reason: 'failed: not asked again' });
     else rows.push({ name, pending: true, reason: 'pending' });
   }
   return rows;
@@ -193,7 +194,7 @@ export async function routePackageText(io: EndpointsIo, moduleName: string, name
   return packageOf(io, moduleName, loaded);
 }
 
-async function pageSource(io: EndpointsIo, project: number, moduleName: string, page: string, extra: PageRouteEmit | null): Promise<string> {
+async function pageSource(io: EndpointsIo, project: number, moduleName: string, page: string, extras: ReadonlyMap<string, PageRouteEmit> | null): Promise<string> {
   const routes = await loadRoutes(io, moduleName);
   const bodies: PageRouteEmit[] = [];
   let contract = '';
@@ -203,7 +204,8 @@ async function pageSource(io: EndpointsIo, project: number, moduleName: string, 
     const authority = (await io.read(`${moduleName}/layer_1_external/auth/authorityMap.defs.ts`)) ?? '';
     const contractText = await readContractText(io, loaded.route.contract);
     const access = routeAccess(contractText, loaded.route.route, authority);
-    if (extra && loaded.route.function === extra.functionName) {
+    const extra = extras?.get(loaded.route.function);
+    if (extra) {
       bodies.push({ ...extra, access });
       continue;
     }
@@ -274,7 +276,7 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
         usecases: [],
         access: { actors: [], grants: [] },
       };
-      await io.write(pageRef(moduleName, loaded.page), await pageSource(io, project, moduleName, loaded.page, fallback));
+      await io.write(pageRef(moduleName, loaded.page), await pageSource(io, project, moduleName, loaded.page, new Map([[fallback.functionName, fallback]])));
       await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems, reportNote, body: fallback.body, note: reportNote });
       return { outcome: 'accepted', problems: [reportNote] };
     }
@@ -294,7 +296,7 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
     usecases: calledUsecases(answer.body, loaded.route.usecases),
     access: { actors: [], grants: [] },
   };
-  const source = await pageSource(io, project, moduleName, loaded.page, emit);
+  const source = await pageSource(io, project, moduleName, loaded.page, new Map([[emit.functionName, emit]]));
   const errors = compiler({ project, moduleName, usecaseRel: `layer_1_external/http_controllers/${loaded.page}.ts`, source, siblings: await siblingFiles(io, moduleName) });
   if (errors) {
     const compileAttempts = (base.compileAttempts ?? 0) + 1;
@@ -304,7 +306,7 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
       const phrase = `route ${loaded.route.function} was not generated`;
       const reportNote = `notGenerated: ${name}: ${problems.join(' ')}`;
       const fallback: PageRouteEmit = { ...emit, body: declaredBody(code, phrase), usecases: [] };
-      await io.write(pageRef(moduleName, loaded.page), await pageSource(io, project, moduleName, loaded.page, fallback));
+      await io.write(pageRef(moduleName, loaded.page), await pageSource(io, project, moduleName, loaded.page, new Map([[fallback.functionName, fallback]])));
       await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems, compileAttempts, reportNote, body: fallback.body, note: reportNote });
       return { outcome: 'accepted', problems: [reportNote] };
     }
@@ -484,12 +486,36 @@ export async function prepareDeclarations(io: EndpointsIo, project: number, modu
     else usecases.push({ rel, text });
   }
   const routes = await loadRoutes(io, moduleName);
+  const declared: Array<{ page: string; emit: PageRouteEmit }> = [];
+  const code = (await errorCodes(io, moduleName))[0] ?? 'ROUTE_NOT_DEFINED';
   for (const [routeName, loaded] of routes) {
     const absent = loaded.route.usecases.filter(name => missing.has(name));
     if (!absent.length) continue;
     const reason = absent.map(name => `use case ${name} not generated`).join('; ');
+    const phrase = `route ${loaded.route.function} was not generated`;
+    const reportNote = `notGenerated: ${routeName}: ${reason}`;
+    const body = declaredBody(code, phrase);
     const unit = await readUnit(io, moduleName, routeName, loaded.hash);
-    await writeJson(io, unitRef(moduleName, routeName), { ...unit, status: 'failed', problems: [reason], reportNote: `notGenerated: ${routeName}: ${reason}`, body: '' });
+    await writeJson(io, unitRef(moduleName, routeName), { ...unit, status: 'accepted', problems: [reason], reportNote, body, note: reportNote });
+    declared.push({
+      page: loaded.page,
+      emit: {
+        route: loaded.route.route,
+        functionName: loaded.route.function,
+        body,
+        usecases: [],
+        access: { actors: [], grants: [] },
+      },
+    });
+  }
+  const byPage = new Map<string, Map<string, PageRouteEmit>>();
+  for (const item of declared) {
+    const extras = byPage.get(item.page) ?? new Map<string, PageRouteEmit>();
+    extras.set(item.emit.functionName, item.emit);
+    byPage.set(item.page, extras);
+  }
+  for (const [page, extras] of byPage) {
+    await io.write(pageRef(moduleName, page), await pageSource(io, project, moduleName, page, extras));
   }
   if (usecases.length) {
     const siblings = (await siblingFiles(io, moduleName)).filter(file => !file.rel.startsWith('.'));
