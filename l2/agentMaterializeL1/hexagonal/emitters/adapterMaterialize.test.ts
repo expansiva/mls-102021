@@ -1549,3 +1549,71 @@ test('d1_495 s7: a stage port adapter imports the domain type, not Record from t
   assert.equal(joined.source.includes('TicketRecord'), false);
 });
 
+test('d1_504: a literal field-map leaf and a scalar list outside it compile', () => {
+  const entity = 'Supplier';
+  const portSource = [
+    'export interface SupplierRecord {',
+    '  id: string;',
+    '  version: number;',
+    '  details: {',
+    '    identification: {',
+    '      docType: "CNPJ";',
+    '      name: string;',
+    '      tags: string[];',
+    '      rank?: "A" | "B";',
+    '      labels?: string[];',
+    '    };',
+    '  };',
+    '}',
+    'export interface SupplierPort {',
+    '  read_byId(mdmId: string): Promise<SupplierRecord | null>;',
+    '}',
+    '',
+  ].join('\n');
+  const fn: AdapterFunction = {
+    capability: 'read.byId',
+    function: 'read_byId',
+    params: [{ name: 'mdmId', type: 'string' }],
+    returns: 'SupplierRecord | null',
+    catalog: 'read one supplier',
+    writes: [],
+  };
+  const adapter: L1AdapterDef = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: `${entity}Adapter`,
+    moduleName: 'vendor',
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: entity,
+      family: 'mdm',
+      source: 'l4/vendor/ontology/Supplier.defs.ts',
+      binding: { kind: 'mdm' },
+      roleTag: 'vendor.Supplier',
+      subtype: 'Company',
+      functions: [fn],
+      fieldMap: [
+        { from: 'identification.docType', to: 'identification.docType', required: true, type: 'string' },
+        { from: 'identification.name', to: 'identification.name', required: true, type: 'string' },
+        { from: 'identification.rank', to: 'identification.rank', required: false, type: 'string' },
+      ],
+    },
+  };
+  const body = `${methodHead(fn, 'SupplierRecord')} {\n  const [found] = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  if (!found) return null;\n  return this.fromMdm(found);\n}`;
+  const joined = joinAdapter(adapter, new Map([[fn.function, body]]), 102099, new Map([[entity, portSource]]));
+  assert.ok('source' in joined);
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-literal-list-'));
+  mkdirSync(path.join(dir, 'layer_2_application/ports'), { recursive: true });
+  mkdirSync(path.join(dir, 'layer_1_external/adapters'), { recursive: true });
+  writeFileSync(path.join(dir, 'layer_2_application/ports/SupplierPort.ts'), portSource);
+  writeFileSync(path.join(dir, 'layer_1_external/adapters/SupplierAdapter.ts'), joined.source);
+  assert.equal(typecheckStrict(dir), '');
+  rmSync(dir, { recursive: true, force: true });
+  assert.match(joined.source, /identification_docType === 'CNPJ' \? identification_docType : this\.missing\(/u);
+  assert.match(joined.source, /\.\.\.\(identification_rank === 'A' \|\| identification_rank === 'B' \? \{ rank: identification_rank \} : \{\}\)/u);
+  assert.match(joined.source, /tags: Array\.isArray\(extra_identification_tags\) \? extra_identification_tags\.filter\(\(item\): item is string => typeof item === 'string'\) : this\.missing\('tags'\)/u);
+  assert.match(joined.source, /labels: Array\.isArray\(extra_identification_labels\) \? extra_identification_labels\.filter\(\(item\): item is string => typeof item === 'string'\) : undefined/u);
+});
+

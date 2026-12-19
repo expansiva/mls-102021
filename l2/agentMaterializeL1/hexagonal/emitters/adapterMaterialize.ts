@@ -932,6 +932,8 @@ interface PortLeaf {
   /** String-literal union, one literal, or `string` / `number` / `boolean`. */
   literals: string[] | null;
   scalar: 'string' | 'number' | 'boolean' | null;
+  /** `string[]` / `number[]` / `boolean[]`. Nested and `unknown[]` stay out. */
+  list: 'string' | 'number' | 'boolean' | null;
 }
 
 function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMapEntry[], portSource: string, subtype: string): string {
@@ -941,11 +943,13 @@ function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMap
   const covered = new Set<string>();
   for (const [group, items] of groups) {
     lines.push(`      ${group}: {`);
+    const leaves = portLeaves(portSource, entity, group);
     for (const entry of items) {
       const local = localName(entry);
+      const leafName = entry.from.slice(entry.from.lastIndexOf('.') + 1);
       locals.push(`  const ${local} = ${readSource(entry)};`);
-      lines.push(`        ${readAssign(entry, local, entity, group)}`);
-      covered.add(`${group}.${entry.from.slice(entry.from.lastIndexOf('.') + 1)}`);
+      lines.push(`        ${readAssign(entry, local, entity, group, leaves.find(leaf => leaf.name === leafName))}`);
+      covered.add(`${group}.${leafName}`);
     }
     for (const leaf of portLeaves(portSource, entity, group)) {
       if (covered.has(`${group}.${leaf.name}`)) continue;
@@ -979,6 +983,11 @@ function unreadLeaf(leaf: PortLeaf, subtype: string, locals: string[], group: st
   }
   const local = `extra_${group}_${leaf.name}`;
   locals.push(`  const ${local} = this.mdmBlock(this.mdmKey(flat, ${quote(group)})).${leaf.name};`);
+  if (leaf.list) {
+    const kept = `Array.isArray(${local}) ? ${local}.filter((item): item is ${leaf.list} => typeof item === '${leaf.list}')`;
+    const fallback = leaf.optional ? 'undefined' : `this.missing(${quote(leaf.name)})`;
+    return `${leaf.name}: ${kept} : ${fallback},`;
+  }
   if (leaf.optional) return `${leaf.name}: (typeof ${local} === '${leaf.scalar ?? 'string'}' ? ${local} : null) ?? undefined,`;
   return `${leaf.name}: typeof ${local} === '${leaf.scalar ?? 'string'}' ? ${local} : this.missing(${quote(leaf.name)}),`;
 }
@@ -1037,9 +1046,11 @@ function leavesOf(inner: string): PortLeaf[] {
       if (match) {
         const type = (match[3] ?? '').trim();
         if (!compoundLeafType(type)) {
-          const literals = [...type.matchAll(/"([^"]+)"/gu)].map(item => item[1] ?? '');
-          const scalar = type === 'string' ? 'string' : type === 'number' ? 'number' : type === 'boolean' ? 'boolean' : null;
-          leaves.push({ name: match[1] ?? '', optional: match[2] === '?', literals: literals.length > 0 ? literals : null, scalar });
+          const listMatch = /^(string|number|boolean)\[\]$/u.exec(type);
+          const list = listMatch?.[1] === 'string' || listMatch?.[1] === 'number' || listMatch?.[1] === 'boolean' ? listMatch[1] : null;
+          const literals = list ? [] : [...type.matchAll(/"([^"]+)"/gu)].map(item => item[1] ?? '');
+          const scalar = list ? null : type === 'string' ? 'string' : type === 'number' ? 'number' : type === 'boolean' ? 'boolean' : null;
+          leaves.push({ name: match[1] ?? '', optional: match[2] === '?', literals: literals.length > 0 ? literals : null, scalar, list });
         }
       }
     }
@@ -1085,9 +1096,10 @@ function readSource(entry: MdmFieldMapEntry): string {
   return `this.mdmBlock(this.mdmKey(flat, ${quote(group)})).${leaf}`;
 }
 
-function readAssign(entry: MdmFieldMapEntry, local: string, entity: string, group: string): string {
+function readAssign(entry: MdmFieldMapEntry, local: string, entity: string, group: string, portLeaf: PortLeaf | undefined): string {
   const leaf = entry.from.slice(entry.from.lastIndexOf('.') + 1);
-  const check = guard(local, entry.type);
+  const literals = entry.type === 'string' ? portLeaf?.literals ?? null : null;
+  const check = guard(local, entry.type, literals);
   const compound = entry.type === 'list' || entry.type === 'object';
   const model = `NonNullable<NonNullable<${rowTypeName(entity, false)}['details']>['${group}']>['${leaf}']`;
   const value = compound ? `${local} as ${model}` : local;
@@ -1102,7 +1114,10 @@ function quote(value: string): string {
   return `'${value.replace(/\\/gu, '\\\\').replace(/'/gu, "\\'")}'`;
 }
 
-function guard(source: string, type: MdmFieldMapEntry['type']): string {
+function guard(source: string, type: MdmFieldMapEntry['type'], literals: string[] | null = null): string {
+  if (type === 'string' && literals && literals.length > 0) {
+    return literals.map(value => `${source} === ${quote(value)}`).join(' || ');
+  }
   if (type === 'number') return `typeof ${source} === 'number'`;
   if (type === 'boolean') return `typeof ${source} === 'boolean'`;
   if (type === 'list') return `Array.isArray(${source})`;
