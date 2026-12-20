@@ -185,14 +185,25 @@ export interface M12SmokeState {
   blocks: SmokeBlock[];
 }
 
-/** What finalize80 makes of `smoke.json` and the hash of the module now. */
-export function smokeState(file: SmokeFile | null, inputsHash: string): M12SmokeState {
+/** Planned routes for an old `smoke.json` that has no `plannedRoutes`. `undefined`: the count is not known. */
+function emptyDetail(planned: number | undefined, cause: string | undefined): string {
+  const why = cause?.trim();
+  if (planned === undefined) return 'smoke executed 0 routes, and the planned count is unknown';
+  const line = `smoke executed 0 of ${planned} routes`;
+  return why ? `${line}: ${why}` : line;
+}
+
+/**
+ * What finalize80 makes of `smoke.json` and the hash of the module now.
+ * `knownRoutes` is the module's route count when the file has no `plannedRoutes` (0: the module has none).
+ */
+export function smokeState(file: SmokeFile | null, inputsHash: string, knownRoutes?: number): M12SmokeState {
   if (!file || file.schemaVersion !== M12_SMOKE_VERSION) return { ok: false, code: 'SMOKE_PENDING', detail: 'There is no smoke result for this module: run `smokeCli <module> <repository> --write`.', blocks: [] };
   if (file.inputsHash !== inputsHash) return { ok: false, code: 'SMOKE_STALE', detail: `The module changed after its smoke (${file.createdAt}): run the smoke again.`, blocks: [] };
-  const planned = file.plannedRoutes ?? 0;
   const recorded = file.blocks.some(item => item.kind === 'empty');
-  const blocks = !recorded && planned > 0 && file.counts.executed === 0
-    ? [...file.blocks, { kind: 'empty' as const, key: 'smoke', detail: file.cause?.trim() ? `smoke executed 0 of ${planned} routes: ${file.cause.trim()}` : `smoke executed 0 of ${planned} routes` }]
+  const planned = typeof file.plannedRoutes === 'number' ? file.plannedRoutes : knownRoutes;
+  const blocks = !recorded && file.counts.executed === 0 && planned !== 0
+    ? [...file.blocks, { kind: 'empty' as const, key: 'smoke', detail: emptyDetail(planned, file.cause) }]
     : file.blocks;
   if (blocks.length > 0) return { ok: false, code: 'SMOKE_BLOCKED', detail: `${blocks.length} case(s) block: ${blocks.slice(0, 5).map(item => `${item.key} (${item.kind}: ${item.detail})`).join('; ')}`, blocks };
   return { ok: true, code: '', detail: file.against ? `compared against ${file.against}` : 'no earlier smoke: criteria 1 to 3 only', blocks: [] };

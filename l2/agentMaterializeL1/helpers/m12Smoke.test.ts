@@ -154,6 +154,30 @@ void test('d1_513: zero executed cases with planned routes blocks; some executed
   assert.deepEqual(absent.blocks, []);
 });
 
+const oldCounts = { routes: 0, executed: 0, ok: 0, refused: 0, failed: 0, error: 0, skipped: 0, outsideType: 0 };
+
+void test('d1_513 s1a2: an old smoke.json without plannedRoutes blocks from the module count, or as unknown', () => {
+  const old = fileOf({ counts: oldCounts });
+  delete old.plannedRoutes;
+  const known = smokeState(old, 'h1', 18);
+  assert.equal(known.code, 'SMOKE_BLOCKED');
+  assert.equal(known.blocks[0]?.kind, 'empty');
+  assert.match(known.detail, /smoke executed 0 of 18 routes/u);
+  const unknown = smokeState(old, 'h1');
+  assert.equal(unknown.code, 'SMOKE_BLOCKED');
+  assert.match(unknown.detail, /smoke executed 0 routes, and the planned count is unknown/u);
+  const ran = smokeState(fileOf({ counts: { ...oldCounts, executed: 3, ok: 3 } }), 'h1');
+  assert.equal(ran.ok, true);
+  assert.equal(ran.code, '');
+  const filed = smokeState(fileOf({ counts: oldCounts, plannedRoutes: 18, cause: 'no controllers in the module' }), 'h1', 4);
+  assert.match(filed.detail, /smoke executed 0 of 18 routes/u);
+  assert.match(filed.detail, /no controllers in the module/u);
+  assert.equal(filed.detail.includes('4'), false);
+  const none = smokeState(old, 'h1', 0);
+  assert.equal(none.ok, true);
+  assert.equal(none.code, '');
+});
+
 void test('d1_513: a smoke.json with 0 of N routes, read from disk, is blocked and not complete', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'smoke-empty-'));
   const rel = path.join(dir, 'smoke.json');
