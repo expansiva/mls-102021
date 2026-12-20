@@ -10,6 +10,7 @@ import ts from 'typescript';
 
 import { catalogOperations } from '/_102021_/l2/agentMaterializeL1/emitters/connectionCatalog.js';
 import type { SmokeDeclaredGap, SmokeSeedDeclaration } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
+import { layoutOf } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeLayout.js';
 import { moduleAdapterIds } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokePort.js';
 import { hasUnresolved, sampleOf, typeNodeOf, typeTableOf, type TypeTable } from '/_102021_/l2/agentMaterializeL1/testing/smoke/typeModel.js';
 
@@ -113,7 +114,7 @@ function contractMembers(source: string, interfacePattern: RegExp): Array<{ rout
 /** The entities of the output tree of each route of the request service def (`entity`, `list`, `related` nodes), first one first. */
 function outputEntities(tree: string, module: string, pageId: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  const text = readIf(path.join(tree, 'l1', module, 'layer_2_application', 'requests', `${pageId}.defs.ts`));
+  const text = readIf(path.join(tree, 'l1', module, layoutOf(tree, module).requestsDir, `${pageId}.defs.ts`));
   const match = text ? /=\s*(\{[\s\S]*\})\s*as const/u.exec(text) : null;
   if (!match) return out;
   try {
@@ -137,7 +138,7 @@ export function entityOfIdParam(name: string, entities: readonly string[]): stri
 /** The params of the request service def that point at a stored record: `{ name → 'Entity.field' }` per route. */
 function seedTargets(tree: string, module: string, pageId: string): Map<string, Record<string, string>> {
   const out = new Map<string, Record<string, string>>();
-  const text = readIf(path.join(tree, 'l1', module, 'layer_2_application', 'requests', `${pageId}.defs.ts`));
+  const text = readIf(path.join(tree, 'l1', module, layoutOf(tree, module).requestsDir, `${pageId}.defs.ts`));
   if (!text) return out;
   const match = /=\s*(\{[\s\S]*\})\s*as const/u.exec(text);
   if (!match) return out;
@@ -159,7 +160,8 @@ function seedTargets(tree: string, module: string, pageId: string): Map<string, 
 export function seedDeclarationOf(tree: string, module: string): SmokeSeedDeclaration {
   const refs: Record<string, string[]> = {};
   const gaps: Record<string, SmokeDeclaredGap> = {};
-  const text = readIf(path.join(tree, 'l1', module, 'layer_1_external', 'adapters', 'persistence', 'seeds.defs.ts'));
+  const seedsDef = layoutOf(tree, module).seedsDefFile;
+  const text = seedsDef ? readIf(path.join(tree, 'l1', module, seedsDef)) : null;
   const match = text ? /=\s*(\{[\s\S]*\})\s*as const/u.exec(text) : null;
   if (!match) return { refs, gaps };
   try {
@@ -216,7 +218,7 @@ function modulesCallCm(tree: string, module: string): boolean {
 }
 
 function outboundGatewaysOf(tree: string, project: number, module: string, base: string, adapterIds: readonly string[] = []): SmokeGateway[] {
-  const file = path.join(tree, 'l1', module, 'layer_1_external', 'adapters', 'integration', 'outbound.ts');
+  const file = path.join(tree, 'l1', module, layoutOf(tree, module).outboundFile);
   const source = readIf(file);
   if (!source) return [];
   const sources = importsOf(source).flatMap(specifier => {
@@ -278,7 +280,7 @@ function arrivalRoutes(tree: string, module: string, base: string): { routes: Sm
   const routes: SmokeRoute[] = [];
   const typeSources: Record<string, string> = {};
   const entities = filesUnder(path.join(tree, 'l1', module, 'layer_3_domain', 'entities'), '.ts').filter(file => !file.endsWith('.defs.ts')).map(file => { const name = path.basename(file, '.ts'); return name.charAt(0).toUpperCase() + name.slice(1); });
-  for (const file of filesUnder(path.join(tree, 'l1', module, 'layer_2_application', 'requests'), '.defs.ts')) {
+  for (const file of filesUnder(path.join(tree, 'l1', module, layoutOf(tree, module).requestsDir), '.defs.ts')) {
     const match = /=\s*(\{[\s\S]*\})\s*as const/u.exec(readFileSync(file, 'utf8'));
     if (!match) continue;
     let requests: Array<{ route?: string; serves?: string }> = [];
@@ -366,7 +368,7 @@ export function planSmoke(tree: string, project: number, module: string, base: s
     }
   }
   const arrivals = arrivalRoutes(tree, module, base);
-  const registered = readIf(path.join(tree, 'l1', module, 'layer_1_external', 'adapters', 'persistence', 'registerRepositories.ts')) ?? '';
+  const registered = readIf(path.join(tree, 'l1', module, layoutOf(tree, module).registerFile)) ?? '';
   const repositories = [...registered.matchAll(/registerRepository\(\s*['"](\w+Repository)['"]/gu)].map(match => match[1]);
   return { module, routes: [...routes, ...arrivals.routes], gateways: gatewaysOf(tree, project, module, base, moduleAdapterIds(tree, module)), repositories, typeSources: { ...typeSources, ...arrivals.typeSources }, cmEdge: existsSync(path.join(base, 'mls-102034', 'l1', 'server', 'layer_1_external', 'connections', 'cm', 'cmBench.ts')) && arrivals.routes.some(route => route.connection === 'cm') };
 }

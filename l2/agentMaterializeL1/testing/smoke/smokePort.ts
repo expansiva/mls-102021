@@ -7,6 +7,8 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { layoutOf } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeLayout.js';
+
 const PORT_FILE = 'smokeMemoryPort.ts';
 
 /** A `TaskOccurrencePort` in memory: open, find and advance as the platform answers them (`created`/`existing`, `unchanged`/`conflict`/`advanced`), and a log of what the engine asked. */
@@ -57,13 +59,13 @@ export function smokePortLog(): string[] { return [...log]; }
  * (nothing is changed then). The tree is the copy of the smoke, never the repository.
  */
 export function installMemoryPort(tree: string, project: number, module: string): boolean {
-  const folder = path.join(tree, 'l1', module, 'layer_1_external', 'adapters', 'workflow');
+  const folder = path.join(tree, 'l1', module, layoutOf(tree, module).workflowDir);
   const engineFile = path.join(folder, 'engine.ts');
   if (!existsSync(engineFile)) return false;
   const source = readFileSync(engineFile, 'utf8');
   const start = source.indexOf('export const workflowEngine = createModuleWorkflowEngine(');
   if (start < 0) return false;
-  const importLine = `import { smokeTaskPort } from '/_${project}_/l1/${module}/layer_1_external/adapters/workflow/${PORT_FILE.replace(/\.ts$/u, '.js')}';\n`;
+  const importLine = `import { smokeTaskPort } from '/_${project}_/l1/${module}/${layoutOf(tree, module).workflowDir}/${PORT_FILE.replace(/\.ts$/u, '.js')}';\n`;
   writeFileSync(path.join(folder, PORT_FILE), MEMORY_PORT_SOURCE);
   writeFileSync(engineFile, `${source.slice(0, start)}${importLine}export const workflowEngine = createModuleWorkflowEngine(smokeTaskPort);\n`);
   return true;
@@ -128,12 +130,13 @@ export async function callConnection(connectionId: string, operationId: string, 
 /** Puts the shim in the copy and points the gateways of the module at it. True when it did. */
 export function installConnectionShim(tree: string, project: number, module: string): boolean {
   const ids = moduleAdapterIds(tree, module);
-  const outbound = path.join(tree, 'l1', module, 'layer_1_external', 'adapters', 'integration', 'outbound.ts');
+  const layout = layoutOf(tree, module);
+  const outbound = path.join(tree, 'l1', module, layout.outboundFile);
   if (ids.length === 0 || !existsSync(outbound)) return false;
   const source = readFileSync(outbound, 'utf8');
   const platform = "'/_102034_/l1/server/layer_1_external/connections/callConnection.js'";
   if (!source.includes(platform)) return false;
-  const shim = `/_${project}_/l1/${module}/layer_1_external/adapters/integration/smokeCallConnection.js`;
+  const shim = `/_${project}_/l1/${module}/${layout.integrationDir}/smokeCallConnection.js`;
   writeFileSync(path.join(path.dirname(outbound), 'smokeCallConnection.ts'), connectionShimSource(project, module, ids));
   writeFileSync(outbound, source.replace(platform, `'${shim}'`));
   return true;

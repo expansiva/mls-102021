@@ -178,6 +178,21 @@ void test('d1_513 s1a2: an old smoke.json without plannedRoutes blocks from the 
   assert.equal(none.code, '');
 });
 
+void test('d1_513 s1b: a skipped case with NO_SEED blocks; another gap does not', () => {
+  const other = { pass: 'happy', route: 'r', kind: 'qry', verdict: 'skipped' as const, status: null, code: 'RUNTIME_MDM_FIXTURE_UNREFERENCED', message: 'gap: RUNTIME_MDM_FIXTURE_UNREFERENCED, owner: runtime', conforms: [], gap: { code: 'RUNTIME_MDM_FIXTURE_UNREFERENCED', owner: 'runtime' } };
+  const open = evaluateSmoke({ results: [other], differences: [], accepted: [], against: null, plannedRoutes: 1 });
+  assert.equal(open.blocks.some(item => item.kind === 'noSeed'), false);
+  const missing = { pass: 'happy', route: 'mod.page.list', kind: 'qry', verdict: 'skipped' as const, status: null, code: 'NO_SEED', message: 'no seed row for Item', conforms: [], gap: { code: 'NO_SEED', owner: 'mod' } };
+  const blocked = evaluateSmoke({ results: [missing], differences: [], accepted: [], against: null, plannedRoutes: 1 });
+  assert.equal(blocked.blocks.length, 1);
+  assert.equal(blocked.blocks[0].kind, 'noSeed');
+  assert.equal(blocked.blocks[0].detail, 'happy mod.page.list: no seed row for Item');
+  assert.deepEqual(blocked.skipped, ['happy mod.page.list (gap: NO_SEED, owner: mod)']);
+  const state = smokeState(fileOf({ counts: { ...oldCounts, routes: 1, executed: 1, skipped: 1 }, blocks: blocked.blocks, skipped: blocked.skipped }), 'h1', 1);
+  assert.equal(state.ok, false);
+  assert.equal(state.code, 'SMOKE_BLOCKED');
+});
+
 void test('d1_513: a smoke.json with 0 of N routes, read from disk, is blocked and not complete', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'smoke-empty-'));
   const rel = path.join(dir, 'smoke.json');

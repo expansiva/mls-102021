@@ -10,6 +10,7 @@ import path from 'node:path';
 
 import { installConnectionShim, installMemoryPort } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokePort.js';
 import { declaredGapOf, seedEntitiesOf, withDeclaredGap } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
+import { layoutOf } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeLayout.js';
 import { planSmoke, seedDeclarationOf, type SmokePlan } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokePlan.js';
 import { conformsTo, typeNodeOf, typeTableOf } from '/_102021_/l2/agentMaterializeL1/testing/smoke/typeModel.js';
 
@@ -113,19 +114,46 @@ export async function resolve(specifier, context, nextResolve) {
 }
 `;
 
-export function runnerSource(project: number, module: string, controllers: readonly string[], parts: { register: boolean; seeds: boolean; outbound: boolean }): string {
-  const imports = controllers.map((name, index) => `import { routes as routes${index} } from '/_${project}_/l1/${module}/layer_1_external/adapters/http/controllers/${name}.js';`).join('\n');
+export function runnerSource(project: number, module: string, controllers: readonly string[], parts: { register: boolean; seeds: boolean; outbound: boolean; controllersDir?: string; seedsImport?: string; registerImport?: string; outboundImport?: string; requireSeed?: boolean }): string {
+  const controllersDir = parts.controllersDir ?? 'layer_1_external/adapters/http/controllers';
+  const seedsImport = parts.seedsImport ?? 'layer_1_external/adapters/persistence/seeds.js';
+  const registerImport = parts.registerImport ?? 'layer_1_external/adapters/persistence/registerRepositories.js';
+  const outboundImport = parts.outboundImport ?? 'layer_1_external/adapters/integration/outbound.js';
+  const imports = controllers.map((name, index) => `import { routes as routes${index} } from '/_${project}_/l1/${module}/${controllersDir}/${name}.js';`).join('\n');
+  const seedGuard = parts.requireSeed ? `
+function seedMiss(value, datasets, at) {
+  const specs = [];
+  const walk = item => {
+    if (typeof item === 'string') { const found = /^<seed:(.+)>$/.exec(item); if (found) specs.push(found[1]); return; }
+    if (Array.isArray(item)) { item.forEach(walk); return; }
+    if (item && typeof item === 'object') Object.values(item).forEach(walk);
+  };
+  walk(value);
+  const missing = [];
+  for (const spec of specs) {
+    const field = spec.split('.')[1];
+    const rows = setOf(spec, datasets)?.rows ?? [];
+    const row = rows.length ? rows[Math.min(at, Math.max(rows.length - 1, 0))] : undefined;
+    if (!row || row[field] === undefined) missing.push(spec.split('.')[0]);
+  }
+  return [...new Set(missing)];
+}
+` : '';
+  const seedCheck = parts.requireSeed ? `
+    const missed = seedMiss(item.input, datasets, at).concat(item.hookSeed ? seedMiss('<seed:' + item.hookSeed + '>', datasets, at) : []);
+    if (missed.length) return { verdict: 'skipped', status: null, code: 'NO_SEED', message: 'no seed row for ' + missed.join(', '), stack: null, output: null, gap: { code: 'NO_SEED', owner: ${JSON.stringify(module)} } };
+` : '';
   return `import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
-${parts.outbound ? `import * as outbound from '/_${project}_/l1/${module}/layer_1_external/adapters/integration/outbound.js';` : 'const outbound = {};'}
+${parts.outbound ? `import * as outbound from '/_${project}_/l1/${module}/${outboundImport}';` : 'const outbound = {};'}
 import { createRequestContext } from '/_102034_/l1/server/layer_2_controllers/execBff.js';
 import { createMemoryDataRuntime } from '/_102034_/l1/mdm/layer_1_external/data/memory/MdmDataRuntimeMemory.js';
 import { registerRepository, resolveRepository } from '/_102034_/l1/server/layer_2_application/repositoryRegistry.js';
 import { runAsCallerModule } from '/_102034_/l1/server/layer_1_external/connections/callerModule.js';
 import { resetOnceMemory } from '/_102034_/l1/server/layer_1_external/connections/cm/once.js';
 import { getSharedDataRuntime, resetSharedDataRuntime } from '/_102034_/l1/mdm/layer_1_external/data/runtimeFactory.js';
-${parts.register ? `import '/_${project}_/l1/${module}/layer_1_external/adapters/persistence/registerRepositories.js';` : ''}
+${parts.register ? `import '/_${project}_/l1/${module}/${registerImport}';` : ''}
 ${imports}
-${parts.seeds ? `import * as seeds from '/_${project}_/l1/${module}/layer_1_external/adapters/persistence/seeds.js';` : 'const seeds = {};'}
+${parts.seeds ? `import * as seeds from '/_${project}_/l1/${module}/${seedsImport}';` : 'const seeds = {};'}
 import { readFileSync } from 'node:fs';
 
 const ROUTES = [${controllers.map((_, index) => `...routes${index}`).join(', ')}];
@@ -163,7 +191,7 @@ function bind(value, datasets, at = 0) {
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, bind(item, datasets, at)]));
   return value;
 }
-
+${seedGuard}
 const calls = {};
 function stubFor(gateway, pass) {
   const stub = {};
@@ -338,7 +366,7 @@ function describe(error) {
 
 async function call(route, item, ctx, datasets, session, at) {
   globalThis.__smokeUnresolved = false;
-  try {
+${seedCheck}  try {
     if (globalThis.__cmBench && item.arrival && item.connection === 'cm' && item.operation) {
       const out = await serveFromCm(item, ctx, datasets, at);
       if (out.verdict === 'error' && route) {
@@ -468,7 +496,7 @@ main().then(() => { globalThis.__cmBench?.restore(); process.exit(0); }).catch(e
 }
 
 /** The projects directory the runtime reads: the config of the tree with the module's persistence registered, `mls-<id>` linked to the base, the module's project the tree. */
-function projectsDir(workDir: string, tree: string, base: string, project: number, module: string): string {
+function projectsDir(workDir: string, tree: string, base: string, project: number, module: string, tableDefsDir: string): string {
   const dir = path.join(workDir, 'projects');
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -479,7 +507,7 @@ function projectsDir(workDir: string, tree: string, base: string, project: numbe
     if (entry) {
       // Only this module's tables and the platform's: the tree holds one module, and a table dir of another one would not be there.
       const modules = (entry.persistenceModules ?? []).filter(item => !item.tableDefsDir || item.moduleId === module || existsSync(path.join(tree, item.tableDefsDir.replace(/^\.\/_\d+_\//u, ''))));
-      if (!modules.some(item => item.moduleId === module)) modules.push({ moduleId: module, tableDefsDir: `./_${project}_/l1/${module}/layer_1_external/adapters/persistence` });
+      if (!modules.some(item => item.moduleId === module)) modules.push({ moduleId: module, tableDefsDir });
       entry.persistenceModules = modules;
     }
     writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
@@ -504,18 +532,28 @@ export function runSmoke(input: { tree: string; project: number; module: string;
   const plan: SmokePlan = planSmoke(input.tree, input.project, input.module, input.base);
   mkdirSync(input.workDir, { recursive: true });
   // The copy of the tree gets the occurrence port in memory in the place of the production one (d1_336); the repository is not touched.
+  const layout = layoutOf(input.tree, input.module);
   const memoryPort = installMemoryPort(input.tree, input.project, input.module);
   const connectionShim = installConnectionShim(input.tree, input.project, input.module);
-  const controllersDir = path.join(input.tree, 'l1', input.module, 'layer_1_external', 'adapters', 'http', 'controllers');
+  const controllersDir = path.join(input.tree, 'l1', input.module, layout.controllersDir);
   const controllers = existsSync(controllersDir) ? readdirSync(controllersDir).filter(name => name.endsWith('.ts') && !name.endsWith('.defs.ts') && !name.endsWith('.test.ts')).map(name => name.replace(/\.ts$/u, '')).sort() : [];
   writeFileSync(path.join(input.workDir, 'register.mjs'), REGISTER);
   writeFileSync(path.join(input.workDir, 'hooks.mjs'), HOOKS);
-  const persistence = path.join(input.tree, 'l1', input.module, 'layer_1_external', 'adapters', 'persistence');
-  writeFileSync(path.join(input.workDir, 'run.ts'), runnerSource(input.project, input.module, controllers, { outbound: existsSync(path.join(input.tree, 'l1', input.module, 'layer_1_external', 'adapters', 'integration', 'outbound.ts')), register: existsSync(path.join(persistence, 'registerRepositories.ts')), seeds: existsSync(path.join(persistence, 'seeds.ts')) }));
+  const moduleRoot = path.join(input.tree, 'l1', input.module);
+  writeFileSync(path.join(input.workDir, 'run.ts'), runnerSource(input.project, input.module, controllers, {
+    outbound: existsSync(path.join(moduleRoot, layout.outboundFile)),
+    register: existsSync(path.join(moduleRoot, layout.registerFile)),
+    seeds: existsSync(path.join(moduleRoot, layout.seedsFile)),
+    controllersDir: layout.controllersDir,
+    seedsImport: layout.seedsFile.replace(/\.ts$/u, '.js'),
+    registerImport: layout.registerFile.replace(/\.ts$/u, '.js'),
+    outboundImport: layout.outboundFile.replace(/\.ts$/u, '.js'),
+    requireSeed: layout.kind === 'hexagonal',
+  }));
   writeFileSync(path.join(input.workDir, 'plan.json'), JSON.stringify({ module: plan.module, cmEdge: plan.cmEdge, routes: plan.routes, gateways: plan.gateways, repositories: plan.repositories, scenarios: scenariosOf(input.module), neighbours: (input.neighbours ?? []).map(module => ({ module, gateways: planSmoke(input.tree, input.project, module, input.base).gateways })), neighboursFirst: input.neighboursFirst === true }));
   if (controllers.length === 0 || plan.routes.length === 0) return { module: input.module, routes: plan.routes.length, executed: 0, results: [], raw: controllers.length === 0 ? 'no controllers in the module' : 'no routes in the contracts', seconds: Math.round((Date.now() - started) / 100) / 10 };
   const run = spawnSync(path.join(input.base, 'node_modules/.bin/tsx'), ['--import', path.join(input.workDir, 'register.mjs'), '--import', path.join(input.base, 'test/setup-l2.ts'), path.join(input.workDir, 'run.ts'), path.join(input.workDir, 'plan.json')], {
-    cwd: projectsDir(input.workDir, input.tree, input.base, input.project, input.module),
+    cwd: projectsDir(input.workDir, input.tree, input.base, input.project, input.module, `./_${input.project}_/l1/${input.module}/${layout.persistenceDir}`),
     env: { ...process.env, SMOKE_BASE: input.base, SMOKE_TREE: input.tree, SMOKE_PROJECT: String(input.project), ...(plan.cmEdge ? { PROJECT_ID: String(input.project) } : {}) },
     encoding: 'utf8',
     timeout: input.timeoutMs ?? 300000,

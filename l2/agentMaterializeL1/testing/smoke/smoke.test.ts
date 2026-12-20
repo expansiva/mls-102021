@@ -8,6 +8,7 @@ import test from 'node:test';
 
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { layoutOf } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeLayout.js';
 import { entityOfIdParam, planSmoke } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokePlan.js';
 import { extractModule, smokeModule } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeCli.js';
 
@@ -304,4 +305,38 @@ void test('d1_383: a 5xx the route throws before any call to the outside system 
   // The routes that call the outside system keep passing on its failure in the failure pass: a refusal, not a failure.
   const passed = report.results.filter(item => item.pass === 'failure' && item.route === 'telegram.bots.getBot');
   assert.ok(passed.length > 0 && passed.every(item => item.verdict !== 'failed'), 'the error of the outside goes to the route as it reports');
+});
+
+void test('d1_513 s1b: layoutOf follows the folder that is present', () => {
+  const tree = mkdtempSync(path.join(os.tmpdir(), 'smoke-layout-'));
+  const write = (rel: string) => { mkdirSync(path.dirname(path.join(tree, rel)), { recursive: true }); writeFileSync(path.join(tree, rel), ''); };
+  write('l1/old/layer_1_external/adapters/http/controllers/page.ts');
+  const legacy = layoutOf(tree, 'old');
+  assert.equal(legacy.kind, 'legacy');
+  assert.equal(legacy.controllersDir, 'layer_1_external/adapters/http/controllers');
+  assert.equal(legacy.persistenceDir, 'layer_1_external/adapters/persistence');
+  write('l1/hex/layer_1_external/http_controllers/page.ts');
+  const hex = layoutOf(tree, 'hex');
+  assert.equal(hex.kind, 'hexagonal');
+  assert.equal(hex.controllersDir, 'layer_1_external/http_controllers');
+  assert.equal(hex.persistenceDir, 'layer_1_external/persistence');
+  assert.equal(hex.seedsDefFile, '');
+  assert.equal(layoutOf(tree, 'absent').kind, 'legacy');
+});
+
+void test('d1_513 s1b: the hexagonal runner imports the new controllers and skips a seed with no row', () => {
+  const legacy = runnerSource(102047, 'old', ['page'], { register: false, seeds: false, outbound: false });
+  assert.match(legacy, /adapters\/http\/controllers\/page\.js/u);
+  assert.equal(legacy.includes('NO_SEED'), false);
+  assert.equal(legacy.includes('function seedMiss'), false);
+  const hex = runnerSource(102047, 'hex', ['page'], { register: false, seeds: true, outbound: false, controllersDir: 'layer_1_external/http_controllers', seedsImport: 'layer_1_external/persistence/seeds.js', requireSeed: true });
+  assert.match(hex, /http_controllers\/page\.js/u);
+  assert.match(hex, /persistence\/seeds\.js/u);
+  assert.match(hex, /code: 'NO_SEED'/u);
+  const start = hex.indexOf('function repositoryNameOf');
+  const end = hex.indexOf('const calls');
+  const seedMiss = new Function(`${hex.slice(start, end)}\nreturn seedMiss;`)() as (value: unknown, datasets: Array<{ seedFor: string; rows: Array<Record<string, unknown>> }>, at: number) => string[];
+  const datasets = [{ seedFor: 'veiculo', rows: [{ id: 'v1' }] }];
+  assert.deepEqual(seedMiss({ id: '<seed:Veiculo.id>' }, datasets, 0), []);
+  assert.deepEqual(seedMiss({ id: '<seed:Motorista.id>' }, datasets, 0), ['Motorista']);
 });

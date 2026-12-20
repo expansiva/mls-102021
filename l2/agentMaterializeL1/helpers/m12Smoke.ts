@@ -87,7 +87,7 @@ export interface SmokeAcceptedFile {
 }
 
 export interface SmokeBlock {
-  kind: 'failed' | 'error' | 'typed' | 'difference' | 'input' | 'empty';
+  kind: 'failed' | 'error' | 'typed' | 'difference' | 'input' | 'empty' | 'noSeed';
   key: string;
   detail: string;
 }
@@ -161,6 +161,11 @@ export function evaluateSmoke(input: {
     else blocks.push({ kind: 'difference', key: difference.key, detail: `${difference.kind}: ${difference.before || '(absent)'} → ${difference.after || '(absent)'}` });
   }
   const stale = input.accepted.filter(entry => !used.includes(entry));
+  for (const item of routes) {
+    if (item.verdict !== 'skipped' || item.gap?.code !== 'NO_SEED') continue;
+    const entity = /no seed row for (.+)$/u.exec(item.message ?? '')?.[1] ?? 'the entity';
+    blocks.push({ kind: 'noSeed', key: caseKey(item), detail: `${caseKey(item)}: no seed row for ${entity}` });
+  }
   const planned = input.plannedRoutes ?? 0;
   if (planned > 0 && routes.length === 0) {
     const cause = input.cause?.trim();
