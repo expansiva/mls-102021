@@ -134,7 +134,8 @@ test('ports layer plans two units and zero model calls, writes once, and keeps a
   assert.match(report, /Model calls: 0 unit\(s\) from scratch\. This run calls no model\./);
 
   const plain = await planModules(PROJECT, { scope: PLAIN, target: '', force: false });
-  assert.equal(plain.modules[0].layers.includes('ports'), false);
+  assert.deepEqual(plain.modules, []);
+  assert.match(plain.refusal, /^L1_OLD_FORM: module .* is in the old L1 form; run @@agentDefsL1 .* \/rebuild$/u);
 
   assert.equal(createAgent().agentName, M12_PORTS_AGENT_NAME);
   const run = { project: PROJECT, module: MODULE, scope: MODULE, target: '', force: true };

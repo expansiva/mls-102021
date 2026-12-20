@@ -164,8 +164,15 @@ void test('d1_522: a module in the old L1 form is refused with L1_OLD_FORM: noth
   const refused = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: 'oldbank' })}`);
   assert.match(JSON.stringify(refused), /L1_OLD_FORM: module oldbank is in the old L1 form; run @@agentDefsL1 oldbank \/rebuild/u);
   assert.equal(phaseIds(refused).length, 0);
+  // The recipe of the domain stays, but a module whose only defs are the old domain ones (what `tarefas` has) is in the old form too.
+  const entity = base('domainEntity', 'Crate', 'olddomain', { entityId: 'Crate', storageTarget: 'mdm', fields: [{ name: 'id', type: 'uuid' }], lifecycle: {}, invariants: [], imports: [] });
+  put(files, 'olddomain/layer_3_domain/entities', 'Crate', '.defs.ts', render(entity));
+  const oldDomain = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: 'olddomain' })}`);
+  assert.match(JSON.stringify(oldDomain), /L1_OLD_FORM: module olddomain is in the old L1 form; run @@agentDefsL1 olddomain \/rebuild/u);
+  assert.equal(phaseIds(oldDomain).length, 0);
   shelf(files);
   const beside = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: '', refresh: true })}`);
   assert.match(JSON.stringify(beside), /not planned: oldbank L1_OLD_FORM/u);
+  assert.match(JSON.stringify(beside), /not planned: olddomain L1_OLD_FORM/u);
   assert.deepEqual(phaseIds(beside), ['ports05-shelf', 'l1adapters06-shelf', 'endpoints07-shelf', 'seeds11-shelf', 'usecases08-shelf', 'register70-shelf', 'finalize80-shelf']);
 });

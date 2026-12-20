@@ -102,8 +102,9 @@ export async function planModules(project: number, request: M12Request): Promise
     }
     // d1_477: a module that has the def of an assembly also has the endpoints of the hexagonal path (one step, by code), when the whole module is asked.
     const hexagonal = !request.target && hasHexagonalDefs(project, moduleName, entries);
-    // d1_522: a module with no unit of the new form and no def of an assembly is in the old L1 form, which has no materializer any more. Said, never skipped.
-    if (!units.length && !hexagonal && !request.target) {
+    // d1_522: a module with no def of an assembly and no def of the new form (ports, tables, adapters, stage defs) is in the old L1 form, which has no materializer any more. Said, never skipped.
+    const newForm = loaded.stageLayers.length > 0 || loaded.units.some(unit => unit.layer === 'ports' || unit.layer === 'l1adapters');
+    if (!hexagonal && !newForm && !request.target) {
       modules.push({ module: moduleName, layers: [], register: false, units: [], problems: [{ defRef: moduleName, code: L1_OLD_FORM, detail: `module ${moduleName} is in the old L1 form; run @@agentDefsL1 ${moduleName} /rebuild` }] });
       continue;
     }
