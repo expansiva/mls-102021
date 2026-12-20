@@ -141,12 +141,6 @@ async function register(run: M12RunArgs): Promise<string> {
     if (storExists(unit.output)) ready.push({ defPath: unit.defRef, artifactType: unit.definition.artifactType });
     if (!stateReady(status) || unproven(status)) allReady = false;
   }
-  // The whole module or nothing: a registration without some controller would publish pages with no route.
-  const missingControllers = [];
-  for (const unit of ctx.units.filter(item => item.layer === 'controllers')) {
-    if (!storExists(unit.output)) missingControllers.push(unit.unitId);
-  }
-  if (missingControllers.length) return `pending: controller(s) not generated: ${missingControllers.join(', ')}; the module was not registered.`;
   const tick = await writeModuleTick(ctx, run);
   const wake = await writeWakeRegistration(ctx, run);
   const files = await loadRegistrationFiles(project, moduleName, ready, ctx.read);
@@ -183,8 +177,7 @@ async function register(run: M12RunArgs): Promise<string> {
     if (result.action === 'invalid' || result.action === 'pending' || result.nextText === null) {
       return `${result.action}: ${result.detail}${pendings.length ? `\n${pendings.join('\n')}` : ''}`;
     }
-    const pageIds = ctx.units.filter(unit => unit.layer === 'controllers').map(unit => String(unit.definition.data.pageId ?? unit.unitId));
-    const next = withPageTests(result.nextText, moduleName, await readyPageTests(run, pageIds));
+    const next = withPageTests(result.nextText, moduleName, await readyPageTests(run, []));
     const target = result.effectiveSource === 'l5/runtime.project.json' && runtimeInfo ? runtimeInfo : projectInfo;
     const current = await readOptional(target);
     const expected = result.effectiveSource === 'l5/runtime.project.json' ? runtimeProjectJson : projectJson;

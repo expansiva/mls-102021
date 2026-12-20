@@ -50,14 +50,6 @@ void test('d1_477 s3: the reader of the old path does not stumble on the endpoin
   assert.deepEqual(loaded.units, []);
 });
 
-void test('d1_477 s3: a module only of old defs reads as it always did (no problem, its units)', async () => {
-  const files = install();
-  oldModule(files);
-  const loaded = await loadModuleUnits(PROJECT, 'oldMod', storEntries());
-  assert.deepEqual(loaded.problems, []);
-  assert.deepEqual(loaded.units.map(unit => unit.layer), ['external', 'adapter']);
-});
-
 void test('d1_477 s3: a def that is invalid is still a problem: only the plain types of the new path are left to it', async () => {
   const files = install();
   newModule(files);
@@ -66,14 +58,18 @@ void test('d1_477 s3: a def that is invalid is still a problem: only the plain t
   assert.deepEqual(loaded.problems.map(item => item.code), ['DEF_INVALID']);
 });
 
-void test('d1_477 s3: the plan of a module with the def of an assembly has the step of the endpoints after the adapters and before the rest; the old module has none; a `target` has none', async () => {
+void test('d1_477 s3: the plan of a module with the def of an assembly has the step of the endpoints after the adapters and before the rest; the old module is refused with L1_OLD_FORM, alone or beside a new one; a `target` has none', async () => {
   const files = install();
   oldModule(files);
   newModule(files);
   const whole = await planModules(PROJECT, { scope: 'newMod' } as never);
   assert.deepEqual(whole.modules.map(item => [item.module, item.layers]), [['newMod', ['endpoints', 'hexUsecases']]]);
   const old = await planModules(PROJECT, { scope: 'oldMod' } as never);
-  assert.deepEqual(old.modules.map(item => [item.module, item.layers.includes('endpoints' as never)]), [['oldMod', false]]);
+  assert.deepEqual(old.modules, []);
+  assert.equal(old.refusal, 'L1_OLD_FORM: module oldMod is in the old L1 form; run @@agentDefsL1 oldMod /rebuild');
+  const mixed = await planModules(PROJECT, { scope: '' } as never);
+  assert.equal(mixed.refusal, '');
+  assert.deepEqual(mixed.modules.map(item => [item.module, item.layers, item.problems.map(problem => problem.code)]), [['newMod', ['endpoints', 'hexUsecases'], []], ['oldMod', [], ['L1_OLD_FORM']]]);
   const steps = buildM12PlannedSteps(PROJECT, { scope: 'newMod' } as never, [{ module: 'newMod', layers: ['endpoints', 'hexUsecases'], register: true }]);
   assert.deepEqual(steps.map(step => step.agentName), ['agentM12Endpoints', 'agentM12HexUsecases', 'agentM12Register', 'agentM12Finalize']);
 });

@@ -1,6 +1,5 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.ts" enhancement="_blank"/>
 
-import { SERVE_ROUTE_NO_PAGE_TEST } from '/_102021_/l2/agentMaterializeL1/steps/tests60/context.js';
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_FINALIZE_AGENT_NAME, M12_LAYERS, clip, errorText, parseM12StepInvocation, type M12Layer, type M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, m12Result, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
@@ -8,7 +7,7 @@ import { readJsonOptional, readOptional, readUnitStatus, writeJson, type M12Unit
 import { orphanOfTarget, removeOrphan } from '/_102021_/l2/agentMaterializeL1/helpers/m12Orphans.js';
 import { registrationFile, reportFile, seedDropsFile, smokeFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
-import { emitterTargetLayer, registersModule, requestModules, storEntries, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
+import { registersModule, requestModules, storEntries, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { smokeInputsHash, smokeState, type M12SmokeState, type SmokeFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
 import { arrivalPendingText, type D1PendingArrival } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Contracts.js';
 import { readD1Input } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Io.js';
@@ -36,8 +35,6 @@ export interface M12Report {
   open: Array<{ layer: M12Layer; unitId: string; status: M12UnitState; code: string; diagnostic: string }>;
   /** Units generated and through every gate that no compiler proved (COMPILE_UNAVAILABLE_L1). */
   notCompiled: string[];
-  /** Units skipped by SERVE_ROUTE_NO_PAGE_TEST (`layer/unitId`): a connection serve route has no page test and nothing tests it. Not open, and not hidden (d1_201). */
-  serveNotTested: string[];
   /** Selected units with no status file (the phase did not reach them). */
   missing: string[];
   defProblems: Array<{ defRef: string; code: string; detail: string }>;
@@ -69,47 +66,6 @@ export interface M12PendingArrival {
   usecases: string[];
 }
 
-function isServeSkip(item: { status: string; code: string }): boolean {
-  return item.status === 'skipped' && item.code === SERVE_ROUTE_NO_PAGE_TEST;
-}
-
-/** `open` has no `held`. `blocked` is the state the report already uses for a unit that is waiting. */
-const USES_FROM_CODE_WAIT: M12UnitState = 'blocked';
-
-export interface UsesFromCodeHoldFile {
-  notWritten?: unknown;
-  refusals?: unknown;
-  unresolved?: unknown;
-  error?: unknown;
-}
-
-/** Pages the uses-from-code step left unwritten, and refusals it recorded. Empty when the file says nothing. */
-export function openFromUsesFromCode(file: UsesFromCodeHoldFile | null | undefined): M12Report['open'] {
-  if (!file || typeof file !== 'object') return [];
-  const open: M12Report['open'] = [];
-  const notes = Array.isArray(file.notWritten) ? file.notWritten : [];
-  for (const note of notes) {
-    const text = String(note);
-    const page = /^page (\S+) was not written\b/u.exec(text)?.[1] ?? 'usesFromCode';
-    open.push({ layer: 'requests', unitId: page, status: USES_FROM_CODE_WAIT, code: 'USES_FROM_CODE_NOT_WRITTEN', diagnostic: clip(text, 600) });
-  }
-  const refusals = Array.isArray(file.refusals) ? file.refusals : [];
-  for (const item of refusals) {
-    const refusal = item && typeof item === 'object' ? item as { route?: unknown; usecase?: unknown; entity?: unknown } : {};
-    const route = String(refusal.route ?? '');
-    open.push({
-      layer: 'requests',
-      unitId: route || 'usesFromCode',
-      status: USES_FROM_CODE_WAIT,
-      code: 'AUTHORITY_REQUIRED_BY_CODE',
-      diagnostic: clip(`route ${route} cannot use ${String(refusal.usecase ?? '')}: the actor has no grant on ${String(refusal.entity ?? '')}`, 600),
-    });
-  }
-  if (file.unresolved) open.push({ layer: 'requests', unitId: 'usesFromCode', status: USES_FROM_CODE_WAIT, code: 'USES_FROM_CODE_UNRESOLVED', diagnostic: clip(String(file.unresolved), 600) });
-  if (file.error) open.push({ layer: 'requests', unitId: 'usesFromCode', status: USES_FROM_CODE_WAIT, code: 'USES_FROM_CODE_UNRESOLVED', diagnostic: clip(String(file.error), 600) });
-  return open;
-}
-
 /** Reads `pendingArrivals` already on the defs snapshot. Does not recompute the fit. Absent or empty: the report is unchanged. */
 export function applyPendingArrivals(report: M12Report, rows: readonly D1PendingArrival[] | undefined): void {
   if (!rows?.length) return;
@@ -119,13 +75,6 @@ export function applyPendingArrivals(report: M12Report, rows: readonly D1Pending
     needs: row.needs.map(need => ({ field: need.field, status: need.status })),
     usecases: [...row.usecases],
   }));
-  report.status = 'partial';
-}
-
-export function applyUsesFromCodeHolds(report: M12Report, file: UsesFromCodeHoldFile | null | undefined): void {
-  const extra = openFromUsesFromCode(file);
-  if (!extra.length) return;
-  report.open.push(...extra);
   report.status = 'partial';
 }
 
@@ -142,29 +91,27 @@ export function buildM12Report(project: number, moduleName: string, units: reado
     .filter(unit => unit.status !== 'done' && unit.status !== 'reused')
     .map(unit => ({ layer: unit.layer, unitId: unit.unitId, status: unit.status, code: unit.code, diagnostic: clip(unit.diagnostic, 600) }));
   // A connection serve route has no page test: that declared skip is not an open item, same as a platform gap.
-  const clean = open.every(item => item.status === 'gap' || isServeSkip(item)) && missing.length === 0 && defProblems.length === 0 && (smoke === undefined || smoke.ok);
+  const clean = open.every(item => item.status === 'gap') && missing.length === 0 && defProblems.length === 0 && (smoke === undefined || smoke.ok);
   const notCompiled = units.filter(unit => (unit.status === 'done' || unit.status === 'reused') && unit.code === 'COMPILE_UNAVAILABLE_L1').map(unit => `${unit.layer}/${unit.unitId}`);
-  const serveNotTested = open.filter(isServeSkip).map(item => `${item.layer}/${item.unitId}`);
-  return { schemaVersion: M12_REPORT_VERSION, project, moduleName, status: clean ? 'complete' : 'partial', counts, byLayer, open, notCompiled, serveNotTested, missing: [...missing], defProblems, registration, ...(smoke ? { smoke } : {}), createdAt: new Date().toISOString() };
+  return { schemaVersion: M12_REPORT_VERSION, project, moduleName, status: clean ? 'complete' : 'partial', counts, byLayer, open, notCompiled, missing: [...missing], defProblems, registration, ...(smoke ? { smoke } : {}), createdAt: new Date().toISOString() };
 }
 
 export function summarizeM12Report(report: M12Report): string {
   const lines = [
-    `agentMaterializeL1 ${report.moduleName} (project ${report.project}): ${report.status}${report.serveNotTested.length ? `, ${report.serveNotTested.length} serve unit(s) with no test` : ''}.`,
+    `agentMaterializeL1 ${report.moduleName} (project ${report.project}): ${report.status}.`,
     `done ${report.counts.done}, reused ${report.counts.reused}, blocked ${report.counts.blocked}, gap ${report.counts.gap}, failed ${report.counts.failed}, skipped ${report.counts.skipped}.`,
   ];
   for (const layer of M12_LAYERS) {
     const row = report.byLayer[layer];
     if (row) lines.push(`- ${layer}: ${Object.entries(row).map(([state, count]) => `${state} ${count}`).join(', ')}`);
   }
-  const notGenerated = report.open.filter(item => !isServeSkip(item));
+  const notGenerated = report.open;
   const arrivals = report.pendingArrivals ?? [];
   if (notGenerated.length || arrivals.length) {
     lines.push('', 'Not generated:');
     for (const item of notGenerated) lines.push(`- ${item.layer}/${item.unitId}: ${item.status} ${item.code} — ${clip(item.diagnostic, 240)}`);
     for (const row of arrivals) lines.push(`- ${arrivalPendingText({ consumes: row.event, needs: row.needs, usecases: row.usecases })}`);
   }
-  if (report.serveNotTested.length) lines.push('', `Serve units with no test (SERVE_ROUTE_NO_PAGE_TEST): ${report.serveNotTested.join(', ')}. The monitor tests pages; nothing runs these routes.`);
   if (report.notCompiled.length) lines.push('', `Generated, not proven by a compiler (COMPILE_UNAVAILABLE_L1): ${report.notCompiled.length} unit(s).`);
   if (report.missing.length) lines.push('', `No status for: ${report.missing.join(', ')}`);
   if (report.defProblems.length) lines.push('', 'Defs not planned:', ...report.defProblems.map(item => `- ${item.defRef}: ${item.code} ${clip(item.detail, 200)}`));
@@ -320,18 +267,10 @@ export async function writeModuleReport(run: M12RunArgs, selected: readonly M12U
   };
   // Only the units this run selected: a dependency from an earlier run is not reported again.
   for (const unit of selected) await read(unit.layer, unit.unitId);
-  for (const unit of selected.filter(item => item.layer === 'controllers')) await read('tests', String(unit.definition.data.pageId ?? unit.unitId));
-  // The module workflow engine is proved by the workflows phase (prepareWorkflows, d1_196): its outcome is a unit of the report.
-  // d1_347 s6: a `target` of the engine file selects no unit but is about the engine: its outcome (a named refusal included) is in the report.
-  if (selected.some(item => item.layer === 'workflows') || emitterTargetLayer(project, moduleName, run.target) === 'workflows') {
-    const engine = await readUnitStatus(project, moduleName, 'workflows', 'engine');
-    if (engine) units.push(engine);
-  }
   const registration = registersModule(run, moduleName)
     ? await readJsonOptional<{ action: string; detail: string }>(registrationFile(project, moduleName))
     : null;
   const report = buildM12Report(project, moduleName, units, missing, problems, registration ? { action: registration.action, detail: registration.detail } : null, await readSmokeState(project, moduleName));
-  applyUsesFromCodeHolds(report, await readJsonOptional<UsesFromCodeHoldFile>({ project, level: 1, folder: `${moduleName}/pipeline/agentMaterializeL1`, shortName: 'usesFromCode', extension: '.json' }));
   const dropped = await readJsonOptional<{ drops?: string[] }>(seedDropsFile(project, moduleName));
   if (dropped?.drops?.length) report.seedDrops = dropped.drops;
   const snapshot = await readD1Input(project, moduleName);

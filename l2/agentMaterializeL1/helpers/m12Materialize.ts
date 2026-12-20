@@ -188,10 +188,6 @@ export async function blockingDependencies(ctx: M12Context, unit: M12Unit): Prom
 export async function blockingUnits(ctx: M12Context, unit: M12Unit): Promise<Array<{ text: string; unit?: M12Unit }>> {
   const out: Array<{ text: string; unit?: M12Unit }> = [];
   const own = M12_LAYERS.indexOf(unit.layer);
-  if (unit.layer === 'adapter') {
-    const declaration = ctx.units.find(item => item.layer === 'external' && item.defRef === unit.defRef);
-    if (declaration && !storExists(declaration.output)) out.push({ text: `${declaration.defRef} (the declaration is not generated: run the external15 phase first)` });
-  }
   for (const dep of [...dependencyUnits(ctx, unit), ...processUnitsOf(ctx.units, unit)]) {
     if (M12_LAYERS.indexOf(dep.layer) > own) continue;
     if (storExists(dep.output)) continue;
@@ -269,11 +265,6 @@ export async function unitInputParts(ctx: M12Context, unit: M12Unit, extra: read
   if (unit.definition.artifactType === 'usecase') parts.push((await readOptional(rulesFile(ctx.run.project, ctx.run.module))) ?? '');
   // The declaration is read against the type and the validator of the runtime: a change there is a change of its input (d1_208).
   if (unit.definition.artifactType === 'externalConnection') parts.push((await ctx.read(DECLARATION_TYPES_REF)) ?? '<absent>');
-  // The adapter is written against the declaration this run generated (d1_209).
-  if (unit.layer === 'adapter') {
-    const declaration = ctx.units.find(item => item.layer === 'external' && item.defRef === unit.defRef);
-    dep(declaration ? (await ctx.read(declaration.outputRef)) ?? '<absent>' : '<no declaration unit>');
-  }
   // A port and its adapter also carry the methods the workflow processes apply through them (§11).
   if (unit.definition.artifactType === 'repositoryPort' || unit.definition.artifactType === 'repositoryAdapter') {
     dep(JSON.stringify(ctx.units.filter(item => item.definition.artifactType === 'repositoryPort').map(item => item.definition.data.methods)));
@@ -491,8 +482,7 @@ export async function materializeUnit(ctx: M12Context, unit: M12Unit): Promise<M
 
 /** The selected units of one layer, dependencies first. */
 export function layerUnits(selected: readonly M12Unit[], layer: M12Layer): M12Unit[] {
-  // The adapter of a system is a second unit of the same def (d1_209): its layer is not the one its type maps to.
-  return selected.filter(unit => unit.layer === layer && (LAYER_OF_TYPE[unit.definition.artifactType] === layer || layer === 'adapter'));
+  return selected.filter(unit => unit.layer === layer && LAYER_OF_TYPE[unit.definition.artifactType] === layer);
 }
 
 export type { M12FileInfo };

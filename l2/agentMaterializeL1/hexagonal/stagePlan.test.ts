@@ -39,20 +39,6 @@ void test('d1_494 s1: the plan of the stage fixture turns the hexagonal path on 
   assert.deepEqual(plan.modules.map(item => [item.module, item.layers]), [[STAGE_MODULE, ['domain', 'ports', 'l1adapters', 'endpoints', 'hexSeeds']]]);
 });
 
-void test('d1_494 s1: an old module still plans as it does today', async () => {
-  const files = install();
-  const old: M1Definition = {
-    schemaVersion: M1_DEFINITION_SCHEMA, artifactType: 'externalConnection', artifactId: 'bank', moduleName: 'oldMod', status: 'pending', dependencies: [],
-    data: { systemId: 'bank', title: 'Bank', description: 'Where the money is.', settings: [{ id: 'key', title: 'Key', description: 'Reads it.', secret: true }], operations: [{ operationId: 'pay', direction: 'call', description: 'Pays.' }] },
-  };
-  const rendered = renderDefinition(old, `_${PROJECT}_/l1/oldMod/layer_1_external/connections/bank.defs.ts`);
-  assert.ok('source' in rendered);
-  put(files, 'oldMod/layer_1_external/connections', 'bank', '.defs.ts', rendered.source);
-  const plan = await planModules(PROJECT, { scope: 'oldMod' } as never);
-  assert.equal(plan.refusal, '');
-  assert.deepEqual(plan.modules.map(item => [item.module, item.layers]), [['oldMod', ['external', 'adapter']]]);
-});
-
 void test('d1_495 s4: the stage fixture plans M5 after M4 and the declarations, and M3 beside M4', async () => {
   const files = install();
   for (const file of ticketDeskFiles(PROJECT)) put(files, file.folder, file.shortName, '.defs.ts', file.content);

@@ -83,10 +83,10 @@ void test('d1_333: the inputs hash does not depend on the order, and moves with 
 void test('d1_333: the hash on disk is the one of the receipts and contracts of the module; the compared commit is the last that delivered a smoke without a block', async () => {
   const repo = mkdtempSync(path.join(os.tmpdir(), 'smoke-write-'));
   const write = (rel: string, text: string) => { mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); writeFileSync(path.join(repo, rel), text); };
-  write('l1/m/pipeline/agentMaterializeL1/usecases/a.json', JSON.stringify({ schemaVersion: M12_UNIT_STATUS_VERSION, outputs: { f: 'h' } }));
-  write('l1/m/pipeline/agentMaterializeL1/drafts/usecases/a_code.txt', 'draft');
+  write('l1/m/pipeline/agentMaterializeL1/ports/a.json', JSON.stringify({ schemaVersion: M12_UNIT_STATUS_VERSION, outputs: { f: 'h' } }));
+  write('l1/m/pipeline/agentMaterializeL1/drafts/ports/a_code.txt', 'draft');
   write('l2/m/web/contracts/p.defs.ts', 'X');
-  assert.equal(await inputsHashOnDisk(repo, 'm'), await smokeInputsHash([{ key: 'usecases/a', outputs: { f: 'h' } }], [{ name: 'p.defs.ts', text: 'X' }]));
+  assert.equal(await inputsHashOnDisk(repo, 'm'), await smokeInputsHash([{ key: 'ports/a', outputs: { f: 'h' } }], [{ name: 'p.defs.ts', text: 'X' }]));
   const git = (...args: string[]) => spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' });
   git('init', '-q');
   assert.equal(lastCleanSmokeCommit(repo, 'm'), null, 'no smoke yet');
@@ -117,13 +117,13 @@ void test('d1_517 m0: a layer folder with a receipt and a JSON that is not one g
   const repo = mkdtempSync(path.join(os.tmpdir(), 'smoke-receipt-'));
   const write = (rel: string, text: string) => { mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); writeFileSync(path.join(repo, rel), text); };
   const run = 'l1/m/pipeline/agentMaterializeL1';
-  write(`${run}/usecases/a.json`, JSON.stringify({ schemaVersion: M12_UNIT_STATUS_VERSION, layer: 'usecases', unitId: 'a', status: 'done', outputs: { f: 'h' } }));
-  write(`${run}/usecases/report.json`, JSON.stringify({ text: 'a round report, not a receipt' }));
+  write(`${run}/ports/a.json`, JSON.stringify({ schemaVersion: M12_UNIT_STATUS_VERSION, layer: 'ports', unitId: 'a', status: 'done', outputs: { f: 'h' } }));
+  write(`${run}/ports/report.json`, JSON.stringify({ text: 'a round report, not a receipt' }));
   write('l2/m/web/contracts/p.defs.ts', 'X');
   const onDisk = await inputsHashOnDisk(repo, 'm');
   write(`${run}/smoke.json`, JSON.stringify(fileOf({ inputsHash: onDisk })));
-  storOf(repo, 102099, [`${run}/usecases/a.json`, `${run}/usecases/report.json`, `${run}/smoke.json`, 'l2/m/web/contracts/p.defs.ts']);
-  assert.equal(onDisk, await smokeInputsHash([{ key: 'usecases/a', outputs: { f: 'h' } }], [{ name: 'p.defs.ts', text: 'X' }]), 'a JSON that is not a receipt is not an input');
+  storOf(repo, 102099, [`${run}/ports/a.json`, `${run}/ports/report.json`, `${run}/smoke.json`, 'l2/m/web/contracts/p.defs.ts']);
+  assert.equal(onDisk, await smokeInputsHash([{ key: 'ports/a', outputs: { f: 'h' } }], [{ name: 'p.defs.ts', text: 'X' }]), 'a JSON that is not a receipt is not an input');
   const state = await readSmokeState(102099, 'm');
   assert.equal(state.code, '', `${state.code}: ${state.detail}`);
 });

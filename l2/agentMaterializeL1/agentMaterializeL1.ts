@@ -15,7 +15,7 @@ import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/agentM12SeedFn.j
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/agentM12SeedJoin.js';
 import { M12_AGENT_NAME, M12_BUILD, M12_LAYERS, M12_HELP, buildM12PlannedSteps, isM12PhasePlanId, parseM12MessageInvocation, type M12Layer, type M12Request } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, m12Result, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
-import { EMITTER_TARGET_FORMS, emitterTargetLayer, loadModuleUnits, registersModule, requestModules, selectUnits, selectedLayers, storEntries, type M12StorEntry, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
+import { EMITTER_TARGET_FORMS, loadModuleUnits, registersModule, requestModules, selectUnits, selectedLayers, storEntries, type M12StorEntry, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { readOptional } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 import { loadRoutes } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
@@ -29,23 +29,6 @@ import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1A
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterFn.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterJoin.js';
 import '/_102021_/l2/agentMaterializeL1/steps/domain10/agentM12Domain.js';
-import '/_102021_/l2/agentMaterializeL1/steps/external15/agentM12External.js';
-import '/_102021_/l2/agentMaterializeL1/steps/external15/agentM12ExternalUnit.js';
-import '/_102021_/l2/agentMaterializeL1/steps/adapter17/agentM12Adapter.js';
-import '/_102021_/l2/agentMaterializeL1/steps/adapter17/agentM12AdapterUnit.js';
-import '/_102021_/l2/agentMaterializeL1/steps/persistence20/agentM12Persistence.js';
-import '/_102021_/l2/agentMaterializeL1/steps/seedRows25/agentM12SeedRows.js';
-import '/_102021_/l2/agentMaterializeL1/steps/seedRows25/agentM12SeedRowUnit.js';
-import '/_102021_/l2/agentMaterializeL1/steps/usecases40/agentM12Usecases.js';
-import '/_102021_/l2/agentMaterializeL1/steps/usecases40/agentM12UsecaseUnit.js';
-import '/_102021_/l2/agentMaterializeL1/steps/workflows45/agentM12Workflows.js';
-import '/_102021_/l2/agentMaterializeL1/steps/workflows45/agentM12WorkflowUnit.js';
-import '/_102021_/l2/agentMaterializeL1/steps/requests50/agentM12Requests.js';
-import '/_102021_/l2/agentMaterializeL1/steps/requests50/agentM12RequestService.js';
-import '/_102021_/l2/agentMaterializeL1/steps/usesFromCode/agentM12UsesFromCode.js';
-import '/_102021_/l2/agentMaterializeL1/steps/controllers30/agentM12Controllers.js';
-import '/_102021_/l2/agentMaterializeL1/steps/tests60/agentM12Tests.js';
-import '/_102021_/l2/agentMaterializeL1/steps/tests60/agentM12TestsPage.js';
 import '/_102021_/l2/agentMaterializeL1/steps/register70/agentM12Register.js';
 import '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
 
@@ -62,13 +45,18 @@ export function createAgent(): IAgentAsync {
   return { agentName: M12_AGENT_NAME, agentProject: 102021, agentFolder: 'agentMaterializeL1', agentDescription: 'Materialize the L1 backend of a module from its defs v2, by scope or target', visibility: 'public', beforePromptImplicit, beforePromptStep };
 }
 
+/** d1_522: the code of the refusal of a module that is still in the old L1 form (no def of an assembly). */
+export const L1_OLD_FORM = 'L1_OLD_FORM';
+
+function isOldForm(item: M12ModulePlan): boolean {
+  return item.problems.some(problem => problem.code === L1_OLD_FORM);
+}
+
 export interface M12ModulePlan {
   module: string;
   layers: M12Layer[];
   register: boolean;
   units: M12Unit[];
-  /** d1_246: units an emitter writes (no def), named by `target`; they are not in `units`. */
-  emitted?: string[];
   /** d1_252: `target` names a def that no longer exists whose output this agent wrote; finalize80 removes it. */
   orphan?: M12Orphan;
   problems: Array<{ defRef: string; code: string; detail: string }>;
@@ -79,7 +67,6 @@ export function planReport(request: M12Request, modules: readonly M12ModulePlan[
   for (const item of modules) {
     lines.push('', `## ${item.module}`);
     for (const layer of item.layers) {
-      if (layer === 'tests') { lines.push('- tests: one LLM worker per page whose controller is ready'); continue; }
       if (layer === 'l1adapters') {
         const tables = item.units.filter(unit => unit.definition.artifactType === 'l1Table').map(unit => unit.unitId);
         const fns = item.units.filter(unit => unit.definition.artifactType === 'l1Adapter').flatMap(unit => {
@@ -91,7 +78,7 @@ export function planReport(request: M12Request, modules: readonly M12ModulePlan[
       }
       const units = item.units.filter(unit => unit.layer === layer);
       const llm = units.filter(unitNeedsLlm).map(unit => unit.unitId);
-      lines.push(`- ${layer}: ${[...units.map(unit => unit.unitId), ...(layer === 'workflows' ? item.emitted ?? [] : [])].join(', ')}${llm.length ? ` (LLM: ${llm.join(', ')})` : ''}`);
+      lines.push(`- ${layer}: ${units.map(unit => unit.unitId).join(', ')}${llm.length ? ` (LLM: ${llm.join(', ')})` : ''}`);
     }
     if (item.orphan) lines.push(`- orphan: ${item.orphan.layer}/${item.orphan.unitId} — the def is gone; finalize80 removes the output this agent wrote (unedited only)`);
     if (item.register) lines.push('- register: l5/project.json backend of the module');
@@ -108,11 +95,6 @@ export async function planModules(project: number, request: M12Request): Promise
   for (const moduleName of found.modules) {
     const loaded = await loadModuleUnits(project, moduleName, entries);
     const units = selectUnits(project, moduleName, loaded.units, request);
-    // d1_246: the module engine has no def; `target` names its file. Only a module with a workflow process has one.
-    if (!units.length && emitterTargetLayer(project, moduleName, request.target) && loaded.units.some(unit => unit.definition.artifactType === 'workflowProcess')) {
-      modules.push({ module: moduleName, layers: ['workflows'], register: false, units, emitted: ['engine'], problems: loaded.problems });
-      continue;
-    }
     // d1_252: the def is gone but its output stays; `target` removes it (finalize80), only when this agent wrote it.
     if (!units.length && request.target) {
       const orphan = await orphanOfTarget(project, moduleName, request.target, loaded.units);
@@ -120,6 +102,11 @@ export async function planModules(project: number, request: M12Request): Promise
     }
     // d1_477: a module that has the def of an assembly also has the endpoints of the hexagonal path (one step, by code), when the whole module is asked.
     const hexagonal = !request.target && hasHexagonalDefs(project, moduleName, entries);
+    // d1_522: a module with no unit of the new form and no def of an assembly is in the old L1 form, which has no materializer any more. Said, never skipped.
+    if (!units.length && !hexagonal && !request.target) {
+      modules.push({ module: moduleName, layers: [], register: false, units: [], problems: [{ defRef: moduleName, code: L1_OLD_FORM, detail: `module ${moduleName} is in the old L1 form; run @@agentDefsL1 ${moduleName} /rebuild` }] });
+      continue;
+    }
     if (!units.length && !hexagonal) continue;
     const hexUsecases = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_2_application/usecases` && file.extension === '.defs.ts' && file.status !== 'deleted');
     const hexRoutes = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_1_external/http_controllers` && file.extension === '.defs.ts' && file.status !== 'deleted');
@@ -130,7 +117,8 @@ export async function planModules(project: number, request: M12Request): Promise
     const ordered = hexagonal && stage.has('domain') ? ['domain' as const, ...layers.filter(layer => layer !== 'domain')] : layers;
     modules.push({ module: moduleName, layers: ordered, register: registersModule(request, moduleName), units, problems: loaded.problems });
   }
-  if (!modules.length) return { modules: [], refusal: `Nothing selected: ${request.target || request.scope || 'the project'} matches no l1 def${request.target ? ` or emitted unit. Accepted: ${EMITTER_TARGET_FORMS}` : ''}.` };
+  if (modules.length && modules.every(isOldForm)) return { modules: [], refusal: modules.map(item => `${L1_OLD_FORM}: ${item.problems[0].detail}`).join('\n') };
+  if (!modules.length) return { modules: [], refusal: `Nothing selected: ${request.target || request.scope || 'the project'} matches no l1 def${request.target ? `. Accepted: ${EMITTER_TARGET_FORMS}` : ''}.` };
   if (request.onlyUnits?.length) {
     const known = new Set<string>();
     for (const item of modules) for (const name of await unitNames(project, item.module, entries)) known.add(name);
@@ -190,9 +178,9 @@ async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.Executio
 
   // d1_343: the plan says, before anything runs, how many model units this pass will generate.
   // d1_477 s4f: that count writes adapter state. A dry plan lists nothing here; each step lists its own calls and writes nothing.
-  const works = request.dry ? [] : await Promise.all(plan.modules.filter(item => item.units.length > 0).map(item => pendingModelWork(invocation.project, item.module, request)));
+  const works = request.dry ? [] : await Promise.all(plan.modules.filter(item => !isOldForm(item) && item.units.length > 0).map(item => pendingModelWork(invocation.project, item.module, request)));
   const report = [planReport(request, plan.modules), '', request.dry ? '## Dry: each step lists its calls and writes nothing' : '## Model work of this run', ...pendingText(works)].join('\n');
-  const steps = buildM12PlannedSteps(invocation.project, request, plan.modules.map(item => ({ module: item.module, layers: item.layers, register: item.register })));
+  const steps = buildM12PlannedSteps(invocation.project, request, plan.modules.filter(item => !isOldForm(item)).map(item => ({ module: item.module, layers: item.layers, register: item.register })));
   return [
     task(report, `materialize L1 ${plan.modules.map(item => item.module).join(', ')}`, { project: String(invocation.project), scope: request.scope, target: request.target }),
     // Open steps first: a completed result sent before them could auto-complete the root.

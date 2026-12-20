@@ -147,12 +147,25 @@ void test('d1_477 s7e: refresh only splits adapters from units, and the plan car
 void test('d1_477 s4f: a dry plan that leaves the hexagonal layers is refused before any step', async () => {
   const files = install();
   shelf(files);
-  const outside = base('externalConnection', 'bank', MODULE, {
+  const outside = base('domainEntity', 'Crate', MODULE, { entityId: 'Crate', storageTarget: 'mdm', fields: [{ name: 'id', type: 'uuid' }], lifecycle: {}, invariants: [], imports: [] });
+  put(files, `${MODULE}/layer_3_domain/entities`, 'Crate', '.defs.ts', render(outside));
+  const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true, dry: true })}`);
+  assert.match(JSON.stringify(intents), /dry with refresh covers only the hexagonal layers: domain/u);
+  assert.equal(phaseIds(intents).length, 0);
+});
+
+void test('d1_522: a module in the old L1 form is refused with L1_OLD_FORM: nothing is planned, no step is added, and a new module beside it plans as before', async () => {
+  const files = install();
+  const bank = base('externalConnection', 'bank', 'oldbank', {
     systemId: 'bank', title: 'Bank', description: 'Where the money is.', settings: [{ id: 'key', title: 'Key', description: 'Reads it.', secret: true }],
     operations: [{ operationId: 'pay', direction: 'call', description: 'Pays.' }],
   });
-  put(files, `${MODULE}/layer_1_external/connections`, 'bank', '.defs.ts', render(outside));
-  const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true, dry: true })}`);
-  assert.match(JSON.stringify(intents), /dry with refresh covers only the hexagonal layers: external, adapter/u);
-  assert.equal(phaseIds(intents).length, 0);
+  put(files, 'oldbank/layer_1_external/connections', 'bank', '.defs.ts', render(bank));
+  const refused = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: 'oldbank' })}`);
+  assert.match(JSON.stringify(refused), /L1_OLD_FORM: module oldbank is in the old L1 form; run @@agentDefsL1 oldbank \/rebuild/u);
+  assert.equal(phaseIds(refused).length, 0);
+  shelf(files);
+  const beside = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: '', refresh: true })}`);
+  assert.match(JSON.stringify(beside), /not planned: oldbank L1_OLD_FORM/u);
+  assert.deepEqual(phaseIds(beside), ['ports05-shelf', 'l1adapters06-shelf', 'endpoints07-shelf', 'seeds11-shelf', 'usecases08-shelf', 'register70-shelf', 'finalize80-shelf']);
 });

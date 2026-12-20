@@ -28,14 +28,6 @@ async function methodsOf(port: string, withUpdateUsecase: boolean): Promise<stri
   return (unit.definition.data.methods as Array<{ name: string }>).map(item => item.name);
 }
 
-void test('d1_283 (3): the port the D1 derives without update gets it from the process that lists AgentDraft.update', async () => {
-  const committed = read('agentDraftRepository');
-  assert.ok(UPDATE_METHOD.test(committed), 'the committed port of 4894055e has update');
-  const derived = committed.replace(UPDATE_METHOD, '');
-  assert.equal(derived.includes('"update"'), false);
-  assert.deepEqual(await methodsOf(derived, false), ['create', 'list', 'transition', 'update']);
-});
-
 void test('d1_283 (3): a usecase of AgentDraft that updates covers it (the port is as the D1 wrote it), and a port that has it is not touched', async () => {
   const committed = read('agentDraftRepository');
   const derived = committed.replace(UPDATE_METHOD, '');

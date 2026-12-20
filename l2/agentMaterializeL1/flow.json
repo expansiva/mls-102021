@@ -41,71 +41,6 @@
       "goal": "Emit each unit with its copied recipe, write it to the stor (createStorFile / localStor.setContent, as agentDefsL1), run the gates, record its status."
     },
     {
-      "planId": "external15-<module>",
-      "agentName": "agentM12External",
-      "llm": "always (every externalConnection, one per system the module declares)",
-      "types": [
-        "externalConnection"
-      ],
-      "goal": "The declaration of each system outside the app (l1/<module>/layer_1_external/connections/<systemId>.ts, d1_208): code writes what the L4 says (id, title, description, settings, the operations with direction and description) and the model analyses hosts, kinds, the exported types, methods, what each call uses and how a serve is verified. It comes before the gateways and the routes that read its types.",
-      "worker": {
-        "agentName": "agentM12ExternalUnit",
-        "planIdPattern": "external15-<module>-<systemId>-<attempt>",
-        "prompt": "steps/external15/prompt.md",
-        "context": "the L4 system and the connections lines that use it (source), the part code wrote, the type and the validator of the runtime (source)",
-        "tool": "writeExternalDeclaration { code }",
-        "gate": "the runtime validator (validateExternalSystemDeclaration), every L4 operation and no more, the same settings and texts, every inputType and outputType exported, only the type import, then the Studio compile",
-        "repairBudget": 2
-      }
-    },
-    {
-      "planId": "adapter17-<module>",
-      "agentName": "agentM12Adapter",
-      "llm": "always (every externalConnection, one adapter per system the module declares)",
-      "types": [
-        "externalConnection"
-      ],
-      "goal": "The adapter of each system outside the app (l1/<module>/layer_1_external/connections/<systemId>Adapter.ts, d1_209): one function per call operation of the declaration, which builds the request and sends it only through ctx.send. The adapter is a second unit of the same def (layer adapter, id <systemId>Adapter) and waits for its declaration.",
-      "worker": {
-        "agentName": "agentM12AdapterUnit",
-        "planIdPattern": "adapter17-<module>-<systemId>Adapter-<attempt>",
-        "prompt": "steps/adapter17/prompt.md",
-        "context": "the generated declaration (source), the L4 system and the call lines that use it (source), the contract of the adapter and the result type of the runtime (source)",
-        "tool": "writeExternalAdapter { code }",
-        "gate": "the runtime validator (validateExternalSystemAdapter: one function per call, no other key), no fetch, HTTP or socket client, child_process, eval, Function, dynamic import, require or process.env, no read of a secret setting, only type imports of the runtime and of the declaration, then the Studio compile",
-        "repairBudget": 2
-      }
-    },
-    {
-      "planId": "persistence20-<module>",
-      "agentName": "agentM12Persistence",
-      "llm": false,
-      "types": [
-        "table",
-        "repositoryAdapter",
-        "repositoryRegistration",
-        "integrationOutbound"
-      ],
-      "goal": "Same loop. An outbound event without a runtime mechanism is a declared gap (MECHANISM_UNBOUND), not a failure. Seeds are not emitted here."
-    },
-    {
-      "planId": "seedRows25-<module>",
-      "agentName": "agentM12SeedRows",
-      "llm": "one worker per table the l4 says the module seed loads",
-      "types": [
-        "persistenceSeeds"
-      ],
-      "goal": "Emit persistence/seeds.ts once, when every reference-seed table has a draft (accepted rows, or empty with the reason after the repair), together with the rows the def already carries. No such table: the dispatcher emits immediately and calls no model.",
-      "worker": {
-        "agentName": "agentM12SeedRowUnit",
-        "planIdPattern": "seedRows25-<module>-<tableId>-<attempt>",
-        "prompt": "steps/seedRows25/prompt.md",
-        "tool": "writeSeedRows { code }",
-        "gate": "columns of the table, types, required fields, unique key, scenario state",
-        "repairBudget": 1
-      }
-    },
-    {
       "planId": "usecases08-<module>",
       "agentName": "agentM12HexUsecases",
       "llm": "one call per use case (parallel_dynamic, maxParallel 10)",
@@ -141,82 +76,6 @@
       }
     },
     {
-      "planId": "usecases40-<module>",
-      "agentName": "agentM12Usecases",
-      "llm": "always (every usecase)",
-      "types": [
-        "usecase"
-      ],
-      "goal": "Every usecase goes to one agentM12UsecaseUnit worker: the recipe attempt (source or refusal) is in the prompt as a draft; the model writes the file.",
-      "worker": {
-        "agentName": "agentM12UsecaseUnit",
-        "planIdPattern": "usecases40-<module>-<usecaseId>-<attempt>",
-        "prompt": "steps/usecases40/prompt.md",
-        "context": "def, scaffold signature, recipe attempt, dependency exports, rule texts, a sibling, platform signatures",
-        "tool": "writeUsecase { code, notApplicable[] }",
-        "gate": "header, exported function, imports only /_102034_/l1/ and the module and existing files, no node:/fetch/storage/empty catch, every rule id of rulesApplied as a literal or declared notApplicable with a reason",
-        "repairBudget": 2
-      }
-    },
-    {
-      "planId": "workflows45-<module>",
-      "agentName": "agentM12Workflows",
-      "llm": "always (every workflowProcess)",
-      "types": [
-        "workflowProcess"
-      ],
-      "goal": "The workflow service of the module (materializadorL1.md §13): first the module engine (layer_1_external/adapters/workflow/engine.ts, mechanical: one runtime engine per process over the memory port, the l4 step tables and the destination status of each operation), then one agentM12WorkflowUnit worker per process writes layer_2_application/workflows/<processId>.ts, one function per functionId from the l4 prose. A scheduled process also exports onTick; register70 writes layer_1_external/adapters/persistence/moduleTick.ts over them.",
-      "worker": {
-        "agentName": "agentM12WorkflowUnit",
-        "planIdPattern": "workflows45-<module>-<processId>-<attempt>",
-        "prompt": "steps/workflows45/prompt.md",
-        "context": "def, the l4 process (source), the operations and their usecases, the occurrence entity with its port and l4 ontology, the module rules, the Task adapter, platform signatures (evaluateSchedule when scheduled)",
-        "tool": "writeWorkflowService { code, notApplicable[] }",
-        "gate": "header, every functionId exported, onTick + evaluateSchedule when scheduled, the module engine when the process keeps an occurrence, ports of the module only, imports only /_102034_/l1/ and the module, no node:/fetch/storage/empty catch/as any",
-        "repairBudget": 2
-      }
-    },
-    {
-      "planId": "requests50-<module>",
-      "agentName": "agentM12Requests",
-      "llm": "always (every page)",
-      "types": [
-        "requestService"
-      ],
-      "goal": "Every request service goes to one agentM12RequestService worker: contract, JSDoc, request def, recipe attempt, the generated usecases and the rule texts are in the prompt; the model writes requests/<pageId>.ts (one function per contract route; compositions, filters, calculations, paging; commands atomic).",
-      "worker": {
-        "agentName": "agentM12RequestService",
-        "planIdPattern": "requests50-<module>-<pageId>-<attempt>",
-        "prompt": "steps/requests50/prompt.md",
-        "tool": "writeRequestService { code, notApplicable[] }",
-        "gate": "header, export const requests with exactly the contract routes, commands in runInTransaction, every route rule named or declared notApplicable, imports only platform/module/contracts and existing files",
-        "repairBudget": 2
-      }
-    },
-    {
-      "planId": "controllers30-<module>",
-      "agentName": "agentM12Controllers",
-      "llm": false,
-      "types": [
-        "httpController"
-      ],
-      "goal": "One controller per page: route, grant, input validation, the request-service function."
-    },
-    {
-      "planId": "tests60-<module>",
-      "agentName": "agentM12Tests",
-      "llm": "one worker per page",
-      "goal": "For each page whose controller is ready, one agentM12TestsPage worker proposes the monitor cases from the contract; a gate checks them; code renders <controllers>/<pageId>.test.ts (skills/monitorTests.md, export pageTests).",
-      "worker": {
-        "agentName": "agentM12TestsPage",
-        "planIdPattern": "tests60-<module>-<pageId>-<attempt>",
-        "prompt": "steps/tests60/prompt.md",
-        "tool": "proposeMonitorCases { cases[] }",
-        "gate": "routine is a contract route, mutating = cmd, seed markers carry paramFieldRefs of a module entity, .required only on an input field, every route has a positive case",
-        "repairBudget": 2
-      }
-    },
-    {
       "planId": "register70-<module>",
       "agentName": "agentM12Register",
       "llm": false,
@@ -235,7 +94,7 @@
     "Rule (05/10/2026): a type the recipe derives only sometimes always goes to the model — usecases and request services. Domain, persistence and controllers are recipes.",
     "Hexagonal waves (d1_495 s4, d1_497 s6): l1adapters06 and usecases08 share one predecessor. usecaseDts depends on usecases08 and endpoints07. routes10 depends on usecaseDts and endpoints07. seeds11 depends on endpoints07 and routes10 does not depend on seeds11.",
     "Source and hints (materializadorL1.md §2.1): the source is the page contract (types, JSDoc, rules, access), the l4 (ontology, rule texts) and the def inventory (which units exist, the authority of each route). The def's implementation fields (uses, params, output tree) are hints shown to the model as such; where they diverge, the contract and the l4 win, and an empty or unresolved field means decide by them. The usecase def carries only its intent (§10: entity, operation, transitionRef, rulesApplied, effects, mdm): its signature, port, selector and transition payload follow from the operation, the entity and the l4 (emitters/usecaseIntent.ts).",
-    "Order is domain -> persistence (recipes) -> usecases -> requests (model) -> controllers (recipe) -> tests (model): a unit whose same-or-earlier-layer dependency has no file is blocked (BLOCKED_BY). A controller imports its request service, so it is proven by the compiler after the service exists. Step and folder numbers are names, not the order (controllers30 runs after requests50): renaming them would leave stale copies with the same agent name in the Studio stor.",
+    "Order is the plan of the steps above (domain first when the module has the stage format, then ports, adapters beside use cases, endpoints, declarations, routes): a unit whose same-or-earlier-layer dependency has no file is blocked (BLOCKED_BY). Step and folder numbers are names, not the order: renaming them would leave stale copies with the same agent name in the Studio stor.",
     "Proof is the Studio compiler. An unavailable compiler is a failure; a file that does not compile gets its previous bytes back (or is removed).",
     "Writes persist on the collabmsg path: a new or deleted file is createStorFile without an editor model; an existing file is localStor.setContent. This session still serves those bytes.",
     "Proof is the Studio compiler, for l1 too: a missing model is created by the canonical Studio path (getStudioModel / file.getOrCreateModel) and compiled with mls.l2.typescript.compile under a 60 s deadline. Compiler errors fail the unit (previous bytes restored; a model unit repairs with them). A worker that stops answering trips a breaker for the page: the remaining units end done COMPILE_UNAVAILABLE_L1 with the cause, listed apart in the report.",

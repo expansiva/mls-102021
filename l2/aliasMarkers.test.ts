@@ -142,12 +142,6 @@ function checkAgentObject(rel: string, line: number, object: string): string | n
   return `${rel}:${line} agent step interaction has no readable modelType marker`;
 }
 
-/** Addenda: `promptAddendum` (workflows45/context.ts) appends them to `workflows45/prompt.md`, which declares the alias. They are never a system prompt of their own. */
-const PROMPT_ADDENDA = new Set([
-  'agentMaterializeL1/steps/workflows45/promptFunction.md',
-  'agentMaterializeL1/steps/workflows45/promptSkeleton.md',
-]);
-
 test('promptStageEndpoint declares agent with high effort', () => {
   const text = readFileSync(join(L2, 'agentDefsL1/steps/stages/endpoints/promptStageEndpoint.md'), 'utf8');
   assert.match(text, /<!-- modelType: agent -->\n<!-- reasoningEffort: high -->\n<!-- x-tool-strict: true -->/u);
@@ -163,7 +157,7 @@ test('stage 4 prompts declare reasoning with high effort', () => {
 test('prompt files declare an alias the host can resolve', () => {
   const prompts = walk(L2).filter(path => {
     const rel = relative(L2, path);
-    return rel.startsWith('agent') && /(?:^|\/)prompt[^/]*\.md$/u.test(rel) && !PROMPT_ADDENDA.has(rel);
+    return rel.startsWith('agent') && /(?:^|\/)prompt[^/]*\.md$/u.test(rel);
   });
   assert.ok(prompts.length > 0);
   const problems: string[] = [];

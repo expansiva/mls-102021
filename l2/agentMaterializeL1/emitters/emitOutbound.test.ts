@@ -128,7 +128,7 @@ test('updateAgent requires expectVersion and readAgent stays unchanged', async (
   assert.equal((fake.calls[1]?.opts as { expectVersion?: unknown } | undefined)?.expectVersion, undefined);
 });
 
-const REPO_HOST_DECLARATION = readFileSync(path.join(ROOT, 'mls-102021/l2/agentMaterializeL1/steps/external15/fixtures/repoHostDeclaration.recorded.txt'), 'utf8');
+const REPO_HOST_DECLARATION = readFileSync(path.join(ROOT, 'mls-102021/l2/agentMaterializeL1/fixtures/repoHostDeclaration.recorded.txt'), 'utf8');
 const REPO_HOST_L4 = readFileSync(path.join(ROOT, 'mls-102021/l2/helpers/connections/fixtures/repoInsideModule.integration.recorded.txt'), 'utf8');
 const REPO_HOST_FILES: Record<string, string> = {
   '_102047_/l4/repoHost/integration.defs.ts': REPO_HOST_L4,

@@ -7,8 +7,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { membersOfType } from '/_102021_/l2/agentMaterializeL1/emitters/emit.js';
-import { resolveInputType } from '/_102021_/l2/agentMaterializeL1/emitters/typeResolve.js';
-import { catalogTypeBody, exportSignatures } from '/_102021_/l2/agentMaterializeL1/steps/usecases40/context.js';
 import { typeShape } from '/_102021_/l2/agentMaterializeL1/helpers/typeParse.js';
 import { sampleOf, typeNodeOf, typeTableOf } from '/_102021_/l2/agentMaterializeL1/testing/smoke/typeModel.js';
 
@@ -40,21 +38,10 @@ const CASES: Array<{ type: string; paths: string[] }> = [
   { type: 'OptionalUnionIn', paths: ['identity.email', 'identity.mdmId', 'since'] },
 ];
 
-const INLINE = ['InlineIn', 'MultiIn', 'OptionalUnionIn'];
-
 /** `only`: the types the walker shows by their text (an alias or a named type is shown by its name, its alternatives are in its own declaration, which is shown too). */
 const WALKERS: Array<{ name: string; only?: string[]; read: (type: string) => Promise<string[]> | string[] }> = [
   { name: 'typeShape (the reader the controller emitter uses)', read: type => typeShape(FIXTURE, type)?.allowedPaths ?? [] },
   { name: 'membersOfType (emitters/emit.ts, the controller allowed list)', read: type => membersOfType(FIXTURE, type)?.allowedPaths ?? [] },
-  {
-    name: 'resolveInputType (the type the usecase prompt shows)',
-    read: async type => {
-      const text = (await resolveInputType({ entry: FIXTURE, typeName: type, readImport: async () => null })).text;
-      return [...text.matchAll(/\b([a-z][A-Za-z]*)\??:/gu)].map(match => match[1]);
-    },
-  },
-  { name: 'catalogTypeBody (the catalog type the model sees)', only: INLINE, read: type => [...catalogTypeBody(FIXTURE, type).matchAll(/\b([a-z][A-Za-z]*)\??:/gu)].map(match => match[1]) },
-  { name: 'exportSignatures (the signatures the model sees)', read: () => [...exportSignatures(FIXTURE).matchAll(/\b([a-z][A-Za-z]*)\??:/gu)].map(match => match[1]) },
 ];
 
 for (const walker of WALKERS) {
@@ -79,5 +66,3 @@ void test('d1_332 s3: the smoke type model gives one case per way a union input 
 // Walkers that read less on purpose (not a union problem; recorded so the list is the whole list):
 //  - catalogTypeFields (emitters/connectionCatalog.ts): the names of the first level of a catalog type, a union below is not read;
 //  - flattenType (agentDefsL1/steps/usecases50/context.ts): a union is kept as the text of one opaque leaf, never opened (d1_332: it stays, it would change the defs);
-//  - topLevelMembers (steps/tests60/context.ts): the names of the first level of an input body;
-//  - failureMember `unionMembers` (steps/adapter17): reads `export type X = {…} | {…}` at the top, and only that.

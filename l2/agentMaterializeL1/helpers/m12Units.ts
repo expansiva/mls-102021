@@ -101,11 +101,6 @@ export async function loadModuleUnits(project: number, moduleName: string, entri
       ? await usecasePlan(read, async ref => { const info = infoOfRef(ref, project); return info ? readOptional(info) : null; })
       : { definition: read, detail: '' };
     units.push({ layer, unitId: def.shortName, def, defRef, output, outputRef: fileRef(output), definition: plan.definition, declared: read, planIssue: plan.detail, text });
-    // d1_209: the adapter of a system is a second file of the same def: its own unit (layer `adapter`, id `<systemId>Adapter`), after the declaration.
-    if (read.artifactType === 'externalConnection') {
-      const adapter: M12FileInfo = { ...output, shortName: `${output.shortName}Adapter` };
-      units.push({ layer: 'adapter', unitId: adapter.shortName, def, defRef, output: adapter, outputRef: fileRef(adapter), definition: read, declared: read, planIssue: '', text });
-    }
   }
   units.sort((left, right) => left.defRef < right.defRef ? -1 : left.defRef > right.defRef ? 1 : 0);
   // A port also carries the methods a workflow process applies through it and no usecase brings (§11), and the ones
@@ -138,34 +133,13 @@ export function selectUnits(project: number, moduleName: string, units: readonly
   return units.filter(unit => underScope(unit.def.folder, request.scope) || underScope(moduleName, request.scope));
 }
 
-/**
- * d1_246: a unit an emitter writes has no def (the module engine of the workflows layer). `target` names it by its output file
- * (`_<project>_/l1/<module>/layer_1_external/adapters/workflow/engine.ts`) or by `<module>/engine`.
- */
-export const EMITTER_TARGET_FORMS = 'the .defs.ts or .ts of a def, the output file of an emitted unit (`_<project>_/l1/<module>/layer_1_external/adapters/workflow/engine.ts`), or `<module>/engine`';
-
-export function emitterTarget(project: number, target: string): { module: string; layer: M12Layer } | null {
-  const byId = /^([A-Za-z][A-Za-z0-9_]*)\/engine$/u.exec(String(target || '').trim());
-  if (byId) return { module: byId[1], layer: 'workflows' };
-  const info = infoOfRef(target, project);
-  if (!info || info.project !== project || info.level !== 1 || info.shortName !== 'engine' || info.extension !== '.ts') return null;
-  const module = info.folder.split('/')[0];
-  const engine = module ? workflowEngineFile(project, module) : null;
-  return engine && fileRef(engine) === fileRef(info) ? { module, layer: 'workflows' } : null;
-}
-
-/** The layer whose emitted unit the target names in this module, when it names one. */
-export function emitterTargetLayer(project: number, moduleName: string, target: string): M12Layer | null {
-  const found = target ? emitterTarget(project, target) : null;
-  return found && found.module === moduleName ? found.layer : null;
-}
+/** What a `target` may name in a refusal text. */
+export const EMITTER_TARGET_FORMS = 'the .defs.ts or .ts of a def';
 
 /** The modules a request touches: the scope's module, the target's module, or every module. */
 export function requestModules(project: number, request: M12Request, entries: readonly M12StorEntry[]): { modules: string[]; refusal: string } {
   const all = discoverModules(project, entries);
   if (request.target) {
-    const emitted = emitterTarget(project, request.target);
-    if (emitted) return all.includes(emitted.module) ? { modules: [emitted.module], refusal: '' } : { modules: [], refusal: `Target ${request.target} is not in a module with defs.` };
     const target = defOfRef(request.target, project);
     if (!target || target.project !== project) return { modules: [], refusal: `Target ${request.target} is not an l1 def of project ${project}. Accepted: ${EMITTER_TARGET_FORMS}.` };
     const moduleName = target.folder.split('/')[0];
@@ -181,10 +155,9 @@ export function requestModules(project: number, request: M12Request, entries: re
   return { modules: all, refusal: '' };
 }
 
-/** The layers that have selected units, in order; tests ride on controllers. */
+/** The layers that have selected units, in order. */
 export function selectedLayers(units: readonly M12Unit[]): M12Layer[] {
   const layers = new Set(units.map(unit => unit.layer));
-  if (layers.has('controllers')) layers.add('tests');
   return M12_LAYERS.filter(layer => layers.has(layer));
 }
 
