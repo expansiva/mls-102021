@@ -11,7 +11,7 @@ import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitt
 import { adapterDefRefs, derivedFieldRefs, parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { checkUsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.js';
-import { ANSWER_TOOL, checkStageUsecase, emitStageNotGenerated, emitStageUsecaseFile, isStageUsecase, readUsecaseAnswer, refusalTexts, stageEntitiesOf, stageUsecasePackage, usecasePackage, type StageUsecaseDef, type UsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+import { ANSWER_TOOL, checkStageUsecase, cursorPortKeys, emitStageNotGenerated, emitStageUsecaseFile, isStageUsecase, readUsecaseAnswer, refusalTexts, stageEntitiesOf, stageUsecasePackage, usecasePackage, type StageUsecaseDef, type UsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 export { ANSWER_SCHEMA, ANSWER_TOOL } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
@@ -446,6 +446,15 @@ async function stageText(io: EndpointsIo, project: number, moduleName: string, d
   });
 }
 
+async function cursorFnsOf(io: EndpointsIo, moduleName: string): Promise<ReadonlySet<string>> {
+  const rows: { entity?: unknown; functions?: unknown }[] = [];
+  for (const ref of (await io.list(`${moduleName}/layer_2_application/ports`)).filter(item => item.endsWith('.defs.ts'))) {
+    const parsed = parseDefsText((await io.read(ref)) ?? '') as { data?: { entity?: unknown; functions?: unknown } } | null;
+    if (parsed?.data) rows.push(parsed.data);
+  }
+  return cursorPortKeys(rows);
+}
+
 async function acceptStage(
   io: EndpointsIo,
   project: number,
@@ -458,7 +467,7 @@ async function acceptStage(
   refuse: (problems: string[], answer?: UsecaseAnswer) => Promise<AcceptResult>,
 ): Promise<AcceptResult> {
   void hash;
-  const conferred = checkStageUsecase(def, answer);
+  const conferred = checkStageUsecase(def, answer, await cursorFnsOf(io, moduleName));
   if (conferred.length) return refuse(conferred, answer);
   const bundle = await stageBundle(io, moduleName, def);
   const absent = bundle.entities.filter(entity => !bundle.domainTs[`${entity}.ts`]);

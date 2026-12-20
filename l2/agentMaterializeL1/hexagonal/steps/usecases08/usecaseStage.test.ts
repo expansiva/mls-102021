@@ -370,3 +370,34 @@ void test('d1_512 g2: an optional nullable input is emitted as T | null and only
   assert.equal(source.includes('import type { null'), false);
   assert.equal(source.includes('string | null }'), false);
 });
+
+const PAGE_FNS = new Set(['person.locate_users']);
+
+void test('d1_512 g3b: a paged port call without a cursor loop is refused, a loop is accepted, and the check is idle without the set', () => {
+  const once = `/**
+ * Lists people. It does not write.
+ */
+const result = await ports.person.locate_users(input.nome, "all", "desk.Person", "with");
+return { rows: result.items };`;
+  const refused = checkStageUsecase(stageDef('ListPeople', {}), answer(once), PAGE_FNS);
+  assert.deepEqual(refused, ['read every page: person.locate_users returns nextCursor; pass cursor and loop until nextCursor is absent']);
+  const looped = `/**
+ * Lists people. It does not write.
+ */
+const rows: string[] = [];
+let cursor: string | undefined;
+do {
+  const page = await ports.person.locate_users("", "all", "desk.Person", "with", undefined, cursor);
+  rows.push(...page.items);
+  cursor = page.nextCursor;
+} while (cursor !== undefined);
+return { rows };`;
+  assert.deepEqual(checkStageUsecase(stageDef('ListPeople', {}), answer(looped), PAGE_FNS), []);
+  const plain = `/**
+ * Reads one row. It does not write.
+ */
+const found = await ports.person.read_byId(input.id);
+return { row: found };`;
+  assert.deepEqual(checkStageUsecase(stageDef('ReadOne', {}), answer(plain), PAGE_FNS), []);
+  assert.deepEqual(checkStageUsecase(stageDef('ListPeople', {}), answer(once)), []);
+});

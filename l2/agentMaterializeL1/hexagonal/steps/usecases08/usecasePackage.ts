@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.ts" enhancement="_blank"/>
 
+import ts from 'typescript';
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
 import { emitPortExcerpt } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
@@ -272,7 +273,76 @@ function jsDocOf(body: string): string | null {
  * The JSDoc is in English and cites every rule and every gap. A gap throws that error.
  * The body never assigns an HTTP status. A write uses the transaction of the context.
  */
-export function checkStageUsecase(def: StageUsecaseDef, answer: UsecaseAnswer): string[] {
+/** Port functions whose `returns` text names `nextCursor`. Keys are `porta.função`. Absent means the check does not run. */
+export function cursorPortKeys(defs: readonly { entity?: unknown; functions?: unknown }[]): ReadonlySet<string> {
+  const set = new Set<string>();
+  for (const data of defs) {
+    if (typeof data.entity !== 'string' || data.entity.length === 0) continue;
+    const porta = data.entity.charAt(0).toLowerCase() + data.entity.slice(1);
+    if (!Array.isArray(data.functions)) continue;
+    for (const item of data.functions) {
+      if (!item || typeof item !== 'object') continue;
+      const fn = item as { name?: unknown; returns?: unknown };
+      if (typeof fn.name === 'string' && typeof fn.returns === 'string' && /\bnextCursor\b/u.test(fn.returns)) set.add(`${porta}.${fn.name}`);
+    }
+  }
+  return set;
+}
+
+function portCallKey(expression: ts.Expression): string | null {
+  if (!ts.isPropertyAccessExpression(expression)) return null;
+  const mid = expression.expression;
+  if (!ts.isPropertyAccessExpression(mid) || !ts.isIdentifier(mid.expression) || mid.expression.text !== 'ports') return null;
+  return `${mid.name.text}.${expression.name.text}`;
+}
+
+function isPageLoop(node: ts.Node): boolean {
+  return ts.isWhileStatement(node) || ts.isDoStatement(node) || ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node);
+}
+
+/** The call passes an identifier (not the literal `undefined`) and sits in a loop that reads `nextCursor` and writes that identifier. */
+function cursorCallPaged(call: ts.CallExpression): boolean {
+  const names = new Set<string>();
+  for (const arg of call.arguments) {
+    if (ts.isIdentifier(arg) && arg.text !== 'undefined') names.add(arg.text);
+  }
+  if (names.size === 0) return false;
+  let parent: ts.Node | undefined = call.parent;
+  while (parent) {
+    if (isPageLoop(parent)) {
+      let reads = false;
+      let updates = false;
+      const walk = (node: ts.Node): void => {
+        if (ts.isPropertyAccessExpression(node) && node.name.text === 'nextCursor') reads = true;
+        if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left) && names.has(node.left.text)) updates = true;
+        ts.forEachChild(node, walk);
+      };
+      walk(parent);
+      if (reads && updates) return true;
+    }
+    parent = parent.parent;
+  }
+  return false;
+}
+
+function cursorLoopErrors(source: string, cursorFns: ReadonlySet<string> | undefined): string[] {
+  if (!cursorFns || cursorFns.size === 0) return [];
+  const file = ts.createSourceFile('body.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const errors: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const key = portCallKey(node.expression);
+      if (key && cursorFns.has(key) && !cursorCallPaged(node)) {
+        errors.push(`read every page: ${key} returns nextCursor; pass cursor and loop until nextCursor is absent`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return errors;
+}
+
+export function checkStageUsecase(def: StageUsecaseDef, answer: UsecaseAnswer, cursorFns?: ReadonlySet<string>): string[] {
   const errors: string[] = [];
   const text = `${answer.body}\n${answer.helpers}`;
   if (!answer.body.trim()) errors.push('the body is empty');
@@ -290,6 +360,7 @@ export function checkStageUsecase(def: StageUsecaseDef, answer: UsecaseAnswer): 
     }
   }
   if (def.writes.length && !/\bports\.transaction\s*\(/u.test(text)) errors.push('a write uses the transaction of the context (`ports.transaction`)');
+  errors.push(...cursorLoopErrors(text, cursorFns));
   return errors;
 }
 
