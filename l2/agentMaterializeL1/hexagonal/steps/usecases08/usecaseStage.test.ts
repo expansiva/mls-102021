@@ -401,3 +401,31 @@ return { row: found };`;
   assert.deepEqual(checkStageUsecase(stageDef('ReadOne', {}), answer(plain), PAGE_FNS), []);
   assert.deepEqual(checkStageUsecase(stageDef('ListPeople', {}), answer(once)), []);
 });
+
+void test('d1_512 g3c: a paged call through the ports.transaction callback is the same rule', () => {
+  const doc = `/**
+ * Lists people inside a write. It does not publish.
+ */
+`;
+  const bare = `${doc}await ports.transaction(async tx => {
+  const page = await tx.person.locate_users(input.nome, "all", "desk.Person", "with");
+  return { rows: page.items };
+});`;
+  assert.deepEqual(checkStageUsecase(stageDef('ListPeople', {}), answer(bare), PAGE_FNS), ['read every page: person.locate_users returns nextCursor; pass cursor and loop until nextCursor is absent']);
+  const looped = `${doc}await ports.transaction(async tx => {
+  const rows: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await tx.person.locate_users("", "all", "desk.Person", "with", undefined, cursor);
+    rows.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor !== undefined);
+  return { rows };
+});`;
+  assert.deepEqual(checkStageUsecase(stageDef('ListPeople', {}), answer(looped), PAGE_FNS), []);
+  const other = `${doc}await other(async tx => {
+  const page = await tx.person.locate_users(input.nome, "all", "desk.Person", "with");
+  return { rows: page.items };
+});`;
+  assert.deepEqual(checkStageUsecase(stageDef('ListPeople', {}), answer(other), PAGE_FNS), []);
+});

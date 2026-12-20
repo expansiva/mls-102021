@@ -289,10 +289,30 @@ export function cursorPortKeys(defs: readonly { entity?: unknown; functions?: un
   return set;
 }
 
-function portCallKey(expression: ts.Expression): string | null {
+/** `ports`, plus the first parameter of each callback passed to `ports.transaction(...)`. */
+function transactionRoots(file: ts.SourceFile): Set<string> {
+  const roots = new Set<string>(['ports']);
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const expr = node.expression;
+      if (ts.isPropertyAccessExpression(expr) && expr.name.text === 'transaction' && ts.isIdentifier(expr.expression) && expr.expression.text === 'ports') {
+        for (const arg of node.arguments) {
+          if (!ts.isArrowFunction(arg) && !ts.isFunctionExpression(arg)) continue;
+          const first = arg.parameters[0];
+          if (first && ts.isIdentifier(first.name)) roots.add(first.name.text);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return roots;
+}
+
+function portCallKey(expression: ts.Expression, roots: ReadonlySet<string>): string | null {
   if (!ts.isPropertyAccessExpression(expression)) return null;
   const mid = expression.expression;
-  if (!ts.isPropertyAccessExpression(mid) || !ts.isIdentifier(mid.expression) || mid.expression.text !== 'ports') return null;
+  if (!ts.isPropertyAccessExpression(mid) || !ts.isIdentifier(mid.expression) || !roots.has(mid.expression.text)) return null;
   return `${mid.name.text}.${expression.name.text}`;
 }
 
@@ -328,10 +348,11 @@ function cursorCallPaged(call: ts.CallExpression): boolean {
 function cursorLoopErrors(source: string, cursorFns: ReadonlySet<string> | undefined): string[] {
   if (!cursorFns || cursorFns.size === 0) return [];
   const file = ts.createSourceFile('body.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const roots = transactionRoots(file);
   const errors: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
-      const key = portCallKey(node.expression);
+      const key = portCallKey(node.expression, roots);
       if (key && cursorFns.has(key) && !cursorCallPaged(node)) {
         errors.push(`read every page: ${key} returns nextCursor; pass cursor and loop until nextCursor is absent`);
       }
