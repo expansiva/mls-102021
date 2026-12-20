@@ -265,9 +265,17 @@ export async function writeJson(info: M12FileInfo, value: unknown): Promise<void
   await writeText(info, `${JSON.stringify(value, null, 2)}\n`);
 }
 
+/**
+ * The one rule of what a unit receipt is: a JSON object that carries the unit status version. A layer folder also holds JSON of other kinds (a round
+ * report, a call log), and none of those is a receipt. Every reader of the receipts of a layer uses this, the disk and the stor alike.
+ */
+export function isUnitReceipt(value: unknown): value is M12UnitStatus {
+  return !!value && typeof value === 'object' && (value as { schemaVersion?: unknown }).schemaVersion === M12_UNIT_STATUS_VERSION;
+}
+
 export async function readUnitStatus(project: number, moduleName: string, layer: M12Layer, unitId: string): Promise<M12UnitStatus | null> {
   const status = await readJsonOptional<M12UnitStatus>(unitStatusFile(project, moduleName, layer, unitId));
-  return status && status.schemaVersion === M12_UNIT_STATUS_VERSION ? status : null;
+  return isUnitReceipt(status) ? status : null;
 }
 
 export async function writeUnitStatus(project: number, moduleName: string, status: Omit<M12UnitStatus, 'schemaVersion' | 'updatedAt'>): Promise<M12UnitStatus> {

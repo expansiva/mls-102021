@@ -7,8 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { buildM12Report } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
+import { buildM12Report, readSmokeState } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
 import { M12_SMOKE_VERSION, acceptedEntryProblems, evaluateSmoke, smokeInputsHash, smokeState, type SmokeAcceptedEntry, type SmokeCaseLike, type SmokeDiffLike, type SmokeFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
+import { M12_UNIT_STATUS_VERSION } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { inputsHashOnDisk, lastCleanSmokeCommit } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeWrite.js';
 
 const ok = (route: string, extra: Partial<SmokeCaseLike> = {}): SmokeCaseLike => ({ pass: 'happy', route, kind: 'qry', verdict: 'ok', conforms: [], ...extra });
@@ -82,7 +83,7 @@ void test('d1_333: the inputs hash does not depend on the order, and moves with 
 void test('d1_333: the hash on disk is the one of the receipts and contracts of the module; the compared commit is the last that delivered a smoke without a block', async () => {
   const repo = mkdtempSync(path.join(os.tmpdir(), 'smoke-write-'));
   const write = (rel: string, text: string) => { mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); writeFileSync(path.join(repo, rel), text); };
-  write('l1/m/pipeline/agentMaterializeL1/usecases/a.json', JSON.stringify({ outputs: { f: 'h' } }));
+  write('l1/m/pipeline/agentMaterializeL1/usecases/a.json', JSON.stringify({ schemaVersion: M12_UNIT_STATUS_VERSION, outputs: { f: 'h' } }));
   write('l1/m/pipeline/agentMaterializeL1/drafts/usecases/a_code.txt', 'draft');
   write('l2/m/web/contracts/p.defs.ts', 'X');
   assert.equal(await inputsHashOnDisk(repo, 'm'), await smokeInputsHash([{ key: 'usecases/a', outputs: { f: 'h' } }], [{ name: 'p.defs.ts', text: 'X' }]));
@@ -96,6 +97,35 @@ void test('d1_333: the hash on disk is the one of the receipts and contracts of 
   git('add', '.'); git('commit', '-q', '-m', 'clean');
   const head = git('rev-parse', 'HEAD').stdout.trim();
   assert.equal(lastCleanSmokeCommit(repo, 'm'), head);
+});
+
+/** The module as it is on disk, served as the Studio stor: the same files for `inputsHashOnDisk` and for `readSmokeState`. */
+function storOf(repo: string, project: number, rels: readonly string[]): void {
+  const files: Record<string, { project: number; level: number; folder: string; shortName: string; extension: string; status: string; getContent: () => Promise<string> }> = {};
+  const keyOf = (i: { project: number; level: number; folder: string; shortName: string; extension: string }) => `${i.project}_${i.level}_${i.folder}/${i.shortName}${i.extension}`;
+  for (const rel of rels) {
+    const [lvl, ...rest] = rel.split('/');
+    const name = rest[rest.length - 1];
+    const doubled = name.endsWith('.defs.ts') ? '.defs.ts' : name.slice(name.lastIndexOf('.'));
+    const info = { project, level: Number(lvl.slice(1)), folder: rest.slice(0, -1).join('/'), shortName: name.slice(0, -doubled.length), extension: doubled };
+    files[keyOf(info)] = { ...info, status: 'changed', getContent: async () => readFileSync(path.join(repo, rel), 'utf8') };
+  }
+  (globalThis as { mls: unknown }).mls = { actualProject: project, stor: { files, getKeyToFile: keyOf } };
+}
+
+void test('d1_517 m0: a layer folder with a receipt and a JSON that is not one gives the same hash on disk and in the stor, so the smoke is not stale', async () => {
+  const repo = mkdtempSync(path.join(os.tmpdir(), 'smoke-receipt-'));
+  const write = (rel: string, text: string) => { mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); writeFileSync(path.join(repo, rel), text); };
+  const run = 'l1/m/pipeline/agentMaterializeL1';
+  write(`${run}/usecases/a.json`, JSON.stringify({ schemaVersion: M12_UNIT_STATUS_VERSION, layer: 'usecases', unitId: 'a', status: 'done', outputs: { f: 'h' } }));
+  write(`${run}/usecases/report.json`, JSON.stringify({ text: 'a round report, not a receipt' }));
+  write('l2/m/web/contracts/p.defs.ts', 'X');
+  const onDisk = await inputsHashOnDisk(repo, 'm');
+  write(`${run}/smoke.json`, JSON.stringify(fileOf({ inputsHash: onDisk })));
+  storOf(repo, 102099, [`${run}/usecases/a.json`, `${run}/usecases/report.json`, `${run}/smoke.json`, 'l2/m/web/contracts/p.defs.ts']);
+  assert.equal(onDisk, await smokeInputsHash([{ key: 'usecases/a', outputs: { f: 'h' } }], [{ name: 'p.defs.ts', text: 'X' }]), 'a JSON that is not a receipt is not an input');
+  const state = await readSmokeState(102099, 'm');
+  assert.equal(state.code, '', `${state.code}: ${state.detail}`);
 });
 
 import { parseSmokeArgs } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeCli.js';

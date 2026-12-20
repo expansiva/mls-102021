@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from 'node:path';
 
 import { M12_LAYERS } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
+import { isUnitReceipt } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { M12_SMOKE_VERSION, acceptedEntryProblems, evaluateSmoke, smokeInputsHash, type SmokeAcceptedEntry, type SmokeAcceptedFile, type SmokeFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
 import { compareReports, type SmokeDifference } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeCompare.js';
 import { smokeModule } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeCli.js';
@@ -28,15 +29,15 @@ function readJson<T>(file: string): T | null {
   try { return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as T : null; } catch { return null; }
 }
 
-/** The inputs hash of the module on disk: the receipts of every layer and the contracts, as finalize80 reads them from the stor. */
+/** The inputs hash of the module on disk: the unit receipts of every layer (`isUnitReceipt`, the rule `readSmokeState` applies in the stor) and the contracts. */
 export async function inputsHashOnDisk(repo: string, module: string): Promise<string> {
   const receipts: Array<{ key: string; outputs: Record<string, string> }> = [];
   for (const layer of M12_LAYERS) {
     const dir = path.join(runFolder(repo, module), layer);
     if (!existsSync(dir)) continue;
     for (const name of readdirSync(dir).filter(item => item.endsWith('.json'))) {
-      const status = readJson<{ outputs?: Record<string, string> }>(path.join(dir, name));
-      if (status) receipts.push({ key: `${layer}/${name.replace(/\.json$/u, '')}`, outputs: status.outputs ?? {} });
+      const status = readJson<unknown>(path.join(dir, name));
+      if (isUnitReceipt(status)) receipts.push({ key: `${layer}/${name.replace(/\.json$/u, '')}`, outputs: status.outputs ?? {} });
     }
   }
   const contractsDir = path.join(repo, 'l2', module, 'web', 'contracts');
