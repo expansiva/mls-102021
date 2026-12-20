@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { STAGE_MODULE } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { datasetsOf, seedWork, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
-import { detailsFromL4, mdmSeedGapReport, planMdmSeed, storedDetailsFromL4, useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
+import { detailsFromL4, mdmSeedGapReport, missingRequiredLinks, planMdmSeed, storedDetailsFromL4, useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
 import { actorMdmSeedRows, buildMdmSeedRows, mdmStatusDefault, stableActorMdmId } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
 import type { StoredFieldMapEntry } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmStoredPath.js';
 
@@ -304,6 +304,42 @@ test('d1_513 e4a: no field map keeps the nested L4 tree', () => {
   const source = realText('l4/manutencaoFrota/ontology/Veiculo.defs.ts');
   assert.deepEqual(storedDetailsFromL4(source, new Map(), null), detailsFromL4(source));
   assert.deepEqual(storedDetailsFromL4(source, new Map(), []), detailsFromL4(source));
+});
+
+test('d1_513 e4a2: a required scalar link stays empty and is named', () => {
+  const source = `export const definition = ${JSON.stringify({
+    record: { fields: { details: { type: 'object', fields: {
+      identification: { type: 'object', fields: { name: { type: 'string', required: true } } },
+      owner: { type: 'object', fields: { ownerId: { type: 'uuid', required: true } } },
+    } } } },
+  })} as const;\n`;
+  const map = [
+    { from: 'identification.name', to: 'name', required: true, type: 'string' },
+    { from: 'owner.ownerId', to: 'ownerId', required: true, type: 'string' },
+    { from: 'owner.links', to: 'links', required: true, type: 'list' },
+  ];
+  const details = storedDetailsFromL4(source, new Map(), map);
+  assert.equal(details.name, 'sample');
+  assert.equal('ownerId' in details, false);
+  assert.deepEqual(details.links, []);
+  assert.deepEqual(missingRequiredLinks(details, map), ['ownerId']);
+});
+
+test('d1_513 e4a2: a required object the L4 left empty is stored, and a filled required leaf stays', () => {
+  const map = fieldMapOf('l1/compras/layer_1_external/persistence/FornecedorAdapter.defs.ts');
+  const details = storedDetailsFromL4(realText('l4/compras/ontology/Fornecedor.defs.ts'), new Map(), map);
+  assert.deepEqual(details.relationshipRefs, {});
+  assert.deepEqual(details.contacts, []);
+  assert.equal(details.legalName, 'sample');
+  const kept = storedDetailsFromL4(realText('l4/compras/ontology/Fornecedor.defs.ts'), new Map(), map.map(entry => (
+    entry.to === 'legalName' ? { ...entry, type: 'number' } : entry
+  )));
+  assert.equal(kept.legalName, 'sample');
+  const optional = storedDetailsFromL4(realText('l4/compras/ontology/Fornecedor.defs.ts'), new Map(), [
+    ...map,
+    { from: 'desk.note', to: 'desk.note', required: false, type: 'string' },
+  ]);
+  assert.equal('desk' in optional, false);
 });
 
 test('d1_513 e4a: an actor Person document stays flat', async () => {

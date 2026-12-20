@@ -55,20 +55,26 @@ export interface MdmSeedGapReport extends MdmSeedGap {
   origin: 'l4' | 'platform';
 }
 
+interface SeedFieldMapEntry extends StoredFieldMapEntry {
+  required: boolean;
+  /** Runtime kind from the adapter def. Empty when the entry names none. */
+  type: string;
+}
+
 interface MdmAdapter {
   entityId: string;
   roleTag: string;
   subtype: string;
   /** Absent when the adapter def has no field map. The seed then keeps the L4 tree. */
-  fieldMap: StoredFieldMapEntry[] | null;
+  fieldMap: SeedFieldMapEntry[] | null;
 }
 
-function fieldMapOf(data: Record<string, unknown>): StoredFieldMapEntry[] | null {
+function fieldMapOf(data: Record<string, unknown>): SeedFieldMapEntry[] | null {
   if (!Array.isArray(data.fieldMap)) return null;
   const entries = data.fieldMap.map(record).flatMap(row => {
     const from = text(row.from);
     const to = text(row.to);
-    return from && to ? [{ from, to }] : [];
+    return from && to ? [{ from, to, required: row.required === true, type: text(row.type) }] : [];
   });
   return entries.length > 0 ? entries : null;
 }
@@ -173,14 +179,62 @@ function writeStored(root: Record<string, unknown>, path: readonly string[], val
   if (leaf) current[leaf] = value;
 }
 
+function storedPathPresent(root: Record<string, unknown>, path: readonly string[]): boolean {
+  let current: unknown = root;
+  for (const part of path) {
+    if (!current || typeof current !== 'object' || Array.isArray(current) || !(part in (current as Record<string, unknown>))) return false;
+    current = (current as Record<string, unknown>)[part];
+  }
+  return path.length > 0;
+}
+
+/** A sample for a required map entry the L4 tree did not fill. An unknown kind is left absent. */
+function sampleForStoredType(type: string): unknown | undefined {
+  if (type === 'string') return 'sample';
+  if (type === 'number' || type === 'integer') return 1;
+  if (type === 'boolean') return true;
+  if (type === 'list') return [];
+  if (type === 'object') return {};
+  return undefined;
+}
+
+function pathLeaf(path: string): string {
+  const parts = path.split('.');
+  return parts[parts.length - 1] ?? path;
+}
+
+/** A scalar id. A list or an object is a link that can stay empty. */
+function isScalarLink(entry: StoredFieldMapEntry & { type?: string }): boolean {
+  if (entry.type === 'list' || entry.type === 'object') return false;
+  const named = (leaf: string) => leaf.endsWith('Id') && leaf !== 'id';
+  return named(pathLeaf(entry.to)) || named(pathLeaf(entry.from));
+}
+
+/** Required scalar links the document still does not hold. The seed names them and does not invent an id. */
+export function missingRequiredLinks(
+  details: Record<string, unknown>,
+  fieldMap: readonly (StoredFieldMapEntry & { required?: boolean; type?: string })[] | null,
+): string[] {
+  if (!fieldMap) return [];
+  const missing: string[] = [];
+  for (const entry of fieldMap) {
+    if (entry.required !== true || !isScalarLink(entry)) continue;
+    const path = entry.to.split('.').filter(part => part.length > 0);
+    if (path.length === 0 || storedPathPresent(details, path)) continue;
+    missing.push(path.join('.'));
+  }
+  return missing;
+}
+
 /**
  * The L4 tree placed where the adapter stores each leaf.
+ * A required map entry whose path is still absent gets a sample of its type.
  * No field map: the tree stays as `detailsFromL4` built it.
  */
 export function storedDetailsFromL4(
   source: string,
   personIds: ReadonlyMap<string, string> = new Map(),
-  fieldMap: readonly StoredFieldMapEntry[] | null = null,
+  fieldMap: readonly (StoredFieldMapEntry & { required?: boolean; type?: string })[] | null = null,
 ): Record<string, unknown> {
   const nested = detailsFromL4(source, personIds);
   if (!fieldMap || fieldMap.length === 0) return nested;
@@ -193,6 +247,14 @@ export function storedDetailsFromL4(
     for (const [leaf, leafValue] of Object.entries(value)) {
       writeStored(out, storedPathOf(fieldMap, `${group}.${leaf}`, leafKindOf(leaf)), leafValue);
     }
+  }
+  for (const entry of fieldMap) {
+    if (entry.required !== true) continue;
+    const path = entry.to.split('.').filter(part => part.length > 0);
+    if (path.length === 0 || storedPathPresent(out, path) || isScalarLink(entry)) continue;
+    const value = sampleForStoredType(entry.type ?? '');
+    if (value === undefined) continue;
+    writeStored(out, path, value);
   }
   return out;
 }
@@ -244,18 +306,24 @@ export async function planMdmSeed(io: EndpointsIo, moduleName: string): Promise<
   const indexColumns = columnsOfRepository(sources.table, 'mdmEntityIndex');
   const documentColumns = columnsOfRepository(sources.table, 'mdmDocumentCache');
   const records = [];
+  const linkGapRows: MdmSeedGapReport[] = [];
   const l4Required = new Map<string, Set<string>>();
   const rowsByTarget = new Map<string, Record<string, unknown>[]>();
   const status = mdmStatusDefault(sources.ontology);
   for (const adapter of adapters) {
     const l4 = (await io.read(`l4/${moduleName}/ontology/${adapter.entityId}.defs.ts`)) ?? '';
     const details = l4 ? storedDetailsFromL4(l4, personIds, adapter.fieldMap) : {};
+    const linkGaps = missingRequiredLinks(details, adapter.fieldMap);
     const required = requiredLeafNames(l4);
     const tags = [adapter.roleTag, moduleName].filter(tag => tag.length > 0);
     for (let index = 1; index <= MDM_SEED_COUNT; index += 1) {
       const name = `${adapter.entityId} ${index}`;
       const mdmId = await stableUuid(`${moduleName}:${adapter.entityId}:${index}`);
       l4Required.set(mdmId, required);
+      if (linkGaps.length > 0) {
+        for (const column of linkGaps) linkGapRows.push({ table: 'mdmDocumentCache', column, mdmId, origin: 'l4' });
+        continue;
+      }
       records.push({
         mdmId,
         subtype: adapter.subtype,
@@ -275,10 +343,13 @@ export async function planMdmSeed(io: EndpointsIo, moduleName: string): Promise<
   const built = records.length
     ? buildMdmSeedRows(indexColumns, documentColumns, records, defaults)
     : { datasets: [], gaps: [] };
-  const gaps: MdmSeedGapReport[] = built.gaps.map(gap => ({
-    ...gap,
-    origin: l4Required.get(gap.mdmId)?.has(gap.column) ? 'l4' as const : 'platform' as const,
-  }));
+  const gaps: MdmSeedGapReport[] = [
+    ...built.gaps.map(gap => ({
+      ...gap,
+      origin: l4Required.get(gap.mdmId)?.has(gap.column) ? 'l4' as const : 'platform' as const,
+    })),
+    ...linkGapRows,
+  ];
   const indexRows = built.datasets.find(item => item.seedFor === 'mdmEntityIndex')?.rows ?? [];
   for (const adapter of adapters) {
     const prefix = `${adapter.entityId} `;
