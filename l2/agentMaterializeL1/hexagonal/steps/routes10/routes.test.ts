@@ -21,7 +21,7 @@ import { parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('routes10', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
-import { PLATFORM_GUARANTEE, assemblyHelpers, checkRouteAnswer, routePackage, type RouteAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
+import { PLATFORM_GUARANTEE, assemblyHelpers, checkRouteAnswer, outputListPaths, routePackage, type RouteAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
 import type { L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 const PROJECT = 102096;
@@ -228,6 +228,25 @@ return { ok: true, data, error: null };`;
   assert.ok(auth.some(line => /authorization is written by the code/u.test(line)));
   const direct = checkRouteAnswer(listed, answer(`const data = await readTicket({ id: '' });\nreturn { ok: true, data, error: null };`), ['NOT_FOUND'], READ_KINDS);
   assert.ok(direct.some(line => /readTicket is called without callRead or callWrite/u.test(line)));
+});
+
+const LIST_BODY = (map: string): string => `const data = projectOutput({ vehicles }, { ${map} });\nreturn { ok: true, data, error: null };`;
+const ITEM_LISTS = ['items.items'];
+
+void test('d1_513 r1a: a projectOutput target inside a contract list needs [] on the target and the source', () => {
+  const listed = route('desk_readTicket', ['ReadTicket'], 'desk.readTicket');
+  const inside = checkRouteAnswer(listed, answer(LIST_BODY(`'items.items.id': 'vehicles.id'`)), ['NOT_FOUND'], READ_KINDS, ITEM_LISTS);
+  assert.deepEqual(inside, ['output items.items.id is inside the list items.items of the contract: write the target as items.items[].id and the source as vehicles[].id']);
+  assert.deepEqual(checkRouteAnswer(listed, answer(LIST_BODY(`'items.items[].id': 'vehicles[].id'`)), ['NOT_FOUND'], READ_KINDS, ITEM_LISTS), []);
+  const targetOnly = checkRouteAnswer(listed, answer(LIST_BODY(`'items.items[].id': 'vehicles.id'`)), ['NOT_FOUND'], READ_KINDS, ITEM_LISTS);
+  assert.equal(targetOnly.length, 1);
+  const sourceOnly = checkRouteAnswer(listed, answer(LIST_BODY(`'items.items.id': 'vehicles[].id'`)), ['NOT_FOUND'], READ_KINDS, ITEM_LISTS);
+  assert.equal(sourceOnly.length, 1);
+  assert.deepEqual(checkRouteAnswer(listed, answer(LIST_BODY(`'items.items': 'vehicles'`)), ['NOT_FOUND'], READ_KINDS, ITEM_LISTS), []);
+  assert.deepEqual(checkRouteAnswer(listed, answer(LIST_BODY(`'items.items.id': 'vehicles.id'`)), ['NOT_FOUND'], READ_KINDS, []), []);
+  assert.deepEqual(checkRouteAnswer(listed, answer(LIST_BODY(`'items.items.id': 'vehicles.id'`)), ['NOT_FOUND'], READ_KINDS), []);
+  const contract = `export interface Row { id: string; tags: string[] }\nexport interface Desk {\n  'desk.readTicket': { output: { items: { items: Row[] } } };\n}\n`;
+  assert.deepEqual(outputListPaths(contract, 'desk.readTicket'), ['items.items', 'items.items.tags']);
 });
 
 void test('d1_495 s3 r1: authorizeRoute, roles, a port, and callRead on a write are refused', () => {

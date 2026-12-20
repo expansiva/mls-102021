@@ -15,7 +15,7 @@ import { emitUsecaseDeclarations, type UsecaseDeclarationsInput, type UsecaseDec
 import { emitPage, routeAccess, type PageRouteEmit } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/pageEmitter.js';
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
-import { assemblyHelpers, calledUsecases, checkRouteAnswer, entityNamesIn, entityTypeText, entityTypesSection, kindOfDef, ontologyDescriptionLines, readRouteAnswer, routePackage, type RouteAnswer, type RouteKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
+import { assemblyHelpers, calledUsecases, checkRouteAnswer, entityNamesIn, entityTypeText, entityTypesSection, kindOfDef, ontologyDescriptionLines, outputListPaths, readRouteAnswer, routePackage, type RouteAnswer, type RouteKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
 
 export const MAX_PARALLEL = 10;
 /** Four waves so the 4th tsc refusal of a route still runs. */
@@ -342,7 +342,8 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
   try { answer = readRouteAnswer(payload); } catch (error) { return refuse([`no usable answer: ${error instanceof Error ? error.message : String(error)}`]); }
   const codes = await errorCodes(io, moduleName);
   const kinds = await kindsOf(io, moduleName, loaded.route.usecases);
-  const conferred = checkRouteAnswer(loaded.route, answer, codes, kinds);
+  const contractText = await readContractText(io, loaded.route.contract);
+  const conferred = checkRouteAnswer(loaded.route, answer, codes, kinds, outputListPaths(contractText, loaded.route.route));
   if (conferred.length) return refuse(conferred, answer, true);
   const emit: PageRouteEmit = {
     route: loaded.route.route,

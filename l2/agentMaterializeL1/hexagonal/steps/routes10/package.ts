@@ -1,5 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.ts" enhancement="_blank"/>
 
+import ts from 'typescript';
+
 import { REFUSALS } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
@@ -235,7 +237,146 @@ export function calledUsecases(body: string, candidates: readonly string[]): str
  * Authorization is already written by the code, so the body does not choose it.
  * A note means the body throws a declared error with `STATUS.unavailable`.
  */
-export function checkRouteAnswer(route: L1EndpointProse, answer: RouteAnswer, errorCodes: readonly string[], kinds: Readonly<Record<string, RouteKind>>): string[] {
+/** Paths of list fields in the output type of one route (`items.items` when that field is `T[]`). Types named in the same contract file are followed. */
+export function outputListPaths(contractText: string, routeId: string): string[] {
+  const file = ts.createSourceFile('contract.ts', contractText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const output = outputTypeOf(file, routeId);
+  if (!output) return [];
+  const lists: string[] = [];
+  collectLists(output, namedTypes(contractText), '', new Set(), lists, 0);
+  return [...new Set(lists)];
+}
+
+/** Interfaces and type aliases of one contract, by name. The smoke reader does the same; this step cannot import it. */
+function namedTypes(source: string): Map<string, ts.TypeNode> {
+  const table = new Map<string, ts.TypeNode>();
+  const file = ts.createSourceFile('contract.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  for (const statement of file.statements) {
+    if (ts.isInterfaceDeclaration(statement) && !statement.typeParameters) table.set(statement.name.text, ts.factory.createTypeLiteralNode(statement.members.filter(ts.isTypeElement)));
+    else if (ts.isTypeAliasDeclaration(statement) && !statement.typeParameters) table.set(statement.name.text, statement.type);
+  }
+  return table;
+}
+
+function propertyName(name: ts.PropertyName | undefined): string {
+  if (!name) return '';
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) return name.text;
+  return '';
+}
+
+function outputTypeOf(file: ts.SourceFile, routeId: string): ts.TypeNode | undefined {
+  let found: ts.TypeNode | undefined;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (ts.isPropertySignature(node) && propertyName(node.name) === routeId && node.type) found = node.type;
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  if (!found) return undefined;
+  const type = resolveNamed(found, namedTypes(file.text), new Set());
+  if (!ts.isTypeLiteralNode(type)) return undefined;
+  for (const member of type.members) {
+    if (ts.isPropertySignature(member) && propertyName(member.name) === 'output' && member.type) return member.type;
+  }
+  return undefined;
+}
+
+function resolveNamed(node: ts.TypeNode, table: ReadonlyMap<string, ts.TypeNode>, seen: ReadonlySet<string>): ts.TypeNode {
+  if (ts.isParenthesizedTypeNode(node) || ts.isTypeOperatorNode(node)) return resolveNamed(node.type, table, seen);
+  if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName) && !node.typeArguments) {
+    const target = table.get(node.typeName.text);
+    if (target && !seen.has(node.typeName.text)) return resolveNamed(target, table, new Set([...seen, node.typeName.text]));
+  }
+  return node;
+}
+
+function arrayElement(node: ts.TypeNode): ts.TypeNode | undefined {
+  if (ts.isArrayTypeNode(node)) return node.elementType;
+  if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName) && (node.typeName.text === 'Array' || node.typeName.text === 'ReadonlyArray')) return node.typeArguments?.[0];
+  if (ts.isUnionTypeNode(node)) {
+    for (const part of node.types) {
+      const found = arrayElement(part);
+      if (found) return found;
+    }
+  }
+  if (ts.isParenthesizedTypeNode(node)) return arrayElement(node.type);
+  return undefined;
+}
+
+function collectLists(node: ts.TypeNode, table: ReadonlyMap<string, ts.TypeNode>, prefix: string, seen: ReadonlySet<string>, lists: string[], depth: number): void {
+  if (depth > 12) return;
+  const type = resolveNamed(node, table, seen);
+  const element = arrayElement(type);
+  if (element) {
+    if (prefix) lists.push(prefix);
+    collectLists(element, table, prefix, seen, lists, depth + 1);
+    return;
+  }
+  if (ts.isUnionTypeNode(type) || ts.isIntersectionTypeNode(type)) {
+    for (const part of type.types) collectLists(part, table, prefix, seen, lists, depth + 1);
+    return;
+  }
+  if (!ts.isTypeLiteralNode(type)) return;
+  for (const member of type.members) {
+    if (!ts.isPropertySignature(member) || !member.type) continue;
+    const name = propertyName(member.name);
+    if (!name) continue;
+    collectLists(member.type, table, prefix ? `${prefix}.${name}` : name, seen, lists, depth + 1);
+  }
+}
+
+interface PathSegment { name: string; list: boolean }
+
+function pathSegments(raw: string): PathSegment[] {
+  return raw.split('.').filter(Boolean).map(part => ({ name: part.replace(/\[\]/gu, ''), list: part.includes('[]') }));
+}
+
+/** A `projectOutput` target that steps inside a contract list needs `[]` on that list in the target and in the source. Copying the list itself is allowed. Absent lists skip the gate. */
+function outputListErrors(body: string, lists: readonly string[] | undefined): string[] {
+  if (!lists) return [];
+  const file = ts.createSourceFile('body.ts', body, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const errors: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'projectOutput') {
+      const map = node.arguments[1];
+      if (map && ts.isObjectLiteralExpression(map)) {
+        for (const prop of map.properties) {
+          if (!ts.isPropertyAssignment(prop) || !ts.isStringLiteral(prop.initializer)) continue;
+          const target = propertyName(prop.name);
+          if (target) errors.push(...listBoundaryErrors(target, prop.initializer.text, lists));
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return errors;
+}
+
+function listBoundaryErrors(target: string, source: string, lists: readonly string[]): string[] {
+  const targetSegments = pathSegments(target);
+  const names = targetSegments.map(part => part.name);
+  const errors: string[] = [];
+  for (const list of lists) {
+    const listNames = list.split('.');
+    if (names.length <= listNames.length) continue;
+    if (!listNames.every((part, index) => names[index] === part)) continue;
+    const restNames = names.slice(listNames.length);
+    const rest = restNames.join('.');
+    const targetOk = targetSegments[listNames.length - 1]?.list === true;
+    const sourceSegments = pathSegments(source);
+    const sourceNames = sourceSegments.map(part => part.name);
+    const aligned = sourceNames.length >= restNames.length && restNames.every((part, index) => sourceNames[sourceNames.length - restNames.length + index] === part);
+    const sourceIndex = aligned ? sourceNames.length - restNames.length - 1 : -1;
+    const sourceOk = sourceIndex >= 0 && sourceSegments[sourceIndex]?.list === true;
+    if (targetOk && sourceOk) continue;
+    const fromList = sourceIndex >= 0 ? sourceNames.slice(0, sourceIndex + 1).join('.') : (sourceNames[0] ?? source);
+    errors.push(`output ${target} is inside the list ${list} of the contract: write the target as ${list}[].${rest} and the source as ${fromList}[].${rest}`);
+  }
+  return errors;
+}
+
+export function checkRouteAnswer(route: L1EndpointProse, answer: RouteAnswer, errorCodes: readonly string[], kinds: Readonly<Record<string, RouteKind>>, lists?: readonly string[]): string[] {
   const errors: string[] = [];
   const text = answer.body;
   if (!text.trim()) errors.push('the body is empty');
@@ -267,5 +408,6 @@ export function checkRouteAnswer(route: L1EndpointProse, answer: RouteAnswer, er
     if (!errorCodes.some(code => text.includes(code))) errors.push('a route that cannot be calculated throws a declared error code');
     if (!/STATUS\.unavailable/u.test(text)) errors.push('a route that cannot be calculated uses STATUS.unavailable');
   }
+  errors.push(...outputListErrors(text, lists));
   return errors;
 }
