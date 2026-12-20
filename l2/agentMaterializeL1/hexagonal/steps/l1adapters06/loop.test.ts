@@ -65,19 +65,19 @@ function render(definition: M1Definition, folder: string): string {
   return rendered.source;
 }
 
-function adapter(functions: Array<{ function: string; writes?: string[] }>): M1Definition {
+function adapter(functions: Array<{ function: string; writes?: string[] }>, moduleName = MODULE): M1Definition {
   return {
     schemaVersion: M1_DEFINITION_SCHEMA,
     artifactType: 'l1Adapter',
     artifactId: 'BoxAdapter',
-    moduleName: MODULE,
+    moduleName,
     status: 'pending',
     dependencies: [],
     data: {
       generatedBy: 'agentDefsL1',
       entityId: 'Box',
       family: 'tdm',
-      source: `l4/${MODULE}/ontology/Box.defs.ts`,
+      source: `l4/${moduleName}/ontology/Box.defs.ts`,
       binding: { kind: 'table', artifactId: 'BoxTable' },
       functions: functions.map(fn => ({
         capability: 'read.byId',
@@ -91,18 +91,18 @@ function adapter(functions: Array<{ function: string; writes?: string[] }>): M1D
   };
 }
 
-function table(): M1Definition {
+function table(moduleName = MODULE): M1Definition {
   return {
     schemaVersion: M1_DEFINITION_SCHEMA,
     artifactType: 'l1Table',
     artifactId: 'BoxTable',
-    moduleName: MODULE,
+    moduleName,
     status: 'pending',
     dependencies: [],
     data: {
       generatedBy: 'agentDefsL1',
       entityId: 'Box',
-      source: `l4/${MODULE}/ontology/Box.defs.ts`,
+      source: `l4/${moduleName}/ontology/Box.defs.ts`,
       tableName: 'box',
       columns: [{ name: 'id', type: 'string', required: true }],
       primaryKey: ['id'],
@@ -113,10 +113,12 @@ function table(): M1Definition {
   };
 }
 
-function install(fns: Array<{ function: string; writes?: string[] }>): Record<string, FakeFile> {
+function install(fns: Array<{ function: string; writes?: string[] }>, moduleName = MODULE): Record<string, FakeFile> {
   const files: Record<string, FakeFile> = {};
-  add(files, ADAPTERS, 'BoxAdapter', '.defs.ts', render(adapter(fns), ADAPTERS));
-  add(files, PERSIST, 'BoxTable', '.defs.ts', render(table(), PERSIST));
+  const adapters = `${moduleName}/layer_1_external/adapters`;
+  const persist = `${moduleName}/layer_1_external/persistence`;
+  add(files, adapters, 'BoxAdapter', '.defs.ts', render(adapter(fns, moduleName), adapters));
+  add(files, persist, 'BoxTable', '.defs.ts', render(table(moduleName), persist));
   (globalThis as { mls: unknown }).mls = {
     actualProject: PROJECT,
     stor: {
@@ -229,11 +231,13 @@ test('a recorded host repairs one call, refuses the second failure, and calls no
   assert.match(refusedAgain, /refused/);
   const blocked = await join.beforePromptStep!(join, ctx, phaseStep, step(13, run, 'l1adapters06-join-alpha-3'), 7);
   const blockedText = blocked.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n');
-  assert.match(blockedText, /Missing: BoxAdapter\.count/);
-  assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })], undefined);
+  assert.match(blockedText, /BoxAdapter\.count: declared error:/);
+  const closed = files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })];
+  assert.match(closed?.content ?? '', /findOne/);
+  assert.match(closed?.content ?? '', /BoxAdapter\.count was not generated/);
 
   const second = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), phaseStep, 8);
-  assert.match(second.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /adapter calls: 1/);
+  assert.match(second.map(item => item.type === 'update-status' ? item.traceMsg : '').join('\n'), /adapter calls: 0/);
 });
 
 test('a finished adapter is not called again and its file is not rewritten', async () => {
@@ -1755,6 +1759,100 @@ test('d1_497 s8a: a blocked function is written as a declared error and the asse
   const Adapter = factory(AppError, { unavailable: 501 }, {});
   await assert.rejects(() => new Adapter({}, {}).read_byId('a'), (error: unknown) => error instanceof AppError && error.code === 'NOT_FOUND' && error.message === 'BoxAdapter.read_byId was not generated' && error.statusCode === 501);
   rmSync(dir, { recursive: true, force: true });
+  useRealAdapterCompiler();
+});
+
+test('d1_512 g5b: a refused function keeps its previous method and an accepted one is written', async () => {
+  useAdapterCompiler(async () => '');
+  const moduleName = 'gapkeep';
+  const files = install([{ function: 'read_byId' }, { function: 'count' }], moduleName);
+  const adapters = `${moduleName}/layer_1_external/adapters`;
+  const loaded = await loadRun({ project: PROJECT, module: moduleName, scope: moduleName, target: '', force: false });
+  const units = layerUnits(loaded.selected, 'l1adapters');
+  const box = units.find(unit => unit.unitId === 'BoxAdapter');
+  const def = box?.definition as L1AdapterDef | undefined;
+  const countFn = def?.data.functions.find(fn => fn.function === 'count');
+  if (!box || !def || !countFn) throw new Error('box missing');
+  const hash = hashOf(countFn, 'tdm');
+  const pipe = `${moduleName}/pipeline/agentMaterializeL1/adapters`;
+  const previous = 'async count(id: string): Promise<BoxRecord | null> {\n  return this.repo.findOne({ where: { id: `kept-${id}` } });\n}';
+  add(files, adapters, 'BoxAdapter', '.ts', `export class BoxAdapter {\n  ${previous}\n}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box`, shortName: 'read_byId', extension: '.json' }, `${JSON.stringify({ body: GOOD, inputHash: 'h', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box/attempts`, shortName: 'count', extension: '.json' }, `${JSON.stringify({ attempts: 2, problems: ['leaf missing'], inputHash: hash, compileAttempts: 0 })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'calls', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName: MODULE, calls: [{ arg: 'BoxAdapter.count', model: 'm', fallback: false, inputTokens: 1, outputTokens: 1, cost: 0, seconds: 1, attempts: 2, outcome: 'refused', problems: ['leaf missing'] }] })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'run', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName, taskId: 'task-1', active: true, limit: 8, calls: 2, cost: 0, maxCost: 1, stoppedBy: '', wave: 1, refreshRedo: ['BoxAdapter.read_byId', 'BoxAdapter.count'] })}\n`);
+  const plan = await planJoin(PROJECT, moduleName, units);
+  const source = files[keyOf({ project: PROJECT, level: 1, folder: adapters, shortName: 'BoxAdapter', extension: '.ts' })]?.content ?? '';
+  assert.match(source, /return this\.repo\.findOne\(\{ where: \{ id \} \}\)/);
+  assert.match(source, /kept-\$\{id\}/);
+  assert.match(plan.report, /BoxAdapter\.count: kept the previous version: leaf missing/);
+  assert.equal(plan.repair.includes('BoxAdapter.count'), false);
+  useRealAdapterCompiler();
+});
+
+test('d1_512 g5b: a refused function with no previous method is a declared error', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }, { function: 'count' }]);
+  const loaded = await loadRun({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const units = layerUnits(loaded.selected, 'l1adapters');
+  const box = units.find(unit => unit.unitId === 'BoxAdapter');
+  const def = box?.definition as L1AdapterDef | undefined;
+  const countFn = def?.data.functions.find(fn => fn.function === 'count');
+  if (!def || !countFn) throw new Error('box missing');
+  const hash = hashOf(countFn, 'tdm');
+  const pipe = `${MODULE}/pipeline/agentMaterializeL1/adapters`;
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box`, shortName: 'read_byId', extension: '.json' }, `${JSON.stringify({ body: GOOD, inputHash: 'h', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box/attempts`, shortName: 'count', extension: '.json' }, `${JSON.stringify({ attempts: 2, problems: ['leaf missing'], inputHash: hash, compileAttempts: 0 })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'calls', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName: MODULE, calls: [{ arg: 'BoxAdapter.count', model: 'm', fallback: false, inputTokens: 1, outputTokens: 1, cost: 0, seconds: 1, attempts: 2, outcome: 'refused', problems: ['leaf missing'] }] })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'run', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName: MODULE, taskId: 'task-1', active: true, limit: 8, calls: 2, cost: 0, maxCost: 1, stoppedBy: '', wave: 1 })}\n`);
+  const plan = await planJoin(PROJECT, MODULE, units);
+  const source = files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })]?.content ?? '';
+  assert.match(source, /findOne/);
+  assert.match(source, /BoxAdapter\.count was not generated/);
+  assert.match(plan.report, /BoxAdapter\.count: declared error: leaf missing/);
+  useRealAdapterCompiler();
+});
+
+test('d1_512 g5b: a function with attempts left still blocks the file', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }, { function: 'count' }]);
+  const loaded = await loadRun({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const units = layerUnits(loaded.selected, 'l1adapters');
+  const box = units.find(unit => unit.unitId === 'BoxAdapter');
+  const def = box?.definition as L1AdapterDef | undefined;
+  const countFn = def?.data.functions.find(fn => fn.function === 'count');
+  if (!def || !countFn) throw new Error('box missing');
+  const hash = hashOf(countFn, 'tdm');
+  const pipe = `${MODULE}/pipeline/agentMaterializeL1/adapters`;
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box`, shortName: 'read_byId', extension: '.json' }, `${JSON.stringify({ body: GOOD, inputHash: 'h', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box/attempts`, shortName: 'count', extension: '.json' }, `${JSON.stringify({ attempts: 1, problems: ['leaf missing'], inputHash: hash, compileAttempts: 0 })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'calls', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName: MODULE, calls: [{ arg: 'BoxAdapter.count', model: 'm', fallback: false, inputTokens: 1, outputTokens: 1, cost: 0, seconds: 1, attempts: 1, outcome: 'repair', problems: ['leaf missing'] }] })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'run', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName: MODULE, taskId: 'task-1', active: true, limit: 8, calls: 1, cost: 0, maxCost: 1, stoppedBy: '', wave: 1 })}\n`);
+  const plan = await planJoin(PROJECT, MODULE, units);
+  assert.equal(plan.repair.includes('BoxAdapter.count'), true);
+  assert.equal(files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })], undefined);
+  assert.equal(plan.report.includes('declared error'), false);
+  assert.equal(plan.report.includes('kept the previous version'), false);
+  useRealAdapterCompiler();
+});
+
+test('d1_512 g5b: an adapter whose functions all pass has no gap line', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }, { function: 'count' }]);
+  const loaded = await loadRun({ project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false });
+  const units = layerUnits(loaded.selected, 'l1adapters');
+  const pipe = `${MODULE}/pipeline/agentMaterializeL1/adapters`;
+  const saved = (body: string) => JSON.stringify({ body, inputHash: 'h', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 });
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box`, shortName: 'read_byId', extension: '.json' }, `${saved(GOOD)}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box`, shortName: 'count', extension: '.json' }, `${saved(GOOD.replaceAll('read_byId', 'count'))}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'run', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName: MODULE, taskId: 'task-1', active: true, limit: 8, calls: 2, cost: 0, maxCost: 1, stoppedBy: '', wave: 1 })}\n`);
+  const plan = await planJoin(PROJECT, MODULE, units);
+  const source = files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })]?.content ?? '';
+  assert.match(source, /async read_byId\(id: string\)/);
+  assert.match(source, /async count\(id: string\)/);
+  assert.equal(plan.report.includes('declared error'), false);
+  assert.equal(plan.report.includes('kept the previous version'), false);
+  assert.equal(plan.missing.length, 0);
   useRealAdapterCompiler();
 });
 

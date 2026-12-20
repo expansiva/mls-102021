@@ -715,6 +715,29 @@ export interface JoinedMethod {
 
 export type JoinResult = { source: string; methods: JoinedMethod[] } | { missing: string[] };
 
+/** The method declaration of `name` in an adapter file, with the class indent removed. */
+export function methodSource(fileText: string, name: string): string | null {
+  const source = ts.createSourceFile('adapter.ts', fileText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  let text: string | null = null;
+  const visit = (node: ts.Node): void => {
+    if (text) return;
+    if (ts.isMethodDeclaration(node) && node.name && ts.isIdentifier(node.name) && node.name.text === name && node.body) {
+      const raw = node.getText(source);
+      const lines = raw.split('\n');
+      // The first line may start at the `async` token, while the body keeps the file indent.
+      const indents = lines.slice(1).filter(line => line.trim()).map(line => /^ */u.exec(line)?.[0].length ?? 0);
+      const min = indents.length ? Math.min(...indents) : 0;
+      text = lines.map((line, index) => {
+        if (index === 0) return line.trimStart();
+        return line.startsWith(' '.repeat(min)) ? line.slice(min) : line.trimStart();
+      }).join('\n');
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return text;
+}
+
 /** The method whose body contains `line`, or null when the line is the header or an import. */
 export function methodAtLine(methods: readonly JoinedMethod[], line: number): string | null {
   const found = methods.find(method => line >= method.startLine && line <= method.endLine);

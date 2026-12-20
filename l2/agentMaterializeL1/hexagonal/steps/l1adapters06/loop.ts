@@ -30,6 +30,7 @@ import {
   reuseDecision,
   methodAtLine,
   methodHead,
+  methodSource,
   type AcceptedFunction,
   type FunctionDefSlice,
   type JoinedMethod,
@@ -958,11 +959,36 @@ async function moduleErrorCode(project: number, moduleName: string): Promise<str
   return typeof code === 'string' ? code : 'NOT_GENERATED';
 }
 
+/** A function the check or tsc has closed. It no longer blocks the adapter file. */
+async function declaredGap(project: number, moduleName: string, units: readonly M12Unit[], adapter: L1AdapterDef, fn: AdapterFunction): Promise<{ decided: boolean; cause: string }> {
+  const family = familyOf(adapter);
+  if (!family) return { decided: false, cause: '' };
+  const arg = functionArg(adapter.artifactId, fn.function);
+  const hash = hashOf(fn, family);
+  const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hash);
+  const calls = await readCalls(project, moduleName);
+  const last = [...calls].reverse().find(call => call.arg === arg);
+  const problems = attempt?.problems?.length ? attempt.problems : (last?.problems ?? []);
+  const cause = (problems[0] ?? '').replace(/\s+/gu, ' ').trim();
+  const checkStop = !!attempt && attempt.problems.length > 0 && attempt.attempts >= FAILURES_BEFORE_STOP;
+  const compileStop = (attempt?.compileAttempts ?? 0) >= COMPILE_STOP;
+  const refused = last?.outcome === 'refused';
+  const counts = await functionCounts(project, moduleName, units, arg);
+  const sent = await readJson<{ inputHash?: string }>(callsInfo(project, moduleName, adapter.data.entityId, fn.function));
+  const inFlight = !!counts && counts.calls > counts.attempts && sent?.inputHash === hash;
+  if (inFlight && !checkStop && !compileStop) return { decided: false, cause: '' };
+  if (!checkStop && !compileStop && !refused) return { decided: false, cause };
+  return { decided: true, cause: cause || 'refused' };
+}
+
 async function needsRepair(project: number, moduleName: string, units: readonly M12Unit[], adapter: L1AdapterDef, fn: AdapterFunction): Promise<boolean> {
   const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
   if (!family) return false;
   const { decision } = await decideFunction(project, moduleName, units, adapter, fn, false);
-  if (decision.reason.startsWith('redo: check')) return true;
+  if (decision.reason.startsWith('redo: check')) {
+    const gap = await declaredGap(project, moduleName, units, adapter, fn);
+    return !gap.decided;
+  }
   if (!decision.pending) return false;
   const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, family));
   return !!attempt && attempt.attempts > 0 && attempt.attempts < FAILURES_BEFORE_STOP && attempt.problems.length > 0;
@@ -1004,6 +1030,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
   }
   const missing: string[] = [];
   const notGenerated: string[] = [];
+  const gapLines: string[] = [];
   const wrote: string[] = [];
   let generatorFault = '';
   for (const unit of units) {
@@ -1039,14 +1066,69 @@ export async function planJoin(project: number, moduleName: string, units: reado
       const text = await readOptional({ project, level: 1, folder: `${moduleName}/layer_3_domain/entities`, shortName: target.entityId, extension: '.ts' });
       if (text) entities.set(target.entityId, text);
     }
-    const joined = joinAdapter(adapter, bodies, project, ports, entities, unit.def.folder);
+    let joined = joinAdapter(adapter, bodies, project, ports, entities, unit.def.folder);
     if ('missing' in joined) {
-      for (const name of joined.missing) missing.push(functionArg(adapter.artifactId, name));
-      await writeUnitStatus(project, moduleName, {
-        layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'blocked', code: 'FUNCTION_MISSING', attempt: 0,
-        diagnostic: `missing ${joined.missing.join(', ')}`, inputHash: '', outputs: {},
-      });
-      continue;
+      const open: string[] = [];
+      const decided: { name: string; cause: string; kept: boolean }[] = [];
+      for (const name of joined.missing) {
+        const fn = adapter.data.functions.find(item => item.function === name);
+        const gap = fn ? await declaredGap(project, moduleName, units, adapter, fn) : { decided: false, cause: '' };
+        if (!fn || !gap.decided) open.push(name);
+        else decided.push({ name, cause: gap.cause, kept: false });
+      }
+      if (open.length) {
+        for (const name of joined.missing) missing.push(functionArg(adapter.artifactId, name));
+        await writeUnitStatus(project, moduleName, {
+          layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'blocked', code: 'FUNCTION_MISSING', attempt: 0,
+          diagnostic: `missing ${joined.missing.join(', ')}`, inputHash: '', outputs: {},
+        });
+        continue;
+      }
+      const current = await readOptional(unit.output) ?? '';
+      const code = await moduleErrorCode(project, moduleName);
+      const record = await rowName(project, moduleName, adapter.data.entityId);
+      for (const gap of decided) {
+        const fn = adapter.data.functions.find(item => item.function === gap.name);
+        if (!fn) continue;
+        const previous = methodSource(current, gap.name);
+        if (previous) {
+          bodies.set(gap.name, previous);
+          gap.kept = true;
+        } else bodies.set(gap.name, declaredUnavailableMethod(adapter.artifactId, fn, code, record));
+      }
+      const filled = joinAdapter(adapter, bodies, project, ports, entities, unit.def.folder);
+      if ('missing' in filled) {
+        for (const name of filled.missing) missing.push(functionArg(adapter.artifactId, name));
+        await writeUnitStatus(project, moduleName, {
+          layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'blocked', code: 'FUNCTION_MISSING', attempt: 0,
+          diagnostic: `missing ${filled.missing.join(', ')}`, inputHash: '', outputs: {},
+        });
+        continue;
+      }
+      const keptNames = decided.filter(gap => gap.kept).map(gap => gap.name);
+      if (keptNames.length) {
+        const compiled = await compileJoined(filled.source, { project, moduleName, artifactId: adapter.artifactId, defFolder: unit.def.folder });
+        if (compiled.trim()) {
+          const assignedGap = assignCompileErrors(filled.methods, parseCompileErrors(compiled), compiled);
+          const acceptedBlame = [...assignedGap.byFunction.keys()].filter(name => !keptNames.includes(name));
+          if (!acceptedBlame.length) {
+            for (const gap of decided) {
+              if (!gap.kept) continue;
+              const fn = adapter.data.functions.find(item => item.function === gap.name);
+              if (!fn) continue;
+              bodies.set(gap.name, declaredUnavailableMethod(adapter.artifactId, fn, code, record));
+              gap.kept = false;
+            }
+          }
+        }
+      }
+      for (const gap of decided) {
+        const kind = gap.kept ? 'kept the previous version' : 'declared error';
+        gapLines.push(`${adapter.artifactId}.${gap.name}: ${kind}: ${gap.cause}`);
+      }
+      const closed = joinAdapter(adapter, bodies, project, ports, entities, unit.def.folder);
+      if ('missing' in closed) continue;
+      joined = closed;
     }
     const compiler = await compileJoined(joined.source, { project, moduleName, artifactId: adapter.artifactId, defFolder: unit.def.folder });
     const hits = parseCompileErrors(compiler);
@@ -1145,7 +1227,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
     : generatorFault
       ? `compile error outside a method (generator defect): ${generatorFault}`
       : (state?.stoppedBy ?? '');
-  const report = [formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy, state?.functions ?? []), ...notGenerated].join('\n');
+  const report = [formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy, state?.functions ?? []), ...notGenerated, ...gapLines].join('\n');
   await writeText(file(project, moduleName, 'adapters', 'report', '.json'), `${JSON.stringify({ text: report }, null, 2)}\n`);
   if (!mode.dry) {
     await emitTdmAdapterTests(project, moduleName, units, state?.refreshRedo ?? []);
