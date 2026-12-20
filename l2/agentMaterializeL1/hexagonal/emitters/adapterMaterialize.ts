@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { filledDerivedLeaves, filledDerivedPaths } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
+import { storedPathOf, type StoredLeafKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmStoredPath.js';
 
 import type { AdapterFunction, L1AdapterDef, L1TableDef, MdmFieldMapEntry, TableColumn } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
 import { adapterRelFolder, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
@@ -1038,8 +1039,15 @@ function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMap
   return [lines[0], ...locals, ...lines.slice(1)].join('\n');
 }
 
+/** Storage path of one mapped leaf. The same function the seed uses, so the emitted text stays the `to` of the map. */
+function storageTo(entry: MdmFieldMapEntry): string {
+  return storedPathOf([entry], entry.from, 'field').join('.');
+}
+
 /** A record field the field map does not write. Optional scalars become `?? undefined` (runtime `null`). */
 function unreadLeaf(leaf: PortLeaf, subtype: string, locals: string[], group: string): string {
+  const kind: StoredLeafKind = leaf.name === 'subtype' || leaf.name === 'status' ? leaf.name : 'field';
+  const path = storedPathOf([], `${group}.${leaf.name}`, kind);
   if (leaf.literals && leaf.literals.length === 1 && leaf.name === 'subtype') {
     const literal = quote(leaf.literals[0] ?? subtype);
     return `subtype: read.details.subtype === ${literal} ? ${literal} : this.missing('subtype'),`;
@@ -1051,7 +1059,12 @@ function unreadLeaf(leaf: PortLeaf, subtype: string, locals: string[], group: st
     return `${leaf.name}: ${checks} ? ${local} : this.missing(${quote(leaf.name)}),`;
   }
   const local = `extra_${group}_${leaf.name}`;
-  locals.push(`  const ${local} = this.mdmBlock(this.mdmKey(flat, ${quote(group)})).${leaf.name};`);
+  const head = path[0] ?? group;
+  const rest = path.slice(1).join('.');
+  const access = rest.length === 0
+    ? `this.mdmKey(flat, ${quote(head)})`
+    : `this.mdmBlock(this.mdmKey(flat, ${quote(head)})).${rest}`;
+  locals.push(`  const ${local} = ${access};`);
   if (leaf.list) {
     const kept = `Array.isArray(${local}) ? ${local}.filter((item): item is ${leaf.list} => typeof item === '${leaf.list}')`;
     const fallback = leaf.optional ? 'undefined' : `this.missing(${quote(leaf.name)})`;
@@ -1181,9 +1194,10 @@ function localName(entry: MdmFieldMapEntry): string {
 }
 
 function readSource(entry: MdmFieldMapEntry): string {
-  if (!entry.to.includes('.')) return `this.mdmKey(flat, ${quote(entry.to)})`;
-  const group = entry.to.split('.')[0];
-  const leaf = entry.to.slice(group.length + 1);
+  const to = storageTo(entry);
+  if (!to.includes('.')) return `this.mdmKey(flat, ${quote(to)})`;
+  const group = to.split('.')[0];
+  const leaf = to.slice(group.length + 1);
   return `this.mdmBlock(this.mdmKey(flat, ${quote(group)})).${leaf}`;
 }
 
@@ -1224,11 +1238,12 @@ function emitToMdmDetails(entity: string, subtype: string, entries: readonly Mdm
   for (const entry of writable) {
     const local = localName(entry);
     locals.push(`  const ${local} = input.details${entry.from.split('.').map(part => `?.${part}`).join('')};`);
-    if (!entry.to.includes('.')) {
+    const to = storageTo(entry);
+    if (!to.includes('.')) {
       fields.push(`    ${writeValue(entry, local)}`);
       continue;
     }
-    const [group] = splitTo(entry.to);
+    const [group] = splitTo(to);
     const list = nested.get(group) ?? [];
     list.push(entry);
     nested.set(group, list);
@@ -1251,7 +1266,7 @@ function writeGroup(group: string, items: readonly MdmFieldMapEntry[]): string {
   if (items.length === 1) return `    ${writeValue(first, localName(first))}`;
   const parts = items.map(entry => {
     const local = localName(entry);
-    const leaf = splitTo(entry.to)[1];
+    const leaf = splitTo(storageTo(entry))[1];
     return `...(${local} !== undefined ? { ${leaf}: ${local} } : {})`;
   });
   const present = items.map(entry => `${localName(entry)} !== undefined`).join(' || ');
@@ -1259,12 +1274,13 @@ function writeGroup(group: string, items: readonly MdmFieldMapEntry[]): string {
 }
 
 function writeValue(entry: MdmFieldMapEntry, local: string): string {
-  if (entry.to.includes('.')) {
-    const [group, leaf] = splitTo(entry.to);
+  const to = storageTo(entry);
+  if (to.includes('.')) {
+    const [group, leaf] = splitTo(to);
     return `...(${local} !== undefined ? { ${group}: { ${leaf}: ${local} } } : {}),`;
   }
-  if (!entry.required) return `...(${local} !== undefined ? { ${entry.to}: ${local} } : {}),`;
-  return `${entry.to}: ${local} ?? this.missing(${quote(entry.from)}),`;
+  if (!entry.required) return `...(${local} !== undefined ? { ${to}: ${local} } : {}),`;
+  return `${to}: ${local} ?? this.missing(${quote(entry.from)}),`;
 }
 
 function emitToMdmPatch(entity: string, entries: readonly MdmFieldMapEntry[]): string {
@@ -1278,11 +1294,12 @@ function emitToMdmPatch(entity: string, entries: readonly MdmFieldMapEntry[]): s
   ];
   const blocks = new Map<string, MdmFieldMapEntry[]>();
   for (const entry of writable) {
-    if (!entry.to.includes('.')) {
+    const to = storageTo(entry);
+    if (!to.includes('.')) {
       lines.push(...writeLeaf(entry, 'patch', '    ', true));
       continue;
     }
-    const [group] = splitTo(entry.to);
+    const [group] = splitTo(to);
     const list = blocks.get(group) ?? [];
     list.push(entry);
     blocks.set(group, list);
@@ -1291,7 +1308,7 @@ function emitToMdmPatch(entity: string, entries: readonly MdmFieldMapEntry[]): s
     lines.push(`    ...this.patchedBlock(read, ${quote(group)}, {`);
     for (const entry of items) {
       const access = optionalAccess('patch', entry.from);
-      const leaf = splitTo(entry.to)[1];
+      const leaf = splitTo(storageTo(entry))[1];
       lines.push(`      ...(${access} !== undefined ? { ${leaf}: ${access} } : {}),`);
     }
     lines.push('    }),');
@@ -1362,13 +1379,14 @@ function passesReadRecord(node: ts.CallExpression): boolean {
 
 function writeLeaf(entry: MdmFieldMapEntry, root: string, pad: string, partial = false): string[] {
   const access = partial ? optionalAccess(root, entry.from) : `${root}${entry.from.split('.').map(part => `.${part}`).join('')}`;
-  if (entry.to.includes('.')) {
-    const [group, leaf] = splitTo(entry.to);
+  const to = storageTo(entry);
+  if (to.includes('.')) {
+    const [group, leaf] = splitTo(to);
     if (partial) return [`${pad}...(${access} !== undefined ? { ${group}: { ${leaf}: ${access} } } : {}),`];
     return [`${pad}${group}: { ...(${access} !== undefined ? { ${leaf}: ${access} } : {}) },`];
   }
-  if (partial || !entry.required) return [`${pad}...(${access} !== undefined ? { ${entry.to}: ${access} } : {}),`];
-  return [`${pad}${entry.to}: ${access},`];
+  if (partial || !entry.required) return [`${pad}...(${access} !== undefined ? { ${to}: ${access} } : {}),`];
+  return [`${pad}${to}: ${access},`];
 }
 
 function optionalAccess(root: string, from: string): string {

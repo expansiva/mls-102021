@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { STAGE_MODULE } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { datasetsOf, seedWork, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
-import { detailsFromL4, mdmSeedGapReport, planMdmSeed, useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
-import { buildMdmSeedRows, mdmStatusDefault, stableActorMdmId } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
+import { detailsFromL4, mdmSeedGapReport, planMdmSeed, storedDetailsFromL4, useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
+import { actorMdmSeedRows, buildMdmSeedRows, mdmStatusDefault, stableActorMdmId } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
+import type { StoredFieldMapEntry } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmStoredPath.js';
 
 const PROJECT = 102096;
 
@@ -226,4 +227,101 @@ void test('d1_510 s5: an actor personEntity fills the record link, and each acto
   const again = source;
   await writeMdmSeed(io, PROJECT, STAGE_MODULE);
   assert.equal(io.files[`${STAGE_MODULE}/layer_1_external/persistence/seeds.ts`], again);
+});
+
+const REAL = fileURLToPath(new URL('../../../../../../mls-102047', import.meta.url));
+
+function realText(rel: string): string {
+  return readFileSync(`${REAL}/${rel}`, 'utf8');
+}
+
+function fieldMapOf(rel: string): StoredFieldMapEntry[] {
+  const text = realText(rel);
+  const start = text.indexOf('"fieldMap"');
+  const array = text.indexOf('[', start);
+  let depth = 0;
+  let end = array;
+  for (; end < text.length; end += 1) {
+    if (text[end] === '[') depth += 1;
+    else if (text[end] === ']') {
+      depth -= 1;
+      if (depth === 0) break;
+    }
+  }
+  return JSON.parse(text.slice(array, end + 1)) as StoredFieldMapEntry[];
+}
+
+test('d1_513 e4a: a platform leaf is stored flat and a module leaf stays nested', () => {
+  const fleet = fieldMapOf('l1/manutencaoFrota/layer_1_external/persistence/VeiculoAdapter.defs.ts');
+  const details = storedDetailsFromL4(realText('l4/manutencaoFrota/ontology/Veiculo.defs.ts'), new Map(), fleet);
+  assert.equal(details.name, 'sample');
+  assert.equal(details.countryCode, 'sample');
+  assert.equal(details.plate, 'sample');
+  assert.equal(details.model, 'sample');
+  assert.equal(details.year, 1);
+  assert.equal('identification' in details, false);
+  assert.equal('assetVehicle' in details, false);
+  assert.equal('manutencaoFrota' in details, false);
+  const linked = storedDetailsFromL4(realText('l4/manutencaoFrota/ontology/Veiculo.defs.ts'), new Map([['Motorista', 'person-1']]), fleet);
+  assert.equal((linked.manutencaoFrota as Record<string, unknown>).motoristaId, 'person-1');
+});
+
+test('d1_513 e4a: a company base leaf is stored flat and the module block stays nested', () => {
+  const map = fieldMapOf('l1/compras/layer_1_external/persistence/FornecedorAdapter.defs.ts');
+  const details = storedDetailsFromL4(realText('l4/compras/ontology/Fornecedor.defs.ts'), new Map(), map);
+  assert.equal(details.name, 'sample');
+  assert.equal(details.countryCode, 'sample');
+  assert.equal(details.legalName, 'sample');
+  assert.deepEqual(details.contacts, []);
+  assert.equal('company' in details, false);
+  assert.equal('base' in details, false);
+  const identification = details.identification as Record<string, unknown> | undefined;
+  assert.equal(identification?.name, undefined);
+  const block = details.compras as Record<string, unknown>;
+  assert.ok(Array.isArray(block.precos));
+  assert.equal(details.status, 'Active');
+});
+
+test('d1_513 e4a: an unmapped status sits at the top and another unmapped leaf stays under its group', () => {
+  const source = `export const definition = ${JSON.stringify({
+    record: { fields: { details: { type: 'object', fields: {
+      identification: { type: 'object', owner: 'platform', fields: {
+        name: { type: 'string', required: true },
+        status: { type: 'enum', required: true, values: ['Active'] },
+      } },
+      desk: { type: 'object', fields: { note: { type: 'string', required: true } } },
+    } } } },
+  })} as const;\n`;
+  const map: StoredFieldMapEntry[] = [{ from: 'identification.name', to: 'name' }];
+  const details = storedDetailsFromL4(source, new Map(), map);
+  assert.equal(details.name, 'sample');
+  assert.equal(details.status, 'Active');
+  assert.equal((details.desk as Record<string, unknown>).note, 'sample');
+  assert.equal('identification' in details, false);
+});
+
+test('d1_513 e4a: no field map keeps the nested L4 tree', () => {
+  const source = realText('l4/manutencaoFrota/ontology/Veiculo.defs.ts');
+  assert.deepEqual(storedDetailsFromL4(source, new Map(), null), detailsFromL4(source));
+  assert.deepEqual(storedDetailsFromL4(source, new Map(), []), detailsFromL4(source));
+});
+
+test('d1_513 e4a: an actor Person document stays flat', async () => {
+  const fixture = fileURLToPath(new URL('../../../emitters/fixture/tarefas/', import.meta.url));
+  const rows = await actorMdmSeedRows({
+    moduleName: 'tarefas',
+    accessSource: readFileSync(`${fixture}access.defs.ts`, 'utf8'),
+    roleSource: async () => readFileSync(`${fixture}ontology/MembroEquipe.defs.ts`, 'utf8'),
+    tableSource: readFileSync(fileURLToPath(new URL('../../../../../../mls-102034/l1/mdm/persistence.ts', import.meta.url)), 'utf8'),
+    ontologySource: readFileSync(fileURLToPath(new URL('../../../../../../mls-102034/l1/mdm/defs/ontology.ts', import.meta.url)), 'utf8'),
+  });
+  const documents = rows.find(item => item.seedFor === 'mdmDocumentCache');
+  assert.ok(documents && documents.rows.length > 0);
+  for (const row of documents.rows) {
+    const details = row.details as Record<string, unknown>;
+    assert.equal(details.mdmId, row.mdmId);
+    assert.equal(typeof details.name, 'string');
+    assert.equal('identification' in details, false);
+    assert.equal('base' in details, false);
+  }
 });

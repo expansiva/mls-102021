@@ -4,6 +4,7 @@
 
 import { adapterDefRefs, parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
+import { storedPathOf, type StoredFieldMapEntry, type StoredLeafKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmStoredPath.js';
 import { readOptional } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { ACTOR_SEED_AT, buildMdmSeedRows, columnsOfRepository, l4ActorsOf, mdmColumnDefaults, mdmStatusDefault, stableActorMdmId, stableUuid, type MdmSeedGap } from '/_102021_/l2/agentMaterializeL1/helpers/mdmSeedRows.js';
 
@@ -58,6 +59,18 @@ interface MdmAdapter {
   entityId: string;
   roleTag: string;
   subtype: string;
+  /** Absent when the adapter def has no field map. The seed then keeps the L4 tree. */
+  fieldMap: StoredFieldMapEntry[] | null;
+}
+
+function fieldMapOf(data: Record<string, unknown>): StoredFieldMapEntry[] | null {
+  if (!Array.isArray(data.fieldMap)) return null;
+  const entries = data.fieldMap.map(record).flatMap(row => {
+    const from = text(row.from);
+    const to = text(row.to);
+    return from && to ? [{ from, to }] : [];
+  });
+  return entries.length > 0 ? entries : null;
 }
 
 function isPerson(adapter: MdmAdapter): boolean {
@@ -139,6 +152,51 @@ function fillObject(node: Record<string, unknown>, personIds: ReadonlyMap<string
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function leafKindOf(name: string): StoredLeafKind {
+  if (name === 'subtype' || name === 'status') return name;
+  return 'field';
+}
+
+function writeStored(root: Record<string, unknown>, path: readonly string[], value: unknown): void {
+  let current = root;
+  for (const part of path.slice(0, -1)) {
+    const next = current[part];
+    if (!next || typeof next !== 'object' || Array.isArray(next)) {
+      const created: Record<string, unknown> = {};
+      current[part] = created;
+      current = created;
+    } else {
+      current = next as Record<string, unknown>;
+    }
+  }
+  const leaf = path[path.length - 1];
+  if (leaf) current[leaf] = value;
+}
+
+/**
+ * The L4 tree placed where the adapter stores each leaf.
+ * No field map: the tree stays as `detailsFromL4` built it.
+ */
+export function storedDetailsFromL4(
+  source: string,
+  personIds: ReadonlyMap<string, string> = new Map(),
+  fieldMap: readonly StoredFieldMapEntry[] | null = null,
+): Record<string, unknown> {
+  const nested = detailsFromL4(source, personIds);
+  if (!fieldMap || fieldMap.length === 0) return nested;
+  const out: Record<string, unknown> = {};
+  for (const [group, value] of Object.entries(nested)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      writeStored(out, storedPathOf(fieldMap, group, leafKindOf(group)), value);
+      continue;
+    }
+    for (const [leaf, leafValue] of Object.entries(value)) {
+      writeStored(out, storedPathOf(fieldMap, `${group}.${leaf}`, leafKindOf(leaf)), leafValue);
+    }
+  }
+  return out;
+}
+
 /** `personEntity` of each actor that has one, mapped to `stableActorMdmId`. An actor without `personEntity` is absent. */
 export async function personIdsOf(io: EndpointsIo, moduleName: string): Promise<Map<string, string>> {
   const ids = new Map<string, string>();
@@ -157,7 +215,7 @@ async function adaptersOf(io: EndpointsIo, moduleName: string): Promise<MdmAdapt
     if (data.family !== 'mdm') continue;
     const entityId = text(data.entityId);
     if (!entityId) continue;
-    adapters.push({ entityId, roleTag: text(data.roleTag), subtype: text(data.subtype) });
+    adapters.push({ entityId, roleTag: text(data.roleTag), subtype: text(data.subtype), fieldMap: fieldMapOf(data) });
   }
   return adapters;
 }
@@ -191,7 +249,7 @@ export async function planMdmSeed(io: EndpointsIo, moduleName: string): Promise<
   const status = mdmStatusDefault(sources.ontology);
   for (const adapter of adapters) {
     const l4 = (await io.read(`l4/${moduleName}/ontology/${adapter.entityId}.defs.ts`)) ?? '';
-    const details = l4 ? detailsFromL4(l4, personIds) : {};
+    const details = l4 ? storedDetailsFromL4(l4, personIds, adapter.fieldMap) : {};
     const required = requiredLeafNames(l4);
     const tags = [adapter.roleTag, moduleName].filter(tag => tag.length > 0);
     for (let index = 1; index <= MDM_SEED_COUNT; index += 1) {
