@@ -75,7 +75,7 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
         required: ['rule', 'how'],
         properties: {
           rule: { type: 'string', description: 'Rule id from the L4 rules.' },
-          how: { type: 'string', description: 'English prose: how this operation applies the rule. A data scope of a grant narrower than the organization is applied here: the body compares the owner of each record with input.actor.mdmId. No port, route or session scope applies it.' },
+          how: { type: 'string', description: 'English prose: how this operation applies the rule. A derived field whose rule is in the L4 is not filled by any port, adapter or engine: this operation computes it in the body from the data the rule needs, read through the ports it lists in `reads`. A data scope of a grant narrower than the organization is applied here: the body compares the owner of each record with input.actor.mdmId. No port, route or session scope applies it.' },
         },
       },
     },
