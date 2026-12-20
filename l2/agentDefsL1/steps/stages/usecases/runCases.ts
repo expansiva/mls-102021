@@ -482,6 +482,7 @@ function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, l4R
     ...list.create.filter(item => item.name !== job.unit).map(item => ({ name: item.name, description: item.description })),
     ...loaded.usecases.map(file => usecaseNameOf(file)).filter(item => item.name !== '' && item.name !== job.unit),
   ];
+  const current = loaded.usecases.find(file => usecaseNameOf(file).name === job.unit)?.text;
   return {
     moduleName: job.module,
     usecase: { name: job.unit, description: created?.description ?? '' },
@@ -491,6 +492,7 @@ function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, l4R
     modelFiles: loaded.models,
     portFiles: loaded.ports,
     l4Revision,
+    ...(current ? { current } : {}),
   };
 }
 

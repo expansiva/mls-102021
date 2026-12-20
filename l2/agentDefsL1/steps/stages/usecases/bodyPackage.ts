@@ -29,6 +29,8 @@ export interface BodyPackageInput {
   portFiles: BodySourceFile[];
   /** Current L4 id. A suggestion recorded on another id is left out of the package. Empty (the read failed): every open suggestion enters. */
   l4Revision?: string;
+  /** Text of the accepted def of this use case now on disk. Absent for a use case with none. Context only: it is not a hash input. */
+  current?: string;
 }
 
 interface PortParamRow {
@@ -66,6 +68,7 @@ export function renderBodyPackage(input: BodyPackageInput): string {
     section('ports', ports.flatMap(port => port.lines)),
     section('improve', improveLines(input.l4Files, input.l4Revision ?? '')),
     section('others', input.others.map(item => `${item.name} | ${item.description}`)),
+    ...(input.current ? [section('current', [input.current.trimEnd()])] : []),
   ];
   return `${sections.join('\n\n')}\n`;
 }

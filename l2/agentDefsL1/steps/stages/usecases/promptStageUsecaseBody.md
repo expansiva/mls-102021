@@ -7,6 +7,8 @@ Prefer the entity model as output: return the model. Take a model as input only 
 
 `reads` and `writes` name only ports and functions from the package. A literal param receives that literal. A param typed as a literal or as a union of literals receives one of its members.
 
+When the package has a `current` section, it is the accepted def of this use case now. Keep the names of the input, the output and the errors that the callers read, and change only what the rules and the L4 ask. The access and the rules come from the L4, not from `current`.
+
 The rule lives here. Repeating a rule across use cases is accepted. There is no separate rule use case.
 
 The code adds `actor` (the session actor) to the input of every use case that has `access`. The model does not declare `actor`, nor the id of the acting user, in the input, and reads the actor at `input.actor`.

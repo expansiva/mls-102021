@@ -209,3 +209,14 @@ void test('d1_491 s4b: the frota package loads five entities and the six port fi
   assert.equal(facts.ruleIds.length > 0, true);
   assert.equal(facts.derivedPaths.length > 0, true);
 });
+
+void test('d1_519 g2: the package has a current section only when the accepted def of the use case exists', () => {
+  const without = renderBodyPackage(input());
+  assert.ok(!/^current$/m.test(without));
+  const withCurrent = renderBodyPackage({ ...input(), current: 'export const definition = { name: "restockBin" };\n' });
+  const lines = withCurrent.split('\n');
+  const at = lines.indexOf('current');
+  assert.ok(at >= 0);
+  assert.equal(lines[at + 1], 'export const definition = { name: "restockBin" };');
+  assert.ok(withCurrent.startsWith(without.trimEnd()));
+});
