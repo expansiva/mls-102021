@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.ts" enhancement="_blank"/>
 
 import { REFUSALS } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { L1EndpointProse } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { usecaseCallName } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/pageEmitter.js';
 
@@ -23,6 +24,8 @@ export interface RoutePackageInput {
   helpers: string;
   /** `description` of each candidate def, by use case name. Absent when the def has none. */
   descriptions?: Readonly<Record<string, string>>;
+  /** Body of `Entity types`: the cited entity types and their field descriptions. `(none)` when absent. */
+  entityTypes?: string;
 }
 
 const section = (title: string, body: string): string => `## ${title}\n${body}`;
@@ -99,6 +102,60 @@ export function assemblyHelpers(source: string): string {
 /** Reads already belong to the actor's organization. The route must not refuse them for lack of a scope. */
 export const PLATFORM_GUARANTEE = 'Every read through the platform is already limited to the organization of the actor. A use case does not scope by organization again and a route must not refuse a read for lack of an organization scope.';
 
+const ENTITY_IMPORT = /from\s+['"][^'"]*\/layer_3_domain\/entities\/([A-Za-z0-9_]+)\.js['"]/gu;
+
+/** Entity names imported from `layer_3_domain/entities/<Name>.js`, in file order, once each. */
+export function entityNamesIn(source: string): string[] {
+  const names: string[] = [];
+  for (const match of source.matchAll(ENTITY_IMPORT)) {
+    const name = match[1] ?? '';
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+/** The emitted `export type`, without imports and without the storage constant. */
+export function entityTypeText(source: string): string {
+  return source.split('\n').filter(line => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('import ')) return false;
+    if (trimmed.startsWith('export const storage')) return false;
+    if (trimmed.startsWith('///')) return false;
+    return true;
+  }).join('\n').trim();
+}
+
+/** `- <path>: <description>` for every ontology field that has a description, including nested branches. */
+export function ontologyDescriptionLines(source: string): string {
+  const parsed = parseDefsText(source);
+  const record = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as { record?: unknown }).record : null;
+  const fields = record && typeof record === 'object' && !Array.isArray(record) ? (record as { fields?: unknown }).fields : null;
+  const lines: string[] = [];
+  const walk = (node: unknown, prefix: string): void => {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+    for (const [name, meta] of Object.entries(node as Record<string, unknown>)) {
+      if (!meta || typeof meta !== 'object' || Array.isArray(meta)) continue;
+      const row = meta as { description?: unknown; fields?: unknown };
+      const path = prefix ? `${prefix}.${name}` : name;
+      if (typeof row.description === 'string' && row.description.trim()) lines.push(`- ${path}: ${row.description.trim()}`);
+      walk(row.fields, path);
+    }
+  };
+  walk(fields, '');
+  return lines.join('\n');
+}
+
+/** One block per entity, sorted by name. An empty list is `(none)`. */
+export function entityTypesSection(blocks: ReadonlyArray<{ name: string; typeText: string; descriptions: string }>): string {
+  const rows = blocks.filter(block => block.name && block.typeText.trim());
+  if (!rows.length) return '(none)';
+  return [...rows].sort((left, right) => left.name.localeCompare(right.name, 'en')).map(block => {
+    const descriptions = block.descriptions.trim();
+    const type = `### ${block.name}\n\`\`\`ts\n${block.typeText.trim()}\n\`\`\``;
+    return descriptions ? `${type}\n${descriptions}` : type;
+  }).join('\n\n');
+}
+
 /** What the model receives for one route. */
 export function routePackage(input: RoutePackageInput): string {
   const { route } = input;
@@ -114,6 +171,7 @@ export function routePackage(input: RoutePackageInput): string {
     section('Needs', route.needs.map(line => `- ${line}`).join('\n') || '(none)'),
     section('L2 contract', input.contractText.trim() ? `\`\`\`ts\n${input.contractText.trim()}\n\`\`\`` : '(none)'),
     section('Candidate use cases', declarations.join('\n\n') || '(none)'),
+    section('Entity types', input.entityTypes?.trim() || '(none)'),
     section('Helpers of the page', input.helpers.trim() || '(none)'),
     section('Platform guarantees', PLATFORM_GUARANTEE),
     section('Error category to status', Object.entries(REFUSALS).map(([category, status]) => `- ${category}: ${status}`).join('\n')),

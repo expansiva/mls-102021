@@ -652,6 +652,63 @@ void test('d1_512 g4: the package states the platform guarantee and each candida
   assert.equal(save.includes('description:'), false);
 });
 
+const ITEM_TYPE = `/// <mls fileReference="item"/>
+import type { Part } from '/_1_/l1/desk/layer_3_domain/entities/Part.js';
+export const storage = "tdm" as const;
+export type Item = {
+  /** writtenBy: module */
+  holder: Part;
+};
+`;
+const PART_TYPE = `export const storage = "tdm" as const;
+export type Part = {
+  /** derived */
+  leafName?: string;
+  title: string;
+};
+`;
+const ITEM_ONTOLOGY = `export const item = {
+  "record": { "fields": {
+    "holder": { "type": "record", "description": "The part this item holds." },
+    "note": { "type": "string" }
+  } }
+} as const;
+`;
+
+void test('d1_512 g8: the package closes the entity types the candidates cite', async () => {
+  const stored = files();
+  stored[`${STAGE_MODULE}/pipeline/agentMaterializeL1/declarations/ReadTicket.d.ts`] = `import type { Item } from '/_${PROJECT}_/l1/${STAGE_MODULE}/layer_3_domain/entities/Item.js';\nexport function readTicket(input: { holder: Item }): Promise<{ holder: Item }>;\n`;
+  stored[`${STAGE_MODULE}/layer_3_domain/entities/Item.ts`] = ITEM_TYPE;
+  stored[`${STAGE_MODULE}/layer_3_domain/entities/Part.ts`] = PART_TYPE;
+  stored[`l4/${STAGE_MODULE}/ontology/Item.defs.ts`] = ITEM_ONTOLOGY;
+  const pack = await routePackageText(memoryIo(stored), STAGE_MODULE, 'desk.desk_readTicket');
+  const section = pack.slice(pack.indexOf('## Entity types'), pack.indexOf('## Helpers of the page'));
+  const itemAt = section.indexOf('### Item');
+  const partAt = section.indexOf('### Part');
+  assert.ok(itemAt >= 0 && partAt > itemAt);
+  assert.equal(section.split('### Part').length, 2);
+  assert.equal(section.split('### Item').length, 2);
+  assert.match(section, /\/\*\* derived \*\/\n  leafName\?: string;/);
+  assert.match(section, /- holder: The part this item holds\./);
+  assert.equal(section.includes('- note:'), false);
+  assert.equal(section.includes('export const storage'), false);
+  assert.equal(section.includes('import type'), false);
+  stored[`${STAGE_MODULE}/pipeline/agentMaterializeL1/declarations/ReadTicket.d.ts`] = `import type { Gone } from '/_${PROJECT}_/l1/${STAGE_MODULE}/layer_3_domain/entities/Gone.js';\nexport function readTicket(): void;\n`;
+  const skipped = await routePackageText(memoryIo(stored), STAGE_MODULE, 'desk.desk_readTicket');
+  assert.match(skipped, /## Entity types\n\(none\)/);
+  const bare = routePackage({
+    route: route('desk_readTicket', [], 'desk.readTicket'),
+    page: 'desk',
+    contractText: '',
+    declarations: {},
+    kinds: {},
+    authorityText: '',
+    errorCodes: [],
+    helpers: '',
+  });
+  assert.match(bare, /## Entity types\n\(none\)/);
+});
+
 void test('d1_511 s4c: a route package without assembly.ts says the helpers are none', async () => {
   const stored = files();
   delete stored[`${STAGE_MODULE}/layer_1_external/assembly.ts`];

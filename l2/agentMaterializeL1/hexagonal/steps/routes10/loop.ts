@@ -15,7 +15,7 @@ import { emitUsecaseDeclarations, type UsecaseDeclarationsInput, type UsecaseDec
 import { emitPage, routeAccess, type PageRouteEmit } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/pageEmitter.js';
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
-import { assemblyHelpers, calledUsecases, checkRouteAnswer, kindOfDef, readRouteAnswer, routePackage, type RouteAnswer, type RouteKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
+import { assemblyHelpers, calledUsecases, checkRouteAnswer, entityNamesIn, entityTypeText, entityTypesSection, kindOfDef, ontologyDescriptionLines, readRouteAnswer, routePackage, type RouteAnswer, type RouteKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
 
 export const MAX_PARALLEL = 10;
 /** Four waves so the 4th tsc refusal of a route still runs. */
@@ -199,6 +199,26 @@ export function contractImport(project: number, contract: string): string {
   return `/_${project}_/${file.replace(/^\//u, '')}`;
 }
 
+/** Entity types cited by the candidate declarations, plus the entities those types import. A missing file is skipped. */
+async function entityTypesOf(io: EndpointsIo, moduleName: string, declarations: Readonly<Record<string, string>>): Promise<string> {
+  const pending = Object.values(declarations).flatMap(text => entityNamesIn(text));
+  const seen = new Set<string>();
+  const blocks: Array<{ name: string; typeText: string; descriptions: string }> = [];
+  while (pending.length > 0) {
+    const name = pending.shift() ?? '';
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const source = await io.read(`${moduleName}/layer_3_domain/entities/${name}.ts`);
+    if (!source) continue;
+    const typeText = entityTypeText(source);
+    if (!typeText) continue;
+    for (const next of entityNamesIn(source)) if (!seen.has(next)) pending.push(next);
+    const ontology = (await io.read(`l4/${moduleName}/ontology/${name}.defs.ts`)) ?? '';
+    blocks.push({ name, typeText, descriptions: ontologyDescriptionLines(ontology) });
+  }
+  return entityTypesSection(blocks);
+}
+
 async function packageOf(io: EndpointsIo, moduleName: string, loaded: LoadedRoute): Promise<string> {
   const declarations: Record<string, string> = {};
   for (const name of loaded.route.usecases) declarations[name] = (await io.read(declarationRef(moduleName, name))) ?? '';
@@ -213,6 +233,7 @@ async function packageOf(io: EndpointsIo, moduleName: string, loaded: LoadedRout
     authorityText: authority,
     errorCodes: await errorCodes(io, moduleName),
     helpers: assemblyHelpers(assembly),
+    entityTypes: await entityTypesOf(io, moduleName, declarations),
     ...(await factsOf(io, moduleName, loaded.route.usecases)),
   });
 }
