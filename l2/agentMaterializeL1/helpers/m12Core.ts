@@ -39,9 +39,6 @@ export const M12_ROUTES_AGENT_NAME = 'agentM12Routes' as const;
 export const M12_USECASE_DTS_AGENT_NAME = 'agentM12UsecaseDts' as const;
 export const M12_ROUTE_FN_AGENT_NAME = 'agentM12RouteFn' as const;
 export const M12_ROUTE_JOIN_AGENT_NAME = 'agentM12RouteJoin' as const;
-export const M12_HEX_DERIVED_AGENT_NAME = 'agentM12HexDerived' as const;
-export const M12_HEX_DERIVED_FN_AGENT_NAME = 'agentM12HexDerivedFn' as const;
-export const M12_HEX_DERIVED_JOIN_AGENT_NAME = 'agentM12HexDerivedJoin' as const;
 export const M12_L1ADAPTER_FN_AGENT_NAME = 'agentM12L1AdapterFn' as const;
 export const M12_L1ADAPTER_JOIN_AGENT_NAME = 'agentM12L1AdapterJoin' as const;
 export const M12_SEEDS_AGENT_NAME = 'agentM12Seeds' as const;
@@ -57,16 +54,15 @@ export const M12_SEED_JOIN_AGENT_NAME = 'agentM12SeedJoin' as const;
  */
 // The workflow service (§11) calls the usecases and is called by the request services: between the two.
 // d1_208: the declaration of a system outside the app comes before the gateways (persistence) and the routes (requests) that read its types.
-export const M12_LAYERS = ['ports', 'l1adapters', 'hexDerived', 'endpoints', 'hexSeeds', 'hexUsecases', 'routes', 'domain', 'external', 'adapter', 'persistence', 'seedRows', 'usecases', 'workflows', 'requests', 'controllers', 'tests'] as const;
+export const M12_LAYERS = ['ports', 'l1adapters', 'endpoints', 'hexSeeds', 'hexUsecases', 'routes', 'domain', 'external', 'adapter', 'persistence', 'seedRows', 'usecases', 'workflows', 'requests', 'controllers', 'tests'] as const;
 export type M12Layer = typeof M12_LAYERS[number];
 
-export const M12_STEP_IDS = ['ports05', 'l1adapters06', 'derived09', 'endpoints07', 'seeds11', 'usecases08', 'usecaseDts', 'routes10', 'domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'usesFromCode', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
+export const M12_STEP_IDS = ['ports05', 'l1adapters06', 'endpoints07', 'seeds11', 'usecases08', 'usecaseDts', 'routes10', 'domain10', 'external15', 'adapter17', 'persistence20', 'seedRows25', 'usecases40', 'workflows45', 'requests50', 'usesFromCode', 'controllers30', 'tests60', 'register70', 'finalize80'] as const;
 export type M12StepId = typeof M12_STEP_IDS[number];
 
 const LAYER_STEP: Record<M12Layer, M12StepId> = {
   ports: 'ports05',
   l1adapters: 'l1adapters06',
-  hexDerived: 'derived09',
   endpoints: 'endpoints07',
   hexSeeds: 'seeds11',
   hexUsecases: 'usecases08',
@@ -86,7 +82,6 @@ const LAYER_STEP: Record<M12Layer, M12StepId> = {
 const STEP_AGENT: Record<M12StepId, string> = {
   ports05: M12_PORTS_AGENT_NAME,
   l1adapters06: M12_L1ADAPTERS_AGENT_NAME,
-  derived09: M12_HEX_DERIVED_AGENT_NAME,
   endpoints07: M12_ENDPOINTS_AGENT_NAME,
   seeds11: M12_SEEDS_AGENT_NAME,
   usecases08: M12_HEX_USECASES_AGENT_NAME,
@@ -110,7 +105,6 @@ const STEP_AGENT: Record<M12StepId, string> = {
 const STEP_TITLE: Record<M12StepId, string> = {
   ports05: 'Materialize ports',
   l1adapters06: 'Materialize l1 adapters',
-  derived09: 'Materialize the derived fills (hexagonal), one model call each',
   endpoints07: 'Materialize the endpoints and the assembly (hexagonal)',
   seeds11: 'Materialize the seed rows (hexagonal), one model call each',
   usecases08: 'Materialize the use cases (hexagonal), one model call each',
@@ -361,7 +355,7 @@ export function isM12PhasePlanId(value: string): boolean {
 }
 
 /** Steps that stay on the adapter branch while use cases run beside it. */
-const ADAPTER_BRANCH: ReadonlySet<M12StepId> = new Set(['derived09', 'endpoints07']);
+const ADAPTER_BRANCH: ReadonlySet<M12StepId> = new Set(['endpoints07']);
 
 /**
  * Phase steps for each module, then the l5 registration when the whole module is in scope, then its report.

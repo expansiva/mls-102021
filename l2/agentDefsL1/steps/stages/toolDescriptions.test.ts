@@ -8,7 +8,6 @@ import { WRITE_BUSINESS_CASES_PARAMETERS } from '/_102021_/l2/agentDefsL1/steps/
 import { WRITE_STAGE_USECASE_PARAMETERS } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { ANSWER_SCHEMA as adapterSchema } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 import { ANSWER_SCHEMA as usecaseSchema } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
-import { ANSWER_SCHEMA as derivedSchema } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/derived09/derivedPackage.js';
 import { ANSWER_SCHEMA as routeSchema } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
 import { ANSWER_SCHEMA as seedSchema } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
 
@@ -18,7 +17,6 @@ const TOOLS: ReadonlyArray<{ name: string; schema: unknown }> = [
   { name: 'writeStageUsecase', schema: WRITE_STAGE_USECASE_PARAMETERS },
   { name: 'answerMethod', schema: adapterSchema },
   { name: 'writeUsecase', schema: usecaseSchema },
-  { name: 'writeDerived', schema: derivedSchema },
   { name: 'writeRoute', schema: routeSchema },
   { name: 'writeSeed', schema: seedSchema },
 ];

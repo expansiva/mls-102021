@@ -50,7 +50,7 @@ const base = (artifactType: string, artifactId: string, moduleName: string, data
   schemaVersion: M1_DEFINITION_SCHEMA, artifactType, artifactId, moduleName, status: 'pending', dependencies: [], data,
 });
 
-function shelf(files: Record<string, FakeFile>, derived: boolean): void {
+function shelf(files: Record<string, FakeFile>): void {
   put(files, `${MODULE}/layer_2_application/ports`, 'BinPort', '.defs.ts', render(base('l1Port', 'BinPort', MODULE, {
     generatedBy: 'agentDefsL1', entityId: 'Bin', family: 'tdm', entityType: 'tdm', source: `l4/${MODULE}/ontology/Bin.defs.ts`,
     record: { fields: [{ name: 'id', type: 'string', required: true }] },
@@ -68,9 +68,6 @@ function shelf(files: Record<string, FakeFile>, derived: boolean): void {
   put(files, `${MODULE}/layer_1_external`, 'assembly', '.defs.ts', plain({ artifactType: 'l1Assembly', moduleName: MODULE }));
   put(files, `${MODULE}/layer_2_application/usecases`, 'OpenBin', '.defs.ts', plain({ artifactType: 'l1Usecase', usecaseId: 'OpenBin' }));
   put(files, `${MODULE}/layer_2_application/usecases`, 'CloseBin', '.defs.ts', plain({ artifactType: 'l1Usecase', usecaseId: 'CloseBin' }));
-  if (!derived) return;
-  put(files, `${MODULE}/layer_2_application/derived`, 'BinDerived', '.defs.ts', plain({ artifactType: 'l1Derived', entityId: 'Bin', fields: [{ field: 'details.total', answer: 'computed' }] }));
-  put(files, `${MODULE}/layer_2_application/derived`, 'ShelfDerived', '.defs.ts', plain({ artifactType: 'l1Derived', entityId: 'Shelf', fields: [{ field: 'details.rank', answer: 'platform' }] }));
 }
 
 const meta = { agentName: 'agentMaterializeL1', agentProject: 102021, agentFolder: 'agentMaterializeL1', agentDescription: 'x', visibility: 'public' } as const;
@@ -92,12 +89,12 @@ function prompts(intents: mls.msg.AgentIntent[]): string[] {
   return intents.flatMap(item => item.type === 'add-step' && (item.step as { type?: string }).type === 'agent' ? [(item.step as { prompt?: string }).prompt ?? ''] : []);
 }
 
-void test('d1_477 s4f: refresh dry plans the hexagonal steps, with derived between adapters and endpoints, and writes no register or report', async () => {
+void test('d1_477 s4f: refresh dry plans the hexagonal steps and writes no register or report', async () => {
   const files = install();
-  shelf(files, true);
+  shelf(files);
   const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true, dry: true })}`);
   assert.match(JSON.stringify(intents), /\(dry\)/u);
-  assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'derived09-shelf', 'endpoints07-shelf', 'seeds11-shelf', 'usecases08-shelf']);
+  assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'endpoints07-shelf', 'seeds11-shelf', 'usecases08-shelf']);
   for (const prompt of prompts(intents)) {
     const args = JSON.parse(prompt) as { dry?: boolean };
     assert.equal(args.dry, true);
@@ -106,29 +103,21 @@ void test('d1_477 s4f: refresh dry plans the hexagonal steps, with derived betwe
 
 void test('d1_477 s4f: the same scope without dry keeps register and the report', async () => {
   const files = install();
-  shelf(files, true);
+  shelf(files);
   const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true })}`);
-  assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'derived09-shelf', 'endpoints07-shelf', 'seeds11-shelf', 'usecases08-shelf', 'register70-shelf', 'finalize80-shelf']);
+  assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'endpoints07-shelf', 'seeds11-shelf', 'usecases08-shelf', 'register70-shelf', 'finalize80-shelf']);
 });
 
 void test('d1_477 s4f: dry without refresh stays on the old list', async () => {
   const files = install();
-  shelf(files, true);
+  shelf(files);
   const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, dry: true })}`);
   const text = JSON.stringify(intents);
   assert.match(text, /nothing is generated/u);
   assert.equal(phaseIds(intents).length, 0);
 });
 
-void test('d1_477 s4f: a module without a derived def has no derived step', async () => {
-  const files = install();
-  shelf(files, false);
-  const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true, dry: true })}`);
-  assert.equal(phaseIds(intents).includes('derived09-shelf'), false);
-  assert.deepEqual(phaseIds(intents), ['ports05-shelf', 'l1adapters06-shelf', 'endpoints07-shelf', 'seeds11-shelf', 'usecases08-shelf']);
-});
-
-void test('d1_477 s7e: refresh only splits adapters from units, and the plan carries onlyUnits to derived and use cases', async () => {
+void test('d1_477 s7e: refresh only splits adapters from units, and the plan carries onlyUnits to the use cases', async () => {
   const { parseM12MessageInvocation } = await import('/_102021_/l2/agentMaterializeL1/helpers/m12Core.js');
   const parsed = parseM12MessageInvocation('@@agentMaterializeL1 {"scope":"m","refresh":true,"only":"BinAdapter,Crate,CloseShelf"}', PROJECT);
   assert.equal(parsed.kind, 'run');
@@ -138,11 +127,11 @@ void test('d1_477 s7e: refresh only splits adapters from units, and the plan car
   }
   assert.equal(parseM12MessageInvocation('@@agentMaterializeL1 {"scope":"m","only":"Crate"}', PROJECT).kind, 'refusal');
   const files = install();
-  shelf(files, true);
+  shelf(files);
   const missing = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true, only: 'MissingUnit' })}`);
   assert.match(JSON.stringify(missing), /only names a unit the module does not have: MissingUnit/u);
   assert.equal(phaseIds(missing).length, 0);
-  const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true, dry: true, only: 'BinAdapter,Shelf,OpenBin' })}`);
+  const intents = await ask(`@@agentMaterializeL1 ${JSON.stringify({ scope: MODULE, refresh: true, dry: true, only: 'BinAdapter,CloseBin,OpenBin' })}`);
   const of = (planId: string): { onlyUnits?: string[]; onlyAdapters?: string[] } => {
     const prompt = intents.flatMap(item => {
       if (item.type !== 'add-step') return [];
@@ -151,14 +140,13 @@ void test('d1_477 s7e: refresh only splits adapters from units, and the plan car
     })[0] ?? '{}';
     return JSON.parse(prompt) as { onlyUnits?: string[]; onlyAdapters?: string[] };
   };
-  assert.deepEqual(of('derived09-shelf').onlyUnits, ['Shelf', 'OpenBin']);
-  assert.deepEqual(of('usecases08-shelf').onlyUnits, ['Shelf', 'OpenBin']);
+  assert.deepEqual(of('usecases08-shelf').onlyUnits, ['CloseBin', 'OpenBin']);
   assert.deepEqual(of('l1adapters06-shelf').onlyAdapters, ['BinAdapter']);
 });
 
 void test('d1_477 s4f: a dry plan that leaves the hexagonal layers is refused before any step', async () => {
   const files = install();
-  shelf(files, true);
+  shelf(files);
   const outside = base('externalConnection', 'bank', MODULE, {
     systemId: 'bank', title: 'Bank', description: 'Where the money is.', settings: [{ id: 'key', title: 'Key', description: 'Reads it.', secret: true }],
     operations: [{ operationId: 'pay', direction: 'call', description: 'Pays.' }],

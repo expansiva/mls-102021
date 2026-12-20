@@ -40,7 +40,6 @@ function newModule(files: Record<string, FakeFile>): void {
   put(files, 'newMod/layer_2_application/endpoints', 'loans', '.defs.ts', plain('l1Endpoint', { page: 'loans', contract: 'x', routes: [] }));
   put(files, 'newMod/layer_2_application/usecases', 'LendBook', '.defs.ts', plain('l1Usecase', { usecaseId: 'LendBook' }));
   put(files, 'newMod/layer_1_external', 'assembly', '.defs.ts', plain('l1Assembly', { moduleName: 'newMod' }));
-  put(files, 'newMod/layer_2_application/derived', 'OrderDerived', '.defs.ts', plain('l1Derived', { entityId: 'Order', fields: [] }));
 }
 
 void test('d1_477 s3: the reader of the old path does not stumble on the endpoints, the use cases and the assembly of the new one: a module only of new defs has no unit and no problem', async () => {
@@ -72,7 +71,7 @@ void test('d1_477 s3: the plan of a module with the def of an assembly has the s
   oldModule(files);
   newModule(files);
   const whole = await planModules(PROJECT, { scope: 'newMod' } as never);
-  assert.deepEqual(whole.modules.map(item => [item.module, item.layers]), [['newMod', ['hexDerived', 'endpoints', 'hexUsecases']]]);
+  assert.deepEqual(whole.modules.map(item => [item.module, item.layers]), [['newMod', ['endpoints', 'hexUsecases']]]);
   const old = await planModules(PROJECT, { scope: 'oldMod' } as never);
   assert.deepEqual(old.modules.map(item => [item.module, item.layers.includes('endpoints' as never)]), [['oldMod', false]]);
   const steps = buildM12PlannedSteps(PROJECT, { scope: 'newMod' } as never, [{ module: 'newMod', layers: ['endpoints', 'hexUsecases'], register: true }]);
