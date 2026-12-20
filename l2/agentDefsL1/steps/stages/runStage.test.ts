@@ -402,6 +402,54 @@ test('d1_514 g3: a route page def with other content keeps the .ts of the page (
   assert.equal(sibling.content, 'generated-from-v1');
 });
 
+/** Every stage writes a note; `kindStage` also writes the def under test. `/stage <reopenAt> reopen` then runs again, and the stages after it run in later commands. */
+async function reopenDefRun(defFolder: string, kindStage: number, reopenAt: number, second: string): Promise<{ defs: StoredFile; sibling: StoredFile }> {
+  const host = installStudio();
+  const folder = `${MODULE}/${defFolder}`;
+  const notes: Record<number, string> = { 1: 'layer_3_domain/note.txt', 2: 'layer_2_application/ports/note.txt', 3: 'layer_1_external/http_controllers/note.txt', 4: 'layer_2_application/usecases/note.txt', 5: 'layer_1_external/persistence/note.txt', 6: 'layer_1_external/note.txt' };
+  let pass = 0;
+  const restore = [1, 2, 3, 4, 5, 6].map(n => bindStageRunner(n, async () => {
+    const files = [{ path: notes[n], content: `note-${n}` }];
+    if (n === kindStage) {
+      pass += 1;
+      files.push({ path: `${defFolder}/page.defs.ts`, content: pass === 1 ? 'def-v1' : second });
+    }
+    return { files };
+  }));
+  try {
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
+    for (let n = 2; n <= 6; n += 1) assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage ${n}`)).status, 'completed');
+    seed(host.files, { project: PROJECT, level: 1, folder, shortName: 'page', extension: '.ts' }, 'generated-from-v1');
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage ${reopenAt} reopen`)).status, 'completed');
+    for (let n = reopenAt + 1; n <= kindStage; n += 1) assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage ${n}`)).status, 'completed');
+    return {
+      defs: host.files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'page', extension: '.defs.ts' })],
+      sibling: host.files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'page', extension: '.ts' })],
+    };
+  } finally {
+    for (const stop of restore) stop();
+  }
+}
+
+// d1_516: the New Release reopens only stage 1 (entity, in newRelease.test.ts). The other kinds are reopened by hand with `/stage N reopen`.
+for (const [kind, defFolder, stage] of [['port', 'layer_2_application/ports', 2], ['usecase', 'layer_2_application/usecases', 4], ['persistence', 'layer_1_external/persistence', 5], ['assembly', 'layer_1_external', 6]] as const) {
+  test(`d1_516 g1 (by /stage ${stage} reopen, not by the New Release): a ${kind} def that moved while reopened deletes its .ts; one that did not move keeps it`, async () => {
+    const moved = await reopenDefRun(defFolder, stage, stage, 'def-v2');
+    assert.equal(moved.defs.content, 'def-v2');
+    assert.equal(moved.sibling.status, 'deleted');
+    const same = await reopenDefRun(defFolder, stage, stage, 'def-v1');
+    assert.equal(same.defs.content, 'def-v1');
+    assert.notEqual(same.sibling.status, 'deleted');
+  });
+}
+
+test('d1_516 g1 (by /stage 2 reopen, def written by /stage 5 in a later command): the comparison survives the command', async () => {
+  const moved = await reopenDefRun('layer_1_external/persistence', 5, 2, 'def-v2');
+  assert.equal(moved.sibling.status, 'deleted');
+  const same = await reopenDefRun('layer_1_external/persistence', 5, 2, 'def-v1');
+  assert.notEqual(same.sibling.status, 'deleted');
+});
+
 test('d1_491 s2: a stale stage that throws keeps the old files', async () => {
   const host = installStudio();
   const body = 'keep-me';

@@ -250,6 +250,46 @@ test('d1_496 s2: /stage newRelease touches the body that reads TicketPort and th
   }
 });
 
+/** The New Release reopens stage 1 with `keep`: the entity def is deleted before the runner writes it again (d1_516). */
+async function entityRun(second: string): Promise<{ def: StoredFile; sibling: StoredFile }> {
+  const host = installStudio();
+  await seedModule(host.files);
+  const folder = `${MODULE}/layer_3_domain/entities`;
+  const path = 'layer_3_domain/entities/Ticket.defs.ts';
+  const doc = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })].content) as StagesDocument;
+  doc.stages[0] = { n: 1, files: [{ path, sha256: await sha256Hex('entity-v1') }], finishedAt: 't', complete: true };
+  host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })].content = `${JSON.stringify(doc)}\n`;
+  seed(host.files, { project: PROJECT, level: 1, folder, shortName: 'Ticket', extension: '.defs.ts' }, 'entity-v1');
+  seed(host.files, { project: PROJECT, level: 1, folder, shortName: 'Ticket', extension: '.ts' }, 'entity-code-from-v1');
+  const restore = [
+    bindStageRunner(1, async () => ({ files: [{ path, content: second }] })),
+    bindStageRunner(2, async () => ({ files: [{ path: 'layer_2_application/ports/p.txt', content: PORTS }] })),
+    bindStageRunner(3, async () => ({ files: [{ path: 'layer_1_external/http_controllers/desk.defs.ts', content: CONTROLLER }] })),
+    bindStageRunner(4, async () => ({ files: [] })),
+  ];
+  try {
+    assert.equal((await drive(`@@agentDefsL1 /stage ${MODULE} newRelease`)).status, 'completed');
+    return {
+      def: host.files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'Ticket', extension: '.defs.ts' })],
+      sibling: host.files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'Ticket', extension: '.ts' })],
+    };
+  } finally {
+    for (const stop of restore) stop();
+  }
+}
+
+test('d1_516 m0: the New Release (reopen keep of stage 1) with a new field in the entity deletes the .ts of the entity', async () => {
+  const { def, sibling } = await entityRun('entity-v2');
+  assert.equal(def.content, 'entity-v2');
+  assert.equal(sibling.status, 'deleted');
+});
+
+test('d1_516 g1: the New Release with no change in the entity keeps its .ts', async () => {
+  const { def, sibling } = await entityRun('entity-v1');
+  assert.equal(def.content, 'entity-v1');
+  assert.notEqual(sibling.status, 'deleted');
+});
+
 test('d1_496 s4: the routes stage 3 sent to the model are kept in stage4.json and reach the body check of the next run', async () => {
   const host = installStudio();
   await seedModule(host.files);

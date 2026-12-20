@@ -2,7 +2,7 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
-import { dropTsOfMovedDef } from '/_102021_/l2/agentDefsL1/steps/stages/defWriter.js';
+import { dropTsOfMovedDef, rememberRemovedDef } from '/_102021_/l2/agentDefsL1/steps/stages/defWriter.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 
 const V1_CONTROLLERS = 'layer_1_external/adapters/http/controllers';
@@ -305,6 +305,8 @@ export async function executeStage(project: number, moduleName: string, stage: n
     // `reopen keep`: only this stage loses its files. A later stage keeps its files and its record, marked pending (not complete).
     for (const item of keepNext ? falling.filter(row => row.n === stage) : falling) {
       for (const file of item.files) {
+        // The def is written again by this stage or a later one: its `.ts` is judged against what the def was before this delete (d1_516).
+        await rememberRemovedDef(project, moduleName, file.path);
         if (await deleteRel(project, moduleName, file.path)) removed.push(file.path);
       }
     }
