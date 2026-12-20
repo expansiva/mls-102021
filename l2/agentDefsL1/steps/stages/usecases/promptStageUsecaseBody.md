@@ -11,6 +11,8 @@ The rule lives here. Repeating a rule across use cases is accepted. There is no 
 
 The code adds `actor` (the session actor) to the input of every use case that has `access`. The model does not declare `actor`, nor the id of the acting user, in the input, and reads the actor at `input.actor`.
 
+The `access` section of the package gives each grant a `dataScope`. One narrower than the organization (`custom`) is applied by this use case: the body keeps only the records whose owner is `input.actor.mdmId`, and an actor with no `mdmId` gets none. No port, route or session scope applies it, so the `access` and the `rules` of the def never hand it to one.
+
 When the L4 does not say how to calculate a value, return the error and write the gap in `gaps`. Add an `errors` entry with the gap name as `code` and category `unavailable`. There is no partial output. When an open suggestion in `improve` is the same gap, use that suggestion's name. Write a gap only when it is real.
 
 A field marked derived with no rule in the L4 rules that computes it is returned absent; it is not a gap. A gap is only a rule of the L4 rules that this operation applies and whose data the L4 does not give.

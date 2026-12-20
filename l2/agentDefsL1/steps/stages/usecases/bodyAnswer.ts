@@ -75,7 +75,7 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
         required: ['rule', 'how'],
         properties: {
           rule: { type: 'string', description: 'Rule id from the L4 rules.' },
-          how: { type: 'string', description: 'English prose: how this operation applies the rule.' },
+          how: { type: 'string', description: 'English prose: how this operation applies the rule. A data scope of a grant narrower than the organization is applied here: the body compares the owner of each record with input.actor.mdmId. No port, route or session scope applies it.' },
         },
       },
     },
@@ -88,7 +88,7 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
         required: ['actor', 'how'],
         properties: {
           actor: { type: 'string', description: 'Actor name, from the context.' },
-          how: { type: 'string', description: 'English prose: what this actor may do here.' },
+          how: { type: 'string', description: 'English prose: what this actor may do here. When the grant of this actor has a data scope narrower than the organization, this use case applies it: it keeps only the records whose owner is input.actor.mdmId, and an actor with no mdmId sees none. Nothing outside the use case applies that scope: not a port, a route or a session scope.' },
         },
       },
     },
