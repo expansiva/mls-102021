@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { parseDefObject, type DomainEntityData } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
-import { emitDomainEntity } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
+import { emitDomainEntity, ontologyFieldType } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
 import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { fieldsFromDomainText } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
@@ -143,4 +143,39 @@ void test('d1_500 s2: a collection group is one list, and the port field is the 
   assert.equal(fields.find(field => field.name === 'details.ledger.note')?.type, 'string');
   const leaves = fieldsFromDomainText(entityText);
   assert.equal(leaves.some(field => field.name === 'details.ledger.rates.itemId'), true);
+});
+
+function branchEntity(fields: Record<string, unknown>) {
+  return emitDomainEntity({
+    project: PROJECT,
+    moduleName: 'desk',
+    artifactId: 'Item',
+    data: { storage: 'mdm', fields: [{ path: 'id', writtenBy: 'system' }, { path: 'version', writtenBy: 'system' }] },
+    ontology: { record: { fields: { id: { type: 'uuid', required: true }, version: { type: 'integer', required: true }, ...fields } } },
+  });
+}
+
+void test('d1_513 e2: a platform group with a required field is required; module, ownerless, and empty platform stay optional', () => {
+  const platform = {
+    type: 'object',
+    owner: 'platform',
+    fields: { name: { type: 'string', required: true } },
+  };
+  const source = branchEntity({
+    identification: platform,
+    emptyPlatform: { type: 'object', owner: 'platform', fields: { note: { type: 'string' } } },
+    moduleBranch: { type: 'object', owner: 'module', fields: { code: { type: 'string', required: true } } },
+    afterEvent: { type: 'object', fields: { when: { type: 'string', required: true } } },
+    marked: { type: 'object', required: true, fields: { label: { type: 'string' } } },
+  });
+  assert.match(source, /^ {2}identification: \{\n {4}name: string;\n {2}\};$/m);
+  assert.match(source, /^ {2}emptyPlatform\?: \{\n {4}note\?: string;\n {2}\};$/m);
+  assert.match(source, /^ {2}moduleBranch\?: \{\n {4}code: string;\n {2}\};$/m);
+  assert.match(source, /^ {2}afterEvent\?: \{\n {4}when: string;\n {2}\};$/m);
+  assert.match(source, /^ {2}marked: \{\n {4}label\?: string;\n {2}\};$/m);
+  const typed = ontologyFieldType({
+    type: 'object',
+    fields: { identification: platform },
+  });
+  assert.equal(typed, '{\n  identification: {\n    name: string;\n  };\n}');
 });

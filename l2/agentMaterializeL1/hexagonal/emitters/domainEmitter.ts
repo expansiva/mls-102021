@@ -87,7 +87,7 @@ function walk(node: Record<string, unknown>, prefix: string, parent: Slot): void
     const slot = child(parent, name);
     const nested = isRecord(raw.fields);
     if (nested) {
-      slot.optional = raw.required !== true;
+      slot.optional = !groupIsRequired(raw);
       slot.list = raw.collection === true;
       walk(raw, path, slot);
       continue;
@@ -114,6 +114,17 @@ function applyMarks(slot: Slot, prefix: string, marks: ReadonlyMap<string, strin
   }
 }
 
+/**
+ * A group is required when the L4 marks the group itself, or when it is a platform
+ * branch with at least one direct field `required: true`. Module, organization, and
+ * groups with no owner stay optional unless the group itself is required.
+ */
+function groupIsRequired(raw: Record<string, unknown>): boolean {
+  if (raw.required === true) return true;
+  if (raw.owner !== 'platform' || !isRecord(raw.fields)) return false;
+  return Object.values(raw.fields).some(field => isRecord(field) && field.required === true);
+}
+
 function child(parent: Slot, name: string): Slot {
   const found = parent.children.get(name);
   if (found) return found;
@@ -129,7 +140,7 @@ function child(parent: Slot, name: string): Slot {
 export function ontologyFieldType(node: Record<string, unknown>): string {
   if (!isRecord(node.fields)) return ontologyLeafType(node);
   const slot: Slot = {
-    optional: node.required !== true,
+    optional: !groupIsRequired(node),
     doc: '',
     list: node.collection === true,
     children: new Map(),
