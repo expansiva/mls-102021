@@ -27,7 +27,7 @@ import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/hexagon
 import { createAgent as createJoin } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterJoin.js';
 import { compileAdapterTree, typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { emitTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
-import { answeredTrace, MAX_PARALLEL, MAX_WAVES, PROGRESS_TITLE, adapterTestDryLines, askFunction, functionCounts, functionWork, hashOf, planJoin, promptText, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
+import { answeredTrace, MAX_PARALLEL, MAX_WAVES, PROGRESS_TITLE, adapterTestDryLines, askFunction, countFunctionCall, declaredGap, functionCounts, functionWork, hashOf, planJoin, promptText, refusalCleanedByOldJoin, useAdapterCompiler, useRealAdapterCompiler } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/loop.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('l1adapters06', readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8'));
@@ -1810,6 +1810,93 @@ test('d1_512 g5b: a refused function with no previous method is a declared error
   assert.match(source, /findOne/);
   assert.match(source, /BoxAdapter\.count was not generated/);
   assert.match(plan.report, /BoxAdapter\.count: declared error: leaf missing/);
+  useRealAdapterCompiler();
+});
+
+async function refusedCountRound(moduleName: string): Promise<{ files: Record<string, FakeFile>; units: ReturnType<typeof layerUnits>; pipe: string; hash: string }> {
+  const files = install([{ function: 'read_byId' }, { function: 'count' }], moduleName);
+  const loaded = await loadRun({ project: PROJECT, module: moduleName, scope: moduleName, target: '', force: false });
+  const units = layerUnits(loaded.selected, 'l1adapters');
+  const def = units.find(unit => unit.unitId === 'BoxAdapter')?.definition as L1AdapterDef | undefined;
+  const countFn = def?.data.functions.find(fn => fn.function === 'count');
+  if (!def || !countFn) throw new Error('box missing');
+  const hash = hashOf(countFn, 'tdm');
+  const pipe = `${moduleName}/pipeline/agentMaterializeL1/adapters`;
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box`, shortName: 'read_byId', extension: '.json' }, `${JSON.stringify({ body: GOOD, inputHash: 'h', attempts: 1, model: 'm', fallback: false, cost: 0, seconds: 1 })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box/attempts`, shortName: 'count', extension: '.json' }, `${JSON.stringify({ attempts: 2, problems: ['leaf missing'], inputHash: hash, compileAttempts: 0 })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'calls', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName, calls: [{ arg: 'BoxAdapter.count', model: 'm', fallback: false, inputTokens: 1, outputTokens: 1, cost: 0, seconds: 1, attempts: 2, outcome: 'refused', problems: ['leaf missing'] }] })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'run', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName, taskId: 'task-1', active: true, limit: 8, calls: 2, cost: 0, maxCost: 1, stoppedBy: '', wave: 1 })}\n`);
+  return { files, units, pipe, hash };
+}
+
+test('d1_515 m0 b: a declared gap survives the join and the next round, which does not call the function and rewrites calls.json', async () => {
+  useAdapterCompiler(async () => '');
+  const moduleName = 'gaplast';
+  const { files, units, pipe, hash } = await refusedCountRound(moduleName);
+  const attemptKey = keyOf({ project: PROJECT, level: 1, folder: `${pipe}/Box/attempts`, shortName: 'count', extension: '.json' });
+  const first = await planJoin(PROJECT, moduleName, units);
+  assert.match(first.report, /BoxAdapter\.count: declared error: leaf missing/);
+  const note = JSON.parse(files[attemptKey].content) as { problems: string[]; attempts: number; inputHash: string };
+  assert.deepEqual(note.problems, ['leaf missing'], 'the join keeps the refusal of a function it did not join from an accepted answer');
+  assert.equal(note.inputHash, hash);
+
+  // The next round asks other functions only: it rewrites calls.json without the refused row, and the adapter file is joined again.
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'calls', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName, calls: [] })}\n`);
+  delete files[keyOf({ project: PROJECT, level: 1, folder: `${moduleName}/layer_1_external/adapters`, shortName: 'BoxAdapter', extension: '.ts' })];
+  const second = await planJoin(PROJECT, moduleName, units);
+  assert.deepEqual(second.missing, [], 'FUNCTION_MISSING: the declared gap is gone with the calls.json row');
+  assert.match(second.report, /BoxAdapter\.count: declared error: leaf missing/);
+  useRealAdapterCompiler();
+});
+
+/** The note and the round log the join before d1_515 g1 left: two refusals, `problems: []`, a joined hash, and a calls.json without the refused row. */
+async function legacyCleanedRound(moduleName: string, patch: Record<string, unknown> = {}): Promise<{ gap: () => Promise<{ decided: boolean; cause: string }>; units: ReturnType<typeof layerUnits>; pipe: string; hash: string }> {
+  const { units, pipe, hash } = await refusedCountRound(moduleName);
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box/attempts`, shortName: 'count', extension: '.json' }, `${JSON.stringify({ attempts: 2, problems: [], inputHash: hash, compileAttempts: 0, joinedHash: 'sha256:old', ...patch })}\n`);
+  await writeText({ project: PROJECT, level: 1, folder: pipe, shortName: 'calls', extension: '.json' }, `${JSON.stringify({ generatedBy: 'agentMaterializeL1', moduleName, calls: [] })}\n`);
+  const adapter = units.find(unit => unit.unitId === 'BoxAdapter')?.definition as L1AdapterDef;
+  const fn = adapter.data.functions.find(item => item.function === 'count') as AdapterFunction;
+  return { gap: () => declaredGap(PROJECT, moduleName, units, adapter, fn), units, pipe, hash };
+}
+
+test('d1_515 g2: a note the old join cleaned (two refusals, no problem, no accepted answer) is a declared gap', async () => {
+  useAdapterCompiler(async () => '');
+  const { gap, units } = await legacyCleanedRound('gaplegacy');
+  assert.deepEqual(await gap(), { decided: true, cause: 'refused' });
+  const plan = await planJoin(PROJECT, 'gaplegacy', units);
+  assert.deepEqual(plan.missing, []);
+  assert.match(plan.report, /BoxAdapter\.count: declared error: refused/);
+  useRealAdapterCompiler();
+});
+
+test('d1_515 g2: the legacy reading does not match a function in flight', async () => {
+  useAdapterCompiler(async () => '');
+  const { gap, units } = await legacyCleanedRound('gapflight');
+  for (let n = 0; n < 3; n += 1) await countFunctionCall(PROJECT, 'gapflight', units, 'BoxAdapter.count');
+  assert.equal((await gap()).decided, false);
+  useRealAdapterCompiler();
+});
+
+test('d1_515 g2: the legacy reading does not match a function with an accepted answer for the current input', async () => {
+  useAdapterCompiler(async () => '');
+  const { gap, pipe, hash } = await legacyCleanedRound('gapaccepted');
+  await writeText({ project: PROJECT, level: 1, folder: `${pipe}/Box`, shortName: 'count', extension: '.json' }, `${JSON.stringify({ body: GOOD.replaceAll('read_byId', 'count'), inputHash: hash, attempts: 2, model: 'm', fallback: false, cost: 0, seconds: 1 })}\n`);
+  assert.equal((await gap()).decided, false);
+  useRealAdapterCompiler();
+});
+
+test('d1_515 g2: the legacy reading does not match a note of another input', async () => {
+  useAdapterCompiler(async () => '');
+  const { gap } = await legacyCleanedRound('gapotherhash', { inputHash: 'another-input' });
+  assert.equal((await gap()).decided, false);
+  useRealAdapterCompiler();
+});
+
+test('d1_515 g2: the legacy reading does not match a compile repair', async () => {
+  useAdapterCompiler(async () => '');
+  const { gap } = await legacyCleanedRound('gapcompile', { compileAttempts: 1 });
+  assert.equal((await gap()).decided, false);
+  assert.equal(refusalCleanedByOldJoin({ attempts: 2, problems: [], inputHash: 'h', compileAttempts: 1 }, null, 'h', false), false);
   useRealAdapterCompiler();
 });
 

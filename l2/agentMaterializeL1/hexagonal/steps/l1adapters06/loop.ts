@@ -127,7 +127,7 @@ interface FunctionReason {
   reason: string;
 }
 
-interface AttemptNote {
+export interface AttemptNote {
   attempts: number;
   problems: string[];
   /** The input the attempts were made for. Attempts of another input (a changed prompt, entry or extract) do not count (d1_473 s4c). */
@@ -942,12 +942,19 @@ async function markCompileCall(project: number, moduleName: string, arg: string,
   await writeCalls(project, moduleName, calls);
 }
 
+/** The check refused the function twice and tsc was never involved: the function is a declared gap, whatever the join wrote after. */
+function checkStopped(note: AttemptNote): boolean {
+  return note.problems.length > 0 && note.attempts >= FAILURES_BEFORE_STOP && (note.compileAttempts ?? 0) === 0;
+}
+
 /** A tsc refusal that has not reached the stop. The stub on disk is not a finished adapter. */
 async function compileOpen(project: number, moduleName: string, adapter: L1AdapterDef, fn: AdapterFunction): Promise<boolean> {
   const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
   if (!family) return false;
   const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, family));
   if (!attempt || (attempt.compileAttempts ?? 0) >= COMPILE_STOP) return false;
+  // A refusal the check closed stays open only until the join writes its method (the previous one or the declared error) and records `joinedHash`.
+  if (checkStopped(attempt)) return attempt.joinedHash === undefined;
   // `joinedHash: ''` is a new answer still to be joined. An empty problem list here is that answer, not a finished file.
   return attempt.problems.length > 0 || attempt.joinedHash === '';
 }
@@ -959,8 +966,22 @@ async function moduleErrorCode(project: number, moduleName: string): Promise<str
   return typeof code === 'string' ? code : 'NOT_GENERATED';
 }
 
+/**
+ * LEGACY. Reads the note that the join before d1_515 g1 cleaned: that join rewrote `problems: []` on every function of a compiled adapter,
+ * the refused one included, so the refusal lived only in the round log (`calls.json`), which the next round rewrites.
+ * What it left is exact: two attempts, no compile attempt, no problem, and no accepted answer for the current `inputHash`.
+ * It does not match a function in flight, one with an accepted answer for this input, a note of another input, or a compile repair.
+ */
+export function refusalCleanedByOldJoin(attempt: AttemptNote | null, accepted: AcceptedFunction | null, hash: string, inFlight: boolean): boolean {
+  if (!attempt || attempt.inputHash !== hash) return false;
+  if (inFlight) return false;
+  if (accepted?.inputHash === hash) return false;
+  if ((attempt.compileAttempts ?? 0) >= 1) return false;
+  return attempt.problems.length === 0 && attempt.attempts >= FAILURES_BEFORE_STOP;
+}
+
 /** A function the check or tsc has closed. It no longer blocks the adapter file. */
-async function declaredGap(project: number, moduleName: string, units: readonly M12Unit[], adapter: L1AdapterDef, fn: AdapterFunction): Promise<{ decided: boolean; cause: string }> {
+export async function declaredGap(project: number, moduleName: string, units: readonly M12Unit[], adapter: L1AdapterDef, fn: AdapterFunction): Promise<{ decided: boolean; cause: string }> {
   const family = familyOf(adapter);
   if (!family) return { decided: false, cause: '' };
   const arg = functionArg(adapter.artifactId, fn.function);
@@ -977,7 +998,8 @@ async function declaredGap(project: number, moduleName: string, units: readonly 
   const sent = await readJson<{ inputHash?: string }>(callsInfo(project, moduleName, adapter.data.entityId, fn.function));
   const inFlight = !!counts && counts.calls > counts.attempts && sent?.inputHash === hash;
   if (inFlight && !checkStop && !compileStop) return { decided: false, cause: '' };
-  if (!checkStop && !compileStop && !refused) return { decided: false, cause };
+  const legacy = refusalCleanedByOldJoin(attempt, await readAccepted(project, moduleName, adapter.data.entityId, fn.function), hash, inFlight);
+  if (!checkStop && !compileStop && !refused && !legacy) return { decided: false, cause };
   return { decided: true, cause: cause || 'refused' };
 }
 
@@ -1145,6 +1167,12 @@ export async function planJoin(project: number, moduleName: string, units: reado
         const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, family));
         if (!attempt) continue;
         const joinedHash = await sha256Text(bodies.get(fn.function) ?? '');
+        // Only an answer accepted for this input is joined as such. A refused function got the previous method or a declared error: its note keeps the refusal.
+        const answered = (await readAccepted(project, moduleName, adapter.data.entityId, fn.function))?.inputHash === hashOf(fn, family);
+        if (!answered) {
+          if (attempt.joinedHash !== joinedHash) await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ ...attempt, joinedHash }, null, 2)}\n`);
+          continue;
+        }
         if (attempt.problems.length === 0 && attempt.joinedHash === joinedHash) continue;
         await writeText(attemptInfo(project, moduleName, adapter.data.entityId, fn.function), `${JSON.stringify({ ...attempt, problems: [], joinedHash }, null, 2)}\n`);
       }
