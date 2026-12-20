@@ -145,15 +145,20 @@ export function ontologyDescriptionLines(source: string): string {
   return lines.join('\n');
 }
 
-/** One block per entity, sorted by name. An empty list is `(none)`. */
-export function entityTypesSection(blocks: ReadonlyArray<{ name: string; typeText: string; descriptions: string }>): string {
+/** One block per entity that has a type, sorted by name, then one `Entity types: <name> missing` line per cited name without a type. No cited name is `(none)`. */
+export function entityTypesSection(blocks: ReadonlyArray<{ name: string; typeText: string; descriptions: string }>, missing: readonly string[] = []): string {
   const rows = blocks.filter(block => block.name && block.typeText.trim());
-  if (!rows.length) return '(none)';
-  return [...rows].sort((left, right) => left.name.localeCompare(right.name, 'en')).map(block => {
-    const descriptions = block.descriptions.trim();
-    const type = `### ${block.name}\n\`\`\`ts\n${block.typeText.trim()}\n\`\`\``;
-    return descriptions ? `${type}\n${descriptions}` : type;
-  }).join('\n\n');
+  const absent = [...new Set(missing.map(name => name.trim()).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'en'));
+  const parts: string[] = [];
+  if (rows.length) {
+    parts.push([...rows].sort((left, right) => left.name.localeCompare(right.name, 'en')).map(block => {
+      const descriptions = block.descriptions.trim();
+      const type = `### ${block.name}\n\`\`\`ts\n${block.typeText.trim()}\n\`\`\``;
+      return descriptions ? `${type}\n${descriptions}` : type;
+    }).join('\n\n'));
+  }
+  if (absent.length) parts.push(absent.map(name => `Entity types: ${name} missing`).join('\n'));
+  return parts.join('\n\n') || '(none)';
 }
 
 /** What the model receives for one route. */

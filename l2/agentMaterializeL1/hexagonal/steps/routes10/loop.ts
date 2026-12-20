@@ -199,24 +199,28 @@ export function contractImport(project: number, contract: string): string {
   return `/_${project}_/${file.replace(/^\//u, '')}`;
 }
 
-/** Entity types cited by the candidate declarations, plus the entities those types import. A missing file is skipped. */
-async function entityTypesOf(io: EndpointsIo, moduleName: string, declarations: Readonly<Record<string, string>>): Promise<string> {
+/** Entity types cited by the candidate declarations, plus the entities those types import. A name without `export type` is listed as missing. */
+export async function entityTypeFacts(io: EndpointsIo, moduleName: string, declarations: Readonly<Record<string, string>>): Promise<{ text: string; missing: string[] }> {
   const pending = Object.values(declarations).flatMap(text => entityNamesIn(text));
   const seen = new Set<string>();
   const blocks: Array<{ name: string; typeText: string; descriptions: string }> = [];
+  const missing: string[] = [];
   while (pending.length > 0) {
     const name = pending.shift() ?? '';
     if (!name || seen.has(name)) continue;
     seen.add(name);
     const source = await io.read(`${moduleName}/layer_3_domain/entities/${name}.ts`);
-    if (!source) continue;
-    const typeText = entityTypeText(source);
-    if (!typeText) continue;
-    for (const next of entityNamesIn(source)) if (!seen.has(next)) pending.push(next);
+    const typeText = source ? entityTypeText(source) : '';
+    if (source) for (const next of entityNamesIn(source)) if (!seen.has(next)) pending.push(next);
+    if (!typeText) {
+      missing.push(name);
+      continue;
+    }
     const ontology = (await io.read(`l4/${moduleName}/ontology/${name}.defs.ts`)) ?? '';
     blocks.push({ name, typeText, descriptions: ontologyDescriptionLines(ontology) });
   }
-  return entityTypesSection(blocks);
+  missing.sort((left, right) => left.localeCompare(right, 'en'));
+  return { text: entityTypesSection(blocks, missing), missing };
 }
 
 async function packageOf(io: EndpointsIo, moduleName: string, loaded: LoadedRoute): Promise<string> {
@@ -233,7 +237,7 @@ async function packageOf(io: EndpointsIo, moduleName: string, loaded: LoadedRout
     authorityText: authority,
     errorCodes: await errorCodes(io, moduleName),
     helpers: assemblyHelpers(assembly),
-    entityTypes: await entityTypesOf(io, moduleName, declarations),
+    entityTypes: (await entityTypeFacts(io, moduleName, declarations)).text,
     ...(await factsOf(io, moduleName, loaded.route.usecases)),
   });
 }
@@ -551,7 +555,10 @@ export async function repairList(io: EndpointsIo, moduleName: string): Promise<{
     const unit = await readUnit(io, moduleName, name, loaded.hash);
     const cap = (unit.compileAttempts ?? 0) > 0 ? COMPILE_STOP : ATTEMPTS_PER_UNIT;
     const note = unit.reportNote ? `\n    ${unit.reportNote}` : '';
-    lines.push(`${name}: ${unit.status} (calls ${unit.calls}, answers ${unit.attempts})${unit.problems.length && unit.status !== 'accepted' ? `\n    ${unit.problems.join('\n    ')}` : ''}${note}`);
+    const declarations: Record<string, string> = {};
+    for (const usecase of loaded.route.usecases) declarations[usecase] = (await io.read(declarationRef(moduleName, usecase))) ?? '';
+    const gaps = (await entityTypeFacts(io, moduleName, declarations)).missing.map(entity => `\nEntity types: ${entity} missing`).join('');
+    lines.push(`${name}: ${unit.status} (calls ${unit.calls}, answers ${unit.attempts})${unit.problems.length && unit.status !== 'accepted' ? `\n    ${unit.problems.join('\n    ')}` : ''}${note}${gaps}`);
     if (unit.status === 'repair' && unit.attempts < cap && unit.reportNote?.startsWith('notGenerated:') !== true) repair.push(name);
   }
   return { repair, report: lines.join('\n') };

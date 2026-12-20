@@ -695,7 +695,8 @@ void test('d1_512 g8: the package closes the entity types the candidates cite', 
   assert.equal(section.includes('import type'), false);
   stored[`${STAGE_MODULE}/pipeline/agentMaterializeL1/declarations/ReadTicket.d.ts`] = `import type { Gone } from '/_${PROJECT}_/l1/${STAGE_MODULE}/layer_3_domain/entities/Gone.js';\nexport function readTicket(): void;\n`;
   const skipped = await routePackageText(memoryIo(stored), STAGE_MODULE, 'desk.desk_readTicket');
-  assert.match(skipped, /## Entity types\n\(none\)/);
+  assert.match(skipped, /## Entity types\nEntity types: Gone missing/);
+  assert.equal(skipped.slice(skipped.indexOf('## Entity types'), skipped.indexOf('## Helpers of the page')).includes('(none)'), false);
   const bare = routePackage({
     route: route('desk_readTicket', [], 'desk.readTicket'),
     page: 'desk',
@@ -707,6 +708,52 @@ void test('d1_512 g8: the package closes the entity types the candidates cite', 
     helpers: '',
   });
   assert.match(bare, /## Entity types\n\(none\)/);
+});
+
+void test('d1_512 g8b: a cited entity without a type is named, not skipped', async () => {
+  const cited = (name: string) => `import type { ${name} } from '/_${PROJECT}_/l1/${STAGE_MODULE}/layer_3_domain/entities/${name}.js';\nexport function readTicket(): void;\n`;
+  const sectionOf = (pack: string): string => pack.slice(pack.indexOf('## Entity types'), pack.indexOf('## Helpers of the page'));
+  const stored = files();
+  stored[`${STAGE_MODULE}/pipeline/agentMaterializeL1/declarations/ReadTicket.d.ts`] = cited('Gone');
+  const onlyMissing = sectionOf(await routePackageText(memoryIo(stored), STAGE_MODULE, 'desk.desk_readTicket'));
+  assert.match(onlyMissing, /Entity types: Gone missing/);
+  assert.equal(onlyMissing.includes('(none)'), false);
+  stored[`${STAGE_MODULE}/layer_3_domain/entities/Item.ts`] = ITEM_TYPE;
+  stored[`${STAGE_MODULE}/pipeline/agentMaterializeL1/declarations/ReadTicket.d.ts`] = `import type { Item } from '/_${PROJECT}_/l1/${STAGE_MODULE}/layer_3_domain/entities/Item.js';\nimport type { Gone } from '/_${PROJECT}_/l1/${STAGE_MODULE}/layer_3_domain/entities/Gone.js';\nexport function readTicket(): void;\n`;
+  delete stored[`${STAGE_MODULE}/layer_3_domain/entities/Part.ts`];
+  const mixed = sectionOf(await routePackageText(memoryIo(stored), STAGE_MODULE, 'desk.desk_readTicket'));
+  const itemAt = mixed.indexOf('### Item');
+  const goneAt = mixed.indexOf('Entity types: Gone missing');
+  const partAt = mixed.indexOf('Entity types: Part missing');
+  assert.ok(itemAt >= 0 && goneAt > itemAt && partAt > goneAt);
+  assert.equal(mixed.includes('(none)'), false);
+  const bare = routePackage({
+    route: route('desk_readTicket', [], 'desk.readTicket'),
+    page: 'desk',
+    contractText: '',
+    declarations: {},
+    kinds: {},
+    authorityText: '',
+    errorCodes: [],
+    helpers: '',
+  });
+  assert.match(bare, /## Entity types\n\(none\)/);
+  const present = files();
+  present[`${STAGE_MODULE}/pipeline/agentMaterializeL1/declarations/ReadTicket.d.ts`] = cited('Item');
+  present[`${STAGE_MODULE}/layer_3_domain/entities/Item.ts`] = ITEM_TYPE;
+  present[`${STAGE_MODULE}/layer_3_domain/entities/Part.ts`] = PART_TYPE;
+  const complete = await repairList(memoryIo(present), STAGE_MODULE);
+  assert.equal(complete.report.includes('Entity types:'), false);
+  const gap = files();
+  gap[`${STAGE_MODULE}/pipeline/agentMaterializeL1/declarations/ReadTicket.d.ts`] = cited('Gone');
+  const listed = await repairList(memoryIo(gap), STAGE_MODULE);
+  assert.match(listed.report, /desk\.desk_readTicket:[\s\S]*\nEntity types: Gone missing/);
+  assert.equal(listed.report.includes('desk.desk_saveTicket') && listed.report.split('desk.desk_saveTicket')[1]?.includes('Entity types:'), false);
+  const shell = `import type { Other } from '/_${PROJECT}_/l1/${STAGE_MODULE}/layer_3_domain/entities/Other.js';\nexport const storage = "tdm" as const;\n`;
+  gap[`${STAGE_MODULE}/layer_3_domain/entities/Gone.ts`] = shell;
+  const noType = sectionOf(await routePackageText(memoryIo(gap), STAGE_MODULE, 'desk.desk_readTicket'));
+  assert.match(noType, /Entity types: Gone missing/);
+  assert.match(noType, /Entity types: Other missing/);
 });
 
 void test('d1_511 s4c: a route package without assembly.ts says the helpers are none', async () => {
