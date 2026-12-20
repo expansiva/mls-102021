@@ -3,6 +3,7 @@
 /** d1_477 s1. The assembly of a module (`layer_1_external/assembly.ts`), written by code, the same text for every module apart from its facts. No model writes it. */
 
 import { derivedFunctionName } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
+import { REFUSALS } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
 export interface AssemblyEntity {
@@ -227,9 +228,24 @@ function place(out: Record<string, unknown>, path: string, value: unknown): void
   node[parts[parts.length - 1] as string] = value;
 }
 
+/** HTTP status of each kind of refusal. A use case throws its refusal with one of these as kind. */
+const REFUSAL_STATUS = __REFUSAL_STATUS__ as const;
+
+/** The refusal of a use case, as the error the controller answers with: a kind of the table gives the status. An AppError, an error without kind and an unknown kind go out as they are. */
+function refusalOf(error: unknown): unknown {
+  if (error instanceof AppError) return error;
+  const refusal = (error ?? {}) as { kind?: unknown; code?: unknown; message?: unknown };
+  if (typeof refusal.kind !== 'string' || !Object.prototype.hasOwnProperty.call(REFUSAL_STATUS, refusal.kind)) return error;
+  return new AppError(typeof refusal.code === 'string' ? refusal.code : 'REFUSED', typeof refusal.message === 'string' ? refusal.message : refusal.kind, REFUSAL_STATUS[refusal.kind as keyof typeof REFUSAL_STATUS]);
+}
+
 /** A use case that only reads: the ports of the request. fills names the entities whose record the port gives back already filled; without it nothing is filled. */
 export async function callRead<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput, fills?: readonly string[]): Promise<TOutput> {
-  return run(input, await portsOf(ctx, fills));
+  try {
+    return await run(input, await portsOf(ctx, fills));
+  } catch (error) {
+    throw refusalOf(error);
+  }
 }
 
 /**
@@ -237,14 +253,20 @@ export async function callRead<TInput, TOutput>(ctx: RequestContext, run: (input
  * made again over the transaction (the data, the MDM facade, a private cache), the way the platform does it for a keyed transaction; the ports come from that context.
  */
 export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (input: TInput, ports: Ports) => Promise<TOutput>, input: TInput, fills?: readonly string[]): Promise<TOutput> {
-  return ctx.data.runInTransaction(async data => {
-    const tx: RequestContext = { ...ctx, data, cache: new CacheRuntimeMemory() };
-    openTx.add(tx);
-    tx.mdm = createMdmFacade(tx);
-    return run(input, await portsOf(tx, fills));
-  });
+  try {
+    return await ctx.data.runInTransaction(async data => {
+      const tx: RequestContext = { ...ctx, data, cache: new CacheRuntimeMemory() };
+      openTx.add(tx);
+      tx.mdm = createMdmFacade(tx);
+      return run(input, await portsOf(tx, fills));
+    });
+  } catch (error) {
+    throw refusalOf(error);
+  }
 }
 `;
+
+const RUNTIME_TEXT = RUNTIME.replace('__REFUSAL_STATUS__', JSON.stringify(REFUSALS));
 
 const IDENT = /^[A-Za-z_$][\w$]*$/u;
 
@@ -381,7 +403,7 @@ export function emitAssembly(input: AssemblyInput): string {
     lines.push(...facadeLines);
     for (const entity of entities) lines.push(adapterLine(entity, portKeyOf(entity.entityId)));
     lines.push(eventsLine, '    transaction,', '  };', '  face = bare;', '  return face;', '}');
-    return `${lines.join('\n')}\n${RUNTIME}`;
+    return `${lines.join('\n')}\n${RUNTIME_TEXT}`;
   }
   for (const item of derived) lines.push(...emitWrap(item, domainOf(item.entityId)));
   lines.push('async function portsOf(ctx: RequestContext, fills?: readonly string[]): Promise<Ports> {');
@@ -397,5 +419,5 @@ export function emitAssembly(input: AssemblyInput): string {
       : `    ${key}: bare.${key},`);
   }
   lines.push('    events: bare.events,', '    transaction: bare.transaction,', '  };', '  return face;', '}');
-  return `${lines.join('\n')}\n${RUNTIME}`;
+  return `${lines.join('\n')}\n${RUNTIME_TEXT}`;
 }

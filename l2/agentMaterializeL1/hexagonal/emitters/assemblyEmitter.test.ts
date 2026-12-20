@@ -51,7 +51,7 @@ void test('d1_477 s2cca: a module without a derived def emits the assembly text 
   assert.match(plain, /import type \{ Ports, SessionActor \} from '\/_9002_\/l1\/diner\/layer_2_application\/ports\/Ports\.js';/u);
   assert.doesNotMatch(plain, /export interface Ports/u);
   assert.doesNotMatch(plain, /export interface SessionActor/u);
-  assert.match(plain, /return run\(input, await portsOf\(ctx, fills\)\);/u);
+  assert.match(plain, /return await run\(input, await portsOf\(ctx, fills\)\);/u);
   assert.match(plain, /return run\(input, await portsOf\(tx, fills\)\);/u);
   assert.doesNotMatch(plain, /Derived|wrapBill|fills\?\.includes/u);
 });
@@ -86,7 +86,7 @@ void test('d1_477 s2cca: the emitted assembly compiles in place and fills only t
   assert.match(text, /import \{ fillBillDerived \}/u);
   assert.match(text, /fills\?\.includes\("Bill"\) \? wrapBill\(bare\) : bare\.bill/u);
   assert.match(text, /fillBillDerived\(rows, \{ billItem: bare\.billItem \}\)/u);
-  assert.match(text, /return run\(input, await portsOf\(ctx, fills\)\);/u);
+  assert.match(text, /return await run\(input, await portsOf\(ctx, fills\)\);/u);
 
   const root = mkdtempSync(path.join(tmpdir(), 'l1-assembly-'));
   const base = `/_${PROJECT}_/l1/${MODULE}`;
@@ -264,4 +264,64 @@ void test('d1_497 s11c: transaction joins a context that is already open and oth
   assert.deepEqual(facades, ['inner']);
   assert.deepEqual(seen.first, { marker: 'tx-repo' });
   assert.deepEqual(seen.again, { marker: 'tx-repo' });
+});
+
+void test('d1_520 g1: a refusal with a kind leaves callRead and callWrite as the AppError of its status; the rest is untouched', async () => {
+  const text = emitAssembly(input());
+  assert.match(text, /const REFUSAL_STATUS = \{"notFound":404,"conflict":409,"forbidden":403,"ruleViolation":422,"unavailable":501\} as const;/u);
+  class AppError extends Error {
+    constructor(public code: string, message: string, public status: number) { super(message); }
+  }
+  const modules: Record<string, Record<string, unknown>> = {
+    '/_102034_/l1/server/layer_2_controllers/contracts.js': { AppError },
+    '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js': { createMdmFacade: () => ({}) },
+    '/_102034_/l1/server/layer_1_external/cache/CacheRuntimeMemory.js': { CacheRuntimeMemory: class {} },
+    [`/_${PROJECT}_/l1/${MODULE}/layer_1_external/persistence/BillTable.js`]: { tableDefinition: { repositoryName: 'bill' } },
+    [`/_${PROJECT}_/l1/${MODULE}/layer_1_external/persistence/BillItemTable.js`]: { tableDefinition: { repositoryName: 'billItem' } },
+    [`/_${PROJECT}_/l1/${MODULE}/layer_1_external/adapters/BillAdapter.js`]: { BillAdapter: class {} },
+    [`/_${PROJECT}_/l1/${MODULE}/layer_1_external/adapters/BillItemAdapter.js`]: { BillItemAdapter: class {} },
+  };
+  const js = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const exports: Record<string, unknown> = {};
+  const require = (id: string): Record<string, unknown> => { const found = modules[id]; if (!found) throw new Error(`no stub for ${id}`); return found; };
+  new Function('exports', 'require', js)(exports, require);
+  type Run = (input: unknown, ports: unknown) => Promise<unknown>;
+  const callRead = exports.callRead as (ctx: unknown, run: Run, input: unknown) => Promise<unknown>;
+  const callWrite = exports.callWrite as (ctx: unknown, run: Run, input: unknown) => Promise<unknown>;
+  const sessionContext = { person: { mdmId: 'p-1' }, activeCompanyId: 'c-1', actorScope: ['server'] };
+  const events: string[] = [];
+  const data = {
+    tag: 'outer',
+    moduleData: { getTable: async () => ({}) },
+    runInTransaction: async (callback: (runtime: unknown) => Promise<unknown>) => {
+      events.push('open');
+      try { return await callback({ tag: 'inner', moduleData: { getTable: async () => ({}) } }); } catch (error) { events.push('rollback'); throw error; }
+    },
+  };
+  const ctx = { sessionContext, data };
+  const refuse = (kind: unknown, code = 'someCode', message = 'Some message'): Run => async () => { throw Object.assign(new Error(message), { code, kind }); };
+
+  for (const [kind, status] of [['forbidden', 403], ['conflict', 409], ['notFound', 404], ['ruleViolation', 422], ['unavailable', 501]] as const) {
+    const error = await callRead(ctx, refuse(kind), {}).then(() => null, (thrown: unknown) => thrown) as AppError;
+    assert.ok(error instanceof AppError, kind);
+    assert.deepEqual([error.status, error.code, error.message], [status, 'someCode', 'Some message']);
+  }
+
+  const own = new AppError('OWN', 'own', 400);
+  assert.equal(await callRead(ctx, async () => { throw own; }, {}).then(() => null, (thrown: unknown) => thrown), own);
+
+  const plain = Object.assign(new Error('plain'), { code: 'X' });
+  assert.equal(await callRead(ctx, async () => { throw plain; }, {}).then(() => null, (thrown: unknown) => thrown), plain);
+
+  const unknownKind = Object.assign(new Error('odd'), { code: 'X', kind: 'toString' });
+  assert.equal(await callRead(ctx, async () => { throw unknownKind; }, {}).then(() => null, (thrown: unknown) => thrown), unknownKind);
+
+  events.length = 0;
+  const written = await callWrite(ctx, refuse('conflict', 'versionMismatch', 'Stale version'), {}).then(() => null, (thrown: unknown) => thrown) as AppError;
+  assert.deepEqual(events, ['open', 'rollback']);
+  assert.ok(written instanceof AppError);
+  assert.deepEqual([written.status, written.code, written.message], [409, 'versionMismatch', 'Stale version']);
+
+  assert.equal(await callRead(ctx, async () => 'ok', {}), 'ok');
+  assert.equal(await callWrite(ctx, async () => 'done', {}), 'done');
 });

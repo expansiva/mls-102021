@@ -25,7 +25,7 @@ A refusal is called, not returned. No `console`, no `process`, no `fetch`, no da
 When the def is the stage shape (`name`, `rules`, `access`, `gaps`, `reads[].port`):
 - The body starts with a JSDoc in English. It says what the function does and what it does not do (a read, or a write). It names every `rules[].rule` and every `gaps[].name`.
 - A gap throws the declared error and returns nothing. No partial object.
-- Throw a business error (`code` and message). Never an HTTP status and never a `status` field.
+- A refusal throws `Object.assign(new Error(<defaultTextEn>), { code: '<code>', kind: '<category>' })`, with a code of the `errors` of the def or of the module errors (the Errors section) and its category as `kind`. Never an HTTP status and never a `status` field.
 - A write runs inside `ports.transaction(...)`. That call uses the transaction already on the context, or opens one. A read does not open a transaction.
 - Call only the ports the def names. The actor is `input.actor` (the input of every use case with `access` brings it), also inside the callback of `ports.transaction(async tx => …)`, where `tx` has no actor: read `input.actor`, never `tx.sessionActor` or `ports.sessionActor` (those ports no longer exist).
 - A port function that returns `nextCursor` is read in a loop: pass `cursor` and keep calling until `nextCursor` is absent.

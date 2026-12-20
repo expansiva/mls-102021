@@ -17,6 +17,8 @@ The `access` section of the package gives each grant a `dataScope`. One narrower
 
 When the L4 does not say how to calculate a value, return the error and write the gap in `gaps`. Add an `errors` entry with the gap name as `code` and category `unavailable`. There is no partial output. When an open suggestion in `improve` is the same gap, use that suggestion's name. Write a gap only when it is real.
 
+Every refusal the use case throws has its entry in `errors`: a rule that refuses, a record that is not found or that the actor may not see, an old version. Its `category` is the kind of the refusal: `notFound`, `forbidden`, `ruleViolation` or `conflict` (`unavailable` is the gap). A rule that refuses always has its error.
+
 A field marked derived with no rule in the L4 rules that computes it is returned absent; it is not a gap. A field marked derived with a rule in the L4 rules that computes it does not come in the record the port returns, and no port, adapter or engine fills it: the use case that returns it or uses it applies that rule in its body, and reads, through the ports of the package, the data the rule needs. Those `reads` go in the def. A gap is only a rule of the L4 rules that this operation applies and whose data the L4 does not give.
 
 A value the L4 does not give is absent. It is never zero and never empty.

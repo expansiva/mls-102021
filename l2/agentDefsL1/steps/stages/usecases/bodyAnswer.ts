@@ -107,14 +107,14 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
     },
     errors: {
       type: 'array',
-      description: 'Business errors the use case may throw.',
+      description: 'Every refusal the use case throws, one entry each: a rule that refuses, not found, an old version, a gap.',
       items: {
         type: 'object',
         additionalProperties: false,
         required: ['code', 'category', 'defaultTextEn'],
         properties: {
           code: { type: 'string', description: "Error code. A gap's error uses the gap name." },
-          category: { type: 'string', enum: [...CATEGORIES], description: 'Kind of error. The route maps it to the HTTP status.' },
+          category: { type: 'string', enum: [...CATEGORIES], description: 'Kind of the refusal. The use case throws it as `kind`; the code maps it to the HTTP status.' },
           defaultTextEn: { type: 'string', description: 'English message of the error.' },
         },
       },
