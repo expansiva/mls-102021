@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -138,6 +138,33 @@ void test('h18 L1-c: a 5xx of a route whose seed points at an entity with a gap 
   assert.deepEqual(verdict.skipped, ['happy r (gap: RUNTIME_MDM_FIXTURE_UNREFERENCED, owner: runtime)']);
   assert.equal(verdict.counts.failed, 0);
   assert.equal(verdict.counts.skipped, 1);
+});
+
+void test('d1_513: zero executed cases with planned routes blocks; some executed, none planned, or a missing count does not', () => {
+  const cause = 'no controllers in the module';
+  const empty = evaluateSmoke({ results: [], differences: [], accepted: [], against: null, plannedRoutes: 18, cause });
+  assert.deepEqual(empty.blocks.map(item => item.kind), ['empty']);
+  assert.match(empty.blocks[0].detail, /smoke executed 0 of 18 routes/u);
+  assert.match(empty.blocks[0].detail, new RegExp(cause, 'u'));
+  const some = evaluateSmoke({ results: [ok('a'), ok('b'), ok('c'), ok('d'), ok('e')], differences: [], accepted: [], against: null, plannedRoutes: 18 });
+  assert.equal(some.blocks.some(item => item.kind === 'empty'), false);
+  const none = evaluateSmoke({ results: [], differences: [], accepted: [], against: null, plannedRoutes: 0 });
+  assert.deepEqual(none.blocks, []);
+  const absent = evaluateSmoke({ results: [], differences: [], accepted: [], against: null });
+  assert.deepEqual(absent.blocks, []);
+});
+
+void test('d1_513: a smoke.json with 0 of N routes, read from disk, is blocked and not complete', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'smoke-empty-'));
+  const rel = path.join(dir, 'smoke.json');
+  const written = fileOf({ counts: { routes: 0, executed: 0, ok: 0, refused: 0, failed: 0, error: 0, skipped: 0, outsideType: 0 }, plannedRoutes: 18, cause: 'no controllers in the module' });
+  writeFileSync(rel, `${JSON.stringify(written)}\n`);
+  const file = JSON.parse(readFileSync(rel, 'utf8')) as SmokeFile;
+  const state = smokeState(file, 'h1');
+  assert.equal(state.ok, false);
+  assert.equal(state.code, 'SMOKE_BLOCKED');
+  assert.equal(state.blocks[0]?.kind, 'empty');
+  assert.match(state.detail, /smoke executed 0 of 18 routes/u);
 });
 
 void test('h18 L1-c: a 500 with no gap declared stays failed and blocks; so do a 501 and a refusal that depend on one', () => {

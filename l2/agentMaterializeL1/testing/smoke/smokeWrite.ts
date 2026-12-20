@@ -79,7 +79,9 @@ export async function smokeWrite(module: string, repo: string, options: SmokeWri
       entries.push({ case: item.key, before: item.before, after: item.after, against, reason: wanted.reason.trim(), by: by.trim(), at: new Date().toISOString() });
     }
   }
-  const verdict = evaluateSmoke({ results: now.results, differences, accepted: entries, against });
+  const ran = now.results.filter(item => item.kind !== 'arrival').length;
+  const cause = ran === 0 ? now.raw.trim() : '';
+  const verdict = evaluateSmoke({ results: now.results, differences, accepted: entries, against, plannedRoutes: now.routes, cause: cause || undefined });
   const file: SmokeFile = {
     schemaVersion: M12_SMOKE_VERSION,
     module,
@@ -93,6 +95,8 @@ export async function smokeWrite(module: string, repo: string, options: SmokeWri
     differences,
     accepted: verdict.used,
     stale: verdict.stale,
+    plannedRoutes: now.routes,
+    ...(cause ? { cause } : {}),
   };
   const lines = [
     `smoke ${module}: ${file.blocks.length ? `BLOCKED (${file.blocks.length})` : 'no block'}; against ${against ?? 'nothing (criteria 1 to 3 only)'}.`,

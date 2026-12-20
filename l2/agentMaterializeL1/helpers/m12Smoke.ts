@@ -87,7 +87,7 @@ export interface SmokeAcceptedFile {
 }
 
 export interface SmokeBlock {
-  kind: 'failed' | 'error' | 'typed' | 'difference' | 'input';
+  kind: 'failed' | 'error' | 'typed' | 'difference' | 'input' | 'empty';
   key: string;
   detail: string;
 }
@@ -112,6 +112,10 @@ export interface SmokeFile {
   accepted: SmokeAcceptedEntry[];
   /** Accepted entries that no difference matches any more. */
   stale: SmokeAcceptedEntry[];
+  /** Routes the plan had. Absent on a smoke written before d1_513. */
+  plannedRoutes?: number;
+  /** Why nothing ran, when the report gave one. */
+  cause?: string;
 }
 
 const caseKey = (item: SmokeCaseLike): string => `${item.pass} ${item.route}${item.variant ? ` [${item.variant}]` : ''}`;
@@ -127,11 +131,14 @@ export async function smokeInputsHash(receipts: ReadonlyArray<{ key: string; out
  * The criteria of the manager (26/11): a 5xx or 501, an exception, an output outside the type of the contract and a difference against the compared commit block;
  * a refusal alone does not, and the arrivals only report. A difference is accepted only by an entry that names the same case, the same before and after and the same compared commit.
  */
+/** `plannedRoutes` absent means 0, so a caller that does not pass it keeps the previous result. */
 export function evaluateSmoke(input: {
   results: readonly SmokeCaseLike[];
   differences: readonly SmokeDiffLike[];
   accepted: readonly SmokeAcceptedEntry[];
   against: string | null;
+  plannedRoutes?: number;
+  cause?: string;
 }): { blocks: SmokeBlock[]; used: SmokeAcceptedEntry[]; stale: SmokeAcceptedEntry[]; counts: SmokeFile['counts']; skipped: string[]; arrivals: SmokeFile['arrivals'] } {
   const routes = input.results.filter(item => item.kind !== 'arrival');
   const arrivals = input.results.filter(item => item.kind === 'arrival');
@@ -154,6 +161,11 @@ export function evaluateSmoke(input: {
     else blocks.push({ kind: 'difference', key: difference.key, detail: `${difference.kind}: ${difference.before || '(absent)'} → ${difference.after || '(absent)'}` });
   }
   const stale = input.accepted.filter(entry => !used.includes(entry));
+  const planned = input.plannedRoutes ?? 0;
+  if (planned > 0 && routes.length === 0) {
+    const cause = input.cause?.trim();
+    blocks.push({ kind: 'empty', key: 'smoke', detail: cause ? `smoke executed 0 of ${planned} routes: ${cause}` : `smoke executed 0 of ${planned} routes` });
+  }
   const count = (verdict: SmokeCaseLike['verdict']): number => routes.filter(item => item.verdict === verdict).length;
   return {
     blocks,
@@ -177,7 +189,12 @@ export interface M12SmokeState {
 export function smokeState(file: SmokeFile | null, inputsHash: string): M12SmokeState {
   if (!file || file.schemaVersion !== M12_SMOKE_VERSION) return { ok: false, code: 'SMOKE_PENDING', detail: 'There is no smoke result for this module: run `smokeCli <module> <repository> --write`.', blocks: [] };
   if (file.inputsHash !== inputsHash) return { ok: false, code: 'SMOKE_STALE', detail: `The module changed after its smoke (${file.createdAt}): run the smoke again.`, blocks: [] };
-  if (file.blocks.length > 0) return { ok: false, code: 'SMOKE_BLOCKED', detail: `${file.blocks.length} case(s) block: ${file.blocks.slice(0, 5).map(item => `${item.key} (${item.kind}: ${item.detail})`).join('; ')}`, blocks: file.blocks };
+  const planned = file.plannedRoutes ?? 0;
+  const recorded = file.blocks.some(item => item.kind === 'empty');
+  const blocks = !recorded && planned > 0 && file.counts.executed === 0
+    ? [...file.blocks, { kind: 'empty' as const, key: 'smoke', detail: file.cause?.trim() ? `smoke executed 0 of ${planned} routes: ${file.cause.trim()}` : `smoke executed 0 of ${planned} routes` }]
+    : file.blocks;
+  if (blocks.length > 0) return { ok: false, code: 'SMOKE_BLOCKED', detail: `${blocks.length} case(s) block: ${blocks.slice(0, 5).map(item => `${item.key} (${item.kind}: ${item.detail})`).join('; ')}`, blocks };
   return { ok: true, code: '', detail: file.against ? `compared against ${file.against}` : 'no earlier smoke: criteria 1 to 3 only', blocks: [] };
 }
 
