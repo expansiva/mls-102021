@@ -1,8 +1,8 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.ts" enhancement="_blank"/>
 
 import type { ModuleInventory, InventoryRoute } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
-import { explainedDerived, flattenLeaves, type DerivedDefText } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
-import { SESSION_PATHS } from '/_102021_/l2/agentDefsL1/steps/fase3/sessionPaths.js';
+import { explainedDerived, flattenLeaves, type DerivedDefText } from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
+import { SESSION_PATHS } from '/_102021_/l2/agentDefsL1/steps/stages/shared/sessionPaths.js';
 import {
   outputSlots,
   parseTypeExpr,

@@ -6,7 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { readInventoryFromStor } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
-import { DERIVED_NOT_A_READING, renderNeedsPackage } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { DERIVED_NOT_A_READING, renderNeedsPackage } from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
 import { readDerivedDefTexts, readPorts } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { checkUsecase, usecaseFacts, type UsecaseFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/usecases.js';
 import type { DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';

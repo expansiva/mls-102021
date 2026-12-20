@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
-import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { L1TableDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
+import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { parseM12MessageInvocation, parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { emitPort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';

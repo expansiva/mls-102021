@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { checkGapGroups, decisionParameters, gapCauses, gapName, parseWriteDecision, type DecisionGap } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
-import { checkNeeds, heldNames, isHeldLeaf, unavailableNames, type NeedsFacts, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { checkNeeds, heldNames, isHeldLeaf, unavailableNames, type NeedsFacts, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
 import type { L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 const facts = (patch: Partial<NeedsFacts> = {}): NeedsFacts => ({

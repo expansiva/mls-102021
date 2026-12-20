@@ -15,8 +15,8 @@ import {
   type L1AdapterDef,
   type L1TableDef,
   type TableColumn,
-} from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
-import type { PortFunction } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+} from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
+import type { PortFunction } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 
 export const OUTBOUND_SCHEMA = '2026-12-17-l1-outbound-v1';
 

@@ -20,7 +20,7 @@ import { pendingModelWork, pendingText } from '/_102021_/l2/agentMaterializeL1/h
 import { M1_DEFINITION_SCHEMA, renderDefinition, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { allowedCalls, defHash, defSlice } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
-import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { writeText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { createAgent as createPhase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1Adapters.js';
 import { createAgent as createFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1AdapterFn.js';

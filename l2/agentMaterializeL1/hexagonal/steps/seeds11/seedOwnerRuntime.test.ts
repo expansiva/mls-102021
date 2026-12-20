@@ -58,7 +58,7 @@ const config = await import('/_102034_/l1/server/layer_1_external/config/project
 config.resetProjectsConfigCache();
 registry.resetResolvedTableDefinitionsCache();
 const names = ['mdmEntityIndex', 'mdmDocumentCache'];
-const context = await import('/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js');
+const context = await import('/_102021_/l2/agentMaterializeL1/hexagonal/shared/seedRowsContext.js');
 try {
   const definitions = await registry.loadResolvedTableDefinitions({ appEnv: 'development' });
   const counts = {};

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import type { L1PortDef, PortFunction } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { L1PortDef, PortFunction } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { emitAssembly } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';

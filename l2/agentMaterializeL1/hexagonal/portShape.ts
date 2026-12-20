@@ -5,7 +5,7 @@
  * An older port still carries `data.record` and `<Entity>Record`.
  */
 
-import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { STAGE_PORT_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import { ontologyEnumValues, ontologyFieldType } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
 

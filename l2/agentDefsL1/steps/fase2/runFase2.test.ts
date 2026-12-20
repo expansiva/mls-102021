@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
-import { assemblePort } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { assemblePort } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { definitionIssues } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import type { Fase2Report } from '/_102021_/l2/agentDefsL1/steps/fase2/runFase2.js';
 

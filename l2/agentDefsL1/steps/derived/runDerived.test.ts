@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
-import { needsFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { needsFacts } from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
 import { readInventoryFromStor } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 
 // A restaurant: a tab has a total that nobody writes (derived) and items.

@@ -2,7 +2,7 @@
 
 // d1_494 s2. The domain step writes the stage files by code, then keeps the old domain layer.
 
-import type { L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { L1TableDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { parseDefObject, type DomainEntityData, type DomainError } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { emitDomainEntity, emitDomainErrors, emitDomainTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
 import { placeByCode } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';

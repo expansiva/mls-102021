@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { buildDerivedDef, type L1DerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
 import { emitDerivedFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';

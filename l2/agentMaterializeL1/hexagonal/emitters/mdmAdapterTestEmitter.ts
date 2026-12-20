@@ -6,8 +6,8 @@
  * emitter cannot prove is `test.skip` and is listed in `pending`.
  */
 
-import type { AdapterFunction, L1AdapterDef, MdmFieldMapEntry } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
-import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { AdapterFunction, L1AdapterDef, MdmFieldMapEntry } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
+import type { PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
 export interface MdmAdapterTestEmitInput {

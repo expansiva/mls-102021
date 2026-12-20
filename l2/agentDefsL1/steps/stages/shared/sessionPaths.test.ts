@@ -1,12 +1,12 @@
-/// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/sessionPaths.test.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/shared/sessionPaths.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { SESSION_PATH_OMITTED, SESSION_PATHS } from '/_102021_/l2/agentDefsL1/steps/fase3/sessionPaths.js';
+import { SESSION_PATH_OMITTED, SESSION_PATHS } from '/_102021_/l2/agentDefsL1/steps/stages/shared/sessionPaths.js';
 
-const CONTRACTS = new URL('../../../../../mls-102034/l1/server/layer_2_controllers/contracts.ts', import.meta.url);
+const CONTRACTS = new URL('../../../../../../mls-102034/l1/server/layer_2_controllers/contracts.ts', import.meta.url);
 
 interface Field {
   name: string;

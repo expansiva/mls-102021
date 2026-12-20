@@ -2,7 +2,7 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
-import { buildFase2, renderFase2, type Fase2Built, type L1AdapterDef, type L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { buildFase2, renderFase2, type Fase2Built, type L1AdapterDef, type L1TableDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 
 const MARK = '"generatedBy": "agentDefsL1"';
 

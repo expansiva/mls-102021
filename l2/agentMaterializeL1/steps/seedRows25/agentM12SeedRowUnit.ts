@@ -19,7 +19,7 @@ import {
   seedRowsHuman,
   type SeedRepair,
   type SeedTableUnit,
-} from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
+} from '/_102021_/l2/agentMaterializeL1/hexagonal/shared/seedRowsContext.js';
 import { emitSeedsWhenReady, parseSeedWorkerArgs, seedDropText, referenceSeedTables, seedWorkerStep, writeSeedTableDraft } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/agentM12SeedRows.js';
 
 export interface SeedRowsResult {

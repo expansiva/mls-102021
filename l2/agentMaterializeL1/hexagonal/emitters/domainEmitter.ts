@@ -3,7 +3,7 @@
 // d1_494 s2. Domain and tables by code. One defs file, one ts file.
 // The entity type is the whole L4 record. The lean model adds writtenBy, storage, and id/version.
 
-import type { L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { L1TableDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import type { DomainEntityData, DomainError, DomainField } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { emitTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 import { scalarForm } from '/_102021_/l2/helpers/l1Defs/scalarTypes.js';

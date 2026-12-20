@@ -1,9 +1,9 @@
-/// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase2/mdmFieldMapShapes.test.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/shared/mdmFieldMapShapes.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { mdmFieldMap } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { mdmFieldMap } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 
 test('d1_500 s1: a list, an object, and a platform field each map as one value', () => {
   const mapped = mdmFieldMap('ledger', {

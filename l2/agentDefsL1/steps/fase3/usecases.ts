@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/usecases.ts" enhancement="_blank"/>
 
 import { renderNeedLine, type DecisionNeed } from '/_102021_/l2/agentDefsL1/steps/fase3/decide.js';
-import { explainedDerived, PORT_HEADER, type DerivedDefText, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { explainedDerived, PORT_HEADER, type DerivedDefText, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { validateL1Usecase } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import {

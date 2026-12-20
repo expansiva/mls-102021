@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { emitPersistence } from '/_102021_/l2/agentMaterializeL1/emitters/emitPersistence.js';
 import { M1_DEFINITION_SCHEMA, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
-import { ACTOR_SEED_AT, actorMdmSeedRows, stableActorMdmId } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
+import { ACTOR_SEED_AT, actorMdmSeedRows, stableActorMdmId } from '/_102021_/l2/agentMaterializeL1/hexagonal/shared/seedRowsContext.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(HERE, 'fixture', 'tarefas');

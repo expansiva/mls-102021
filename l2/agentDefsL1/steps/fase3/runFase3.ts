@@ -47,7 +47,7 @@ import {
   routeReuseKey,
   stampGapCause,
   type PortFunction,
-} from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+} from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
 import {
   WRITE_USECASE,
   WRITE_USECASE_PARAMETERS,

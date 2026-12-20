@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/sessionPaths.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/shared/sessionPaths.ts" enhancement="_blank"/>
 
 /**
  * `session.*` paths an endpoint may name. Measured on `RequestSessionContext` and `PlatformSessionPerson`

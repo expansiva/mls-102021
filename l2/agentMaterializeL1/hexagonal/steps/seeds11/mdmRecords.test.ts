@@ -9,7 +9,7 @@ import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoi
 import { STAGE_MODULE } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
 import { datasetsOf, seedWork, writeMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/loop.js';
 import { detailsFromL4, mdmSeedGapReport, missingRequiredLinks, planMdmSeed, storedDetailsFromL4, useMdmSources } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
-import { actorMdmSeedRows, buildMdmSeedRows, mdmStatusDefault, stableActorMdmId } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
+import { actorMdmSeedRows, buildMdmSeedRows, mdmStatusDefault, stableActorMdmId } from '/_102021_/l2/agentMaterializeL1/hexagonal/shared/seedRowsContext.js';
 import type { StoredFieldMapEntry } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmStoredPath.js';
 
 const PROJECT = 102096;

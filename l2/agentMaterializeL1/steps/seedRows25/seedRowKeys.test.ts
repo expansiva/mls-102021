@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { draftScenarioRow, referenceSeedUnit, seedRowProblems, seedRowsHuman, seedScenariosOf, type SeedColumn } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
+import { draftScenarioRow, referenceSeedUnit, seedRowProblems, seedRowsHuman, seedScenariosOf, type SeedColumn } from '/_102021_/l2/agentMaterializeL1/hexagonal/shared/seedRowsContext.js';
 import { completeInitialRows, settleReferenceSeed, uuidV5 } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/agentM12SeedRowUnit.js';
 import { seedTableColumns } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/agentM12SeedRows.js';
 import type { M12Layer } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';

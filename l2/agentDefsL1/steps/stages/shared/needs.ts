@@ -1,11 +1,11 @@
-/// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/needs.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/shared/needs.ts" enhancement="_blank"/>
 
 import { L1_DEFS_SCHEMA_VERSION, interpretationCause, type L1EndpointFile, type L1Gap, type L1Interpretation, type L1Need, type L1NeedComputed } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import type { InventoryEntity, InventoryRoute, ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { buildRoutePackage, renderRoutePackage, type RoutePackage } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
-import { SESSION_PATHS } from '/_102021_/l2/agentDefsL1/steps/fase3/sessionPaths.js';
+import { SESSION_PATHS } from '/_102021_/l2/agentDefsL1/steps/stages/shared/sessionPaths.js';
 import { isContractGap } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
 
 /**

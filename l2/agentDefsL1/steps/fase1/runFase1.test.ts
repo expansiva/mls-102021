@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
-import { PORT_REASONS } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { PORT_REASONS } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import type { Fase1Report } from '/_102021_/l2/agentDefsL1/steps/fase1/runFase1.js';
 
 const INPUT = fileURLToPath(new URL('../../fixtures/manutencaoFrota/input/l4/', import.meta.url));

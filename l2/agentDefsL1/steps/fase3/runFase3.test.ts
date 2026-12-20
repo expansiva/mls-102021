@@ -12,7 +12,7 @@ import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { useImproveWriter, useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { L1_DEFS_SCHEMA_VERSION } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { renderL4Inventory } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
-import { checkNeeds, DERIVED_NOT_A_READING, explainedDerived, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { checkNeeds, DERIVED_NOT_A_READING, explainedDerived, flattenLeaves, unavailableNote, packageShowsNoCatalog, parseWriteNeeds, renderNeedsPackage, stampGapCause, stampInterpretationCause } from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
 import { contractSliceLegacy, keptUsecases, readDerivedDefTexts, readState, reportText, writeAssemblyDef } from '/_102021_/l2/agentDefsL1/steps/fase3/runFase3.js';
 import { needContent } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';

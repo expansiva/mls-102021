@@ -8,10 +8,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildFase2, type L1AdapterDef, type L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { buildFase2, type L1AdapterDef, type L1TableDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
-import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
-import { buildPort } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { buildPort } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { joinAdapter, methodHead, type AdapterFunction } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
 import { emitAdapterTest, materializeAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterTestEmitter.js';
 import { fieldsFromDomainText } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';

@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import { tarefasTree } from '/_102021_/l2/agentMaterializeL1/testing/tarefasFixture.js';
 import { applySeedAnchors } from '/_102034_/l1/monitor/layer_3_usecases/testsUsecases.js';
-import { draftScenarioRow, referenceSeedUnit, seedRowProblems, seedScenariosOf, serverAssignedValue } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
+import { draftScenarioRow, referenceSeedUnit, seedRowProblems, seedScenariosOf, serverAssignedValue } from '/_102021_/l2/agentMaterializeL1/hexagonal/shared/seedRowsContext.js';
 import { completeInitialRows } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/agentM12SeedRowUnit.js';
 import { takenSeedTables } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/agentM12SeedRows.js';
 
@@ -163,7 +163,7 @@ void test('d1_345: a scenario row of an entity with no unique key gets a stable 
 });
 
 void test('d1_373: the human text of a seed unit names a decimal field and says it is a decimal text', async () => {
-  const { seedRowsHuman } = await import('/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js');
+  const { seedRowsHuman } = await import('/_102021_/l2/agentMaterializeL1/hexagonal/shared/seedRowsContext.js');
   const unit = { scenarioId: 's', tableId: 't', entityId: 'E', description: '', initialData: '', createText: '', fieldsText: '', uniqueKeys: [], states: [], columns: [{ name: 'price', title: '', type: 'decimal', required: true, indexed: false, enumValues: [], pattern: '', maxLength: null, min: null, max: null, fields: [] }] } as never;
   assert.match(seedRowsHuman(unit), /price:decimal required/u);
   assert.match(seedRowsHuman(unit), /A `decimal` field is a decimal text such as "12\.30", never a JSON number\./u);

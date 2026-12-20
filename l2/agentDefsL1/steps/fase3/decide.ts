@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/decide.ts" enhancement="_blank"/>
 
-import { PORT_HEADER, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { PORT_HEADER, type PortFunction } from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
 import type { L1Need, L1NeedComputed } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 
 export const WRITE_DECISION = 'writeDecision';

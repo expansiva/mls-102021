@@ -19,7 +19,7 @@ import {
   stableActorMdmId,
   stateFieldFor,
   type SeedTableUnit,
-} from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
+} from '/_102021_/l2/agentMaterializeL1/hexagonal/shared/seedRowsContext.js';
 
 export interface SeedWorkerArgs {
   project: number;

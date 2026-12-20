@@ -13,7 +13,7 @@ import ts from 'typescript';
 import { filledDerivedLeaves, filledDerivedPaths } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
 import { storedPathOf, type StoredLeafKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmStoredPath.js';
 
-import type { AdapterFunction, L1AdapterDef, L1TableDef, MdmFieldMapEntry, TableColumn } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { AdapterFunction, L1AdapterDef, L1TableDef, MdmFieldMapEntry, TableColumn } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { adapterRelFolder, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { repositoryNameOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 

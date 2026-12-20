@@ -8,7 +8,7 @@ import { DECLARATION_TYPES_REF, integrationLogicalPath, integrationOf } from '/_
 import { isRecord, type M1Definition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { auditImports, emitController, emitValueObject, type EmitFailure, type EmitResult } from '/_102021_/l2/agentMaterializeL1/emitters/emit.js';
 import { emitPort, shouldWritePort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
-import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { behaviorNeedsLlm, emitBehavior } from '/_102021_/l2/agentMaterializeL1/emitters/emitBehavior.js';
 import { emitPersistence, type PersistenceEmit, type ReferenceSeedDataset } from '/_102021_/l2/agentMaterializeL1/emitters/emitPersistence.js';
 import { clip, errorText, LAYER_OF_TYPE, M12_LAYERS, type M12Layer, type M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';

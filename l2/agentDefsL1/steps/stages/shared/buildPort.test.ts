@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentDefsL1/steps/ports/buildPort.test.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -13,7 +13,7 @@ import { emitPort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/por
 import { ddm } from '/_102034_/l4/ontology/ddm.defs.js';
 import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
-import { L1_PORT_ENVELOPE_KEYS, assemblePort, buildPort, catalogMethodParams, functionName, refusePortFunctionNames, refuseSharedFunctionName, renderPort, tableCapabilityIds, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { L1_PORT_ENVELOPE_KEYS, assemblePort, buildPort, catalogMethodParams, functionName, refusePortFunctionNames, refuseSharedFunctionName, renderPort, tableCapabilityIds, type PortReason } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 
 /** The eleven modules that already have an L1. agendaClinica stays out. */
 const MODULES = [
@@ -30,7 +30,7 @@ const MODULES = [
   'telegram',
 ];
 
-const L4 = fileURLToPath(new URL('../../../../../mls-102047/l4/', import.meta.url));
+const L4 = fileURLToPath(new URL('../../../../../../mls-102047/l4/', import.meta.url));
 
 function parseDefinition(text: string): Record<string, unknown> {
   const marker = text.indexOf('export const ');
@@ -365,14 +365,14 @@ test('two capabilities that share a function name are refused and nothing is nam
 });
 
 function fixtureEntity(file: string): Record<string, unknown> {
-  const text = readFileSync(fileURLToPath(new URL(`../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/${file}`, import.meta.url)), 'utf8');
+  const text = readFileSync(fileURLToPath(new URL(`../../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/${file}`, import.meta.url)), 'utf8');
   const start = text.indexOf('= ');
   const end = text.indexOf(' as const', start);
   return JSON.parse(text.slice(start + 2, end)) as Record<string, unknown>;
 }
 
 function frotaEntities(): Record<string, unknown>[] {
-  const ontology = fileURLToPath(new URL('../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/', import.meta.url));
+  const ontology = fileURLToPath(new URL('../../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/', import.meta.url));
   return readdirSync(ontology)
     .filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts')
     .map(name => fixtureEntity(name));
@@ -420,7 +420,7 @@ test('d1_472 s5b: frota functions carry typed params and returns', () => {
 });
 
 test('d1_472 s5e: locate.byText says the L4 has no structured search fields', () => {
-  const ontology = fileURLToPath(new URL('../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/', import.meta.url));
+  const ontology = fileURLToPath(new URL('../../../fixtures/manutencaoFrota/input/l4/manutencaoFrota/ontology/', import.meta.url));
   const files = readdirSync(ontology).filter(name => name.endsWith('.defs.ts') && name !== 'index.defs.ts');
   const entities = frotaEntities();
   const built = files.map(name => {
@@ -872,7 +872,7 @@ test('d1_477 s1ia: an altering patch adds null only on optional leaves inside de
       compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'nodenext', moduleResolution: 'nodenext', skipLibCheck: true },
       include: ['*.ts'],
     }));
-    const tsc = fileURLToPath(new URL('../../../../../node_modules/typescript/bin/tsc', import.meta.url));
+    const tsc = fileURLToPath(new URL('../../../../../../node_modules/typescript/bin/tsc', import.meta.url));
     execFileSync(process.execPath, [tsc, '-p', dir], { stdio: 'pipe' });
   } finally {
     rmSync(dir, { recursive: true, force: true });

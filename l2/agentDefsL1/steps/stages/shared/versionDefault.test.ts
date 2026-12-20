@@ -1,9 +1,9 @@
-/// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase2/versionDefault.test.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/shared/versionDefault.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { tableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import { tableDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { emitTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { buildStagePorts } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';

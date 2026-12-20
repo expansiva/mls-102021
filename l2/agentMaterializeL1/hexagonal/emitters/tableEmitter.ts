@@ -6,7 +6,7 @@
  * does not carry use the same fixed contract the persistence emitter already writes for every table.
  */
 
-import type { L1TableDef, TableColumn } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { L1TableDef, TableColumn } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { scalarForm } from '/_102021_/l2/helpers/l1Defs/scalarTypes.js';
 
 /** Same fixed contract as `emitPersistence` for a module table. Not read from the L4. */

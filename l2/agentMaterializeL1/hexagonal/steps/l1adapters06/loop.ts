@@ -12,7 +12,7 @@
 import { m12AgentInteraction } from '/_102021_/l2/agentMaterializeL1/helpers/m12Alias.js';
 import { loadStepPrompt, stepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
-import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import {
   acceptedFunctionPath,
   allowedCalls,
@@ -41,7 +41,7 @@ import { compileAdapterTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/em
 import { emitAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterTestEmitter.js';
 import { emitMdmAdapterTest, emitMdmRecordAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmAdapterTestEmitter.js';
 import { emitTable, shouldWriteTable } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
-import type { L1PortDef, PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { L1PortDef, PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { adapterRelFolder, entityDefLocation, fieldsFromDomainText, isStagePortValue, moduleOntologyRef, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import type { M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { readOptional, removeStorFile, sha256Text, storExists, writeText, writeUnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';

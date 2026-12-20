@@ -11,8 +11,8 @@ import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js'
 import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
 import { createRequestContext } from '/_102034_/l1/server/layer_2_controllers/execBff.js';
 import { createMemoryDataRuntime } from '/_102034_/l1/mdm/layer_1_external/data/memory/MdmDataRuntimeMemory.js';
-import { buildFase2, mdmFieldMap, type AdapterFunction, type L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
-import { buildPort, type L1PortDef } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { buildFase2, mdmFieldMap, type AdapterFunction, type L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
+import { buildPort, type L1PortDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { buildDomain, parseDefObject, type DomainEntityData } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { buildStagePorts, type StagePortDefinition } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import { runPersistenceStage5 } from '/_102021_/l2/agentDefsL1/steps/stages/persistence/runPersistence.js';

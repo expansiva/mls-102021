@@ -2,7 +2,7 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
-import { assemblePort, PORT_REASONS, refusePortFunctionNames, renderPort, type GenericSignature, type L1PortDef, type PortReason } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { assemblePort, PORT_REASONS, refusePortFunctionNames, renderPort, type GenericSignature, type L1PortDef, type PortReason } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 
 const MARK = '"generatedBy": "agentDefsL1"';
 

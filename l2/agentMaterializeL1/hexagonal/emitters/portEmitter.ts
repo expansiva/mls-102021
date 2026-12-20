@@ -5,7 +5,7 @@
  * The ports05 step calls `emitPort` from the materializer loop. This file does not start that loop.
  */
 
-import type { L1PortDef, PortField, PortFunction, PortParam } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { L1PortDef, PortField, PortFunction, PortParam } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { STAGE_PORT_SCHEMA, type StagePortDefinition, type StagePortsIndex } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 
 const IDENT = /^[A-Za-z_$][\w$]*$/u;

@@ -8,8 +8,8 @@
  * is `test.skip` with the reason.
  */
 
-import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
-import type { PortField } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
+import type { PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { adapterRelFolder, quotedRelPath, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
 export interface AdapterTestEmitInput {

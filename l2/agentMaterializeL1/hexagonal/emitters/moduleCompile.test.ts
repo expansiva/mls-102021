@@ -11,7 +11,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import type { L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/fase2/buildFase2.js';
+import type { L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { joinAdapter, methodAtLine, type JoinedMethod } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
 import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { parseM12StepInvocation } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';

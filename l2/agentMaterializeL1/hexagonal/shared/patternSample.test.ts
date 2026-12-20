@@ -1,10 +1,10 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/seedRows25/patternSample.test.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/shared/patternSample.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { draftScenarioRow, type SeedColumn, type SeedTableUnit } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
-import { sampleOfPattern } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/patternSample.js';
+import { draftScenarioRow, type SeedColumn, type SeedTableUnit } from '/_102021_/l2/agentMaterializeL1/hexagonal/shared/seedRowsContext.js';
+import { sampleOfPattern } from '/_102021_/l2/agentMaterializeL1/hexagonal/shared/patternSample.js';
 
 const PATTERNS = [
   '^[A-Z]{2}$',

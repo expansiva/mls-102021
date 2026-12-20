@@ -1,7 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/report.ts" enhancement="_blank"/>
 
 import type { L1Interpretation, L1Need, L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
-import { sameName } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { sameName } from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 
 /** How a route asked again was settled, in the words of the report (d1_476 s5). Kept in `fase3.json` as data (`RouteSettle`); this is how it reads. */

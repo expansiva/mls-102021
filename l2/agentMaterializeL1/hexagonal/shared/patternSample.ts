@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/seedRows25/patternSample.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/shared/patternSample.ts" enhancement="_blank"/>
 
 /**
  * Smallest string this sampler can build for an L4 field pattern.

@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { catalogSentence } from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+import { catalogSentence } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { DOMAIN_SCHEMA, buildDomain, parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { checkLayerDirection } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 import {

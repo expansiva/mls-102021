@@ -7,7 +7,7 @@ import {
   catalogSentence,
   type GenericSignature,
   type PortGap,
-} from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+} from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { DOMAIN_SCHEMA, parseDefObject, type DomainField, type DomainStorage } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { folderFor, isDefFileName } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 

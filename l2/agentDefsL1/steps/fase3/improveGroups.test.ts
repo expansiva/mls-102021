@@ -8,7 +8,7 @@ import { L1_DEFS_SCHEMA_VERSION, type L1Gap } from '/_102021_/l2/helpers/l1Defs/
 import { generationUnfinishedOf, groupGaps, groupOf, isContractName, missingDefinitionOf, proposedChangeOf, readingCauseOf } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
 import { contributionsOf } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { l4NamesFrom } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
-import { stampGapCause } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { stampGapCause } from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
 
 const kinds = { names: new Set(['ruleA', 'fieldB', 'Plan.interval']), rules: new Set(['ruleA']), fields: new Set(['fieldB', 'Plan.interval', 'Veiculo.details.plate', 'details.plate']), grants: new Set(['grantX']) };
 const gap = (what: string, basedOn: string[], cause = `l4Gap.${basedOn[0]}`): L1Gap => ({ what, basedOn, cause });

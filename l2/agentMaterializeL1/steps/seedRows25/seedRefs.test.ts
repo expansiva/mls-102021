@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { draftScenarioRow, seedRowProblems, type SeedColumn, type SeedTableUnit } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/context.js';
+import { draftScenarioRow, seedRowProblems, type SeedColumn, type SeedTableUnit } from '/_102021_/l2/agentMaterializeL1/hexagonal/shared/seedRowsContext.js';
 import { pickRefValues } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/agentM12SeedRows.js';
 
 const uuidColumn = (name: string): SeedColumn => ({ name, title: '', type: 'uuid', required: true, indexed: false, enumValues: [], pattern: '', maxLength: null, fields: [] });

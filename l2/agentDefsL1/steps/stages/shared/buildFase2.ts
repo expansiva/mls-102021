@@ -1,4 +1,4 @@
-/// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase2/buildFase2.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.ts" enhancement="_blank"/>
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ import {
   type PortBuildOptions,
   type PortFunction,
   type PortParam,
-} from '/_102021_/l2/agentDefsL1/steps/ports/buildPort.js';
+} from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 
 export interface TableColumn {
   name: string;
@@ -489,7 +489,7 @@ export function tableDef(moduleName: string, entityId: string, source: string, e
   };
 }
 
-const MLS = fileURLToPath(new URL('../../../../../', import.meta.url));
+const MLS = fileURLToPath(new URL('../../../../../../', import.meta.url));
 const NOT_WRITE = new Set(['tags', 'subtype', 'status', 'mdmId']);
 
 interface OntologySets {

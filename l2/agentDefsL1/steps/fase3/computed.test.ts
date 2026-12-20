@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
-import { checkNeeds, isHeldLeaf, needsFacts, parseWriteNeeds, type NeedsFacts } from '/_102021_/l2/agentDefsL1/steps/fase3/needs.js';
+import { checkNeeds, isHeldLeaf, needsFacts, parseWriteNeeds, type NeedsFacts } from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
 import type { InventoryEntity, InventoryRoute, ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { computedLines, computedWarnings } from '/_102021_/l2/agentDefsL1/steps/fase3/report.js';
 import { describeChange, needContent } from '/_102021_/l2/agentDefsL1/steps/fase3/settle.js';

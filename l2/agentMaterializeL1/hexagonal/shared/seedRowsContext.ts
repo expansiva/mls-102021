@@ -1,8 +1,8 @@
-/// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/seedRows25/context.ts" enhancement="_blank"/>
+/// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/shared/seedRowsContext.ts" enhancement="_blank"/>
 
 import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { scalarForm } from '/_102021_/l2/helpers/l1Defs/scalarTypes.js';
-import { sampleOfPattern } from '/_102021_/l2/agentMaterializeL1/steps/seedRows25/patternSample.js';
+import { sampleOfPattern } from '/_102021_/l2/agentMaterializeL1/hexagonal/shared/patternSample.js';
 
 // Rows for a seed table whose l4 entity says the module seed loads it. The def stays without a rows key.
 
