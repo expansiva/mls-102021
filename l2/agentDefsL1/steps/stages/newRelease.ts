@@ -273,7 +273,8 @@ async function readRouteNeeds(project: number, moduleName: string): Promise<Map<
     let page: Record<string, unknown>;
     try {
       page = asRecord(parseDefObject(await readText(file), `${folder}/${file.shortName}.defs.ts`));
-    } catch {
+    } catch (error) {
+      console.warn(`newRelease: ${folder}/${file.shortName}.defs.ts was not read for the needs of its routes: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
     for (const row of rows(page.routes)) {

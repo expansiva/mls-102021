@@ -632,7 +632,8 @@ function diffBase(project: number, moduleName: string): () => Promise<ModuleInve
       let baseId: unknown;
       try {
         baseId = ((JSON.parse(await readText(file)) as { revision?: { baseId?: unknown } }).revision ?? {}).baseId;
-      } catch {
+      } catch (error) {
+        console.warn(`stage 3: ${moduleName}/pool/l1/web/l4diff.json was not read for its base release: ${error instanceof Error ? error.message : String(error)}`);
         return null;
       }
       return typeof baseId === 'string' && baseId !== '' ? readInventoryFromRelease(project, moduleName, baseId) : null;
