@@ -52,7 +52,7 @@ void test('d1_321 B: an id param points at an entity of the output by the name, 
 });
 
 import { compareReports } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeCompare.js';
-import { runnerSource, type SmokeCaseResult, type SmokeReport } from '/_102021_/l2/agentMaterializeL1/testing/smoke/runSmoke.js';
+import { compileSmokeL4, runnerSource, type SmokeCaseResult, type SmokeReport } from '/_102021_/l2/agentMaterializeL1/testing/smoke/runSmoke.js';
 import { sampleOf, typeNodeOf, typeTableOf } from '/_102021_/l2/agentMaterializeL1/testing/smoke/typeModel.js';
 
 function arrivalTree(): string {
@@ -339,4 +339,19 @@ void test('d1_513 s1b: the hexagonal runner imports the new controllers and skip
   const datasets = [{ seedFor: 'veiculo', rows: [{ id: 'v1' }] }];
   assert.deepEqual(seedMiss({ id: '<seed:Veiculo.id>' }, datasets, 0), []);
   assert.deepEqual(seedMiss({ id: '<seed:Motorista.id>' }, datasets, 0), ['Motorista']);
+  assert.equal(hex.includes('emitL4Defs'), false, 'the runner script does not compile the L4');
+});
+
+void test('d1_513 s1c2: compileSmokeL4 writes dist/local/_<id>_/l4 from the tree', () => {
+  const tree = mkdtempSync(path.join(os.tmpdir(), 'smoke-l4-'));
+  const work = mkdtempSync(path.join(os.tmpdir(), 'smoke-l4-work-'));
+  const projects = mkdtempSync(path.join(os.tmpdir(), 'smoke-l4-projects-'));
+  mkdirSync(path.join(tree, 'l4/demo'), { recursive: true });
+  writeFileSync(path.join(tree, 'l4/demo/integration.defs.ts'), 'export const demoIntegration = { outbound: [{ id: "planoX", kind: "event", event: "planoX", to: "any" }] };\nexport default demoIntegration;\n');
+  compileSmokeL4(work, tree, BASE, 102099, projects);
+  const file = path.join(projects, 'dist/local/_102099_/l4/demo/integration.defs.js');
+  assert.equal(existsSync(file), true);
+  assert.match(readFileSync(file, 'utf8'), /planoX/u);
+  const plan = runnerSource(102099, 'demo', ['page'], { register: false, seeds: false, outbound: false });
+  assert.equal(plan.includes('emitL4Defs'), false);
 });

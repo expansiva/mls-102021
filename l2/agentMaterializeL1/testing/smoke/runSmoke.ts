@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { installConnectionShim, installMemoryPort } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokePort.js';
 import { declaredGapOf, seedEntitiesOf, withDeclaredGap } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
@@ -495,6 +496,23 @@ main().then(() => { globalThis.__cmBench?.restore(); process.exit(0); }).catch(e
 `;
 }
 
+/**
+ * Compiles the smoke tree's `l4` into `<projects>/dist/local/_<id>_/l4` before the child opens the runtime.
+ * The event index caches an empty map for the process when that folder is missing (`moduleEventsIndex`).
+ * The build's `emitL4Defs` does the transpile; this process stays synchronous by spawning it.
+ */
+export function compileSmokeL4(workDir: string, tree: string, base: string, project: number, projects: string): void {
+  const script = path.join(workDir, 'emitL4.mjs');
+  const dest = path.join(projects, 'dist', 'local');
+  const build = pathToFileURL(path.join(base, 'scripts', 'build.mjs')).href;
+  writeFileSync(script, `import { emitL4Defs, setProjectRoot } from ${JSON.stringify(build)};\nsetProjectRoot(${JSON.stringify(String(project))}, ${JSON.stringify(tree)});\nconst emitted = await emitL4Defs([${JSON.stringify(String(project))}], ${JSON.stringify(dest)});\nif (typeof emitted !== 'number') throw new Error('emitL4Defs returned nothing');\n`);
+  const run = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120000 });
+  if (run.status !== 0) {
+    const detail = `${run.stderr ?? ''}\n${run.stdout ?? ''}`.trim();
+    throw new Error(`emitL4Defs failed (${run.status ?? 'no status'}): ${detail}`);
+  }
+}
+
 /** The projects directory the runtime reads: the config of the tree with the module's persistence registered, `mls-<id>` linked to the base, the module's project the tree. */
 function projectsDir(workDir: string, tree: string, base: string, project: number, module: string, tableDefsDir: string): string {
   const dir = path.join(workDir, 'projects');
@@ -552,8 +570,10 @@ export function runSmoke(input: { tree: string; project: number; module: string;
   }));
   writeFileSync(path.join(input.workDir, 'plan.json'), JSON.stringify({ module: plan.module, cmEdge: plan.cmEdge, routes: plan.routes, gateways: plan.gateways, repositories: plan.repositories, scenarios: scenariosOf(input.module), neighbours: (input.neighbours ?? []).map(module => ({ module, gateways: planSmoke(input.tree, input.project, module, input.base).gateways })), neighboursFirst: input.neighboursFirst === true }));
   if (controllers.length === 0 || plan.routes.length === 0) return { module: input.module, routes: plan.routes.length, executed: 0, results: [], raw: controllers.length === 0 ? 'no controllers in the module' : 'no routes in the contracts', seconds: Math.round((Date.now() - started) / 100) / 10 };
+  const projects = projectsDir(input.workDir, input.tree, input.base, input.project, input.module, `./_${input.project}_/l1/${input.module}/${layout.persistenceDir}`);
+  compileSmokeL4(input.workDir, input.tree, input.base, input.project, projects);
   const run = spawnSync(path.join(input.base, 'node_modules/.bin/tsx'), ['--import', path.join(input.workDir, 'register.mjs'), '--import', path.join(input.base, 'test/setup-l2.ts'), path.join(input.workDir, 'run.ts'), path.join(input.workDir, 'plan.json')], {
-    cwd: projectsDir(input.workDir, input.tree, input.base, input.project, input.module, `./_${input.project}_/l1/${input.module}/${layout.persistenceDir}`),
+    cwd: projects,
     env: { ...process.env, SMOKE_BASE: input.base, SMOKE_TREE: input.tree, SMOKE_PROJECT: String(input.project), ...(plan.cmEdge ? { PROJECT_ID: String(input.project) } : {}) },
     encoding: 'utf8',
     timeout: input.timeoutMs ?? 300000,
