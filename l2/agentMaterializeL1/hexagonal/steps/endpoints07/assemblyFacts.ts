@@ -3,7 +3,8 @@
 import { STAGE_PORT_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { assemblyDefRef, checkAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
-import type { AssemblyDerived, AssemblyInput, AssemblyPortFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
+import { REFUSALS } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import type { AssemblyDerived, AssemblyError, AssemblyInput, AssemblyPortFn } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { derivedDependencyStop } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { portCallsOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/derivedEmitter.js';
 import type { DerivedFieldRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/endpointEmitter.js';
@@ -73,6 +74,35 @@ function isItemsPage(flat: string): boolean {
   const body = flat.slice(1, -1);
   const without = body.replace(/\bitems\s*:\s*Row\[\]/u, '');
   return without !== body && !/\bRow\b/u.test(without);
+}
+
+/**
+ * d1_520. The errors the module declares: the `errors` of its use case defs and of `layer_3_domain/errors.defs.ts`, one entry per code, by code. The category of a code is what gives the status of the refusal.
+ * The same code with two categories stops with the code and the two defs; a code with no category of the status table too, because its refusal would have no status.
+ */
+export async function declaredErrors(reader: ModuleReader, moduleName: string): Promise<{ errors: AssemblyError[]; problems: string[] }> {
+  const found = new Map<string, AssemblyError & { ref: string }>();
+  const problems: string[] = [];
+  const take = (ref: string, items: unknown): void => {
+    for (const raw of Array.isArray(items) ? items : []) {
+      const item = record(raw);
+      const code = text(item.code);
+      const category = text(item.category);
+      if (!code) { problems.push(`${ref}: an error with no code`); continue; }
+      if (!Object.prototype.hasOwnProperty.call(REFUSALS, category)) { problems.push(`${ref}: error ${code} has category ${category || '(none)'}, which is not one of ${Object.keys(REFUSALS).join(', ')}`); continue; }
+      const before = found.get(code);
+      if (before && before.category !== category) { problems.push(`error ${code} has category ${before.category} in ${before.ref} and ${category} in ${ref}`); continue; }
+      if (!before) found.set(code, { code, category, i18nKey: text(item.i18nKey) || `${moduleName}.errors.${code}`, ref });
+    }
+  };
+  const domainRef = `${moduleName}/layer_3_domain/errors.defs.ts`;
+  const domain = record(record(parseDefsText((await reader.read(domainRef)) ?? '')).data);
+  take(domainRef, domain.errors);
+  for (const ref of (await reader.list(`${moduleName}/layer_2_application/usecases`)).filter(item => item.endsWith('.defs.ts')).sort()) {
+    const def = record(parseDefsText((await reader.read(ref)) ?? ''));
+    if (def.artifactType === 'l1Usecase') take(ref, def.errors);
+  }
+  return { errors: [...found.values()].map(({ code, category, i18nKey }) => ({ code, category, i18nKey })).sort((left, right) => left.code.localeCompare(right.code, 'en')), problems };
 }
 
 export interface AssemblyLoad {
@@ -163,6 +193,8 @@ export async function loadAssemblyInput(reader: ModuleReader, project: number, m
   }
   const dependency = derivedDependencyStop(derived);
   if (dependency) errors.push(dependency);
+  const declared = await declaredErrors(reader, moduleName);
+  errors.push(...declared.problems);
   if (errors.length) return { input: null, errors };
-  return { input: { moduleName, project, entities, grants, events, ...(derived.some(item => item.fields.length > 0) ? { derived } : {}) }, errors: [] };
+  return { input: { moduleName, project, entities, grants, events, errors: declared.errors, ...(derived.some(item => item.fields.length > 0) ? { derived } : {}) }, errors: [] };
 }

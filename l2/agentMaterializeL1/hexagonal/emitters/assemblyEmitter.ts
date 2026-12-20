@@ -45,6 +45,13 @@ export interface AssemblyDerived {
   portEntities: readonly string[];
 }
 
+/** An error the module declares: in the errors of a use case def or in the errors of the domain. */
+export interface AssemblyError {
+  code: string;
+  category: string;
+  i18nKey: string;
+}
+
 export interface AssemblyInput {
   moduleName: string;
   project: number;
@@ -54,6 +61,8 @@ export interface AssemblyInput {
   events?: ReadonlyArray<{ eventId: string; entityId: string }>;
   /** Present only when the module has a derived def with a computed field. Without it the assembly text is the one from before this step. */
   derived?: readonly AssemblyDerived[];
+  /** The errors the module declares, one entry per code. The use cases throw an error with one of these codes; the assembly gives it the status of its category. */
+  errors?: readonly AssemblyError[];
 }
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
@@ -228,15 +237,24 @@ function place(out: Record<string, unknown>, path: string, value: unknown): void
   node[parts[parts.length - 1] as string] = value;
 }
 
-/** HTTP status of each kind of refusal. A use case throws its refusal with one of these as kind. */
+/** HTTP status of each category of error. */
 const REFUSAL_STATUS = __REFUSAL_STATUS__ as const;
 
-/** The refusal of a use case, as the error the controller answers with: a kind of the table gives the status. An AppError, an error without kind and an unknown kind go out as they are. */
+interface DeclaredError {
+  category: keyof typeof REFUSAL_STATUS;
+  i18nKey: string;
+}
+
+/**
+ * The refusal of a use case, as the error the controller answers with. The use case throws an error with the code it declares; the category of that code gives the status.
+ * An AppError, an error with no code and a code that no def declares go out as they are (500).
+ */
 function refusalOf(error: unknown): unknown {
   if (error instanceof AppError) return error;
-  const refusal = (error ?? {}) as { kind?: unknown; code?: unknown; message?: unknown };
-  if (typeof refusal.kind !== 'string' || !Object.prototype.hasOwnProperty.call(REFUSAL_STATUS, refusal.kind)) return error;
-  return new AppError(typeof refusal.code === 'string' ? refusal.code : 'REFUSED', typeof refusal.message === 'string' ? refusal.message : refusal.kind, REFUSAL_STATUS[refusal.kind as keyof typeof REFUSAL_STATUS]);
+  const refusal = (error ?? {}) as { code?: unknown; message?: unknown };
+  if (typeof refusal.code !== 'string' || !Object.prototype.hasOwnProperty.call(DECLARED_ERRORS, refusal.code)) return error;
+  const declared = DECLARED_ERRORS[refusal.code] as DeclaredError;
+  return new AppError(refusal.code, typeof refusal.message === 'string' ? refusal.message : refusal.code, REFUSAL_STATUS[declared.category], { i18nKey: declared.i18nKey });
 }
 
 /** A use case that only reads: the ports of the request. fills names the entities whose record the port gives back already filled; without it nothing is filled. */
@@ -380,6 +398,11 @@ export function emitAssembly(input: AssemblyInput): string {
   }
   lines.push('/** Contexts whose `data` is already the runtime of an open transaction. A nested `ports.transaction` joins that one. */');
   lines.push('const openTx = new WeakSet<RequestContext>();', '');
+  const declared = [...(input.errors ?? [])].sort((left, right) => left.code.localeCompare(right.code, 'en'));
+  lines.push('/** The errors the module declares, by code: the category says the status of the refusal. */');
+  lines.push(declared.length
+    ? `const DECLARED_ERRORS: Readonly<Record<string, DeclaredError>> = {\n${declared.map(item => `  ${JSON.stringify(item.code)}: { category: ${JSON.stringify(item.category)}, i18nKey: ${JSON.stringify(item.i18nKey)} },`).join('\n')}\n};`
+    : 'const DECLARED_ERRORS: Readonly<Record<string, DeclaredError>> = {};', '');
   const adapterLine = (entity: AssemblyEntity, key: string): string => (entity.family === 'tdm'
     ? `    ${key}: new ${entity.entityId}Adapter(await ctx.data.moduleData.getTable<${rowType(entity.entityId, entity.domainType === true)}>(${key}Table.repositoryName), ctx),`
     : `    ${key}: new ${entity.entityId}Adapter(ctx),`);

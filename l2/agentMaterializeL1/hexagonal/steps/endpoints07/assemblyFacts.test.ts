@@ -5,7 +5,7 @@ import test from 'node:test';
 
 import { buildAssemblyDef, renderAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
 import { buildDerivedDef, renderDerivedDef } from '/_102021_/l2/helpers/l1Defs/derivedDef.js';
-import { derivedFieldRefs, loadAssemblyInput, type ModuleReader } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
+import { declaredErrors, derivedFieldRefs, loadAssemblyInput, type ModuleReader } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 
 // A library: books (in a table) and members (in the MDM), loans publish an event.
 const defs = (value: unknown): string => `export const definition = ${JSON.stringify(value, null, 2)} as const;\n`;
@@ -191,4 +191,43 @@ void test('d1_495 s6: the adapter defs of the stage format are read from persist
   const { input, errors } = await loadAssemblyInput(moved, 9002, 'library');
   assert.deepEqual(errors, []);
   assert.deepEqual(input?.entities.map(item => item.entityId), ['Book', 'Member']);
+});
+
+void test('d1_520 g1: the errors of the module come from the domain errors and from the errors of every use case def, one entry per code', async () => {
+  const usecase = (id: string, errors: unknown[]): string => defs({ artifactType: 'l1Usecase', usecaseId: id, errors });
+  const files: Record<string, string> = {
+    'library/layer_3_domain/errors.defs.ts': defs({ data: { errors: [{ code: 'NOT_FOUND', category: 'notFound', i18nKey: 'library.errors.NOT_FOUND' }] } }),
+    'library/layer_2_application/usecases/lendBook.defs.ts': usecase('lendBook', [
+      { code: 'alreadyLent', category: 'conflict', i18nKey: 'library.errors.alreadyLent' },
+      { code: 'NOT_FOUND', category: 'notFound' },
+      { code: 'noPrice', category: 'unavailable' },
+    ]),
+    'library/layer_2_application/usecases/returnBook.defs.ts': usecase('returnBook', [{ code: 'alreadyLent', category: 'conflict', i18nKey: 'library.errors.alreadyLent' }]),
+    'library/layer_2_application/usecases/Other.defs.ts': defs({ artifactType: 'l1Other', errors: [{ code: 'ignored', category: 'conflict' }] }),
+  };
+  const io: ModuleReader = { read: async ref => files[ref] ?? null, list: async folder => Object.keys(files).filter(ref => ref.startsWith(`${folder}/`)) };
+  const found = await declaredErrors(io, 'library');
+  assert.deepEqual(found.problems, []);
+  assert.deepEqual(found.errors, [
+    { code: 'alreadyLent', category: 'conflict', i18nKey: 'library.errors.alreadyLent' },
+    { code: 'noPrice', category: 'unavailable', i18nKey: 'library.errors.noPrice' },
+    { code: 'NOT_FOUND', category: 'notFound', i18nKey: 'library.errors.NOT_FOUND' },
+  ]);
+});
+
+void test('d1_520 g1: the same code with two categories, or a category that has no status, stops the assembly and names the code and the defs', async () => {
+  const usecase = (id: string, errors: unknown[]): string => defs({ artifactType: 'l1Usecase', usecaseId: id, errors });
+  const files: Record<string, string> = {
+    'library/layer_2_application/usecases/lendBook.defs.ts': usecase('lendBook', [{ code: 'tooLate', category: 'ruleViolation' }, { code: 'odd', category: 'teapot' }]),
+    'library/layer_2_application/usecases/returnBook.defs.ts': usecase('returnBook', [{ code: 'tooLate', category: 'conflict' }]),
+  };
+  const io: ModuleReader = { read: async ref => files[ref] ?? null, list: async folder => Object.keys(files).filter(ref => ref.startsWith(`${folder}/`)) };
+  const { problems } = await declaredErrors(io, 'library');
+  assert.equal(problems.length, 2);
+  assert.match(problems.join('\n'), /error tooLate has category ruleViolation in library\/layer_2_application\/usecases\/lendBook\.defs\.ts and conflict in library\/layer_2_application\/usecases\/returnBook\.defs\.ts/u);
+  assert.match(problems.join('\n'), /lendBook\.defs\.ts: error odd has category teapot/u);
+  const base = reader({ ...files });
+  const loaded = await loadAssemblyInput({ read: base.read, list: async folder => (folder.endsWith('/usecases') ? Object.keys(files) : base.list(folder)) }, 9002, 'library');
+  assert.equal(loaded.input, null);
+  assert.match(loaded.errors.join('\n'), /error tooLate has category/u);
 });

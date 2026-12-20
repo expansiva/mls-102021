@@ -114,7 +114,7 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
         required: ['code', 'category', 'defaultTextEn'],
         properties: {
           code: { type: 'string', description: "Error code. A gap's error uses the gap name." },
-          category: { type: 'string', enum: [...CATEGORIES], description: 'Kind of the refusal. The use case throws it as `kind`; the code maps it to the HTTP status.' },
+          category: { type: 'string', enum: [...CATEGORIES], description: 'Kind of the refusal. The code maps it to the HTTP status.' },
           defaultTextEn: { type: 'string', description: 'English message of the error.' },
         },
       },

@@ -266,11 +266,22 @@ void test('d1_497 s11c: transaction joins a context that is already open and oth
   assert.deepEqual(seen.again, { marker: 'tx-repo' });
 });
 
-void test('d1_520 g1: a refusal with a kind leaves callRead and callWrite as the AppError of its status; the rest is untouched', async () => {
-  const text = emitAssembly(input());
+void test('d1_520 g1: a declared code leaves callRead and callWrite as the AppError of its category; the rest is untouched', async () => {
+  const text = emitAssembly({
+    ...input(),
+    errors: [
+      { code: 'versionMismatch', category: 'conflict', i18nKey: `${MODULE}.errors.versionMismatch` },
+      { code: 'FORBIDDEN_ACTOR', category: 'forbidden', i18nKey: `${MODULE}.errors.FORBIDDEN_ACTOR` },
+      { code: 'NOT_FOUND', category: 'notFound', i18nKey: `${MODULE}.errors.NOT_FOUND` },
+      { code: 'INVALID_PERIODICITY', category: 'ruleViolation', i18nKey: `${MODULE}.errors.INVALID_PERIODICITY` },
+      { code: 'l4Gap.price', category: 'unavailable', i18nKey: `${MODULE}.errors.l4Gap.price` },
+    ],
+  });
   assert.match(text, /const REFUSAL_STATUS = \{"notFound":404,"conflict":409,"forbidden":403,"ruleViolation":422,"unavailable":501\} as const;/u);
+  const table = text.slice(text.indexOf('const DECLARED_ERRORS'), text.indexOf('};', text.indexOf('const DECLARED_ERRORS')));
+  assert.deepEqual([...table.matchAll(/^  "([^"]+)":/gmu)].map(match => match[1]), ['FORBIDDEN_ACTOR', 'INVALID_PERIODICITY', 'l4Gap.price', 'NOT_FOUND', 'versionMismatch']);
   class AppError extends Error {
-    constructor(public code: string, message: string, public status: number) { super(message); }
+    constructor(public code: string, message: string, public status: number, public details?: unknown) { super(message); }
   }
   const modules: Record<string, Record<string, unknown>> = {
     '/_102034_/l1/server/layer_2_controllers/contracts.js': { AppError },
@@ -299,29 +310,34 @@ void test('d1_520 g1: a refusal with a kind leaves callRead and callWrite as the
     },
   };
   const ctx = { sessionContext, data };
-  const refuse = (kind: unknown, code = 'someCode', message = 'Some message'): Run => async () => { throw Object.assign(new Error(message), { code, kind }); };
+  const refuse = (code: unknown, message = 'Some message'): Run => async () => { throw Object.assign(new Error(message), { code }); };
+  const caught = (promise: Promise<unknown>): Promise<unknown> => promise.then(() => null, (thrown: unknown) => thrown);
 
-  for (const [kind, status] of [['forbidden', 403], ['conflict', 409], ['notFound', 404], ['ruleViolation', 422], ['unavailable', 501]] as const) {
-    const error = await callRead(ctx, refuse(kind), {}).then(() => null, (thrown: unknown) => thrown) as AppError;
-    assert.ok(error instanceof AppError, kind);
-    assert.deepEqual([error.status, error.code, error.message], [status, 'someCode', 'Some message']);
+  for (const [code, status] of [['FORBIDDEN_ACTOR', 403], ['versionMismatch', 409], ['NOT_FOUND', 404], ['INVALID_PERIODICITY', 422], ['l4Gap.price', 501]] as const) {
+    const error = await caught(callRead(ctx, refuse(code), {})) as AppError;
+    assert.ok(error instanceof AppError, code);
+    assert.deepEqual([error.status, error.code, error.message, error.details], [status, code, 'Some message', { i18nKey: `${MODULE}.errors.${code}` }]);
   }
 
   const own = new AppError('OWN', 'own', 400);
-  assert.equal(await callRead(ctx, async () => { throw own; }, {}).then(() => null, (thrown: unknown) => thrown), own);
-
-  const plain = Object.assign(new Error('plain'), { code: 'X' });
-  assert.equal(await callRead(ctx, async () => { throw plain; }, {}).then(() => null, (thrown: unknown) => thrown), plain);
-
-  const unknownKind = Object.assign(new Error('odd'), { code: 'X', kind: 'toString' });
-  assert.equal(await callRead(ctx, async () => { throw unknownKind; }, {}).then(() => null, (thrown: unknown) => thrown), unknownKind);
+  assert.equal(await caught(callRead(ctx, async () => { throw own; }, {})), own);
+  const undeclared = Object.assign(new Error('odd'), { code: 'NOT_DECLARED' });
+  assert.equal(await caught(callRead(ctx, async () => { throw undeclared; }, {})), undeclared);
+  const inherited = Object.assign(new Error('odd'), { code: 'toString' });
+  assert.equal(await caught(callRead(ctx, async () => { throw inherited; }, {})), inherited);
+  const noCode = new Error('plain');
+  assert.equal(await caught(callRead(ctx, async () => { throw noCode; }, {})), noCode);
 
   events.length = 0;
-  const written = await callWrite(ctx, refuse('conflict', 'versionMismatch', 'Stale version'), {}).then(() => null, (thrown: unknown) => thrown) as AppError;
+  const written = await caught(callWrite(ctx, refuse('versionMismatch', 'Stale version'), {})) as AppError;
   assert.deepEqual(events, ['open', 'rollback']);
   assert.ok(written instanceof AppError);
   assert.deepEqual([written.status, written.code, written.message], [409, 'versionMismatch', 'Stale version']);
 
   assert.equal(await callRead(ctx, async () => 'ok', {}), 'ok');
   assert.equal(await callWrite(ctx, async () => 'done', {}), 'done');
+});
+
+void test('d1_520 g1: a module that declares no error emits an empty table and every error stays as it is', () => {
+  assert.match(emitAssembly(input()), /const DECLARED_ERRORS: Readonly<Record<string, DeclaredError>> = \{\};/u);
 });
