@@ -297,6 +297,67 @@ test('d1_496 s4: the routes stage 3 sent to the model are kept in stage4.json an
   }
 });
 
+function deskPage(notes: string, tick: string): string {
+  const def = {
+    page: 'desk',
+    routes: [
+      { route: `${MODULE}.desk.notes`, function: 'notes', contract: 'c', needs: [notes], usecases: ['otherCase'] },
+      { route: `${MODULE}.desk.tick`, function: 'tick', contract: 'c', needs: [tick], usecases: ['thirdCase'] },
+    ],
+  };
+  return `export const definition = ${JSON.stringify(def, null, 2)} as const;\n`;
+}
+
+test('d1_514 g2: a route back in the queue pulls its candidates only when its prose changed', async () => {
+  const host = installStudio();
+  await seedModule(host.files);
+  const reportKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' });
+  const cases = JSON.parse(host.files[reportKey].content) as { list: { create: Array<{ name: string; description: string }>; candidates: Array<{ route: string; usecases: string[] }> } };
+  cases.list.create.push({ name: 'thirdCase', description: 'Reads another note.' });
+  cases.list.candidates.push({ route: `${MODULE}.desk.notes`, usecases: ['otherCase'] }, { route: `${MODULE}.desk.tick`, usecases: ['thirdCase'] });
+  host.files[reportKey].content = `${JSON.stringify(cases)}\n`;
+  const folder = `${MODULE}/layer_2_application/usecases`;
+  seed(host.files, { project: PROJECT, level: 1, folder, shortName: 'thirdCase', extension: '.defs.ts' }, usecase('thirdCase', 'NotePort'));
+  const pageInfo = { project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'desk', extension: '.defs.ts' };
+  host.files[fileKey(pageInfo)].content = deskPage('notes before', 'tick before');
+  const queueKey = { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' };
+  seed(host.files, queueKey, `${JSON.stringify({ queue: [`${MODULE}.desk.notes`, `${MODULE}.desk.tick`] })}\n`);
+  const redos: string[][] = [];
+  const stage3Step = {
+    type: 'agent', stepId: 0, interaction: null, stepTitle: 'stage3-endpoint', status: 'waiting_human_input', nextSteps: [],
+    agentName: 'agentDefsL1', prompt: '{}', rags: [],
+    planning: { planId: 'stage3-endpoint', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  } as mls.msg.AIAgentStep;
+  let page = deskPage('notes before', 'tick before');
+  let askModel = true;
+  const restore = [
+    bindStageRunner(1, async () => ({ files: [{ path: 'layer_3_domain/note.txt', content: DOMAIN }] })),
+    bindStageRunner(2, async () => ({ files: [{ path: 'layer_2_application/ports/p.txt', content: PORTS }] })),
+    bindStageRunner(3, async () => ({ files: [{ path: 'layer_1_external/http_controllers/desk.defs.ts', content: page }], ...(askModel ? { modelStep: stage3Step } : {}) })),
+    bindStageRunner(4, async (request: StageRunRequest) => {
+      redos.push([...(request.redo ?? [])]);
+      return { files: [] };
+    }),
+  ];
+  try {
+    assert.equal((await drive(`@@agentDefsL1 /stage ${MODULE} newRelease`)).status, 'completed');
+    const kept = JSON.parse(host.files[reportKey].content) as { newRelease?: { needsBefore?: Record<string, string[]> } };
+    assert.deepEqual(kept.newRelease?.needsBefore, { [`${MODULE}.desk.notes`]: ['notes before'], [`${MODULE}.desk.tick`]: ['tick before'] });
+
+    // The model answered: only the prose of `notes` changed. Stage 3 is closed.
+    page = deskPage('notes after', 'tick before');
+    host.files[fileKey(queueKey)].content = `${JSON.stringify({ queue: [] })}\n`;
+    askModel = false;
+    assert.equal((await drive(`@@agentDefsL1 /stage ${MODULE} newRelease`)).status, 'completed');
+    const saved = JSON.parse(host.files[reportKey].content) as { newRelease?: { touched: Array<{ units: string[] }> } };
+    // readDue is the diff's own hit (it reads TicketPort); otherCase comes from `notes`; thirdCase from `tick`, whose prose did not change, stays out.
+    assert.deepEqual(saved.newRelease?.touched[0]?.units, ['otherCase', 'readDue']);
+    assert.deepEqual(redos, [['readDue', 'otherCase']], 'thirdCase is not redone');
+  } finally {
+    for (const stop of restore) stop();
+  }
+});
+
 test('d1_496 s2: a missing diff and an unknown kind fail before any stage runs', async () => {
   const host = installStudio();
   const seen: number[] = [];

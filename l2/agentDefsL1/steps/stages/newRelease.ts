@@ -2,6 +2,7 @@
 
 import { L4_DIFF_KINDS, L4_DIFF_OPS, L4_DIFF_SCHEMA, type L4DiffItem, type L4DiffKind, type L4DiffOp } from '/_102035_/l2/solution/poolPlan.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 import type { StageOutcome } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 
 const DIFF_SCHEMA = L4_DIFF_SCHEMA;
@@ -37,13 +38,13 @@ interface Touch {
 
 type NewReleaseState = 'repeat' | 'done';
 
-interface Stage4Report {
+export interface Stage4Report {
   list?: {
     create?: Array<{ name?: string }>;
     candidates?: Array<{ route?: string; usecases?: string[] }>;
   };
   units?: Array<{ name?: string; gate?: string }>;
-  newRelease?: { diff?: L4DiffItem[]; routes?: string[]; state?: NewReleaseState };
+  newRelease?: { diff?: L4DiffItem[]; routes?: string[]; needsBefore?: Record<string, string[]>; state?: NewReleaseState };
   [key: string]: unknown;
 }
 
@@ -53,10 +54,11 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
   const diff = await readDiff(project, moduleName);
   await hooks.executeStage(project, moduleName, 1, true, [], true);
   await hooks.executeStage(project, moduleName, 2, false);
+  const needsBefore = await readRouteNeeds(project, moduleName);
   const stage3 = await hooks.executeStage(project, moduleName, 3, false);
   if (stage3.modelStep) {
-    // The next run finds stage 3 closed with an empty queue. The routes it redid stay in stage4.json until a run uses them.
-    await rememberRoutes(project, moduleName, await readStage3Queue(project, moduleName));
+    // The next run finds stage 3 closed with an empty queue. The routes it redid stay in stage4.json, with the prose they had, until a run uses them.
+    await rememberRoutes(project, moduleName, await readStage3Queue(project, moduleName), needsBefore);
     return finishNewRelease(project, moduleName, { ...stage3, trace: `${stage3.trace} New release waits for stage 3 before any body.` }, 'repeat');
   }
   const report = await readStage4(project, moduleName);
@@ -68,7 +70,9 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
     await hooks.restoreStaleStage(project, moduleName, 4);
     return finishNewRelease(project, moduleName, { trace: `New release for ${moduleName}: 0 unit(s). The same diff is already recorded.` }, 'done');
   }
-  const routes = new Set([...await readStage3Queue(project, moduleName), ...(report?.newRelease?.routes ?? [])]);
+  const queued = new Set([...await readStage3Queue(project, moduleName), ...(report?.newRelease?.routes ?? [])]);
+  // A route back in the queue pulls its candidates only when its prose changed. One with no prose recorded before counts as changed.
+  const routes = routesWithNewNeeds(queued, report?.newRelease?.needsBefore, await readRouteNeeds(project, moduleName));
   const bodies = await readBodies(project, moduleName);
   const touched = touchItems(diff, bodies, report, routes);
   const units = [...new Set(touched.flatMap(item => item.units))];
@@ -98,7 +102,7 @@ async function writeNewReleaseState(project: number, moduleName: string, state: 
   await writeStored(stage4Info(project, moduleName), `${JSON.stringify(next, null, 2)}\n`);
 }
 
-function listAccepted(report: Stage4Report | undefined): boolean {
+export function listAccepted(report: Stage4Report | undefined): boolean {
   if (!report?.list || !Array.isArray(report.list.create)) return false;
   return report.units?.some(row => row.name === 'list' && row.gate === 'accepted') === true;
 }
@@ -208,7 +212,7 @@ function asOp(value: unknown): L4DiffOp | undefined {
   return typeof value === 'string' && (L4_DIFF_OPS as readonly string[]).includes(value) ? value as L4DiffOp : undefined;
 }
 
-async function readBodies(project: number, moduleName: string): Promise<Map<string, Record<string, unknown>>> {
+export async function readBodies(project: number, moduleName: string): Promise<Map<string, Record<string, unknown>>> {
   const found = new Map<string, Record<string, unknown>>();
   const prefix = `${moduleName}/layer_2_application/usecases`;
   for (const file of Object.values(mls.stor.files as Record<string, StoredFile | undefined>)) {
@@ -236,7 +240,7 @@ async function readStage3Queue(project: number, moduleName: string): Promise<Set
   return new Set(queue.filter((item): item is string => typeof item === 'string'));
 }
 
-async function readStage4(project: number, moduleName: string): Promise<Stage4Report | undefined> {
+export async function readStage4(project: number, moduleName: string): Promise<Stage4Report | undefined> {
   const text = await readStored({ project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' });
   if (text === undefined) return undefined;
   const parsed: unknown = JSON.parse(text);
@@ -245,12 +249,58 @@ async function readStage4(project: number, moduleName: string): Promise<Stage4Re
 }
 
 /** Adds the routes stage 3 sent to the model to `stage4.json`. Without a stage 4 report there is nothing to attach them to. */
-async function rememberRoutes(project: number, moduleName: string, queued: ReadonlySet<string>): Promise<void> {
+async function rememberRoutes(project: number, moduleName: string, queued: ReadonlySet<string>, needs: ReadonlyMap<string, string[]>): Promise<void> {
   const current = await readStage4(project, moduleName);
   if (!current || queued.size === 0) return;
   const routes = [...new Set([...(current.newRelease?.routes ?? []), ...queued])].sort((a, b) => a.localeCompare(b, 'en'));
-  const next = { ...current, newRelease: { ...current.newRelease, routes } };
+  // The first snapshot of a route wins: a later run sees the prose the model wrote, not the one it replaced.
+  const needsBefore: Record<string, string[]> = {};
+  for (const route of queued) {
+    const prose = needsOfRoute(needs, route);
+    if (prose) needsBefore[route] = prose;
+  }
+  const next = { ...current, newRelease: { ...current.newRelease, routes, needsBefore: { ...needsBefore, ...current.newRelease?.needsBefore } } };
   await writeStored(stage4Info(project, moduleName), `${JSON.stringify(next, null, 2)}\n`);
+}
+
+/** `needs` of each route, from the page defs of the controllers folder. A page that cannot be read adds nothing. */
+async function readRouteNeeds(project: number, moduleName: string): Promise<Map<string, string[]>> {
+  const found = new Map<string, string[]>();
+  const folder = `${moduleName}/${folderFor('httpController').folder}`;
+  for (const file of Object.values(mls.stor.files as Record<string, StoredFile | undefined>)) {
+    if (!file || Number(file.project) !== project || Number(file.level) !== 1 || file.status === 'deleted') continue;
+    if (file.folder !== folder || file.extension !== '.defs.ts') continue;
+    let page: Record<string, unknown>;
+    try {
+      page = asRecord(parseDefObject(await readText(file), `${folder}/${file.shortName}.defs.ts`));
+    } catch {
+      continue;
+    }
+    for (const row of rows(page.routes)) {
+      if (typeof row.route !== 'string' || !Array.isArray(row.needs)) continue;
+      found.set(row.route, row.needs.filter((item): item is string => typeof item === 'string'));
+    }
+  }
+  return found;
+}
+
+/** The prose of a route by its name, as the def writes it or as the queue names it (the same suffix rule as `routeHit`). */
+function needsOfRoute(needs: ReadonlyMap<string, string[]>, route: string): string[] | undefined {
+  for (const [name, prose] of needs) {
+    if (name === route || name.endsWith(`.${route}`) || route.endsWith(`.${name}`)) return prose;
+  }
+  return undefined;
+}
+
+/** Queued routes whose prose is not the one recorded before stage 3 ran. */
+function routesWithNewNeeds(queued: ReadonlySet<string>, before: Record<string, string[]> | undefined, now: ReadonlyMap<string, string[]>): Set<string> {
+  const changed = new Set<string>();
+  for (const route of queued) {
+    const was = before?.[route];
+    const is = needsOfRoute(now, route);
+    if (!was || !is || JSON.stringify(was) !== JSON.stringify(is)) changed.add(route);
+  }
+  return changed;
 }
 
 /** The routes are consumed with the diff: they were used for this `touched`. */

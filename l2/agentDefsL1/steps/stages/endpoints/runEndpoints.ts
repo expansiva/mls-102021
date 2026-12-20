@@ -3,7 +3,9 @@
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { improveFileOf, readL4Revision } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
-import { readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { readInventoryFromRelease, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { listAccepted, readBodies, readStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/newRelease.js';
+import { routeEntityScopes } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/routeScope.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument, type StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { portsForEntity, readStageFiles, scopeContract, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { buildEndpointRequests, type EndpointPlan, type EndpointRoutePlan } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
@@ -65,7 +67,10 @@ interface UnitRow {
   gate: 'accepted' | 'refused' | 'failed';
   errors: string[];
   attempts: UnitAttempt[];
+  /** The signature with the L4 of every entity. A row from before `scopeSignature` is judged by it. */
   signature: string;
+  /** The signature with the L4 of the entities the route uses, when the accepted stage 4 list says which. */
+  scopeSignature?: string;
   /** Characters of the route package sent to the model. */
   packageChars?: number;
 }
@@ -170,6 +175,8 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
   const queue: string[] = [];
   // A row stands for the prose in the def file: a row whose route has no prose there is asked again, never kept empty.
   const writtenNeeds = await readWrittenNeeds(request.project, request.moduleName, loaded.plan);
+  const scopes = await readScopes(request.project, request.moduleName, loaded);
+  const base = diffBase(request.project, request.moduleName);
   for (const route of loaded.plan.routes) {
     if (redo.has(route.routeId)) {
       const row = rows.get(route.routeId);
@@ -184,10 +191,12 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
       queue.push(route.routeId);
       continue;
     }
-    const signature = await endpointSignature(route, loaded.inventory);
     const kept = rows.get(route.routeId);
     const accepted = kept?.gate === 'accepted' && (writtenNeeds.get(route.routeId)?.length ?? 0) > 0;
-    if (accepted && kept.signature === signature) {
+    const keys = await signaturesOf(route, loaded.inventory, scopes.get(route.routeId));
+    if (accepted && await rowIsCurrent(kept, route, keys, scopes.get(route.routeId), base)) {
+      kept.signature = keys.signature;
+      if (keys.scopeSignature !== undefined) kept.scopeSignature = keys.scopeSignature;
       done.push(route.routeId);
       continue;
     }
@@ -332,6 +341,7 @@ function roundStart(report: EndpointReport): EndpointReport {
         errors: [],
         attempts: [],
         signature: row.signature,
+        ...(row.scopeSignature !== undefined ? { scopeSignature: row.scopeSignature } : {}),
         ...(row.packageChars !== undefined ? { packageChars: row.packageChars } : {}),
       })),
   };
@@ -485,6 +495,7 @@ export interface EndpointJoinResult {
  */
 export async function joinStageEndpoints(project: number, moduleName: string, taskId: string, wave = 1): Promise<EndpointJoinResult> {
   const loaded = await loadModule(project, moduleName);
+  const scopes = await readScopes(project, moduleName, loaded);
   const report = await readReport(project, moduleName);
   const files = await readRouteFiles(project, moduleName, loaded.plan.routes.map(route => route.routeId));
   const sameTask = !report?.task || report.task === taskId;
@@ -513,7 +524,10 @@ export async function joinStageEndpoints(project: number, moduleName: string, ta
     row.gate = file.gate;
     row.errors = file.errors;
     row.model = file.model || row.model;
-    row.signature = await endpointSignature(route, loaded.inventory);
+    const keys = await signaturesOf(route, loaded.inventory, scopes.get(route.routeId));
+    row.signature = keys.signature;
+    if (keys.scopeSignature !== undefined) row.scopeSignature = keys.scopeSignature;
+    else delete row.scopeSignature;
     row.packageChars = JSON.stringify(packageOf(route, loaded), null, 2).length;
   }
   const accepted = new Set(units.filter(row => row.gate === 'accepted').map(row => row.name));
@@ -586,6 +600,60 @@ export async function joinStageEndpoints(project: number, moduleName: string, ta
   delete saved.openAt;
   await writeReport(project, moduleName, saved);
   return stopped ? { next, stopped } : { next };
+}
+
+/** Entities each route uses, from the accepted stage 4 list. Empty while there is no accepted list: every route then keeps every entity. */
+async function readScopes(project: number, moduleName: string, loaded: Loaded): Promise<Map<string, string[]>> {
+  const report = await readStage4(project, moduleName);
+  if (!listAccepted(report)) return new Map();
+  return routeEntityScopes(loaded.plan.routes, loaded.inventory, report?.list?.candidates ?? [], await readBodies(project, moduleName));
+}
+
+interface RouteKeys {
+  signature: string;
+  scopeSignature?: string;
+}
+
+async function signaturesOf(route: EndpointRoutePlan, inventory: ModuleInventory, scope: readonly string[] | undefined): Promise<RouteKeys> {
+  const signature = await endpointSignature(route, inventory);
+  return scope ? { signature, scopeSignature: await endpointSignature(route, inventory, undefined, scope) } : { signature };
+}
+
+/**
+ * The inventory of the L4 the New Release diff starts from (`l4diff.json` names its release), read once and only when a row needs it.
+ * Null when the diff or the copy of that release is not in the stor.
+ */
+function diffBase(project: number, moduleName: string): () => Promise<ModuleInventory | null> {
+  let cached: Promise<ModuleInventory | null> | undefined;
+  return () => {
+    cached ??= (async () => {
+      const file = mls.stor.files[mls.stor.getKeyToFile({ project, level: 4, folder: `${moduleName}/pool/l1/web`, shortName: 'l4diff', extension: '.json' } as FileInfo)] as StorFile | undefined;
+      if (!file || file.status === 'deleted') return null;
+      let baseId: unknown;
+      try {
+        baseId = ((JSON.parse(await readText(file)) as { revision?: { baseId?: unknown } }).revision ?? {}).baseId;
+      } catch {
+        return null;
+      }
+      return typeof baseId === 'string' && baseId !== '' ? readInventoryFromRelease(project, moduleName, baseId) : null;
+    })();
+    return cached;
+  };
+}
+
+/**
+ * A row is reused when the L4 the route uses has not moved. A row with `scopeSignature` is judged by it.
+ * A row from before it keeps its old meaning (the L4 of every entity); when that moved, the row is still current if it was current
+ * at the release the diff starts from and the entities the route uses are the same since then. Anything else asks again.
+ */
+async function rowIsCurrent(kept: UnitRow | undefined, route: EndpointRoutePlan, keys: RouteKeys, scope: readonly string[] | undefined, base: () => Promise<ModuleInventory | null>): Promise<boolean> {
+  if (!kept) return false;
+  if (kept.scopeSignature !== undefined) return keys.scopeSignature !== undefined && kept.scopeSignature === keys.scopeSignature;
+  if (kept.signature === keys.signature) return true;
+  if (!scope || keys.scopeSignature === undefined) return false;
+  const before = await base();
+  if (!before) return false;
+  return kept.signature === await endpointSignature(route, before) && keys.scopeSignature === await endpointSignature(route, before, undefined, scope);
 }
 
 async function loadModule(project: number, moduleName: string): Promise<Loaded> {

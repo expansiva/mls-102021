@@ -26,8 +26,6 @@ export async function runAssemblyStage6(request: StageRunRequest): Promise<Stage
   const errors = checkAssemblyDef(def, moduleName, facts);
   if (errors.length > 0) throw new Error(`assembly: ${errors.join('; ')}`);
   const content = renderAssemblyDef(project, def);
-  const current = await readRel(project, moduleName, ASSEMBLY_FILE);
-  if (current === content) return { files: [] };
   const file: StageWrittenFile = { path: ASSEMBLY_FILE, content };
   return { files: [file] };
 }
@@ -97,17 +95,6 @@ function levelFiles(project: number, level: number, moduleName: string): StorFil
     found.push(file);
   }
   return found;
-}
-
-async function readRel(project: number, moduleName: string, rel: string): Promise<string | undefined> {
-  const slash = rel.lastIndexOf('/');
-  const dir = slash < 0 ? moduleName : `${moduleName}/${rel.slice(0, slash)}`;
-  const base = slash < 0 ? rel : rel.slice(slash + 1);
-  const dot = base.indexOf('.');
-  const info = { project, level: 1, folder: dir, shortName: base.slice(0, dot), extension: base.slice(dot) };
-  const existing = mls.stor.files[mls.stor.getKeyToFile(info)] as StorFile | undefined;
-  if (!existing || existing.status === 'deleted') return undefined;
-  return readText(existing);
 }
 
 async function readText(file: StorFile): Promise<string> {

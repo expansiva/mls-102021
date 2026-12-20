@@ -2,6 +2,7 @@
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { refusalIntents } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
+import { dropTsOfMovedDef } from '/_102021_/l2/agentDefsL1/steps/stages/defWriter.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 
 const V1_CONTROLLERS = 'layer_1_external/adapters/http/controllers';
@@ -317,7 +318,7 @@ export async function executeStage(project: number, moduleName: string, stage: n
   }
   const unitsDone = resume && mine?.unitsDone ? [...mine.unitsDone] : [];
   const result = await runner({ project, moduleName, unitsDone, ...(redoNames.length > 0 ? { redo: redoNames } : {}) });
-  const written = await writeResultFiles(project, moduleName, result.files);
+  const written = await writeResultFiles(project, moduleName, result.files, removed);
   // A stale rerun keeps the old files through the runner (it reuses them by signature). Drop only paths the new output left out. A throw above leaves the stale record untouched.
   if (!resume && staleMine && !reopen) {
     const kept = new Set(written.map(file => file.path));
@@ -423,11 +424,17 @@ async function changedFile(project: number, moduleName: string, stages: readonly
   return undefined;
 }
 
-async function writeResultFiles(project: number, moduleName: string, files: readonly StageWrittenFile[]): Promise<StageFileRecord[]> {
+/** `dropped` receives the `.ts` files deleted because their def moved (`dropTsOfMovedDef`). */
+async function writeResultFiles(project: number, moduleName: string, files: readonly StageWrittenFile[], dropped: string[] = []): Promise<StageFileRecord[]> {
   const records: StageFileRecord[] = [];
   for (const file of files) {
     assertRel(file.path);
-    await writeText(locate(project, moduleName, file.path), file.content);
+    // A file already equal to the output is not rewritten, but it stays recorded: the stage owns every file it returns.
+    if (await readRel(project, moduleName, file.path) !== file.content) {
+      const gone = await dropTsOfMovedDef(project, moduleName, file.path, file.content);
+      if (gone) dropped.push(gone);
+      await writeText(locate(project, moduleName, file.path), file.content);
+    }
     records.push({ path: file.path, sha256: await sha256Hex(file.content) });
   }
   records.sort((a, b) => a.path.localeCompare(b.path, 'en'));

@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.ts" enhancement="_blank"/>
 
 import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { entitiesOfRule } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/routeScope.js';
 import { sha256Hex } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { derivedRulesOf, type EndpointRoutePlan } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
@@ -130,10 +131,16 @@ export function checkEndpointAnswer(route: EndpointRoutePlan, facts: EndpointFac
 /** Shape of the answer a reused row stands for. A row of another shape is never reused: its prose is not in the def. */
 export const ENDPOINT_FORMAT = 'needs-prose';
 
-/** Reuse key: the answer format, the route contract and the L4 of every entity of the module. */
-export async function endpointSignature(route: EndpointRoutePlan, inventory: ModuleInventory, format: string = ENDPOINT_FORMAT): Promise<string> {
+/**
+ * Reuse key: the answer format, the route contract and the L4 of the entities the route uses.
+ * `scope` names those entities (see `routeEntityScopes`); the entities of the route's own rules always count.
+ * Without `scope`, every entity of the module counts.
+ */
+export async function endpointSignature(route: EndpointRoutePlan, inventory: ModuleInventory, format: string = ENDPOINT_FORMAT, scope?: readonly string[]): Promise<string> {
   const facts = endpointFacts(inventory);
-  const l4 = facts.entities.map(entity => ({
+  const rules = [...new Set(route.requests.flatMap(request => request.rules))].sort((a, b) => a.localeCompare(b, 'en'));
+  const used = scope ? new Set([...scope, ...rules.flatMap(rule => entitiesOfRule(inventory, rule))]) : undefined;
+  const l4 = facts.entities.filter(entity => !used || used.has(entity.entityId)).map(entity => ({
     entityId: entity.entityId,
     fields: entity.fields.map(field => ({
       path: field.path,
@@ -148,7 +155,7 @@ export async function endpointSignature(route: EndpointRoutePlan, inventory: Mod
     input: routeInput(route),
     output: routeOutput(route),
     access: route.access,
-    rules: [...new Set(route.requests.flatMap(request => request.rules))].sort((a, b) => a.localeCompare(b, 'en')),
+    rules,
     l4,
   };
   return sha256Hex(stable(contract));

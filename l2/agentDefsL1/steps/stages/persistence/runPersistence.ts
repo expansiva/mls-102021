@@ -92,7 +92,8 @@ export async function runPersistenceStage5(request: StageRunRequest): Promise<St
   const integration = await readIntegration(project, moduleName);
   const built = buildPersistence(project, moduleName, ports, entities, ontology, integration);
   const found = await newRequiredColumns(project, moduleName, built);
-  const files = await omitUnchanged(project, moduleName, built);
+  await refuseExtraAdapters(project, moduleName, built);
+  const files = built;
   const notes = found.map(gap => requiredColumnNote(gap.entity, gap.column));
   let outside: string[] | undefined;
   if (found.length > 0) {
@@ -343,17 +344,6 @@ function render(project: number, moduleName: string, relative: string, def: unkn
       '',
     ].join('\n'),
   };
-}
-
-async function omitUnchanged(project: number, moduleName: string, files: readonly StageWrittenFile[]): Promise<StageWrittenFile[]> {
-  const kept: StageWrittenFile[] = [];
-  for (const file of files) {
-    const current = await readRel(project, moduleName, file.path);
-    if (current === file.content) continue;
-    kept.push(file);
-  }
-  await refuseExtraAdapters(project, moduleName, files);
-  return kept;
 }
 
 /** An adapter file already on disk whose entity is not a port of this run. Checked before any write. */

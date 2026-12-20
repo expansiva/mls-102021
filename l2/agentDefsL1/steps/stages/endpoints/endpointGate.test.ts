@@ -103,6 +103,17 @@ void test('a right answer passes and the form rejects an empty sentence, a wrong
   }
 });
 
+void test('d1_514 g2: with the entities a route uses, the signature moves only with those entities', async () => {
+  const plan = route([need({ needId: KEY })]);
+  const base = inventoryOf('note');
+  const changedUnused = inventoryOf('note changed');
+  const changedUsed = inventoryOf('note', 'label changed');
+  const scope = ['Item'];
+  assert.equal(await endpointSignature(plan, base, undefined, scope), await endpointSignature(plan, changedUnused, undefined, scope), 'a field of an entity the route does not use');
+  assert.notEqual(await endpointSignature(plan, base, undefined, scope), await endpointSignature(plan, changedUsed, undefined, scope), 'a field of an entity the route uses');
+  assert.notEqual(await endpointSignature(plan, base), await endpointSignature(plan, changedUnused), 'no scope: every entity counts, as before');
+});
+
 void test('the signature changes when a field of any entity changes', async () => {
   const plan = route([need({ needId: KEY })]);
   const base = inventoryOf('note');

@@ -347,6 +347,61 @@ test('d1_491 s2: a stale stage reruns with its files and drops only what the new
   }
 });
 
+/** The def lands in the stage the folder belongs to; the stage then reruns stale, with `second` as its output. A use case def only comes from stage 4, a page def from stage 3, the rest from stage 2 (the fake runner writes any folder). */
+async function staleDefRun(defFolder: string, second: string): Promise<{ defs: StoredFile; sibling: StoredFile }> {
+  const host = installStudio();
+  const folder = `${MODULE}/${defFolder}`;
+  const defsPath = `${defFolder}/page.defs.ts`;
+  const stage = defFolder.endsWith('/usecases') ? 4 : defFolder.endsWith('/http_controllers') ? 3 : 2;
+  let pass = 0;
+  const output = async (): Promise<{ files: Array<{ path: string; content: string }> }> => {
+    pass += 1;
+    return { files: [{ path: defsPath, content: pass === 1 ? 'def-v1' : second }] };
+  };
+  const restore = [
+    bindStageRunner(1, async () => ({ files: [{ path: 'layer_3_domain/note.txt', content: 'note' }] })),
+    bindStageRunner(2, stage === 2 ? output : async () => ({ files: [{ path: 'layer_2_application/ports/note.txt', content: 'port' }] })),
+    bindStageRunner(3, stage === 3 ? output : async () => ({ files: [{ path: 'layer_1_external/http_controllers/note.txt', content: 'page' }] })),
+    bindStageRunner(4, stage === 4 ? output : async () => ({ files: [{ path: 'layer_2_application/usecases/note.txt', content: 'case' }] })),
+  ];
+  try {
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
+    for (let n = 2; n <= Math.max(stage, 2); n += 1) assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage ${n}`)).status, 'completed');
+    seed(host.files, { project: PROJECT, level: 1, folder, shortName: 'page', extension: '.ts' }, 'generated-from-v1');
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 1 reopen keep`)).status, 'completed');
+    for (let n = 2; n <= Math.max(stage, 2); n += 1) assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage ${n}`)).status, 'completed');
+    return {
+      defs: host.files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'page', extension: '.defs.ts' })],
+      sibling: host.files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'page', extension: '.ts' })],
+    };
+  } finally {
+    for (const stop of restore) stop();
+  }
+}
+
+// The kinds whose `.ts` the materializer decides by existence: entity, port, use case, adapter and table, assembly (d1_514 g3).
+for (const defFolder of ['layer_3_domain/entities', 'layer_2_application/ports', 'layer_2_application/usecases', 'layer_1_external/persistence', 'layer_1_external']) {
+  test(`d1_514 g3: a def rewritten with other content deletes the .ts beside it (${defFolder})`, async () => {
+    const { defs, sibling } = await staleDefRun(defFolder, 'def-v2');
+    assert.equal(defs.content, 'def-v2');
+    assert.equal(sibling.status, 'deleted');
+  });
+}
+
+test('d1_514 g3: a def rewritten with the same content keeps the .ts beside it', async () => {
+  const { defs, sibling } = await staleDefRun('layer_2_application/usecases', 'def-v1');
+  assert.equal(defs.content, 'def-v1');
+  assert.notEqual(sibling.status, 'deleted');
+  assert.equal(sibling.content, 'generated-from-v1');
+});
+
+test('d1_514 g3: a route page def with other content keeps the .ts of the page (routes10 redoes route by route)', async () => {
+  const { defs, sibling } = await staleDefRun('layer_1_external/http_controllers', 'def-v2');
+  assert.equal(defs.content, 'def-v2');
+  assert.notEqual(sibling.status, 'deleted');
+  assert.equal(sibling.content, 'generated-from-v1');
+});
+
 test('d1_491 s2: a stale stage that throws keeps the old files', async () => {
   const host = installStudio();
   const body = 'keep-me';

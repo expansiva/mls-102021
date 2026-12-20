@@ -5,6 +5,7 @@ import test from 'node:test';
 
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { runAssemblyStage6 } from '/_102021_/l2/agentDefsL1/steps/stages/assembly/runAssembly.js';
+import { executeStage, sha256Hex, type StageRecord, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { checkAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
 
 const PROJECT = 102099;
@@ -55,6 +56,9 @@ function installStudio(): Record<string, StoredFile> {
           file.content = value.content || '';
           file.status = 'changed';
           return true;
+        },
+        deleteFile: async (file: StoredFile) => {
+          file.status = 'deleted';
         },
       },
     },
@@ -126,7 +130,7 @@ void test('d1_493 s2: the assembly lists the stage 5 adapters, copies grant and 
     project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external`, shortName: 'assembly', extension: '.defs.ts',
   }, first.files[0].content);
   const second = await runAssemblyStage6({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
-  assert.deepEqual(second.files, []);
+  assert.deepEqual(second.files, first.files, 'a disk equal to the output still returns the assembly (d1_514 g1)');
 });
 
 void test('d1_493 s2: the check in both directions refuses one adapter more', async () => {
@@ -149,4 +153,27 @@ void test('d1_493 s2: the check in both directions refuses one adapter more', as
     { adapterDefs: pointed, grantIds: ['openTicket', 'readAgent'], eventIds: ['ticketOpened'], derivedDefs: [] },
   );
   assert.match(pointedExtra.join('\n'), /GhostAdapter\.defs\.ts is pointed by the assembly and the module has none/u);
+});
+
+void test('d1_514 m0 a: a stale stage 6 rerun on a disk equal to its output keeps assembly.defs.ts and records it', async () => {
+  const files = installStudio();
+  seedStage5(files, false);
+  const first = await runAssemblyStage6({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const assembly = first.files[0];
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external`, shortName: 'assembly', extension: '.defs.ts' }, assembly.content);
+  const done = (n: number): StageRecord => ({ n, files: [], finishedAt: 't', complete: true });
+  const doc: StagesDocument = {
+    module: MODULE,
+    stages: [done(1), done(2), done(3), done(4), done(5), { n: 6, files: [{ path: assembly.path, sha256: await sha256Hex(assembly.content) }], finishedAt: 't', complete: false, stale: true }],
+  };
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, JSON.stringify(doc));
+
+  await executeStage(PROJECT, MODULE, 6, false);
+
+  const kept = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external`, shortName: 'assembly', extension: '.defs.ts' })];
+  assert.notEqual(kept.status, 'deleted');
+  assert.equal(kept.content, assembly.content);
+  const stored = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })];
+  const six = (JSON.parse(stored.content) as StagesDocument).stages.find(item => item.n === 6);
+  assert.deepEqual(six?.files.map(file => file.path), [assembly.path]);
 });

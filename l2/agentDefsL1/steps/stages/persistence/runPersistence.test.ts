@@ -7,6 +7,7 @@ import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/bui
 import { buildStagePorts } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { useEndpointImproveReader, useEndpointImproveWriter } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
+import { executeStage, sha256Hex, type StageRecord, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { assertPersistenceGate, newRequiredColumnGaps, requiredColumnGapName, requiredColumnNote, runPersistenceStage5, type RequiredColumn } from '/_102021_/l2/agentDefsL1/steps/stages/persistence/runPersistence.js';
 
 const PROJECT = 102099;
@@ -57,6 +58,9 @@ function installStudio(): Record<string, StoredFile> {
           file.content = value.content || '';
           file.status = 'changed';
           return true;
+        },
+        deleteFile: async (file: StoredFile) => {
+          file.status = 'deleted';
         },
       },
     },
@@ -219,7 +223,7 @@ void test('d1_493 s1: adapter functions follow the port, the table is only tdm, 
     seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/${file.path.slice(0, slash)}`, shortName: base.slice(0, dot), extension: base.slice(dot) }, file.content);
   }
   const second = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
-  assert.deepEqual(second.files, []);
+  assert.deepEqual(second.files, first.files, 'a disk equal to the output still returns every file of the stage (d1_514 g1)');
 });
 
 void test('d1_493 s1: no outbound file when the L4 has no event', async () => {
@@ -365,4 +369,38 @@ void test('d1_512 g1b: a failed Improve write is a note and the stage still retu
     useEndpointImproveReader(null);
     useEndpointImproveWriter(null);
   }
+});
+
+void test('d1_514 m0 a: a stale stage 5 rerun on a disk equal to its output keeps every def and records them all', async () => {
+  const files = installStudio();
+  seedModule(files, ONE_EVENT);
+  const built = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const records: Array<{ path: string; sha256: string }> = [];
+  for (const file of built.files) {
+    const slash = file.path.lastIndexOf('/');
+    const base = file.path.slice(slash + 1);
+    const dot = base.indexOf('.');
+    seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/${file.path.slice(0, slash)}`, shortName: base.slice(0, dot), extension: base.slice(dot) }, file.content);
+    records.push({ path: file.path, sha256: await sha256Hex(file.content) });
+  }
+  const done = (n: number): StageRecord => ({ n, files: [], finishedAt: 't', complete: true });
+  const doc: StagesDocument = {
+    module: MODULE,
+    stages: [done(1), done(2), done(3), done(4), { n: 5, files: records, finishedAt: 't', complete: false, stale: true }],
+  };
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, JSON.stringify(doc));
+
+  await executeStage(PROJECT, MODULE, 5, false);
+
+  for (const file of built.files) {
+    const slash = file.path.lastIndexOf('/');
+    const base = file.path.slice(slash + 1);
+    const dot = base.indexOf('.');
+    const stored = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/${file.path.slice(0, slash)}`, shortName: base.slice(0, dot), extension: base.slice(dot) })];
+    assert.notEqual(stored.status, 'deleted', `${file.path} was deleted`);
+    assert.equal(stored.content, file.content);
+  }
+  const stored = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })];
+  const five = (JSON.parse(stored.content) as StagesDocument).stages.find(item => item.n === 5);
+  assert.deepEqual(five?.files.map(file => file.path), built.files.map(file => file.path));
 });

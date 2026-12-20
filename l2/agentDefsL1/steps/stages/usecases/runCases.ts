@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.ts" enhancement="_blank"/>
 
+import { dropTsOfMovedDef } from '/_102021_/l2/agentDefsL1/steps/stages/defWriter.js';
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { improveFileOf, readL4Revision } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
@@ -323,6 +324,7 @@ async function afterBody(
   const reason = errors.join(' | ');
   const created = report.list.create.find(item => item.name === job.unit);
   const rendered = renderNotGeneratedDef(job.project, job.module, job.unit, created?.description ?? '', NOT_DEFINED);
+  await dropTsOfMovedDef(job.project, job.module, modulePath(job.module, rendered.path), rendered.content);
   await writeText(locate(job.project, job.module, modulePath(job.module, rendered.path)), rendered.content);
   await remember(job, model, spent, elapsed, 'notGenerated', errors);
   const saved = await readReport(job.project, job.module);
@@ -424,6 +426,7 @@ async function writeBody(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswe
   const normalized = normalizeUsecaseBody(bodyGateFacts(input), answer);
   const derived = deriveBody(job.project, job.module, normalized, loaded.ports, index);
   const rendered = renderUsecaseDef(job.project, job.module, job.unit, created?.description ?? '', normalized, derived);
+  await dropTsOfMovedDef(job.project, job.module, modulePath(job.module, rendered.path), rendered.content);
   await writeText(locate(job.project, job.module, modulePath(job.module, rendered.path)), rendered.content);
 }
 
