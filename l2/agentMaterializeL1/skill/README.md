@@ -21,11 +21,11 @@ arquivo órfão.
 
 | arquivo | o que é | quem lê depois |
 |---|---|---|
-| o `.ts` ao lado de cada def de porta, tabela, domínio, endpoint e da montagem | texto emitido por código | o runtime; as rotas e os casos de uso importam o que precisam |
+| o `.ts` ao lado de cada def de porta, tabela e domínio | texto emitido por código | o runtime; as rotas e os casos de uso importam o que precisam |
 | o `.ts` do adaptador e o corpo do caso de uso e da rota | cabeça por código, corpo pelo modelo, juntados por código | a montagem, as rotas, o runtime |
 | `l1/<m>/layer_1_external/assembly.ts` | raiz de composição | o runtime; `usecaseDts` exige o arquivo antes das rotas |
 | `l1/<m>/pipeline/agentMaterializeL1/<camada>/<unidade>.json` | recibo da unidade | este agente (reuso) e o hash do smoke |
-| `l1/<m>/pipeline/agentMaterializeL1/report.json` | `partial` ou `complete` | quem roda o procedimento; `{"report":true}` só reescreve este arquivo |
+| `l1/<m>/pipeline/agentMaterializeL1/report.json` | `partial` ou `complete`, com a contagem de casos de uso e de rotas no disco | quem roda o procedimento; `{"report":true}` só reescreve este arquivo |
 | `l1/<m>/pipeline/agentMaterializeL1/registration.json` | como o registro no `l5` terminou | o finalize |
 | `l5/project.json` (a parte de backend do módulo) | controllers, tabelas, montagem | o runtime |
 | `smoke.json` | o smoke, escrito fora do agente | o finalize, para `complete` |
@@ -33,24 +33,33 @@ arquivo órfão.
 ## 2. Conceitos
 
 - **Def e o `.ts` ao lado** — um def, um `.ts` com o mesmo nome. Existe o `.ts`, não refaz: porta, tabela,
-  domínio, endpoint e montagem ficam (`kept`, ou `STALE, kept` quando o texto que o def emitiria agora é
-  outro). Caso de uso e função de adaptador com arquivo no disco também ficam, e a linha diz que o def mudou.
-  **Não é** apagar o arquivo. Quem reescreve o texto de código é `refresh` (só quando o texto difere; não
-  combina com `target` nem com `force`). Quem pede o modelo de novo é `force`, ou o nome em `only` /
-  `onlyUnits`. O `.ts` sai em três casos: o `target` aponta um def que não existe mais e os bytes ainda são
-  os do recibo (`helpers/m12Orphans.ts`; arquivo editado à mão fica, `ORPHAN_EDITED`); a compilação de um
-  arquivo novo falha (`helpers/m12Materialize.ts`, `writeAndProve`); o join troca o corpo e grava de novo.
-  Quem escreve o def é o `agentDefsL1`. Quem lê o `.ts` é o runtime e o passo seguinte deste agente.
+  domínio e montagem ficam (`kept`, ou `STALE, kept` quando o texto que o def emitiria agora é outro).
+  Caso de uso e função de adaptador com arquivo no disco também ficam, e a linha diz que o def mudou.
+  A rota não segue essa regra: `hexagonal/steps/routes10/loop.ts` (`readUnit`, `routeWork`) pede de novo
+  quando o hash do def da rota mudou, mesmo com a função já na página. **Não é** este agente apagar o
+  arquivo. Quem apaga o `.ts` no fluxo normal é o `agentDefsL1`, quando o conteúdo do def muda, para
+  entidade, porta, caso de uso, persistência e montagem. A página de rotas não entra nessa lista: quem a
+  refaz é o `routes10`, pelo hash. Sem esse apagar, o "existe o `.ts`, não refaz" deixaria o código velho.
+  Quem reescreve o texto de código, quando o texto difere, é `refresh` (não combina com `target` nem com
+  `force`). Quem pede o modelo de novo no caso de uso é `force`, ou o nome em `only` / `onlyUnits`.
+  `force` não reabre rota já aceita nem tabela de seed já coberta. O `.ts` também sai quando o `target`
+  aponta um def que não existe mais e os bytes ainda são os do recibo (`helpers/m12Orphans.ts`; arquivo
+  editado à mão fica, `ORPHAN_EDITED`), ou quando a compilação de um arquivo novo falha
+  (`helpers/m12Materialize.ts`, `writeAndProve`). Quem escreve o def é o `agentDefsL1`. Quem lê o `.ts` é
+  o runtime e o passo seguinte deste agente.
 - **Onda e ordem** — `helpers/m12Core.ts` (`M12_LAYERS`, `buildM12PlannedSteps`). Com domínio de etapa e
   portas, o domínio vai primeiro (as portas importam os tipos). Adaptadores (`l1adapters06`) e casos de uso
   (`usecases08`) partilham o mesmo antecessor e correm juntos. Endpoints vêm depois dos adaptadores. Seeds
   vêm depois dos endpoints e **não** seguram as rotas. `usecaseDts` e `routes10` esperam os casos de uso e
   os endpoints. `register70` e `finalize80` fecham, e um `dry` não os agenda. **Não é** a ordem antiga do
   texto de ajuda.
-- **Código × corpo do modelo** — código, sem modelo: portas, tabelas, domínio de etapa, endpoints, montagem,
-  declarações (`.d.ts`), registro e relatório. Modelo: uma chamada por função de adaptador (tdm/mdm), por
-  caso de uso, por rota e por tabela de seed. O código escreve o cabeçalho, os tipos e a junção; o modelo
-  escreve o corpo. A cabeça do caso de uso é do código (`hexagonal/steps/usecases08/agentM12HexUsecases.ts`).
+- **Código × corpo do modelo** — código, sem modelo: portas, tabelas, domínio de etapa, a montagem
+  (`endpoints07` grava `layer_1_external/assembly.ts`), declarações (`.d.ts`), registro e relatório.
+  O `endpoints07` só leria um `.ts` por endpoint em `layer_2_application/endpoints`; as etapas não escrevem
+  essa pasta, e no módulo de hoje a página de rotas é do `routes10`. Modelo: uma chamada por função de
+  adaptador (tdm/mdm), por caso de uso, por rota e por tabela de seed. O código escreve o cabeçalho, os
+  tipos e a junção; o modelo escreve o corpo. A cabeça do caso de uso é do código
+  (`hexagonal/steps/usecases08/agentM12HexUsecases.ts`).
 - **Recibo e reuso** — o recibo é o JSON da unidade na pasta da camada. Função de adaptador: refaz só sem
   corpo aceito, com o recorte do def mudado, ou nomeada no comando (`hexagonal/emitters/adapterMaterialize.ts`,
   `reuseDecision`). Caso de uso: arquivo presente e sem `force` nem nome em `onlyUnits` fica, mesmo com
@@ -67,10 +76,13 @@ arquivo órfão.
 - **Seeds** — `hexagonal/steps/seeds11`: uma chamada do modelo por tabela que ainda não está em `seeds.ts`.
   Tabela já coberta, ou já `accepted`, fica. Tabela cuja chave estrangeira não tem linha aceita espera.
   A seed MDM é código (`writeMdmSeed`), antes das chamadas. O join grava `seeds.ts`.
-- **Registro no `l5`** — `register70` chama `hexagonal/steps/endpoints07/registerHexagonal.ts`. Um endpoint
-  é controller, uma tabela é tabela, a montagem é a raiz de composição. Só uma rodada do módulo inteiro
-  registra (`scope` vazio ou igual ao módulo, sem `target`). Página que importa arquivo que não existe
-  segura o módulo inteiro. Quem lê o `l5/project.json` é o runtime.
+- **Registro no `l5`** — `register70` chama `hexagonal/steps/endpoints07/registerHexagonal.ts`. A página em
+  `http_controllers` é o controller, uma tabela é tabela, a montagem (`assembly.ts`, escrito pelo
+  `endpoints07`) é a raiz de composição. A página de rotas em si é do `routes10`. Só uma rodada do módulo
+  inteiro registra (`scope` vazio ou igual ao módulo, sem `target`). Um `scope` mais fundo não registra:
+  os passos de caso de uso, rota, seed e montagem recebem o módulo, não a pasta, e por isso não restringem
+  essas unidades. Página que importa arquivo que não existe segura o módulo inteiro. Quem lê o
+  `l5/project.json` é o runtime.
 - **`L1_OLD_FORM`** — recusa quando o módulo não tem def de montagem nem def da forma nova, e o pedido não
   traz `target` (`agentMaterializeL1.ts`, `planModules`). Se todos os módulos do pedido estão assim, a
   rodada devolve a recusa e não abre passo. Com `target`, não recusa por essa regra.
@@ -79,8 +91,12 @@ arquivo órfão.
   Sem `smoke.json` válido: `partial` e `SMOKE_PENDING`. Hash dos recibos e dos contratos diferente do que
   o smoke correu: `SMOKE_STALE`. Caso que bloqueia: `SMOKE_BLOCKED` (5xx ou 501, exceção, saída fora do
   tipo, diferença contra o último smoke limpo, zero rotas executadas quando havia rota planejada). Recusa
-  sozinha e chegada (`arrival`) não bloqueiam. **`tsc` 0 não prova que as rotas saíram:** o relatório pode
-  dizer gerado com `COMPILE_UNAVAILABLE_L1`, e o smoke é que conta as rotas executadas.
+  sozinha não bloqueia. Chegada pendente (`pendingArrivals`) não bloqueia o smoke e deixa o relatório
+  `partial` (`steps/finalize80/agentM12Finalize.ts`, `applyPendingArrivals`). O mesmo arquivo conta, do
+  disco, casos de uso e rotas: gerado, declarado, não gerado e ausente (`applyHexCoverage`). Um ausente
+  deixa `partial`. É nessa contagem que se vê quantas rotas saíram. **`tsc` 0 não prova que as rotas
+  saíram:** o relatório pode dizer gerado com `COMPILE_UNAVAILABLE_L1`, e o smoke é que conta as rotas
+  executadas.
 
 ## 3. Passos
 
@@ -90,7 +106,7 @@ arquivo órfão.
 | `domain10` (`hexagonal/steps/domain10` e `steps/domain10`) | entidade, erros e tabela de etapa; depois as unidades de domínio já selecionadas | código |
 | `l1adapters06` (`hexagonal/steps/l1adapters06`) | tabela por código; cada função tdm/mdm; junta o `.ts` | código + **modelo** por função |
 | `usecases08` (`hexagonal/steps/usecases08`) | um caso de uso por chamada; arquivo que existe fica | código junta; **modelo** escreve o corpo |
-| `endpoints07` (`hexagonal/steps/endpoints07`) | montagem e um `.ts` por endpoint; def que não fecha para sem gravar | código |
+| `endpoints07` (`hexagonal/steps/endpoints07`) | grava `assembly.ts`; a montagem que não fecha para sem gravar. Lê `layer_2_application/endpoints`, que as etapas não escrevem, então no módulo de hoje não sai um `.ts` por endpoint | código |
 | `seeds11` (`hexagonal/steps/seeds11`) | linhas que faltam em `seeds.ts`; MDM por código | código + **modelo** por tabela |
 | `usecaseDts` (agente em `hexagonal/steps/usecases08`) | o `.d.ts` dos casos de uso, depois da montagem e antes da rota | código |
 | `routes10` (`hexagonal/steps/routes10`) | uma rota por chamada, junta na página; caso de uso ausente vira rota declarada e não gerada | código junta; **modelo** escreve o corpo |
@@ -111,22 +127,33 @@ arquivo órfão.
 proibida responde e não executa.
 
 - `@@agentMaterializeL1` — todo módulo L1 do projeto atual.
-- `{"scope":"<m>"}` — o módulo. Um prefixo mais fundo seleciona unidades e não registra.
-- `{"target":"<caminho do .defs.ts ou do .ts>"}` — uma unidade. Não é `force` para unidade de modelo que
-  já tem arquivo e recibo. `{"force":true}` refaz do zero e cobre arquivo que este agente não escreveu.
-- `{"target":"…","asserted":true}` — recibo sem `inputParts`: o operador afirma que o def e o L4 não
-  mudaram; segue keep/repair. Recusado com `force` ou sem `target`.
-- `{"stamp":true,"scope":"<m>"}` — grava `inputParts` nos recibos que ainda batem. `"dry":true` só conta.
-- `{"report":true,"scope":"<m>"}` — só reescreve o relatório. Não gera.
-- `{"scope":"<m>","dry":true}` — lista e não grava. Com `refresh`, cada arquivo de código é `kept` ou
-  `would redo: the def moved`.
-- `{"scope":"<m>","refresh":true}` — reescreve porta, tabela, montagem e endpoint quando o texto difere.
-  `only` é lista separada por vírgula: nome que termina em `Adapter` refaz o adaptador; os outros nomes
-  reabrem entidade derivada ou caso de uso. Sem adaptador em `only`, a fase de adaptador recusa.
-- `{"scope":"<m>","onlyUnits":["<caso>","<página>.<função>"]}` — reabre só esses na primeira onda.
+- `{"scope":"<m>"}` — o módulo. Um prefixo mais fundo, num módulo da forma nova, não restringe caso de
+  uso, rota, seed nem montagem: esses passos recebem o módulo, não a pasta. Também não corta domínio nem
+  portas de etapa. Só deixa de registrar no `l5`.
+- `{"target":"<caminho do .defs.ts ou do .ts>"}` — só seleciona adaptador e tabela
+  (`helpers/m12Units.ts`). Entidade, porta, caso de uso, rota e montagem da forma nova não entram nas
+  unidades, e a resposta é `Nothing selected`.
+- `{"force":true}` — reabre o caso de uso (`hexagonal/steps/usecases08/loopUsecases.ts`, `usecaseWork`) e
+  a montagem (`hexagonal/steps/endpoints07/runEndpoints.ts` passa `force` ao lugar do arquivo). Não reabre
+  rota já aceita nem tabela de seed já coberta: `routeWork` e `seedWork` não recebem `force`. A rota
+  reabre pelo `onlyUnits`. Domínio, porta e tabela de etapa ignoram `force` no `placeByCode`.
+- `{"report":true,"scope":"<m>"}` — só reescreve o relatório. Não gera. A contagem de rotas e de casos de
+  uso está nesse arquivo.
+- `{"scope":"<m>","dry":true}` — lista e não grava. Sozinho conta só as funções de adaptador
+  (`helpers/m12Pending.ts`): não conta caso de uso, rota nem seed. Com `refresh`, recusa o módulo que
+  tenha domínio ou rotas (`agentMaterializeL1.ts`), isto é, o módulo completo da forma nova.
+- `{"scope":"<m>","refresh":true}` — reescreve porta, tabela e montagem quando o texto difere. `only` é
+  lista separada por vírgula: nome que termina em `Adapter` refaz o adaptador; os outros nomes reabrem o
+  caso de uso. Sem adaptador em `only`, a fase de adaptador recusa.
+- `{"scope":"<m>","onlyUnits":["<caso>","<página>.<função>"]}` — reabre só esses na primeira onda. É o
+  que reabre uma rota já aceita.
 - `{"only":"<Entidade>Adapter.<função>"}` — uma função de adaptador. `maxCost` (teto em USD, omissão 5),
   `calls` (omissão 3 por função; 0 não chama), `lost` (a resposta dessa função não será lida; a chamada
   continua contada).
+
+`stamp`, `asserted` e o keep/repair são aceitos pelo parser e não têm efeito hoje: as camadas que o
+carimbo percorre não são nenhuma de `M12_LAYERS` (`helpers/m12Stamp.ts`), e os tipos de modelo do caminho
+antigo não estão em `LAYER_OF_TYPE` (`helpers/m12Materialize.ts`, `helpers/m12Core.ts`).
 
 `/help` devolve o texto de ajuda. Esse texto ainda descreve a ordem antiga. Vale a ordem da seção 3.
 
