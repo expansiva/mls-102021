@@ -820,3 +820,53 @@ void test('d1_528 s6e: a main interface with a capital first letter is renamed b
   assert.equal(written.includes('RestockOutput'), false);
   assert.equal((parseDefObject(written, 'restock') as { output: string }).output, 'restockOutput');
 });
+
+void test('d1_532 s1: the package brings the L2 contract of each route the case serves, and each interface once', async () => {
+  const { files } = installStudio();
+  const text = controllers()[0]?.text ?? '';
+  seedWorld(files, text);
+  const contract = renderD2ContractV2({ project: PROJECT, module: MODULE, pageId: 'desk' }, {
+    module: MODULE,
+    pageId: 'desk',
+    projections: [
+      { name: 'BinTag', entityId: '', requestIds: [], body: '  label: string;' },
+      { name: 'BinLine', entityId: '', requestIds: [], body: '  id: string;\n  tag: BinTag;', jsdoc: 'One bin of the shelf.' },
+      { name: 'Unused', entityId: '', requestIds: [], body: '  hidden: string;' },
+    ],
+    routes: [
+      { route: 'desk.alpha', kind: 'cmd', input: '{ label: string }', output: '{ bin: BinLine }', meta: { output: {}, lists: {}, params: {} }, rules: [], access: { actors: ['clerk'], grants: [], scope: 'organization' } },
+      { route: 'desk.beta', kind: 'qry', input: '{}', output: '{ bins: BinLine[] }', meta: { output: {}, lists: {}, params: {} }, rules: [], access: { actors: ['clerk'], grants: [], scope: 'organization' } },
+    ],
+  });
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'desk', extension: '.defs.ts' }, contract);
+  await seedStage3(files, text);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const listed = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeBusinessCases', {
+    create: [{ name: 'restock', description: 'The stock is restocked.' }],
+    candidates: [{ route: 'desk.alpha', usecases: ['restock'] }, { route: 'desk.beta', usecases: ['restock'] }],
+  });
+  const prompt = await humanPromptOf(nextStep(listed));
+  const section = prompt.slice(prompt.indexOf('\n\ncontracts\n') + 2, prompt.indexOf('\n\nentities\n'));
+  assert.match(section, /^contracts\ndesk\.alpha\ninput: \{ label: string \}\noutput: \{ bin: BinLine \}\ninterface /u);
+  assert.match(section, /\ndesk\.beta\ninput: \{\}\noutput: \{ bins: BinLine\[\] \}$/u);
+  assert.match(section, /^interface BinLine\nOne bin of the shelf\.\n {2}id: string;\n {2}tag: BinTag;$/mu);
+  assert.match(section, /^interface BinTag\n {2}label: string;$/mu);
+  assert.equal(section.match(/^interface /gmu)?.length, 2);
+  assert.equal(section.includes('Unused'), false);
+});
+
+void test('d1_532 s1: the body prompt says the four things, each in its place', () => {
+  const inOrder = (parts: readonly string[]): void => assert.ok(BODY_PROMPT.includes(parts.join('\n\n')), parts.join('\n\n'));
+  inOrder([
+    'receives one of its members.',
+    'The line under each port function says what it does. A function that finds records by a typed text returns every record when the text is empty. When only some rows are wanted, read them with a function whose parameters filter them, instead of reading every row to keep a few.',
+  ]);
+  inOrder([
+    'look in the L4 and follow it.',
+    '`contracts` has what each route receives from the screen and returns to it. The use case does not copy that shape: it brings every value in it that the route cannot make from the rest of the answer. When a need and the contract use different words for the same value, the contract is right.',
+  ]);
+  inOrder([
+    'and the port, which already accepts null, receives `null`.',
+    'In an update, an optional input that does not come keeps the stored value, and one that comes as `null` clears it.',
+  ]);
+});

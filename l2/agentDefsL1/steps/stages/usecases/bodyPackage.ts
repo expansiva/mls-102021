@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.ts" enhancement="_blank"/>
 
 import type { ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
+import type { RouteContractView } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { stateField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import type { BodyGateFacts, BodyGateLifecycle, BodyGateParam, BodyGatePort } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
@@ -15,11 +16,16 @@ export interface BodyPackageUsecase {
   description: string;
 }
 
+/** Input, output and the cited interfaces of a route, as the L2 contract writes them. */
+export type BodyRouteContract = Pick<RouteContractView, 'input' | 'output' | 'interfaces'>;
+
 export interface BodyPackageRoute {
   route: string;
   /** Actors of the route in the L2 contract. Empty when the contract names none: nothing is shown or checked. */
   actors: readonly string[];
   needs: string;
+  /** Absent for a route with no contract: it has no part in the `contracts` section. */
+  contract?: BodyRouteContract;
 }
 
 /** A note of the layer notebook: its text and the unit that wrote it. */
@@ -54,6 +60,8 @@ interface PortFunctionRow {
   returns: string;
   writeFields?: string[];
   nullable?: string[];
+  /** What the function does, as the port def says it. */
+  sentence?: string;
 }
 
 interface PortDefRow {
@@ -71,6 +79,7 @@ export function renderBodyPackage(input: BodyPackageInput): string {
     section('usecase', [`${input.usecase.name} | ${input.usecase.description}`]),
     section('request', requestLines(input.l4Files)),
     section('routes', input.routes.map(routeLine)),
+    section('contracts', contractLines(input.routes)),
     section('entities', entities.map(file => file.text.trimEnd())),
     section('rules', fileTexts(input.l4Files, isRulesPath)),
     section('access', fileTexts(input.l4Files, isAccessPath)),
@@ -126,6 +135,23 @@ function routeLine(route: BodyPackageRoute): string {
   return [route.route, ...actors, route.needs].join(' | ');
 }
 
+/** Per route, its input and output, then the interfaces they cite. One already written with the same text is not repeated. */
+function contractLines(routes: readonly BodyPackageRoute[]): string[] {
+  const lines: string[] = [];
+  const written = new Set<string>();
+  for (const route of routes) {
+    if (!route.contract) continue;
+    lines.push(route.route, `input: ${route.contract.input}`, `output: ${route.contract.output}`);
+    for (const item of route.contract.interfaces) {
+      const text = [`interface ${item.name}`, ...(item.jsdoc ? [item.jsdoc] : []), item.body].join('\n');
+      if (written.has(text)) continue;
+      written.add(text);
+      lines.push(text);
+    }
+  }
+  return lines;
+}
+
 function ontologyFiles(files: BodySourceFile[]): Array<{ entityId: string; text: string }> {
   const out: Array<{ entityId: string; text: string }> = [];
   for (const file of files) {
@@ -177,6 +203,7 @@ function portRows(files: BodySourceFile[]): Array<{ artifactId: string; entity: 
     for (const fn of loaded.functions) {
       const params = fn.params.map(paramText).join(', ');
       lines.push(`${fn.name}(${params}) -> ${fn.returns}`);
+      if (fn.sentence) lines.push(`  ${fn.sentence}`);
       if (fn.writeFields) lines.push(`writeFields=[${fn.writeFields.join(', ')}]`);
       if (fn.nullable) lines.push(`nullable=[${fn.nullable.join(', ')}]`);
     }
@@ -215,6 +242,7 @@ function loadPort(file: BodySourceFile): PortDefRow | undefined {
       returns: requiredString(fn, 'returns', file.path),
     };
     if (Array.isArray(fn.writeFields)) out.writeFields = fn.writeFields.map(field => asString(field, `${file.path} writeFields`));
+    if (typeof fn.sentence === 'string') out.sentence = fn.sentence;
     if (Array.isArray(fn.nullable)) out.nullable = fn.nullable.map(field => asString(field, `${file.path} nullable`));
     return out;
   });

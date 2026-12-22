@@ -421,3 +421,70 @@ void test('d1_528 s6e: the derived fields of an entity leave out root id and ver
     Ticket: ['Ticket.details.lines.price', 'Ticket.details.total', 'Ticket.details.version', 'Ticket.late'],
   });
 });
+
+void test('d1_532 s1: the line under each port function is its sentence, whole, and a function with none has no such line', () => {
+  const sentence = `Lists rows filtered by equality, ordered and paged · ${'the page is cut · '.repeat(30)}any list screen`;
+  const given = input();
+  given.portFiles = [source('l1/shelf/layer_2_application/ports/TicketPort.defs.ts', {
+    artifactType: 'l1Port',
+    artifactId: 'TicketPort',
+    data: {
+      entity: 'Ticket',
+      functions: [
+        { name: 'locate_byColumn', params: [{ name: 'where', type: 'string' }], returns: 'Row[]', sentence, writeFields: ['details.title'] },
+        { name: 'count', params: [], returns: 'number' },
+        { name: 'read_byId', params: [{ name: 'id', type: 'string' }], returns: 'Row | null', sentence: 'Reads one row.' },
+      ],
+    },
+  })];
+  assert.ok(renderBodyPackage(given).includes([
+    '\n\nports\nTicketPort',
+    'locate_byColumn(where: string) -> Row[]',
+    `  ${sentence}`,
+    'writeFields=[details.title]',
+    'count() -> number',
+    'read_byId(id: string) -> Row | null',
+    '  Reads one row.\n\nnotebook',
+  ].join('\n')));
+});
+
+void test('d1_532 s1: a case of two routes gets both contracts after routes, each interface once; a route with none has no part', () => {
+  const line = { name: 'BinLine', jsdoc: 'One bin of the shelf.', body: '  id: string;\n  total: Money;' };
+  const tag = { name: 'BinTag', jsdoc: '', body: '  label: string;' };
+  const pkg: BodyPackageInput = {
+    ...input(),
+    routes: [
+      { route: 'shelf.bins.list', actors: [], needs: 'MARK_NEED_ONE', contract: { input: '{}', output: '{ bins: BinLine[] }', interfaces: [line] } },
+      { route: 'shelf.bins.count', actors: [], needs: 'MARK_NEED_TWO' },
+      { route: 'shelf.bins.read', actors: [], needs: 'MARK_NEED_THREE', contract: { input: '{ id: string }', output: '{ bin: BinLine; tag: BinTag }', interfaces: [line, tag] } },
+    ],
+  };
+  assert.ok(renderBodyPackage(pkg).includes([
+    'shelf.bins.read | MARK_NEED_THREE',
+    '',
+    'contracts',
+    'shelf.bins.list',
+    'input: {}',
+    'output: { bins: BinLine[] }',
+    'interface BinLine',
+    'One bin of the shelf.',
+    '  id: string;',
+    '  total: Money;',
+    'shelf.bins.read',
+    'input: { id: string }',
+    'output: { bin: BinLine; tag: BinTag }',
+    'interface BinTag',
+    '  label: string;',
+    '',
+    'entities',
+  ].join('\n')));
+});
+
+void test('d1_532 s1: two interfaces of one name with different fields are both written, and no contract leaves the section empty', () => {
+  const route = (name: string, body: string): BodyPackageInput['routes'][number] => ({
+    route: name, actors: [], needs: 'MARK_NEED', contract: { input: '{}', output: 'BinLine', interfaces: [{ name: 'BinLine', jsdoc: '', body }] },
+  });
+  const text = renderBodyPackage({ ...input(), routes: [route('shelf.bins.list', '  id: string;'), route('shelf.bins.read', '  code: string;')] });
+  assert.equal(text.match(/^interface BinLine$/gmu)?.length, 2);
+  assert.match(renderBodyPackage(input()), /\n\ncontracts\n\nentities\n/u);
+});

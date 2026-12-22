@@ -7,6 +7,8 @@ Prefer the entity model as output: return the model. Take a model as input only 
 
 `reads` and `writes` name only ports and functions from the package. A literal param receives that literal. A param typed as a literal or as a union of literals receives one of its members.
 
+The line under each port function says what it does. A function that finds records by a typed text returns every record when the text is empty. When only some rows are wanted, read them with a function whose parameters filter them, instead of reading every row to keep a few.
+
 When the package has a `current` section, it is the accepted def of this use case now. Keep the names of the input, the output and the errors that the callers read, and change only what the rules and the L4 ask. The access and the rules come from the L4, not from `current`.
 
 The rule lives here. Repeating a rule across use cases is accepted. There is no separate rule use case.
@@ -29,6 +31,8 @@ This use case serves every route listed, and every actor of each one.
 
 The route needs say what the route asks for. They are not the L4, and the L4 wins over them: when a need says that something is missing, pending or not allowed, look in the L4 and follow it.
 
+`contracts` has what each route receives from the screen and returns to it. The use case does not copy that shape: it brings every value in it that the route cannot make from the rest of the answer. When a need and the contract use different words for the same value, the contract is right.
+
 Every refusal the use case throws has its entry in `errors`: a rule that refuses, a record that is not found or that the actor may not see, an old version. Its `category` is the kind of the refusal: `notFound`, `forbidden`, `ruleViolation` or `conflict` (`unavailable` is the gap). A rule that refuses always has its error.
 
 A value the L4 does not give is absent. It is never zero and never empty.
@@ -36,5 +40,7 @@ A value the L4 does not give is absent. It is never zero and never empty.
 No `input` is an HTTP shape: `page`, `pageSize`, `hasMore`, `offset` or `items`. A list use case that reads a port paged by cursor reads every page of the port, following the cursor until it ends, and returns the whole list. Paging for the client belongs to the route, not to the use case. Neither the input nor the output of the use case carries `page`, `pageSize`, `hasMore` or `offset`. An update takes the `version` of the record it changes, for optimistic concurrency.
 
 When the L2 contract of the route declares a field with `| null` to clear the stored value, the input field uses ` | null`, and the port, which already accepts null, receives `null`.
+
+In an update, an optional input that does not come keeps the stored value, and one that comes as `null` clears it.
 
 Every list is present. An unused list is `[]`.

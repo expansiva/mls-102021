@@ -6,10 +6,11 @@ import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { levelFiles, readStageFiles, readText, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { readInventoryFromStor } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { interfacesNamedBy } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { USECASE_SCHEMA, WRITE_STAGE_USECASE, WRITE_STAGE_USECASE_PARAMETERS, parseUsecaseAnswer, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { checkUsecaseBody, normalizeUsecaseBody } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
-import { bodyGateFacts, renderBodyPackage, type BodyPackageInput, type BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
+import { bodyGateFacts, renderBodyPackage, type BodyPackageInput, type BodyRouteContract, type BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
 import { deriveBody, renderNotGeneratedDef, renderUsecaseDef, type UsecaseNeeds } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.js';
 import { nameMainInterface } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/outputTypes.js';
 import {
@@ -115,6 +116,8 @@ interface Loaded {
   pages: string[];
   /** Actors of each route id, from the L2 contract. */
   routeActors: Map<string, string[]>;
+  /** Contract of each route id: input, output and the interfaces they cite. */
+  routeContracts: Map<string, BodyRouteContract>;
 }
 
 /** Names from `list.create`, in that order, with no repeats. A name outside the list is refused. */
@@ -493,11 +496,15 @@ async function dropNotGenerated(job: CasesJob): Promise<void> {
 
 function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, notebook: readonly ImproveNote[]): BodyPackageInput {
   const created = list.create.find(item => item.name === job.unit);
-  const routes = routeNeeds(list, loaded, job.unit).map(item => ({
-    route: item.route,
-    actors: loaded.routeActors.get(item.route) ?? [],
-    needs: item.needs.join(' '),
-  }));
+  const routes = routeNeeds(list, loaded, job.unit).map(item => {
+    const contract = loaded.routeContracts.get(item.route);
+    return {
+      route: item.route,
+      actors: loaded.routeActors.get(item.route) ?? [],
+      needs: item.needs.join(' '),
+      ...(contract ? { contract } : {}),
+    };
+  });
   const others = [
     ...list.create.filter(item => item.name !== job.unit).map(item => ({ name: item.name, description: item.description })),
     ...loaded.usecases.map(file => usecaseNameOf(file)).filter(item => item.name !== '' && item.name !== job.unit),
@@ -559,7 +566,12 @@ async function load(project: number, moduleName: string): Promise<Loaded> {
   const l4 = await readLevel(project, moduleName, 4);
   const inventory = await readInventoryFromStor(project, moduleName);
   const routeActors = new Map(inventory.routes.map(item => [item.routeId, item.route.access.actors]));
-  return { controllers, usecases, l4, models, ports, pages: pagesOf(controllers), routeActors };
+  const routeContracts = new Map(inventory.routes.map(item => [item.routeId, {
+    input: item.route.input,
+    output: item.route.output,
+    interfaces: interfacesNamedBy(item.route.input, item.route.output, item.projections),
+  }]));
+  return { controllers, usecases, l4, models, ports, pages: pagesOf(controllers), routeActors, routeContracts };
 }
 
 function pagesOf(controllers: readonly StageUsecaseSourceFile[]): string[] {

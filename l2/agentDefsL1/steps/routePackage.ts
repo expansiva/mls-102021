@@ -190,7 +190,8 @@ function firstSentence(text: string): string {
   return sentence.length > 200 ? `${sentence.slice(0, 197)}...` : sentence;
 }
 
-function interfacesNamedBy(input: string, output: string, projections: readonly D2ContractV2Projection[]): RouteContractView['interfaces'] {
+/** The interfaces the two texts cite, and the ones those cite, each once. */
+export function interfacesNamedBy(input: string, output: string, projections: readonly D2ContractV2Projection[]): RouteContractView['interfaces'] {
   const byName = new Map(projections.map(item => [item.name, item]));
   const wanted = new Set<string>();
   const visit = (text: string) => {
