@@ -220,3 +220,31 @@ void test('d1_519 g2: the package has a current section only when the accepted d
   assert.equal(lines[at + 1], 'export const definition = { name: "restockBin" };');
   assert.ok(withCurrent.startsWith(without.trimEnd()));
 });
+
+void test('d1_527 s1: the facts carry the transition ids and the state field only for entities that have transitions', () => {
+  const pkg = input();
+  assert.deepEqual(bodyGateFacts(pkg).lifecycles, {});
+  const ticket = (transitions: unknown[]): BodySourceFile => source('l4/shelf/ontology/Ticket.defs.ts', {
+    entityId: 'Ticket',
+    description: 'MARK_ENTITY_TICKET',
+    record: {
+      fields: {
+        title: { type: 'string' },
+        details: { type: 'object', fields: { status: { type: 'enum', values: ['open', 'closed'] } } },
+      },
+    },
+    transitions,
+  });
+  const withTransitions = (transitions: unknown[]): BodyPackageInput => ({
+    ...pkg,
+    l4Files: pkg.l4Files.map(file => file.path.endsWith('/Ticket.defs.ts') ? ticket(transitions) : file),
+  });
+  const moving = withTransitions([
+    { transitionId: 'close', from: ['open'], to: 'closed' },
+    { transitionId: 'cancel', from: ['open'], to: 'closed' },
+  ]);
+  assert.deepEqual(bodyGateFacts(moving).lifecycles, {
+    Ticket: { stateField: 'details.status', transitionIds: ['close', 'cancel'] },
+  });
+  assert.deepEqual(bodyGateFacts(withTransitions([])).lifecycles, {});
+});

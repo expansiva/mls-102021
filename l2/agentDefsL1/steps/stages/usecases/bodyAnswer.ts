@@ -58,11 +58,12 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['port', 'function', 'fields'],
+        required: ['port', 'function', 'fields', 'transition'],
         properties: {
           port: { type: 'string', description: 'Port name, as the package lists it.' },
           function: { type: 'string', description: 'Function of that port, as the package lists it.' },
           fields: { type: 'array', description: 'Fields of the record this call sets.', items: { type: 'string' } },
+          transition: { type: 'string', description: 'Id of the L4 transition this write performs, when it moves the record to another state. Empty when it does not. The event the L4 publishes on that transition goes out after this write.' },
         },
       },
     },
@@ -138,6 +139,8 @@ export interface UsecaseWrite {
   port: string;
   function: string;
   fields: string[];
+  /** L4 transition id this write performs. Absent or empty when the record does not change state. */
+  transition?: string;
 }
 
 export interface UsecaseRule {
@@ -237,7 +240,12 @@ function readWrites(value: unknown): UsecaseWrite[] {
     if (typeof row.port !== 'string') throw new Error(`writes ${index} port must be a string`);
     if (typeof row.function !== 'string') throw new Error(`writes ${index} function must be a string`);
     if (!stringList(row.fields)) throw new Error(`writes ${index} fields must be an array of strings`);
-    return { port: row.port, function: row.function, fields: row.fields };
+    const write: UsecaseWrite = { port: row.port, function: row.function, fields: row.fields };
+    if (row.transition !== undefined) {
+      if (typeof row.transition !== 'string') throw new Error(`writes ${index} transition must be a string`);
+      write.transition = row.transition;
+    }
+    return write;
   });
 }
 

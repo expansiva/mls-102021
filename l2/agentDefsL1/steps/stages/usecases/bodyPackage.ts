@@ -1,7 +1,8 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.ts" enhancement="_blank"/>
 
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
-import type { BodyGateFacts, BodyGateParam, BodyGatePort } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
+import { stateField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import type { BodyGateFacts, BodyGateLifecycle, BodyGateParam, BodyGatePort } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
 
 export interface BodySourceFile {
   path: string;
@@ -98,6 +99,7 @@ export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
     optionalLeaves: optionalLeaves(input.l4Files, models),
     actorPersons: actorPersons(input.l4Files),
     recordLeaves: recordLeaves(input.l4Files),
+    lifecycles: lifecycles(input.l4Files),
   };
 }
 
@@ -337,6 +339,22 @@ function collectOptionalLeaves(fields: unknown, names: Set<string>): void {
     }
     if (field.required !== true) names.add(key);
   }
+}
+
+/** Only entities that declare transitions. `stateField` is empty when the port builder finds no state enum. */
+function lifecycles(files: BodySourceFile[]): Record<string, BodyGateLifecycle> {
+  const out: Record<string, BodyGateLifecycle> = {};
+  for (const file of files) {
+    if (!isOntologyEntityPath(file.path)) continue;
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    if (!Array.isArray(value.transitions) || value.transitions.length === 0) continue;
+    out[requiredString(value, 'entityId', file.path)] = {
+      stateField: stateField(value)?.name ?? '',
+      transitionIds: value.transitions.map(item =>
+        requiredString(asRecord(item, `${file.path} transition`), 'transitionId', file.path)),
+    };
+  }
+  return out;
 }
 
 function isOntologyEntityPath(filePath: string): boolean {

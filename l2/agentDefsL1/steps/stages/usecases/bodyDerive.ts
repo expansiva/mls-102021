@@ -46,10 +46,11 @@ export function deriveBody(
     if (!port) throw new Error(`bodyDerive: unknown port ${call.port}`);
     touched.set(port.artifactId, port.entity);
   }
-  const ons = new Set(answer.writes.map(write => {
+  const ons = new Set(answer.writes.flatMap(write => {
     const port = ports.get(write.port);
     if (!port) throw new Error(`bodyDerive: unknown port ${write.port}`);
-    return `${port.entity}.${write.function}`;
+    const on = `${port.entity}.${write.function}`;
+    return write.transition ? [on, `${port.entity}.${write.transition}`] : [on];
   }));
   const events = indexEvents(portsIndex).filter(event => ons.has(event.on));
   const unique = new Map<string, DerivedEvent>();
@@ -98,7 +99,7 @@ export function renderUsecaseDef(
     input: withActorInput(answer.input, answer.access),
     output: answer.output,
     reads: answer.reads,
-    writes: answer.writes,
+    writes: answer.writes.map(({ transition, ...write }) => (transition ? { ...write, transition } : write)),
     rules: answer.rules,
     access: answer.access,
     gaps: answer.gaps,

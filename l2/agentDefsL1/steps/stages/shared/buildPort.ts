@@ -458,7 +458,7 @@ function enumValues(row: Record<string, unknown>): string[] {
   return values;
 }
 
-function stateField(entity: Record<string, unknown>): { name: string; values: string[] } | null {
+export function stateField(entity: Record<string, unknown>): { name: string; values: string[] } | null {
   const enums: Array<{ name: string; values: string[] }> = [];
   walkFields(record(record(entity.record)?.fields), '', (path, row) => {
     if (row.type !== 'enum') return;

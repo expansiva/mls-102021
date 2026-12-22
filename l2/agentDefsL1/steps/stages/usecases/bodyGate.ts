@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.ts" enhancement="_blank"/>
 
-import type { UsecaseAnswer, UsecaseRead } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
+import type { UsecaseAnswer, UsecaseRead, UsecaseWrite } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 
 export interface BodyGateParam {
   name: string;
@@ -17,6 +17,12 @@ export interface BodyGatePort {
   writeFields?: string[];
 }
 
+/** State machine of one entity, as its L4 declares it. */
+export interface BodyGateLifecycle {
+  stateField: string;
+  transitionIds: string[];
+}
+
 /** Facts the code already knows. The model does not send them. */
 export interface BodyGateFacts {
   ports: BodyGatePort[];
@@ -30,6 +36,8 @@ export interface BodyGateFacts {
   actorPersons: Array<{ actorId: string; personEntity: string }>;
   /** Record leaves, by entity. `to` lists the entity ids the leaf points at. */
   recordLeaves: Record<string, Array<{ name: string; to: string[] }>>;
+  /** By entity, only for the entities with transitions in the L4. */
+  lifecycles: Record<string, BodyGateLifecycle>;
 }
 
 const SCALAR = new Set(['string', 'number', 'boolean']);
@@ -85,11 +93,7 @@ function checkRead(facts: BodyGateFacts, read: UsecaseRead, errors: string[]): v
   checkReadArgs(read, port.params, errors);
 }
 
-function checkWrite(
-  facts: BodyGateFacts,
-  write: { port: string; function: string; fields: string[] },
-  errors: string[],
-): void {
+function checkWrite(facts: BodyGateFacts, write: UsecaseWrite, errors: string[]): void {
   const port = findPort(facts, write.port, write.function);
   if (!port) {
     errors.push(`write ${write.port}.${write.function} is not a port function`);
@@ -101,6 +105,25 @@ function checkWrite(
   }
   for (const field of write.fields) {
     if (!allowed.includes(field)) errors.push(`write ${write.port}.${write.function} field ${field} is not a write field`);
+  }
+  checkTransition(facts, port, write, errors);
+}
+
+/** A write moves the state when it is `transition`, or is not `create` and sets the state field. */
+function checkTransition(facts: BodyGateFacts, port: BodyGatePort, write: UsecaseWrite, errors: string[]): void {
+  const lifecycle = facts.lifecycles[port.entity];
+  if (!lifecycle) return;
+  const id = write.transition ?? '';
+  const moves = port.function === 'transition'
+    || (port.function !== 'create' && write.fields.includes(lifecycle.stateField));
+  const call = `write ${write.port}.${write.function}`;
+  const ids = lifecycle.transitionIds.join(', ');
+  if (!moves) {
+    if (id !== '') errors.push(`${call} does not move the state; transition is empty`);
+  } else if (id === '') {
+    errors.push(`${call} moves ${port.entity} to another state; name the transition: ${ids}`);
+  } else if (!lifecycle.transitionIds.includes(id)) {
+    errors.push(`${call} transition ${id} is not a transition of ${port.entity}; use one of ${ids}`);
   }
 }
 

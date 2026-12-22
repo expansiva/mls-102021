@@ -49,6 +49,7 @@ function facts(): BodyGateFacts {
     optionalLeaves: {},
     actorPersons: [],
     recordLeaves: {},
+    lifecycles: {},
   };
 }
 
@@ -380,3 +381,72 @@ function walkSchema(node: unknown): void {
   }
   if (row.items) walkSchema(row.items);
 }
+
+function lifecycleFacts(): BodyGateFacts {
+  const base = facts();
+  const writeFields = ['title', 'status'];
+  base.ports = [
+    ...base.ports,
+    { port: 'TicketPort', entity: 'Ticket', function: 'create', params: [], writeFields },
+    { port: 'TicketPort', entity: 'Ticket', function: 'update', params: [], writeFields },
+    { port: 'TicketPort', entity: 'Ticket', function: 'transition', params: [] },
+    { port: 'NotePort', entity: 'Note', function: 'update', params: [], writeFields },
+    { port: 'NotePort', entity: 'Note', function: 'transition', params: [] },
+  ];
+  base.lifecycles = { Ticket: { stateField: 'status', transitionIds: ['close', 'cancel'] } };
+  return base;
+}
+
+function writing(fn: string, fields: string[], transition?: string, port = 'TicketPort'): string[] {
+  const write = transition === undefined ? { port, function: fn, fields } : { port, function: fn, fields, transition };
+  return checkUsecaseBody(lifecycleFacts(), answer({ writes: [write] }));
+}
+
+test('d1_527 s1: a transition id the entity does not declare is refused', () => {
+  assert.deepEqual(writing('transition', [], 'close'), []);
+  assert.deepEqual(writing('update', ['status'], 'cancel'), []);
+  assert.deepEqual(writing('transition', [], 'reopen'), [
+    'write TicketPort.transition transition reopen is not a transition of Ticket; use one of close, cancel',
+  ]);
+});
+
+test('d1_527 s1: a write that moves the state has to name the transition', () => {
+  assert.deepEqual(writing('update', ['title', 'status'], 'close'), []);
+  for (const empty of ['', undefined]) {
+    assert.deepEqual(writing('transition', [], empty), [
+      'write TicketPort.transition moves Ticket to another state; name the transition: close, cancel',
+    ]);
+    assert.deepEqual(writing('update', ['title', 'status'], empty), [
+      'write TicketPort.update moves Ticket to another state; name the transition: close, cancel',
+    ]);
+  }
+});
+
+test('d1_527 s1: a write that does not move the state leaves the transition empty', () => {
+  assert.deepEqual(writing('update', ['title']), []);
+  assert.deepEqual(writing('update', ['title'], ''), []);
+  assert.deepEqual(writing('create', ['title', 'status']), []);
+  assert.deepEqual(writing('update', ['title'], 'close'), [
+    'write TicketPort.update does not move the state; transition is empty',
+  ]);
+  assert.deepEqual(writing('create', ['title', 'status'], 'close'), [
+    'write TicketPort.create does not move the state; transition is empty',
+  ]);
+});
+
+test('d1_527 s1: an entity without transitions is not checked', () => {
+  assert.deepEqual(writing('update', ['status'], '', 'NotePort'), []);
+  assert.deepEqual(writing('transition', [], undefined, 'NotePort'), []);
+  assert.deepEqual(writing('update', ['title'], 'close', 'NotePort'), []);
+});
+
+test('d1_527 s1: the answer reads transition, and the schema requires it', () => {
+  const sent = answer({ writes: [{ port: 'TicketPort', function: 'transition', fields: [], transition: 'close' }] });
+  assert.equal(parseUsecaseAnswer(sent).writes[0].transition, 'close');
+  assert.equal(parseUsecaseAnswer(answer()).writes[0].transition ?? '', '');
+  const wrong = { ...answer(), writes: [{ port: 'TicketPort', function: 'transition', fields: [], transition: 1 }] };
+  assert.throws(() => parseUsecaseAnswer(wrong), /writes 0 transition must be a string/u);
+  const item = WRITE_STAGE_USECASE_PARAMETERS.properties.writes.items;
+  assert.ok((item.required as readonly string[]).includes('transition'));
+  assert.equal(item.properties.transition.type, 'string');
+});

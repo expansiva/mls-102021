@@ -127,3 +127,47 @@ void test('d1_511 s2a: access puts actor at the end of the rendered input, and a
     { name: 'actor', type: 'SessionActor', required: true },
   ]);
 });
+
+const LIFECYCLE_INDEX = source('l1/shelf/layer_2_application/ports/Ports.defs.ts', {
+  artifactType: 'l1Ports',
+  artifactId: 'Ports',
+  data: {
+    events: [
+      { name: 'ticketOpened', on: 'Ticket.create', entity: 'Ticket' },
+      { name: 'ticketClosed', on: 'Ticket.close', entity: 'Ticket' },
+      { name: 'ticketCancelled', on: 'Ticket.cancel', entity: 'Ticket' },
+    ],
+  },
+});
+
+function eventNames(writes: UsecaseAnswer['writes']): string[] {
+  return deriveBody(102021, 'shelf', answer(writes), PORTS, LIFECYCLE_INDEX).events.map(event => event.name);
+}
+
+void test('d1_527 s1: the event of the named transition goes out, by transition or by update', () => {
+  assert.deepEqual(eventNames([{ port: 'TicketPort', function: 'create', fields: ['details.title'] }]), ['ticketOpened']);
+  assert.deepEqual(eventNames([{ port: 'TicketPort', function: 'transition', fields: [], transition: 'close' }]), ['ticketClosed']);
+  assert.deepEqual(eventNames([{ port: 'TicketPort', function: 'update', fields: ['status'], transition: 'cancel' }]), ['ticketCancelled']);
+});
+
+void test('d1_527 s1: no event without a named transition, or for a transition the L4 does not publish', () => {
+  assert.deepEqual(eventNames([{ port: 'TicketPort', function: 'update', fields: ['details.title'] }]), []);
+  assert.deepEqual(eventNames([{ port: 'TicketPort', function: 'update', fields: ['details.title'], transition: '' }]), []);
+  // Three transitions on the entity; `reopen` has no event.
+  assert.deepEqual(eventNames([{ port: 'TicketPort', function: 'transition', fields: [], transition: 'reopen' }]), []);
+});
+
+void test('d1_527 s1: the def writes transition only when it is not empty', () => {
+  const rendered = (write: UsecaseAnswer['writes'][number]): Array<Record<string, unknown>> => {
+    const body = answer([write]);
+    const derived = deriveBody(102021, 'shelf', body, PORTS, LIFECYCLE_INDEX);
+    const file = renderUsecaseDef(102021, 'shelf', 'closeTicket', 'The clerk closes a ticket.', body, derived);
+    return (parseDefObject(file.content, file.path) as { writes: Array<Record<string, unknown>> }).writes;
+  };
+  const base = { port: 'TicketPort', function: 'update', fields: ['status'] };
+  assert.deepEqual(Object.keys(rendered(base)[0]), ['port', 'function', 'fields']);
+  assert.deepEqual(Object.keys(rendered({ ...base, transition: '' })[0]), ['port', 'function', 'fields']);
+  const named = rendered({ transition: 'close', ...base })[0];
+  assert.deepEqual(Object.keys(named), ['port', 'function', 'fields', 'transition']);
+  assert.equal(named.transition, 'close');
+});
