@@ -10,7 +10,7 @@ Este agente é do caminho anterior. O `/rebuild` e o `/stage` do agentDefsL1 nã
 
 | arquivo | o que é | quem lê depois |
 |---|---|---|
-| `l4/<m>/pool/l2/web/backend.json` | o plano (endpoints, casos de uso, portas, tabelas, `changes[]`, `testSupport[]`) | o agentNewReleaseL1, na cópia de criação; o agentDefsL1 do `/rebuild` e do `/stage` não lê |
+| `l4/<m>/pool/l2/web/backend.json` | o plano (endpoints, casos de uso, portas, tabelas, `changes[]`, `testSupport[]`) | o esforço do agentPlannerL2, que lê `pool/l2/<device>/backend.json` antes de montar o effort e recusa se o arquivo falta; a revisão do New Release do What, que lê o artefato `backend` em `pool/l2/web`; o agentNewReleaseL1, na cópia de criação. O agentDefsL1 do `/rebuild` e do `/stage` não lê |
 | `l4/<m>/pool/l1/pipeline.json` | o rastro da rodada | este agente, na entrada seguinte |
 | mensagem `l1→l2` com artefato `pool/l2/web/backend.json` | o aviso de que o plano saiu | o planner do L2 |
 
@@ -20,7 +20,7 @@ Depois de entregar o plano, **apaga** da caixa `pool/l1` as mensagens que leu na
 
 ## 2. Conceitos
 
-- **Plano × def** — o plano é a lista do que criar, atualizar, manter ou tirar. **Não é** o def (`*.defs.ts`): quem escreve o def é o agentDefsL1. Quem escreve o plano é o `plan20`, por código. Quem lê o plano por código é o agentNewReleaseL1. O modelo lê o rascunho só quando sobra item sem casar.
+- **Plano × def** — o plano é a lista do que criar, atualizar, manter ou tirar. **Não é** o def (`*.defs.ts`): quem escreve o def é o agentDefsL1. Quem escreve o plano é o `plan20`, por código. Quem lê o plano por código, fora daqui: o esforço do agentPlannerL2, a revisão do New Release do What e o agentNewReleaseL1 na cópia de criação. O modelo lê o rascunho só quando sobra item sem casar.
 - **Inventário** — rotas, casos de uso, portas e tabelas que já estão no `l1/<m>` (`helpers/l1Inventory.ts`). **Não é** o `needs.json`. Sem l1, `present` é falso. O `entry10` grava no pipeline; o `plan20` lê. O modelo não lê o disco do l1.
 - **`needs.json`** — o pedido do L2 em `pool/l1/web/needs.json`. **Não é** o plano nem o diff. O L2 escreve; este agente lê por código (`helpers/p1Core.ts`, `p1NeedsFile`). O modelo vê o recorte que o `plan20` monta, não o arquivo cru, e só na chamada do resto.
 - **Estados** — `toCreate`: não há no inventário (`steps/plan20/contracts.ts`). `done`: o caso de uso do l1 cobre o pedido. `toRemove`: está no l1 e nenhuma página (nem a integração) pede. Há também `toUpdate`, quando o l1 existe e falta campo derivado. O código marca. O modelo não escolhe status quando a lista já fechou.
