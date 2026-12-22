@@ -491,7 +491,6 @@ function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, l4R
     l4Files: loaded.l4,
     modelFiles: loaded.models,
     portFiles: loaded.ports,
-    l4Revision,
     ...(current ? { current } : {}),
   };
 }

@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.ts" enhancement="_blank"/>
 
+import type { ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { stateField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import type { BodyGateFacts, BodyGateLifecycle, BodyGateParam, BodyGatePort } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
@@ -19,6 +20,9 @@ export interface BodyPackageRoute {
   needs: string;
 }
 
+/** A note of the layer notebook: its text and the unit that wrote it. */
+export type BodyNotebookNote = ImproveNoteDraft & { where: string };
+
 /** Everything the body prompt is allowed to see for one use case. */
 export interface BodyPackageInput {
   moduleName: string;
@@ -28,8 +32,8 @@ export interface BodyPackageInput {
   l4Files: BodySourceFile[];
   modelFiles: BodySourceFile[];
   portFiles: BodySourceFile[];
-  /** Current L4 id. A suggestion recorded on another id is left out of the package. Empty (the read failed): every open suggestion enters. */
-  l4Revision?: string;
+  /** Notes of the layer notebook now on disk. Absent or empty: the section is empty. */
+  notebook?: readonly BodyNotebookNote[];
   /** Text of the accepted def of this use case now on disk. Absent for a use case with none. Context only: it is not a hash input. */
   current?: string;
 }
@@ -61,13 +65,16 @@ export function renderBodyPackage(input: BodyPackageInput): string {
   const ports = portRows(input.portFiles);
   const sections = [
     section('usecase', [`${input.usecase.name} | ${input.usecase.description}`]),
+    section('request', requestLines(input.l4Files)),
     section('routes', input.routes.map(route => `${route.route} | ${route.needs}`)),
     section('entities', entities.map(file => file.text.trimEnd())),
     section('rules', fileTexts(input.l4Files, isRulesPath)),
     section('access', fileTexts(input.l4Files, isAccessPath)),
+    section('journeys', fileTexts(input.l4Files, isJourneyPath)),
+    section('integration', fileTexts(input.l4Files, isIntegrationPath)),
     section('models', models.flatMap(model => model.lines)),
     section('ports', ports.flatMap(port => port.lines)),
-    section('improve', improveLines(input.l4Files, input.l4Revision ?? '')),
+    section('notebook', shownNotes(input).map(notebookLine)),
     section('others', input.others.map(item => `${item.name} | ${item.description}`)),
     ...(input.current ? [section('current', [input.current.trimEnd()])] : []),
   ];
@@ -95,7 +102,7 @@ export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
     ruleIds: ruleIds(input.l4Files),
     actorIds: actorIds(input.l4Files),
     entityIds: ontologyFiles(input.l4Files).map(file => file.entityId).sort((a, b) => a.localeCompare(b, 'en')),
-    derivedPaths: models.flatMap(model => model.derived).sort((a, b) => a.localeCompare(b, 'en')),
+    noteSubjects: [...new Set(shownNotes(input).map(note => note.subject))].sort((a, b) => a.localeCompare(b, 'en')),
     optionalLeaves: optionalLeaves(input.l4Files, models),
     actorPersons: actorPersons(input.l4Files),
     recordLeaves: recordLeaves(input.l4Files),
@@ -200,23 +207,25 @@ function loadPort(file: BodySourceFile): PortDefRow | undefined {
   };
 }
 
-function improveLines(files: BodySourceFile[], l4Revision: string): string[] {
+function requestLines(files: BodySourceFile[]): string[] {
   const lines: string[] = [];
-  for (const file of files) {
-    if (!file.path.endsWith('/improve.defs.ts') && !file.path.endsWith('improve.defs.ts')) continue;
+  for (const file of files.filter(item => isModulePath(item.path))) {
     const value = asRecord(parseDefObject(file.text, file.path), file.path);
-    if (!Array.isArray(value.suggestions)) continue;
-    for (const item of value.suggestions) {
-      const suggestion = asRecord(item, `${file.path} suggestion`);
-      if (suggestion.status !== 'proposed') continue;
-      const baseRevision = typeof suggestion.baseRevision === 'string' ? suggestion.baseRevision : '';
-      // Same rule as the What: a suggestion recorded on another L4 id is not asked of this use case. The model took it for the truth and repeated its gap.
-      if (l4Revision !== '' && baseRevision !== l4Revision) continue;
-      lines.push(`${requiredString(suggestion, 'title', file.path)} | ${requiredString(suggestion, 'priority', file.path)} | ${requiredString(suggestion, 'motivation', file.path)}`);
-    }
+    // Modules written before the request was stored have none: the section stays empty.
+    if (typeof value.sourcePrompt === 'string' && value.sourcePrompt !== '') lines.push(value.sourcePrompt);
   }
-  lines.sort((a, b) => a.localeCompare(b, 'en'));
   return lines;
+}
+
+/** The notes of the other units. The ones of this use case leave: a redo decides them again. */
+function shownNotes(input: BodyPackageInput): BodyNotebookNote[] {
+  return (input.notebook ?? []).filter(note => note.where !== input.usecase.name);
+}
+
+function notebookLine(note: BodyNotebookNote): string {
+  return [note.subject, note.where, note.l4Says, note.decided, note.importance]
+    .map(part => part.replace(/\s+/gu, ' ').trim())
+    .join(' | ');
 }
 
 function ruleIds(files: BodySourceFile[]): string[] {
@@ -367,6 +376,18 @@ function isRulesPath(filePath: string): boolean {
 
 function isAccessPath(filePath: string): boolean {
   return filePath.endsWith('/access.defs.ts');
+}
+
+function isModulePath(filePath: string): boolean {
+  return filePath.endsWith('/module.defs.ts');
+}
+
+function isJourneyPath(filePath: string): boolean {
+  return /\/journeys\/(?!index\.defs\.ts$)[^/]+\.defs\.ts$/u.test(filePath);
+}
+
+function isIntegrationPath(filePath: string): boolean {
+  return filePath.endsWith('/integration.defs.ts');
 }
 
 function asRecord(value: unknown, where: string): Record<string, unknown> {

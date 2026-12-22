@@ -29,7 +29,8 @@ export interface BodyGateFacts {
   ruleIds: string[];
   actorIds: string[];
   entityIds: string[];
-  derivedPaths: string[];
+  /** Subjects of the notebook notes the package shows. */
+  noteSubjects: string[];
   /** Leaf names, by entity, that are derived or not required in the L4. */
   optionalLeaves: Record<string, string[]>;
   /** Actors whose L4 access sets a non-empty `personEntity`. */
@@ -44,6 +45,7 @@ const SCALAR = new Set(['string', 'number', 'boolean']);
 const HTTP_INPUT = new Set(['page', 'pageSize', 'hasMore', 'offset', 'items']);
 const HTTP_OUTPUT = new Set(['page', 'pageSize', 'hasMore', 'offset']);
 const GAP_NAME = /^l4Gap\.[a-z][A-Za-z0-9]*$/u;
+const NOTE_SUBJECT = /^[a-z][A-Za-z0-9]*$/u;
 
 /** Empty list means the answer is accepted. One line per violation. */
 export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): string[] {
@@ -53,8 +55,17 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): s
   for (const write of answer.writes) checkWrite(facts, write, errors);
   checkUnique(answer.rules.map(item => item.rule), 'rules', 'rule', errors);
   checkUnique(answer.access.map(item => item.actor), 'access', 'actor', errors);
+  for (const note of answer.notes) {
+    if (!NOTE_SUBJECT.test(note.subject)) errors.push(`notes ${note.subject} subject is not camelCase`);
+    if (note.decided.trim() === '') errors.push(`notes ${note.subject} decided is empty`);
+  }
+  const answerSubjects = answer.notes.map(note => note.subject);
+  checkUnique(answerSubjects, 'notes', 'subject', errors);
+  const subjects = [...facts.noteSubjects, ...answerSubjects];
   for (const rule of answer.rules) {
-    if (!facts.ruleIds.includes(rule.rule)) errors.push(`rules ${rule.rule} is not a rule id`);
+    if (!facts.ruleIds.includes(rule.rule) && !subjects.includes(rule.rule)) {
+      errors.push(`rules ${rule.rule} is not a rule id or the subject of a note`);
+    }
     if (rule.how.trim() === '') errors.push(`rules ${rule.rule} how is empty`);
   }
   for (const access of answer.access) {
@@ -62,14 +73,11 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): s
     if (access.how.trim() === '') errors.push(`access ${access.actor} how is empty`);
   }
   for (const field of [...answer.input, ...answer.output]) checkType(facts, field.name, field.type, errors);
-  for (const gap of answer.gaps) checkGap(answer, gap.name, gap.text, errors);
+  for (const gap of answer.gaps) checkGap(answer, subjects, gap.name, gap.text, errors);
   for (const field of answer.output) {
     if (HTTP_OUTPUT.has(lastSegment(field.name))) errors.push(`output ${field.name} is an HTTP form`);
   }
   for (const field of answer.input) {
-    if (field.required && isDerivedName(field.name, facts.derivedPaths)) {
-      errors.push(`input ${field.name} is a derived field and cannot be required`);
-    }
     if (HTTP_INPUT.has(field.name)) errors.push(`input ${field.name} is an HTTP form`);
     if (field.name === 'actor') errors.push('input actor collides with the actor the code adds');
     const actor = sessionActor(facts, answer, field.name);
@@ -137,8 +145,9 @@ function checkType(facts: BodyGateFacts, name: string, type: string, errors: str
   }
 }
 
-function checkGap(answer: UsecaseAnswer, name: string, text: string, errors: string[]): void {
+function checkGap(answer: UsecaseAnswer, subjects: readonly string[], name: string, text: string, errors: string[]): void {
   if (!GAP_NAME.test(name)) errors.push(`gaps ${name} is not l4Gap.<camelCase>`);
+  if (!subjects.some(subject => name === `l4Gap.${subject}`)) errors.push(`gaps ${name} is not l4Gap.<subject> of a note`);
   if (text.trim() === '') errors.push(`gaps ${name} text is empty`);
   const match = answer.errors.some(error => error.code === name && error.category === 'unavailable');
   if (!match) errors.push(`gaps ${name} needs an unavailable error with the same code`);
@@ -150,10 +159,6 @@ function checkUnique(values: readonly string[], list: string, label: string, err
     if (seen.has(value)) errors.push(`${list} ${label} ${value} is repeated`);
     seen.add(value);
   }
-}
-
-function isDerivedName(name: string, derivedPaths: readonly string[]): boolean {
-  return derivedPaths.some(path => path === name || path.split('.').at(-1) === name);
 }
 
 function findPort(facts: BodyGateFacts, port: string, fn: string): BodyGatePort | undefined {

@@ -15,17 +15,25 @@ The code adds `actor` (the session actor) to the input of every use case that ha
 
 The `access` section of the package gives each grant a `dataScope`. One narrower than the organization (`custom`) is applied by this use case: the body keeps only the records whose owner is `input.actor.mdmId`, and an actor with no `mdmId` gets none. No port, route or session scope applies it, so the `access` and the `rules` of the def never hand it to one.
 
-When the L4 does not say how to calculate a value, return the error and write the gap in `gaps`. Add an `errors` entry with the gap name as `code` and category `unavailable`. There is no partial output. When an open suggestion in `improve` is the same gap, use that suggestion's name. Write a gap only when it is real.
+What the L4 says, in any place, you follow: a field, a capability, a rule, the access, a journey. What it leaves open, you decide as someone who knows this kind of business, with the reading closest to what the user asked for in `request`. Leave something undone only when doing it on a guess would be worse for the user than not having it. Who may see or do something is never wider than the L4 says.
+
+Every choice you make goes in `notes`, one item for each matter. A choice that is not there is a mistake even when the choice is good. What the L4 already makes plain is not a choice. When the L4 goes against `request`, narrows it or leaves out something it asks for, follow the L4 and note that too.
+
+`notes` is about what the L4 says. Something a port cannot do is a limit of the platform, and it is not a note.
+
+`notebook` has what the use cases before this one decided. Follow it, and do not note the same matter again. When you cannot follow it, note yours under the same subject and say why.
+
+This use case computes in its body every value it returns, uses or publishes that the port does not bring, and reads through the ports what it needs for that. Those `reads` go in the def. A field the L4 says comes from the platform is returned as the port gives it. A required field that nobody brings takes the `default` the L4 gives. Say how in `rules`, under the L4 rule id or the subject of the note.
+
+When one part of the answer cannot be given and the rest is useful, return the rest, make that part `required: false` and leave it absent. Write a gap only when the whole operation cannot be done, with an `errors` entry whose `code` is the gap name and whose `category` is `unavailable`.
+
+The route needs say what the route asks for. They do not say whether the L4 is enough.
 
 Every refusal the use case throws has its entry in `errors`: a rule that refuses, a record that is not found or that the actor may not see, an old version. Its `category` is the kind of the refusal: `notFound`, `forbidden`, `ruleViolation` or `conflict` (`unavailable` is the gap). A rule that refuses always has its error.
-
-A field marked derived with no rule in the L4 rules that computes it is returned absent; it is not a gap. A field marked derived with a rule in the L4 rules that computes it does not come in the record the port returns, and no port, adapter or engine fills it: the use case that returns it or uses it applies that rule in its body, and reads, through the ports of the package, the data the rule needs. Those `reads` go in the def. A gap is only a rule of the L4 rules that this operation applies and whose data the L4 does not give.
 
 A value the L4 does not give is absent. It is never zero and never empty.
 
 `output` is never empty.
-
-Decide a gap from the L4 alone. A note in a route need that something is pending in Improve is not a gap by itself. Compute every case the L4 defines; return the gap error only for the case the L4 leaves undefined.
 
 No `input` is an HTTP shape: `page`, `pageSize`, `hasMore`, `offset` or `items`. A list use case that reads a port paged by cursor reads every page of the port, following the cursor until it ends, and returns the whole list. Paging for the client belongs to the route, not to the use case. Neither the input nor the output of the use case carries `page`, `pageSize`, `hasMore` or `offset`. An update takes the `version` of the record it changes, for optimistic concurrency.
 

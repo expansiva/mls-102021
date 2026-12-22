@@ -45,11 +45,24 @@ function facts(): BodyGateFacts {
     ruleIds: ['ticket.open'],
     actorIds: ['Clerk'],
     entityIds: ['Ticket'],
-    derivedPaths: ['details.shelf.stock'],
+    noteSubjects: ['closedShelf'],
     optionalLeaves: {},
     actorPersons: [],
     recordLeaves: {},
     lifecycles: {},
+  };
+}
+
+function note(subject: string, patch: Partial<UsecaseAnswer['notes'][number]> = {}): UsecaseAnswer['notes'][number] {
+  return {
+    subject,
+    l4Names: ['Ticket'],
+    l4Says: 'The L4 says nothing about it.',
+    decided: 'The use case refuses.',
+    ifWrong: 'The person cannot finish and sees the message.',
+    importance: 'must',
+    l4ShouldSay: 'The L4 should give the limit.',
+    ...patch,
   };
 }
 
@@ -63,6 +76,7 @@ function answer(patch: Partial<UsecaseAnswer> = {}): UsecaseAnswer {
     access: [{ actor: 'Clerk', how: 'The clerk comes from the context.' }],
     gaps: [{ name: 'l4Gap.missingShelf', text: 'The shelf limit is not defined.' }],
     errors: [{ code: 'l4Gap.missingShelf', category: 'unavailable', defaultTextEn: 'The shelf limit is missing.' }],
+    notes: [note('missingShelf')],
     ...patch,
   };
 }
@@ -133,12 +147,54 @@ test('(e) accepts a gap with an unavailable error and refuses a bad name', () =>
   assert.ok(checkUsecaseBody(facts(), bad).some(line => line.includes('is not l4Gap')));
 });
 
-test('(f) refuses a required input named after a derived path or its last segment', () => {
-  assert.deepEqual(checkUsecaseBody(facts(), answer()), []);
+test('d1_528 s1: a required input named after a calculated field passes', () => {
   const full = answer({ input: [{ name: 'details.shelf.stock', type: 'number', required: true }] });
-  assert.ok(checkUsecaseBody(facts(), full).some(line => line.includes('derived field')));
+  assert.deepEqual(checkUsecaseBody(facts(), full), []);
   const leaf = answer({ input: [{ name: 'stock', type: 'number', required: true }] });
-  assert.ok(checkUsecaseBody(facts(), leaf).some(line => line.includes('derived field')));
+  assert.deepEqual(checkUsecaseBody(facts(), leaf), []);
+});
+
+test('d1_528 s1: a rule is a rule id of the L4 or the subject of a note of the answer or of the notebook', () => {
+  for (const rule of ['ticket.open', 'missingShelf', 'closedShelf']) {
+    assert.deepEqual(checkUsecaseBody(facts(), answer({ rules: [{ rule, how: 'Applied here.' }] })), [], rule);
+  }
+  assert.deepEqual(checkUsecaseBody(facts(), answer({ rules: [{ rule: 'openShelf', how: 'Applied here.' }] })), [
+    'rules openShelf is not a rule id or the subject of a note',
+  ]);
+});
+
+test('d1_528 s1: a note subject is camelCase', () => {
+  assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf'), note('dueDate2')] })), []);
+  for (const subject of ['', 'DueDate', 'due date', 'due_date']) {
+    assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf'), note(subject)] })), [
+      `notes ${subject} subject is not camelCase`,
+    ]);
+  }
+});
+
+test('d1_528 s1: a note subject is not repeated in the answer, and may repeat one of the notebook', () => {
+  assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf'), note('closedShelf')] })), []);
+  assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf'), note('missingShelf')] })), [
+    'notes subject missingShelf is repeated',
+  ]);
+});
+
+test('d1_528 s1: a note says what was decided', () => {
+  assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf', { importance: 'none', l4ShouldSay: '' })] })), []);
+  assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf', { decided: '  ' })] })), [
+    'notes missingShelf decided is empty',
+  ]);
+});
+
+test('d1_528 s1: a gap is named after a note of the answer or of the notebook', () => {
+  const gap = (subject: string, notes: UsecaseAnswer['notes']): string[] => checkUsecaseBody(facts(), answer({
+    notes,
+    gaps: [{ name: `l4Gap.${subject}`, text: 'The limit is not defined.' }],
+    errors: [{ code: `l4Gap.${subject}`, category: 'unavailable', defaultTextEn: 'The limit is missing.' }],
+  }));
+  assert.deepEqual(gap('missingShelf', [note('missingShelf')]), []);
+  assert.deepEqual(gap('closedShelf', []), []);
+  assert.deepEqual(gap('openShelf', [note('missingShelf')]), ['gaps l4Gap.openShelf is not l4Gap.<subject> of a note']);
 });
 
 test('(a) accepts a literal or a union member with or without quotes and refuses any other value', () => {
@@ -177,6 +233,7 @@ test('normalizeUsecaseBody quotes only literal and union args', () => {
   assert.equal(normalized.access, body.access);
   assert.equal(normalized.gaps, body.gaps);
   assert.equal(normalized.errors, body.errors);
+  assert.equal(normalized.notes, body.notes);
   assert.deepEqual(body.reads[0].args, ['ownerId', 'parentId', 'Active', 'a note']);
 });
 
@@ -229,14 +286,19 @@ test('normalizeUsecaseBody clears required on optional leaves of entities the us
   assert.equal(normalized.output[3].required, true);
 });
 
-test('the body prompt states the s7a rules and the L4 gap rule, and not output required false', () => {
+test('the body prompt states the s7a rules and the d1_528 rules, and not output required false', () => {
   const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'promptStageUsecaseBody.md'), 'utf8');
-  assert.match(prompt, /A field marked derived with no rule in the L4 rules that computes it is returned absent/u);
+  assert.match(prompt, /What the L4 says, in any place, you follow/u);
+  assert.match(prompt, /Every choice you make goes in `notes`, one item for each matter/u);
+  assert.match(prompt, /`notes` is about what the L4 says\. Something a port cannot do is a limit of the platform, and it is not a note\.\n\n`notebook`/u);
+  assert.match(prompt, /`notebook` has what the use cases before this one decided/u);
+  assert.match(prompt, /This use case computes in its body every value it returns, uses or publishes that the port does not bring/u);
+  assert.match(prompt, /Write a gap only when the whole operation cannot be done, with an `errors` entry whose `code` is the gap name and whose `category` is `unavailable`\./u);
+  assert.match(prompt, /They do not say whether the L4 is enough/u);
+  assert.match(prompt, /A value the L4 does not give is absent\. It is never zero and never empty\./u);
+  assert.doesNotMatch(prompt, /When the L4 does not say how to calculate a value|A field marked derived|Decide a gap|`improve`/u);
   assert.match(prompt, /A param typed as a literal or as a union of literals receives one of its members/u);
   assert.match(prompt, /`output` is never empty/u);
-  assert.match(prompt, /Decide a gap from the L4 alone/u);
-  assert.match(prompt, /A note in a route need that something is pending in Improve is not a gap by itself/u);
-  assert.match(prompt, /return the gap error only for the case the L4 leaves undefined/u);
   assert.match(prompt, /The code adds `actor` \(the session actor\) to the input of every use case that has `access`/u);
   assert.match(prompt, /reads the actor at `input\.actor`/u);
   assert.equal(prompt.includes('A derived field in `output` is `required: false`'), false);
@@ -365,6 +427,25 @@ test('parseUsecaseAnswer reads the host payload, a direct object and a JSON stri
   assert.throws(() => parseUsecaseAnswer([{ type: 'flexible', result: { toolName: 'other', arguments: body } }]), /expected tool/);
   const { input: _input, ...rest } = body;
   assert.throws(() => parseUsecaseAnswer(rest), /requires input/);
+});
+
+test('d1_528 s1: the answer reads the notes, and refuses one of the wrong shape', () => {
+  const body = answer({ notes: [note('missingShelf'), note('dueDate', { l4Names: [], importance: 'none', l4ShouldSay: '' })] });
+  assert.deepEqual(parseUsecaseAnswer(body).notes, body.notes);
+  const { notes: _notes, ...without } = body;
+  assert.throws(() => parseUsecaseAnswer(without), /requires notes/u);
+  const bad = { ...body, notes: [{ ...note('missingShelf'), l4Names: 'Ticket' }] };
+  assert.throws(() => parseUsecaseAnswer(bad), /notes 0 l4Names must be an array of strings/u);
+});
+
+test('d1_528 s1: the schema requires the notes, with the items in the order of the notebook', () => {
+  assert.ok((WRITE_STAGE_USECASE_PARAMETERS.required as readonly string[]).includes('notes'));
+  const item = WRITE_STAGE_USECASE_PARAMETERS.properties.notes.items;
+  const keys = ['subject', 'l4Names', 'l4Says', 'decided', 'ifWrong', 'importance', 'l4ShouldSay'];
+  assert.deepEqual(Object.keys(item.properties), keys);
+  assert.deepEqual([...item.required], keys);
+  assert.deepEqual([...item.properties.importance.enum], ['must', 'should', 'could', 'none']);
+  assert.doesNotMatch(WRITE_STAGE_USECASE_PARAMETERS.properties.rules.items.properties.how.description, /derived field/u);
 });
 
 test('the tool schema is strict at every object', () => {

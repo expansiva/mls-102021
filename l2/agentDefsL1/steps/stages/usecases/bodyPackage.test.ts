@@ -34,6 +34,10 @@ function input(): BodyPackageInput {
       source('l4/shelf/access.defs.ts', {
         actors: [{ actorId: 'clerk', description: 'The clerk.' }],
       }),
+      source('l4/shelf/module.defs.ts', { moduleName: 'shelf', sourcePrompt: 'MARK_REQUEST' }),
+      source('l4/shelf/journeys/index.defs.ts', { journeys: [{ journeyId: 'restock', title: 'MARK_JOURNEY_INDEX' }] }),
+      source('l4/shelf/journeys/restock.defs.ts', { journeyId: 'restock', business: { goal: 'MARK_JOURNEY_TEXT' } }),
+      source('l4/shelf/integration.defs.ts', { outbound: [{ id: 'binRestocked', description: 'MARK_INTEGRATION' }] }),
       source('l4/shelf/improve.defs.ts', {
         reports: [{ title: 'MARK_REPORT_HIDDEN', motivation: 'MARK_REPORT_MOTIVE' }],
         suggestions: [
@@ -82,27 +86,50 @@ function input(): BodyPackageInput {
   };
 }
 
-void test('d1_496 s5: a suggestion recorded on another L4 id is left out, even a must, and without an id every open one enters', () => {
-  const pkg = input();
-  const improve = pkg.l4Files.find(file => file.path.endsWith('improve.defs.ts'));
-  if (!improve) throw new Error('missing improve');
-  improve.text = wrap('definition', {
-    suggestions: [
-      { status: 'proposed', title: 'MARK_CURRENT', priority: 'should', motivation: 'Still open.', baseRevision: 'base-bbbb' },
-      { status: 'proposed', title: 'MARK_OLDER', priority: 'must', motivation: 'Maybe solved.', baseRevision: 'base-aaaa' },
+function notebookNote(subject: string, where: string): NonNullable<BodyPackageInput['notebook']>[number] {
+  return {
+    subject,
+    where,
+    l4Names: ['Ticket'],
+    l4Says: `MARK_SAYS_${subject}`,
+    decided: `MARK_DECIDED_${subject}`,
+    ifWrong: 'MARK_IF_WRONG',
+    importance: 'should',
+    l4ShouldSay: 'MARK_SHOULD_SAY',
+  };
+}
+
+void test('d1_528 s1: the package shows the request, the journeys, the integration and the notebook of the other units', () => {
+  const pkg: BodyPackageInput = {
+    ...input(),
+    notebook: [
+      notebookNote('binOwner', 'auditBin'),
+      notebookNote('ownCase', 'restockBin'),
+      { ...notebookNote('titleColumn', 'table:Ticket'), l4Says: 'Nothing\nat all.' },
     ],
-  });
-  pkg.l4Revision = 'base-bbbb';
+  };
   const text = renderBodyPackage(pkg);
-  assert.match(text, /MARK_CURRENT \| should \| Still open\./u);
-  assert.equal(text.includes('MARK_OLDER'), false);
-  pkg.l4Revision = '';
-  const all = renderBodyPackage(pkg);
-  assert.match(all, /MARK_CURRENT \| should \| Still open\./u);
-  assert.match(all, /MARK_OLDER \| must \| Maybe solved\./u);
+  assert.match(text, /\n\nrequest\nMARK_REQUEST\n\n/u);
+  assert.match(text, /\n\njourneys\n[^]*MARK_JOURNEY_TEXT[^]*\n\nintegration\n[^]*MARK_INTEGRATION/u);
+  assert.equal(text.includes('MARK_JOURNEY_INDEX'), false);
+  assert.match(text, /\n\nnotebook\nbinOwner \| auditBin \| MARK_SAYS_binOwner \| MARK_DECIDED_binOwner \| should\ntitleColumn \| table:Ticket \| Nothing at all\. \| MARK_DECIDED_titleColumn \| should\n\n/u);
+  assert.equal(text.includes('ownCase'), false);
+  assert.equal(text.includes('MARK_IF_WRONG'), false);
+  assert.equal(text.includes('MARK_SHOULD_SAY'), false);
+  assert.deepEqual(bodyGateFacts(pkg).noteSubjects, ['binOwner', 'titleColumn']);
 });
 
-void test('d1_491 s4b: the package shows the L4 text, the lean model and only open suggestions', () => {
+void test('d1_528 s1: without notes the notebook section is empty, and no Improve suggestion enters', () => {
+  for (const pkg of [input(), { ...input(), notebook: [] }]) {
+    const text = renderBodyPackage(pkg);
+    assert.match(text, /\n\nnotebook\n\nothers\n/u);
+    assert.equal(/^improve$/mu.test(text), false);
+    assert.equal(text.includes('MARK_SUGGESTION'), false);
+    assert.deepEqual(bodyGateFacts(pkg).noteSubjects, []);
+  }
+});
+
+void test('d1_491 s4b: the package shows the L4 text and the lean model', () => {
   const text = renderBodyPackage(input());
   assert.match(text, /^usecase\nrestockBin \| The clerk restocks a bin\./u);
   assert.match(text, /MARK_ENTITY_TICKET/u);
@@ -113,8 +140,6 @@ void test('d1_491 s4b: the package shows the L4 text, the lean model and only op
   assert.match(text, /id writtenBy=system/u);
   assert.match(text, /details\.age derived/u);
   assert.match(text, /TicketPort\nlocate_byOwner\(owner: string, note\?: string\) -> Row\[\]\nwriteFields=\[details\.title\]\nnullable=\[details\.title\]/u);
-  assert.match(text, /MARK_SUGGESTION_OPEN \| must \| The title is missing\./u);
-  assert.equal(text.includes('MARK_SUGGESTION_CLOSED'), false);
   assert.equal(text.includes('MARK_REPORT_HIDDEN'), false);
   assert.equal(text.includes('MARK_REPORT_MOTIVE'), false);
   assert.match(text, /auditBin \| The clerk audits a bin\./u);
@@ -122,7 +147,6 @@ void test('d1_491 s4b: the package shows the L4 text, the lean model and only op
   assert.deepEqual(facts.entityIds, ['Ticket']);
   assert.deepEqual(facts.ruleIds, ['titlePresent']);
   assert.deepEqual(facts.actorIds, ['clerk']);
-  assert.deepEqual(facts.derivedPaths, ['details.age']);
   assert.equal(facts.ports.length, 1);
   assert.equal(facts.ports[0].port, 'TicketPort');
   assert.equal(facts.ports[0].function, 'locate_byOwner');
@@ -200,14 +224,16 @@ void test('d1_491 s4b: the frota package loads five entities and the six port fi
   assert.equal(portFiles.length, 6);
   assert.match(text, /Veiculo storage=mdm/u);
   assert.match(text, /locate_byName\(name: string\) -> Row\[\]/u);
-  assert.match(text, /l4Gap\.veiculoAlemKmProximaPreventiva \| must \|/u);
-  assert.equal(text.includes('Base da última preventiva e próximo vencimento no plano'), false);
+  assert.equal(text.includes('l4Gap.veiculoAlemKmProximaPreventiva'), false);
+  assert.match(text, /\n\nrequest\nmanutencaoFrota, português\./u);
+  assert.match(text, /\n\njourneys\n[^]*"journeyId": "registrarAbastecimento"/u);
+  assert.equal(text.includes('manutencaoFrotaJourneyIndex'), false);
+  assert.match(text, /\n\nintegration\n[^]*manutencaoFrotaIntegration/u);
   const facts = bodyGateFacts(pkg);
   assert.equal(facts.entityIds.length, 5);
   assert.equal(new Set(facts.ports.map(port => port.port)).size, 5);
   assert.equal(facts.actorIds.length > 0, true);
   assert.equal(facts.ruleIds.length > 0, true);
-  assert.equal(facts.derivedPaths.length > 0, true);
 });
 
 void test('d1_519 g2: the package has a current section only when the accepted def of the use case exists', () => {

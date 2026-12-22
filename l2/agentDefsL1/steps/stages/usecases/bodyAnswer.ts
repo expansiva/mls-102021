@@ -1,5 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.ts" enhancement="_blank"/>
 
+import type { ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
+
 /** Written on the def by the code. The model does not send it. */
 export const USECASE_SCHEMA = '2026-12-17-l1-usecase-v2';
 
@@ -9,6 +11,8 @@ export const WRITE_STAGE_USECASE = 'writeStageUsecase';
 export const CATEGORIES = ['notFound', 'conflict', 'forbidden', 'ruleViolation', 'unavailable'] as const;
 
 export type UsecaseCategory = (typeof CATEGORIES)[number];
+
+const IMPORTANCES: readonly ImproveNoteDraft['importance'][] = ['must', 'should', 'could', 'none'];
 
 const fieldSchema = {
   type: 'object',
@@ -30,11 +34,26 @@ const describedField = {
   },
 };
 
+const noteSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['subject', 'l4Names', 'l4Says', 'decided', 'ifWrong', 'importance', 'l4ShouldSay'],
+  properties: {
+    subject: { type: 'string', description: 'Short camelCase English name of the matter. One item for each matter.' },
+    l4Names: { type: 'array', description: 'L4 entities, fields, rules or journeys the note is about. [] when there is none.', items: { type: 'string' } },
+    l4Says: { type: 'string', description: 'What the L4 says about it and where, or that it says nothing.' },
+    decided: { type: 'string', description: 'What this use case does about it, clear enough for the next use case to do the same. When it could not be done, say so.' },
+    ifWrong: { type: 'string', description: 'What happens to the person using the module if this is not what they wanted, and whether they would notice.' },
+    importance: { type: 'string', enum: [...IMPORTANCES], description: 'How much the L4 needs to change, judged against what the user asked for in `request` and not against every module that could exist. must: something the user asked for does not work, or gives a wrong result. should: it works, and the user will probably ask to change it. could: everything the user asked for works and is right, even if a stored value could be better; the change only helps a case the user did not ask for. none: noted only to keep the use cases equal.' },
+    l4ShouldSay: { type: 'string', description: 'One sentence with what the L4 should say. Empty when importance is none.' },
+  } satisfies Record<keyof ImproveNoteDraft, object>,
+} as const;
+
 /** Strict tool parameters. Every property is required. An empty list is `[]`. */
 export const WRITE_STAGE_USECASE_PARAMETERS = {
   type: 'object',
   additionalProperties: false,
-  required: ['input', 'output', 'reads', 'writes', 'rules', 'access', 'gaps', 'errors'],
+  required: ['input', 'output', 'reads', 'writes', 'rules', 'access', 'gaps', 'errors', 'notes'],
   properties: {
     input: { type: 'array', description: 'Fields the use case receives. They become the <Name>Input type.', items: describedField },
     output: { type: 'array', description: 'Fields the use case returns, never empty. They become the <Name>Output type.', items: describedField },
@@ -69,14 +88,14 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
     },
     rules: {
       type: 'array',
-      description: "L4 rules this operation applies. The body's JSDoc must cite each one.",
+      description: "L4 rules this operation applies, and the matters of the notes it follows. The body's JSDoc must cite each one.",
       items: {
         type: 'object',
         additionalProperties: false,
         required: ['rule', 'how'],
         properties: {
-          rule: { type: 'string', description: 'Rule id from the L4 rules.' },
-          how: { type: 'string', description: 'English prose: how this operation applies the rule. A derived field whose rule is in the L4 is not filled by any port, adapter or engine: this operation computes it in the body from the data the rule needs, read through the ports it lists in `reads`. A data scope of a grant narrower than the organization is applied here: the body compares the owner of each record with input.actor.mdmId. No port, route or session scope applies it.' },
+          rule: { type: 'string', description: 'Rule id from the L4 rules, or the subject of a note.' },
+          how: { type: 'string', description: 'English prose: how this operation applies the rule. A data scope of a grant narrower than the organization is applied here: the body compares the owner of each record with input.actor.mdmId. No port, route or session scope applies it.' },
         },
       },
     },
@@ -95,7 +114,7 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
     },
     gaps: {
       type: 'array',
-      description: 'Values the L4 does not say how to calculate. The body throws the matching error and returns nothing.',
+      description: 'Only when the whole operation cannot be done. The body throws the matching error and returns nothing. The name is l4Gap.<subject> of the note that explains it.',
       items: {
         type: 'object',
         additionalProperties: false,
@@ -119,6 +138,11 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
           defaultTextEn: { type: 'string', description: 'English message of the error.' },
         },
       },
+    },
+    notes: {
+      type: 'array',
+      description: 'Every choice this use case made that the L4 does not settle, and every place where the L4 goes against the request. The next use cases follow them.',
+      items: noteSchema,
     },
   },
 } as const;
@@ -164,7 +188,7 @@ export interface UsecaseError {
   defaultTextEn: string;
 }
 
-/** The eight fields the model decides. Derived fields stay out of this object. */
+/** The nine fields the model decides. What the code derives stays out of this object. */
 export interface UsecaseAnswer {
   input: UsecaseField[];
   output: UsecaseField[];
@@ -174,9 +198,11 @@ export interface UsecaseAnswer {
   access: UsecaseAccess[];
   gaps: UsecaseGap[];
   errors: UsecaseError[];
+  /** Choices for the layer notebook. They do not go into the def. */
+  notes: ImproveNoteDraft[];
 }
 
-const ANSWER_KEYS = ['input', 'output', 'reads', 'writes', 'rules', 'access', 'gaps', 'errors'] as const;
+const ANSWER_KEYS = ['input', 'output', 'reads', 'writes', 'rules', 'access', 'gaps', 'errors', 'notes'] as const;
 
 /** The host puts the tool call in `interaction.payload[0]`. */
 export function parseUsecaseAnswer(payload: unknown): UsecaseAnswer {
@@ -208,6 +234,7 @@ export function parseUsecaseAnswer(payload: unknown): UsecaseAnswer {
     access: readAccess(row.access),
     gaps: readGaps(row.gaps),
     errors: readErrors(row.errors),
+    notes: readNotes(row.notes),
   };
 }
 
@@ -287,6 +314,30 @@ function readErrors(value: unknown): UsecaseError[] {
     if (typeof row.category !== 'string') throw new Error(`errors ${index} category must be a string`);
     if (typeof row.defaultTextEn !== 'string') throw new Error(`errors ${index} defaultTextEn must be a string`);
     return { code: row.code, category: row.category, defaultTextEn: row.defaultTextEn };
+  });
+}
+
+function readNotes(value: unknown): ImproveNoteDraft[] {
+  if (!Array.isArray(value)) throw new Error(`${WRITE_STAGE_USECASE} requires notes`);
+  return value.map((item, index) => {
+    const row = asRecord(item, `notes ${index}`);
+    if (typeof row.subject !== 'string') throw new Error(`notes ${index} subject must be a string`);
+    if (!stringList(row.l4Names)) throw new Error(`notes ${index} l4Names must be an array of strings`);
+    if (typeof row.l4Says !== 'string') throw new Error(`notes ${index} l4Says must be a string`);
+    if (typeof row.decided !== 'string') throw new Error(`notes ${index} decided must be a string`);
+    if (typeof row.ifWrong !== 'string') throw new Error(`notes ${index} ifWrong must be a string`);
+    if (typeof row.importance !== 'string') throw new Error(`notes ${index} importance must be a string`);
+    if (typeof row.l4ShouldSay !== 'string') throw new Error(`notes ${index} l4ShouldSay must be a string`);
+    return {
+      subject: row.subject,
+      l4Names: row.l4Names,
+      l4Says: row.l4Says,
+      decided: row.decided,
+      ifWrong: row.ifWrong,
+      // The strict tool schema limits the value; the notebook refuses any other and reports it.
+      importance: row.importance as ImproveNoteDraft['importance'],
+      l4ShouldSay: row.l4ShouldSay,
+    };
   });
 }
 

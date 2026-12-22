@@ -13,7 +13,7 @@ import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoi
 import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
-import { afterStageCases, beforeStageCases, CASES_COST_LIMIT, canonicalRedoCases, improveReadNote, runCasesStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js';
+import { afterStageCases, beforeStageCases, CASES_COST_LIMIT, canonicalRedoCases, runCasesStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js';
 import type { UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { emptyImproveArtifact, improveSuggestionIdForReport } from '/_102035_/l2/solution/improve/model.js';
 import type { ImproveArtifact, ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
@@ -259,6 +259,7 @@ function bodyAnswer(): UsecaseAnswer {
     access: [{ actor: 'clerk', how: 'The clerk comes from the context.' }],
     gaps: [{ name: 'l4Gap.shelfLimit', text: 'The shelf limit is not defined.' }],
     errors: [{ code: 'l4Gap.shelfLimit', category: 'unavailable', defaultTextEn: 'The shelf limit is missing.' }],
+    notes: [{ subject: 'shelfLimit', l4Names: [], l4Says: 'Nothing.', decided: 'The use case refuses.', ifWrong: 'The bin is not restocked.', importance: 'must', l4ShouldSay: 'The L4 should give the shelf limit.' }],
   };
 }
 
@@ -612,42 +613,6 @@ void test('d1_510 s3: a thrown Improve writer leaves stage 4 without the file ou
     useEndpointImproveWriter(null);
     useEndpointImproveReader(null);
     useRevisionReader(null);
-  }
-});
-
-void test('a failed L4 id read leaves every suggestion unmarked and notes stage4', async () => {
-  const { files } = installStudio();
-  const made = controllers();
-  seedWorld(files, made[0]?.text ?? '');
-  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'improve', extension: '.defs.ts' }, l4Text('improve.defs.ts', {
-    suggestions: [
-      { status: 'proposed', title: 'MARK_OLDER', priority: 'must', motivation: 'Maybe solved.', baseRevision: 'base-aaaa' },
-      { status: 'proposed', title: 'MARK_CURRENT', priority: 'should', motivation: 'Still open.', baseRevision: 'base-bbbb' },
-    ],
-  }));
-  seedAcceptedList(files, ['restock', 'audit']);
-  useRevisionReader(async () => { throw new Error('revision unreadable'); });
-  useEndpointImproveReader(async () => emptyImproveArtifact(MODULE));
-  useEndpointImproveWriter(async () => []);
-  try {
-    const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list'] });
-    const ready = await beforeStageCases(context(), parentOf(context()), opened.modelStep as mls.msg.AIAgentStep, 1);
-    const prompt = (ready[0] as { humanPrompt?: string }).humanPrompt ?? '';
-    // The read of the id failed: every open suggestion enters, and the reason is in the notes.
-    assert.match(prompt, /MARK_OLDER \| must \| Maybe solved\./u);
-    assert.match(prompt, /MARK_CURRENT \| should \| Still open\./u);
-    assert.match(reportFile(files).notes?.join('\n') ?? '', /the current L4 revision could not be read: revision unreadable/u);
-    // The round report says it too: a field in stage4.json and the line of the trace.
-    const unread = (reportFile(files) as { improveRead?: { ok: false; reason: string } }).improveRead;
-    assert.equal(unread?.ok, false);
-    assert.match(unread?.reason ?? '', /the current L4 revision could not be read: revision unreadable/u);
-    assert.match(improveReadNote({ improveRead: unread }), /^ Improve: the current L4 revision could not be read: revision unreadable; every open suggestion entered the packages\.$/u);
-    assert.equal(improveReadNote({}), '');
-    assert.equal(BODY_PROMPT.includes('recorded on an older L4'), false);
-  } finally {
-    useRevisionReader(null);
-    useEndpointImproveReader(null);
-    useEndpointImproveWriter(null);
   }
 });
 
