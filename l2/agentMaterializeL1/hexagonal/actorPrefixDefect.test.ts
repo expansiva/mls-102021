@@ -1,12 +1,12 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/actorPrefixDefect.test.ts" enhancement="_blank"/>
 
-// d1_511: the generated route is imported, not copied. The route passes the actor it verified (input.actor), so the holder of the role gets past the role check of the use case.
+// d1_511: the generated route runs as written; one of the two modules is read from a frozen copy (fixtures/comprasCopy). The route passes the actor it verified (input.actor), so the holder of the role gets past the role check of the use case.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { AppError, type IRequestEnvelope } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
-import { compras_painel_compras_autorizarSolicitacao } from '/_102047_/l1/compras/layer_1_external/http_controllers/painel_compras.js';
+import { compras_painel_compras_autorizarSolicitacao } from '/_102021_/l2/agentMaterializeL1/fixtures/comprasCopy/l1/compras/layer_1_external/http_controllers/painel_compras.js';
 import { manutencaoFrota_cadastro_veiculos_cadastrarVeiculo } from '/_102047_/l1/manutencaoFrota/layer_1_external/http_controllers/cadastro_veiculos.js';
 
 function envelope(authorities: string[], params: Record<string, unknown>): IRequestEnvelope {

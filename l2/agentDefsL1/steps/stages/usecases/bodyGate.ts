@@ -1,5 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.ts" enhancement="_blank"/>
 
+import ts from 'typescript';
+
 import type { UsecaseAnswer, UsecaseRead, UsecaseWrite } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { readOutputTypes } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/outputTypes.js';
 
@@ -48,10 +50,15 @@ const SCALAR = new Set(['string', 'number', 'boolean']);
 const HTTP_INPUT = new Set(['page', 'pageSize', 'hasMore', 'offset', 'items']);
 const GAP_NAME = /^l4Gap\.[a-z][A-Za-z0-9]*$/u;
 const NOTE_SUBJECT = /^[a-z][A-Za-z0-9]*$/u;
+/** A letter or combining mark outside ASCII. The texts of a def are English. Punctuation and symbols pass. */
+const ACCENTED = /(?![A-Za-z])[\p{L}\p{M}]/u;
 
 /** Empty list means the answer is accepted. One line per violation. */
 export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer, usecase: string): string[] {
   const errors: string[] = [...readOutputTypes(answer.output, usecase, facts.entityIds).errors];
+  for (const comment of commentsOf(answer.output)) {
+    if (ACCENTED.test(comment)) errors.push(`output comment is not in English (accented letter): ${comment.replace(/\s+/gu, ' ')}`);
+  }
   for (const read of answer.reads) checkRead(facts, read, errors);
   for (const write of answer.writes) checkWrite(facts, write, errors);
   checkUnique(answer.rules.map(item => item.rule), 'rules', 'rule', errors);
@@ -68,10 +75,12 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer, us
       errors.push(`rules ${rule.rule} is not a rule id or the subject of a note`);
     }
     if (rule.how.trim() === '') errors.push(`rules ${rule.rule} how is empty`);
+    if (ACCENTED.test(rule.how)) errors.push(`rules ${rule.rule} how is not in English (accented letter)`);
   }
   for (const access of answer.access) {
     if (!facts.actorIds.includes(access.actor)) errors.push(`access ${access.actor} is not an actor id`);
     if (access.how.trim() === '') errors.push(`access ${access.actor} how is empty`);
+    if (ACCENTED.test(access.how)) errors.push(`access ${access.actor} how is not in English (accented letter)`);
   }
   checkRouteActors(facts, answer, errors);
   for (const field of answer.input) checkType(facts, field.name, field.type, errors);
@@ -89,6 +98,16 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer, us
     seenCode.add(error.code);
   }
   return errors;
+}
+
+/** The comments of a TypeScript text. A string literal is not a comment. */
+function commentsOf(text: string): string[] {
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, text);
+  const comments: string[] = [];
+  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+    if (token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia) comments.push(scanner.getTokenText());
+  }
+  return comments;
 }
 
 /** Every actor of every route served is in `access`. Only presence: the `how` prose is not read. */
@@ -148,10 +167,18 @@ function checkType(facts: BodyGateFacts, name: string, type: string, errors: str
   const normalized = type.replace(/\s+/gu, ' ').trim();
   const base = normalized.endsWith(' | null') ? normalized.slice(0, -' | null'.length) : normalized;
   if (SCALAR.has(base)) return;
+  if (isLiteralUnion(normalized)) return;
   const entity = base.endsWith('[]') ? base.slice(0, -2) : base;
   if (!facts.entityIds.includes(entity)) {
-    errors.push(`type ${name}: ${type} is not a scalar or an entity`);
+    errors.push(`type ${name}: ${type} is not a scalar, an entity or a union of literals`);
   }
+}
+
+/** Quoted literals joined by `|`, with or without `null`. */
+function isLiteralUnion(type: string): boolean {
+  const parts = type.split('|').map(part => part.trim());
+  const literals = parts.filter(part => part !== 'null');
+  return literals.length > 0 && literals.every(part => /^"[^"]*"$/u.test(part));
 }
 
 function checkGap(answer: UsecaseAnswer, subjects: readonly string[], name: string, text: string, errors: string[]): void {

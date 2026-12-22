@@ -131,6 +131,27 @@ void test('d1_528 s1: without notes the notebook section is empty, and no Improv
   }
 });
 
+void test('d1_530 s1b: a port param with a default shows it in the package', () => {
+  const given = input();
+  given.portFiles = [source('l1/shelf/layer_2_application/ports/TicketPort.defs.ts', {
+    artifactType: 'l1Port',
+    artifactId: 'TicketPort',
+    data: {
+      entity: 'Ticket',
+      functions: [{
+        name: 'locate_byColumn',
+        params: [
+          { name: 'where', type: 'string' },
+          { name: 'limit', type: 'number', optional: true, default: 20 },
+          { name: 'offset', type: 'number', optional: true },
+        ],
+        returns: 'Row[]',
+      }],
+    },
+  })];
+  assert.match(renderBodyPackage(given), /locate_byColumn\(where: string, limit\?: number = 20, offset\?: number\) -> Row\[\]/u);
+});
+
 void test('d1_491 s4b: the package shows the L4 text and the lean model', () => {
   const text = renderBodyPackage(input());
   assert.match(text, /^usecase\nrestockBin \| The clerk restocks a bin\./u);

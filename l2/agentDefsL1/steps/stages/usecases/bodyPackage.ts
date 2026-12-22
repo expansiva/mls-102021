@@ -44,6 +44,8 @@ interface PortParamRow {
   name: string;
   type: string;
   optional?: boolean;
+  /** Value the port takes when the param is left out. */
+  default?: string | number | boolean;
 }
 
 interface PortFunctionRow {
@@ -171,7 +173,7 @@ function portRows(files: BodySourceFile[]): Array<{ artifactId: string; entity: 
     if (!loaded) continue;
     const lines = [loaded.artifactId];
     for (const fn of loaded.functions) {
-      const params = fn.params.map(param => `${param.name}${param.optional === true ? '?' : ''}: ${param.type}`).join(', ');
+      const params = fn.params.map(paramText).join(', ');
       lines.push(`${fn.name}(${params}) -> ${fn.returns}`);
       if (fn.writeFields) lines.push(`writeFields=[${fn.writeFields.join(', ')}]`);
       if (fn.nullable) lines.push(`nullable=[${fn.nullable.join(', ')}]`);
@@ -180,6 +182,11 @@ function portRows(files: BodySourceFile[]): Array<{ artifactId: string; entity: 
   }
   rows.sort((a, b) => a.artifactId.localeCompare(b.artifactId, 'en'));
   return rows;
+}
+
+function paramText(param: PortParamRow): string {
+  const preset = param.default === undefined ? '' : ` = ${JSON.stringify(param.default)}`;
+  return `${param.name}${param.optional === true ? '?' : ''}: ${param.type}${preset}`;
 }
 
 function loadPort(file: BodySourceFile): PortDefRow | undefined {
@@ -197,6 +204,7 @@ function loadPort(file: BodySourceFile): PortDefRow | undefined {
         type: requiredString(row, 'type', file.path),
       };
       if (row.optional === true) parsed.optional = true;
+      if (typeof row.default === 'string' || typeof row.default === 'number' || typeof row.default === 'boolean') parsed.default = row.default;
       return parsed;
     });
     const out: PortFunctionRow = {

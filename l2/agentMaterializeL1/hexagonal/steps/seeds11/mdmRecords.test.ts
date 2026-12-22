@@ -230,9 +230,11 @@ void test('d1_510 s5: an actor personEntity fills the record link, and each acto
 });
 
 const REAL = fileURLToPath(new URL('../../../../../../mls-102047', import.meta.url));
+/** Frozen copy of one module: the real one is rebuilt at any time. */
+const COPY = fileURLToPath(new URL('../../../fixtures/comprasCopy', import.meta.url));
 
 function realText(rel: string): string {
-  return readFileSync(`${REAL}/${rel}`, 'utf8');
+  return readFileSync(`${/^l[14]\/compras\//u.test(rel) ? COPY : REAL}/${rel}`, 'utf8');
 }
 
 function fieldMapOf(rel: string): StoredFieldMapEntry[] {

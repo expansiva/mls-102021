@@ -9,6 +9,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const base = fileURLToPath(new URL('../../../../../../', import.meta.url));
+/** Frozen copy of one module: the real one is rebuilt at any time. */
+const COPY = fileURLToPath(new URL('../../../fixtures/comprasCopy', import.meta.url));
 
 // Persons of the l4 actors sit on the same two tables: Frota +2, Compras +3.
 // The seeds.ts on disk still have only the entity rows, so these counts fail until that file is rewritten.
@@ -41,7 +43,7 @@ function workspaceFor(moduleId: string): string {
     },
   }));
   symlinkSync(join(base, 'mls-102034'), join(root, 'mls-102034'));
-  symlinkSync(join(base, 'mls-102047'), join(root, 'mls-102047'));
+  symlinkSync(moduleId === 'compras' ? COPY : join(base, 'mls-102047'), join(root, 'mls-102047'));
   return root;
 }
 

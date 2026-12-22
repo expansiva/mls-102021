@@ -8,9 +8,15 @@ import { fileURLToPath } from 'node:url';
 import { storedPathOf, type StoredFieldMapEntry, type StoredLeafKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmStoredPath.js';
 
 const REAL = fileURLToPath(new URL('../../../../../mls-102047', import.meta.url));
+/** Frozen copy of one module: the real one is rebuilt at any time. */
+const COPY = fileURLToPath(new URL('../../fixtures/comprasCopy', import.meta.url));
+
+function pathOf(rel: string): string {
+  return `${rel.startsWith('l1/compras/') ? COPY : REAL}/${rel}`;
+}
 
 function fieldMapOf(rel: string): StoredFieldMapEntry[] {
-  const text = readFileSync(`${REAL}/${rel}`, 'utf8');
+  const text = readFileSync(pathOf(rel), 'utf8');
   const start = text.indexOf('"fieldMap"');
   const array = text.indexOf('[', start);
   let depth = 0;
@@ -79,7 +85,7 @@ test('d1_513 e4a: each read in the emitted adapter matches storedPathOf', () => 
   ];
   for (const [defs, sourceRel] of pairs) {
     const map = fieldMapOf(defs);
-    const source = readFileSync(`${REAL}/${sourceRel}`, 'utf8');
+    const source = readFileSync(pathOf(sourceRel), 'utf8');
     const fromMdm = source.slice(source.indexOf('fromMdm'), source.indexOf('toMdmDetails'));
     const fromOf = (local: string): string => {
       if (local.startsWith('extra_')) {

@@ -29,7 +29,7 @@ const describedField = {
   ...fieldSchema,
   properties: {
     name: { ...fieldSchema.properties.name, description: 'Field name. A dotted path makes a nested object.' },
-    type: { ...fieldSchema.properties.type, description: 'string, number, boolean, an entity name, or an entity name followed by [] for a list. A field may end in ` | null`.' },
+    type: { ...fieldSchema.properties.type, description: 'string, number, boolean, an entity name, an entity name followed by [] for a list, or a union of quoted literals (`"open" | "received"`). A field may end in ` | null`.' },
     required: { ...fieldSchema.properties.required, description: 'false makes the field optional in the generated type.' },
   },
 };
@@ -58,7 +58,7 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
     input: { type: 'array', description: 'Fields the use case receives. They become the <Name>Input type.', items: describedField },
     output: {
       type: 'string',
-      description: 'TypeScript of what the use case returns: only `export interface` declarations, the last one named `<useCase>Output`. Prefer the entity itself when it is enough (`orders: Order[]`). When a row carries more than the entity, declare an interface that `extends` it and nest there what belongs to the row: the records it points to, what is calculated for it. When a row is not an entity, declare its own interface. Use the entity names of `models`, the interfaces you declare here, `string`, `number`, `boolean`, `Money` for an amount, literal unions, `null` and `[]`. A field that may be absent takes `?`. Put one short English `/** */` comment on each interface and on each field its name does not explain. No imports.',
+      description: 'TypeScript of what the use case returns: only `export interface` declarations, the last one named `<useCase>Output`. Prefer the entity itself when it is enough (`orders: Order[]`). When a row carries more than the entity, declare an interface that `extends` it and nest there what belongs to the row. A record it points to is a field with the name of that entity in camelCase and the entity itself as type (`product: Product`), never loose fields of it (`productName`). What is calculated for the row is a field of the row. When a row is not an entity, declare its own interface, and the same holds for the records it points to. Use the entity names of `models`, the interfaces you declare here, `string`, `number`, `boolean`, `Money` for an amount, literal unions, `null` and `[]`. A field that may be absent takes `?`. Put one short English `/** */` comment on each interface and on each field its name does not explain. No imports.',
     },
     reads: {
       type: 'array',

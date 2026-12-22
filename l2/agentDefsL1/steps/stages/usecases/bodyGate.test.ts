@@ -137,7 +137,7 @@ test('(d) accepts entity types and refuses an unknown type', () => {
   const ok = answer({ input: [{ name: 'rows', type: 'Ticket[]', required: true }] });
   assert.deepEqual(check(facts(), ok), []);
   const bad = answer({ input: [{ name: 'row', type: 'Shelf', required: true }] });
-  assert.ok(check(facts(), bad).some(line => line.includes('is not a scalar or an entity')));
+  assert.ok(check(facts(), bad).some(line => line.includes('is not a scalar, an entity or a union of literals')));
 });
 
 test('(e) accepts a gap with an unavailable error and refuses a bad name', () => {
@@ -311,10 +311,54 @@ test('d1_512 g2: T | null is accepted on input, and any other union is refused',
   }
   for (const type of ['foo | null', 'null | string', 'string | number', 'string | undefined', 'null']) {
     const refused = check(base, answer({ input: [{ name: 'value', type, required: true }] }));
-    assert.ok(refused.some(line => line.includes('is not a scalar or an entity')), `${type}: ${refused.join('; ')}`);
+    assert.ok(refused.some(line => line.includes('is not a scalar, an entity or a union of literals')), `${type}: ${refused.join('; ')}`);
   }
   const described = WRITE_STAGE_USECASE_PARAMETERS.properties.input.items.properties.type.description;
   assert.match(described, /may end in ` \| null`/u);
+});
+
+test('d1_530 s1b: the output description nests the whole record a row points to', () => {
+  const described = WRITE_STAGE_USECASE_PARAMETERS.properties.output.description;
+  assert.ok(described.includes('declare an interface that `extends` it and nest there what belongs to the row. A record it points to is a field with the name of that entity in camelCase and the entity itself as type (`product: Product`), never loose fields of it (`productName`). What is calculated for the row is a field of the row. '));
+  assert.ok(described.includes('When a row is not an entity, declare its own interface, and the same holds for the records it points to.'));
+});
+
+test('d1_530 s1b: an accented letter is refused in an output comment, in a rule how and in an access how', () => {
+  const commented = (comment: string): string => `export interface loadTicketOutput {\n  ${comment}\n  ticket: Ticket;\n}`;
+  for (const comment of ['/** O chamado do usu\u00e1rio. */', '// situa\u00e7\u00e3o', '/** decomposed: e\u0301 */']) {
+    const refused = check(facts(), answer({ output: commented(comment) }));
+    assert.equal(refused.length, 1, `${comment}: ${refused.join('; ')}`);
+    assert.match(refused[0], /^output comment is not in English \(accented letter\): /u);
+  }
+  assert.deepEqual(check(facts(), answer({ rules: [{ rule: 'ticket.open', how: 'O chamado continua em aten\u00e7\u00e3o.' }] })), [
+    'rules ticket.open how is not in English (accented letter)',
+  ]);
+  assert.deepEqual(check(facts(), answer({ access: [{ actor: 'Clerk', how: 'S\u00f3 o atendente.' }] })), [
+    'access Clerk how is not in English (accented letter)',
+  ]);
+});
+
+test('d1_530 s1b: punctuation, symbols, a literal value and the notebook notes are not checked for accents', () => {
+  const output = "export interface loadTicketOutput {\n  /** Open \u2192 closed \u2014 the \u201ccurrent\u201d one, 10\u00d7. */\n  ticket: Ticket;\n  kind: 'revis\u00e3o';\n}";
+  const body = answer({
+    output,
+    rules: [{ rule: 'ticket.open', how: 'The ticket stays open \u2014 amount \u2265 0.' }],
+    notes: [note('missingShelf', { l4Says: 'The L4 says "situa\u00e7\u00e3o".' })],
+  });
+  assert.deepEqual(check(facts(), body), []);
+});
+
+test('d1_530 s1b: a union of quoted literals is accepted on input, with or without null, and a mixed union is refused', () => {
+  const base = facts();
+  for (const type of ['"open" | "received"', '"open" | "received" | null', 'null | "open" | "received"', '"open"']) {
+    assert.deepEqual(check(base, answer({ input: [{ name: 'value', type, required: false }] })), [], type);
+  }
+  for (const type of ['"open" | string', '"open" | Ticket | null', '"open" | 2', '"open" |']) {
+    const refused = check(base, answer({ input: [{ name: 'value', type, required: false }] }));
+    assert.ok(refused.some(line => line.includes('is not a scalar, an entity or a union of literals')), `${type}: ${refused.join('; ')}`);
+  }
+  const described = WRITE_STAGE_USECASE_PARAMETERS.properties.input.items.properties.type.description;
+  assert.ok(described.includes('a union of quoted literals'));
 });
 
 test('s8 B2: a required input that is an optional leaf of a written entity becomes optional', () => {
