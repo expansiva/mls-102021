@@ -640,10 +640,52 @@ void test('d1_528 s2: the next case gets the note, a redo replaces only its own,
   assert.deepEqual(notebook(files).filter(row => row.where === 'restock').map(row => row.subject), ['binCode']);
   assert.equal(reportFile(files).notes?.includes(conflict), false, 'a matter no longer repeated leaves the report');
 
-  // An accepted answer with no note removes the old ones of the case.
+  // A redone case that answers with no note ends with none.
   const again = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list', 'restock'], redo: ['audit'] });
   await drive(again.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', answerWith([]));
   assert.deepEqual(notebook(files).map(row => row.where), ['restock']);
+});
+
+function seedCaseNotes(files: Record<string, StoredFile>, rows: Array<[where: string, subject: string]>): void {
+  const notes: ImproveNote[] = rows.map(([where, subject], index) => ({ ...note(subject), id: `n${index + 1}`, at: 't', producer: 'agentDefsL1', where, origin: 'model', l4Revision: 'base-1' }));
+  seed(files, NOTEBOOK, `${JSON.stringify({ schemaVersion: IMPROVE_NOTES_SCHEMA_VERSION, moduleName: MODULE, lastId: notes.length, notes })}\n`);
+}
+
+async function seedRedoWorld(): Promise<Record<string, StoredFile>> {
+  const { files } = installStudio();
+  const text = controllers()[0]?.text ?? '';
+  seedWorld(files, text);
+  await seedStage3(files, text);
+  for (const name of ['restock', 'audit']) {
+    seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: name, extension: '.defs.ts' }, defs(`layer_2_application/usecases/${name}.defs.ts`, { name }));
+  }
+  seedAcceptedList(files, []);
+  return files;
+}
+
+void test('d1_528 r1: a redo that ends not generated keeps no old note', async () => {
+  const files = await seedRedoWorld();
+  await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list', 'audit'], redo: ['restock'] });
+  assert.equal(files[fileKey(NOTEBOOK)], undefined, 'nothing to remove writes no notebook');
+
+  seedCaseNotes(files, [['restock', 'restockOld'], ['audit', 'auditOld']]);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list', 'audit'], redo: ['restock'] });
+  const repair = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', refusedBody());
+  const dropped = await drive(nextStep(repair), 'writeStageUsecase', refusedBody());
+  assert.equal(statusOf(dropped), 'completed');
+  assert.equal(reportFile(files).notGenerated?.some(item => item.name === 'restock'), true);
+  assert.deepEqual(notebook(files).map(row => [row.where, row.subject]), [['audit', 'auditOld']]);
+});
+
+void test('d1_528 r1: in a redo of two cases the first does not get the old note of the second, and gets the note of a third', async () => {
+  const files = await seedRedoWorld();
+  seedCaseNotes(files, [['restock', 'restockOld'], ['audit', 'auditOld'], ['keptCase', 'keptMatter']]);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list'], redo: ['restock', 'audit'] });
+  assert.deepEqual(notebook(files).map(row => row.where), ['keptCase']);
+  assert.equal(JSON.parse(String(opened.modelStep?.prompt)).unit, 'restock');
+  const prompt = await humanPromptOf(opened.modelStep as mls.msg.AIAgentStep);
+  assert.match(prompt, /^notebook\nkeptMatter \| keptCase \| Nothing\. \| Decided keptMatter\. \| should$/mu);
+  assert.equal(prompt.includes('auditOld'), false);
 });
 
 void test('d1_528 s2: stage 4 from zero drops the notes of the use cases and keeps the table notes', async () => {

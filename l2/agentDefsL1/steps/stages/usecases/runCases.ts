@@ -183,6 +183,8 @@ async function openRedo(request: StageRunRequest, redo: readonly string[]): Prom
   const report = await readReport(request.project, request.moduleName);
   if (!report?.list) throw new Error(`stage 4 has no accepted list: run /stage ${request.moduleName} 4 reopen`);
   const wanted = new Set(names);
+  // All at once, before any body: a case that ends not generated keeps no old note, and one redone case does not read the old decision of another.
+  await dropNotes(request.project, request.moduleName, where => wanted.has(where));
   const units = report.units.map(row => wanted.has(row.name)
     ? { ...row, calls: 0, attempts: [], gate: 'refused' as const, errors: [] }
     : row);
@@ -454,8 +456,13 @@ async function writeCaseNotes(job: CasesJob, notes: ImproveNoteDraft[]): Promise
 
 /** Stage 4 from zero decides every use case again: their notes leave. The notes of the tables stay. */
 async function dropCaseNotes(project: number, moduleName: string): Promise<void> {
+  await dropNotes(project, moduleName, where => !where.startsWith(TABLE_WHERE));
+}
+
+/** Removes, in one write, the notes of this agent whose `where` leaves. Nothing to remove writes nothing. */
+async function dropNotes(project: number, moduleName: string, leaves: (where: string) => boolean): Promise<void> {
   const wheres = new Set((await readNotebook(project, moduleName))
-    .filter(note => note.producer === NOTES_PRODUCER && !note.where.startsWith(TABLE_WHERE))
+    .filter(note => note.producer === NOTES_PRODUCER && leaves(note.where))
     .map(note => note.where));
   if (!wheres.size) return;
   await replaceImproveNotes(project, moduleName, NOTES_LAYER, { producer: NOTES_PRODUCER, units: [...wheres].map(where => ({ where, notes: [] })) });

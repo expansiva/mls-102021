@@ -21,7 +21,7 @@ Every choice you make goes in `notes`, one item for each matter. A choice that i
 
 `notes` is about what the L4 says. Something a port cannot do is a limit of the platform, and it is not a note.
 
-`notebook` has what the use cases before this one decided. Follow it, and do not note the same matter again. When you cannot follow it, note yours under the same subject and say why.
+`notebook` has what the use cases before this one decided. Follow it, except where the L4 says otherwise, and do not note the same matter again. When you cannot follow it, note yours under the same subject and say why.
 
 This use case computes in its body every value it returns, uses or publishes that the port does not bring, and reads through the ports what it needs for that. Those `reads` go in the def. A field the L4 says comes from the platform is returned as the port gives it. A required field that nobody brings takes the `default` the L4 gives. Say how in `rules`, under the L4 rule id or the subject of the note.
 
