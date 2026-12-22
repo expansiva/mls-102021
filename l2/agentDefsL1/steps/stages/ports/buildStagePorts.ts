@@ -5,6 +5,8 @@ import type { PortParam } from '/_102034_/l1/mdm/defs/ontologyTypes.js';
 import {
   assemblePort,
   catalogSentence,
+  stateField,
+  transitionPatchFields,
   type GenericSignature,
   type PortGap,
 } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
@@ -253,7 +255,7 @@ function stageFunction(
     returns: fn.returns,
     sentence: catalogSentence(fn.capability, family),
   };
-  const selected = stageWriteFields(fn, fields, moduleName);
+  const selected = stageWriteFields(fn, fields, l4, moduleName);
   if (selected) {
     out.writeFields = selected;
     if (fn.function === 'update' || fn.function.startsWith('edit_')) {
@@ -267,12 +269,18 @@ function stageFunction(
 function stageWriteFields(
   fn: { function: string; params: PortParam[] },
   fields: readonly DomainField[],
+  l4: Record<string, unknown>,
   moduleName: string,
 ): string[] | undefined {
   const modulePaths = fields.filter(field => field.writtenBy === 'module').map(field => field.path);
   const prefix = `details.${moduleName}.`;
   const underModule = (path: string) => path === `details.${moduleName}` || path.startsWith(prefix);
   if (fn.function === 'create' || fn.function === 'update') return modulePaths;
+  // A `transition` that takes the version writes the state first, then the `patch` fields.
+  if (fn.function === 'transition' && fn.params.some(param => param.name === 'expectedVersion')) {
+    const state = stateField(l4);
+    return state ? [state.name, ...transitionPatchFields(l4, modulePaths, state.name)] : undefined;
+  }
   if (fn.function === 'register_createOrAttach' || fn.function === 'edit_platformFields') {
     return modulePaths.filter(path => !underModule(path));
   }

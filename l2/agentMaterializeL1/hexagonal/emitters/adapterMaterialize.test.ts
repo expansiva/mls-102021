@@ -221,6 +221,50 @@ test('the method check accepts a matching body and refuses import, a foreign cal
   assert.ok(other.some(item => item.includes('signature')), other.join('\n'));
 });
 
+test('d1_529 s1: a transition with expectedVersion passes the three checks of a table update', () => {
+  const allowed = extractRuntimeSignatures('tdm').allowed;
+  const move: AdapterFunction = {
+    capability: 'transition',
+    function: 'transition',
+    params: [
+      { name: 'id', type: 'string' },
+      { name: 'expectedVersion', type: 'number' },
+      { name: 'status', type: '"open" | "held"' },
+      { name: 'patch', type: '{ details?: { reason?: string | null } }', optional: true },
+    ],
+    returns: 'Row',
+    catalog: 'move',
+    writes: ['status', 'details.reason'],
+  };
+  const read = 'const existing = await this.repo.findOne({ where: { id } });';
+  const missing = 'if (!existing) throw new AppError(\'NOT_FOUND\', \'missing\', 404);';
+  const write = 'await this.repo.update({ where: { id, version: expectedVersion }, patch: this.tablePatch(existing, { ...patch, status }) });';
+  const body = (...lines: string[]) => `${methodHead(move)} {\n  ${lines.join('\n  ')}\n  return existing as Row;\n}`;
+  assert.deepEqual(checkAdapterMethod(body(read, missing, write), move, allowed), []);
+  const named = 'await this.repo.update({ where: { id, version: expectedVersion }, patch: this.tablePatch(existing, next) });';
+  assert.deepEqual(checkAdapterMethod(body(read, missing, 'const next = { ...patch, status };', named), move, allowed), []);
+  const noVersion = checkAdapterMethod(body(read, missing, write.replace('id, version: expectedVersion', 'id')), move, allowed);
+  assert.deepEqual(noVersion.map(item => item.includes('version: expectedVersion')), [true], noVersion.join('\n'));
+  const rowVersion = checkAdapterMethod(body(read, missing, write.replace('version: expectedVersion', 'version: existing.version')), move, allowed);
+  assert.deepEqual(rowVersion.map(item => item.includes('row you read')), [true], rowVersion.join('\n'));
+  const no404 = checkAdapterMethod(body(read, write), move, allowed);
+  assert.deepEqual(no404.map(item => item.includes('NOT_FOUND')), [true], no404.join('\n'));
+  const bare = checkAdapterMethod(
+    body(read, missing, 'await this.repo.update({ where: { id, version: expectedVersion }, patch: { status, details: { reason: patch?.details?.reason } } });'),
+    move,
+    allowed,
+  );
+  assert.deepEqual(bare.map(item => item.includes('this.tablePatch(existing, patch)')), [true], bare.join('\n'));
+
+  const older: AdapterFunction = {
+    ...move,
+    params: [{ name: 'id', type: 'string' }, { name: 'status', type: '"open" | "held"' }],
+    writes: ['status'],
+  };
+  const plain = `${methodHead(older)} {\n  await this.repo.update({ where: { id }, patch: { status } });\n  return { status } as Row;\n}`;
+  assert.deepEqual(checkAdapterMethod(plain, older, allowed), []);
+});
+
 test('d1_473 s4d2: new Error is refused and new AppError follows the extract', () => {
   const allowed = extractRuntimeSignatures('tdm').allowed;
   const refused = checkAdapterMethod(

@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
 import { catalogSentence } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { DOMAIN_SCHEMA, buildDomain, parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { checkLayerDirection } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
@@ -409,3 +410,117 @@ void test('d1_491 s1: the frota model is lean and the six port defs match the fi
   }
 });
 
+
+interface CatalogSignature {
+  params: Array<{ name: string; type: string; optional?: boolean }>;
+  returns: string;
+}
+
+const VERSIONED_TRANSITION: CatalogSignature = {
+  params: [
+    { name: 'id', type: 'string' },
+    { name: 'expectedVersion', type: 'number' },
+    { name: 'status', type: 'Status' },
+    { name: 'patch', type: 'Partial<Row>', optional: true },
+  ],
+  returns: 'Row',
+};
+
+const UNVERSIONED_TRANSITION: CatalogSignature = {
+  params: [{ name: 'id', type: 'string' }, { name: 'status', type: 'Status' }],
+  returns: 'Row',
+};
+
+/** Runs `run` with a stand-in `transition` signature, so the test does not depend on the shape the platform has today. */
+function withTransitionSignature<T>(signature: CatalogSignature, run: () => T): T {
+  const table = tdm.signatures as unknown as Record<string, CatalogSignature>;
+  const saved = table.transition;
+  table.transition = signature;
+  try {
+    return run();
+  } finally {
+    table.transition = saved;
+  }
+}
+
+/** The `transition` function stage 2 builds for one entity whose L4 has these fields and transition payload. */
+function transitionOf(fields: string, payload: readonly string[]) {
+  const l4Path = `l4/${MODULE}/ontology/Parcel.defs.ts`;
+  const l4Text = wrap('shelfParcel', `{
+    "entityId": "Parcel",
+    "kind": "entity",
+    "record": {
+      "fields": {
+        "id": { "type": "uuid", "required": true, "filledBy": "system" },
+        "version": { "type": "integer", "required": true, "derived": true },
+        "status": { "type": "enum", "required": true, "filledBy": "module", "values": ["open", "held"] },
+        ${fields}
+      }
+    },
+    "capabilities": { "transition": "Moves the parcel." },
+    "transitions": [{ "transitionId": "hold", "from": ["open"], "to": "held", "payload": ${JSON.stringify(payload)} }]
+  }`);
+  const domain = buildDomain(PROJECT, MODULE, [{ path: l4Path, text: l4Text }]);
+  const built = buildStagePorts(
+    PROJECT,
+    MODULE,
+    [{ path: l4Path, text: l4Text }],
+    domain.map(file => ({ path: `l1/${MODULE}/${file.path}`, text: file.content })),
+  );
+  const port = built.files.find(file => file.path.endsWith('/ParcelPort.defs.ts'));
+  assert.ok(port);
+  const def = load(port.content, port.path) as StagePortDefinition;
+  const fn = def.data.functions.find(item => item.name === 'transition');
+  assert.ok(fn);
+  return fn;
+}
+
+const MARKED_FIELDS = `
+  "stampedAt": { "type": "timestamp", "filledBy": "module" },
+  "stampedBy": { "type": "record", "to": ["Clerk"], "filledBy": "module" },
+  "remark": { "type": "string" },
+  "sealCode": { "type": "string", "required": true, "filledBy": "module" },
+  "shelfRef": { "type": "string", "owner": "organization" },
+  "details": {
+    "type": "object",
+    "fields": {
+      "reason": { "type": "text" },
+      "closedAt": { "type": "timestamp", "filledBy": "module" }
+    }
+  }
+`;
+
+void test('d1_529 s1: an empty payload still patches the optional module fields, and only those', () => {
+  const fn = withTransitionSignature(VERSIONED_TRANSITION, () => transitionOf(MARKED_FIELDS, []));
+  assert.deepEqual(fn.params.map(param => param.name), ['id', 'expectedVersion', 'status', 'patch']);
+  assert.equal(fn.params.find(param => param.name === 'status')?.type, '"open" | "held"');
+  assert.equal(
+    fn.params.find(param => param.name === 'patch')?.type,
+    '{ stampedAt?: string | null; stampedBy?: string | null; details?: { closedAt?: string | null } }',
+  );
+  assert.deepEqual(fn.writeFields, ['status', 'stampedAt', 'stampedBy', 'details.closedAt']);
+});
+
+void test('d1_529 s1: a payload field a person fills enters the patch in L4 order, the state never does', () => {
+  const fn = withTransitionSignature(
+    VERSIONED_TRANSITION,
+    () => transitionOf(MARKED_FIELDS, ['details.reason', 'stampedAt', 'shelfRef', 'status', 'remark']),
+  );
+  assert.equal(
+    fn.params.find(param => param.name === 'patch')?.type,
+    '{ stampedAt?: string | null; stampedBy?: string | null; remark?: string | null; details?: { reason?: string | null; closedAt?: string | null } }',
+  );
+  assert.deepEqual(fn.writeFields, ['status', 'stampedAt', 'stampedBy', 'remark', 'details.reason', 'details.closedAt']);
+});
+
+void test('d1_529 s1: with no field besides the state the transition has no patch', () => {
+  const fn = withTransitionSignature(VERSIONED_TRANSITION, () => transitionOf('"remark": { "type": "string" }', []));
+  assert.deepEqual(fn.params.map(param => param.name), ['id', 'expectedVersion', 'status']);
+  assert.deepEqual(fn.writeFields, ['status']);
+});
+
+void test('d1_529 s1: a catalog transition without expectedVersion stays as before', () => {
+  const fn = withTransitionSignature(UNVERSIONED_TRANSITION, () => transitionOf(MARKED_FIELDS, ['remark']));
+  assert.deepEqual(fn.params, [{ name: 'id', type: 'string' }, { name: 'status', type: '"open" | "held"' }]);
+  assert.equal(fn.writeFields, undefined);
+});

@@ -401,7 +401,7 @@ export function checkAdapterMethod(
     if (own && readerNames.has(own)) usesFromMdm = true;
     if (own === 'toMdmDetails') usesToDetails = true;
     if (own === 'toMdmPatch' && passesReadRecord(node)) usesToPatch = true;
-    if (own === 'tablePatch' && passesReadRecord(node)) usesTablePatch = true;
+    if (own === 'tablePatch' && (passesReadRecord(node) || (fn.capability === 'transition' && passesStatePatch(node)))) usesTablePatch = true;
     if (!qualified) return;
     if (role && qualified.startsWith('ctx.mdm.')) refuseGroupLiteral(node.arguments[0], groups, problems);
     if (qualified === 'ctx.mdm.entity.get') usesEntityGet = true;
@@ -486,11 +486,11 @@ export function checkAdapterMethod(
       problems.push('pass the patch through this.toMdmPatch(patch, read), where read is the record just read; do not build the flat runtime object, or a group key, by hand');
     }
   }
-  if (fn.capability === 'update' && usesRepoUpdate && !usesTablePatch) {
+  if (isVersionedWrite(fn) && usesRepoUpdate && !usesTablePatch) {
     problems.push('pass the patch through this.tablePatch(existing, patch), where existing is the record just read; a details leaf that is null is removed, an absent details leaf stays stored, and a top-level null is written as null');
   }
   if (writesById(fn)) {
-    const repoWhere = repoWhereProblems(method);
+    const repoWhere = repoWhereProblems(method, isVersionedWrite(fn));
     problems.push(...repoWhere);
     if (!/NOT_FOUND/u.test(source) || !/\b404\b/u.test(source)) {
       problems.push('a missing id throws new AppError(\'NOT_FOUND\', …, 404) before the write');
@@ -1377,6 +1377,12 @@ function passesReadRecord(node: ts.CallExpression): boolean {
   return node.arguments.length === 2 && !!second && ts.isIdentifier(second);
 }
 
+/** `tablePatch(existing, { ...patch, <state>: status })`: the transition builds its patch in the call. */
+function passesStatePatch(node: ts.CallExpression): boolean {
+  const [first, second] = node.arguments;
+  return node.arguments.length === 2 && !!first && ts.isIdentifier(first) && !!second && ts.isObjectLiteralExpression(second);
+}
+
 function writeLeaf(entry: MdmFieldMapEntry, root: string, pad: string, partial = false): string[] {
   const access = partial ? optionalAccess(root, entry.from) : `${root}${entry.from.split('.').map(part => `.${part}`).join('')}`;
   const to = storageTo(entry);
@@ -1560,23 +1566,28 @@ function callName(expression: ts.Expression): string | null {
   return parts.join('.');
 }
 
-/** Table `update`/`delete` take `id`. The master-data `delete` takes `mdmId` and is not this shape. */
+/** A `transition` that takes `expectedVersion` is the same write as a table `update`. The form without it is not. */
+function isVersionedWrite(fn: AdapterFunction): boolean {
+  if (fn.capability === 'update') return true;
+  return fn.capability === 'transition' && fn.params.some(param => param.name === 'expectedVersion');
+}
+
+/** Table `update`/`delete` and a versioned `transition` take `id`. The master-data `delete` takes `mdmId` and is not this shape. */
 function writesById(fn: AdapterFunction): boolean {
-  return (fn.capability === 'update' || fn.capability === 'delete')
+  return (isVersionedWrite(fn) || fn.capability === 'delete')
     && fn.params.some(param => param.name === 'id')
     && !fn.params.some(param => param.name === 'where' || param.name === 'mdmId');
 }
 
-/** `repo.findOne` and `repo.delete` filter by `{ where: { id } }`. A table `repo.update` also filters by the caller's `expectedVersion`. */
-function repoWhereProblems(method: ts.MethodDeclaration): string[] {
-  const updateMethod = method.name?.getText() === 'update';
+/** `repo.findOne` and `repo.delete` filter by `{ where: { id } }`. The `repo.update` of a versioned write also filters by the caller's `expectedVersion`. */
+function repoWhereProblems(method: ts.MethodDeclaration, versioned: boolean): string[] {
   const versionName = method.parameters.map(param => param.name.getText()).find(name => name === 'expectedVersion') ?? 'expectedVersion';
   const problems: string[] = [];
   visit(method, node => {
     if (!ts.isCallExpression(node)) return;
     const qualified = callName(node.expression);
     if (qualified !== 'repo.findOne' && qualified !== 'repo.update' && qualified !== 'repo.delete') return;
-    if (updateMethod && qualified === 'repo.update') {
+    if (versioned && qualified === 'repo.update') {
       if (!whereSelectsIdAndCallerVersion(node.arguments[0], versionName)) {
         problems.push(`call repo.update filters by { where: { id, version: ${versionName} } }. version is the parameter the caller passed. Do not use the version of the row you read and do not use a literal. The engine returns 409 when that version is not current`);
       }

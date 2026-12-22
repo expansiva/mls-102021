@@ -486,6 +486,27 @@ function transitionValues(entity: Record<string, unknown>): string[] {
   return values;
 }
 
+/**
+ * Paths the `patch` of `transition` may carry, in L4 order and without repeats: every leaf marked
+ * `filledBy: "module"` that is not `required: true`, plus the `payload` of the entity transitions.
+ * Only paths in `writeFields` (stage 1 says the module writes them), never the state field.
+ */
+export function transitionPatchFields(
+  entity: Record<string, unknown>,
+  writeFields: readonly string[],
+  stateName: string,
+): string[] {
+  const written = new Set(writeFields);
+  const transitions = Array.isArray(entity.transitions) ? entity.transitions : [];
+  const payload = new Set(transitions.flatMap(item => stringList(record(item)?.payload)));
+  const paths: string[] = [];
+  walkFields(record(record(entity.record)?.fields), '', (path, row) => {
+    if (path === stateName || !written.has(path)) return;
+    if ((row.filledBy === 'module' && row.required !== true) || payload.has(path)) paths.push(path);
+  });
+  return paths;
+}
+
 function walkFields(fields: Record<string, unknown> | null, prefix: string, visit: (path: string, row: Record<string, unknown>) => void): void {
   if (!fields) return;
   for (const [name, raw] of Object.entries(fields)) {
@@ -1069,8 +1090,17 @@ function signatureOf(
   }
   if (id === 'transition') {
     const state = stateField(entity);
+    const writes = state && options.writeFields ? transitionPatchFields(entity, options.writeFields, state.name) : [];
+    const patchAt = params.findIndex(item => item.name === 'patch');
+    // On the stages path `patch` names only the fields of the move: with none, the function has no `patch`.
+    if (options.writeFields && patchAt >= 0 && writes.length === 0) params.splice(patchAt, 1);
     if (!state) return seal(params, returns, 'stateField');
     setType('status', state.values.map(value => JSON.stringify(value)).join(' | '));
+    if (patchAt >= 0 && writes.length > 0) {
+      const typed = objectTypeFromPaths(entity, writes, true);
+      if (typed.missing) return seal(params, returns, typed.missing);
+      setType('patch', typed.type);
+    }
   }
   if (id === 'read.mdmRecord') {
     const links = fkTargets(entity, entityId);
