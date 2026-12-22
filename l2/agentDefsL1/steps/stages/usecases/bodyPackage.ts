@@ -105,6 +105,7 @@ export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
     ports,
     ruleIds: ruleIds(input.l4Files),
     l4Fields: l4Fields(input.l4Files),
+    derivedFields: derivedFields(input.l4Files),
     routeActors: input.routes.map(route => ({ route: route.route, actors: [...route.actors] })),
     actorIds: actorIds(input.l4Files),
     entityIds: ontologyFiles(input.l4Files).map(file => file.entityId).sort((a, b) => a.localeCompare(b, 'en')),
@@ -345,6 +346,34 @@ function collectFieldPaths(fields: unknown, prefix: string, paths: string[]): vo
     const fieldPath = `${prefix}.${key}`;
     paths.push(fieldPath);
     collectFieldPaths(field.fields, fieldPath, paths);
+  }
+}
+
+/** By entity, the derived fields of `record.fields` that the output has to account for. */
+function derivedFields(files: BodySourceFile[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const file of files) {
+    if (!isOntologyEntityPath(file.path)) continue;
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    const entityId = requiredString(value, 'entityId', file.path);
+    const record = asRecord(value.record, `${file.path} record`);
+    const paths: string[] = [];
+    collectDerivedPaths(record.fields, entityId, true, paths);
+    out[entityId] = paths.sort((a, b) => a.localeCompare(b, 'en'));
+  }
+  return out;
+}
+
+/** Root `id` and `version` and everything in a platform group stay out. */
+function collectDerivedPaths(fields: unknown, prefix: string, root: boolean, paths: string[]): void {
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return;
+  for (const [key, value] of Object.entries(fields)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const field = value as Record<string, unknown>;
+    if (field.owner === 'platform' || (root && (key === 'id' || key === 'version'))) continue;
+    const fieldPath = `${prefix}.${key}`;
+    if (field.derived === true) paths.push(fieldPath);
+    collectDerivedPaths(field.fields, fieldPath, false, paths);
   }
 }
 

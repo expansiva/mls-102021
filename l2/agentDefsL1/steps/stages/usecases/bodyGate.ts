@@ -32,6 +32,8 @@ export interface BodyGateFacts {
   ruleIds: string[];
   /** `<Entity>.<path>` of every field in `record.fields` of the L4 ontology. `rules` may cite one. */
   l4Fields: string[];
+  /** By entity, `<Entity>.<path>` of the fields marked `derived` in the L4, without root `id` and `version` and platform groups. */
+  derivedFields: Record<string, string[]>;
   actorIds: string[];
   /** Actors of each route this use case serves, as the L2 contract declares them. */
   routeActors: Array<{ route: string; actors: string[] }>;
@@ -57,7 +59,8 @@ const ACCENTED = /(?![A-Za-z])[\p{L}\p{M}]/u;
 
 /** Empty list means the answer is accepted. One line per violation. */
 export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer, usecase: string): string[] {
-  const errors: string[] = [...readOutputTypes(answer.output, usecase, facts.entityIds).errors];
+  const types = readOutputTypes(answer.output, usecase, facts.entityIds);
+  const errors: string[] = [...types.errors];
   for (const comment of commentsOf(answer.output)) {
     if (ACCENTED.test(comment)) errors.push(`output comment is not in English (accented letter): ${comment.replace(/\s+/gu, ' ')}`);
   }
@@ -84,6 +87,7 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer, us
     if (access.how.trim() === '') errors.push(`access ${access.actor} how is empty`);
     if (ACCENTED.test(access.how)) errors.push(`access ${access.actor} how is not in English (accented letter)`);
   }
+  checkDerived(facts, answer, types.models, errors);
   checkRouteActors(facts, answer, errors);
   for (const field of answer.input) checkType(facts, field.name, field.type, errors);
   for (const gap of answer.gaps) checkGap(answer, subjects, gap.name, gap.text, errors);
@@ -110,6 +114,21 @@ function commentsOf(text: string): string[] {
     if (token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia) comments.push(scanner.getTokenText());
   }
   return comments;
+}
+
+/**
+ * Each derived field of an entity the output cites is mentioned in `rules`: as the `rule`, or by the field name in a `how`.
+ * The code does not judge the calculation.
+ */
+function checkDerived(facts: BodyGateFacts, answer: UsecaseAnswer, models: readonly string[], errors: string[]): void {
+  const rules = new Set(answer.rules.map(item => item.rule));
+  const words = new Set(answer.rules.flatMap(item => item.how.split(/[^A-Za-z0-9_]+/u)));
+  for (const entity of models) {
+    for (const path of facts.derivedFields[entity] ?? []) {
+      if (rules.has(path) || words.has(lastSegment(path))) continue;
+      errors.push(`output returns ${entity}: say in rules how ${path} is filled, or why it is absent`);
+    }
+  }
 }
 
 /** Every actor of every route served is in `access`. Only presence: the `how` prose is not read. */

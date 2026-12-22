@@ -11,6 +11,7 @@ import { USECASE_SCHEMA, WRITE_STAGE_USECASE, WRITE_STAGE_USECASE_PARAMETERS, pa
 import { checkUsecaseBody, normalizeUsecaseBody } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
 import { bodyGateFacts, renderBodyPackage, type BodyPackageInput, type BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
 import { deriveBody, renderNotGeneratedDef, renderUsecaseDef, type UsecaseNeeds } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.js';
+import { nameMainInterface } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/outputTypes.js';
 import {
   WRITE_BUSINESS_CASES,
   WRITE_BUSINESS_CASES_PARAMETERS,
@@ -303,7 +304,7 @@ async function afterBody(
   const loaded = await load(job.project, job.module);
   const report = await readReport(job.project, job.module);
   if (!report?.list) throw new Error(`runCases: ${job.module} has no accepted list`);
-  const parsed = readBody(step);
+  const parsed = readBody(step, job.unit);
   const notebook = await readNotebook(job.project, job.module);
   const input = bodyInput(job, loaded, report.list, notebook);
   const errors = parsed.answer ? checkUsecaseBody(bodyGateFacts(input), parsed.answer, job.unit) : parsed.errors;
@@ -771,9 +772,11 @@ function readList(step: mls.msg.AIAgentStep): { answer?: BusinessCasesAnswer; er
   }
 }
 
-function readBody(step: mls.msg.AIAgentStep): { answer?: UsecaseAnswer; errors: string[] } {
+/** The answer the gate checks and the def keeps: the main interface already carries the name of the use case. */
+function readBody(step: mls.msg.AIAgentStep, usecase: string): { answer?: UsecaseAnswer; errors: string[] } {
   try {
-    return { answer: parseUsecaseAnswer(toolPayload(step, WRITE_STAGE_USECASE)), errors: [] };
+    const answer = parseUsecaseAnswer(toolPayload(step, WRITE_STAGE_USECASE));
+    return { answer: { ...answer, output: nameMainInterface(answer.output, usecase) }, errors: [] };
   } catch (error) {
     return { errors: [error instanceof Error ? error.message : String(error)] };
   }

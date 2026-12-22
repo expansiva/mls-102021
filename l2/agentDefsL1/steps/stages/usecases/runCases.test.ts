@@ -805,3 +805,18 @@ void test('d1_530 s1: the current section goes only when the def on disk has the
   assert.doesNotMatch(second, /^current$/mu);
   assert.doesNotMatch(second, /DISK-audit/u);
 });
+
+void test('d1_528 s6e: a main interface with a capital first letter is renamed before the gate and in the def', async () => {
+  const { files } = installStudio();
+  const text = controllers()[0]?.text ?? '';
+  seedWorld(files, text);
+  await seedStage3(files, text);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const listed = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeBusinessCases', listAnswer());
+  const accepted = await drive(nextStep(listed), 'writeStageUsecase', { ...answerWith([]), output: 'export interface RestockOutput extends Bin {}' });
+  assert.match(traceOf(accepted), /Accepted restock\./u);
+  const written = stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts');
+  assert.match(written, /^export interface restockOutput extends Bin \{\}$/mu);
+  assert.equal(written.includes('RestockOutput'), false);
+  assert.equal((parseDefObject(written, 'restock') as { output: string }).output, 'restockOutput');
+});

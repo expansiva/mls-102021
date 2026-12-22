@@ -49,7 +49,8 @@ export function readOutputTypes(text: string, usecase: string, models: readonly 
   const main = `${usecase}Output`;
   const mains = interfaces.filter(item => item.name.text === main);
   if (!mains.length) errors.push(`output has no interface ${main}`);
-  else if (!mains.some(item => item.members.some(ts.isPropertySignature))) errors.push(`output interface ${main} has no field`);
+  // `extends` alone returns the model itself, which is the preferred form.
+  else if (!mains.some(item => item.members.some(ts.isPropertySignature) || item.heritageClauses?.length)) errors.push(`output interface ${main} has no field`);
 
   const named = (name: string, where: string): void => {
     if (models.includes(name)) cited.add(name);
@@ -80,6 +81,31 @@ export function readOutputTypes(text: string, usecase: string, models: readonly 
     for (const child of [...(item.heritageClauses ?? []), ...item.members]) walk(child, item.name.text);
   }
   return { errors, models: [...cited].sort((a, b) => a.localeCompare(b, 'en')), money };
+}
+
+/**
+ * The name of the main interface belongs to the code. Without `<usecase>Output`, the interface that differs from it
+ * only in the case of the first letter takes that name, where it is declared and where it is cited.
+ */
+export function nameMainInterface(text: string, usecase: string): string {
+  const main = `${usecase}Output`;
+  const source = ts.createSourceFile('output.ts', text, ts.ScriptTarget.Latest, true);
+  const declared = source.statements.filter(ts.isInterfaceDeclaration).map(item => item.name.text);
+  if (declared.includes(main)) return text;
+  const written = declared.find(name => name.slice(1) === main.slice(1) && name.charAt(0).toLowerCase() === main.charAt(0).toLowerCase());
+  if (!written) return text;
+  const names: ts.Node[] = [];
+  const walk = (node: ts.Node): void => {
+    const name = ts.isInterfaceDeclaration(node) ? node.name
+      : ts.isTypeReferenceNode(node) ? node.typeName
+        : ts.isExpressionWithTypeArguments(node) ? node.expression
+          : undefined;
+    if (name && ts.isIdentifier(name) && name.text === written) names.push(name);
+    ts.forEachChild(node, walk);
+  };
+  walk(source);
+  // From the end, so the positions still to be replaced do not move.
+  return names.reduceRight((out, node) => `${out.slice(0, node.getStart(source))}${main}${out.slice(node.end)}`, text);
 }
 
 /** The interfaces of a use case def file, with their comments, in one line. */

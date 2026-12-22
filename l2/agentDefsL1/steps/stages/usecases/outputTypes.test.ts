@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { interfacesLine, readOutputTypes } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/outputTypes.js';
+import { interfacesLine, nameMainInterface, readOutputTypes } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/outputTypes.js';
 
 const MODELS = ['Bin', 'Ticket'];
 
@@ -61,7 +61,45 @@ void test('d1_530 s1: a declaration that is not an interface is refused', () => 
 void test('d1_530 s1: the interface of the use case is required, with a field', () => {
   assert.deepEqual(errorsOf('export interface Row { a: string; }'), ['output has no interface listTicketsOutput']);
   assert.deepEqual(errorsOf('export interface listTicketsOutput {}'), ['output interface listTicketsOutput has no field']);
-  assert.deepEqual(errorsOf('export interface listTicketsOutput extends Ticket {}'), ['output interface listTicketsOutput has no field']);
+});
+
+void test('d1_528 s6e: the interface of the use case may be only an `extends`, which returns the model', () => {
+  assert.deepEqual(readOutputTypes('export interface listTicketsOutput extends Ticket {}', 'listTickets', MODELS), { errors: [], models: ['Ticket'], money: false });
+  assert.deepEqual(errorsOf('export interface listTicketsOutput extends Shelf {}'), ['output listTicketsOutput: Shelf is not a model, an interface of the output or a basic type']);
+});
+
+void test('d1_528 s6e: an interface that differs from the use case name only in the first letter takes the name, where declared and where cited', () => {
+  const written = `/** ListTicketsOutput of the list. */
+export interface Row {
+  whole: ListTicketsOutput;
+  some: ListTicketsOutput[] | null;
+}
+export interface Wider extends ListTicketsOutput {
+  label: 'ListTicketsOutput';
+}
+export interface ListTicketsOutput extends Ticket {}`;
+  const named = `/** ListTicketsOutput of the list. */
+export interface Row {
+  whole: listTicketsOutput;
+  some: listTicketsOutput[] | null;
+}
+export interface Wider extends listTicketsOutput {
+  label: 'ListTicketsOutput';
+}
+export interface listTicketsOutput extends Ticket {}`;
+  assert.equal(nameMainInterface(written, 'listTickets'), named);
+  assert.deepEqual(errorsOf(named), []);
+});
+
+void test('d1_528 s6e: nothing is renamed when the interface exists or when no name differs only in the first letter', () => {
+  for (const text of [
+    'export interface listTicketsOutput { a: ListTicketsOutput; }\nexport interface ListTicketsOutput { b: string; }',
+    'export interface ListTicketOutput { a: string; }',
+    'export interface Listticketsoutput { a: string; }',
+    'export interface Row { a: string; }',
+  ]) {
+    assert.equal(nameMainInterface(text, 'listTickets'), text, text);
+  }
 });
 
 void test('d1_530 s1: a type name that is not a model, an interface of the output or a basic type is refused', () => {

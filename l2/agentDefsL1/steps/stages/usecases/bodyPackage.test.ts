@@ -393,3 +393,31 @@ void test('d1_528 s6c.2: each route line names its actors, and a route with none
     { route: 'shelf.bins.count', actors: [] },
   ]);
 });
+
+void test('d1_528 s6e: the derived fields of an entity leave out root id and version and the platform groups', () => {
+  const pkg = input();
+  const derived = { type: 'money', derived: true };
+  pkg.l4Files = pkg.l4Files.map(file => file.path.endsWith('/Ticket.defs.ts')
+    ? source('l4/shelf/ontology/Ticket.defs.ts', {
+      entityId: 'Ticket',
+      description: 'MARK_ENTITY_TICKET',
+      record: {
+        fields: {
+          id: { type: 'uuid', derived: true },
+          version: { type: 'integer', derived: true },
+          title: { type: 'string' },
+          late: { type: 'boolean', derived: true },
+          base: { type: 'object', owner: 'platform', fields: { age: derived } },
+          details: {
+            type: 'object',
+            owner: 'module',
+            fields: { total: derived, version: derived, lines: { type: 'object', fields: { price: derived } } },
+          },
+        },
+      },
+    })
+    : file);
+  assert.deepEqual(bodyGateFacts(pkg).derivedFields, {
+    Ticket: ['Ticket.details.lines.price', 'Ticket.details.total', 'Ticket.details.version', 'Ticket.late'],
+  });
+});

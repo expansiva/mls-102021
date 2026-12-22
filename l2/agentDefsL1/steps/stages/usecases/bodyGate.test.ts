@@ -44,6 +44,7 @@ function facts(): BodyGateFacts {
     ],
     ruleIds: ['ticket.open'],
     l4Fields: ['Ticket.details', 'Ticket.details.total', 'Ticket.title'],
+    derivedFields: {},
     actorIds: ['Clerk'],
     routeActors: [],
     entityIds: ['Ticket'],
@@ -613,6 +614,41 @@ test('d1_528 s6d.1: the schema and the prompt let a rule cite the field, and kee
 
 test('d1_528 s6d.1b: the rules and notes descriptions of the tool say the same as the prompt', () => {
   const { rules, notes } = WRITE_STAGE_USECASE_PARAMETERS.properties;
-  assert.equal(rules.description, 'The rules this operation applies and the values it calculates. Each `rule` is a rule id from the L4 rules, the L4 field whose description says the calculation, or the subject of a note.');
+  assert.equal(rules.description, 'The rules this operation applies and the values it calculates. Each `rule` is a rule id from the L4 rules, the L4 field whose description says the calculation, or the subject of a note. When the output returns an entity, say here how each of its `derived` fields is filled, or why it is absent.');
   assert.equal(notes.description, 'Every choice about the business that the L4 leaves open and this use case made, and every place where the L4 goes against the request. How the code is built is not one. The next use cases follow them.');
+});
+
+test('d1_528 s6e: an entity the output cites needs a word in rules for each derived field, as the rule or by the field name', () => {
+  const known: BodyGateFacts = {
+    ...facts(),
+    entityIds: ['Shelf', 'Ticket'],
+    l4Fields: ['Ticket.details.total', 'Ticket.details.subtotal'],
+    derivedFields: { Ticket: ['Ticket.details.subtotal', 'Ticket.details.total'], Shelf: ['Shelf.details.full'] },
+  };
+  const missing = (field: string, entity = 'Ticket'): string => `output returns ${entity}: say in rules how ${field} is filled, or why it is absent`;
+  const both = [missing('Ticket.details.subtotal'), missing('Ticket.details.total')];
+  const returning = (output: string, rules: UsecaseAnswer['rules'] = []): string[] => check(known, answer({ output, rules }));
+  for (const output of [
+    ONE_TICKET,
+    'export interface loadTicketOutput {\n  tickets: Ticket[];\n}',
+    'export interface loadTicketOutput extends Ticket {}',
+    'export interface Row extends Ticket { late: boolean; }\nexport interface loadTicketOutput {\n  rows: Row[];\n}',
+  ]) {
+    assert.deepEqual(returning(output), both, output);
+  }
+  assert.deepEqual(returning('export interface loadTicketOutput {\n  count: number;\n}'), [], 'no entity is cited');
+  assert.deepEqual(returning(ONE_TICKET, [
+    { rule: 'Ticket.details.subtotal', how: 'Sums the lines.' },
+    { rule: 'Ticket.details.total', how: 'Takes the discount off.' },
+  ]), []);
+  assert.deepEqual(returning(ONE_TICKET, [{ rule: 'ticket.open', how: 'The subtotal is summed; `details.total` is absent here.' }]), []);
+  assert.deepEqual(returning(ONE_TICKET, [{ rule: 'ticket.open', how: 'The subtotal is summed.' }]), [missing('Ticket.details.total')]);
+  assert.deepEqual(returning(ONE_TICKET, [{ rule: 'ticket.open', how: 'The total is summed.' }]), [missing('Ticket.details.subtotal')]);
+  assert.deepEqual(returning('export interface loadTicketOutput {\n  shelf: Shelf;\n}'), [missing('Shelf.details.full', 'Shelf')]);
+});
+
+test('d1_528 s6e: the description of the rules list asks for the derived fields of a returned entity', () => {
+  assert.ok(WRITE_STAGE_USECASE_PARAMETERS.properties.rules.description.endsWith(
+    ' When the output returns an entity, say here how each of its `derived` fields is filled, or why it is absent.',
+  ));
 });

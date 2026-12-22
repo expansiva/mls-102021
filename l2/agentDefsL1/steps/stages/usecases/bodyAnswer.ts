@@ -91,7 +91,7 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
     },
     rules: {
       type: 'array',
-      description: 'The rules this operation applies and the values it calculates. Each `rule` is a rule id from the L4 rules, the L4 field whose description says the calculation, or the subject of a note.',
+      description: 'The rules this operation applies and the values it calculates. Each `rule` is a rule id from the L4 rules, the L4 field whose description says the calculation, or the subject of a note. When the output returns an entity, say here how each of its `derived` fields is filled, or why it is absent.',
       items: {
         type: 'object',
         additionalProperties: false,
