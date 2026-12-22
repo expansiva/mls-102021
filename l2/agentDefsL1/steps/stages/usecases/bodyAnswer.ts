@@ -91,7 +91,7 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
     },
     rules: {
       type: 'array',
-      description: "L4 rules this operation applies, and the matters of the notes it follows. The body's JSDoc must cite each one.",
+      description: 'The rules this operation applies and the values it calculates. Each `rule` is a rule id from the L4 rules, the L4 field whose description says the calculation, or the subject of a note.',
       items: {
         type: 'object',
         additionalProperties: false,
@@ -144,7 +144,7 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
     },
     notes: {
       type: 'array',
-      description: 'Every choice this use case made that the L4 does not settle, and every place where the L4 goes against the request. The next use cases follow them.',
+      description: 'Every choice about the business that the L4 leaves open and this use case made, and every place where the L4 goes against the request. How the code is built is not one. The next use cases follow them.',
       items: noteSchema,
     },
   },

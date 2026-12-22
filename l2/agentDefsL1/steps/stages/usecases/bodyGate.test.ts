@@ -610,3 +610,9 @@ test('d1_528 s6d.1: the schema and the prompt let a rule cite the field, and kee
   assert.ok(prompt.includes('Say how in `rules`, under the L4 rule id, the L4 field itself (`<Entity>.<path>`) when its description says the calculation, or the subject of the note.\n\n'));
   assert.ok(prompt.includes("\n\nEvery choice you make about the business goes in `notes`, one item for each matter. A choice that is not there is a mistake even when the choice is good. What is yours to design is not a note: the shape of the input and the output, which port is read and how, where today's date comes from, and what is left to the route or to another use case. What the L4 already makes plain is not a note. When the L4 goes against `request`, narrows it or leaves out something it asks for, follow the L4 and note that too.\n\n"));
 });
+
+test('d1_528 s6d.1b: the rules and notes descriptions of the tool say the same as the prompt', () => {
+  const { rules, notes } = WRITE_STAGE_USECASE_PARAMETERS.properties;
+  assert.equal(rules.description, 'The rules this operation applies and the values it calculates. Each `rule` is a rule id from the L4 rules, the L4 field whose description says the calculation, or the subject of a note.');
+  assert.equal(notes.description, 'Every choice about the business that the L4 leaves open and this use case made, and every place where the L4 goes against the request. How the code is built is not one. The next use cases follow them.');
+});
