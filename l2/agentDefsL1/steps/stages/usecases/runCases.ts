@@ -7,10 +7,10 @@ import { levelFiles, readStageFiles, readText, type StageUsecaseSourceFile } fro
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { readInventoryFromStor } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
-import { WRITE_STAGE_USECASE, WRITE_STAGE_USECASE_PARAMETERS, parseUsecaseAnswer, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
+import { USECASE_SCHEMA, WRITE_STAGE_USECASE, WRITE_STAGE_USECASE_PARAMETERS, parseUsecaseAnswer, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { checkUsecaseBody, normalizeUsecaseBody } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
 import { bodyGateFacts, renderBodyPackage, type BodyPackageInput, type BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
-import { deriveBody, renderNotGeneratedDef, renderUsecaseDef } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.js';
+import { deriveBody, renderNotGeneratedDef, renderUsecaseDef, type UsecaseNeeds } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.js';
 import {
   WRITE_BUSINESS_CASES,
   WRITE_BUSINESS_CASES_PARAMETERS,
@@ -306,7 +306,7 @@ async function afterBody(
   const parsed = readBody(step);
   const notebook = await readNotebook(job.project, job.module);
   const input = bodyInput(job, loaded, report.list, notebook);
-  const errors = parsed.answer ? checkUsecaseBody(bodyGateFacts(input), parsed.answer) : parsed.errors;
+  const errors = parsed.answer ? checkUsecaseBody(bodyGateFacts(input), parsed.answer, job.unit) : parsed.errors;
   if (parsed.answer && !errors.length) {
     await writeBody(job, loaded, report.list, notebook, parsed.answer);
     const refused = await writeCaseNotes(job, parsed.answer.notes);
@@ -328,7 +328,7 @@ async function afterBody(
   }
   const reason = errors.join(' | ');
   const created = report.list.create.find(item => item.name === job.unit);
-  const rendered = renderNotGeneratedDef(job.project, job.module, job.unit, created?.description ?? '', NOT_DEFINED);
+  const rendered = renderNotGeneratedDef(job.project, job.module, job.unit, created?.description ?? '', routeNeeds(report.list, loaded, job.unit), NOT_DEFINED);
   await dropTsOfMovedDef(job.project, job.module, modulePath(job.module, rendered.path), rendered.content);
   await writeText(locate(job.project, job.module, modulePath(job.module, rendered.path)), rendered.content);
   await remember(job, model, spent, elapsed, 'notGenerated', errors);
@@ -430,10 +430,10 @@ async function writeBody(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswe
   const created = list.create.find(item => item.name === job.unit);
   const index = loaded.ports.find(file => file.path.endsWith('/Ports.defs.ts'));
   if (!index) throw new Error(`runCases: ${job.module} has no Ports.defs.ts`);
-  const input = bodyInput(job, loaded, list, notebook);
-  const normalized = normalizeUsecaseBody(bodyGateFacts(input), answer);
+  const facts = bodyGateFacts(bodyInput(job, loaded, list, notebook));
+  const normalized = normalizeUsecaseBody(facts, answer);
   const derived = deriveBody(job.project, job.module, normalized, loaded.ports, index);
-  const rendered = renderUsecaseDef(job.project, job.module, job.unit, created?.description ?? '', normalized, derived);
+  const rendered = renderUsecaseDef(job.project, job.module, job.unit, created?.description ?? '', routeNeeds(list, loaded, job.unit), normalized, derived, facts.entityIds);
   await dropTsOfMovedDef(job.project, job.module, modulePath(job.module, rendered.path), rendered.content);
   await writeText(locate(job.project, job.module, modulePath(job.module, rendered.path)), rendered.content);
 }
@@ -492,16 +492,18 @@ async function dropNotGenerated(job: CasesJob): Promise<void> {
 
 function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, notebook: readonly ImproveNote[]): BodyPackageInput {
   const created = list.create.find(item => item.name === job.unit);
-  const routes = routesFor(list, job.unit).map(route => ({
-    route,
-    actors: loaded.routeActors.get(route) ?? [],
-    needs: loaded.controllers.flatMap(file => needsOf(file, route)).join(' '),
+  const routes = routeNeeds(list, loaded, job.unit).map(item => ({
+    route: item.route,
+    actors: loaded.routeActors.get(item.route) ?? [],
+    needs: item.needs.join(' '),
   }));
   const others = [
     ...list.create.filter(item => item.name !== job.unit).map(item => ({ name: item.name, description: item.description })),
     ...loaded.usecases.map(file => usecaseNameOf(file)).filter(item => item.name !== '' && item.name !== job.unit),
   ];
-  const current = loaded.usecases.find(file => usecaseNameOf(file).name === job.unit)?.text;
+  const onDisk = loaded.usecases.find(file => usecaseNameOf(file).name === job.unit);
+  // A def of an older form is not a model to follow.
+  const current = onDisk && asRecord(parseDefObject(onDisk.text, onDisk.path)).schemaVersion === USECASE_SCHEMA ? onDisk.text : undefined;
   return {
     moduleName: job.module,
     usecase: { name: job.unit, description: created?.description ?? '' },
@@ -519,6 +521,11 @@ function routesFor(list: BusinessCasesAnswer, name: string): string[] {
   return list.candidates.filter(item => item.usecases.includes(name)).map(item => item.route);
 }
 
+/** The routes the use case serves, each with the needs its controller lists. */
+function routeNeeds(list: BusinessCasesAnswer, loaded: Loaded, name: string): UsecaseNeeds[] {
+  return routesFor(list, name).map(route => ({ route, needs: loaded.controllers.flatMap(file => needsOf(file, route)) }));
+}
+
 function needsOf(file: StageUsecaseSourceFile, routeId: string): string[] {
   if (!file.path.includes('layer_1_external/http_controllers/')) return [];
   const body = asRecord(parseDefObject(file.text, file.path));
@@ -528,7 +535,7 @@ function needsOf(file: StageUsecaseSourceFile, routeId: string): string[] {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const route = item as { route?: unknown; needs?: unknown };
     if (route.route !== routeId || !Array.isArray(route.needs)) continue;
-    found.push(route.needs.filter((need): need is string => typeof need === 'string').join(' '));
+    found.push(...route.needs.filter((need): need is string => typeof need === 'string'));
   }
   return found;
 }

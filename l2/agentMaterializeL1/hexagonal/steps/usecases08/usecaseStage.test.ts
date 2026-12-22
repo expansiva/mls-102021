@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 
 import type { DomainEntityData, DomainError } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import type { StagePortDefinition, StagePortsIndex } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
-import { USECASE_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { emitDomainEntity, emitDomainErrors } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
 import { emitStagePort, emitStagePortsIndex } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
@@ -19,7 +18,7 @@ import { acceptUsecase, gateCall, openRun, promptAlias, promptFor, stubClosedSta
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('usecases08', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
-import { checkStageUsecase, emitStageNotGenerated, emitStageUsecaseFile, type StageUsecaseDef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+import { STAGE_USECASE_SCHEMA, checkStageUsecase, emitStageNotGenerated, emitStageUsecaseFile, type StageUsecaseDef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 const PROJECT = 102096;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -44,7 +43,7 @@ function parse(content: string): Record<string, unknown> {
 
 function stageDef(name: string, patch: Partial<StageUsecaseDef>): StageUsecaseDef {
   return {
-    schemaVersion: USECASE_SCHEMA,
+    schemaVersion: STAGE_USECASE_SCHEMA,
     artifactType: 'l1Usecase',
     name,
     description: name,

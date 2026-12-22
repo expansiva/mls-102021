@@ -294,7 +294,7 @@ void test('d1_528 s6b: a rule an L4 entity lists is a known rule id, and an unli
   assert.deepEqual(facts.ruleIds, ['rule-platform-shape', 'titlePresent']);
   const citing = (rule: string): UsecaseAnswer => ({
     input: [],
-    output: [{ name: 'title', type: 'string', required: true }],
+    output: 'export interface restockBinOutput {\n  title: string;\n}',
     reads: [],
     writes: [],
     rules: [{ rule, how: 'Applied here.' }],
@@ -303,8 +303,8 @@ void test('d1_528 s6b: a rule an L4 entity lists is a known rule id, and an unli
     errors: [],
     notes: [],
   });
-  assert.deepEqual(checkUsecaseBody(facts, citing('rule-platform-shape')), []);
-  assert.deepEqual(checkUsecaseBody(facts, citing('rule-not-listed')), [
+  assert.deepEqual(checkUsecaseBody(facts, citing('rule-platform-shape'), 'restockBin'), []);
+  assert.deepEqual(checkUsecaseBody(facts, citing('rule-not-listed'), 'restockBin'), [
     'rules rule-not-listed is not a rule id or the subject of a note',
   ]);
   assert.throws(() => bodyGateFacts(withEntityRules('titlePresent')), /Ticket\.defs\.ts rules is not a list/u);

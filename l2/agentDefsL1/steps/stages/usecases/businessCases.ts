@@ -2,6 +2,8 @@
 
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
+import { USECASE_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
+import { interfacesLine } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/outputTypes.js';
 
 export const WRITE_BUSINESS_CASES = 'writeBusinessCases';
 
@@ -125,7 +127,8 @@ export function buildBusinessCasesPackage(
       name,
       description,
       input: fieldsLine(body.input),
-      output: fieldsLine(body.output),
+      // Since v3 `output` only names the interface; the fields are in the interfaces above the definition.
+      output: body.schemaVersion === USECASE_SCHEMA ? interfacesLine(file.text) : fieldsLine(body.output),
     });
   }
   usecases.sort((a, b) => a.name.localeCompare(b.name, 'en'));

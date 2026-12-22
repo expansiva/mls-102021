@@ -13,7 +13,7 @@ import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/s
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { renderD2ContractV2 } from '/_102020_/l2/helpers/contractV2/render.js';
 import { afterStageCases, beforeStageCases, CASES_COST_LIMIT, canonicalRedoCases, runCasesStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js';
-import type { UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
+import { USECASE_SCHEMA, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { IMPROVE_NOTES_SCHEMA_VERSION, type ImproveNote, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 
 const PROJECT = 102099;
@@ -278,7 +278,7 @@ function listAnswer(): { create: Array<{ name: string; description: string }>; c
 function bodyAnswer(): UsecaseAnswer {
   return {
     input: [{ name: 'label', type: 'string', required: true }],
-    output: [{ name: 'bin', type: 'Bin', required: true }],
+    output: 'export interface restockOutput {\n  bin: Bin;\n}\n\nexport interface auditOutput {\n  bin: Bin;\n}',
     reads: [{ port: 'BinPort', function: 'locate', args: ['label'] }],
     writes: [],
     rules: [],
@@ -420,6 +420,9 @@ void test('d1_491 s5c: the stage writes bodies, the note, a not-generated case, 
     input: Array<{ name: string; type: string; required: boolean }>;
   };
   assert.deepEqual(body.input.at(-1), { name: 'actor', type: 'SessionActor', required: true });
+  assert.deepEqual((body as { needs?: unknown }).needs, [{ route: 'desk.alpha', needs: [NEEDS_ALPHA] }]);
+  assert.equal((body as { output?: unknown }).output, 'restockOutput');
+  assert.match(written, /^import type \{ Bin \} from '\/_102099_\/l1\/shelf\/layer_3_domain\/entities\/Bin\.js';$/mu);
   assert.equal(body.transaction, false);
   assert.deepEqual(body.events, []);
   assert.equal(body.description, 'The clerk restocks a bin.');
@@ -442,6 +445,8 @@ void test('d1_491 s5c: the stage writes bodies, the note, a not-generated case, 
   const failed = stored(files, 'layer_2_application/usecases', 'audit', '.defs.ts');
   const failedBody = parseDefObject(failed, 'audit') as { notGenerated?: boolean };
   assert.equal(failedBody.notGenerated, true);
+  assert.deepEqual((failedBody as { needs?: unknown }).needs, [{ route: 'desk.beta', needs: [NEEDS_BETA] }]);
+  assert.equal((failedBody as { output?: unknown }).output, '');
   const saved = reportFile(files);
   assert.equal(saved.notGenerated?.[0]?.name, 'audit');
   assert.match(saved.notGenerated?.[0]?.reason ?? '', /MissingPort/u);
@@ -776,4 +781,27 @@ void test('d1_528 s6c.2: the package names the actors of the L2 contract, and a 
   });
   assert.equal(statusOf(accepted), 'completed');
   assert.match(traceOf(accepted), /Accepted restock\./u);
+  const written = parseDefObject(stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts'), 'restock') as { needs: unknown };
+  assert.deepEqual(written.needs, [{ route: 'desk.alpha', needs: [NEEDS_ALPHA] }, { route: 'desk.beta', needs: [NEEDS_BETA] }]);
+});
+
+void test('d1_530 s1: the current section goes only when the def on disk has the current form', async () => {
+  const { files } = installStudio();
+  seedWorld(files, controllers()[0]?.text ?? '');
+  seedAcceptedList(files, ['restock', 'audit']);
+  const onDisk = (name: string, schemaVersion: string): void => {
+    seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: name, extension: '.defs.ts' }, defs(`layer_2_application/usecases/${name}.defs.ts`, {
+      schemaVersion, artifactType: 'l1Usecase', name, description: 'On disk.', marker: `DISK-${name}`,
+    }));
+  };
+  onDisk('restock', USECASE_SCHEMA);
+  onDisk('audit', '2026-12-17-l1-usecase-v2');
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list'] });
+  const first = await humanPromptOf(opened.modelStep as mls.msg.AIAgentStep);
+  assert.match(first, /^current$/mu);
+  assert.match(first, /DISK-restock/u);
+  const accepted = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', answerWith([]));
+  const second = await humanPromptOf(nextStep(accepted));
+  assert.doesNotMatch(second, /^current$/mu);
+  assert.doesNotMatch(second, /DISK-audit/u);
 });

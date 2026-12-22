@@ -8,12 +8,11 @@ import test from 'node:test';
 
 import type { DomainEntityData } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import type { StagePortDefinition, StagePortsIndex } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
-import { USECASE_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { emitDomainEntity } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
 import { emitStagePort, emitStagePortsIndex } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import { emitUsecaseDeclarations } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseDeclarations.js';
 import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/hexagonal/stageFixture.js';
-import { emitStageUsecaseFile, type StageUsecaseDef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+import { STAGE_USECASE_SCHEMA, emitStageUsecaseFile, type StageUsecaseDef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 const PROJECT = 102096;
 
@@ -45,7 +44,7 @@ void test('d1_495 s2: the declaration of one fixture use case keeps the signatur
   const port = parse(stored.get(`${STAGE_MODULE}/layer_2_application/ports/TicketPort.defs.ts`) ?? '') as unknown as StagePortDefinition;
   const index = parse(stored.get(`${STAGE_MODULE}/layer_2_application/ports/Ports.defs.ts`) ?? '') as unknown as StagePortsIndex;
   const def: StageUsecaseDef = {
-    schemaVersion: USECASE_SCHEMA,
+    schemaVersion: STAGE_USECASE_SCHEMA,
     artifactType: 'l1Usecase',
     name: 'ReadTicket',
     description: 'Read one ticket.',
@@ -102,7 +101,7 @@ void test('d1_495 s7: an assembly file that imports outside the tree does not st
   const port = parse(stored.get(`${STAGE_MODULE}/layer_2_application/ports/TicketPort.defs.ts`) ?? '') as unknown as StagePortDefinition;
   const index = parse(stored.get(`${STAGE_MODULE}/layer_2_application/ports/Ports.defs.ts`) ?? '') as unknown as StagePortsIndex;
   const def: StageUsecaseDef = {
-    schemaVersion: USECASE_SCHEMA,
+    schemaVersion: STAGE_USECASE_SCHEMA,
     artifactType: 'l1Usecase',
     name: 'ReadTicket',
     description: 'Read one ticket.',

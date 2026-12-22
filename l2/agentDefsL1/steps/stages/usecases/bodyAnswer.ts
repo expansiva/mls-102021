@@ -3,7 +3,7 @@
 import type { ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 
 /** Written on the def by the code. The model does not send it. */
-export const USECASE_SCHEMA = '2026-12-17-l1-usecase-v2';
+export const USECASE_SCHEMA = '2026-12-22-l1-usecase-v3';
 
 /** Tool the model calls once per use case. */
 export const WRITE_STAGE_USECASE = 'writeStageUsecase';
@@ -56,7 +56,10 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
   required: ['input', 'output', 'reads', 'writes', 'rules', 'access', 'gaps', 'errors', 'notes'],
   properties: {
     input: { type: 'array', description: 'Fields the use case receives. They become the <Name>Input type.', items: describedField },
-    output: { type: 'array', description: 'Fields the use case returns, never empty. They become the <Name>Output type.', items: describedField },
+    output: {
+      type: 'string',
+      description: 'TypeScript of what the use case returns: only `export interface` declarations, the last one named `<useCase>Output`. Prefer the entity itself when it is enough (`orders: Order[]`). When a row carries more than the entity, declare an interface that `extends` it and nest there what belongs to the row: the records it points to, what is calculated for it. When a row is not an entity, declare its own interface. Use the entity names of `models`, the interfaces you declare here, `string`, `number`, `boolean`, `Money` for an amount, literal unions, `null` and `[]`. A field that may be absent takes `?`. Put one short English `/** */` comment on each interface and on each field its name does not explain. No imports.',
+    },
     reads: {
       type: 'array',
       description: 'Port functions the use case reads. The materializer lets the body call only these and the writes.',
@@ -191,7 +194,8 @@ export interface UsecaseError {
 /** The nine fields the model decides. What the code derives stays out of this object. */
 export interface UsecaseAnswer {
   input: UsecaseField[];
-  output: UsecaseField[];
+  /** TypeScript interfaces; `outputTypes.ts` reads them. */
+  output: string;
   reads: UsecaseRead[];
   writes: UsecaseWrite[];
   rules: UsecaseRule[];
@@ -202,7 +206,7 @@ export interface UsecaseAnswer {
   notes: ImproveNoteDraft[];
 }
 
-const ANSWER_KEYS = ['input', 'output', 'reads', 'writes', 'rules', 'access', 'gaps', 'errors', 'notes'] as const;
+const ANSWER_LISTS = ['input', 'reads', 'writes', 'rules', 'access', 'gaps', 'errors', 'notes'] as const;
 
 /** The host puts the tool call in `interaction.payload[0]`. */
 export function parseUsecaseAnswer(payload: unknown): UsecaseAnswer {
@@ -222,12 +226,13 @@ export function parseUsecaseAnswer(payload: unknown): UsecaseAnswer {
   if (root.type === 'flexible' && flexible.toolName !== WRITE_STAGE_USECASE) {
     throw new Error(`expected tool ${WRITE_STAGE_USECASE}`);
   }
-  for (const key of ANSWER_KEYS) {
+  for (const key of ANSWER_LISTS) {
     if (!Array.isArray(row[key])) throw new Error(`${WRITE_STAGE_USECASE} requires ${key}`);
   }
+  if (typeof row.output !== 'string') throw new Error(`${WRITE_STAGE_USECASE} requires output`);
   return {
     input: readFields(row.input, 'input'),
-    output: readFields(row.output, 'output'),
+    output: row.output,
     reads: readReads(row.reads),
     writes: readWrites(row.writes),
     rules: readRules(row.rules),

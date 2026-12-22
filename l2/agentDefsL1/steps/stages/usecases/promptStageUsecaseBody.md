@@ -23,7 +23,7 @@ Every choice you make goes in `notes`, one item for each matter. A choice that i
 
 A value marked `derived` in `models` never comes filled from a port, except one the L4 says comes from the platform. This use case computes in its body every value it returns, uses or publishes that the port does not bring, and reads through the ports what it needs for that. Those `reads` go in the def. A required field that nobody brings takes the `default` the L4 gives. Say how in `rules`, under the L4 rule id or the subject of the note.
 
-When one part of the answer cannot be given and the rest is useful, return the rest, make that part `required: false` and leave it absent. Write a gap only when the whole operation cannot be done, with an `errors` entry whose `code` is the gap name and whose `category` is `unavailable`.
+When one part of the answer cannot be given and the rest is useful, return the rest, make that part optional and leave it absent. Write a gap only when the whole operation cannot be done, with an `errors` entry whose `code` is the gap name and whose `category` is `unavailable`.
 
 This use case serves every route listed, and every actor of each one.
 
@@ -32,8 +32,6 @@ The route needs say what the route asks for. They are not the L4, and the L4 win
 Every refusal the use case throws has its entry in `errors`: a rule that refuses, a record that is not found or that the actor may not see, an old version. Its `category` is the kind of the refusal: `notFound`, `forbidden`, `ruleViolation` or `conflict` (`unavailable` is the gap). A rule that refuses always has its error.
 
 A value the L4 does not give is absent. It is never zero and never empty.
-
-`output` is never empty.
 
 No `input` is an HTTP shape: `page`, `pageSize`, `hasMore`, `offset` or `items`. A list use case that reads a port paged by cursor reads every page of the port, following the cursor until it ends, and returns the whole list. Paging for the client belongs to the route, not to the use case. Neither the input nor the output of the use case carries `page`, `pageSize`, `hasMore` or `offset`. An update takes the `version` of the record it changes, for optimistic concurrency.
 

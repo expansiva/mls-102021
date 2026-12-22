@@ -54,6 +54,12 @@ function facts(): BodyGateFacts {
   };
 }
 
+const ONE_TICKET = 'export interface loadTicketOutput {\n  ticket: Ticket;\n}';
+
+function check(known: BodyGateFacts, body: UsecaseAnswer): string[] {
+  return checkUsecaseBody(known, body, 'loadTicket');
+}
+
 function note(subject: string, patch: Partial<UsecaseAnswer['notes'][number]> = {}): UsecaseAnswer['notes'][number] {
   return {
     subject,
@@ -70,7 +76,7 @@ function note(subject: string, patch: Partial<UsecaseAnswer['notes'][number]> = 
 function answer(patch: Partial<UsecaseAnswer> = {}): UsecaseAnswer {
   return {
     input: [{ name: 'ownerId', type: 'string', required: true }],
-    output: [{ name: 'ticket', type: 'Ticket', required: true }],
+    output: ONE_TICKET,
     reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', '"parentId"'] }],
     writes: [{ port: 'TicketPort', function: 'save', fields: ['title'] }],
     rules: [{ rule: 'ticket.open', how: 'The ticket stays open.' }],
@@ -83,112 +89,109 @@ function answer(patch: Partial<UsecaseAnswer> = {}): UsecaseAnswer {
 }
 
 test('body gate accepts a complete answer and a trailing optional arg left out', () => {
-  assert.deepEqual(checkUsecaseBody(facts(), answer()), []);
+  assert.deepEqual(check(facts(), answer()), []);
   const omitted = answer({
     reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', '"parentId"'] }],
   });
-  assert.deepEqual(checkUsecaseBody(facts(), omitted), []);
+  assert.deepEqual(check(facts(), omitted), []);
 });
 
 test('(a) refuses a missing required arg, a wrong literal and extra args', () => {
   const base = facts();
   const short = answer({ reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId'] }] });
-  assert.ok(checkUsecaseBody(base, short).some(line => line.includes('args must match params')));
+  assert.ok(check(base, short).some(line => line.includes('args must match params')));
   const literal = answer({ reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', 'other'] }] });
-  assert.ok(checkUsecaseBody(base, literal).some(line => line.includes('must be one of "parentId"')));
+  assert.ok(check(base, literal).some(line => line.includes('must be one of "parentId"')));
   const extra = answer({
     reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', '"parentId"', '"Active"', 'note', 'more'] }],
   });
-  assert.ok(checkUsecaseBody(base, extra).some(line => line.includes('args must match params')));
+  assert.ok(check(base, extra).some(line => line.includes('args must match params')));
 });
 
 test('(b) accepts a known write field and refuses an unknown function and a field outside writeFields', () => {
-  assert.deepEqual(checkUsecaseBody(facts(), answer()), []);
+  assert.deepEqual(check(facts(), answer()), []);
   const missing = answer({ writes: [{ port: 'TicketPort', function: 'drop', fields: [] }] });
-  assert.ok(checkUsecaseBody(facts(), missing).some(line => line.includes('is not a port function')));
+  assert.ok(check(facts(), missing).some(line => line.includes('is not a port function')));
   const field = answer({ writes: [{ port: 'TicketPort', function: 'save', fields: ['rank'] }] });
-  assert.ok(checkUsecaseBody(facts(), field).some(line => line.includes('is not a write field')));
+  assert.ok(check(facts(), field).some(line => line.includes('is not a write field')));
   const bare = answer({ writes: [{ port: 'TicketPort', function: 'touch', fields: ['title'] }] });
-  assert.ok(checkUsecaseBody(facts(), bare).some(line => line.includes('has no write fields')));
+  assert.ok(check(facts(), bare).some(line => line.includes('has no write fields')));
 });
 
 test('(c) accepts known ids and refuses an unknown rule, an unknown actor and a repeat', () => {
-  assert.deepEqual(checkUsecaseBody(facts(), answer()), []);
+  assert.deepEqual(check(facts(), answer()), []);
   const rule = answer({ rules: [{ rule: 'other', how: 'Used here.' }] });
-  assert.ok(checkUsecaseBody(facts(), rule).some(line => line.includes('is not a rule id')));
+  assert.ok(check(facts(), rule).some(line => line.includes('is not a rule id')));
   const actor = answer({ access: [{ actor: 'Guest', how: 'From the context.' }] });
-  assert.ok(checkUsecaseBody(facts(), actor).some(line => line.includes('is not an actor id')));
+  assert.ok(check(facts(), actor).some(line => line.includes('is not an actor id')));
   const repeat = answer({
     rules: [
       { rule: 'ticket.open', how: 'Once.' },
       { rule: 'ticket.open', how: 'Again.' },
     ],
   });
-  assert.ok(checkUsecaseBody(facts(), repeat).some(line => line.includes('is repeated')));
+  assert.ok(check(facts(), repeat).some(line => line.includes('is repeated')));
 });
 
 test('(d) accepts entity types and refuses an unknown type', () => {
-  const ok = answer({
-    input: [{ name: 'rows', type: 'Ticket[]', required: true }],
-    output: [{ name: 'flag', type: 'boolean', required: false }],
-  });
-  assert.deepEqual(checkUsecaseBody(facts(), ok), []);
-  const bad = answer({ output: [{ name: 'row', type: 'Shelf', required: true }] });
-  assert.ok(checkUsecaseBody(facts(), bad).some(line => line.includes('is not a scalar or an entity')));
+  const ok = answer({ input: [{ name: 'rows', type: 'Ticket[]', required: true }] });
+  assert.deepEqual(check(facts(), ok), []);
+  const bad = answer({ input: [{ name: 'row', type: 'Shelf', required: true }] });
+  assert.ok(check(facts(), bad).some(line => line.includes('is not a scalar or an entity')));
 });
 
 test('(e) accepts a gap with an unavailable error and refuses a bad name', () => {
-  assert.deepEqual(checkUsecaseBody(facts(), answer()), []);
+  assert.deepEqual(check(facts(), answer()), []);
   const plain = answer({
     gaps: [],
     errors: [{ code: 'CLOSED', category: 'unavailable', defaultTextEn: 'Closed.' }],
   });
-  assert.deepEqual(checkUsecaseBody(facts(), plain), []);
+  assert.deepEqual(check(facts(), plain), []);
   const bad = answer({ gaps: [{ name: 'missingShelf', text: 'Missing.' }] });
-  assert.ok(checkUsecaseBody(facts(), bad).some(line => line.includes('is not l4Gap')));
+  assert.ok(check(facts(), bad).some(line => line.includes('is not l4Gap')));
 });
 
 test('d1_528 s1: a required input named after a calculated field passes', () => {
   const full = answer({ input: [{ name: 'details.shelf.stock', type: 'number', required: true }] });
-  assert.deepEqual(checkUsecaseBody(facts(), full), []);
+  assert.deepEqual(check(facts(), full), []);
   const leaf = answer({ input: [{ name: 'stock', type: 'number', required: true }] });
-  assert.deepEqual(checkUsecaseBody(facts(), leaf), []);
+  assert.deepEqual(check(facts(), leaf), []);
 });
 
 test('d1_528 s1: a rule is a rule id of the L4 or the subject of a note of the answer or of the notebook', () => {
   for (const rule of ['ticket.open', 'missingShelf', 'closedShelf']) {
-    assert.deepEqual(checkUsecaseBody(facts(), answer({ rules: [{ rule, how: 'Applied here.' }] })), [], rule);
+    assert.deepEqual(check(facts(), answer({ rules: [{ rule, how: 'Applied here.' }] })), [], rule);
   }
-  assert.deepEqual(checkUsecaseBody(facts(), answer({ rules: [{ rule: 'openShelf', how: 'Applied here.' }] })), [
+  assert.deepEqual(check(facts(), answer({ rules: [{ rule: 'openShelf', how: 'Applied here.' }] })), [
     'rules openShelf is not a rule id or the subject of a note',
   ]);
 });
 
 test('d1_528 s1: a note subject is camelCase', () => {
-  assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf'), note('dueDate2')] })), []);
+  assert.deepEqual(check(facts(), answer({ notes: [note('missingShelf'), note('dueDate2')] })), []);
   for (const subject of ['', 'DueDate', 'due date', 'due_date']) {
-    assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf'), note(subject)] })), [
+    assert.deepEqual(check(facts(), answer({ notes: [note('missingShelf'), note(subject)] })), [
       `notes ${subject} subject is not camelCase`,
     ]);
   }
 });
 
 test('d1_528 s1: a note subject is not repeated in the answer, and may repeat one of the notebook', () => {
-  assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf'), note('closedShelf')] })), []);
-  assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf'), note('missingShelf')] })), [
+  assert.deepEqual(check(facts(), answer({ notes: [note('missingShelf'), note('closedShelf')] })), []);
+  assert.deepEqual(check(facts(), answer({ notes: [note('missingShelf'), note('missingShelf')] })), [
     'notes subject missingShelf is repeated',
   ]);
 });
 
 test('d1_528 s1: a note says what was decided', () => {
-  assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf', { importance: 'none', l4ShouldSay: '' })] })), []);
-  assert.deepEqual(checkUsecaseBody(facts(), answer({ notes: [note('missingShelf', { decided: '  ' })] })), [
+  assert.deepEqual(check(facts(), answer({ notes: [note('missingShelf', { importance: 'none', l4ShouldSay: '' })] })), []);
+  assert.deepEqual(check(facts(), answer({ notes: [note('missingShelf', { decided: '  ' })] })), [
     'notes missingShelf decided is empty',
   ]);
 });
 
 test('d1_528 s1: a gap is named after a note of the answer or of the notebook', () => {
-  const gap = (subject: string, notes: UsecaseAnswer['notes']): string[] => checkUsecaseBody(facts(), answer({
+  const gap = (subject: string, notes: UsecaseAnswer['notes']): string[] => check(facts(), answer({
     notes,
     gaps: [{ name: `l4Gap.${subject}`, text: 'The limit is not defined.' }],
     errors: [{ code: `l4Gap.${subject}`, category: 'unavailable', defaultTextEn: 'The limit is missing.' }],
@@ -201,23 +204,23 @@ test('d1_528 s1: a gap is named after a note of the answer or of the notebook', 
 test('(a) accepts a literal or a union member with or without quotes and refuses any other value', () => {
   const base = facts();
   const bare = answer({ reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', 'parentId'] }] });
-  assert.deepEqual(checkUsecaseBody(base, bare), []);
+  assert.deepEqual(check(base, bare), []);
   const quoted = answer({ reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', '"parentId"'] }] });
-  assert.deepEqual(checkUsecaseBody(base, quoted), []);
+  assert.deepEqual(check(base, quoted), []);
   const wrong = answer({ reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', 'other'] }] });
-  assert.ok(checkUsecaseBody(base, wrong).some(line => line.includes('must be one of "parentId"')));
+  assert.ok(check(base, wrong).some(line => line.includes('must be one of "parentId"')));
   const unionBare = answer({
     reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', '"parentId"', 'Active'] }],
   });
-  assert.deepEqual(checkUsecaseBody(base, unionBare), []);
+  assert.deepEqual(check(base, unionBare), []);
   const unionQuoted = answer({
     reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', 'parentId', '"Inactive"'] }],
   });
-  assert.deepEqual(checkUsecaseBody(base, unionQuoted), []);
+  assert.deepEqual(check(base, unionQuoted), []);
   const unionWrong = answer({
     reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['ownerId', '"parentId"', 'with'] }],
   });
-  const refused = checkUsecaseBody(base, unionWrong);
+  const refused = check(base, unionWrong);
   assert.ok(refused.some(line => line.includes('must be one of "Active", "Inactive", "all"')));
 });
 
@@ -240,51 +243,29 @@ test('normalizeUsecaseBody quotes only literal and union args', () => {
 
 test('(g) accepts version and refuses an HTTP form input', () => {
   const version = answer({ input: [{ name: 'version', type: 'number', required: true }] });
-  assert.deepEqual(checkUsecaseBody(facts(), version), []);
+  assert.deepEqual(check(facts(), version), []);
   const page = answer({ input: [{ name: 'page', type: 'number', required: false }] });
-  assert.ok(checkUsecaseBody(facts(), page).some(line => line.includes('HTTP form')));
+  assert.ok(check(facts(), page).some(line => line.includes('HTTP form')));
 });
 
-test('d1_512 g3: HTTP paging is refused on output, and a list without it is accepted', () => {
+test('d1_512 g3: HTTP paging is refused on output and on input', () => {
   const base = facts();
-  for (const name of ['page', 'pageSize', 'hasMore', 'offset', 'rows.page']) {
-    const body = answer({ output: [{ name, type: 'number', required: true }] });
-    assert.ok(checkUsecaseBody(base, body).includes(`output ${name} is an HTTP form`));
-  }
-  const items = answer({ output: [{ name: 'items', type: 'Ticket[]', required: true }] });
-  assert.deepEqual(checkUsecaseBody(base, items), []);
-  const list = answer({ output: [{ name: 'rows', type: 'Ticket[]', required: true }] });
-  assert.deepEqual(checkUsecaseBody(base, list), []);
+  const output = 'export interface loadTicketOutput {\n  rows: Ticket[];\n  page: number;\n}';
+  assert.deepEqual(check(base, answer({ output })), ['output loadTicketOutput.page is an HTTP form']);
   for (const name of ['page', 'pageSize', 'hasMore', 'offset', 'items']) {
     const body = answer({ input: [{ name, type: 'number', required: false }] });
-    assert.ok(checkUsecaseBody(base, body).includes(`input ${name} is an HTTP form`));
+    assert.ok(check(base, body).includes(`input ${name} is an HTTP form`));
   }
   const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'promptStageUsecaseBody.md'), 'utf8');
   assert.match(prompt, /reads every page of the port, following the cursor until it ends, and returns the whole list/u);
   assert.match(prompt, /Neither the input nor the output of the use case carries `page`, `pageSize`, `hasMore` or `offset`/u);
 });
 
-test('normalizeUsecaseBody clears required on optional leaves of entities the use case reads or writes', () => {
+test('d1_530 s1: normalizeUsecaseBody leaves the output as the model wrote it', () => {
   const base = facts();
-  base.optionalLeaves = { Ticket: ['stock', 'note'], Clerk: ['badge'] };
-  const kept = { name: 'note', type: 'string', required: false };
-  const body = answer({
-    output: [
-      { name: 'stock', type: 'number', required: true },
-      kept,
-      { name: 'badge', type: 'string', required: true },
-      { name: 'title', type: 'string', required: true },
-    ],
-    writes: [],
-  });
-  assert.deepEqual(checkUsecaseBody(base, body), []);
-  const normalized = normalizeUsecaseBody(base, body);
-  assert.equal(normalized.output[0].required, false);
-  assert.equal(normalized.output[0].name, 'stock');
-  assert.equal(normalized.output[1], kept);
-  assert.equal(normalized.output[2].name, 'badge');
-  assert.equal(normalized.output[2].required, true);
-  assert.equal(normalized.output[3].required, true);
+  base.optionalLeaves = { Ticket: ['ticket'] };
+  const body = answer();
+  assert.equal(normalizeUsecaseBody(base, body).output, ONE_TICKET);
 });
 
 test('the body prompt states the s7a rules and the d1_528 rules, and not output required false', () => {
@@ -297,7 +278,9 @@ test('the body prompt states the s7a rules and the d1_528 rules, and not output 
   assert.match(prompt, /A value the L4 does not give is absent\. It is never zero and never empty\./u);
   assert.doesNotMatch(prompt, /When the L4 does not say how to calculate a value|A field marked derived|Decide a gap|`improve`/u);
   assert.match(prompt, /A param typed as a literal or as a union of literals receives one of its members/u);
-  assert.match(prompt, /`output` is never empty/u);
+  assert.doesNotMatch(prompt, /`output` is never empty|`required: false`/u);
+  assert.match(prompt, /return the rest, make that part optional and leave it absent/u);
+  assert.match(prompt, /Prefer the entity model as output: return the model\./u);
   assert.match(prompt, /The code adds `actor` \(the session actor\) to the input of every use case that has `access`/u);
   assert.match(prompt, /reads the actor at `input\.actor`/u);
   assert.equal(prompt.includes('A derived field in `output` is `required: false`'), false);
@@ -321,36 +304,17 @@ test('d1_528 s6c.2: the prompt says the use case serves every route and every ac
   assert.ok(prompt.includes('\n\nThis use case serves every route listed, and every actor of each one.\n\nThe route needs say what the route asks for.'));
 });
 
-test('d1_512 g2: T | null is accepted on input and output, and any other union is refused', () => {
+test('d1_512 g2: T | null is accepted on input, and any other union is refused', () => {
   const base = facts();
   for (const type of ['string | null', 'number | null', 'Ticket | null', 'Ticket[] | null', '  boolean   |   null  ']) {
-    assert.deepEqual(checkUsecaseBody(base, answer({
-      input: [{ name: 'value', type, required: false }],
-      output: [{ name: 'value', type, required: false }],
-    })), [], type);
+    assert.deepEqual(check(base, answer({ input: [{ name: 'value', type, required: false }] })), [], type);
   }
   for (const type of ['foo | null', 'null | string', 'string | number', 'string | undefined', 'null']) {
-    const refused = checkUsecaseBody(base, answer({ output: [{ name: 'value', type, required: true }] }));
+    const refused = check(base, answer({ input: [{ name: 'value', type, required: true }] }));
     assert.ok(refused.some(line => line.includes('is not a scalar or an entity')), `${type}: ${refused.join('; ')}`);
   }
   const described = WRITE_STAGE_USECASE_PARAMETERS.properties.input.items.properties.type.description;
   assert.match(described, /may end in ` \| null`/u);
-});
-
-test('s8 B: an output matches an optional leaf by the full name or the last segment', () => {
-  const base = facts();
-  base.optionalLeaves = { Ticket: ['counter'] };
-  const body = answer({
-    output: [
-      { name: 'details.ext.counter', type: 'number', required: true },
-      { name: 'counter', type: 'number', required: true },
-    ],
-  });
-  const normalized = normalizeUsecaseBody(base, body);
-  assert.equal(normalized.output[0].required, false);
-  assert.equal(normalized.output[0].name, 'details.ext.counter');
-  assert.equal(normalized.output[1].required, false);
-  assert.equal(normalized.output[1].name, 'counter');
 });
 
 test('s8 B2: a required input that is an optional leaf of a written entity becomes optional', () => {
@@ -381,14 +345,14 @@ test('d1_511 s2a: a model field named actor collides with the field the code add
     input: [{ name: 'actor', type: 'string', required: true }],
     access: [{ actor: 'agent', how: 'The agent reads the ticket.' }],
   });
-  assert.ok(checkUsecaseBody(base, refused).some(line =>
+  assert.ok(check(base, refused).some(line =>
     line === 'input actor collides with the actor the code adds'));
   const userId = answer({
     input: [{ name: 'agentId', type: 'string', required: true }],
     access: [{ actor: 'agent', how: 'The agent reads the ticket.' }],
     writes: [],
   });
-  assert.deepEqual(checkUsecaseBody(base, userId), []);
+  assert.deepEqual(check(base, userId), []);
 });
 
 test('d1_511 s2d: an input that is the acting user is refused unless the use case writes that field', () => {
@@ -405,32 +369,31 @@ test('d1_511 s2d: an input that is the acting user is refused unless the use cas
     access: [{ actor: 'agent', how: 'The agent comes from the context.' }],
     writes: [],
   });
-  assert.ok(checkUsecaseBody(base, refused).some(line =>
+  assert.ok(check(base, refused).some(line =>
     line === 'input agentId is the id of the acting user; the acting user comes from input.actor'));
   const dotted = answer({
     input: [{ name: 'details.ext.agentId', type: 'string', required: true }],
     access: [{ actor: 'agent', how: 'The agent comes from the context.' }],
     writes: [],
   });
-  assert.ok(checkUsecaseBody(base, dotted).some(line =>
+  assert.ok(check(base, dotted).some(line =>
     line === 'input details.ext.agentId is the id of the acting user; the acting user comes from input.actor'));
   const writing = answer({
     input: [{ name: 'agentId', type: 'string', required: true }],
     access: [{ actor: 'agent', how: 'The agent comes from the context.' }],
     writes: [{ port: 'TicketPort', function: 'save', fields: ['agentId'] }],
   });
-  assert.deepEqual(checkUsecaseBody(base, writing), []);
+  assert.deepEqual(check(base, writing), []);
   const noAccess = answer({
     input: [{ name: 'agentId', type: 'string', required: true }],
     access: [],
     writes: [],
   });
-  assert.deepEqual(checkUsecaseBody(base, noAccess), []);
+  assert.deepEqual(check(base, noAccess), []);
 });
 
-test('(h) refuses an empty output', () => {
-  const empty = answer({ output: [] });
-  assert.ok(checkUsecaseBody(facts(), empty).some(line => line === 'output is empty: a use case returns something'));
+test('(h) refuses an output without the interface of the use case', () => {
+  assert.deepEqual(check(facts(), answer({ output: '' })), ['output has no interface loadTicketOutput']);
 });
 
 test('parseUsecaseAnswer reads the host payload, a direct object and a JSON string', () => {
@@ -443,6 +406,8 @@ test('parseUsecaseAnswer reads the host payload, a direct object and a JSON stri
   assert.throws(() => parseUsecaseAnswer([{ type: 'flexible', result: { toolName: 'other', arguments: body } }]), /expected tool/);
   const { input: _input, ...rest } = body;
   assert.throws(() => parseUsecaseAnswer(rest), /requires input/);
+  assert.throws(() => parseUsecaseAnswer({ ...body, output: [] }), /requires output/);
+  assert.equal(WRITE_STAGE_USECASE_PARAMETERS.properties.output.type, 'string');
 });
 
 test('d1_528 s1: the answer reads the notes, and refuses one of the wrong shape', () => {
@@ -496,7 +461,7 @@ function lifecycleFacts(): BodyGateFacts {
 
 function writing(fn: string, fields: string[], transition?: string, port = 'TicketPort'): string[] {
   const write = transition === undefined ? { port, function: fn, fields } : { port, function: fn, fields, transition };
-  return checkUsecaseBody(lifecycleFacts(), answer({ writes: [write] }));
+  return check(lifecycleFacts(), answer({ writes: [write] }));
 }
 
 test('d1_527 s1: a transition id the entity does not declare is refused', () => {
@@ -564,11 +529,11 @@ test('d1_528 s6c.2: access covers every actor of every route the use case serves
       { actor: 'Keeper', how: 'The keeper reads only.' },
     ],
   });
-  assert.deepEqual(checkUsecaseBody(served, both), []);
-  assert.deepEqual(checkUsecaseBody(served, answer()), [
+  assert.deepEqual(check(served, both), []);
+  assert.deepEqual(check(served, answer()), [
     'access does not cover Keeper, an actor of route store.tickets.list',
   ]);
-  assert.deepEqual(checkUsecaseBody(served, answer({ access: [] })), [
+  assert.deepEqual(check(served, answer({ access: [] })), [
     'access does not cover Clerk, an actor of route desk.tickets.list',
     'access does not cover Keeper, an actor of route store.tickets.list',
     'access does not cover Clerk, an actor of route store.tickets.list',

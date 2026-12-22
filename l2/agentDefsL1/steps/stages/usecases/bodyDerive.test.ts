@@ -7,6 +7,7 @@ import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/bui
 import { USECASE_SCHEMA, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { deriveBody, renderNotGeneratedDef, renderUsecaseDef, withActorInput } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.js';
 import type { BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
+import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 
 function wrap(body: unknown): string {
   return `export const definition = ${JSON.stringify(body)} as const;\n`;
@@ -36,10 +37,12 @@ const INDEX = source('l1/shelf/layer_2_application/ports/Ports.defs.ts', {
   },
 });
 
+const NEEDS = [{ route: 'shelf.bins.restock', needs: ['The clerk restocks a bin.', 'The bin keeps its code.'] }];
+
 function answer(writes: UsecaseAnswer['writes']): UsecaseAnswer {
   return {
     input: [{ name: 'ticket', type: 'Ticket', required: true }],
-    output: [],
+    output: 'export interface restockBinOutput {\n  ticket: Ticket;\n}',
     reads: [{ port: 'TicketPort', function: 'locate_byOwner', args: ['clerk'] }],
     writes,
     rules: writes.length > 0 ? [{ rule: 'titlePresent', how: 'The title is present on this ticket.' }] : [],
@@ -76,21 +79,21 @@ void test('d1_491 s4b: the rendered def is importable and keeps the key order', 
   const derived = deriveBody(102021, 'shelf', answer([
     { port: 'TicketPort', function: 'create', fields: ['details.title'] },
   ]), PORTS, INDEX);
-  const file = renderUsecaseDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', answer([
+  const file = renderUsecaseDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', NEEDS, answer([
     { port: 'TicketPort', function: 'create', fields: ['details.title'] },
-  ]), derived);
+  ]), derived, ['Ticket']);
   assert.equal(file.path, 'l1/shelf/layer_2_application/usecases/restockBin.defs.ts');
   const value = parseDefObject(file.content, file.path) as Record<string, unknown>;
   assert.equal(value.schemaVersion, USECASE_SCHEMA);
   assert.equal(value.artifactType, 'l1Usecase');
-  const order = ['schemaVersion', 'artifactType', 'name', 'description', 'dependencies', 'input', 'output', 'reads', 'writes', 'rules', 'access', 'gaps', 'errors', 'events', 'transaction'];
+  const order = ['schemaVersion', 'artifactType', 'name', 'description', 'needs', 'dependencies', 'input', 'output', 'reads', 'writes', 'rules', 'access', 'gaps', 'errors', 'events', 'transaction'];
   assert.deepEqual(Object.keys(value), order);
   const errors = value.errors as Array<{ i18nKey: string }>;
   assert.equal(errors[0].i18nKey, 'shelf.errors.MISSING');
   for (const dropped of ['serves', 'calls', 'checks', 'computes', 'scopes']) {
     assert.equal(dropped in value, false);
   }
-  const refused = renderNotGeneratedDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', 'This use case is not defined.');
+  const refused = renderNotGeneratedDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', NEEDS, 'This use case is not defined.');
   const refusedValue = parseDefObject(refused.content, refused.path) as Record<string, unknown>;
   assert.equal(refusedValue.notGenerated, true);
   const refusedErrors = refusedValue.errors as Array<{ code: string; category: string; i18nKey: string }>;
@@ -98,6 +101,56 @@ void test('d1_491 s4b: the rendered def is importable and keeps the key order', 
   assert.equal(refusedErrors[0].category, 'unavailable');
   assert.equal(refusedErrors[0].i18nKey, 'shelf.errors.USECASE_NOT_DEFINED');
   assert.equal(refusedValue.transaction, false);
+  assert.deepEqual(Object.keys(refusedValue).slice(0, 6), ['schemaVersion', 'artifactType', 'name', 'description', 'needs', 'notGenerated']);
+  assert.deepEqual(refusedValue.needs, NEEDS);
+  assert.equal(refusedValue.output, '');
+  assert.doesNotMatch(refused.content, /interface|import/u);
+  assert.deepEqual(parseDefsText(refused.content), refusedValue);
+});
+
+const ROWS = `/** One ticket, with the bin it is in. */
+export interface TicketRow extends Ticket {
+  bin: Bin;
+}
+
+/** What \`listTickets\` returns. */
+export interface listTicketsOutput {
+  items: TicketRow[];
+  total: Money;
+}`;
+
+void test('d1_530 s1: the def carries the imports, Money and the interfaces, and both def readers read it back', () => {
+  const body = { ...answer([]), output: `\n${ROWS}\n` };
+  const derived = deriveBody(102021, 'shelf', body, PORTS, INDEX);
+  const file = renderUsecaseDef(102021, 'shelf', 'listTickets', 'The clerk lists the tickets.', NEEDS, body, derived, ['Bin', 'Ticket', 'Unused']);
+  assert.ok(file.content.startsWith([
+    '/// <mls fileReference="_102021_/l1/shelf/layer_2_application/usecases/listTickets.defs.ts" enhancement="_blank"/>',
+    '',
+    "import type { Bin } from '/_102021_/l1/shelf/layer_3_domain/entities/Bin.js';",
+    "import type { Ticket } from '/_102021_/l1/shelf/layer_3_domain/entities/Ticket.js';",
+    '',
+    '/** An amount: exact decimal text, as the platform stores it. */',
+    'export type Money = string;',
+    '',
+    ROWS,
+    '',
+    'export const definition = {',
+  ].join('\n')));
+  const value = parseDefObject(file.content, file.path) as { output: string; needs: unknown };
+  assert.equal(value.output, 'listTicketsOutput');
+  assert.deepEqual(value.needs, NEEDS);
+  assert.deepEqual(parseDefsText(file.content), value);
+});
+
+void test('d1_530 s1: no import and no Money when the interfaces cite none, and a refused output is not rendered', () => {
+  const plain = { ...answer([]), output: 'export interface countTicketsOutput {\n  count: number;\n}' };
+  const derived = deriveBody(102021, 'shelf', plain, PORTS, INDEX);
+  const file = renderUsecaseDef(102021, 'shelf', 'countTickets', 'The clerk counts the tickets.', NEEDS, plain, derived, ['Ticket']);
+  assert.doesNotMatch(file.content, /^import|Money/mu);
+  assert.throws(
+    () => renderUsecaseDef(102021, 'shelf', 'otherCase', 'Other.', NEEDS, plain, derived, ['Ticket']),
+    /bodyDerive: otherCase: output has no interface otherCaseOutput/u,
+  );
 });
 
 void test('d1_511 s3a: withActorInput appends the actor only when access is not empty', () => {
@@ -113,13 +166,13 @@ void test('d1_511 s2a: access puts actor at the end of the rendered input, and a
   const written = answer([{ port: 'TicketPort', function: 'create', fields: ['details.title'] }]);
   const derived = deriveBody(102021, 'shelf', written, PORTS, INDEX);
   const without = parseDefObject(
-    renderUsecaseDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', written, derived).content,
+    renderUsecaseDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', NEEDS, written, derived, ['Ticket']).content,
     'restockBin',
   ) as { input: Array<{ name: string }> };
   assert.deepEqual(without.input.map(field => field.name), ['ticket']);
   const withAccess = { ...written, access: [{ actor: 'clerk', how: 'The clerk restocks the bin.' }] };
   const accessed = parseDefObject(
-    renderUsecaseDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', withAccess, derived).content,
+    renderUsecaseDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', NEEDS, withAccess, derived, ['Ticket']).content,
     'restockBin',
   ) as { input: Array<{ name: string; type: string; required: boolean }> };
   assert.deepEqual(accessed.input, [
@@ -161,7 +214,8 @@ void test('d1_527 s1: the def writes transition only when it is not empty', () =
   const rendered = (write: UsecaseAnswer['writes'][number]): Array<Record<string, unknown>> => {
     const body = answer([write]);
     const derived = deriveBody(102021, 'shelf', body, PORTS, LIFECYCLE_INDEX);
-    const file = renderUsecaseDef(102021, 'shelf', 'closeTicket', 'The clerk closes a ticket.', body, derived);
+    const own = { ...body, output: 'export interface closeTicketOutput {\n  ticket: Ticket;\n}' };
+    const file = renderUsecaseDef(102021, 'shelf', 'closeTicket', 'The clerk closes a ticket.', NEEDS, own, derived, ['Ticket']);
     return (parseDefObject(file.content, file.path) as { writes: Array<Record<string, unknown>> }).writes;
   };
   const base = { port: 'TicketPort', function: 'update', fields: ['status'] };

@@ -16,6 +16,7 @@ import {
   type BusinessCasesAnswer,
   type BusinessCasesPackage,
 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/businessCases.js';
+import { USECASE_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -254,6 +255,18 @@ void test('the gate refuses a create name that no route uses', () => {
     ],
   }));
   assert.ok(errors.some(error => error.includes('noteGap') && error.includes('unused')));
+});
+
+void test('d1_530 s1: a def of the current form shows its interfaces in the output column, in one line', () => {
+  const current: StageUsecaseSourceFile = {
+    path: 'l1/shelf/layer_2_application/usecases/listTickets.defs.ts',
+    text: `import type { Ticket } from '/_102021_/l1/shelf/layer_3_domain/entities/Ticket.js';\n\n/** Returned. */\nexport interface listTicketsOutput {\n  /** Found. */\n  items: Ticket[];\n}\n\n${wrap('definition', JSON.stringify({
+      schemaVersion: USECASE_SCHEMA, artifactType: 'l1Usecase', name: 'listTickets', description: 'Lists tickets.', input: [], output: 'listTicketsOutput',
+    }))}`,
+  };
+  const built = buildBusinessCasesPackage([], [current], []);
+  assert.equal(built.usecases[0]?.output, '/** Returned. */ export interface listTicketsOutput { /** Found. */ items: Ticket[]; }');
+  assert.match(renderBusinessCasesPackage(built), /^listTickets \| Lists tickets\. \|  \| \/\*\* Returned\. \*\/ export interface/mu);
 });
 
 void test('the rendered package keeps name, description, input and output and drops the other def text', () => {

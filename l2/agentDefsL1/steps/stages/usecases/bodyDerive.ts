@@ -4,6 +4,7 @@ import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/bui
 import { folderFor, isDefFileName } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 import { USECASE_SCHEMA, type UsecaseAnswer, type UsecaseError } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import type { BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
+import { MONEY, readOutputTypes, type OutputTypes } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/outputTypes.js';
 
 export interface DerivedEvent {
   name: string;
@@ -15,6 +16,12 @@ export interface DerivedBody {
   events: DerivedEvent[];
   transaction: boolean;
   dependencies: string[];
+}
+
+/** What one route served by the use case asks for, as its controller says it. */
+export interface UsecaseNeeds {
+  route: string;
+  needs: string[];
 }
 
 export interface RenderedUsecaseDef {
@@ -81,23 +88,28 @@ export function withActorInput(
   return [...input, { name: 'actor', type: 'SessionActor', required: true }];
 }
 
-/** The use case def, with the derived fields filled by code. */
+/** The use case def: the output interfaces the model wrote, and the derived fields filled by code. */
 export function renderUsecaseDef(
   project: number,
   moduleName: string,
   name: string,
   description: string,
+  needs: readonly UsecaseNeeds[],
   answer: UsecaseAnswer,
   derived: DerivedBody,
+  models: readonly string[],
 ): RenderedUsecaseDef {
+  const types = readOutputTypes(answer.output, name, models);
+  if (types.errors.length) throw new Error(`bodyDerive: ${name}: ${types.errors.join(' | ')}`);
   const definition = {
     schemaVersion: USECASE_SCHEMA,
     artifactType: 'l1Usecase' as const,
     name,
     description,
+    needs,
     dependencies: derived.dependencies,
     input: withActorInput(answer.input, answer.access),
-    output: answer.output,
+    output: `${name}Output`,
     reads: answer.reads,
     writes: answer.writes.map(({ transition, ...write }) => (transition ? { ...write, transition } : write)),
     rules: answer.rules,
@@ -107,7 +119,19 @@ export function renderUsecaseDef(
     events: derived.events,
     transaction: derived.transaction,
   };
-  return render(project, moduleName, name, definition);
+  return render(project, moduleName, name, definition, typeBlocks(project, moduleName, types, answer.output));
+}
+
+/** What goes above the definition: the `import type` of the cited models, `Money` when cited, and the interfaces. */
+function typeBlocks(project: number, moduleName: string, types: OutputTypes, interfaces: string): string[] {
+  const blocks: string[] = [];
+  const folder = `l1/${moduleName}/${folderFor('entity').folder}`;
+  if (types.models.length) {
+    blocks.push(types.models.map(model => `import type { ${model} } from '/${qualify(project, `${folder}/${model}.js`)}';`).join('\n'));
+  }
+  if (types.money) blocks.push(`/** An amount: exact decimal text, as the platform stores it. */\nexport type ${MONEY} = string;`);
+  blocks.push(interfaces.trim());
+  return blocks;
 }
 
 /** A use case the gate refused twice. The endpoint still points at this file. */
@@ -116,6 +140,7 @@ export function renderNotGeneratedDef(
   moduleName: string,
   name: string,
   description: string,
+  needs: readonly UsecaseNeeds[],
   defaultTextEn: string,
 ): RenderedUsecaseDef {
   const definition = {
@@ -123,10 +148,11 @@ export function renderNotGeneratedDef(
     artifactType: 'l1Usecase' as const,
     name,
     description,
+    needs,
     notGenerated: true as const,
     dependencies: [] as string[],
     input: [] as UsecaseAnswer['input'],
-    output: [] as UsecaseAnswer['output'],
+    output: '',
     reads: [] as UsecaseAnswer['reads'],
     writes: [] as UsecaseAnswer['writes'],
     rules: [] as UsecaseAnswer['rules'],
@@ -148,6 +174,7 @@ export function render(
   moduleName: string,
   name: string,
   definition: object,
+  blocks: readonly string[] = [],
   relative = `l1/${moduleName}/${folderFor('usecase').folder}/${name}.defs.ts`,
 ): RenderedUsecaseDef {
   const fileName = relative.slice(relative.lastIndexOf('/') + 1);
@@ -155,6 +182,7 @@ export function render(
   const content = [
     `/// <mls fileReference="_${project}_/${relative}" enhancement="_blank"/>`,
     '',
+    ...blocks.flatMap(block => [block, '']),
     `export const definition = ${JSON.stringify(definition, null, 2)} as const;`,
     '',
     'export default definition;',

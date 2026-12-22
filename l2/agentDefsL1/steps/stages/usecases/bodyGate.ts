@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.ts" enhancement="_blank"/>
 
 import type { UsecaseAnswer, UsecaseRead, UsecaseWrite } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
+import { readOutputTypes } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/outputTypes.js';
 
 export interface BodyGateParam {
   name: string;
@@ -45,14 +46,12 @@ export interface BodyGateFacts {
 
 const SCALAR = new Set(['string', 'number', 'boolean']);
 const HTTP_INPUT = new Set(['page', 'pageSize', 'hasMore', 'offset', 'items']);
-const HTTP_OUTPUT = new Set(['page', 'pageSize', 'hasMore', 'offset']);
 const GAP_NAME = /^l4Gap\.[a-z][A-Za-z0-9]*$/u;
 const NOTE_SUBJECT = /^[a-z][A-Za-z0-9]*$/u;
 
 /** Empty list means the answer is accepted. One line per violation. */
-export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): string[] {
-  const errors: string[] = [];
-  if (answer.output.length === 0) errors.push('output is empty: a use case returns something');
+export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer, usecase: string): string[] {
+  const errors: string[] = [...readOutputTypes(answer.output, usecase, facts.entityIds).errors];
   for (const read of answer.reads) checkRead(facts, read, errors);
   for (const write of answer.writes) checkWrite(facts, write, errors);
   checkUnique(answer.rules.map(item => item.rule), 'rules', 'rule', errors);
@@ -75,11 +74,8 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): s
     if (access.how.trim() === '') errors.push(`access ${access.actor} how is empty`);
   }
   checkRouteActors(facts, answer, errors);
-  for (const field of [...answer.input, ...answer.output]) checkType(facts, field.name, field.type, errors);
+  for (const field of answer.input) checkType(facts, field.name, field.type, errors);
   for (const gap of answer.gaps) checkGap(answer, subjects, gap.name, gap.text, errors);
-  for (const field of answer.output) {
-    if (HTTP_OUTPUT.has(lastSegment(field.name))) errors.push(`output ${field.name} is an HTTP form`);
-  }
   for (const field of answer.input) {
     if (HTTP_INPUT.has(field.name)) errors.push(`input ${field.name} is an HTTP form`);
     if (field.name === 'actor') errors.push('input actor collides with the actor the code adds');
@@ -201,22 +197,14 @@ function checkReadArgs(read: UsecaseRead, params: readonly BodyGateParam[], erro
 
 /**
  * Quotes the arg of a literal param or a union of literals.
- * Sets `required: false` on an output whose name, or its last segment, is an
- * optional leaf of an entity this use case reads or writes.
- * Does the same for a required input of an entity this use case writes.
+ * Sets `required: false` on a required input whose name, or its last segment, is
+ * an optional leaf of an entity this use case writes.
  * `id` and `version` are not L4 leaves, so they stay as the model sent them.
+ * The output is the model's TypeScript and is not touched.
  * Only for an answer the gate already accepted.
  */
 export function normalizeUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): UsecaseAnswer {
-  const readLeaves = leavesOf(facts, answer.reads);
   const writtenLeaves = leavesOf(facts, answer.writes);
-  const outputLeaves = new Set([...readLeaves, ...writtenLeaves]);
-  let outputChanged = false;
-  const output = answer.output.map(field => {
-    if (!field.required || !hitsLeaf(field.name, outputLeaves)) return field;
-    outputChanged = true;
-    return { ...field, required: false };
-  });
   let inputChanged = false;
   const input = answer.input.map(field => {
     if (!field.required || !hitsLeaf(field.name, writtenLeaves)) return field;
@@ -240,7 +228,6 @@ export function normalizeUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer
       };
     }),
     input: inputChanged ? input : answer.input,
-    output: outputChanged ? output : answer.output,
   };
 }
 
