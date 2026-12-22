@@ -228,8 +228,31 @@ const BASE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../.
 const HAS_BENCH = existsSync(path.join(BASE, 'mls-102034/l1/server/layer_1_external/connections/cm/cmBench.ts'))
   && spawnSync('git', ['-C', path.join(BASE, 'mls-102047'), 'cat-file', '-e', '25b9ae8d:l1/telegram']).status === 0;
 
+/** The modules at 25b9ae8d are older than `moduleDescription`: the server learns what a route serves from the code, never from a def. */
+const SERVES: Record<string, Record<string, string>> = {
+  telegram: {
+    'telegram.cm.sendChannelMessage': 'cm.sendChannelMessage',
+    'telegram.cm.setChannelConversationIdentity': 'cm.setChannelConversationIdentity',
+    'telegram.cm.disableChannel': 'cm.disableChannel',
+    'telegram.telegram.messageArrived': 'telegram.messageArrived',
+  },
+  agents: {
+    'agents.cm.agentDraftReady': 'cm.agentDraftReady',
+    'agents.cm.describe': 'cm.describe',
+    'agents.cm.record': 'cm.record',
+    'agents.platform.releaseCatalogChanged': 'platform.releaseCatalogChanged',
+  },
+};
+function extractWithServes(moduleId: string, tree: string): void {
+  extractModule(path.join(BASE, 'mls-102047'), '25b9ae8d', moduleId, tree);
+  const routes = Object.fromEntries(Object.entries(SERVES[moduleId]).map(([key, serves]) => [key, { serves }]));
+  writeFileSync(path.join(tree, `l1/${moduleId}/layer_1_external/moduleDescription.ts`), `export const moduleDescription = ${JSON.stringify({ title: moduleId, routes })};\n`);
+}
+
 void test('d1_347 s2: telegram at 25b9ae8d with the cm of the script: the arrivals of the cm run through connectionServe, a refusal is audited and a repeat does not duplicate', { skip: !HAS_BENCH && 'needs mls-102034 with cmBench and mls-102047@25b9ae8d' }, () => {
-  const report = smokeModule('telegram', '25b9ae8d', mkdtempSync(path.join(os.tmpdir(), 'smoke-cmedge-')));
+  const source = mkdtempSync(path.join(os.tmpdir(), 'smoke-cmedge-src-'));
+  extractWithServes('telegram', source);
+  const report = smokeModule('telegram', source, mkdtempSync(path.join(os.tmpdir(), 'smoke-cmedge-')));
   assert.equal(report.results.filter(item => item.verdict === 'error' || item.verdict === 'failed').length, 0, 'no exception and no 5xx');
   const send = report.results.filter(item => item.kind === 'arrival' && item.route === 'telegram.cm.sendChannelMessage');
   assert.ok(send.length > 0);
@@ -247,7 +270,7 @@ void test('d1_347 s2: telegram at 25b9ae8d with the cm of the script: the arriva
 
 void test('d1_347 s2b: by the border of the cm a route that throws is an error with its stack, one that answers a 5xx is failed with its code, and a type the catalog does not declare is skipped', { skip: !HAS_BENCH && 'needs mls-102034 with cmBench and mls-102047@25b9ae8d' }, () => {
   const tree = mkdtempSync(path.join(os.tmpdir(), 'smoke-cmedge-bad-'));
-  extractModule(path.join(BASE, 'mls-102047'), '25b9ae8d', 'telegram', tree);
+  extractWithServes('telegram', tree);
   const file = path.join(tree, 'l1/telegram/layer_2_application/requests/cm.ts');
   const text = readFileSync(file, 'utf8')
     .replace("  'telegram.cm.disableChannel': async function (input, ctx) {\n", "  'telegram.cm.disableChannel': async function (input, ctx) {\n    throw new Error('boom: the route threw');\n")
@@ -264,7 +287,7 @@ void test('d1_347 s2b: by the border of the cm a route that throws is an error w
   assert.ok(of('sendChannelMessage').some(item => item.verdict === 'refused'), 'a refusal stays a refusal');
   // A call whose output type the catalog files do not declare (the agents' releaseCatalogChanged calls listCmTools) is skipped by the script, as the stub did.
   const agentsTree = mkdtempSync(path.join(os.tmpdir(), 'smoke-cmedge-agents-'));
-  extractModule(path.join(BASE, 'mls-102047'), '25b9ae8d', 'agents', agentsTree);
+  extractWithServes('agents', agentsTree);
   const agents = smokeModule('agents', agentsTree, mkdtempSync(path.join(os.tmpdir(), 'smoke-cmedge-agents-out-')));
   const unresolved = agents.results.filter(item => item.route === 'agents.platform.releaseCatalogChanged');
   assert.ok(unresolved.length > 0 && unresolved.every(item => item.verdict === 'skipped'), 'a type the catalog does not declare is skipped');
