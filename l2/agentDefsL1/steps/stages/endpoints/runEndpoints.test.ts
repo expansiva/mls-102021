@@ -11,9 +11,9 @@ import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
-import { ENDPOINT_COST_LIMIT, joinStageEndpoints, openImproveKeys, recordModuleGaps, republishEndpointGaps, runEndpointsStage3, useEndpointImproveReader, useEndpointImproveWriter } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
-import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
-import { emptyImproveArtifact, improveSuggestionIdForReport, mergeImproveContributions } from '/_102035_/l2/solution/improve/model.js';
+import { ENDPOINT_COST_LIMIT, joinStageEndpoints, runEndpointsStage3 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
+import { recordModuleGaps, useImproveReader, useImproveWriter, useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
+import { emptyImproveArtifact, improveSuggestionIdForReport } from '/_102035_/l2/solution/improve/model.js';
 import type { ImproveArtifact, ImproveContribution, ImprovePriority } from '/_102035_/l2/solution/improve/types.js';
 
 const PROJECT = 102099;
@@ -196,7 +196,7 @@ function stagesDoc(files: Record<string, StoredFile>): StagesDocument {
   return JSON.parse(file.content) as StagesDocument;
 }
 
-function report(files: Record<string, StoredFile>): { cost: number; calls: number; notes?: string[]; outside?: string[]; queue?: string[]; units: Array<{ name: string; gate: string; calls: number; packageChars?: number; noModelCall?: boolean; signature: string; answer?: unknown }> } {
+function report(files: Record<string, StoredFile>): { cost: number; calls: number; notes?: string[]; queue?: string[]; units: Array<{ name: string; gate: string; calls: number; packageChars?: number; noModelCall?: boolean; signature: string; answer?: unknown }> } {
   const file = files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })];
   return JSON.parse(file.content);
 }
@@ -216,10 +216,9 @@ async function openStage(command: string): Promise<{ prepared: mls.msg.AgentInte
   return { prepared, step: planted?.step as mls.msg.AIAgentStep | undefined };
 }
 
-function answerFor(_routeId: string): { needs: string[]; gaps: Array<{ what: string; basedOn: string[] }> } {
+function answerFor(_routeId: string): { needs: string[] } {
   return {
     needs: ['From input.code, I need the code of the matching record.'],
-    gaps: [],
   };
 }
 
@@ -294,9 +293,9 @@ test('a right answer is accepted and plants the next route; the same signature i
   const readyTool = ready[0] as { tools?: Array<{ function: { name: string; parameters: { required?: string[]; additionalProperties?: boolean; properties?: Record<string, unknown> } } }> };
   const parameters = readyTool.tools?.[0]?.function.parameters;
   assert.equal(readyTool.tools?.[0]?.function.name, 'writeEndpointNeeds');
-  assert.deepEqual(parameters?.required, ['needs', 'gaps']);
+  assert.deepEqual(parameters?.required, ['needs']);
   assert.equal(parameters?.additionalProperties, false);
-  assert.deepEqual(Object.keys(parameters?.properties ?? {}).sort(), ['gaps', 'needs']);
+  assert.deepEqual(Object.keys(parameters?.properties ?? {}).sort(), ['needs']);
   const answered = withAnswer(child, answerFor(unit));
   const after = await agent.afterPromptStep!(meta(), ctx, fan, answered, 3);
   const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
@@ -344,7 +343,7 @@ test('a wrong answer asks for a repair with the exact error, and the second refu
   const unit = fanMode(fan).args.find(name => name.endsWith('listBins')) ?? '';
   const child = childStep(fan, unit);
   await agent.beforePromptStep!(meta(), ctx, fan, child, 2, unit);
-  const bad = withAnswer(child, { needs: [], gaps: [] });
+  const bad = withAnswer(child, { needs: [] });
   const repaired = await agent.afterPromptStep!(meta(), ctx, fan, bad, 3);
   assert.equal(repaired.some(item => item.type === 'add-step'), false, 'a child does not open the next route');
   const repairStatus = repaired.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
@@ -357,7 +356,7 @@ test('a wrong answer asks for a repair with the exact error, and the second refu
   const repair = childStep(repairFan?.step as mls.msg.AIAgentStep, unit);
   const ready = await agent.beforePromptStep!(meta(), ctx, repairFan?.step as mls.msg.AIAgentStep, repair, 5, unit);
   assert.match((ready[0] as { humanPrompt?: string }).humanPrompt ?? '', /needs: at least one sentence/u);
-  const second = withAnswer(repair, { needs: [], gaps: [] });
+  const second = withAnswer(repair, { needs: [] });
   await agent.afterPromptStep!(meta(), ctx, repairFan?.step as mls.msg.AIAgentStep, second, 6);
   const joinAgain = wave.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage3-join-2');
   assert.ok(joinAgain);
@@ -593,197 +592,10 @@ test('d1_489 s10c: stage 3 redo queues only the named routes, keeps the cost, an
 });
 
 test('the endpoint prompt states prose needs and drops the old answer fields', () => {
-  assert.match(PROMPT, /pending in Improve/);
+  assert.match(PROMPT, /^Say what the route needs, even when you do not find it in the L4\. Whether the L4 is enough is decided later, by who sees the whole module\.$/mu);
   assert.match(PROMPT, /after the write, I need the record by the created id/);
-  assert.match(PROMPT, /not a gap/);
-  assert.match(PROMPT, /Filtering in memory/);
-  assert.match(PROMPT, /`default`/);
+  assert.doesNotMatch(PROMPT, /\bgaps?\b|pending in Improve|Filtering in memory|`default`|`session\.\*`|port functions/u);
   assert.doesNotMatch(PROMPT, /\bpurpose\b|\bfilters\b|\bcomputed\b|\binterpretations\b|\brules\b/u);
-});
-
-test('`3 improve` leaves a contract output name alone and writes again a name the L4 does not give', async () => {
-  const { files } = installStudio();
-  l4(files);
-  seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Ticket', extension: '.defs.ts' }, defs({
-    entityId: 'Ticket', title: 'Ticket', description: 'A ticket', kind: 'record', class: 'Ticket', roleTag: `${MODULE}.Ticket`, rules: ['ticketOverdue'],
-    record: { fields: { openedAt: { type: 'string' } } }, capabilities: {},
-  }));
-  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'TicketPort', extension: '.defs.ts' }, defs({ artifactType: 'l1Port', artifactId: 'TicketPort', data: { functions: [{ name: 'locate', returns: 'Ticket', sentence: 'Lists tickets.' }] } }));
-  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'tickets', extension: '.defs.ts' }, `/// <mls fileReference="_${PROJECT}_/l2/${MODULE}/web/contracts/tickets.defs.ts" enhancement="_blank"/>
-
-export interface TicketRow { overdueFlag: boolean }
-
-export interface TicketsContracts {
-  /**
-   * Purpose: List tickets.
-   * Input: The page.
-   * Processing: Pages the rows.
-   * Output: The page of tickets.
-   */
-  '${MODULE}.tickets.listTickets': {
-    kind: 'qry';
-    input: { page: number };
-    output: { items: TicketRow[] };
-    rules: ['ticketOverdue'];
-    access: { actors: ['clerk']; grants: ['see']; scope: 'organization' };
-  };
-}
-`);
-  await recorded(files);
-  useRevisionReader(async () => 'rev-1');
-  let artifact = emptyImproveArtifact(MODULE);
-  const seen = (cause: string, title: string): ImproveContribution => ({
-    moduleName: MODULE, seenAt: '2026-12-17T10:00:00.000Z', baseRevision: 'rev-1', requirement: cause, target: cause, cause, title, motivation: title,
-    priority: 'should', verificationStatus: 'notMeasured', classification: 'moduleGap',
-    source: { producer: 'agentDefsL1', layer: 'L1', code: cause, authorId: 'agentDefsL1', evidenceRefs: [`${MODULE}.tickets.listTickets`] },
-  });
-  artifact = mergeImproveContributions(artifact, [seen('l4Gap.overdueFlag', 'overdue flag'), seen('l4Gap.dueDate', 'due date'), seen('l4Gap.TicketPort.update', 'port update')]).artifact;
-  useEndpointImproveReader(async () => artifact);
-  useEndpointImproveWriter(async (_project, _module, contributions) => { artifact = mergeImproveContributions(artifact, contributions).artifact; });
-  try {
-    const text = await republishEndpointGaps(PROJECT, MODULE);
-    assert.match(text, /1 gap\(s\) written again as verified: l4Gap\.dueDate/u);
-    assert.match(text, new RegExp(`l4/${MODULE}/improve\\.defs\\.ts`));
-    assert.match(text, /l4Gap\.overdueFlag \(a name the L2 asks for\)/u);
-    assert.match(text, /l4Gap\.TicketPort\.update \(a port of the L1\)/u);
-    assert.equal(artifact.suggestions.length, 1);
-    assert.equal(artifact.reports.filter(report => report.verificationStatus === 'verified').map(report => report.cause).join(','), 'l4Gap.dueDate');
-  } finally {
-    useEndpointImproveReader(null);
-    useEndpointImproveWriter(null);
-    useRevisionReader(null);
-  }
-});
-
-test('`3 improve` writes again, as verified, the gaps reported as not measured; none that the L4 now holds, none twice', async () => {
-  const { files } = installStudio();
-  l4(files);
-  await recorded(files);
-  useRevisionReader(async () => 'rev-1');
-  let artifact = emptyImproveArtifact(MODULE);
-  const seen = (cause: string, title: string): ImproveContribution => ({
-    moduleName: MODULE, seenAt: '2026-12-17T10:00:00.000Z', baseRevision: 'rev-1', requirement: cause, target: cause, cause, title, motivation: `${title} (motivation)`,
-    priority: 'should', verificationStatus: 'notMeasured', classification: 'moduleGap',
-    source: { producer: 'agentDefsL1', layer: 'L1', code: cause, authorId: 'agentDefsL1', evidenceRefs: [`${MODULE}.bins.listBins`] },
-  });
-  artifact = mergeImproveContributions(artifact, [seen('l4Gap.tint', 'tint is not defined'), seen('l4Gap.Bin', 'Bin exists')]).artifact;
-  assert.equal(artifact.suggestions.length, 0, 'a not measured gap is a report only');
-  useEndpointImproveReader(async () => artifact);
-  useEndpointImproveWriter(async (_project, _module, contributions) => { artifact = mergeImproveContributions(artifact, contributions).artifact; });
-  try {
-    const text = await republishEndpointGaps(PROJECT, MODULE);
-    assert.match(text, /1 gap\(s\) written again as verified: l4Gap\.tint/u);
-    assert.match(text, /l4Gap\.Bin \(the L4 now holds it\)/u);
-    assert.equal(artifact.suggestions.length, 1);
-    assert.equal(artifact.suggestions[0]?.priority, 'should');
-    assert.equal(artifact.suggestions[0]?.title, 'tint is not defined');
-    assert.equal(artifact.suggestions[0]?.motivation, 'tint is not defined (motivation)', 'the text stays as it was written');
-    const again = await republishEndpointGaps(PROJECT, MODULE);
-    assert.match(again, /0 gap\(s\)/u);
-    assert.doesNotMatch(again, /improve\.defs\.ts/u);
-    assert.equal(artifact.suggestions.length, 1);
-  } finally {
-    useEndpointImproveReader(null);
-    useEndpointImproveWriter(null);
-    useRevisionReader(null);
-  }
-});
-
-test('d1_510 s3: a thrown Improve writer leaves stage 3 without the file outside l1', async () => {
-  const { files } = installStudio();
-  l4(files);
-  await recorded(files);
-  useRevisionReader(async () => 'rev-1');
-  useEndpointImproveWriter(async () => { throw new Error('disk full'); });
-  try {
-    const agent = createAgent();
-    const ctx = context();
-    const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
-    const routeId = fanMode(opened.step).args[0] ?? '';
-    const fan = opened.step as mls.msg.AIAgentStep;
-    const step = childStep(fan, routeId);
-    await agent.beforePromptStep!(meta(), ctx, fan, step, 2, routeId);
-    await agent.afterPromptStep!(meta(), ctx, fan, withAnswer(step, {
-      needs: ['From input.code, I need the code; the L4 does not define tint (pending in Improve).'],
-      gaps: [{ what: 'the L4 does not define tint', basedOn: ['tint'] }],
-    }), 3);
-    await joinStageEndpoints(PROJECT, MODULE, 'task-1');
-    assert.match((report(files).notes ?? []).join('\n'), /disk full/u);
-    assert.equal(report(files).outside, undefined);
-  } finally {
-    useEndpointImproveWriter(null);
-    useRevisionReader(null);
-  }
-});
-
-test('an accepted gap is written to Improve and a redo merges on the same key', async () => {
-  const { files } = installStudio();
-  l4(files);
-  await recorded(files);
-  const batches: ImproveContribution[][] = [];
-  useRevisionReader(async () => 'rev-1');
-  useEndpointImproveWriter(async (_project, _module, contributions) => { batches.push([...contributions]); });
-  try {
-    const agent = createAgent();
-    const ctx = context();
-    const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
-    const routeId = fanMode(opened.step).args[0] ?? '';
-    const fan = opened.step as mls.msg.AIAgentStep;
-    const step = childStep(fan, routeId);
-    await agent.beforePromptStep!(meta(), ctx, fan, step, 2, routeId);
-    const gap = {
-      needs: ['From input.code, I need the code; the L4 does not define tint (pending in Improve).'],
-      gaps: [{ what: 'the L4 does not define tint', basedOn: ['tint'] }],
-    };
-    const after = await agent.afterPromptStep!(meta(), ctx, fan, withAnswer(step, gap), 3);
-    await joinStageEndpoints(PROJECT, MODULE, 'task-1');
-    const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
-    assert.match(status?.traceMsg ?? '', /Accepted/u);
-    assert.equal(batches.length, 1);
-    assert.deepEqual(report(files).outside, [`l4/${MODULE}/improve.defs.ts`]);
-    const row = batches[0]?.[0];
-    assert.equal(row?.requirement, 'l4Gap.tint');
-    assert.equal(row?.target, 'l4Gap.tint');
-    assert.equal(row?.cause, 'l4Gap.tint');
-    assert.equal(row?.priority, 'should');
-    assert.equal(row?.classification, 'moduleGap');
-    assert.equal(row?.verificationStatus, 'verified');
-    assert.equal(row?.title, 'the L4 does not define tint');
-    assert.equal(row?.motivation, 'the L4 does not define tint');
-    assert.equal(row?.source?.producer, 'agentDefsL1');
-    assert.equal(row?.source?.layer, 'L1');
-    assert.deepEqual(row?.source?.evidenceRefs, [routeId]);
-
-    useEndpointImproveWriter(async () => { throw new Error('disk full'); });
-    const redo = await openStage(`@@agentDefsL1 ${MODULE} /stage 3 redo ${routeId}`);
-    const redoFan = redo.step as mls.msg.AIAgentStep;
-    const redoStep = childStep(redoFan, routeId);
-    await agent.beforePromptStep!(meta(), ctx, redoFan, redoStep, 4, routeId);
-    const failedWrite = await agent.afterPromptStep!(meta(), ctx, redoFan, withAnswer(redoStep, gap), 5);
-    await joinStageEndpoints(PROJECT, MODULE, 'task-1');
-    const failedStatus = failedWrite.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
-    assert.match(failedStatus?.traceMsg ?? '', /Accepted/u);
-    assert.match((report(files).notes ?? []).join('\n'), /Improve was not written for .*disk full/u);
-
-    useEndpointImproveWriter(async (_project, _module, contributions) => { batches.push([...contributions]); });
-    const again = await openStage(`@@agentDefsL1 ${MODULE} /stage 3 redo ${routeId}`);
-    const againFan = again.step as mls.msg.AIAgentStep;
-    const againStep = childStep(againFan, routeId);
-    await agent.beforePromptStep!(meta(), ctx, againFan, againStep, 6, routeId);
-    await agent.afterPromptStep!(meta(), ctx, againFan, withAnswer(againStep, gap), 7);
-    await joinStageEndpoints(PROJECT, MODULE, 'task-1');
-    let artifact = emptyImproveArtifact(MODULE);
-    for (const batch of batches) artifact = mergeImproveContributions(artifact, batch).artifact;
-    assert.equal(artifact.reports.length, 1);
-    assert.equal(artifact.reports[0]?.requirement, 'l4Gap.tint');
-    assert.equal(artifact.reports[0]?.source.length, 1);
-    assert.equal(artifact.suggestions.length, 1, 'a verified module gap gets its suggestion');
-    assert.equal(artifact.suggestions[0]?.priority, 'should');
-    assert.equal(artifact.suggestions[0]?.title, 'the L4 does not define tint');
-  } finally {
-    useEndpointImproveWriter(null);
-    useRevisionReader(null);
-  }
 });
 
 function gapArtifact(requirement: string, priority: ImprovePriority, baseRevision: string): ImproveArtifact {
@@ -801,69 +613,74 @@ function gapArtifact(requirement: string, priority: ImprovePriority, baseRevisio
   return artifact;
 }
 
-test('openImproveKeys counts only a proposed suggestion on the current L4 id', async () => {
-  const current = gapArtifact('l4Gap.current', 'should', 'base-bbbb');
-  const older = gapArtifact('l4Gap.older', 'must', 'base-aaaa');
-  const artifact = emptyImproveArtifact(MODULE);
-  artifact.reports = [...current.reports, ...older.reports];
-  artifact.suggestions = [...current.suggestions, ...older.suggestions];
+test('d1_528 s3: recordModuleGaps, now in improveReport, keeps the stored priority and returns the reason of a failure', async () => {
   useRevisionReader(async () => 'base-bbbb');
-  useEndpointImproveReader(async () => artifact);
+  useImproveReader(async () => gapArtifact('l4Gap.tint', 'must', 'base-aaaa'));
+  const rows: ImproveContribution[] = [];
+  useImproveWriter(async (_project, _module, contributions) => { rows.push(...contributions); });
+  const input = {
+    project: PROJECT,
+    module: MODULE,
+    gaps: [
+      { name: 'l4Gap.tint', text: 'tint', evidenceRefs: ['desk.alpha'] },
+      { name: 'l4Gap.fresh', text: 'fresh', evidenceRefs: ['desk.alpha'] },
+    ],
+  };
   try {
-    const keys = await openImproveKeys(PROJECT, MODULE);
-    assert.equal(keys.has('l4Gap.current'), true);
-    assert.equal(keys.has('l4Gap.older'), false);
+    assert.equal(await recordModuleGaps(input), undefined);
+    assert.equal(rows.find(row => row.requirement === 'l4Gap.tint')?.priority, 'must');
+    assert.equal(rows.find(row => row.requirement === 'l4Gap.fresh')?.priority, 'should');
+    assert.equal(rows[0]?.classification, 'moduleGap');
+    assert.equal(rows[0]?.verificationStatus, 'verified');
+    assert.deepEqual(rows[0]?.source?.evidenceRefs, ['desk.alpha']);
+
+    useImproveWriter(async () => { throw new Error('disk full'); });
+    assert.equal(await recordModuleGaps(input), 'disk full');
+    useRevisionReader(async () => '');
+    assert.equal(await recordModuleGaps(input), 'the current L4 revision is empty');
   } finally {
     useRevisionReader(null);
-    useEndpointImproveReader(null);
+    useImproveReader(null);
+    useImproveWriter(null);
   }
 });
 
-test('a new gap keeps the priority already stored for that key', async () => {
-  useRevisionReader(async () => 'base-bbbb');
-  useEndpointImproveReader(async () => gapArtifact('l4Gap.tint', 'must', 'base-aaaa'));
-  const rows: ImproveContribution[] = [];
-  useEndpointImproveWriter(async (_project, _module, contributions) => { rows.push(...contributions); });
-  try {
-    const reason = await recordModuleGaps({
-      project: PROJECT,
-      module: MODULE,
-      gaps: [
-        { name: 'l4Gap.tint', text: 'tint', evidenceRefs: ['desk.alpha'] },
-        { name: 'l4Gap.fresh', text: 'fresh', evidenceRefs: ['desk.alpha'] },
-      ],
-    });
-    assert.equal(reason, undefined);
-    assert.equal(rows.find(row => row.requirement === 'l4Gap.tint')?.priority, 'must');
-    assert.equal(rows.find(row => row.requirement === 'l4Gap.fresh')?.priority, 'should');
-  } finally {
-    useRevisionReader(null);
-    useEndpointImproveReader(null);
-    useEndpointImproveWriter(null);
-  }
+test('d1_528 s3: an old route file that still has gaps is read, and the field is ignored', async () => {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files, true);
+  await runEndpointsStage3({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const old = JSON.stringify({
+    gate: 'accepted', errors: [], attempts: [{ n: 1, errors: [], cost: 0.01, model: 'test', ms: 1 }], calls: 1, cost: 0.01, model: 'test', ms: 1,
+    needs: ['From input.code, I need the code of the matching record.'],
+    gaps: [{ what: 'the L4 does not define tint', basedOn: ['tint'] }], improveAttempt: 0, raw: '{}',
+  });
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/stage3`, shortName: 'bins--listBins', extension: '.json' }, old);
+  await joinStageEndpoints(PROJECT, MODULE, 'task-1');
+  assert.equal(report(files).units.find(row => row.name === `${MODULE}.bins.listBins`)?.gate, 'accepted');
+  assert.match(defText(files, 'bins'), /From input\.code, I need the code of the matching record\./u);
+  assert.equal(defText(files, 'bins').includes('tint'), false);
+  assert.equal(Object.values(files).some(file => file.shortName === 'improve' || file.shortName === 'improveNotes'), false, 'stage 3 writes no Improve and no notebook');
 });
 
 test('interleaved route hooks keep both proses, and one join matches the sequential defs', async () => {
   const list = `${MODULE}.bins.listBins`;
   const save = `${MODULE}.bins.saveBin`;
   const crate = `${MODULE}.crates.listCrates`;
-  const answers = new Map<string, { needs: string[]; gaps: Array<{ what: string; basedOn: string[] }> }>([
-    [list, { needs: ['From input.code, I need the code of the matching record.'], gaps: [{ what: 'tint is missing', basedOn: ['tint'] }] }],
-    [save, { needs: ['After the write, I need the record by the created id.'], gaps: [{ what: 'shade is missing', basedOn: ['shade'] }] }],
-    [crate, { needs: ['From input.code, I need the crate code of the matching record.'], gaps: [{ what: 'hue is missing', basedOn: ['hue'] }] }],
+  const answers = new Map<string, { needs: string[] }>([
+    [list, { needs: ['From input.code, I need the code of the matching record.'] }],
+    [save, { needs: ['After the write, I need the record by the created id.'] }],
+    [crate, { needs: ['From input.code, I need the crate code of the matching record.'] }],
   ]);
   const costs = new Map([[list, 0.11], [save, 0.22], [crate, 0.33]]);
 
-  async function stage(joinEach: boolean): Promise<{ bins: string; crates: string; cost: number; writes: number }> {
+  async function stage(joinEach: boolean): Promise<{ bins: string; crates: string; cost: number }> {
     const { files } = installStudio();
     l4(files);
     seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'crates', extension: '.defs.ts' }, CRATES);
     await recorded(files);
     const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
     const before = JSON.stringify(report(files));
-    let writes = 0;
-    useRevisionReader(async () => 'rev-1');
-    useEndpointImproveWriter(async () => { writes += 1; });
     const agent = createAgent();
     const ctx = context();
     const parent = opened.step as mls.msg.AIAgentStep;
@@ -901,7 +718,7 @@ test('interleaved route hooks keep both proses, and one join matches the sequent
       assert.match(stored?.content ?? '', /"gate": "accepted"/u);
       assert.equal(files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1/stage3`, shortName: routeId, extension: '.json' })], undefined);
     }
-    return { bins: defText(files, 'bins'), crates: defText(files, 'crates'), cost: saved.cost, writes };
+    return { bins: defText(files, 'bins'), crates: defText(files, 'crates'), cost: saved.cost };
   }
 
   const sequential = await stage(true);
@@ -912,10 +729,6 @@ test('interleaved route hooks keep both proses, and one join matches the sequent
   assert.match(parallel.bins, /After the write, I need the record by the created id\./u);
   assert.match(parallel.crates, /From input\.code, I need the crate code of the matching record\./u);
   assert.ok(Math.abs(parallel.cost - 0.66) < 1e-9);
-  assert.equal(parallel.writes, 3);
-  assert.equal(sequential.writes, 3);
-  useEndpointImproveWriter(null);
-  useRevisionReader(null);
 });
 
 test('a resume requeues an accepted route whose signature moved and counts the new attempt', async () => {
@@ -964,7 +777,7 @@ test('the join holds the next wave when the task is already at the cost ceiling'
   const fan = opened.step as mls.msg.AIAgentStep;
   const step = childStep(fan, unit);
   await agent.beforePromptStep!(meta(), ctx, fan, step, 2, unit);
-  await agent.afterPromptStep!(meta(), ctx, fan, withAnswer(step, { needs: [], gaps: [] }), 3);
+  await agent.afterPromptStep!(meta(), ctx, fan, withAnswer(step, { needs: [] }), 3);
   const row = report(files) as { taskCost?: number };
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({ ...row, task: 'task-1', taskCost: ENDPOINT_COST_LIMIT }, null, 2)}\n`);
   const join = opened.prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage3-join');

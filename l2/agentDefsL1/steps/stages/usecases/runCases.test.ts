@@ -190,8 +190,8 @@ function controllers(): StageUsecaseSourceFile[] {
     ],
   };
   const answers = new Map<string, EndpointAnswer>([
-    ['desk.alpha', { needs: [NEEDS_ALPHA], gaps: [] }],
-    ['desk.beta', { needs: [NEEDS_BETA], gaps: [] }],
+    ['desk.alpha', { needs: [NEEDS_ALPHA] }],
+    ['desk.beta', { needs: [NEEDS_BETA] }],
   ]);
   const stage: StageUsecaseSourceFile[] = [{
     path: `l1/${MODULE}/layer_3_domain/entities/Bin.defs.ts`,

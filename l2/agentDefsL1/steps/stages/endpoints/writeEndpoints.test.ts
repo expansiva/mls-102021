@@ -134,7 +134,7 @@ void test('d1_490 s1a r2: a route with no answer is left out, and an answer with
   const routes = (parseDefinition(page.content) as { routes: Array<{ route: string; needs: string[] }> }).routes;
   assert.deepEqual(routes.map(route => route.route), [first.routeId], 'only the answered route is in the page def');
   assert.ok(routes.every(route => route.needs.length >= 1));
-  const empty = new Map<string, EndpointAnswer>([[first.routeId, { needs: [], gaps: [] }]]);
+  const empty = new Map<string, EndpointAnswer>([[first.routeId, { needs: [] }]]);
   assert.throws(() => writeEndpointFiles(inventory.moduleName, plan, inventory.grants, stage1, stage2, empty), /has an answer without needs/u);
 });
 
@@ -146,7 +146,6 @@ function answersFor(routeIds: readonly string[]): Map<string, EndpointAnswer> {
         'From the record identified by input.parentId, I need the id and the label.',
         'For the same record, I need the count given by the rule keepShape.',
       ],
-      gaps: [],
     });
   }
   return answers;

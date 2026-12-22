@@ -2,8 +2,6 @@
 
 import { parseDefObject, type DomainField, type DomainStorage } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
-import { improveFileOf } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
-import { recordModuleGaps } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import type { StageRunRequest, StageRunResult, StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { STAGE_PORT_SCHEMA, type StagePortFunction } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import {
@@ -17,8 +15,13 @@ import {
   type TableColumn,
 } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import type { PortFunction } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { replaceImproveNotes, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 
 export const OUTBOUND_SCHEMA = '2026-12-17-l1-outbound-v1';
+
+/** This agent in the L1 notebook (`l1/<module>/pipeline/improveNotes.json`). */
+const NOTES_PRODUCER = 'agentDefsL1';
+const NOTES_LAYER = 1;
 
 interface StorFile {
   project?: number | string;
@@ -93,23 +96,10 @@ export async function runPersistenceStage5(request: StageRunRequest): Promise<St
   const built = buildPersistence(project, moduleName, ports, entities, ontology, integration);
   const found = await newRequiredColumns(project, moduleName, built);
   await refuseExtraAdapters(project, moduleName, built);
-  const files = built;
   const notes = found.map(gap => requiredColumnNote(gap.entity, gap.column));
-  let outside: string[] | undefined;
-  if (found.length > 0) {
-    const reason = await recordModuleGaps({
-      project,
-      module: moduleName,
-      gaps: found.map(gap => ({
-        name: requiredColumnGapName(gap.entity, gap.column),
-        text: requiredColumnNote(gap.entity, gap.column),
-        evidenceRefs: [gap.path],
-      })),
-    });
-    if (reason) notes.push(`Improve was not written: ${reason}`);
-    else outside = [improveFileOf(moduleName)];
-  }
-  return { files, ...(notes.length > 0 ? { notes } : {}), ...(outside ? { outside } : {}) };
+  // Written before the files are: when the notebook fails, the columns are still new on the next run.
+  if (found.length > 0) notes.push(...await noteRequiredColumns(project, moduleName, found));
+  return { files: built, ...(notes.length > 0 ? { notes } : {}) };
 }
 
 export interface RequiredColumn {
@@ -137,15 +127,44 @@ export function requiredColumnNote(entity: string, column: string): string {
   return `Table ${entity}: new required column ${column} has no default; the publish stops until the L4 gives a default or the module is reset.`;
 }
 
-export function requiredColumnGapName(entity: string, column: string): string {
+export function requiredColumnSubject(entity: string, column: string): string {
   const head = (part: string) => part ? `${part[0].toUpperCase()}${part.slice(1)}` : part;
-  return `l4Gap.newRequiredColumn${head(entity)}${head(column)}`;
+  return `newRequiredColumn${head(entity)}${head(column)}`;
 }
 
 interface ColumnGap {
   entity: string;
   column: string;
   path: string;
+}
+
+function requiredColumnDraft(entity: string, column: string): ImproveNoteDraft {
+  return {
+    subject: requiredColumnSubject(entity, column),
+    l4Names: [entity],
+    l4Says: 'The field is required and has no default.',
+    decided: requiredColumnNote(entity, column),
+    ifWrong: 'The publish stops when the table already has rows.',
+    l4ShouldSay: `A default for ${entity}.${column}, or that it is not required.`,
+    importance: 'should',
+  };
+}
+
+/**
+ * One `where` per column, so a note of one column does not remove the note of another.
+ * One line per note the notebook refused. Takes the module writer lock: never call it inside one.
+ */
+async function noteRequiredColumns(project: number, moduleName: string, columns: readonly ColumnGap[]): Promise<string[]> {
+  try {
+    const result = await replaceImproveNotes(project, moduleName, NOTES_LAYER, {
+      producer: NOTES_PRODUCER,
+      units: columns.map(({ entity, column }) => ({ where: `table:${entity}.${column}`, origin: 'code', notes: [requiredColumnDraft(entity, column)] })),
+    });
+    return result.refused.map(item => `notebook refused a note of ${item.where}: ${item.note.subject} (${item.reason})`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`the notebook was not written for the new required columns of ${moduleName}: ${message}`, { cause: error });
+  }
 }
 
 async function newRequiredColumns(project: number, moduleName: string, files: readonly StageWrittenFile[]): Promise<ColumnGap[]> {

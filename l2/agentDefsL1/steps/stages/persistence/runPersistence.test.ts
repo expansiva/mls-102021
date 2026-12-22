@@ -5,10 +5,9 @@ import test from 'node:test';
 
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { buildStagePorts } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
-import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
-import { useEndpointImproveReader, useEndpointImproveWriter } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import { executeStage, sha256Hex, type StageRecord, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
-import { assertPersistenceGate, newRequiredColumnGaps, requiredColumnGapName, requiredColumnNote, runPersistenceStage5, type RequiredColumn } from '/_102021_/l2/agentDefsL1/steps/stages/persistence/runPersistence.js';
+import { assertPersistenceGate, newRequiredColumnGaps, requiredColumnNote, requiredColumnSubject, runPersistenceStage5, type RequiredColumn } from '/_102021_/l2/agentDefsL1/steps/stages/persistence/runPersistence.js';
+import type { ImproveNote } from '/_102035_/l2/solution/improve/notes.js';
 
 const PROJECT = 102099;
 const MODULE = 'desk';
@@ -92,6 +91,7 @@ function entityDef(id: string, storage: 'mdm' | 'table', fields: string): string
 }
 
 const TICKET_L4 = wrap('deskTicket', `{
+  "schemaVersion": "fixture",
   "entityId": "Ticket",
   "kind": "entity",
   "storage": { "table": "desk_ticket" },
@@ -105,6 +105,7 @@ const TICKET_L4 = wrap('deskTicket', `{
 }`);
 
 const AGENT_L4 = wrap('deskAgent', `{
+  "schemaVersion": "fixture",
   "entityId": "Agent",
   "kind": "role",
   "roleTag": "desk.agent",
@@ -286,89 +287,114 @@ void test('d1_512 g1b: a new required column without a default is a gap only on 
     previous.filter(column => column.name !== 'version'),
     previous,
   ), []);
-  assert.equal(requiredColumnGapName('Ticket', 'plate'), 'l4Gap.newRequiredColumnTicketPlate');
-  assert.match(requiredColumnGapName('Ticket', 'plate'), /^l4Gap\.[a-z][A-Za-z0-9]*$/u);
+  assert.equal(requiredColumnSubject('Ticket', 'plate'), 'newRequiredColumnTicketPlate');
+  assert.match(requiredColumnSubject('Ticket', 'plate'), /^[a-z][A-Za-z0-9]*$/u);
 });
 
-void test('d1_512 g1b: stage 5 notes the new column, writes the Improve gap, and still returns the same files', async () => {
+const NOTEBOOK = { project: PROJECT, level: 1, folder: `${MODULE}/pipeline`, shortName: 'improveNotes', extension: '.json' };
+
+/** The rest of the L4: the notebook stamps each note with the release id, which reads every indexed artifact. */
+function seedRelease(files: Record<string, StoredFile>): void {
+  const release: Array<[folder: string, shortName: string, value: Record<string, unknown>]> = [
+    [MODULE, 'module', { schemaVersion: '2026-09-10-ns5-module-v2', moduleName: MODULE }],
+    [MODULE, 'workflows', { schemaVersion: 'fixture' }],
+    [MODULE, 'integration', { schemaVersion: 'fixture' }],
+    [MODULE, 'rules', { schemaVersion: 'fixture' }],
+    [MODULE, 'access', { schemaVersion: 'fixture' }],
+    [`${MODULE}/ontology`, 'index', { schemaVersion: 'fixture', entities: ['Agent', 'Ticket'] }],
+    [`${MODULE}/journeys`, 'index', { schemaVersion: 'fixture', journeys: [] }],
+  ];
+  for (const [folder, shortName, value] of release) {
+    seed(files, { project: PROJECT, level: 4, folder, shortName, extension: '.defs.ts' }, wrap('definition', JSON.stringify(value)));
+  }
+}
+
+function seedStage(files: Record<string, StoredFile>, written: ReadonlyArray<{ path: string; content: string }>): void {
+  for (const file of written) {
+    const slash = file.path.lastIndexOf('/');
+    const base = file.path.slice(slash + 1);
+    const dot = base.indexOf('.');
+    seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/${file.path.slice(0, slash)}`, shortName: base.slice(0, dot), extension: base.slice(dot) }, file.content);
+  }
+}
+
+/** A module with stage 5 on disk and then, in the L4, a new required column `plate` without a default. */
+async function seedNewColumn(): Promise<{ files: Record<string, StoredFile>; ticket: StoredFile }> {
   const files = installStudio();
   seedModule(files, null);
   const before = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
   assert.equal(before.notes, undefined);
-  for (const file of before.files) {
-    const slash = file.path.lastIndexOf('/');
-    const base = file.path.slice(slash + 1);
-    const dot = base.indexOf('.');
-    seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/${file.path.slice(0, slash)}`, shortName: base.slice(0, dot), extension: base.slice(dot) }, file.content);
-  }
-  const l4 = files[fileKey({ project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Ticket', extension: '.defs.ts' })];
-  l4.content = l4.content.replace(
+  seedStage(files, before.files);
+  const ticket = files[fileKey({ project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Ticket', extension: '.defs.ts' })];
+  ticket.content = ticket.content.replace(
     '"title": { "type": "string", "required": true }',
     '"title": { "type": "string", "required": true }, "plate": { "type": "string", "required": true }',
   );
-  const contributions: Array<{ requirement?: string; title: string; verificationStatus?: string; classification?: string; source?: { evidenceRefs?: string[] } }> = [];
-  useRevisionReader(async () => 'rev-1');
-  useEndpointImproveReader(async () => ({ schemaVersion: 'test', moduleName: MODULE, reports: [], suggestions: [], history: [] }) as never);
-  useEndpointImproveWriter(async (_project, _module, rows) => { contributions.push(...rows); });
-  try {
-    const withGap = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
-    const note = requiredColumnNote('Ticket', 'plate');
-    assert.deepEqual(withGap.notes, [note]);
-    assert.deepEqual(withGap.outside, [`l4/${MODULE}/improve.defs.ts`]);
-    assert.equal(contributions.length, 1);
-    assert.equal(contributions[0].requirement, 'l4Gap.newRequiredColumnTicketPlate');
-    assert.equal(contributions[0].title, note);
-    assert.equal(contributions[0].verificationStatus, 'verified');
-    assert.equal(contributions[0].classification, 'moduleGap');
-    assert.deepEqual(contributions[0].source?.evidenceRefs, ['layer_1_external/persistence/TicketTable.defs.ts']);
+  return { files, ticket };
+}
 
-    const clean = installStudio();
-    seedModule(clean, null);
-    const ontology = clean[fileKey({ project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Ticket', extension: '.defs.ts' })];
-    ontology.content = l4.content;
-    const withoutPrevious = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
-    assert.equal(withoutPrevious.notes, undefined);
-    const tableOf = (rows: typeof withGap.files) => rows.find(file => file.path.endsWith('TicketTable.defs.ts'))?.content;
-    assert.equal(tableOf(withGap.files), tableOf(withoutPrevious.files));
-    assert.ok(tableOf(withGap.files)?.includes('"name": "plate"'));
-  } finally {
-    useRevisionReader(null);
-    useEndpointImproveReader(null);
-    useEndpointImproveWriter(null);
-  }
+function notebook(files: Record<string, StoredFile>): ImproveNote[] {
+  const file = files[fileKey(NOTEBOOK)];
+  return file ? (JSON.parse(file.content) as { notes: ImproveNote[] }).notes : [];
+}
+
+void test('d1_528 s3: stage 5 writes the new required column in the notebook, and a rerun with no new column keeps the note', async () => {
+  const { files, ticket } = await seedNewColumn();
+  seedRelease(files);
+  const withGap = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const text = requiredColumnNote('Ticket', 'plate');
+  assert.deepEqual(withGap.notes, [text]);
+  assert.equal(withGap.outside, undefined);
+  assert.equal(Object.values(files).some(file => file.shortName === 'improve'), false, 'no Improve file');
+  const written = notebook(files);
+  assert.equal(written.length, 1);
+  const { id, at, l4Revision, ...note } = written[0];
+  assert.ok(id && at && l4Revision);
+  assert.deepEqual(note, {
+    producer: 'agentDefsL1',
+    where: 'table:Ticket.plate',
+    origin: 'code',
+    subject: 'newRequiredColumnTicketPlate',
+    l4Names: ['Ticket'],
+    l4Says: 'The field is required and has no default.',
+    decided: text,
+    ifWrong: 'The publish stops when the table already has rows.',
+    l4ShouldSay: 'A default for Ticket.plate, or that it is not required.',
+    importance: 'should',
+  });
+
+  seedStage(files, withGap.files);
+  const again = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  assert.equal(again.notes, undefined);
+  assert.deepEqual(notebook(files), written);
+
+  ticket.content = ticket.content.replace('"plate": {', '"color": { "type": "string", "required": true }, "plate": {');
+  await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  assert.deepEqual(notebook(files).map(row => row.where), ['table:Ticket.plate', 'table:Ticket.color']);
+
+  const clean = installStudio();
+  seedModule(clean, null);
+  clean[fileKey({ project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Ticket', extension: '.defs.ts' })].content = ticket.content.replace('"color": { "type": "string", "required": true }, ', '');
+  const withoutPrevious = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  assert.equal(withoutPrevious.notes, undefined);
+  assert.equal(clean[fileKey(NOTEBOOK)], undefined);
+  const tableOf = (rows: typeof withGap.files) => rows.find(file => file.path.endsWith('TicketTable.defs.ts'))?.content;
+  assert.equal(tableOf(withGap.files), tableOf(withoutPrevious.files));
+  assert.ok(tableOf(withGap.files)?.includes('"name": "plate"'));
 });
 
-void test('d1_512 g1b: a failed Improve write is a note and the stage still returns its files', async () => {
-  const files = installStudio();
-  seedModule(files, null);
-  const before = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
-  for (const file of before.files) {
-    const slash = file.path.lastIndexOf('/');
-    const base = file.path.slice(slash + 1);
-    const dot = base.indexOf('.');
-    seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/${file.path.slice(0, slash)}`, shortName: base.slice(0, dot), extension: base.slice(dot) }, file.content);
-  }
-  const l4 = files[fileKey({ project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Ticket', extension: '.defs.ts' })];
-  l4.content = l4.content.replace(
-    '"title": { "type": "string", "required": true }',
-    '"title": { "type": "string", "required": true }, "plate": { "type": "string", "required": true }',
+void test('d1_528 s3: a notebook that cannot be written fails stage 5 with the message', async () => {
+  const { files } = await seedNewColumn();
+  await assert.rejects(
+    () => runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] }),
+    /the notebook was not written for the new required columns of desk: Incomplete or mismatched L4 module/u,
   );
-  useRevisionReader(async () => 'rev-1');
-  useEndpointImproveReader(async () => ({ schemaVersion: 'test', moduleName: MODULE, reports: [], suggestions: [], history: [] }) as never);
-  useEndpointImproveWriter(async () => { throw new Error('disk full'); });
-  try {
-    const result = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
-    assert.equal(result.outside, undefined);
-    assert.deepEqual(result.notes, [
-      requiredColumnNote('Ticket', 'plate'),
-      'Improve was not written: disk full',
-    ]);
-    assert.ok(result.files.some(file => file.path.endsWith('TicketTable.defs.ts')));
-  } finally {
-    useRevisionReader(null);
-    useEndpointImproveReader(null);
-    useEndpointImproveWriter(null);
-  }
+  seedRelease(files);
+  seed(files, NOTEBOOK, 'not json');
+  await assert.rejects(
+    () => runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] }),
+    /the notebook was not written for the new required columns of desk: .*notes file is unreadable/u,
+  );
 });
 
 void test('d1_514 m0 a: a stale stage 5 rerun on a disk equal to its output keeps every def and records them all', async () => {

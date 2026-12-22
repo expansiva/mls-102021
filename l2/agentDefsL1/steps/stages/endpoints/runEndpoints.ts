@@ -2,7 +2,6 @@
 
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
-import { improveFileOf, readL4Revision } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { readInventoryFromRelease, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { listAccepted, readBodies, readStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/newRelease.js';
 import { routeEntityScopes } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/routeScope.js';
@@ -14,9 +13,6 @@ import {
   WRITE_ENDPOINT_NEEDS,
   WRITE_ENDPOINT_NEEDS_PARAMETERS,
   checkEndpointAnswer,
-  citedInL4,
-  l1PortBasedOn,
-  l2AskedNames,
   endpointFacts,
   endpointSignature,
   parseEndpointAnswer,
@@ -24,9 +20,6 @@ import {
   type EndpointFacts,
 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
 import { askUnit, MAX_WAVES, planWave, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
-import { IMPROVE_PRIORITIES, type ImproveArtifact, type ImproveContribution, type ImprovePriority } from '/_102035_/l2/solution/improve/types.js';
-import { readImproveStore, writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
-import { improveSuggestionIdForReport } from '/_102035_/l2/solution/improve/model.js';
 
 /** Hard stop before the next endpoint call. Read by the stage 3 hooks. */
 export const ENDPOINT_COST_LIMIT = 2;
@@ -90,8 +83,6 @@ interface EndpointReport {
   /** USD spent by calls of `task`. A new task starts at 0. The cost ceiling reads this, not `cost`. */
   taskCost: number;
   queue: string[];
-  /** Files this stage wrote outside `l1/<module>`. Absent when Improve was not written. */
-  outside?: string[];
 }
 
 interface StorFile {
@@ -111,38 +102,6 @@ interface FileInfo {
   folder: string;
   shortName: string;
   extension: string;
-}
-
-let improveReader: (project: number, moduleName: string) => Promise<ImproveArtifact> = readImproveStore;
-
-/** A test gives the reader of the Improve store. The default is `readImproveStore`. */
-export function useEndpointImproveReader(reader: ((project: number, moduleName: string) => Promise<ImproveArtifact>) | null): void {
-  improveReader = reader ?? readImproveStore;
-}
-
-/**
- * Requirement of each report that already has an open suggestion on the current L4 id (`status: 'proposed'`).
- * A suggestion recorded on another id is not open: the stage may write the gap again on the current id.
- * A newer contribution overwrites title, motivation, priority and proposedChange, so a caller that already sees the key must not write it again.
- */
-export async function openImproveKeys(project: number, moduleName: string): Promise<Set<string>> {
-  const read = await readL4Revision(project, moduleName);
-  const artifact = await improveReader(project, moduleName);
-  const proposed = new Set(artifact.suggestions
-    .filter(item => item.status === 'proposed' && item.baseRevision === read.revision)
-    .map(item => item.id));
-  const keys = new Set<string>();
-  for (const report of artifact.reports) {
-    if (proposed.has(improveSuggestionIdForReport(report.id))) keys.add(report.requirement);
-  }
-  return keys;
-}
-
-let improveWriter: (project: number, moduleName: string, contributions: readonly ImproveContribution[]) => Promise<unknown> = writeImproveContribution;
-
-/** A test gives the writer of the Improve store. The default is `writeImproveContribution`. */
-export function useEndpointImproveWriter(writer: ((project: number, moduleName: string, contributions: readonly ImproveContribution[]) => Promise<unknown>) | null): void {
-  improveWriter = writer ?? writeImproveContribution;
 }
 
 /** Full route ids for `/stage <m> 3 redo`. Accepts `<module>.<page>.<route>` and `<page>.<route>`. */
@@ -257,7 +216,7 @@ export async function beforeStageEndpoint(
   }
 }
 
-/** Gate and the route file. The page def, the shared report, the stage record and Improve are written by `joinStageEndpoints`. */
+/** Gate and the route file. The page def, the shared report and the stage record are written by `joinStageEndpoints`. */
 export async function afterStageEndpoint(
   context: mls.msg.ExecutionContext,
   parentStep: mls.msg.AIAgentStep,
@@ -279,7 +238,7 @@ export async function afterStageEndpoint(
     const route = loaded.plan.routes.find(item => item.routeId === job.unit);
     if (!route) throw new Error(`runEndpoints: ${job.module} has no route ${job.unit}`);
     const parsed = readAnswer(step);
-    const errors = parsed.answer ? checkEndpointAnswer(route, loaded.facts, parsed.answer) : parsed.errors;
+    const errors = parsed.answer ? checkEndpointAnswer(route, parsed.answer) : parsed.errors;
     const file = await readRouteFile(job.project, job.module, job.unit);
     const elapsed = file?.startedAt ? Math.max(0, Date.now() - file.startedAt) : 0;
     const attempt = { n: job.attempt, errors: [...errors], cost: spent, model, ms: elapsed };
@@ -294,9 +253,7 @@ export async function afterStageEndpoint(
         model: model || file?.model || '',
         ms: (file?.ms ?? 0) + elapsed,
         needs: parsed.answer.needs,
-        gaps: parsed.answer.gaps,
         raw: JSON.stringify(parsed.answer),
-        improveAttempt: file?.improveAttempt,
       });
       return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${route.routeId}.`)];
     }
@@ -314,7 +271,6 @@ export async function afterStageEndpoint(
       model: model || file?.model || '',
       ms: (file?.ms ?? 0) + elapsed,
       raw: rawAnswerText(step),
-      improveAttempt: file?.improveAttempt,
     });
     const trace = verdict.ask ? `Repair ${job.attempt}: ${errors.join(' | ')}` : `failed:\n${errors.join('\n')}`;
     return [updateStatus(context, parentStep, step, hookSequential, 'completed', trace)];
@@ -352,7 +308,7 @@ async function answersFor(project: number, moduleName: string, plan: EndpointPla
   const answers = new Map<string, EndpointAnswer>();
   for (const route of plan.routes) {
     const needs = keep.has(route.routeId) ? written.get(route.routeId) ?? [] : [];
-    if (needs.length > 0) answers.set(route.routeId, { needs, gaps: [] });
+    if (needs.length > 0) answers.set(route.routeId, { needs });
   }
   return answers;
 }
@@ -380,75 +336,6 @@ async function readWrittenNeeds(project: number, moduleName: string, plan: Endpo
   return out;
 }
 
-export interface ModuleGapInput {
-  project: number;
-  module: string;
-  gaps: ReadonlyArray<{ name: string; text: string; evidenceRefs: readonly string[] }>;
-}
-
-/** One verified `moduleGap` per name. Stage 3 and stage 4 share this writer. A failure is the reason text; the caller still keeps the accepted answer. */
-export async function recordModuleGaps(input: ModuleGapInput): Promise<string | undefined> {
-  const read = await readL4Revision(input.project, input.module);
-  if (!read.revision) return read.reason;
-  let kept: Map<string, ImprovePriority>;
-  try {
-    kept = await suggestionPriorities(input.project, input.module);
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-  const seenAt = new Date().toISOString();
-  const contributions: ImproveContribution[] = input.gaps.map(gap => ({
-    moduleName: input.module,
-    seenAt,
-    baseRevision: read.revision,
-    requirement: gap.name,
-    target: gap.name,
-    cause: gap.name,
-    title: gap.text,
-    motivation: gap.text,
-    // The Improve merge writes the priority of the newest contribution. Keep the one already on this key.
-    priority: kept.get(gap.name) ?? 'should',
-    // The gate has just confirmed in code that the L4 does not hold this name. Improve makes a suggestion only from a verified module gap.
-    verificationStatus: 'verified',
-    classification: 'moduleGap',
-    source: { producer: 'agentDefsL1', layer: 'L1', code: gap.name, authorId: 'agentDefsL1', evidenceRefs: [...gap.evidenceRefs] },
-  }));
-  try {
-    await improveWriter(input.project, input.module, contributions);
-    return undefined;
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-}
-
-/** Priority already stored for a requirement. The merge in 102035 replaces it with the incoming one. */
-async function suggestionPriorities(project: number, moduleName: string): Promise<Map<string, ImprovePriority>> {
-  const artifact = await improveReader(project, moduleName);
-  const out = new Map<string, ImprovePriority>();
-  for (const report of artifact.reports) {
-    const suggestion = artifact.suggestions.find(item => item.id === improveSuggestionIdForReport(report.id));
-    if (!suggestion || !(IMPROVE_PRIORITIES as readonly string[]).includes(suggestion.priority)) continue;
-    out.set(report.requirement, suggestion.priority);
-  }
-  return out;
-}
-
-/** One Improve row per missing name. A write failure is a note, and the route still stands. */
-async function recordGaps(project: number, moduleName: string, routeId: string, answer: EndpointAnswer): Promise<string | undefined> {
-  if (answer.gaps.length === 0) return undefined;
-  const reason = await recordModuleGaps({
-    project,
-    module: moduleName,
-    gaps: answer.gaps.flatMap(gap => gap.basedOn.map(name => ({
-      name: `l4Gap.${name}`,
-      text: gap.what,
-      evidenceRefs: [routeId],
-    }))),
-  });
-  if (!reason) return undefined;
-  return `Improve was not written for ${routeId}: ${reason}`;
-}
-
 interface RouteAttempt {
   n: number;
   errors: string[];
@@ -466,10 +353,7 @@ interface RouteFile {
   model: string;
   ms: number;
   needs: string[];
-  gaps: EndpointAnswer['gaps'];
   raw: string;
-  /** Attempts already sent to Improve. The join is the only writer. */
-  improveAttempt?: number;
   startedAt?: number;
 }
 
@@ -489,8 +373,8 @@ export interface EndpointJoinResult {
 }
 
 /**
- * Single writer of the shared stage 3 state. Reads every route file and writes `stage3.json`, each page def once,
- * `stages.json` once, and the Improve gaps of newly accepted routes one route at a time.
+ * Single writer of the shared stage 3 state. Reads every route file and writes `stage3.json`, each page def once
+ * and `stages.json` once.
  * The ceiling is checked here, before the next wave. A wave already opened is not cut, so it may pass the call ceiling by up to 10 calls.
  */
 export async function joinStageEndpoints(project: number, moduleName: string, taskId: string, wave = 1): Promise<EndpointJoinResult> {
@@ -535,24 +419,12 @@ export async function joinStageEndpoints(project: number, moduleName: string, ta
   for (const route of loaded.plan.routes) {
     const file = files.get(route.routeId);
     if (!file || file.gate !== 'accepted' || file.needs.length === 0) continue;
-    answers.set(route.routeId, { needs: file.needs, gaps: file.gaps });
+    answers.set(route.routeId, { needs: file.needs });
   }
   const written = writeEndpointFiles(moduleName, loaded.plan, loaded.inventory.grants, loaded.stage1, loaded.stage2, answers);
   for (const file of written) await writeText(locate(project, moduleName, file.path), file.content);
   const done = loaded.plan.routes.filter(route => accepted.has(route.routeId)).map(route => route.routeId);
   if (written.length > 0) await recordFiles(project, moduleName, written, done, loaded.plan.routes.map(route => route.routeId));
-  const notes = [...(report?.notes ?? [])];
-  let wroteImprove = false;
-  for (const route of loaded.plan.routes) {
-    const file = files.get(route.routeId);
-    if (!file || file.gate !== 'accepted') continue;
-    if (file.improveAttempt === file.attempts.length) continue;
-    const note = await recordGaps(project, moduleName, route.routeId, { needs: file.needs, gaps: file.gaps });
-    if (note && !notes.includes(note)) notes.push(note);
-    if (file.gaps.length > 0 && !note) wroteImprove = true;
-    file.improveAttempt = file.attempts.length;
-    await writeRouteFile(project, moduleName, route.routeId, file);
-  }
   const cost = units.reduce((sum, row) => sum + row.cost, 0);
   const terminal = new Set(units.filter(row => row.gate === 'accepted' || row.gate === 'failed').map(row => row.name));
   const waveUnits: WaveUnit[] = loaded.plan.routes.map(route => {
@@ -590,12 +462,11 @@ export async function joinStageEndpoints(project: number, moduleName: string, ta
     units,
     cost,
     calls,
-    notes: mergeNotes(notes, loaded.plan.routes.flatMap(route => route.divergences)),
+    notes: mergeNotes(report?.notes ?? [], loaded.plan.routes.flatMap(route => route.divergences)),
     task: taskId,
     taskCalls,
     taskCost,
     queue,
-    ...(wroteImprove || report?.outside?.length ? { outside: wroteImprove ? [improveFileOf(moduleName)] : report?.outside } : {}),
   };
   delete saved.openAt;
   await writeReport(project, moduleName, saved);
@@ -663,7 +534,7 @@ async function loadModule(project: number, moduleName: string): Promise<Loaded> 
   const stage1 = stageFiles.filter(file => file.path.includes('/layer_3_domain/'));
   const stage2 = stageFiles.filter(file => file.path.includes('/layer_2_application/ports/'));
   const plan = buildEndpointRequests(inventory, stage1, stage2);
-  return { inventory, stage1, stage2, plan, facts: endpointFacts(inventory, stage1, stage2) };
+  return { inventory, stage1, stage2, plan, facts: endpointFacts(inventory) };
 }
 
 interface Loaded {
@@ -788,7 +659,6 @@ function blankReport(moduleName: string, report: EndpointReport | null): Endpoin
     taskCalls: report?.taskCalls ?? 0,
     taskCost: report?.taskCost ?? 0,
     queue: report?.queue ?? [],
-    ...(report?.outside?.length ? { outside: report.outside } : {}),
   };
 }
 
@@ -999,9 +869,7 @@ function blankRoute(file: RouteFile | null): RouteFile {
     model: file?.model ?? '',
     ms: file?.ms ?? 0,
     needs: file?.needs ?? [],
-    gaps: file?.gaps ?? [],
     raw: file?.raw ?? '',
-    ...(file?.improveAttempt !== undefined ? { improveAttempt: file.improveAttempt } : {}),
   };
 }
 
@@ -1040,12 +908,6 @@ function parseRouteFile(text: string, routeId: string): RouteFile {
     }];
   }) : [];
   const needs = Array.isArray(raw.needs) ? raw.needs.filter((item): item is string => typeof item === 'string') : [];
-  const gaps = Array.isArray(raw.gaps) ? raw.gaps.flatMap(item => {
-    if (!item || typeof item !== 'object') return [];
-    const gap = item as Record<string, unknown>;
-    const basedOn = Array.isArray(gap.basedOn) ? gap.basedOn.filter((name): name is string => typeof name === 'string') : [];
-    return typeof gap.what === 'string' ? [{ what: gap.what, basedOn }] : [];
-  }) : [];
   return {
     gate,
     errors: Array.isArray(raw.errors) ? raw.errors.filter((item): item is string => typeof item === 'string') : [],
@@ -1055,9 +917,7 @@ function parseRouteFile(text: string, routeId: string): RouteFile {
     model: typeof raw.model === 'string' ? raw.model : '',
     ms: typeof raw.ms === 'number' ? raw.ms : 0,
     needs,
-    gaps,
     raw: typeof raw.raw === 'string' ? raw.raw : '',
-    ...(typeof raw.improveAttempt === 'number' ? { improveAttempt: raw.improveAttempt } : {}),
     ...(typeof raw.startedAt === 'number' ? { startedAt: raw.startedAt } : {}),
   };
 }
@@ -1187,61 +1047,4 @@ function updateStatus(
     ...(status === 'completed' ? { cleaner: 'input' as const } : {}),
     traceMsg,
   };
-}
-
-/**
- * `/stage <module> 3 improve`: no model. Writes again, as verified module gaps, the L4 gaps this stage reported earlier as not measured, so each one gets its suggestion.
- * Only a report of this producer whose name the L4 still does not hold, and that has no suggestion yet. Title and motivation stay as the model wrote them.
- */
-export async function republishEndpointGaps(project: number, moduleName: string): Promise<string> {
-  const read = await readL4Revision(project, moduleName);
-  if (!read.revision) throw new Error(`Improve was not written: ${read.reason}`);
-  const loaded = await loadModule(project, moduleName);
-  const artifact = await improveReader(project, moduleName);
-  const have = new Set(artifact.suggestions.map(suggestion => suggestion.id));
-  const seenAt = new Date().toISOString();
-  const contributions: ImproveContribution[] = [];
-  const skipped: string[] = [];
-  for (const report of artifact.reports) {
-    const source = report.source.find(item => item.producer === 'agentDefsL1' && item.layer === 'L1');
-    if (!source || !report.cause.startsWith('l4Gap.')) continue;
-    if (have.has(improveSuggestionIdForReport(report.id))) continue;
-    const name = report.cause.slice('l4Gap.'.length);
-    if (l2AskedNames(loaded.plan.routes).has(name)) {
-      skipped.push(`${report.cause} (a name the L2 asks for)`);
-      continue;
-    }
-    if (l1PortBasedOn(loaded.facts, name)) {
-      skipped.push(`${report.cause} (a port of the L1)`);
-      continue;
-    }
-    if (citedInL4(loaded.facts, name)) {
-      skipped.push(`${report.cause} (the L4 now holds it)`);
-      continue;
-    }
-    contributions.push({
-      moduleName,
-      seenAt,
-      baseRevision: read.revision,
-      requirement: report.requirement,
-      target: report.target,
-      cause: report.cause,
-      title: report.title,
-      motivation: report.motivation,
-      priority: 'should',
-      verificationStatus: 'verified',
-      classification: 'moduleGap',
-      source,
-    });
-  }
-  // No structured report of its own: the runner returns this string as the stage trace. The path is on that string only after a write.
-  let writtenOutside = '';
-  if (contributions.length > 0) {
-    await improveWriter(project, moduleName, contributions);
-    writtenOutside = ` ${improveFileOf(moduleName)}`;
-    const current = await readReport(project, moduleName);
-    if (current) await writeReport(project, moduleName, { ...current, outside: [improveFileOf(moduleName)] });
-  }
-  const skippedText = skipped.length ? ` Left alone: ${skipped.join(', ')}.` : '';
-  return `Improve: ${contributions.length} gap(s) written again as verified: ${contributions.map(row => row.cause).join(', ') || '(none)'}.${skippedText}${writtenOutside}`;
 }

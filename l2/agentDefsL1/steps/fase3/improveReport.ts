@@ -1,7 +1,8 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/fase3/improveReport.ts" enhancement="_blank"/>
 
-import type { ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
-import { writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
+import { IMPROVE_PRIORITIES, type ImproveArtifact, type ImproveContribution, type ImprovePriority } from '/_102035_/l2/solution/improve/types.js';
+import { readImproveStore, writeImproveContribution } from '/_102035_/l2/solution/improve/store.js';
+import { improveSuggestionIdForReport } from '/_102035_/l2/solution/improve/model.js';
 import { readCurrentL4ReleaseId } from '/_102035_/l2/solution/candidate/moduleRevision.js';
 import type { L1Need } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { oneLine, proposedChangeOf, readingCauseOf, type GapGroup4, type L4Kinds } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
@@ -30,6 +31,13 @@ export interface ReadingRow {
 
 let revisionReader: (project: number, moduleName: string) => Promise<string> = readCurrentL4ReleaseId;
 let improveWriter: (project: number, moduleName: string, contributions: readonly ImproveContribution[]) => Promise<unknown> = writeImproveContribution;
+
+let improveReader: (project: number, moduleName: string) => Promise<ImproveArtifact> = readImproveStore;
+
+/** A test gives the reader of the Improve store. */
+export function useImproveReader(reader: ((project: number, moduleName: string) => Promise<ImproveArtifact>) | null): void {
+  improveReader = reader ?? readImproveStore;
+}
 
 /** A test gives the writer of the Improve store. */
 export function useImproveWriter(writer: ((project: number, moduleName: string, contributions: readonly ImproveContribution[]) => Promise<unknown>) | null): void {
@@ -87,6 +95,59 @@ export async function readL4Revision(project: number, moduleName: string): Promi
   } catch (error) {
     return { revision: '', reason: `the current L4 revision could not be read: ${error instanceof Error ? error.message : String(error)}` };
   }
+}
+
+export interface ModuleGapInput {
+  project: number;
+  module: string;
+  gaps: ReadonlyArray<{ name: string; text: string; evidenceRefs: readonly string[] }>;
+}
+
+/** One verified `moduleGap` per name, for the seed gaps of the materializer. A failure is the reason text; the caller goes on. */
+export async function recordModuleGaps(input: ModuleGapInput): Promise<string | undefined> {
+  const read = await readL4Revision(input.project, input.module);
+  if (!read.revision) return read.reason;
+  let kept: Map<string, ImprovePriority>;
+  try {
+    kept = await suggestionPriorities(input.project, input.module);
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  const seenAt = new Date().toISOString();
+  const contributions: ImproveContribution[] = input.gaps.map(gap => ({
+    moduleName: input.module,
+    seenAt,
+    baseRevision: read.revision,
+    requirement: gap.name,
+    target: gap.name,
+    cause: gap.name,
+    title: gap.text,
+    motivation: gap.text,
+    // The Improve merge writes the priority of the newest contribution. Keep the one already on this key.
+    priority: kept.get(gap.name) ?? 'should',
+    // The gate has just confirmed in code that the L4 does not hold this name. Improve makes a suggestion only from a verified module gap.
+    verificationStatus: 'verified',
+    classification: 'moduleGap',
+    source: { producer: 'agentDefsL1', layer: 'L1', code: gap.name, authorId: 'agentDefsL1', evidenceRefs: [...gap.evidenceRefs] },
+  }));
+  try {
+    await improveWriter(input.project, input.module, contributions);
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/** Priority already stored for a requirement. The merge in 102035 replaces it with the incoming one. */
+async function suggestionPriorities(project: number, moduleName: string): Promise<Map<string, ImprovePriority>> {
+  const artifact = await improveReader(project, moduleName);
+  const out = new Map<string, ImprovePriority>();
+  for (const report of artifact.reports) {
+    const suggestion = artifact.suggestions.find(item => item.id === improveSuggestionIdForReport(report.id));
+    if (!suggestion || !(IMPROVE_PRIORITIES as readonly string[]).includes(suggestion.priority)) continue;
+    out.set(report.requirement, suggestion.priority);
+  }
+  return out;
 }
 
 /** One suggestion per group of the L4 (priority `must`: the gap is confirmed by code and the route answers an error because of it) and one per reading. */

@@ -175,6 +175,14 @@ test('d1_480 s2: /rebuild deletes only l1/<module> and records stage 1', async (
   }
 });
 
+test('d1_528 s3: /stage <m> 3 improve is refused as an extra argument and opens no step', async () => {
+  const host = installStudio();
+  const refused = await drive(`@@agentDefsL1 ${MODULE} /stage 3 improve`);
+  assert.match(refused.text, /Unexpected extra argument: improve\./u);
+  assert.equal(refused.status, undefined);
+  assert.equal(live(host.files).length, 0);
+});
+
 test('d1_480 s2: /stage 3 is not implemented, and a changed stage 1 file is named', async () => {
   const host = installStudio();
   const restore = bindStageRunner(1, async () => ({ files: [{ path: 'layer_3_domain/note.txt', content: 'domain' }] }));
@@ -270,7 +278,7 @@ test('d1_490: reopen keep deletes only the reopened stage and leaves the later s
     const bad = await drive(`@@agentDefsL1 ${MODULE} /stage 1 keep`);
     assert.match(bad.text, /Unexpected extra argument/u);
     const notThree = await drive(`@@agentDefsL1 ${MODULE} /stage 4 improve`);
-    assert.match(notThree.text, /improve is only for stage 3/u);
+    assert.match(notThree.text, /Unexpected extra argument: improve\./u);
     const again = await drive(`@@agentDefsL1 ${MODULE} /stage 2`);
     assert.equal(again.status, 'completed');
     const rebuilt = stagesDoc(host.files);

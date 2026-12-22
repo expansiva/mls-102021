@@ -36,9 +36,9 @@ function controllers(): StageUsecaseSourceFile[] {
     ],
   };
   const answers = new Map<string, EndpointAnswer>([
-    ['stock_page.restock', { needs: ['count the bins', 'place the units'], gaps: [] }],
-    ['stock_page.audit', { needs: ['read the count'], gaps: [] }],
-    ['audit.open', { needs: ['open the page'], gaps: [] }],
+    ['stock_page.restock', { needs: ['count the bins', 'place the units'] }],
+    ['stock_page.audit', { needs: ['read the count'] }],
+    ['audit.open', { needs: ['open the page'] }],
   ]);
   return writeEndpointFiles('shelf', plan, [{ grantId: 'clerk.stock', actorRef: 'Clerk' }], STAGE, STAGE, answers)
     .filter(file => file.path.includes('http_controllers/'))
