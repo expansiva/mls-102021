@@ -15,7 +15,7 @@ import {
   type TableColumn,
 } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import type { PortFunction } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
-import { replaceImproveNotes, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
+import { readImproveNotes, replaceImproveNotes, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 
 export const OUTBOUND_SCHEMA = '2026-12-17-l1-outbound-v1';
 
@@ -98,7 +98,7 @@ export async function runPersistenceStage5(request: StageRunRequest): Promise<St
   await refuseExtraAdapters(project, moduleName, built);
   const notes = found.map(gap => requiredColumnNote(gap.entity, gap.column));
   // Written before the files are: when the notebook fails, the columns are still new on the next run.
-  if (found.length > 0) notes.push(...await noteRequiredColumns(project, moduleName, found));
+  notes.push(...await updateColumnNotes(project, moduleName, found, built));
   return { files: built, ...(notes.length > 0 ? { notes } : {}) };
 }
 
@@ -117,7 +117,7 @@ export function newRequiredColumnGaps(previous: readonly RequiredColumn[] | null
   const had = new Set(previous.map(column => column.name));
   const gaps: string[] = [];
   for (const column of next) {
-    if (had.has(column.name) || !column.required || column.default !== undefined) continue;
+    if (had.has(column.name) || !needsValue(column)) continue;
     gaps.push(column.name);
   }
   return gaps;
@@ -150,20 +150,56 @@ function requiredColumnDraft(entity: string, column: string): ImproveNoteDraft {
   };
 }
 
+function columnWhere(entity: string, column: string): string {
+  return `table:${entity}.${column}`;
+}
+
+/** A row that is already there has no value for this column. A default, including `null`, gives one. */
+function needsValue(column: RequiredColumn): boolean {
+  return column.required && column.default === undefined;
+}
+
+/** The `where` of every column of the built tables that is required and has no default. */
+function openColumnWheres(files: readonly StageWrittenFile[]): Set<string> {
+  const open = new Set<string>();
+  for (const file of files) {
+    if (!file.path.endsWith('Table.defs.ts')) continue;
+    const table = columnsOfTable(file.content, file.path);
+    for (const column of table.columns.filter(needsValue)) open.add(columnWhere(table.entity, column.name));
+  }
+  return open;
+}
+
 /**
  * One `where` per column, so a note of one column does not remove the note of another.
- * One line per note the notebook refused. Takes the module writer lock: never call it inside one.
+ * Adds the notes of the new columns and removes the ones whose column the built tables no longer leave open.
+ * With nothing to add or remove the notebook is not written. One line per note the notebook refused.
+ * Takes the module writer lock: never call it inside one.
  */
-async function noteRequiredColumns(project: number, moduleName: string, columns: readonly ColumnGap[]): Promise<string[]> {
+async function updateColumnNotes(
+  project: number,
+  moduleName: string,
+  added: readonly ColumnGap[],
+  built: readonly StageWrittenFile[],
+): Promise<string[]> {
+  const open = openColumnWheres(built);
   try {
+    const stored = await readImproveNotes(project, moduleName, NOTES_LAYER);
+    const settled = new Set((stored?.notes ?? [])
+      .filter(note => note.producer === NOTES_PRODUCER && note.where.startsWith('table:') && !open.has(note.where))
+      .map(note => note.where));
+    if (added.length === 0 && settled.size === 0) return [];
     const result = await replaceImproveNotes(project, moduleName, NOTES_LAYER, {
       producer: NOTES_PRODUCER,
-      units: columns.map(({ entity, column }) => ({ where: `table:${entity}.${column}`, origin: 'code', notes: [requiredColumnDraft(entity, column)] })),
+      units: [
+        ...[...settled].map(where => ({ where, notes: [] })),
+        ...added.map(({ entity, column }) => ({ where: columnWhere(entity, column), origin: 'code' as const, notes: [requiredColumnDraft(entity, column)] })),
+      ],
     });
     return result.refused.map(item => `notebook refused a note of ${item.where}: ${item.note.subject} (${item.reason})`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`the notebook was not written for the new required columns of ${moduleName}: ${message}`, { cause: error });
+    throw new Error(`the notebook was not updated for the required columns of ${moduleName}: ${message}`, { cause: error });
   }
 }
 

@@ -7,7 +7,7 @@ import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/bui
 import { buildStagePorts } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import { executeStage, sha256Hex, type StageRecord, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { assertPersistenceGate, newRequiredColumnGaps, requiredColumnNote, requiredColumnSubject, runPersistenceStage5, type RequiredColumn } from '/_102021_/l2/agentDefsL1/steps/stages/persistence/runPersistence.js';
-import type { ImproveNote } from '/_102035_/l2/solution/improve/notes.js';
+import { replaceImproveNotes, type ImproveNote } from '/_102035_/l2/solution/improve/notes.js';
 
 const PROJECT = 102099;
 const MODULE = 'desk';
@@ -145,7 +145,26 @@ function source(path: string, text: string): { path: string; text: string } {
   return { path, text };
 }
 
-function seedModule(files: Record<string, StoredFile>, integration: string | null): void {
+const VISIT_L4 = wrap('deskVisit', `{
+  "schemaVersion": "fixture",
+  "entityId": "Visit",
+  "kind": "entity",
+  "storage": { "table": "desk_visit" },
+  "record": {
+    "fields": {
+      "id": { "type": "uuid", "required": true, "filledBy": "system" },
+      "label": { "type": "string", "required": true }
+    }
+  },
+  "capabilities": { "create": "Creates a visit." }
+}`);
+
+const VISIT_ENTITY = entityDef('Visit', 'table', `[
+  { "path": "id", "writtenBy": "system" },
+  { "path": "label", "writtenBy": "module" }
+]`);
+
+function seedModule(files: Record<string, StoredFile>, integration: string | null, withVisit = false): void {
   const l4 = [
     source(`l4/${MODULE}/ontology/Agent.defs.ts`, AGENT_L4),
     source(`l4/${MODULE}/ontology/Ticket.defs.ts`, TICKET_L4),
@@ -154,6 +173,10 @@ function seedModule(files: Record<string, StoredFile>, integration: string | nul
     source(`l1/${MODULE}/layer_3_domain/entities/Agent.defs.ts`, AGENT_ENTITY),
     source(`l1/${MODULE}/layer_3_domain/entities/Ticket.defs.ts`, TICKET_ENTITY),
   ];
+  if (withVisit) {
+    l4.push(source(`l4/${MODULE}/ontology/Visit.defs.ts`, VISIT_L4));
+    entities.push(source(`l1/${MODULE}/layer_3_domain/entities/Visit.defs.ts`, VISIT_ENTITY));
+  }
   if (integration) l4.push(source(`l4/${MODULE}/integration.defs.ts`, integration));
   for (const file of [...l4, ...entities]) {
     const rel = file.path.replace(/^l[14]\/[^/]+\//, '');
@@ -294,14 +317,14 @@ void test('d1_512 g1b: a new required column without a default is a gap only on 
 const NOTEBOOK = { project: PROJECT, level: 1, folder: `${MODULE}/pipeline`, shortName: 'improveNotes', extension: '.json' };
 
 /** The rest of the L4: the notebook stamps each note with the release id, which reads every indexed artifact. */
-function seedRelease(files: Record<string, StoredFile>): void {
+function seedRelease(files: Record<string, StoredFile>, entities: readonly string[] = ['Agent', 'Ticket']): void {
   const release: Array<[folder: string, shortName: string, value: Record<string, unknown>]> = [
     [MODULE, 'module', { schemaVersion: '2026-09-10-ns5-module-v2', moduleName: MODULE }],
     [MODULE, 'workflows', { schemaVersion: 'fixture' }],
     [MODULE, 'integration', { schemaVersion: 'fixture' }],
     [MODULE, 'rules', { schemaVersion: 'fixture' }],
     [MODULE, 'access', { schemaVersion: 'fixture' }],
-    [`${MODULE}/ontology`, 'index', { schemaVersion: 'fixture', entities: ['Agent', 'Ticket'] }],
+    [`${MODULE}/ontology`, 'index', { schemaVersion: 'fixture', entities }],
     [`${MODULE}/journeys`, 'index', { schemaVersion: 'fixture', journeys: [] }],
   ];
   for (const [folder, shortName, value] of release) {
@@ -387,14 +410,58 @@ void test('d1_528 s3: a notebook that cannot be written fails stage 5 with the m
   const { files } = await seedNewColumn();
   await assert.rejects(
     () => runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] }),
-    /the notebook was not written for the new required columns of desk: Incomplete or mismatched L4 module/u,
+    /the notebook was not updated for the required columns of desk: Incomplete or mismatched L4 module/u,
   );
   seedRelease(files);
   seed(files, NOTEBOOK, 'not json');
   await assert.rejects(
     () => runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] }),
-    /the notebook was not written for the new required columns of desk: .*notes file is unreadable/u,
+    /the notebook was not updated for the required columns of desk: .*notes file is unreadable/u,
   );
+});
+
+void test('d1_528 s3 r1: stage 5 removes the note of a column that no longer stops the publish', async () => {
+  const files = installStudio();
+  seedModule(files, null, true);
+  seedRelease(files, ['Agent', 'Ticket', 'Visit']);
+  const run = async () => {
+    const result = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+    seedStage(files, result.files);
+  };
+  const ontology = (shortName: string) => files[fileKey({ project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName, extension: '.defs.ts' })];
+  const change = (shortName: string, from: string, to: string) => {
+    const file = ontology(shortName);
+    assert.ok(file.content.includes(from), from);
+    file.content = file.content.replace(from, to);
+  };
+  const wheres = () => notebook(files).map(row => `${row.producer} ${row.where}`);
+  await run();
+
+  change('Ticket', '"title":', '"plate": { "type": "string", "required": true }, "title":');
+  change('Visit', '"label":', '"place": { "type": "string", "required": true }, "label":');
+  await run();
+  assert.deepEqual(wheres(), ['agentDefsL1 table:Ticket.plate', 'agentDefsL1 table:Visit.place']);
+  const visit = notebook(files)[1];
+
+  const stored = files[fileKey(NOTEBOOK)];
+  stored.status = 'untouched';
+  await run();
+  assert.equal(stored.status, 'untouched', 'nothing to remove, so the notebook is not written');
+
+  change('Ticket', '"plate": { "type": "string", "required": true }', '"plate": { "type": "string", "required": true, "default": "none" }');
+  await run();
+  assert.deepEqual(notebook(files), [visit]);
+
+  change('Visit', '"place": { "type": "string", "required": true }', '"place": { "type": "string", "required": false }');
+  await run();
+  assert.deepEqual(notebook(files), []);
+
+  const draft = { subject: 'kept', l4Names: [], l4Says: '', decided: 'kept', ifWrong: '', l4ShouldSay: '', importance: 'should' as const };
+  const gone = [{ where: 'table:Ticket.removed', notes: [draft] }, { where: 'table:Removed.code', notes: [draft] }];
+  await replaceImproveNotes(PROJECT, MODULE, 1, { producer: 'agentDefsL1', units: [...gone, { where: 'listTickets', notes: [draft] }] });
+  await replaceImproveNotes(PROJECT, MODULE, 1, { producer: 'otherAgent', units: gone });
+  await run();
+  assert.deepEqual(wheres(), ['agentDefsL1 listTickets', 'otherAgent table:Ticket.removed', 'otherAgent table:Removed.code']);
 });
 
 void test('d1_514 m0 a: a stale stage 5 rerun on a disk equal to its output keeps every def and records them all', async () => {
