@@ -41,7 +41,7 @@ const noteSchema = {
   properties: {
     subject: { type: 'string', description: 'Short camelCase English name of the matter. One item for each matter.' },
     l4Names: { type: 'array', description: 'L4 entities, fields, rules or journeys the note is about. [] when there is none.', items: { type: 'string' } },
-    l4Says: { type: 'string', description: 'What the L4 says about it and where, or that it says nothing.' },
+    l4Says: { type: 'string', description: 'What the L4 says about it and where, in its own words, or that it says nothing. A route need is not the L4.' },
     decided: { type: 'string', description: 'What this use case does about it, clear enough for the next use case to do the same. When it could not be done, say so.' },
     ifWrong: { type: 'string', description: 'What happens to the person using the module if this is not what they wanted, and whether they would notice.' },
     importance: { type: 'string', enum: [...IMPORTANCES], description: 'How much the L4 needs to change, judged against what the user asked for in `request` and not against every module that could exist. must: something the user asked for does not work, or gives a wrong result. should: it works, and the user will probably ask to change it. could: everything the user asked for works and is right, even if a stored value could be better; the change only helps a case the user did not ask for. none: noted only to keep the use cases equal.' },

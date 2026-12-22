@@ -290,11 +290,9 @@ test('the body prompt states the s7a rules and the d1_528 rules, and not output 
   const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'promptStageUsecaseBody.md'), 'utf8');
   assert.match(prompt, /What the L4 says, in any place, you follow/u);
   assert.match(prompt, /Every choice you make goes in `notes`, one item for each matter/u);
-  assert.match(prompt, /`notes` is about what the L4 says\. Something a port cannot do is a limit of the platform, and it is not a note\.\n\n`notebook`/u);
   assert.match(prompt, /`notebook` has what the use cases before this one decided/u);
   assert.match(prompt, /This use case computes in its body every value it returns, uses or publishes that the port does not bring/u);
   assert.match(prompt, /Write a gap only when the whole operation cannot be done, with an `errors` entry whose `code` is the gap name and whose `category` is `unavailable`\./u);
-  assert.match(prompt, /They do not say whether the L4 is enough/u);
   assert.match(prompt, /A value the L4 does not give is absent\. It is never zero and never empty\./u);
   assert.doesNotMatch(prompt, /When the L4 does not say how to calculate a value|A field marked derived|Decide a gap|`improve`/u);
   assert.match(prompt, /A param typed as a literal or as a union of literals receives one of its members/u);
@@ -303,6 +301,18 @@ test('the body prompt states the s7a rules and the d1_528 rules, and not output 
   assert.match(prompt, /reads the actor at `input\.actor`/u);
   assert.equal(prompt.includes('A derived field in `output` is `required: false`'), false);
   assert.match(prompt, /When the L2 contract of the route declares a field with `\| null` to clear the stored value, the input field uses ` \| null`/u);
+});
+
+test('d1_528 s6b: the prompt puts the L4 over the route needs and keeps derived values and code choices out', () => {
+  const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'promptStageUsecaseBody.md'), 'utf8');
+  assert.ok(prompt.includes('\n\nA value marked `derived` in `models` never comes filled from a port, except one the L4 says comes from the platform. This use case computes in its body every value it returns, uses or publishes that the port does not bring, and reads through the ports what it needs for that.'));
+  assert.ok(prompt.includes('\n\nThe route needs say what the route asks for. They are not the L4, and the L4 wins over them: when a need says that something is missing, pending or not allowed, look in the L4 and follow it.\n\n'));
+  assert.ok(prompt.includes('What the L4 already makes plain is not a choice, and neither is how the code is built: a note is about something the person who wrote `request` could answer. When the L4 goes against `request`'));
+  assert.doesNotMatch(prompt, /is returned as the port gives it|They do not say whether the L4 is enough|`notes` is about what the L4 says|limit of the platform/u);
+  assert.equal(
+    WRITE_STAGE_USECASE_PARAMETERS.properties.notes.items.properties.l4Says.description,
+    'What the L4 says about it and where, in its own words, or that it says nothing. A route need is not the L4.',
+  );
 });
 
 test('d1_512 g2: T | null is accepted on input and output, and any other union is refused', () => {

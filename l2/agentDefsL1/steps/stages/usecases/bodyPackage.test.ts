@@ -7,6 +7,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { buildDomain } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import type { UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
+import { checkUsecaseBody } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
 import { bodyGateFacts, renderBodyPackage, type BodyPackageInput, type BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
 
 function wrap(name: string, object: unknown): string {
@@ -273,4 +275,37 @@ void test('d1_527 s1: the facts carry the transition ids and the state field onl
     Ticket: { stateField: 'details.status', transitionIds: ['close', 'cancel'] },
   });
   assert.deepEqual(bodyGateFacts(withTransitions([])).lifecycles, {});
+});
+
+void test('d1_528 s6b: a rule an L4 entity lists is a known rule id, and an unlisted one is still refused', () => {
+  const withEntityRules = (rules: unknown): BodyPackageInput => {
+    const pkg = input();
+    pkg.l4Files = pkg.l4Files.map(file => file.path.endsWith('/Ticket.defs.ts')
+      ? source('l4/shelf/ontology/Ticket.defs.ts', {
+        entityId: 'Ticket',
+        description: 'MARK_ENTITY_TICKET',
+        record: { fields: { title: { type: 'string' } } },
+        rules,
+      })
+      : file);
+    return pkg;
+  };
+  const facts = bodyGateFacts(withEntityRules(['rule-platform-shape', 'titlePresent']));
+  assert.deepEqual(facts.ruleIds, ['rule-platform-shape', 'titlePresent']);
+  const citing = (rule: string): UsecaseAnswer => ({
+    input: [],
+    output: [{ name: 'title', type: 'string', required: true }],
+    reads: [],
+    writes: [],
+    rules: [{ rule, how: 'Applied here.' }],
+    access: [],
+    gaps: [],
+    errors: [],
+    notes: [],
+  });
+  assert.deepEqual(checkUsecaseBody(facts, citing('rule-platform-shape')), []);
+  assert.deepEqual(checkUsecaseBody(facts, citing('rule-not-listed')), [
+    'rules rule-not-listed is not a rule id or the subject of a note',
+  ]);
+  assert.throws(() => bodyGateFacts(withEntityRules('titlePresent')), /Ticket\.defs\.ts rules is not a list/u);
 });

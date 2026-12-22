@@ -17,17 +17,15 @@ The `access` section of the package gives each grant a `dataScope`. One narrower
 
 What the L4 says, in any place, you follow: a field, a capability, a rule, the access, a journey. What it leaves open, you decide as someone who knows this kind of business, with the reading closest to what the user asked for in `request`. Leave something undone only when doing it on a guess would be worse for the user than not having it. Who may see or do something is never wider than the L4 says.
 
-Every choice you make goes in `notes`, one item for each matter. A choice that is not there is a mistake even when the choice is good. What the L4 already makes plain is not a choice. When the L4 goes against `request`, narrows it or leaves out something it asks for, follow the L4 and note that too.
-
-`notes` is about what the L4 says. Something a port cannot do is a limit of the platform, and it is not a note.
+Every choice you make goes in `notes`, one item for each matter. A choice that is not there is a mistake even when the choice is good. What the L4 already makes plain is not a choice, and neither is how the code is built: a note is about something the person who wrote `request` could answer. When the L4 goes against `request`, narrows it or leaves out something it asks for, follow the L4 and note that too.
 
 `notebook` has what the use cases before this one decided. Follow it, except where the L4 says otherwise, and do not note the same matter again. When you cannot follow it, note yours under the same subject and say why.
 
-This use case computes in its body every value it returns, uses or publishes that the port does not bring, and reads through the ports what it needs for that. Those `reads` go in the def. A field the L4 says comes from the platform is returned as the port gives it. A required field that nobody brings takes the `default` the L4 gives. Say how in `rules`, under the L4 rule id or the subject of the note.
+A value marked `derived` in `models` never comes filled from a port, except one the L4 says comes from the platform. This use case computes in its body every value it returns, uses or publishes that the port does not bring, and reads through the ports what it needs for that. Those `reads` go in the def. A required field that nobody brings takes the `default` the L4 gives. Say how in `rules`, under the L4 rule id or the subject of the note.
 
 When one part of the answer cannot be given and the rest is useful, return the rest, make that part `required: false` and leave it absent. Write a gap only when the whole operation cannot be done, with an `errors` entry whose `code` is the gap name and whose `category` is `unavailable`.
 
-The route needs say what the route asks for. They do not say whether the L4 is enough.
+The route needs say what the route asks for. They are not the L4, and the L4 wins over them: when a need says that something is missing, pending or not allowed, look in the L4 and follow it.
 
 Every refusal the use case throws has its entry in `errors`: a rule that refuses, a record that is not found or that the actor may not see, an old version. Its `category` is the kind of the refusal: `notFound`, `forbidden`, `ruleViolation` or `conflict` (`unavailable` is the gap). A rule that refuses always has its error.
 

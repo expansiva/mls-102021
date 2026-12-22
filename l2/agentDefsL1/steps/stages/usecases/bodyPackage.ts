@@ -228,12 +228,19 @@ function notebookLine(note: BodyNotebookNote): string {
     .join(' | ');
 }
 
+/** Module rules plus the ones an L4 entity lists in `rules`, which may name a platform rule. */
 function ruleIds(files: BodySourceFile[]): string[] {
   const ids: string[] = [];
   for (const file of files.filter(item => isRulesPath(item.path))) {
     const value = asRecord(parseDefObject(file.text, file.path), file.path);
     const rules = asRecord(value.rules, `${file.path} rules`);
     ids.push(...Object.keys(rules));
+  }
+  for (const file of files.filter(item => isOntologyEntityPath(item.path))) {
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    if (value.rules === undefined) continue;
+    if (!Array.isArray(value.rules)) throw new Error(`bodyPackage: ${file.path} rules is not a list`);
+    ids.push(...value.rules.map(rule => asString(rule, `${file.path} rules`)));
   }
   return [...new Set(ids)].sort((a, b) => a.localeCompare(b, 'en'));
 }
