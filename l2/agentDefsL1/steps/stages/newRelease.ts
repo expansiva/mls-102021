@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/newRelease.ts" enhancement="_blank"/>
 
+import { readImproveNotes } from '/_102035_/l2/solution/improve/notes.js';
 import { L4_DIFF_KINDS, L4_DIFF_OPS, L4_DIFF_SCHEMA, type L4DiffItem, type L4DiffKind, type L4DiffOp } from '/_102035_/l2/solution/poolPlan.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
@@ -48,7 +49,7 @@ export interface Stage4Report {
   [key: string]: unknown;
 }
 
-/** `/stage <module> newRelease`. Stages 1–3 run by the existing stage command. Stage 4 redoes only the touched bodies. */
+/** `/stage <module> newRelease`. Stages 1–3 run by the existing stage command. Stage 4 redoes only the touched bodies and the ones with a `must` note. */
 export async function runNewReleaseStages(project: number, moduleName: string, hooks: NewReleaseHooks): Promise<StageOutcome> {
   await markNewReleaseOpen(project, moduleName);
   const diff = await readDiff(project, moduleName);
@@ -75,7 +76,7 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
   const routes = routesWithNewNeeds(queued, report?.newRelease?.needsBefore, await readRouteNeeds(project, moduleName));
   const bodies = await readBodies(project, moduleName);
   const touched = touchItems(diff, bodies, report, routes);
-  const units = [...new Set(touched.flatMap(item => item.units))];
+  const units = [...new Set([...touched.flatMap(item => item.units), ...await mustCases(project, moduleName, report)])];
   await hooks.restoreStaleStage(project, moduleName, 4);
   const outcome = units.length > 0
     ? await hooks.executeStage(project, moduleName, 4, false, units)
@@ -132,6 +133,16 @@ function touchItems(
     const units = [...listed].filter(name => byRoute.has(name) || bodyHit(bodies.get(name), ports, rules)).sort((a, b) => a.localeCompare(b, 'en'));
     return { item: item.changeId, units };
   });
+}
+
+/** Listed use cases with a `must` note in the L1 notebook: the L4 may have changed for them without the diff reaching the body. */
+async function mustCases(project: number, moduleName: string, report: Stage4Report | undefined): Promise<string[]> {
+  const notes = (await readImproveNotes(project, moduleName, 1))?.notes ?? [];
+  const must = new Set(notes.filter(note => note.importance === 'must').map(note => note.where));
+  return (report?.list?.create ?? [])
+    .map(item => item.name)
+    .filter((name): name is string => typeof name === 'string' && must.has(name))
+    .sort((a, b) => a.localeCompare(b, 'en'));
 }
 
 function itemPorts(item: L4DiffItem): Set<string> {

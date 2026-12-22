@@ -3,8 +3,6 @@
 import { dropTsOfMovedDef } from '/_102021_/l2/agentDefsL1/steps/stages/defWriter.js';
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
-import { improveFileOf, readL4Revision } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
-import { openImproveKeys, recordModuleGaps } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import { levelFiles, readStageFiles, readText, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
@@ -23,6 +21,7 @@ import {
 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/businessCases.js';
 import { closeCases, refreshHashes, type CloseCandidate } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/closeCases.js';
 import { askUnit } from '/_102021_/l2/helpers/waves/waves.js';
+import { readImproveNotes, replaceImproveNotes, type ImproveNote, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 
 /** Hard stop before the next stage 4 call. */
 export const CASES_COST_LIMIT = 3;
@@ -33,6 +32,12 @@ export const CASES_CALL_LIMIT = 40;
 const PLAN_LIST = 'stage4-list';
 const PLAN_BODY = 'stage4-body';
 const NOT_DEFINED = 'This operation is not defined yet.';
+/** This agent in the L1 notebook (`l1/<module>/pipeline/improveNotes.json`). */
+const NOTES_PRODUCER = 'agentDefsL1';
+const NOTES_LAYER = 1;
+/** `where` of a note about a table. It is not of a use case. */
+const TABLE_WHERE = 'table:';
+const SAME_MATTER = 'same matter noted by:';
 
 interface CasesJob {
   project: number;
@@ -83,10 +88,6 @@ interface CasesReport {
   queue: string[];
   /** Written by `/stage <m> newRelease`. The runner keeps it on every rewrite of this file. */
   newRelease?: unknown;
-  /** Set when the current L4 revision could not be read: every open Improve suggestion entered the packages. Cleared when a redo opens. */
-  improveRead?: { ok: false; reason: string };
-  /** Files this stage wrote outside `l1/<module>`. Absent when Improve was not written. */
-  outside?: string[];
 }
 
 interface FileInfo {
@@ -134,6 +135,7 @@ export async function runCasesStage4(request: StageRunRequest): Promise<StageRun
   const report = await readReport(request.project, request.moduleName);
   const accepted = report?.units.find(row => row.name === 'list' && row.gate === 'accepted');
   if (!report?.list || !accepted) {
+    await dropCaseNotes(request.project, request.moduleName);
     const queue = ['list'];
     await writeReport(request.project, request.moduleName, { ...blankReport(request.moduleName, null), queue });
     return {
@@ -193,7 +195,6 @@ async function openRedo(request: StageRunRequest, redo: readonly string[]): Prom
     units,
     notGenerated: report.notGenerated.filter(item => !wanted.has(item.name)),
     queue: [...names],
-    improveRead: undefined,
   });
   const all = report.list.create.map(item => item.name);
   return {
@@ -298,16 +299,15 @@ async function afterBody(
   const report = await readReport(job.project, job.module);
   if (!report?.list) throw new Error(`runCases: ${job.module} has no accepted list`);
   const parsed = readBody(step);
-  const input = bodyInput(job, loaded, report.list, '');
+  const notebook = await readNotebook(job.project, job.module);
+  const input = bodyInput(job, loaded, report.list, notebook);
   const errors = parsed.answer ? checkUsecaseBody(bodyGateFacts(input), parsed.answer) : parsed.errors;
   if (parsed.answer && !errors.length) {
-    await writeBody(job, loaded, report.list, parsed.answer);
-    const routes = routesFor(report.list, job.unit);
-    const noted = await gapsNote(job, parsed.answer, routes);
-    await remember(job, model, spent, elapsed, 'accepted', [], noted.note);
-    if (noted.wrote) await markImproveFile(job.project, job.module);
+    await writeBody(job, loaded, report.list, notebook, parsed.answer);
+    const refused = await writeCaseNotes(job, parsed.answer.notes);
+    await remember(job, model, spent, elapsed, 'accepted', [], refused);
     await dropNotGenerated(job);
-    return advance(context, parentStep, step, hookSequential, job, `Accepted ${job.unit}.`);
+    return advance(context, parentStep, step, hookSequential, job, `Accepted ${job.unit}.${refused.map(line => ` ${line}.`).join('')}`);
   }
   const previous = report.units.find(item => item.name === job.unit);
   const calls = previous?.calls ?? job.attempt;
@@ -362,6 +362,7 @@ async function closeStage(
   const loaded = await load(job.project, job.module);
   const report = await readReport(job.project, job.module);
   if (!report?.list) throw new Error(`runCases: ${job.module} has no accepted list`);
+  const sameMatter = sameMatterLines(await readNotebook(job.project, job.module));
   const usecaseFiles = loaded.usecases.map(file => modulePath(job.module, file.path)).filter(path => path.includes('/usecases/'));
   const closed = closeCases(loaded.controllers, report.list.candidates as CloseCandidate[], usecaseFiles);
   if (closed.errors.length) {
@@ -386,11 +387,13 @@ async function closeStage(
   if (at < 0) doc.stages.push(stage4);
   else doc.stages[at] = stage4;
   await writeStages(job.project, job.module, doc);
+  const notes = [...report.notes.filter(line => !line.startsWith(SAME_MATTER)), ...sameMatter];
+  await writeReport(job.project, job.module, { ...blankReport(job.module, report), notes });
   const pending = report.notGenerated ?? [];
   const tail = pending.length
     ? ` Not generated: ${pending.map(item => `${item.name} (${item.reason})`).join('; ')}`
     : '';
-  return [updateStatus(context, parentStep, step, hookSequential, 'completed', `${trace} Stage 4 of ${job.module} is closed.${tail}${improveReadNote(report)}`)];
+  return [updateStatus(context, parentStep, step, hookSequential, 'completed', `${trace} Stage 4 of ${job.module} is closed.${tail}${sameMatter.map(line => ` ${line}.`).join('')}`)];
 }
 
 async function repairOrFail(
@@ -418,11 +421,11 @@ async function repairOrFail(
   ];
 }
 
-async function writeBody(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, answer: UsecaseAnswer): Promise<void> {
+async function writeBody(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, notebook: readonly ImproveNote[], answer: UsecaseAnswer): Promise<void> {
   const created = list.create.find(item => item.name === job.unit);
   const index = loaded.ports.find(file => file.path.endsWith('/Ports.defs.ts'));
   if (!index) throw new Error(`runCases: ${job.module} has no Ports.defs.ts`);
-  const input = bodyInput(job, loaded, list, '');
+  const input = bodyInput(job, loaded, list, notebook);
   const normalized = normalizeUsecaseBody(bodyGateFacts(input), answer);
   const derived = deriveBody(job.project, job.module, normalized, loaded.ports, index);
   const rendered = renderUsecaseDef(job.project, job.module, job.unit, created?.description ?? '', normalized, derived);
@@ -430,37 +433,42 @@ async function writeBody(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswe
   await writeText(locate(job.project, job.module, modulePath(job.module, rendered.path)), rendered.content);
 }
 
-/**
- * A newer contribution overwrites title, motivation, priority and proposedChange of an existing suggestion.
- * A key already open in Improve is not written. A failed read writes nothing.
- */
-async function gapsNote(job: CasesJob, answer: UsecaseAnswer, routes: readonly string[]): Promise<{ note?: string; wrote: boolean }> {
-  if (answer.gaps.length === 0) return { wrote: false };
-  let open: Set<string>;
-  try {
-    open = await openImproveKeys(job.project, job.module);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return { note: `Improve was not read: ${message}`, wrote: false };
-  }
-  const fresh = answer.gaps.filter(gap => !open.has(gap.name));
-  const lines = answer.gaps.filter(gap => open.has(gap.name)).map(gap => `already in Improve: ${gap.name}`);
-  let wrote = false;
-  if (fresh.length > 0) {
-    const reason = await recordModuleGaps({
-      project: job.project,
-      module: job.module,
-      gaps: fresh.map(gap => ({ name: gap.name, text: gap.text, evidenceRefs: routes })),
-    });
-    if (reason) lines.push(`Improve was not written for ${job.unit}: ${reason}`);
-    else wrote = true;
-  }
-  return { note: lines.length > 0 ? lines.join('; ') : undefined, wrote };
+/** The notes on disk now. No file is an empty notebook; a file that cannot be read throws. */
+async function readNotebook(project: number, moduleName: string): Promise<ImproveNote[]> {
+  return (await readImproveNotes(project, moduleName, NOTES_LAYER))?.notes ?? [];
 }
 
-async function markImproveFile(project: number, moduleName: string): Promise<void> {
-  const report = await readReport(project, moduleName);
-  await writeReport(project, moduleName, { ...blankReport(moduleName, report), outside: [improveFileOf(moduleName)] });
+/**
+ * Replaces the notes of this use case, also with an empty list, so a redone case loses the old ones.
+ * One line per note the notebook refused. Takes the module writer lock: never call it inside one.
+ */
+async function writeCaseNotes(job: CasesJob, notes: ImproveNoteDraft[]): Promise<string[]> {
+  try {
+    const result = await replaceImproveNotes(job.project, job.module, NOTES_LAYER, { producer: NOTES_PRODUCER, units: [{ where: job.unit, notes }] });
+    return result.refused.map(item => `notebook refused a note of ${item.where}: ${item.note.subject} (${item.reason})`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`the notebook was not written for ${job.unit}: ${message}`, { cause: error });
+  }
+}
+
+/** Stage 4 from zero decides every use case again: their notes leave. The notes of the tables stay. */
+async function dropCaseNotes(project: number, moduleName: string): Promise<void> {
+  const wheres = new Set((await readNotebook(project, moduleName))
+    .filter(note => note.producer === NOTES_PRODUCER && !note.where.startsWith(TABLE_WHERE))
+    .map(note => note.where));
+  if (!wheres.size) return;
+  await replaceImproveNotes(project, moduleName, NOTES_LAYER, { producer: NOTES_PRODUCER, units: [...wheres].map(where => ({ where, notes: [] })) });
+}
+
+/** One line per matter that more than one `where` noted. */
+function sameMatterLines(notes: readonly ImproveNote[]): string[] {
+  const matters = new Map<string, Set<string>>();
+  for (const note of notes) matters.set(note.subject, (matters.get(note.subject) ?? new Set<string>()).add(note.where));
+  return [...matters]
+    .filter(([, wheres]) => wheres.size > 1)
+    .sort((a, b) => a[0].localeCompare(b[0], 'en'))
+    .map(([subject, wheres]) => `${SAME_MATTER} ${subject} — ${[...wheres].sort((a, b) => a.localeCompare(b, 'en')).join(', ')}`);
 }
 
 async function dropNotGenerated(job: CasesJob): Promise<void> {
@@ -472,7 +480,7 @@ async function dropNotGenerated(job: CasesJob): Promise<void> {
   });
 }
 
-function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, l4Revision: string): BodyPackageInput {
+function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, notebook: readonly ImproveNote[]): BodyPackageInput {
   const created = list.create.find(item => item.name === job.unit);
   const routes = routesFor(list, job.unit).map(route => ({
     route,
@@ -491,6 +499,7 @@ function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, l4R
     l4Files: loaded.l4,
     modelFiles: loaded.models,
     portFiles: loaded.ports,
+    notebook,
     ...(current ? { current } : {}),
   };
 }
@@ -545,8 +554,8 @@ async function readLevel(project: number, moduleName: string, level: number): Pr
   const found: BodySourceFile[] = [];
   for (const file of levelFiles(project, level, moduleName)) {
     const folder = String((file as { folder?: string }).folder ?? '');
-    // The L4 of the module is its root and `ontology/`. The revision copies under `pipeline/`, `pool/` and `tobe/` are not the L4 of now (the inventory reads it the same way).
-    if (level === 4 && folder !== moduleName && folder !== `${moduleName}/ontology`) continue;
+    // The L4 of the module is its root, `ontology/` and `journeys/`. The revision copies under `pipeline/`, `pool/` and `tobe/` are not the L4 of now (the inventory reads it the same way).
+    if (level === 4 && folder !== moduleName && folder !== `${moduleName}/ontology` && folder !== `${moduleName}/journeys`) continue;
     const rest = folder === moduleName ? '' : folder.slice(moduleName.length + 1);
     const name = `${(file as { shortName?: string }).shortName ?? ''}${(file as { extension?: string }).extension ?? ''}`;
     const rel = rest ? `${rest}/${name}` : name;
@@ -602,8 +611,7 @@ async function preparePrompt(
   const report = await readReport(job.project, job.module);
   if (!report?.list) throw new Error(`runCases: ${job.module} has no accepted list`);
   const system = await readAgentText('agentDefsL1/steps/stages/usecases', 'promptStageUsecaseBody', '.md');
-  const revision = await revisionForPackage(job.project, job.module);
-  const text = renderBodyPackage(bodyInput(job, loaded, report.list, revision));
+  const text = renderBodyPackage(bodyInput(job, loaded, report.list, await readNotebook(job.project, job.module)));
   return [promptReady(context, parentStep, step, hookSequential, system.trim(), humanPrompt(text, job), WRITE_STAGE_USECASE, 'Submit one use case body.', WRITE_STAGE_USECASE_PARAMETERS)];
 }
 
@@ -620,7 +628,7 @@ async function remember(
   elapsed: number,
   gate: UnitRow['gate'],
   errors: string[],
-  note?: string,
+  refusedNotes: readonly string[] = [],
 ): Promise<void> {
   const report = await readReport(job.project, job.module);
   const units = report?.units ? [...report.units] : [];
@@ -641,7 +649,7 @@ async function remember(
   }
   const cost = units.reduce((sum, item) => sum + item.cost, 0);
   const taskCost = (report?.taskCost ?? 0) + spent;
-  const notes = mergeNotes(report?.notes ?? [], note ? [note] : []);
+  const notes = mergeNotes(report?.notes ?? [], refusedNotes);
   await writeReport(job.project, job.module, { ...blankReport(job.module, report), units, cost, taskCost, notes, openAt: undefined });
 }
 
@@ -652,22 +660,7 @@ async function packageCharsOf(job: CasesJob): Promise<number> {
   }
   const report = await readReport(job.project, job.module);
   if (!report?.list) return 0;
-  const revision = await revisionForPackage(job.project, job.module);
-  return renderBodyPackage(bodyInput(job, loaded, report.list, revision)).length;
-}
-
-/** The current L4 id for the body package. A failed read leaves every suggestion unmarked and notes `stage4.json`. */
-async function revisionForPackage(project: number, moduleName: string): Promise<string> {
-  const read = await readL4Revision(project, moduleName);
-  if (!read.revision) await noteRevisionFailure(project, moduleName, read.reason);
-  return read.revision;
-}
-
-async function noteRevisionFailure(project: number, moduleName: string, reason: string): Promise<void> {
-  const report = await readReport(project, moduleName);
-  const notes = mergeNotes(report?.notes ?? [], [reason]);
-  if (report && notes.length === report.notes.length && notes.every((note, index) => note === report.notes[index]) && report.improveRead?.reason === reason) return;
-  await writeReport(project, moduleName, { ...blankReport(moduleName, report), notes, improveRead: { ok: false, reason } });
+  return renderBodyPackage(bodyInput(job, loaded, report.list, await readNotebook(job.project, job.module))).length;
 }
 
 async function setQueue(project: number, moduleName: string, queue: string[]): Promise<void> {
@@ -698,14 +691,7 @@ function blankReport(moduleName: string, report: CasesReport | null): CasesRepor
     taskCost: report?.taskCost ?? 0,
     queue: report?.queue ?? [],
     ...(report?.newRelease !== undefined ? { newRelease: report.newRelease } : {}),
-    ...(report?.improveRead ? { improveRead: report.improveRead } : {}),
-    ...(report?.outside?.length ? { outside: report.outside } : {}),
   };
-}
-
-/** The line of the trace of the round when the revision read failed: the suggestions are not filtered by the L4 id. Empty otherwise. */
-export function improveReadNote(report: { improveRead?: { ok: false; reason: string } } | null): string {
-  return report?.improveRead ? ` Improve: ${report.improveRead.reason}; every open suggestion entered the packages.` : '';
 }
 
 function casesStep(job: CasesJob): mls.msg.AIAgentStep {

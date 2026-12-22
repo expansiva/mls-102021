@@ -7,16 +7,13 @@ import { fileURLToPath } from 'node:url';
 
 import type { EndpointAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
 import type { EndpointPlan, EndpointRoutePlan } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
-import { useEndpointImproveReader, useEndpointImproveWriter } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
-import { useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { afterStageCases, beforeStageCases, CASES_COST_LIMIT, canonicalRedoCases, runCasesStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js';
 import type { UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
-import { emptyImproveArtifact, improveSuggestionIdForReport } from '/_102035_/l2/solution/improve/model.js';
-import type { ImproveArtifact, ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
+import { IMPROVE_NOTES_SCHEMA_VERSION, type ImproveNote, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 
 const PROJECT = 102099;
 const MODULE = 'shelf';
@@ -214,11 +211,24 @@ function seedWorld(files: Record<string, StoredFile>, controllerText: string): v
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'keptCase', extension: '.defs.ts' }, defs('layer_2_application/usecases/keptCase.defs.ts', {
     artifactType: 'l1Usecase', name: 'keptCase', description: 'A case already on disk.', purpose: 'hidden', interpretations: MARKER, input: [], output: [],
   }));
+  // The whole L4: the notebook stamps each note with the release id, which reads every indexed artifact.
+  const release: Array<[folder: string, shortName: string, value: Record<string, unknown>]> = [
+    [MODULE, 'module', { schemaVersion: '2026-09-10-ns5-module-v2', moduleName: MODULE, sourcePrompt: 'Keep the shelf stocked.' }],
+    [MODULE, 'workflows', { schemaVersion: 'fixture' }],
+    [MODULE, 'integration', { schemaVersion: 'fixture' }],
+    [`${MODULE}/ontology`, 'index', { schemaVersion: 'fixture', entities: ['Bin'] }],
+    [`${MODULE}/journeys`, 'index', { schemaVersion: 'fixture', journeys: [{ journeyId: 'restockBin' }], marker: 'JOURNEY-INDEX' }],
+    [`${MODULE}/journeys`, 'restockBin', { schemaVersion: 'fixture', journeyId: 'restockBin', steps: ['JOURNEY-STEP'] }],
+  ];
+  for (const [folder, shortName, value] of release) {
+    seed(files, { project: PROJECT, level: 4, folder, shortName, extension: '.defs.ts' }, l4Text(`${shortName}.defs.ts`, value));
+  }
   seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Bin', extension: '.defs.ts' }, l4Text('ontology/Bin.defs.ts', {
-    entityId: 'Bin', description: 'A bin', record: { fields: { id: { type: 'uuid' }, code: { type: 'string' } } },
+    schemaVersion: 'fixture', entityId: 'Bin', description: 'A bin', record: { fields: { id: { type: 'uuid' }, code: { type: 'string' } } },
   }));
-  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'rules', extension: '.defs.ts' }, l4Text('rules.defs.ts', { rules: { codeUnique: 'The code is unique.' } }));
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'rules', extension: '.defs.ts' }, l4Text('rules.defs.ts', { schemaVersion: 'fixture', rules: { codeUnique: 'The code is unique.' } }));
   seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'access', extension: '.defs.ts' }, l4Text('access.defs.ts', {
+    schemaVersion: 'fixture',
     actors: [{ actorId: 'clerk', description: 'A clerk' }],
   }));
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain/entities`, shortName: 'Bin', extension: '.defs.ts' }, defs('layer_3_domain/entities/Bin.defs.ts', {
@@ -360,94 +370,80 @@ void test('the same task stops when its own cost reaches the limit', async () =>
   assert.match(traceOf(stopped), /stage 4 stopped before the call: cost 3 reached the limit 3/u);
 });
 
-void test('d1_491 s5c: the stage writes bodies, a verified gap, a not-generated case, and only usecases on the controllers', async () => {
+void test('d1_491 s5c: the stage writes bodies, the note, a not-generated case, and only usecases on the controllers', async () => {
   const { files } = installStudio();
   const made = controllers();
   const original = made[0]?.text ?? '';
   seedWorld(files, original);
   const controllerPath = 'layer_1_external/http_controllers/desk.defs.ts';
   const doc = {
-    module: MODULE,
-    stages: [
-      { n: 3, files: [{ path: controllerPath, sha256: await sha256Hex(original) }], finishedAt: 't', unitsDone: ['desk.alpha', 'desk.beta'], complete: true },
-    ],
+  module: MODULE,
+  stages: [
+    { n: 3, files: [{ path: controllerPath, sha256: await sha256Hex(original) }], finishedAt: 't', unitsDone: ['desk.alpha', 'desk.beta'], complete: true },
+  ],
   };
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc, null, 2)}\n`);
-  const contributions: ImproveContribution[] = [];
-  useRevisionReader(async () => 'rev-1');
-  useEndpointImproveWriter(async (_project, _module, rows) => {
-    contributions.push(...rows);
-    return rows;
-  });
-  try {
-    const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
-    const listed = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeBusinessCases', listAnswer());
-    assert.equal(nextStep(listed).planning?.planId, 'stage4-body');
-    assert.equal(JSON.parse(String(nextStep(listed).prompt)).unit, 'restock');
-    assert.ok(reportFile(files).list);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const listed = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeBusinessCases', listAnswer());
+  assert.equal(nextStep(listed).planning?.planId, 'stage4-body');
+  assert.equal(JSON.parse(String(nextStep(listed).prompt)).unit, 'restock');
+  assert.ok(reportFile(files).list);
 
-    const reportKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' });
-    const withMark = { ...reportFile(files), newRelease: { diff: [], touched: [] } };
-    files[reportKey].content = `${JSON.stringify(withMark, null, 2)}\n`;
+  const reportKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' });
+  const withMark = { ...reportFile(files), newRelease: { diff: [], touched: [] } };
+  files[reportKey].content = `${JSON.stringify(withMark, null, 2)}\n`;
 
-    const accepted = await drive(nextStep(listed), 'writeStageUsecase', bodyAnswer());
-    assert.deepEqual((reportFile(files) as { newRelease?: unknown }).newRelease, { diff: [], touched: [] });
-    const written = stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts');
-    const body = parseDefObject(written, 'restock') as {
-      transaction: boolean;
-      events: unknown[];
-      dependencies: string[];
-      description: string;
-      input: Array<{ name: string; type: string; required: boolean }>;
-    };
-    assert.deepEqual(body.input.at(-1), { name: 'actor', type: 'SessionActor', required: true });
-    assert.equal(body.transaction, false);
-    assert.deepEqual(body.events, []);
-    assert.equal(body.description, 'The clerk restocks a bin.');
-    assert.equal(body.dependencies.some(item => item.endsWith('/ports/BinPort.defs.ts')), true);
-    assert.equal(body.dependencies.some(item => item.endsWith('/access.defs.ts')), true);
-    assert.equal(contributions.length, 1);
-    assert.equal(contributions[0]?.verificationStatus, 'verified');
-    assert.equal(contributions[0]?.classification, 'moduleGap');
-    assert.equal(contributions[0]?.requirement, 'l4Gap.shelfLimit');
-    assert.deepEqual(contributions[0]?.source.evidenceRefs, ['desk.alpha']);
-    assert.match(traceOf(accepted), /restock/u);
+  const accepted = await drive(nextStep(listed), 'writeStageUsecase', bodyAnswer());
+  assert.deepEqual((reportFile(files) as { newRelease?: unknown }).newRelease, { diff: [], touched: [] });
+  const written = stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts');
+  const body = parseDefObject(written, 'restock') as {
+    transaction: boolean;
+    events: unknown[];
+    dependencies: string[];
+    description: string;
+    input: Array<{ name: string; type: string; required: boolean }>;
+  };
+  assert.deepEqual(body.input.at(-1), { name: 'actor', type: 'SessionActor', required: true });
+  assert.equal(body.transaction, false);
+  assert.deepEqual(body.events, []);
+  assert.equal(body.description, 'The clerk restocks a bin.');
+  assert.equal(body.dependencies.some(item => item.endsWith('/ports/BinPort.defs.ts')), true);
+  assert.equal(body.dependencies.some(item => item.endsWith('/access.defs.ts')), true);
+  assert.deepEqual(notebook(files).map(note => [note.producer, note.where, note.subject]), [['agentDefsL1', 'restock', 'shelfLimit']]);
+  assert.equal(Object.keys(files).some(key => key.endsWith('/improve.defs.ts')), false, 'stage 4 does not write Improve');
+  assert.match(traceOf(accepted), /restock/u);
 
-    const repair = await drive(nextStep(accepted), 'writeStageUsecase', refusedBody());
-    assert.equal(statusOf(repair), 'completed');
-    assert.match(traceOf(repair), /MissingPort/u);
-    const promptReady = await beforeStageCases(context(), parentOf(context()), nextStep(repair), 1);
-    const repairPrompt = (promptReady[0] as { humanPrompt?: string }).humanPrompt ?? '';
-    assert.match(repairPrompt, /MissingPort/u);
-    assert.match(repairPrompt, /Previous answer \(refused\)/u);
+  const repair = await drive(nextStep(accepted), 'writeStageUsecase', refusedBody());
+  assert.equal(statusOf(repair), 'completed');
+  assert.match(traceOf(repair), /MissingPort/u);
+  const promptReady = await beforeStageCases(context(), parentOf(context()), nextStep(repair), 1);
+  const repairPrompt = (promptReady[0] as { humanPrompt?: string }).humanPrompt ?? '';
+  assert.match(repairPrompt, /MissingPort/u);
+  assert.match(repairPrompt, /Previous answer \(refused\)/u);
 
-    const dropped = await afterStageCases(context(), parentOf(context()), withAnswer(nextStep(repair), 'writeStageUsecase', refusedBody()), 2);
-    assert.equal(statusOf(dropped), 'completed');
-    const failed = stored(files, 'layer_2_application/usecases', 'audit', '.defs.ts');
-    const failedBody = parseDefObject(failed, 'audit') as { notGenerated?: boolean };
-    assert.equal(failedBody.notGenerated, true);
-    const saved = reportFile(files);
-    assert.equal(saved.notGenerated?.[0]?.name, 'audit');
-    assert.match(saved.notGenerated?.[0]?.reason ?? '', /MissingPort/u);
-    assert.match(traceOf(dropped), /audit/u);
-    assert.match(traceOf(dropped), /MissingPort/u);
-    assert.match(traceOf(dropped), /Stage 4 of shelf is closed/u);
+  const dropped = await afterStageCases(context(), parentOf(context()), withAnswer(nextStep(repair), 'writeStageUsecase', refusedBody()), 2);
+  assert.equal(statusOf(dropped), 'completed');
+  const failed = stored(files, 'layer_2_application/usecases', 'audit', '.defs.ts');
+  const failedBody = parseDefObject(failed, 'audit') as { notGenerated?: boolean };
+  assert.equal(failedBody.notGenerated, true);
+  const saved = reportFile(files);
+  assert.equal(saved.notGenerated?.[0]?.name, 'audit');
+  assert.match(saved.notGenerated?.[0]?.reason ?? '', /MissingPort/u);
+  assert.match(traceOf(dropped), /audit/u);
+  assert.match(traceOf(dropped), /MissingPort/u);
+  assert.match(traceOf(dropped), /Stage 4 of shelf is closed/u);
 
-    const rewritten = stored(files, 'layer_1_external/http_controllers', 'desk', '.defs.ts');
-    assert.deepEqual(withoutUsecases(rewritten), withoutUsecases(original));
-    const routes = definition(rewritten).routes;
-    assert.deepEqual(routes.find(route => route.route === 'desk.alpha')?.usecases, ['restock']);
-    assert.deepEqual(routes.find(route => route.route === 'desk.beta')?.usecases, ['audit']);
-    const stages = stagesDoc(files);
-    const stage3 = stages.stages.find(item => item.n === 3);
-    assert.equal(stage3?.files[0]?.sha256, await sha256Hex(rewritten));
-    const stage4 = stages.stages.find(item => item.n === 4);
-    assert.equal(stage4?.complete, true);
-    assert.deepEqual(stage4?.unitsDone, ['list', 'restock', 'audit']);
-  } finally {
-    useEndpointImproveWriter(null);
-    useRevisionReader(null);
-  }
+  const rewritten = stored(files, 'layer_1_external/http_controllers', 'desk', '.defs.ts');
+  assert.deepEqual(withoutUsecases(rewritten), withoutUsecases(original));
+  const routes = definition(rewritten).routes;
+  assert.deepEqual(routes.find(route => route.route === 'desk.alpha')?.usecases, ['restock']);
+  assert.deepEqual(routes.find(route => route.route === 'desk.beta')?.usecases, ['audit']);
+  const stages = stagesDoc(files);
+  const stage3 = stages.stages.find(item => item.n === 3);
+  assert.equal(stage3?.files[0]?.sha256, await sha256Hex(rewritten));
+  const stage4 = stages.stages.find(item => item.n === 4);
+  assert.equal(stage4?.complete, true);
+  assert.deepEqual(stage4?.unitsDone, ['list', 'restock', 'audit']);
 });
 
 
@@ -462,37 +458,6 @@ void test('d1_491 s5c: an accepted list with no pending use case and no close re
   })}\n`);
   await assert.rejects(() => runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] }), /accepted list and no pending use case/u);
 });
-
-function openSuggestion(requirement: string): ImproveArtifact {
-  const artifact = emptyImproveArtifact(MODULE);
-  artifact.reports.push({
-    id: 'rep-1',
-    moduleName: MODULE,
-    requirement,
-    target: requirement,
-    cause: requirement,
-    source: [],
-    title: 'old title',
-    motivation: 'old motivation',
-    firstSeenAt: 't',
-    lastSeenAt: 't',
-    baseRevision: 'rev-1',
-    evidenceRefs: [],
-    verificationStatus: 'verified',
-    classification: 'moduleGap',
-  });
-  artifact.suggestions.push({
-    id: improveSuggestionIdForReport('rep-1'),
-    reportIds: ['rep-1'],
-    priority: 'should',
-    title: 'old title',
-    motivation: 'old motivation',
-    proposedChange: 'old change',
-    status: 'proposed',
-    baseRevision: 'rev-1',
-  });
-  return artifact;
-}
 
 function seedAcceptedList(files: Record<string, StoredFile>, queue: string[]): void {
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
@@ -532,90 +497,6 @@ void test('d1_491 s7b: an accepted body stores a literal arg with quotes', async
   assert.equal(written.reads[0]?.args[0], '"veiculoId"');
 });
 
-void test('d1_491 s7b: a gap already open in Improve is not written; a new key is; a failed read writes nothing', async () => {
-  const { files } = installStudio();
-  const made = controllers();
-  seedWorld(files, made[0]?.text ?? '');
-  const controllerPath = 'layer_1_external/http_controllers/desk.defs.ts';
-  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify({
-    module: MODULE,
-    stages: [{ n: 3, files: [{ path: controllerPath, sha256: 'old' }], finishedAt: 't', unitsDone: ['desk.alpha', 'desk.beta'], complete: true }],
-  })}\n`);
-  seedAcceptedList(files, ['restock', 'audit']);
-  const contributions: ImproveContribution[] = [];
-  useRevisionReader(async () => 'rev-1');
-  useEndpointImproveWriter(async (_project, _module, rows) => {
-    contributions.push(...rows);
-    return rows;
-  });
-  useEndpointImproveReader(async () => openSuggestion('l4Gap.shelfLimit'));
-  try {
-    const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list'] });
-    const skipped = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', bodyAnswer());
-    assert.equal(statusOf(skipped), 'completed');
-    assert.equal(contributions.length, 0);
-    assert.equal(reportFile(files).notes?.includes('already in Improve: l4Gap.shelfLimit'), true);
-    assert.equal(reportFile(files).outside, undefined);
-
-    useEndpointImproveReader(async () => emptyImproveArtifact(MODULE));
-    const fresh = await drive(nextStep(skipped), 'writeStageUsecase', bodyAnswer());
-    assert.equal(statusOf(fresh), 'completed');
-    assert.equal(contributions.length, 1);
-    assert.equal(contributions[0]?.requirement, 'l4Gap.shelfLimit');
-    assert.deepEqual(reportFile(files).outside, [`l4/${MODULE}/improve.defs.ts`]);
-  } finally {
-    useEndpointImproveWriter(null);
-    useEndpointImproveReader(null);
-    useRevisionReader(null);
-  }
-
-  const failed = installStudio();
-  seedWorld(failed.files, made[0]?.text ?? '');
-  seedAcceptedList(failed.files, ['restock', 'audit']);
-  const written: ImproveContribution[] = [];
-  useRevisionReader(async () => 'rev-1');
-  useEndpointImproveWriter(async (_project, _module, rows) => {
-    written.push(...rows);
-    return rows;
-  });
-  useEndpointImproveReader(async () => {
-    throw new Error('improve store is down');
-  });
-  try {
-    const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list'] });
-    const stopped = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', bodyAnswer());
-    assert.equal(statusOf(stopped), 'completed');
-    assert.equal(written.length, 0);
-    assert.match(reportFile(failed.files).notes?.join('\n') ?? '', /Improve was not read: improve store is down/u);
-    assert.equal(reportFile(failed.files).outside, undefined);
-  } finally {
-    useEndpointImproveWriter(null);
-    useEndpointImproveReader(null);
-    useRevisionReader(null);
-  }
-});
-
-void test('d1_510 s3: a thrown Improve writer leaves stage 4 without the file outside l1', async () => {
-  const { files } = installStudio();
-  const made = controllers();
-  seedWorld(files, made[0]?.text ?? '');
-  seedAcceptedList(files, ['restock', 'audit']);
-  useRevisionReader(async () => 'rev-1');
-  useEndpointImproveReader(async () => emptyImproveArtifact(MODULE));
-  useEndpointImproveWriter(async () => { throw new Error('disk full'); });
-  try {
-    const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list'] });
-    const stopped = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', bodyAnswer());
-    assert.equal(statusOf(stopped), 'completed');
-    assert.match(reportFile(files).notes?.join('\n') ?? '', /disk full/u);
-    assert.equal(reportFile(files).outside, undefined);
-  } finally {
-    useEndpointImproveWriter(null);
-    useEndpointImproveReader(null);
-    useRevisionReader(null);
-  }
-});
-
 void test('d1_491 s7b: redo rewrites only the named bodies, keeps the list and the previous cost, and closes again', async () => {
   const { files } = installStudio();
   const made = controllers();
@@ -633,50 +514,41 @@ void test('d1_491 s7b: redo rewrites only the named bodies, keeps the list and t
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'restock', extension: '.defs.ts' }, defs('layer_2_application/usecases/restock.defs.ts', { name: 'restock', marker: 'OLD-RESTOCK' }));
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'audit', extension: '.defs.ts' }, defs('layer_2_application/usecases/audit.defs.ts', { name: 'audit', notGenerated: true, marker: 'OLD-AUDIT' }));
   seedAcceptedList(files, []);
-  useRevisionReader(async () => 'rev-1');
-  useEndpointImproveWriter(async () => []);
-  useEndpointImproveReader(async () => emptyImproveArtifact(MODULE));
-  try {
-    const before = reportFile(files);
-    const listBefore = JSON.stringify(before.list);
-    const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list', 'restock', 'audit'], redo: ['audit', 'restock'] });
-    assert.equal(opened.modelStep?.planning?.planId, 'stage4-body');
-    assert.equal(JSON.parse(String(opened.modelStep?.prompt)).unit, 'restock');
-    const queued = reportFile(files);
-    assert.equal(JSON.stringify(queued.list), listBefore);
-    assert.equal(queued.units.find(unit => unit.name === 'restock')?.cost, 0.4);
-    assert.equal(queued.units.find(unit => unit.name === 'audit')?.cost, 0.05);
-    assert.equal(queued.units.find(unit => unit.name === 'restock')?.calls, 0);
-    assert.equal(queued.notGenerated?.some(item => item.name === 'audit'), false);
-    assert.equal(stored(files, 'layer_2_application/usecases', 'keptCase', '.defs.ts'), kept);
+  const before = reportFile(files);
+  const listBefore = JSON.stringify(before.list);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list', 'restock', 'audit'], redo: ['audit', 'restock'] });
+  assert.equal(opened.modelStep?.planning?.planId, 'stage4-body');
+  assert.equal(JSON.parse(String(opened.modelStep?.prompt)).unit, 'restock');
+  const queued = reportFile(files);
+  assert.equal(JSON.stringify(queued.list), listBefore);
+  assert.equal(queued.units.find(unit => unit.name === 'restock')?.cost, 0.4);
+  assert.equal(queued.units.find(unit => unit.name === 'audit')?.cost, 0.05);
+  assert.equal(queued.units.find(unit => unit.name === 'restock')?.calls, 0);
+  assert.equal(queued.notGenerated?.some(item => item.name === 'audit'), false);
+  assert.equal(stored(files, 'layer_2_application/usecases', 'keptCase', '.defs.ts'), kept);
 
-    const restocked = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', { ...bodyAnswer(), gaps: [], errors: [] });
-    assert.match(stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts'), /The clerk restocks a bin/u);
-    assert.equal(stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts').includes('OLD-RESTOCK'), false);
-    const audited = await drive(nextStep(restocked), 'writeStageUsecase', { ...bodyAnswer(), gaps: [], errors: [] });
-    assert.equal(statusOf(audited), 'completed');
-    assert.match(traceOf(audited), /Stage 4 of shelf is closed/u);
-    const auditBody = parseDefObject(stored(files, 'layer_2_application/usecases', 'audit', '.defs.ts'), 'audit') as { notGenerated?: boolean };
-    assert.equal(auditBody.notGenerated, undefined);
-    assert.equal(stored(files, 'layer_2_application/usecases', 'audit', '.defs.ts').includes('OLD-AUDIT'), false);
-    assert.equal(stored(files, 'layer_2_application/usecases', 'keptCase', '.defs.ts'), kept);
-    const rewritten = stored(files, 'layer_1_external/http_controllers', 'desk', '.defs.ts');
-    const routes = definition(rewritten).routes;
-    assert.deepEqual(routes.find(route => route.route === 'desk.alpha')?.usecases, ['restock']);
-    assert.deepEqual(routes.find(route => route.route === 'desk.beta')?.usecases, ['audit']);
-    const stage4 = stagesDoc(files).stages.find(item => item.n === 4);
-    assert.equal(stage4?.complete, true);
-    assert.deepEqual(stage4?.unitsDone, ['list', 'restock', 'audit']);
-    assert.equal(reportFile(files).notGenerated?.length ?? 0, 0);
-    assert.equal(JSON.stringify(reportFile(files).list), listBefore);
+  const restocked = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', { ...bodyAnswer(), gaps: [], errors: [] });
+  assert.match(stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts'), /The clerk restocks a bin/u);
+  assert.equal(stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts').includes('OLD-RESTOCK'), false);
+  const audited = await drive(nextStep(restocked), 'writeStageUsecase', { ...bodyAnswer(), gaps: [], errors: [] });
+  assert.equal(statusOf(audited), 'completed');
+  assert.match(traceOf(audited), /Stage 4 of shelf is closed/u);
+  const auditBody = parseDefObject(stored(files, 'layer_2_application/usecases', 'audit', '.defs.ts'), 'audit') as { notGenerated?: boolean };
+  assert.equal(auditBody.notGenerated, undefined);
+  assert.equal(stored(files, 'layer_2_application/usecases', 'audit', '.defs.ts').includes('OLD-AUDIT'), false);
+  assert.equal(stored(files, 'layer_2_application/usecases', 'keptCase', '.defs.ts'), kept);
+  const rewritten = stored(files, 'layer_1_external/http_controllers', 'desk', '.defs.ts');
+  const routes = definition(rewritten).routes;
+  assert.deepEqual(routes.find(route => route.route === 'desk.alpha')?.usecases, ['restock']);
+  assert.deepEqual(routes.find(route => route.route === 'desk.beta')?.usecases, ['audit']);
+  const stage4 = stagesDoc(files).stages.find(item => item.n === 4);
+  assert.equal(stage4?.complete, true);
+  assert.deepEqual(stage4?.unitsDone, ['list', 'restock', 'audit']);
+  assert.equal(reportFile(files).notGenerated?.length ?? 0, 0);
+  assert.equal(JSON.stringify(reportFile(files).list), listBefore);
 
-    await assert.rejects(() => canonicalRedoCases(PROJECT, MODULE, ['missingCase']), /not in the list: missingCase/u);
-    await assert.rejects(() => runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [], redo: ['missingCase'] }), /not in the list: missingCase/u);
-  } finally {
-    useEndpointImproveWriter(null);
-    useEndpointImproveReader(null);
-    useRevisionReader(null);
-  }
+  await assert.rejects(() => canonicalRedoCases(PROJECT, MODULE, ['missingCase']), /not in the list: missingCase/u);
+  await assert.rejects(() => runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [], redo: ['missingCase'] }), /not in the list: missingCase/u);
 
   const bare = installStudio();
   await assert.rejects(() => canonicalRedoCases(PROJECT, MODULE, ['restock']), /stage 4 has no accepted list/u);
@@ -698,4 +570,121 @@ void test('d1_491 s6: the L4 revision copies under pipeline/ are not the L4 of n
   const prompt = (ready[0] as { humanPrompt?: string }).humanPrompt ?? '';
   assert.equal(prompt.includes('COPY-OF-A-REVISION'), false);
   assert.equal(prompt.includes('ghost'), false);
+});
+
+const NOTEBOOK = { project: PROJECT, level: 1, folder: `${MODULE}/pipeline`, shortName: 'improveNotes', extension: '.json' };
+
+function notebook(files: Record<string, StoredFile>): ImproveNote[] {
+  const file = files[fileKey(NOTEBOOK)];
+  return file ? (JSON.parse(file.content) as { notes: ImproveNote[] }).notes : [];
+}
+
+function note(subject: string, extra: Partial<ImproveNoteDraft> = {}): ImproveNoteDraft {
+  return { subject, l4Names: [], l4Says: 'Nothing.', decided: `Decided ${subject}.`, ifWrong: 'Unseen.', importance: 'should', l4ShouldSay: '', ...extra };
+}
+
+function answerWith(notes: ImproveNoteDraft[]): UsecaseAnswer {
+  return { ...bodyAnswer(), gaps: [], errors: [], notes };
+}
+
+async function seedStage3(files: Record<string, StoredFile>, controllerText: string): Promise<void> {
+  const path = 'layer_1_external/http_controllers/desk.defs.ts';
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify({
+    module: MODULE,
+    stages: [{ n: 3, files: [{ path, sha256: await sha256Hex(controllerText) }], finishedAt: 't', unitsDone: ['desk.alpha', 'desk.beta'], complete: true }],
+  })}\n`);
+}
+
+async function humanPromptOf(step: mls.msg.AIAgentStep): Promise<string> {
+  const ready = await beforeStageCases(context(), parentOf(context()), step, 1);
+  return (ready[0] as { humanPrompt?: string }).humanPrompt ?? '';
+}
+
+void test('d1_528 s2: the next case gets the note, a redo replaces only its own, a refusal and a repeated matter are reported', async () => {
+  const { files } = installStudio();
+  const text = controllers()[0]?.text ?? '';
+  seedWorld(files, text);
+  await seedStage3(files, text);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const listed = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeBusinessCases', listAnswer());
+
+  const first = await drive(nextStep(listed), 'writeStageUsecase', answerWith([
+    note('shelfLimit', { importance: 'must' }),
+    note('binOrder', { importance: 'maybe' as ImproveNoteDraft['importance'] }),
+  ]));
+  assert.match(traceOf(first), /notebook refused a note of restock: binOrder \(unknown importance\)/u);
+  assert.deepEqual(reportFile(files).notes, ['notebook refused a note of restock: binOrder (unknown importance)']);
+  assert.deepEqual(notebook(files).map(row => [row.where, row.subject]), [['restock', 'shelfLimit']]);
+
+  const prompt = await humanPromptOf(nextStep(first));
+  assert.match(prompt, /^notebook\nshelfLimit \| restock \| Nothing\. \| Decided shelfLimit\. \| must$/mu);
+  assert.match(prompt, /JOURNEY-STEP/u, 'the journeys folder of the L4 enters the package');
+  assert.equal(prompt.includes('JOURNEY-INDEX'), false);
+
+  // The gate reads the same notebook: a rule may name the matter the case before noted.
+  const closed = await drive(nextStep(first), 'writeStageUsecase', {
+    ...answerWith([note('shelfLimit'), note('auditOnly')]),
+    rules: [{ rule: 'shelfLimit', how: 'The same limit as the restock.' }],
+  });
+  const conflict = 'same matter noted by: shelfLimit — audit, restock';
+  assert.equal(statusOf(closed), 'completed');
+  assert.match(traceOf(closed), new RegExp(`Stage 4 of shelf is closed\\..* ${conflict}\\.`, 'u'));
+  assert.equal(reportFile(files).notes?.includes(conflict), true);
+  assert.equal(reportFile(files).notes?.some(line => line.includes('auditOnly')), false);
+
+  const auditNotes = notebook(files).filter(row => row.where === 'audit');
+  const redo = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list', 'audit'], redo: ['restock'] });
+  const redone = await drive(redo.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', answerWith([note('binCode')]));
+  assert.equal(statusOf(redone), 'completed');
+  assert.deepEqual(notebook(files).filter(row => row.where === 'audit'), auditNotes, 'the notes of the other case stay, ids included');
+  assert.deepEqual(notebook(files).filter(row => row.where === 'restock').map(row => row.subject), ['binCode']);
+  assert.equal(reportFile(files).notes?.includes(conflict), false, 'a matter no longer repeated leaves the report');
+
+  // An accepted answer with no note removes the old ones of the case.
+  const again = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list', 'restock'], redo: ['audit'] });
+  await drive(again.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', answerWith([]));
+  assert.deepEqual(notebook(files).map(row => row.where), ['restock']);
+});
+
+void test('d1_528 s2: stage 4 from zero drops the notes of the use cases and keeps the table notes', async () => {
+  const { files } = installStudio();
+  seedWorld(files, controllers()[0]?.text ?? '');
+  await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  assert.equal(files[fileKey(NOTEBOOK)], undefined, 'nothing to drop writes no notebook');
+
+  const row = (id: string, producer: string, where: string): ImproveNote => ({ ...note('shelfLimit'), id, at: 't', producer, where, origin: 'model', l4Revision: 'base-1' });
+  seed(files, NOTEBOOK, `${JSON.stringify({
+    schemaVersion: IMPROVE_NOTES_SCHEMA_VERSION, moduleName: MODULE, lastId: 4,
+    notes: [row('n1', 'agentDefsL1', 'restock'), row('n2', 'agentDefsL1', 'goneCase'), row('n3', 'agentDefsL1', 'table:Bin'), row('n4', 'otherAgent', 'restock')],
+  })}\n`);
+  await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  assert.deepEqual(notebook(files).map(item => item.id), ['n3', 'n4']);
+});
+
+void test('d1_528 s2: a notebook that cannot be read or written fails the step with the message', async () => {
+  const { files } = installStudio();
+  seedWorld(files, controllers()[0]?.text ?? '');
+  seedAcceptedList(files, ['restock', 'audit']);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list'] });
+  const step = opened.modelStep as mls.msg.AIAgentStep;
+
+  seed(files, NOTEBOOK, 'not json');
+  const before = await beforeStageCases(context(), parentOf(context()), step, 1);
+  assert.equal(statusOf(before), 'failed');
+  assert.match(traceOf(before), /notes file is unreadable: l1\/shelf\/pipeline\/improveNotes\.json/u);
+  const after = await afterStageCases(context(), parentOf(context()), withAnswer(step, 'writeStageUsecase', answerWith([])), 2);
+  assert.equal(statusOf(after), 'failed');
+  assert.match(traceOf(after), /notes file is unreadable/u);
+
+  delete files[fileKey(NOTEBOOK)];
+  delete files[fileKey({ project: PROJECT, level: 4, folder: MODULE, shortName: 'integration', extension: '.defs.ts' })];
+  const unwritten = await afterStageCases(context(), parentOf(context()), withAnswer(step, 'writeStageUsecase', answerWith([note('shelfLimit')])), 2);
+  assert.equal(statusOf(unwritten), 'failed');
+  assert.match(traceOf(unwritten), /the notebook was not written for restock: Missing L4 artifact: integration\.defs\.ts/u);
+  assert.equal(unwritten.some(intent => intent.type === 'add-step'), false);
+
+  const fresh = installStudio();
+  seedWorld(fresh.files, controllers()[0]?.text ?? '');
+  seed(fresh.files, NOTEBOOK, 'not json');
+  await assert.rejects(() => runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] }), /notes file is unreadable/u);
 });

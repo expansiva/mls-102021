@@ -599,3 +599,40 @@ test('d1_512 g6: a wait before stage 4 exists writes only newRelease.state', asy
   const saved = stage4Saved(host.files);
   assert.deepEqual(saved, { newRelease: { state: 'repeat' } });
 });
+
+test('d1_528 s2: a new rule that nobody cites redoes the case with a must note; the same diff again redoes nothing', async () => {
+  const host = installStudio();
+  await seedModule(host.files);
+  seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/pool/l1/web`, shortName: 'l4diff', extension: '.json' }, `${JSON.stringify({
+    schemaVersion: '2026-09-21-p4-l4diff-v1',
+    moduleName: MODULE,
+    items: [{ changeId: 'rule:noLateLoan', kind: 'rule', op: 'added', entity: '', source: 'rules.defs.ts' }],
+  })}\n`);
+  const row = (id: string, where: string, importance: string) => ({ id, where, importance, producer: 'agentDefsL1', subject: 'lateLoan' });
+  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline`, shortName: 'improveNotes', extension: '.json' }, `${JSON.stringify({
+    schemaVersion: '2026-12-22-improve-notes-v1',
+    moduleName: MODULE,
+    lastId: 3,
+    notes: [row('n1', 'otherCase', 'must'), row('n2', 'readDue', 'should'), row('n3', 'table:Ticket', 'must')],
+  })}\n`);
+  const redos: string[][] = [];
+  const restore = [
+    ...bindEcho(),
+    bindStageRunner(4, async (request: StageRunRequest) => {
+      redos.push([...(request.redo ?? [])]);
+      return { files: [] };
+    }),
+  ];
+  try {
+    const first = await drive(`@@agentDefsL1 /stage ${MODULE} newRelease`);
+    assert.equal(first.status, 'completed');
+    assert.match(first.text, /New release touched: otherCase\./u);
+    assert.deepEqual(redos, [['otherCase']]);
+    const again = await drive(`@@agentDefsL1 /stage ${MODULE} newRelease`);
+    assert.equal(again.status, 'completed');
+    assert.match(again.text, /0 unit\(s\)/u);
+    assert.deepEqual(redos, [['otherCase']]);
+  } finally {
+    for (const stop of restore) stop();
+  }
+});
