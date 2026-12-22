@@ -326,9 +326,54 @@ void test('d1_528 s6b: a rule an L4 entity lists is a known rule id, and an unli
   });
   assert.deepEqual(checkUsecaseBody(facts, citing('rule-platform-shape'), 'restockBin'), []);
   assert.deepEqual(checkUsecaseBody(facts, citing('rule-not-listed'), 'restockBin'), [
-    'rules rule-not-listed is not a rule id or the subject of a note',
+    'rules rule-not-listed is not a rule id, an L4 field or the subject of a note',
   ]);
   assert.throws(() => bodyGateFacts(withEntityRules('titlePresent')), /Ticket\.defs\.ts rules is not a list/u);
+});
+
+void test('d1_528 s6d.1: each field of record.fields, group or leaf, is a name that rules may cite', () => {
+  const pkg = input();
+  pkg.l4Files = pkg.l4Files.map(file => file.path.endsWith('/Ticket.defs.ts')
+    ? source('l4/shelf/ontology/Ticket.defs.ts', {
+      entityId: 'Ticket',
+      description: 'MARK_ENTITY_TICKET',
+      record: {
+        fields: {
+          title: { type: 'string' },
+          details: {
+            type: 'object',
+            fields: {
+              total: { type: 'money', derived: true, description: 'Sum of the price of every line.' },
+              lines: { type: 'object', collection: true, fields: { price: { type: 'money' } } },
+            },
+          },
+        },
+      },
+    })
+    : file);
+  const facts = bodyGateFacts(pkg);
+  assert.deepEqual(facts.l4Fields, [
+    'Ticket.details',
+    'Ticket.details.lines',
+    'Ticket.details.lines.price',
+    'Ticket.details.total',
+    'Ticket.title',
+  ]);
+  const citing = (rule: string): UsecaseAnswer => ({
+    input: [],
+    output: 'export interface restockBinOutput {\n  title: string;\n}',
+    reads: [],
+    writes: [],
+    rules: [{ rule, how: 'Sums the price of every line.' }],
+    access: [{ actor: 'clerk', how: 'The clerk comes from the context.' }],
+    gaps: [],
+    errors: [],
+    notes: [],
+  });
+  assert.deepEqual(checkUsecaseBody(facts, citing('Ticket.details.total'), 'restockBin'), []);
+  assert.deepEqual(checkUsecaseBody(facts, citing('Ticket.details.subtotal'), 'restockBin'), [
+    'rules Ticket.details.subtotal is not a rule id, an L4 field or the subject of a note',
+  ]);
 });
 
 void test('d1_528 s6c.2: each route line names its actors, and a route with none has no actors part', () => {

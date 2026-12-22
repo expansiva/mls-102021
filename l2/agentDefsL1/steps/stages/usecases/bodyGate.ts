@@ -30,6 +30,8 @@ export interface BodyGateLifecycle {
 export interface BodyGateFacts {
   ports: BodyGatePort[];
   ruleIds: string[];
+  /** `<Entity>.<path>` of every field in `record.fields` of the L4 ontology. `rules` may cite one. */
+  l4Fields: string[];
   actorIds: string[];
   /** Actors of each route this use case serves, as the L2 contract declares them. */
   routeActors: Array<{ route: string; actors: string[] }>;
@@ -71,8 +73,8 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer, us
   checkUnique(answerSubjects, 'notes', 'subject', errors);
   const subjects = [...facts.noteSubjects, ...answerSubjects];
   for (const rule of answer.rules) {
-    if (!facts.ruleIds.includes(rule.rule) && !subjects.includes(rule.rule)) {
-      errors.push(`rules ${rule.rule} is not a rule id or the subject of a note`);
+    if (!facts.ruleIds.includes(rule.rule) && !facts.l4Fields.includes(rule.rule) && !subjects.includes(rule.rule)) {
+      errors.push(`rules ${rule.rule} is not a rule id, an L4 field or the subject of a note`);
     }
     if (rule.how.trim() === '') errors.push(`rules ${rule.rule} how is empty`);
     if (ACCENTED.test(rule.how)) errors.push(`rules ${rule.rule} how is not in English (accented letter)`);

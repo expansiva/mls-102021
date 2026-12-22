@@ -104,6 +104,7 @@ export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
   return {
     ports,
     ruleIds: ruleIds(input.l4Files),
+    l4Fields: l4Fields(input.l4Files),
     routeActors: input.routes.map(route => ({ route: route.route, actors: [...route.actors] })),
     actorIds: actorIds(input.l4Files),
     entityIds: ontologyFiles(input.l4Files).map(file => file.entityId).sort((a, b) => a.localeCompare(b, 'en')),
@@ -321,6 +322,30 @@ function actorPersons(files: BodySourceFile[]): Array<{ actorId: string; personE
   }
   rows.sort((a, b) => a.actorId.localeCompare(b.actorId, 'en'));
   return rows;
+}
+
+/** `<Entity>.<path>` of every field of `record.fields`: a group and each field under it. */
+function l4Fields(files: BodySourceFile[]): string[] {
+  const paths: string[] = [];
+  for (const file of files) {
+    if (!isOntologyEntityPath(file.path)) continue;
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    const entityId = requiredString(value, 'entityId', file.path);
+    const record = asRecord(value.record, `${file.path} record`);
+    collectFieldPaths(record.fields, entityId, paths);
+  }
+  return paths.sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+function collectFieldPaths(fields: unknown, prefix: string, paths: string[]): void {
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return;
+  for (const [key, value] of Object.entries(fields)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const field = value as Record<string, unknown>;
+    const fieldPath = `${prefix}.${key}`;
+    paths.push(fieldPath);
+    collectFieldPaths(field.fields, fieldPath, paths);
+  }
 }
 
 function recordLeaves(files: BodySourceFile[]): Record<string, Array<{ name: string; to: string[] }>> {

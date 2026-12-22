@@ -43,6 +43,7 @@ function facts(): BodyGateFacts {
       },
     ],
     ruleIds: ['ticket.open'],
+    l4Fields: ['Ticket.details', 'Ticket.details.total', 'Ticket.title'],
     actorIds: ['Clerk'],
     routeActors: [],
     entityIds: ['Ticket'],
@@ -163,7 +164,7 @@ test('d1_528 s1: a rule is a rule id of the L4 or the subject of a note of the a
     assert.deepEqual(check(facts(), answer({ rules: [{ rule, how: 'Applied here.' }] })), [], rule);
   }
   assert.deepEqual(check(facts(), answer({ rules: [{ rule: 'openShelf', how: 'Applied here.' }] })), [
-    'rules openShelf is not a rule id or the subject of a note',
+    'rules openShelf is not a rule id, an L4 field or the subject of a note',
   ]);
 });
 
@@ -271,7 +272,7 @@ test('d1_530 s1: normalizeUsecaseBody leaves the output as the model wrote it', 
 test('the body prompt states the s7a rules and the d1_528 rules, and not output required false', () => {
   const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'promptStageUsecaseBody.md'), 'utf8');
   assert.match(prompt, /What the L4 says, in any place, you follow/u);
-  assert.match(prompt, /Every choice you make goes in `notes`, one item for each matter/u);
+  assert.match(prompt, /Every choice you make about the business goes in `notes`, one item for each matter/u);
   assert.match(prompt, /`notebook` has what the use cases before this one decided/u);
   assert.match(prompt, /This use case computes in its body every value it returns, uses or publishes that the port does not bring/u);
   assert.match(prompt, /Write a gap only when the whole operation cannot be done, with an `errors` entry whose `code` is the gap name and whose `category` is `unavailable`\./u);
@@ -291,7 +292,7 @@ test('d1_528 s6b: the prompt puts the L4 over the route needs and keeps derived 
   const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'promptStageUsecaseBody.md'), 'utf8');
   assert.ok(prompt.includes('\n\nA value marked `derived` in `models` never comes filled from a port, except one the L4 says comes from the platform. This use case computes in its body every value it returns, uses or publishes that the port does not bring, and reads through the ports what it needs for that.'));
   assert.ok(prompt.includes('\n\nThe route needs say what the route asks for. They are not the L4, and the L4 wins over them: when a need says that something is missing, pending or not allowed, look in the L4 and follow it.\n\n'));
-  assert.ok(prompt.includes('What the L4 already makes plain is not a choice, and neither is how the code is built: a note is about something the person who wrote `request` could answer. When the L4 goes against `request`'));
+  assert.ok(prompt.includes('What the L4 already makes plain is not a note. When the L4 goes against `request`'));
   assert.doesNotMatch(prompt, /is returned as the port gives it|They do not say whether the L4 is enough|`notes` is about what the L4 says|limit of the platform/u);
   assert.equal(
     WRITE_STAGE_USECASE_PARAMETERS.properties.notes.items.properties.l4Says.description,
@@ -582,4 +583,30 @@ test('d1_528 s6c.2: access covers every actor of every route the use case serves
     'access does not cover Keeper, an actor of route store.tickets.list',
     'access does not cover Clerk, an actor of route store.tickets.list',
   ]);
+});
+
+test('d1_528 s6d.1: a rule may be a field of record.fields, and a field the L4 does not have is refused', () => {
+  const citing = (rule: string): string[] => check(facts(), answer({ rules: [{ rule, how: 'Applied here.' }] }));
+  for (const rule of ['Ticket.details.total', 'Ticket.title']) assert.deepEqual(citing(rule), [], rule);
+  for (const rule of ['Ticket.details.subtotal', 'Ticket.total', 'details.total', 'Shelf.title', 'Ticket', 'title']) {
+    assert.deepEqual(citing(rule), [`rules ${rule} is not a rule id, an L4 field or the subject of a note`]);
+  }
+});
+
+test('d1_528 s6d.1: an L4 field does not name a gap', () => {
+  const body = answer({
+    gaps: [{ name: 'l4Gap.title', text: 'The title is not defined.' }],
+    errors: [{ code: 'l4Gap.title', category: 'unavailable', defaultTextEn: 'The title is missing.' }],
+  });
+  assert.deepEqual(check(facts(), body), ['gaps l4Gap.title is not l4Gap.<subject> of a note']);
+});
+
+test('d1_528 s6d.1: the schema and the prompt let a rule cite the field, and keep the design out of the notes', () => {
+  assert.equal(
+    WRITE_STAGE_USECASE_PARAMETERS.properties.rules.items.properties.rule.description,
+    'Rule id from the L4 rules, the L4 field whose description says the calculation (`Order.details.total`), or the subject of a note.',
+  );
+  const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'promptStageUsecaseBody.md'), 'utf8');
+  assert.ok(prompt.includes('Say how in `rules`, under the L4 rule id, the L4 field itself (`<Entity>.<path>`) when its description says the calculation, or the subject of the note.\n\n'));
+  assert.ok(prompt.includes("\n\nEvery choice you make about the business goes in `notes`, one item for each matter. A choice that is not there is a mistake even when the choice is good. What is yours to design is not a note: the shape of the input and the output, which port is read and how, where today's date comes from, and what is left to the route or to another use case. What the L4 already makes plain is not a note. When the L4 goes against `request`, narrows it or leaves out something it asks for, follow the L4 and note that too.\n\n"));
 });
