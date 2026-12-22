@@ -784,11 +784,12 @@ function readList(step: mls.msg.AIAgentStep): { answer?: BusinessCasesAnswer; er
   }
 }
 
-/** The answer the gate checks and the def keeps: the main interface already carries the name of the use case. */
+/** The answer the gate checks and the def keeps: the main interface already carries the name of the use case, and the session actor, which the code adds, is not in the input. */
 function readBody(step: mls.msg.AIAgentStep, usecase: string): { answer?: UsecaseAnswer; errors: string[] } {
   try {
     const answer = parseUsecaseAnswer(toolPayload(step, WRITE_STAGE_USECASE));
-    return { answer: { ...answer, output: nameMainInterface(answer.output, usecase) }, errors: [] };
+    const input = answer.input.filter(field => field.name !== 'actor' || field.type !== 'SessionActor');
+    return { answer: { ...answer, input, output: nameMainInterface(answer.output, usecase) }, errors: [] };
   } catch (error) {
     return { errors: [error instanceof Error ? error.message : String(error)] };
   }

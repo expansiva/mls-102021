@@ -870,3 +870,28 @@ void test('d1_532 s1: the body prompt says the four things, each in its place', 
     'In an update, an optional input that does not come keeps the stored value, and one that comes as `null` clears it.',
   ]);
 });
+
+async function answerRestock(input: UsecaseAnswer['input']): Promise<{ files: Record<string, StoredFile>; intents: mls.msg.AgentIntent[] }> {
+  const { files } = installStudio();
+  const text = controllers()[0]?.text ?? '';
+  seedWorld(files, text);
+  await seedStage3(files, text);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const listed = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeBusinessCases', listAnswer());
+  const intents = await drive(nextStep(listed), 'writeStageUsecase', { ...answerWith([]), input });
+  return { files, intents };
+}
+
+void test('d1_532 s1b: an input actor of type SessionActor in the answer is dropped, and the def has one actor only', async () => {
+  const label = { name: 'label', type: 'string', required: true };
+  const actor = { name: 'actor', type: 'SessionActor', required: true };
+  const { files, intents } = await answerRestock([label, actor]);
+  assert.match(traceOf(intents), /Accepted restock\./u);
+  const written = parseDefObject(stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts'), 'restock') as { input: unknown };
+  assert.deepEqual(written.input, [label, actor]);
+});
+
+void test('d1_532 s1b: an input actor of another type in the answer is still refused', async () => {
+  const { intents } = await answerRestock([{ name: 'actor', type: 'string', required: true }]);
+  assert.equal(traceOf(intents), 'Repair 1: input actor collides with the actor the code adds');
+});
