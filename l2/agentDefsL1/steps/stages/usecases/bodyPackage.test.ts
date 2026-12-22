@@ -23,7 +23,7 @@ function input(): BodyPackageInput {
   return {
     moduleName: 'shelf',
     usecase: { name: 'restockBin', description: 'The clerk restocks a bin.' },
-    routes: [{ route: 'shelf.bins.restock', needs: 'The clerk restocks a bin.' }],
+    routes: [{ route: 'shelf.bins.restock', actors: ['clerk'], needs: 'The clerk restocks a bin.' }],
     others: [{ name: 'auditBin', description: 'The clerk audits a bin.' }],
     l4Files: [
       source('l4/shelf/ontology/Ticket.defs.ts', {
@@ -298,7 +298,7 @@ void test('d1_528 s6b: a rule an L4 entity lists is a known rule id, and an unli
     reads: [],
     writes: [],
     rules: [{ rule, how: 'Applied here.' }],
-    access: [],
+    access: [{ actor: 'clerk', how: 'The clerk comes from the context.' }],
     gaps: [],
     errors: [],
     notes: [],
@@ -308,4 +308,22 @@ void test('d1_528 s6b: a rule an L4 entity lists is a known rule id, and an unli
     'rules rule-not-listed is not a rule id or the subject of a note',
   ]);
   assert.throws(() => bodyGateFacts(withEntityRules('titlePresent')), /Ticket\.defs\.ts rules is not a list/u);
+});
+
+void test('d1_528 s6c.2: each route line names its actors, and a route with none has no actors part', () => {
+  const pkg: BodyPackageInput = {
+    ...input(),
+    routes: [
+      { route: 'shelf.bins.restock', actors: ['clerk', 'keeper'], needs: 'MARK_NEED_ONE' },
+      { route: 'shelf.bins.count', actors: [], needs: 'MARK_NEED_TWO' },
+    ],
+  };
+  assert.match(
+    renderBodyPackage(pkg),
+    /\n\nroutes\nshelf\.bins\.restock \| actors: clerk, keeper \| MARK_NEED_ONE\nshelf\.bins\.count \| MARK_NEED_TWO\n\n/u,
+  );
+  assert.deepEqual(bodyGateFacts(pkg).routeActors, [
+    { route: 'shelf.bins.restock', actors: ['clerk', 'keeper'] },
+    { route: 'shelf.bins.count', actors: [] },
+  ]);
 });

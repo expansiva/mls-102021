@@ -5,6 +5,7 @@ import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { levelFiles, readStageFiles, readText, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { readInventoryFromStor } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { WRITE_STAGE_USECASE, WRITE_STAGE_USECASE_PARAMETERS, parseUsecaseAnswer, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { checkUsecaseBody, normalizeUsecaseBody } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
@@ -111,6 +112,8 @@ interface Loaded {
   models: BodySourceFile[];
   ports: BodySourceFile[];
   pages: string[];
+  /** Actors of each route id, from the L2 contract. */
+  routeActors: Map<string, string[]>;
 }
 
 /** Names from `list.create`, in that order, with no repeats. A name outside the list is refused. */
@@ -491,6 +494,7 @@ function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, not
   const created = list.create.find(item => item.name === job.unit);
   const routes = routesFor(list, job.unit).map(route => ({
     route,
+    actors: loaded.routeActors.get(route) ?? [],
     needs: loaded.controllers.flatMap(file => needsOf(file, route)).join(' '),
   }));
   const others = [
@@ -545,7 +549,9 @@ async function load(project: number, moduleName: string): Promise<Loaded> {
   const models = stage.filter(file => file.path.includes('/layer_3_domain/'));
   const ports = stage.filter(file => file.path.includes('/layer_2_application/ports/'));
   const l4 = await readLevel(project, moduleName, 4);
-  return { controllers, usecases, l4, models, ports, pages: pagesOf(controllers) };
+  const inventory = await readInventoryFromStor(project, moduleName);
+  const routeActors = new Map(inventory.routes.map(item => [item.routeId, item.route.access.actors]));
+  return { controllers, usecases, l4, models, ports, pages: pagesOf(controllers), routeActors };
 }
 
 function pagesOf(controllers: readonly StageUsecaseSourceFile[]): string[] {

@@ -28,6 +28,8 @@ export interface BodyGateFacts {
   ports: BodyGatePort[];
   ruleIds: string[];
   actorIds: string[];
+  /** Actors of each route this use case serves, as the L2 contract declares them. */
+  routeActors: Array<{ route: string; actors: string[] }>;
   entityIds: string[];
   /** Subjects of the notebook notes the package shows. */
   noteSubjects: string[];
@@ -72,6 +74,7 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): s
     if (!facts.actorIds.includes(access.actor)) errors.push(`access ${access.actor} is not an actor id`);
     if (access.how.trim() === '') errors.push(`access ${access.actor} how is empty`);
   }
+  checkRouteActors(facts, answer, errors);
   for (const field of [...answer.input, ...answer.output]) checkType(facts, field.name, field.type, errors);
   for (const gap of answer.gaps) checkGap(answer, subjects, gap.name, gap.text, errors);
   for (const field of answer.output) {
@@ -90,6 +93,16 @@ export function checkUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer): s
     seenCode.add(error.code);
   }
   return errors;
+}
+
+/** Every actor of every route served is in `access`. Only presence: the `how` prose is not read. */
+function checkRouteActors(facts: BodyGateFacts, answer: UsecaseAnswer, errors: string[]): void {
+  const covered = new Set(answer.access.map(item => item.actor));
+  for (const { route, actors } of facts.routeActors) {
+    for (const actor of actors) {
+      if (!covered.has(actor)) errors.push(`access does not cover ${actor}, an actor of route ${route}`);
+    }
+  }
 }
 
 function checkRead(facts: BodyGateFacts, read: UsecaseRead, errors: string[]): void {

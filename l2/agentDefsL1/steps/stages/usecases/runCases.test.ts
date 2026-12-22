@@ -11,6 +11,7 @@ import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stag
 import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { renderD2ContractV2 } from '/_102020_/l2/helpers/contractV2/render.js';
 import { afterStageCases, beforeStageCases, CASES_COST_LIMIT, canonicalRedoCases, runCasesStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js';
 import type { UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { IMPROVE_NOTES_SCHEMA_VERSION, type ImproveNote, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
@@ -206,7 +207,22 @@ function l4Text(name: string, value: unknown): string {
   return `/// <mls fileReference="_${PROJECT}_/l4/${MODULE}/${name}" enhancement="_blank"/>\nexport const definition = ${JSON.stringify(value)} as const;\n`;
 }
 
+/** The L2 contract of the page of the fixture, with the actors of each route. */
+function seedContract(files: Record<string, StoredFile>, actors: Record<string, string[]>): void {
+  const text = renderD2ContractV2({ project: PROJECT, module: MODULE, pageId: 'desk' }, {
+    module: MODULE,
+    pageId: 'desk',
+    projections: [],
+    routes: Object.entries(actors).map(([route, routeActors]) => ({
+      route, kind: 'qry', input: '{}', output: '{}', meta: { output: {}, lists: {}, params: {} }, rules: [],
+      access: { actors: routeActors, grants: [], scope: 'organization' },
+    })),
+  });
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'desk', extension: '.defs.ts' }, text);
+}
+
 function seedWorld(files: Record<string, StoredFile>, controllerText: string): void {
+  seedContract(files, { 'desk.alpha': ['clerk'], 'desk.beta': ['clerk'] });
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: 'desk', extension: '.defs.ts' }, controllerText);
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'keptCase', extension: '.defs.ts' }, defs('layer_2_application/usecases/keptCase.defs.ts', {
     artifactType: 'l1Usecase', name: 'keptCase', description: 'A case already on disk.', purpose: 'hidden', interpretations: MARKER, input: [], output: [],
@@ -729,4 +745,35 @@ void test('d1_528 s2: a notebook that cannot be read or written fails the step w
   seedWorld(fresh.files, controllers()[0]?.text ?? '');
   seed(fresh.files, NOTEBOOK, 'not json');
   await assert.rejects(() => runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] }), /notes file is unreadable/u);
+});
+
+void test('d1_528 s6c.2: the package names the actors of the L2 contract, and a body that leaves one out is refused', async () => {
+  const { files } = installStudio();
+  const text = controllers()[0]?.text ?? '';
+  seedWorld(files, text);
+  await seedStage3(files, text);
+  seedContract(files, { 'desk.alpha': ['clerk'], 'desk.beta': ['keeper'] });
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'access', extension: '.defs.ts' }, l4Text('access.defs.ts', {
+    schemaVersion: 'fixture',
+    actors: [{ actorId: 'clerk', description: 'A clerk' }, { actorId: 'keeper', description: 'A keeper' }],
+  }));
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const listed = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeBusinessCases', {
+    create: [{ name: 'restock', description: 'The stock is restocked.' }],
+    candidates: [{ route: 'desk.alpha', usecases: ['restock'] }, { route: 'desk.beta', usecases: ['restock'] }],
+  });
+
+  const prompt = await humanPromptOf(nextStep(listed));
+  assert.match(prompt, new RegExp(`^desk\\.alpha \\| actors: clerk \\| ${NEEDS_ALPHA}\ndesk\\.beta \\| actors: keeper \\| ${NEEDS_BETA}$`, 'mu'));
+
+  const refused = await drive(nextStep(listed), 'writeStageUsecase', answerWith([]));
+  assert.equal(traceOf(refused), 'Repair 1: access does not cover keeper, an actor of route desk.beta');
+  assert.equal(files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'restock', extension: '.defs.ts' })], undefined);
+
+  const accepted = await drive(nextStep(refused), 'writeStageUsecase', {
+    ...answerWith([]),
+    access: [{ actor: 'clerk', how: 'The clerk comes from the context.' }, { actor: 'keeper', how: 'The keeper reads only.' }],
+  });
+  assert.equal(statusOf(accepted), 'completed');
+  assert.match(traceOf(accepted), /Accepted restock\./u);
 });

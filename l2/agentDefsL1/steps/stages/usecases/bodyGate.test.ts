@@ -44,6 +44,7 @@ function facts(): BodyGateFacts {
     ],
     ruleIds: ['ticket.open'],
     actorIds: ['Clerk'],
+    routeActors: [],
     entityIds: ['Ticket'],
     noteSubjects: ['closedShelf'],
     optionalLeaves: {},
@@ -315,6 +316,11 @@ test('d1_528 s6b: the prompt puts the L4 over the route needs and keeps derived 
   );
 });
 
+test('d1_528 s6c.2: the prompt says the use case serves every route and every actor, before the route needs', () => {
+  const prompt = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'promptStageUsecaseBody.md'), 'utf8');
+  assert.ok(prompt.includes('\n\nThis use case serves every route listed, and every actor of each one.\n\nThe route needs say what the route asks for.'));
+});
+
 test('d1_512 g2: T | null is accepted on input and output, and any other union is refused', () => {
   const base = facts();
   for (const type of ['string | null', 'number | null', 'Ticket | null', 'Ticket[] | null', '  boolean   |   null  ']) {
@@ -540,4 +546,31 @@ test('d1_527 s1: the answer reads transition, and the schema requires it', () =>
   const item = WRITE_STAGE_USECASE_PARAMETERS.properties.writes.items;
   assert.ok((item.required as readonly string[]).includes('transition'));
   assert.equal(item.properties.transition.type, 'string');
+});
+
+test('d1_528 s6c.2: access covers every actor of every route the use case serves', () => {
+  const served: BodyGateFacts = {
+    ...facts(),
+    actorIds: ['Clerk', 'Keeper'],
+    routeActors: [
+      { route: 'desk.tickets.list', actors: ['Clerk'] },
+      { route: 'store.tickets.list', actors: ['Keeper', 'Clerk'] },
+      { route: 'kiosk.tickets.list', actors: [] },
+    ],
+  };
+  const both = answer({
+    access: [
+      { actor: 'Clerk', how: 'The clerk comes from the context.' },
+      { actor: 'Keeper', how: 'The keeper reads only.' },
+    ],
+  });
+  assert.deepEqual(checkUsecaseBody(served, both), []);
+  assert.deepEqual(checkUsecaseBody(served, answer()), [
+    'access does not cover Keeper, an actor of route store.tickets.list',
+  ]);
+  assert.deepEqual(checkUsecaseBody(served, answer({ access: [] })), [
+    'access does not cover Clerk, an actor of route desk.tickets.list',
+    'access does not cover Keeper, an actor of route store.tickets.list',
+    'access does not cover Clerk, an actor of route store.tickets.list',
+  ]);
 });

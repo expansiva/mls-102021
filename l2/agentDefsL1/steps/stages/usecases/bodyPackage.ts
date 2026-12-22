@@ -17,6 +17,8 @@ export interface BodyPackageUsecase {
 
 export interface BodyPackageRoute {
   route: string;
+  /** Actors of the route in the L2 contract. Empty when the contract names none: nothing is shown or checked. */
+  actors: readonly string[];
   needs: string;
 }
 
@@ -66,7 +68,7 @@ export function renderBodyPackage(input: BodyPackageInput): string {
   const sections = [
     section('usecase', [`${input.usecase.name} | ${input.usecase.description}`]),
     section('request', requestLines(input.l4Files)),
-    section('routes', input.routes.map(route => `${route.route} | ${route.needs}`)),
+    section('routes', input.routes.map(routeLine)),
     section('entities', entities.map(file => file.text.trimEnd())),
     section('rules', fileTexts(input.l4Files, isRulesPath)),
     section('access', fileTexts(input.l4Files, isAccessPath)),
@@ -100,6 +102,7 @@ export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
   return {
     ports,
     ruleIds: ruleIds(input.l4Files),
+    routeActors: input.routes.map(route => ({ route: route.route, actors: [...route.actors] })),
     actorIds: actorIds(input.l4Files),
     entityIds: ontologyFiles(input.l4Files).map(file => file.entityId).sort((a, b) => a.localeCompare(b, 'en')),
     noteSubjects: [...new Set(shownNotes(input).map(note => note.subject))].sort((a, b) => a.localeCompare(b, 'en')),
@@ -112,6 +115,11 @@ export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
 
 function section(name: string, lines: string[]): string {
   return [name, ...lines].join('\n');
+}
+
+function routeLine(route: BodyPackageRoute): string {
+  const actors = route.actors.length ? [`actors: ${route.actors.join(', ')}`] : [];
+  return [route.route, ...actors, route.needs].join(' | ');
 }
 
 function ontologyFiles(files: BodySourceFile[]): Array<{ entityId: string; text: string }> {

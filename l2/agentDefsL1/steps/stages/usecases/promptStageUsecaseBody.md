@@ -25,6 +25,8 @@ A value marked `derived` in `models` never comes filled from a port, except one 
 
 When one part of the answer cannot be given and the rest is useful, return the rest, make that part `required: false` and leave it absent. Write a gap only when the whole operation cannot be done, with an `errors` entry whose `code` is the gap name and whose `category` is `unavailable`.
 
+This use case serves every route listed, and every actor of each one.
+
 The route needs say what the route asks for. They are not the L4, and the L4 wins over them: when a need says that something is missing, pending or not allowed, look in the L4 and follow it.
 
 Every refusal the use case throws has its entry in `errors`: a rule that refuses, a record that is not found or that the actor may not see, an old version. Its `category` is the kind of the refusal: `notFound`, `forbidden`, `ruleViolation` or `conflict` (`unavailable` is the gap). A rule that refuses always has its error.
