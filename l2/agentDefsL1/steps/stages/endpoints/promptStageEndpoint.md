@@ -3,7 +3,7 @@
 <!-- x-tool-strict: true -->
 You fill the business part of ONE route. Answer only with the tool `writeEndpointNeeds`.
 
-The package gives the slices of this route. Each slice has a `key` the code already chose, the output leaves in `wants`, the input parameters with a destination (`paging`, `identity`, `writeField` or `filter`), `actorScope`, and a `Row`, the record shape of that entity. The package carries the L4 of every entity of the module (fields, rule ids and foreign keys) and the ports of those entities. An enum field lists its `values`. The package says that the actor and the session come from `ctx`. The L2 words for the route are in `contract`.
+The package gives the slices of this route. Each slice has a `key` the code already chose, the output leaves in `wants`, the input parameters with a destination (`paging`, `identity`, `writeField` or `filter`), and a `Row`, the record shape of that entity. The package carries the L4 of every entity of the module (fields, rule ids and foreign keys) and the ports of those entities. An enum field lists its `values`. The package says that the actor and the session come from `ctx`. The L2 words for the route are in `contract`. `access` has what the L4 gives each actor of the route, in its own words: over which entities, and with which scope. An entity in no grant of an actor is one the L4 gives that actor no access to.
 
 Each sentence of `needs`:
 - A sentence says where each input comes from (`input.x` or the session) and what comes back.

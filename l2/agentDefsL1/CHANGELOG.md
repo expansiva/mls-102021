@@ -1,5 +1,14 @@
 # agentDefsL1
 
+## 2026-12-23 (d1_545)
+
+- The route package of stage 3 has `access`: for each actor of the route, every
+  grant of the L4 with `grantId`, `entities`, `mode` and `description` as the L4
+  wrote them (`grants: []` when it has none). It does not depend on the parts, so
+  a route with no part has it too. The parts no longer carry `actorScope`, and the
+  code no longer picks a scope mode. Reuse keys and defs are
+  the same; the two prompts of stages 3 and 4 changed one sentence each.
+
 ## 2026-12-23 (d1_544)
 
 - Stages 3 and 4 read the approved backend plan of the module (`backend.json`,

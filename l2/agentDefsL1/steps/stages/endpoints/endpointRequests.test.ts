@@ -31,15 +31,7 @@ function readTree(root: string): DefsFile[] {
   return out;
 }
 
-const DRIVER_SCOPES: Record<string, string> = {
-  'inicio_motorista.listarVeiculosAtribuidos': 'consultarVeiculosAtribuidos',
-  'meus_veiculos_selecao.listarVeiculosAtribuidos': 'consultarVeiculosAtribuidos',
-  'veiculo_atribuido.listVeiculo': 'consultarVeiculosAtribuidos',
-  'veiculo_atribuido.carregarVeiculoAtribuido': 'consultarVeiculosAtribuidos',
-  'veiculo_atribuido.salvarAbastecimento': 'registrarAbastecimento',
-};
-
-void test('frota fixture: 18 routes, every input leaf has a destination, driver scopes match the table', () => {
+void test('frota fixture: 18 routes, every input leaf has a destination', () => {
   const files = readTree(FROTA);
   const inventory = inventoryFromFiles(files);
   const stage1 = files.filter(file => file.path.includes('/layer_3_domain/'));
@@ -55,17 +47,6 @@ void test('frota fixture: 18 routes, every input leaf has a destination, driver 
     }
   }
   assert.deepEqual(missing, []);
-  for (const [key, scope] of Object.entries(DRIVER_SCOPES)) {
-    const route = plan.routes.find(item => item.requests.some(request => request.needId.startsWith(`${key}#`)));
-    assert.ok(route, key);
-    for (const request of route.requests) {
-      assert.deepEqual(request.mustCall, [scope], request.needId);
-    }
-  }
-  for (const route of plan.routes) {
-    if (!route.pageId.includes('gestor')) continue;
-    for (const request of route.requests) assert.deepEqual(request.mustCall, [], request.needId);
-  }
   const search = plan.routes.find(route => route.requests.some(request => request.needId.startsWith('veiculos_da_frota_selecao.listarVeiculosFrota#')));
   assert.equal(search?.requests[0]?.params.find(param => param.name === 'plate')?.dest, 'filter', 'a query input is a filter even when a port write has a field of the same name');
   for (const route of plan.routes) {

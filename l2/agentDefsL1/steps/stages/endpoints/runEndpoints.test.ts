@@ -475,8 +475,7 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
   assert.equal(planted.executionMode?.maxParallel, 10);
   assert.match(((planted.step.interaction as { input?: Array<{ content?: string }> } | null)?.input?.[0]?.content) ?? '', /^<!-- modelType: agent -->/u);
   let guard = 0;
-  let sawOpenScope = false;
-  let sawGrantScope = false;
+  const seenModes = new Set<string>();
   for (const unit of planted.executionMode?.args ?? []) {
     guard += 1;
     const route = plan.routes.find(item => item.routeId === unit);
@@ -487,7 +486,8 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
     const pack = JSON.parse(prompt?.humanPrompt ?? '{}') as {
       context?: string;
       l4?: Array<{ entityId: string; fields: Array<{ values?: string[] }> }>;
-      slices?: Array<{ key: string; actorScope: Array<{ grantId: string; description: string }> | string }>;
+      access?: unknown;
+      slices?: Array<{ key: string }>;
     };
     if (guard === 1) {
       assert.equal(pack.context, 'actor and session come from ctx');
@@ -495,21 +495,15 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
       const values = (pack.l4 ?? []).flatMap(entity => entity.fields.flatMap(field => field.values ?? []));
       assert.ok(values.includes('preventivaVencida'), 'an enum field carries its L4 values');
     }
-    for (const request of route.requests) {
-      const slice = pack.slices?.find(item => item.key === request.needId);
-      const mustCall = request.mustCall ?? [];
-      if (mustCall.length === 0) {
-        assert.equal(slice?.actorScope, 'the whole organization: no actor restriction');
-        sawOpenScope = true;
-      } else {
-        assert.ok(Array.isArray(slice?.actorScope));
-        sawGrantScope = true;
-        for (const grantId of mustCall) {
-          const row = (slice?.actorScope as Array<{ grantId: string; description: string }>).find(item => item.grantId === grantId);
-          assert.equal(row?.description, inventory.grants.find(grant => grant.grantId === grantId)?.scopeDescription);
-        }
-      }
-    }
+    const expected = route.actors.map(actor => ({
+      actor,
+      grants: inventory.grants
+        .filter(grant => grant.actorRef === actor)
+        .map(grant => ({ grantId: grant.grantId, entities: grant.entityRefs, mode: grant.scopeMode, description: grant.scopeDescription })),
+    }));
+    assert.deepEqual(pack.access, expected, unit);
+    for (const row of expected) for (const grant of row.grants) seenModes.add(grant.mode);
+    for (const slice of pack.slices ?? []) assert.equal('actorScope' in slice, false, unit);
     const answer = answerFor(unit);
     const after = await agent.afterPromptStep!(meta(), ctx, planted.step as mls.msg.AIAgentStep, withAnswer(child, answer), guard * 2 + 1);
     const status = after.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
@@ -519,8 +513,7 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
   await joinStageEndpoints(PROJECT, moduleName, 'task-1');
   const stored = JSON.parse(files[fileKey({ project: PROJECT, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' })].content) as StagesDocument;
   const stage3 = stored.stages.find(item => item.n === 3);
-  assert.equal(sawOpenScope, true);
-  assert.equal(sawGrantScope, true);
+  assert.deepEqual([...seenModes].sort(), ['custom', 'organization']);
   const stageReport = JSON.parse(files[fileKey({ project: PROJECT, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' })].content) as { units: Array<{ packageChars?: number }> };
   assert.ok(stageReport.units.every(unit => (unit.packageChars ?? 0) > 0));
   assert.equal(JSON.stringify(stageReport).includes('"answer"'), false);
@@ -608,6 +601,79 @@ test('the endpoint prompt states prose needs and drops the old answer fields', (
   assert.match(PROMPT, /after the write, I need the record by the created id/);
   assert.doesNotMatch(PROMPT, /\bgaps?\b|pending in Improve|Filtering in memory|`default`|`session\.\*`|port functions/u);
   assert.doesNotMatch(PROMPT, /\bpurpose\b|\bfilters\b|\bcomputed\b|\binterpretations\b|\brules\b/u);
+});
+
+test('d1_545: the package carries what the L4 gives each actor of the route, with parts or without', async () => {
+  const { files } = installStudio();
+  l4(files);
+  const routeId = `${MODULE}.bins.saveBin`;
+  const bare = `${MODULE}.bins.countBins`;
+  const access = `access: { actors: ['clerk', 'guest', 'visitor']; grants: ['binOwn']; scope: 'organization' };`;
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'bins', extension: '.defs.ts' }, `/// <mls fileReference="_${PROJECT}_/l2/${MODULE}/web/contracts/bins.defs.ts" enhancement="_blank"/>
+
+export interface BinsContracts {
+  /**
+   * Purpose: Save a bin.
+   * Input: The code.
+   * Processing: Writes the code.
+   * Output: Whether the write finished.
+   */
+  '${routeId}': {
+    kind: 'cmd';
+    writes: 'Bin.create';
+    input: { code: string };
+    output: { ok: boolean };
+    rules: [];
+    ${access}
+  };
+  /**
+   * Purpose: Count.
+   * Input: None.
+   * Processing: Counts.
+   * Output: The total.
+   */
+  '${bare}': {
+    kind: 'qry';
+    input: {};
+    output: { total: number };
+    rules: [];
+    ${access}
+  };
+}
+`);
+  const grant = (grantId: string, actorRef: string, entityRefs: string[], mode: string) => ({
+    grantId, actorRef, title: grantId, description: grantId, entityRefs,
+    dataScope: { mode, description: `Scope of ${grantId}.` }, disclosure: { mode: 'fullRecord', description: 'All' },
+  });
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'access', extension: '.defs.ts' }, defs({
+    actors: ['clerk', 'guest', 'visitor', 'auditor'].map(actorId => ({ actorId, title: actorId, description: actorId, personEntity: '' })),
+    grants: [
+      grant('binOwn', 'clerk', ['Bin', 'Lid'], 'own'),
+      grant('binAssigned', 'clerk', ['Bin'], 'assigned'),
+      grant('binRelated', 'clerk', ['Bin'], 'related'),
+      grant('binPublic', 'guest', ['Bin'], 'public'),
+      grant('binOrganization', 'guest', ['Bin'], 'organization'),
+      grant('binCustom', 'guest', ['Bin'], 'custom'),
+      grant('binOther', 'auditor', ['Bin'], 'organization'),
+    ],
+  }));
+  const row = (grantId: string, entities: string[], mode: string) => ({ grantId, entities, mode, description: `Scope of ${grantId}.` });
+  const expected = [
+    { actor: 'clerk', grants: [row('binOwn', ['Bin', 'Lid'], 'own'), row('binAssigned', ['Bin'], 'assigned'), row('binRelated', ['Bin'], 'related')] },
+    { actor: 'guest', grants: [row('binPublic', ['Bin'], 'public'), row('binOrganization', ['Bin'], 'organization'), row('binCustom', ['Bin'], 'custom')] },
+    { actor: 'visitor', grants: [] },
+  ];
+  await recorded(files);
+  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  const agent = createAgent();
+  const ctx = context();
+  const fan = opened.step as mls.msg.AIAgentStep;
+  for (const [id, parts] of [[routeId, 1], [bare, 0]] as const) {
+    const ready = await agent.beforePromptStep!(meta(), ctx, fan, childStep(fan, id), 2, id);
+    const pack = JSON.parse((ready[0] as { humanPrompt?: string }).humanPrompt ?? '') as { access: unknown; slices: unknown[] };
+    assert.equal(pack.slices.length, parts, id);
+    assert.deepEqual(pack.access, expected, id);
+  }
 });
 
 function gapArtifact(requirement: string, priority: ImprovePriority, baseRevision: string): ImproveArtifact {

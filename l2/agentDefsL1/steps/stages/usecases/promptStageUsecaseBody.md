@@ -15,7 +15,7 @@ The rule lives here. Repeating a rule across use cases is accepted. There is no 
 
 The code adds `actor` (the session actor) to the input of every use case that has `access`. The model does not declare `actor`, nor the id of the acting user, in the input, and reads the actor at `input.actor`.
 
-The `access` section of the package gives each grant a `dataScope`. One narrower than the organization (`custom`) is applied by this use case: the body keeps only the records whose owner is `input.actor.mdmId`, and an actor with no `mdmId` gets none. No port, route or session scope applies it, so the `access` and the `rules` of the def never hand it to one.
+The `access` section of the package gives each grant a `dataScope`. One narrower than the organization is applied by this use case, as its `description` says: the body keeps only the records whose owner is `input.actor.mdmId`, and an actor with no `mdmId` gets none. No port, route or session scope applies it, so the `access` and the `rules` of the def never hand it to one.
 
 What the L4 says, in any place, you follow: a field, a capability, a rule, the access, a journey. What it leaves open, you decide as someone who knows this kind of business, with the reading closest to what the user asked for in `request`. Leave something undone only when doing it on a guess would be worse for the user than not having it. Who may see or do something is never wider than the L4 says.
 

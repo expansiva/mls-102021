@@ -7,9 +7,6 @@ import {
   outputSlots,
   parseTypeExpr,
   ruleOwner,
-  scopeAudience,
-  type CatalogGrant,
-  type CatalogRoute,
   type OutputSlot,
   type StageEntityFields,
   type StageUsecaseSourceFile,
@@ -58,14 +55,9 @@ export function buildEndpointRequests(
   const writeFields = writeFieldNames(stage2);
   const derived = explainedDerived(derivedDefs(stage1, stage2));
   const derivedRules = derivedRulesOf(stage1, stage2);
-  const grants = new Map<string, CatalogGrant>(inventory.grants.map(grant => [grant.grantId, {
-    grantId: grant.grantId,
-    actorRef: grant.actorRef,
-    scopeMode: grant.scopeMode,
-  }]));
   const entities = stageEntities(inventory);
   return {
-    routes: inventory.routes.map(route => planRoute(route, inventory, entities, writeFields, derived, derivedRules, grants)),
+    routes: inventory.routes.map(route => planRoute(route, inventory, entities, writeFields, derived, derivedRules)),
   };
 }
 
@@ -76,7 +68,6 @@ function planRoute(
   writeFields: ReadonlySet<string>,
   derived: ReturnType<typeof explainedDerived>,
   derivedRules: ReadonlyMap<string, readonly string[]>,
-  grants: ReadonlyMap<string, CatalogGrant>,
 ): EndpointRoutePlan {
   const divergences: string[] = [];
   const leaves = inputLeafList(route.route.input, route.projections.map(item => ({ name: item.name, body: item.body })));
@@ -113,7 +104,6 @@ function planRoute(
       needId: `${route.pageId}.${actionOf(route)}#${token}${suffix}`,
       entity: slice.entity,
       slice: slice.slice,
-      mustCall: mustCallFor(route, slice.entity, inventory, grants),
       candidateRules,
       refusals: { ...REFUSALS },
       purpose: '',
@@ -232,35 +222,6 @@ function candidatesFor(
     for (const ruleId of derivedRules.get(`${entity}.${field.path}`) ?? []) ids.add(ruleId);
   }
   return [...ids].sort((a, b) => a.localeCompare(b, 'en'));
-}
-
-function mustCallFor(
-  route: InventoryRoute,
-  entity: string,
-  inventory: ModuleInventory,
-  grants: ReadonlyMap<string, CatalogGrant>,
-): string[] {
-  const actors = new Set(route.route.access.actors);
-  const catalogRoute: CatalogRoute = {
-    routeId: route.routeId,
-    kind: route.route.kind,
-    writes: route.route.writes ?? '',
-    rules: route.route.rules,
-    access: route.route.access,
-    input: route.route.input,
-    output: route.route.output,
-  };
-  const routeById = new Map([[route.routeId, catalogRoute]]);
-  const ids: string[] = [];
-  for (const grant of inventory.grants) {
-    if (grant.scopeMode !== 'custom') continue;
-    if (!grant.entityRefs.includes(entity)) continue;
-    if (!actors.has(grant.actorRef)) continue;
-    const audience = scopeAudience(grant.grantId, [route.routeId], routeById, grants);
-    if (!audience.appliesTo.includes(grant.actorRef)) continue;
-    ids.push(grant.grantId);
-  }
-  return ids.sort((a, b) => a.localeCompare(b, 'en'));
 }
 
 function pagingOf(route: InventoryRoute, params: readonly L1NeedParam[]): L1Need['paging'] {

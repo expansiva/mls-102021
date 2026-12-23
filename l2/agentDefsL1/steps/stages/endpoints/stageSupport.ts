@@ -8,26 +8,6 @@ export interface StageUsecaseSourceFile {
   text: string;
 }
 
-/** One contract route. Stage 4 reads this when it builds units from decisions. */
-export interface CatalogRoute {
-  routeId: string;
-  kind: string;
-  writes: string;
-  rules: string[];
-  access: { actors: string[]; grants: string[]; scope: string };
-  jsdoc?: { purpose?: string; input?: string; processing?: string; output?: string };
-  /** Route input type, context for the package. */
-  input: string;
-  /** Route output type, context for the package. */
-  output: string;
-}
-
-export interface CatalogGrant {
-  grantId: string;
-  actorRef: string;
-  scopeMode: string;
-}
-
 /** Entity of the unit, plus entities one foreign key away, either direction. */
 export function linkedEntityIds(
   entities: ReadonlyArray<{ entityId: string; fields: ReadonlyArray<{ to?: readonly string[] }> }>,
@@ -62,32 +42,6 @@ export function ruleOwner(ruleId: string, inventory: ModuleInventory): string {
   if (listed.length > 0) return [...listed].sort((a, b) => a.localeCompare(b, 'en'))[0] ?? '';
   const owners = inventory.entities.filter(entity => entity.ruleIds.includes(ruleId)).map(entity => entity.entityId);
   return owners.sort((a, b) => a.localeCompare(b, 'en'))[0] ?? '';
-}
-
-/** Actor refs for one scope, from the grants of the routes that reach it. */
-export function scopeAudience(
-  grantId: string,
-  routeIds: readonly string[],
-  routeById: ReadonlyMap<string, CatalogRoute>,
-  grants: ReadonlyMap<string, CatalogGrant>,
-): { appliesTo: string[]; passThroughFor: string[] } {
-  const appliesTo = new Set<string>();
-  const passThroughFor = new Set<string>();
-  for (const routeId of routeIds) {
-    const route = routeById.get(routeId);
-    if (!route) continue;
-    for (const id of route.access.grants) {
-      const grant = grants.get(id);
-      if (!grant?.actorRef) continue;
-      if (grant.scopeMode === 'custom') {
-        if (id === grantId) appliesTo.add(grant.actorRef);
-      } else {
-        passThroughFor.add(grant.actorRef);
-      }
-    }
-  }
-  const sort = (ids: ReadonlySet<string>) => [...ids].sort((a, b) => a.localeCompare(b, 'en'));
-  return { appliesTo: sort(appliesTo), passThroughFor: sort(passThroughFor) };
 }
 
 /** The fixed contract of an `l1ScopeUsecase`. The model does not choose these fields. */

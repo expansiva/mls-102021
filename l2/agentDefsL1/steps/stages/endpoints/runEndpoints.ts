@@ -592,7 +592,6 @@ function humanPrompt(route: EndpointRoutePlan, loaded: Loaded, job: EndpointJob)
 }
 
 const ACTOR_SESSION = 'actor and session come from ctx';
-const WHOLE_ORGANIZATION = 'the whole organization: no actor restriction';
 
 /** What the L2 contract says about the route: its JSDoc and its input and output types. The slices carry the code part; this is the words of the contract. */
 function routeContract(routeId: string, loaded: Loaded): Record<string, unknown> {
@@ -626,13 +625,13 @@ function packageOf(route: EndpointRoutePlan, loaded: Loaded): unknown {
     // The write tells apart the operations of the screen; with none of them, the package is as it was.
     contract: operations.length && writes ? { ...contract, writes } : contract,
     ...(operations.length ? { operations } : {}),
+    access: accessOf(route.actors, loaded.inventory),
     slices: route.requests.map(request => ({
       key: request.needId,
       entity: request.entity ?? '',
       slice: request.slice ?? '',
       wants: request.wants,
       params: request.params.map(param => ({ name: param.name, dest: param.dest ?? '', ...(param.path ? { path: param.path } : {}) })),
-      actorScope: actorScopeOf(request.mustCall ?? [], loaded),
       row: request.entity ? scopeContract(request.entity) : null,
     })),
     l4: loaded.facts.entities,
@@ -640,11 +639,13 @@ function packageOf(route: EndpointRoutePlan, loaded: Loaded): unknown {
   };
 }
 
-function actorScopeOf(mustCall: readonly string[], loaded: Loaded): Array<{ grantId: string; description: string }> | string {
-  if (mustCall.length === 0) return WHOLE_ORGANIZATION;
-  return mustCall.map(grantId => ({
-    grantId,
-    description: loaded.inventory.grants.find(grant => grant.grantId === grantId)?.scopeDescription ?? '',
+/** What the access of the L4 gives each actor of the route, in its own words and order. It does not depend on the parts. */
+function accessOf(actors: readonly string[], inventory: ModuleInventory): Array<{ actor: string; grants: Array<{ grantId: string; entities: string[]; mode: string; description: string }> }> {
+  return actors.map(actor => ({
+    actor,
+    grants: inventory.grants
+      .filter(grant => grant.actorRef === actor)
+      .map(grant => ({ grantId: grant.grantId, entities: [...grant.entityRefs], mode: grant.scopeMode, description: grant.scopeDescription })),
   }));
 }
 
