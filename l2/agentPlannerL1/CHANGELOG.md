@@ -1,5 +1,11 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_534 s3b)
+
+- `siblings` no longer takes fixed values from the report of the L1: the L4
+  alone decides. An arrival of a module the project does not have is said in one
+  line. The prompt says what `handled` means.
+
 ## 2026-12-22 (d1_534 s3)
 
 - Package: a `siblings` section, after `integration`, with the other side of each

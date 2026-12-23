@@ -13,8 +13,7 @@ import type { PortParam } from '/_102034_/l1/mdm/defs/ontologyTypes.js';
 
 import { moduleFile, readSourceText, type Ns5FileInfo } from '/_102035_/l2/solution/fs.js';
 import { extractNs4ClassicJsonObject } from '/_102035_/l2/solution/helpers/ns4ClassicDefs.js';
-import { checkIntegrationFit, type IntegrationFitInput, type IntegrationFitModule } from '/_102035_/l2/solution/integrationFit.js';
-import { readIntegrationFitFixedValues } from '/_102035_/l2/solution/integrationFitFixedValues.js';
+import { checkIntegrationFit, type IntegrationFitModule } from '/_102035_/l2/solution/integrationFit.js';
 import { readIntegrationFitSiblings } from '/_102035_/l2/solution/integrationFitRun.js';
 import { readNs5Siblings } from '/_102035_/l2/solution/ns5Siblings.js';
 import type { PlanAction } from '/_102035_/l2/solution/plan/types.js';
@@ -46,8 +45,6 @@ export interface P1PackageSources {
   frontend: string;
   /** The other modules of the registry, as the integration fit reads them; null when one has no L4. */
   siblings: Readonly<Record<string, IntegrationFitModule | null>>;
-  /** Fields this module already fills on its own, from the report of its L1. */
-  fixedValues?: IntegrationFitInput['fixedValues'];
 }
 
 const L4_SECTIONS = ['module', 'journeys', 'ontology', 'rules', 'access', 'workflows', 'integration'] as const;
@@ -148,7 +145,6 @@ export async function loadP1PackageSources(moduleName: string): Promise<P1Packag
     files,
     frontend: stored && stored.status !== 'deleted' ? await readSourceText(plan) : '',
     siblings: await readIntegrationFitSiblings(await readNs5Siblings(moduleName)),
-    fixedValues: await readIntegrationFitFixedValues([moduleName]),
   };
 }
 
@@ -175,12 +171,7 @@ function siblingsText(input: P1PackageSources): string {
     integration: artifactOf(input.files, 'integration.defs.ts') as unknown as Ns5IntegrationArtifact,
     entities: ontologyOf(input.files).map(file => parseDefs(file) as unknown as Ns5OntologyAnyEntity),
   };
-  const report = checkIntegrationFit({
-    moduleName: input.moduleName,
-    module,
-    siblings: input.siblings,
-    fixedValues: input.fixedValues,
-  });
+  const report = checkIntegrationFit({ moduleName: input.moduleName, module, siblings: input.siblings });
   return p1SiblingsText(report, input.siblings, module);
 }
 

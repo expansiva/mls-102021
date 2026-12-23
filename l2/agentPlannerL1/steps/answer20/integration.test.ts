@@ -59,6 +59,7 @@ const INTEGRATION = defs({
     },
     { id: 'athleteJoined', kind: 'event', from: 'townGym', description: 'An athlete joins.', entityEffects: [{ entityId: 'Membership', effects: ['create'] }] },
     { id: 'swimmerJoined', kind: 'event', from: 'townPool', description: 'A swimmer joins.' },
+    { id: 'guestSigned', kind: 'event', from: 'farHostel', description: 'A guest signs.' },
   ],
   outbound: [
     { id: 'loanOpened', kind: 'event', on: 'Loan.create', description: 'Publishes the loan.', carries: ['Loan.dueDate', 'Loan.details.lateDays'] },
@@ -156,17 +157,19 @@ void test('an arrival says what the publisher carries and where each field it ne
     '- Pupil.enrolledOn: date',
     '- Pupil.totals.absences: integer, derived',
     'Fields this arrival needs:',
-    // No row, a name the publisher no longer has, a row with `whenMissing`, one with nothing and one the L1 fills.
+    // No row, a name the publisher no longer has, a row with `whenMissing` and two with nothing.
+    // The report of the L1 fills `Membership.fee`: it is not read, the L4 alone decides.
     '- Membership.branch: notMapped, from ""',
     '- Membership.card: staleSource, from "Pupil.oldCode", published Pupil',
     '- Membership.channel: noSource, from ""',
-    '- Membership.fee: fixedValue, from "", value "0"',
+    '- Membership.fee: noSource, from ""',
     '- Membership.readerName: ok, from "Pupil.fullName"',
     '- Membership.shelf: handled, from "", value "the children shelf"',
     '- Membership.since: ok, from "Pupil.enrolledOn"',
   ]);
   assert.equal(block(text, 'arrival.athleteJoined')[0], 'townGym does not publish this event.');
   assert.equal(block(text, 'arrival.swimmerJoined')[0], 'townPool has no L4 yet: what the event carries is not known.');
+  assert.match(text, /^arrival\.guestSigned: farHostel is not a module of this project; what it sends is not known\.$/mu);
   // Only what is cited of the other side.
   assert.doesNotMatch(text, /Classroom|teacherSecret/);
 });

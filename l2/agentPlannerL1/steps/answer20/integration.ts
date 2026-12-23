@@ -20,6 +20,10 @@ type Siblings = Readonly<Record<string, IntegrationFitModule | null>>;
 
 export function p1SiblingsText(report: IntegrationFitReport, siblings: Siblings, module: IntegrationFitModule): string {
   const blocks = [
+    // The report has no row for an arrival of a module the project does not have.
+    ...(module.integration.inbound || [])
+      .filter(item => item.kind === 'event' && !!item.from && !Object.prototype.hasOwnProperty.call(siblings, item.from))
+      .map(item => `arrival.${item.id}: ${item.from} is not a module of this project; what it sends is not known.`),
     // A `noSystem` row is a connection the module serves, not an event that arrives.
     ...report.asConsumer
       .filter(row => !row.needs.some(need => need.status === 'noSystem'))
