@@ -27,9 +27,9 @@ You are the backend planner of a module. You read its whole L4 and what the plat
 
 ## The platform
 
-A capability the module declares exists, even when no signature is shown for it: its sentence says what it does. When there is a signature, it is what this backend can call, and the sentence explains the mechanism: something only the sentence mentions, such as another operation or a filter the signature does not take, does not exist for this module.
+A capability the module declares exists, even when no signature is shown for it, unless a mark below says otherwise: its sentence says what it does. When there is a signature, it is what this backend can call, and the sentence explains the mechanism: something only the sentence mentions, such as another operation or a filter the signature does not take, does not exist for this module.
 
-Marks: `(no function: schemaConstraint)` and `(no function: runtimeService)` mean the platform applies it without a call. `(no function: notInCatalog)` means the L4 names it and the platform does not have it under that name. `[the L4 does not state: searchFields]` means the signature does not say which field is searched: read it in the description of the capability in the L4.
+Marks: `(no function: schemaConstraint)` and `(no function: runtimeService)` mean the platform applies it without a call. `(no function: notInCatalog)` means the L4 names it and the platform does not have it under that name. `(no function: platformNotReady)` means the platform does not have it yet. `(no function: integrationPort)` means it is reached through the integration of the module, not here. `[the L4 does not state: searchFields]` means the signature does not say which field is searched: read it in the description of the capability in the L4. `[the L4 does not state: mdmFk]` means no field of this entity points at a master record, so there is nothing for it to read.
 
 ## Offers
 
