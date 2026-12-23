@@ -488,3 +488,26 @@ void test('d1_532 s1: two interfaces of one name with different fields are both 
   assert.equal(text.match(/^interface BinLine$/gmu)?.length, 2);
   assert.match(renderBodyPackage(input()), /\n\ncontracts\n\nentities\n/u);
 });
+
+void test('d1_544 s2: with a plan, operations and decisions come between integration and models; without one, nothing changes', () => {
+  const operation = { operationId: 'web.bins.restock', kind: 'do' as const, basis: [], does: 'Restocks.', refuses: [], reads: [], writes: ['Ticket'] };
+  const note = { subject: 'restockLimit', item: 'operation:web.bins.restock', l4Names: [], l4Says: 'Nothing.', decided: 'No limit.', ifWrong: 'x', importance: 'should' as const, l4ShouldSay: 'y' };
+  const given: BodyPackageInput = { ...input(), plan: { operations: [operation], notes: [note] } };
+  const text = renderBodyPackage(given);
+  const added = `operations\n${JSON.stringify(operation)}\n\ndecisions\nrestockLimit | operation:web.bins.restock | Nothing. | No limit. | should\n\n`;
+  assert.ok(text.includes(`MARK_INTEGRATION"}]} as const;\n\n${added}models\n`), text);
+  assert.equal(text.replace(added, ''), renderBodyPackage(input()));
+  assert.deepEqual(bodyGateFacts(given).noteSubjects, ['restockLimit']);
+  const citing: UsecaseAnswer = {
+    input: [],
+    output: 'export interface restockBinOutput {\n  title: string;\n}',
+    reads: [],
+    writes: [],
+    rules: [{ rule: 'restockLimit', how: 'Applied here.' }],
+    access: [{ actor: 'clerk', how: 'The clerk comes from the context.' }],
+    gaps: [],
+    errors: [],
+    notes: [],
+  };
+  assert.deepEqual(checkUsecaseBody(bodyGateFacts(given), citing, 'restockBin'), []);
+});

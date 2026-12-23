@@ -2,7 +2,7 @@
 
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
-import { readInventoryFromRelease, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { operationsWithoutRoute, pageOperations, readInventoryFromRelease, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { listAccepted, readBodies, readStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/newRelease.js';
 import { routeEntityScopes } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/routeScope.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument, type StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
@@ -182,11 +182,13 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
     notes: mergeNotes(prior?.notes ?? [], loaded.plan.routes.flatMap(route => route.divergences)),
   });
   const prompt = JSON.stringify({ project: request.project, module: request.moduleName, queue });
+  const orphans = operationsWithoutRoute(loaded.inventory);
+  const orphanNotes = orphans.length ? [`Approved operations with no route in the contracts of the module: ${orphans.join(', ')}.`] : [];
   return {
     files,
     units: loaded.plan.routes.map(route => route.routeId),
     finishedUnits: done,
-    notes: await readNotCoveredNotes(request.moduleName),
+    notes: [...await readNotCoveredNotes(request.moduleName), ...orphanNotes],
     ...(queue.length ? { modelStep: stageFan(prompt, PLAN_ID, queue, stageJoin(prompt, JOIN_ID, PLAN_ID)) } : {}),
   };
 }
@@ -614,11 +616,16 @@ function packageOf(route: EndpointRoutePlan, loaded: Loaded): unknown {
     loaded.stage2.map(file => file.path.split('/').pop()?.replace(/\.defs\.ts$/u, '') ?? ''),
     entity.entityId,
   )))];
+  const operations = pageOperations(loaded.inventory, route.pageId);
+  const writes = loaded.inventory.routes.find(item => item.routeId === route.routeId)?.route.writes;
+  const contract = routeContract(route.routeId, loaded);
   return {
     routeId: route.routeId,
     kind: route.kind,
     context: ACTOR_SESSION,
-    contract: routeContract(route.routeId, loaded),
+    // The write tells apart the operations of the screen; with none of them, the package is as it was.
+    contract: operations.length && writes ? { ...contract, writes } : contract,
+    ...(operations.length ? { operations } : {}),
     slices: route.requests.map(request => ({
       key: request.needId,
       entity: request.entity ?? '',

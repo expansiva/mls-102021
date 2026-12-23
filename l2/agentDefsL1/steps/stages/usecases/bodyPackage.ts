@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.ts" enhancement="_blank"/>
 
 import type { ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
+import type { InventoryPlan } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { RouteContractView } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { stateField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
@@ -44,6 +45,8 @@ export interface BodyPackageInput {
   notebook?: readonly BodyNotebookNote[];
   /** Text of the accepted def of this use case now on disk. Absent for a use case with none. Context only: it is not a hash input. */
   current?: string;
+  /** The approved operations and notes of the screens this use case serves (`planOfPages`). Absent for a module with no `backend.json`. */
+  plan?: InventoryPlan;
 }
 
 interface PortParamRow {
@@ -85,6 +88,10 @@ export function renderBodyPackage(input: BodyPackageInput): string {
     section('access', fileTexts(input.l4Files, isAccessPath)),
     section('journeys', fileTexts(input.l4Files, isJourneyPath)),
     section('integration', fileTexts(input.l4Files, isIntegrationPath)),
+    ...(input.plan ? [
+      section('operations', input.plan.operations.map(operation => JSON.stringify(operation))),
+      section('decisions', input.plan.notes.map(note => notebookLine({ ...note, where: note.item ?? '' }))),
+    ] : []),
     section('models', models.flatMap(model => model.lines)),
     section('ports', ports.flatMap(port => port.lines)),
     section('notebook', shownNotes(input).map(notebookLine)),
@@ -118,7 +125,7 @@ export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
     routeActors: input.routes.map(route => ({ route: route.route, actors: [...route.actors] })),
     actorIds: actorIds(input.l4Files),
     entityIds: ontologyFiles(input.l4Files).map(file => file.entityId).sort((a, b) => a.localeCompare(b, 'en')),
-    noteSubjects: [...new Set(shownNotes(input).map(note => note.subject))].sort((a, b) => a.localeCompare(b, 'en')),
+    noteSubjects: [...new Set([...shownNotes(input), ...input.plan?.notes ?? []].map(note => note.subject))].sort((a, b) => a.localeCompare(b, 'en')),
     optionalLeaves: optionalLeaves(input.l4Files, models),
     actorPersons: actorPersons(input.l4Files),
     recordLeaves: recordLeaves(input.l4Files),

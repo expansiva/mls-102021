@@ -15,6 +15,7 @@ import { renderD2ContractV2 } from '/_102020_/l2/helpers/contractV2/render.js';
 import { afterStageCases, beforeStageCases, CASES_COST_LIMIT, canonicalRedoCases, runCasesStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js';
 import { USECASE_SCHEMA, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { IMPROVE_NOTES_SCHEMA_VERSION, type ImproveNote, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
+import { BACKEND_PLAN_SCHEMA_VERSION } from '/_102035_/l2/solution/plan/types.js';
 
 const PROJECT = 102099;
 const MODULE = 'shelf';
@@ -894,4 +895,32 @@ void test('d1_532 s1b: an input actor of type SessionActor in the answer is drop
 void test('d1_532 s1b: an input actor of another type in the answer is still refused', async () => {
   const { intents } = await answerRestock([{ name: 'actor', type: 'string', required: true }]);
   assert.equal(traceOf(intents), 'Repair 1: input actor collides with the actor the code adds');
+});
+
+void test('d1_544 s2: a case that serves routes of two screens gets the operations of both and the events', async () => {
+  const { files } = installStudio();
+  seedWorld(files, controllers()[0]?.text ?? '');
+  const bar = renderD2ContractV2({ project: PROJECT, module: MODULE, pageId: 'bar' }, {
+    module: MODULE,
+    pageId: 'bar',
+    projections: [],
+    routes: [{ route: 'bar.gamma', kind: 'qry', input: '{}', output: '{}', meta: { output: {}, lists: {}, params: {} }, rules: [], access: { actors: ['clerk'], grants: [], scope: 'organization' } }],
+  });
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'bar', extension: '.defs.ts' }, bar);
+  const operations = ['web.desk.count', 'web.bar.pour', 'web.yard.sweep', 'event.binFiled']
+    .map(operationId => ({ operationId, kind: 'do', basis: [], does: '', refuses: [], reads: [], writes: [] }));
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'backend', extension: '.json' }, JSON.stringify({
+    schemaVersion: BACKEND_PLAN_SCHEMA_VERSION, moduleName: MODULE, operations, tables: [],
+  }));
+  const list = { create: [{ name: 'restock', description: 'The clerk restocks a bin.' }], candidates: [{ route: 'desk.alpha', usecases: ['restock'] }, { route: 'bar.gamma', usecases: ['restock'] }] };
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
+    generatedBy: 'agentDefsL1', stage: 'cases', module: MODULE, units: [{ name: 'list', gate: 'accepted' }], list, notGenerated: [], cost: 0, calls: 0, notes: [], task: '', taskCalls: 0, taskCost: 0, queue: ['restock'],
+  })}\n`);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const ctx = context();
+  const ready = await beforeStageCases(ctx, parentOf(ctx), opened.modelStep as mls.msg.AIAgentStep, 1);
+  const prompt = (ready[0] as { humanPrompt?: string }).humanPrompt ?? '';
+  const shown = [...prompt.matchAll(/^\{"operationId":"([^"]+)"/gmu)].map(match => match[1]);
+  assert.deepEqual(shown, ['web.desk.count', 'web.bar.pour', 'event.binFiled']);
+  assert.match(prompt, /\n\ndecisions\n\nmodels\n/u);
 });

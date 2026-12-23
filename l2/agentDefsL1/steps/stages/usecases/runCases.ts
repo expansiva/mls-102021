@@ -5,7 +5,7 @@ import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { levelFiles, readStageFiles, readText, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
-import { readInventoryFromStor } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { planOfPages, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { interfacesNamedBy } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { USECASE_SCHEMA, WRITE_STAGE_USECASE, WRITE_STAGE_USECASE_PARAMETERS, parseUsecaseAnswer, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
@@ -118,6 +118,7 @@ interface Loaded {
   routeActors: Map<string, string[]>;
   /** Contract of each route id: input, output and the interfaces they cite. */
   routeContracts: Map<string, BodyRouteContract>;
+  inventory: ModuleInventory;
 }
 
 /** Names from `list.create`, in that order, with no repeats. A name outside the list is refused. */
@@ -512,6 +513,8 @@ function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, not
   const onDisk = loaded.usecases.find(file => usecaseNameOf(file).name === job.unit);
   // A def of an older form is not a model to follow.
   const current = onDisk && asRecord(parseDefObject(onDisk.text, onDisk.path)).schemaVersion === USECASE_SCHEMA ? onDisk.text : undefined;
+  const served = new Set(routes.map(item => item.route));
+  const plan = planOfPages(loaded.inventory, loaded.inventory.routes.filter(item => served.has(item.routeId)).map(item => item.pageId));
   return {
     moduleName: job.module,
     usecase: { name: job.unit, description: created?.description ?? '' },
@@ -522,6 +525,7 @@ function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, not
     portFiles: loaded.ports,
     notebook,
     ...(current ? { current } : {}),
+    ...(plan ? { plan } : {}),
   };
 }
 
@@ -571,7 +575,7 @@ async function load(project: number, moduleName: string): Promise<Loaded> {
     output: item.route.output,
     interfaces: interfacesNamedBy(item.route.input, item.route.output, item.projections),
   }]));
-  return { controllers, usecases, l4, models, ports, pages: pagesOf(controllers), routeActors, routeContracts };
+  return { controllers, usecases, l4, models, ports, pages: pagesOf(controllers), routeActors, routeContracts, inventory };
 }
 
 function pagesOf(controllers: readonly StageUsecaseSourceFile[]): string[] {

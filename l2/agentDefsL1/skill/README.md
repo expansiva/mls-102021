@@ -13,6 +13,7 @@ O caminho em vigor é `/rebuild` e `/stage`. O agente escreve os defs de um mód
 - o contrato do L2 (rotas, tipos de entrada e saída, atores, regras), na etapa 3, junto com o acesso (`access.defs.ts`) e as regras (`rules.defs.ts`);
 - o acesso de novo, na etapa 6;
 - na etapa 4, para cada corpo (`steps/stages/usecases/bodyPackage.ts`): o pedido original do módulo (`sourcePrompt` de `module.defs.ts`), a ontologia, `rules.defs.ts`, o acesso, cada jornada de `journeys/` (sem o índice) e `integration.defs.ts`. As cópias em `pipeline/`, `pool/` e `tobe/` não são lidas. Do contrato do L2 vêm, de cada rota que o caso serve, os atores, a entrada, a saída e as interfaces que as duas citam, com o comentário (`steps/inventory.ts`; as interfaces são juntadas por `interfacesNamedBy`, em `steps/routePackage.ts`);
+- nas etapas 3 e 4, quando o módulo o tem, o plano de backend aprovado (`steps/inventory.ts`): as operações de `backend.json` e as notas de `tobe_backend.json` (só lido). Na etapa 3, o pacote da rota leva as `operations` da tela (`web.<página>.*`) e, junto com elas, o `writes` do contrato; elas entram na assinatura de reaproveitamento, e a operação de tela sem rota em contrato vira uma linha nas `notes` da etapa. Na etapa 4, o pacote do corpo leva, depois de `integration`, `operations` (as das telas das rotas que o caso serve e as `event.*`) e `decisions` (as notas, menos as de uma operação que não foi mostrada), e o gate aceita os assuntos delas em `rules`. Sem `backend.json`, nada disso existe; `backend.json` ilegível faz a etapa falhar;
 - nas etapas 3 e 6, só para dizer o que não é gerado (`steps/stages/notCovered.ts`): `integration.defs.ts` e `workflows.defs.ts`;
 - no `/stage <m> newRelease`, o `l4diff.json` de `pool/l1/web` e o caderno do L1 (`steps/stages/newRelease.ts`). A etapa 3 também lê o `l4diff.json` quando precisa da revisão de base de uma rota já aceita (`steps/stages/endpoints/runEndpoints.ts`).
 
@@ -94,7 +95,7 @@ A etapa seguinte só começa com a anterior gravada e completa, e com o hash dos
 - **Não escreve o `.ts` ao lado do def** (o agentMaterializeL1). Se o def de entidade, porta, caso de uso, persistência ou montagem muda de conteúdo, o `.ts` desse caminho é apagado (`steps/stages/defWriter.ts`) para o materializador julgar de novo. A página de rotas não entra nessa lista: o materializador a refaz no passo `routes10`, pelo hash do def da rota, e o arquivo da página fica.
 - **Não implementa tela** (o L2).
 - **Não publica** o runtime. O `/publish` abaixo é o caminho anterior.
-- **Não lê** o plano do agentPlannerL1. Do `pool/l1` usa o `l4diff.json`.
+- **Não lê** os arquivos de trabalho do agentPlannerL1: do `pool/l1` usa só o `l4diff.json`. O plano aprovado que ele lê é o `backend.json` do L4 (item 1).
 
 ### Caminho anterior
 

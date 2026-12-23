@@ -1,6 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.ts" enhancement="_blank"/>
 
-import type { ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { pageOperations, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { entitiesOfRule } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/routeScope.js';
 import { sha256Hex } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import type { EndpointRoutePlan } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
@@ -112,7 +112,8 @@ export async function endpointSignature(route: EndpointRoutePlan, inventory: Mod
     rules,
     l4,
   };
-  return sha256Hex(stable(contract));
+  const operations = pageOperations(inventory, route.pageId);
+  return sha256Hex(stable(operations.length ? { ...contract, operations } : contract));
 }
 
 function routeInput(route: EndpointRoutePlan): string[] {

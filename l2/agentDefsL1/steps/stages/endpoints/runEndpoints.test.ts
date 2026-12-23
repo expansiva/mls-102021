@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
-import { inventoryFromFiles, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { inventoryFromFiles, planOfPages, readInventoryFromStor, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { BACKEND_PLAN_SCHEMA_VERSION, TOBE_PLAN_SCHEMA_VERSION } from '/_102035_/l2/solution/plan/types.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import { ENDPOINT_COST_LIMIT, joinStageEndpoints, runEndpointsStage3 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
@@ -839,3 +840,89 @@ function textOf(files: Record<string, StoredFile>, level: number, moduleName: st
   const file = files[fileKey({ project: PROJECT, level, folder: dir ? `${moduleName}/${dir}` : moduleName, shortName: base.slice(0, dot), extension: base.slice(dot) })];
   return file?.content ?? '';
 }
+
+function operation(operationId: string, does: string): Record<string, unknown> {
+  return { operationId, kind: 'do', basis: ['rules.codeUnique'], does, refuses: [{ when: 'the code is taken', says: 'Code already used.' }], reads: ['Bin'], writes: ['Bin'] };
+}
+
+function seedPlan(files: Record<string, StoredFile>, operations: Array<Record<string, unknown>>): void {
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'backend', extension: '.json' }, JSON.stringify({
+    schemaVersion: BACKEND_PLAN_SCHEMA_VERSION, moduleName: MODULE, operations, tables: [],
+  }));
+}
+
+/** The package of one route and the signature of its accepted row, through the hooks of the agent. */
+async function packAndSignature(files: Record<string, StoredFile>, routeId: string): Promise<{ pack: Record<string, unknown>; signature: string }> {
+  await recorded(files);
+  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  const agent = createAgent();
+  const ctx = context();
+  const fan = opened.step as mls.msg.AIAgentStep;
+  const child = childStep(fan, routeId);
+  const ready = await agent.beforePromptStep!(meta(), ctx, fan, child, 2, routeId);
+  const pack = JSON.parse((ready[0] as { humanPrompt?: string }).humanPrompt ?? '') as Record<string, unknown>;
+  await agent.afterPromptStep!(meta(), ctx, fan, withAnswer(child, answerFor(routeId)), 3);
+  await joinStageEndpoints(PROJECT, MODULE, 'task-1');
+  return { pack, signature: report(files).units.find(row => row.name === routeId)?.signature ?? '' };
+}
+
+async function worldWith(operations?: Array<Record<string, unknown>>): Promise<{ pack: Record<string, unknown>; signature: string }> {
+  const { files } = installStudio();
+  l4(files);
+  if (operations) seedPlan(files, operations);
+  return packAndSignature(files, `${MODULE}.bins.saveBin`);
+}
+
+test('d1_544 s1: the route package has the operations of its screen and the write; a module with no plan is as before', async () => {
+  const save = operation('web.bins.save', 'Saves the bin.');
+  const before = await worldWith();
+  assert.equal('operations' in before.pack, false);
+  assert.equal('writes' in (before.pack.contract as object), false);
+
+  const planned = await worldWith([operation('web.crates.open', 'Opens.'), save]);
+  assert.deepEqual(planned.pack.operations, [save]);
+  assert.equal((planned.pack.contract as { writes?: string }).writes, 'Bin.create');
+  assert.deepEqual(Object.keys(planned.pack).slice(3, 5), ['contract', 'operations']);
+  assert.notEqual(planned.signature, before.signature);
+
+  const otherScreen = await worldWith([operation('web.crates.open', 'Opens another way.'), save]);
+  assert.equal(otherScreen.signature, planned.signature, 'an operation of another screen is not in the key');
+  const sameScreen = await worldWith([operation('web.bins.save', 'Saves and prints the bin.')]);
+  assert.notEqual(sameScreen.signature, planned.signature);
+  const noneOfTheScreen = await worldWith([operation('web.crates.open', 'Opens.')]);
+  assert.equal(noneOfTheScreen.signature, before.signature);
+  assert.deepEqual(noneOfTheScreen.pack, before.pack);
+});
+
+test('d1_544 s1: stage 3 names the operations of a screen with no route, and a broken backend.json stops it', async () => {
+  const { files } = installStudio();
+  l4(files);
+  seedPlan(files, [operation('web.bins.save', 'Saves.'), operation('web.gone.close', 'Closes.'), operation('event.binFiled', 'Files.')]);
+  const result = await runEndpointsStage3({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  assert.deepEqual(result.notes, ['Approved operations with no route in the contracts of the module: web.gone.close.']);
+
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'backend', extension: '.json' }, '{ broken');
+  await assert.rejects(runEndpointsStage3({ project: PROJECT, moduleName: MODULE, unitsDone: [] }), /l4\/shelf\/backend\.json/u);
+});
+
+test('d1_544 s1: the plan is never read as empty from another project', async () => {
+  const { files } = installStudio();
+  l4(files);
+  (globalThis as unknown as { mls: { actualProject: number } }).mls.actualProject = 102098;
+  await assert.rejects(readInventoryFromStor(PROJECT, MODULE), /102099.*102098/u);
+});
+
+test('d1_544 s1: the notes of an operation left out do not come with the screen', async () => {
+  const { files } = installStudio();
+  l4(files);
+  seedPlan(files, [operation('web.bins.save', 'Saves.'), operation('web.crates.open', 'Opens.'), operation('event.binFiled', 'Files.')]);
+  assert.deepEqual((await readInventoryFromStor(PROJECT, MODULE)).plan?.notes, [], 'no tobe_backend.json');
+  const note = (subject: string, item?: string): Record<string, unknown> => ({ subject, ...(item ? { item } : {}) });
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'tobe_backend', extension: '.json' }, JSON.stringify({
+    schemaVersion: TOBE_PLAN_SCHEMA_VERSION, moduleName: MODULE, tasks: [],
+    notes: [note('mine', 'operation:web.bins.save'), note('other', 'operation:web.crates.open'), note('event', 'operation:event.binFiled'), note('table', 'table:Bin'), note('loose')],
+  }));
+  const plan = planOfPages(await readInventoryFromStor(PROJECT, MODULE), ['bins']);
+  assert.deepEqual(plan?.operations.map(item => item.operationId), ['web.bins.save', 'event.binFiled']);
+  assert.deepEqual(plan?.notes.map(item => item.subject), ['mine', 'event', 'table', 'loose']);
+});

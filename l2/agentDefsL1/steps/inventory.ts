@@ -2,6 +2,8 @@
 
 import { parseD2ContractV2 } from '/_102020_/l2/helpers/contractV2/render.js';
 import type { D2ContractV2Projection, D2ContractV2Route } from '/_102020_/l2/helpers/contractV2/types.js';
+import { readBackendPlan, readTobeBackendPlan } from '/_102035_/l2/solution/plan/files.js';
+import { planOperationItem, type PlanNote, type PlanOperation } from '/_102035_/l2/solution/plan/types.js';
 
 /** One `.defs.ts` already read. `path` is `l2/...` or `l4/...` inside the module project. */
 export interface DefsFile {
@@ -102,6 +104,13 @@ export interface ModuleInventory {
   entities: InventoryEntity[];
   /** d1_477 s1d: the derived fields a derived def declared a gap for. They are not names available to a route: the route that asks for one declares the lack. */
   derivedGaps?: Array<{ entityId: string; field: string }>;
+  /** The approved backend plan of the module (`backend.json`) and its notes (`tobe_backend.json`). Absent for a module with no `backend.json`. */
+  plan?: InventoryPlan;
+}
+
+export interface InventoryPlan {
+  operations: PlanOperation[];
+  notes: PlanNote[];
 }
 
 interface StorFile {
@@ -188,7 +197,42 @@ export async function readInventoryFromStor(project: number, moduleName: string)
   found.sort((a, b) => a.path.localeCompare(b.path, 'en'));
   const inventory = inventoryFromFiles(found);
   const derivedGaps = await readDerivedGaps(project, moduleName);
-  return derivedGaps.length ? { ...inventory, derivedGaps } : inventory;
+  const plan = await readPlanOfModule(project, moduleName);
+  return { ...inventory, ...(derivedGaps.length ? { derivedGaps } : {}), ...(plan ? { plan } : {}) };
+}
+
+/** A plan file that cannot be read throws, with its name. */
+async function readPlanOfModule(project: number, moduleName: string): Promise<InventoryPlan | undefined> {
+  // The readers of the plan only read the actual project: another one would come out as a module with no plan.
+  const actual = Number(mls.actualProject || 0);
+  if (actual !== project) throw new Error(`The backend plan of ${moduleName} cannot be read: the project asked is ${project} and the actual project is ${actual}.`);
+  const backend = await readBackendPlan(moduleName);
+  if (!backend) return undefined;
+  const tobe = await readTobeBackendPlan(moduleName);
+  return { operations: backend.operations, notes: tobe?.notes ?? [] };
+}
+
+/** The approved operations of a screen (`web.<pageId>.*`), in the order of the file. */
+export function pageOperations(inventory: ModuleInventory, pageId: string): PlanOperation[] {
+  return (inventory.plan?.operations ?? []).filter(operation => operation.operationId.startsWith(`web.${pageId}.`));
+}
+
+/** The ids of the screen operations whose screen has no route in any contract. */
+export function operationsWithoutRoute(inventory: ModuleInventory): string[] {
+  const pages = new Set(inventory.routes.map(route => route.pageId));
+  return (inventory.plan?.operations ?? [])
+    .map(operation => operation.operationId)
+    .filter(id => id.startsWith('web.') && !pages.has(id.split('.')[1] ?? ''));
+}
+
+/** The operations of these screens and of the events, and the notes, without those of an operation left out. */
+export function planOfPages(inventory: ModuleInventory, pageIds: readonly string[]): InventoryPlan | undefined {
+  if (!inventory.plan) return undefined;
+  const operations = inventory.plan.operations.filter(operation => operation.operationId.startsWith('event.')
+    || pageIds.some(pageId => operation.operationId.startsWith(`web.${pageId}.`)));
+  const shown = new Set(operations.map(operation => planOperationItem(operation.operationId)));
+  const notes = inventory.plan.notes.filter(note => !note.item?.startsWith(planOperationItem('')) || shown.has(note.item));
+  return { operations, notes };
 }
 
 /** The fields a derived def of the module answers with a gap (`layer_2_application/derived/<Entity>Derived.defs.ts`). */

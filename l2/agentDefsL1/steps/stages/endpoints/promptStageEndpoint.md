@@ -13,4 +13,6 @@ Each sentence of `needs`:
 
 Say what the route needs, even when you do not find it in the L4. Whether the L4 is enough is decided later, by who sees the whole module.
 
+When the package has `operations`, they are what the user approved for this screen, in the language of the user. Find the ones this route answers and leave the others out. Say in `needs`, in English, what they do and what they refuse. When one of them goes against the L4, say so in a sentence.
+
 Do not rename a slice. Do not write parameters, destinations, session paths, actors or paging.
