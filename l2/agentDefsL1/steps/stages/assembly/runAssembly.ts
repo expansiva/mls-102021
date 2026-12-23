@@ -2,6 +2,7 @@
 
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
+import { readNotCoveredNotes } from '/_102021_/l2/agentDefsL1/steps/stages/notCovered.js';
 import type { StageRunRequest, StageRunResult, StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { buildAssemblyDef, checkAssemblyDef, renderAssemblyDef, type AssemblyFacts } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
 
@@ -27,7 +28,7 @@ export async function runAssemblyStage6(request: StageRunRequest): Promise<Stage
   if (errors.length > 0) throw new Error(`assembly: ${errors.join('; ')}`);
   const content = renderAssemblyDef(project, def);
   const file: StageWrittenFile = { path: ASSEMBLY_FILE, content };
-  return { files: [file] };
+  return { files: [file], notes: await readNotCoveredNotes(moduleName) };
 }
 
 async function readFacts(project: number, moduleName: string): Promise<AssemblyFacts> {

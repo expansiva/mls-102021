@@ -9,6 +9,7 @@ import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult,
 import { portsForEntity, readStageFiles, scopeContract, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { buildEndpointRequests, type EndpointPlan, type EndpointRoutePlan } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
+import { readNotCoveredNotes } from '/_102021_/l2/agentDefsL1/steps/stages/notCovered.js';
 import {
   WRITE_ENDPOINT_NEEDS,
   WRITE_ENDPOINT_NEEDS_PARAMETERS,
@@ -185,6 +186,7 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
     files,
     units: loaded.plan.routes.map(route => route.routeId),
     finishedUnits: done,
+    notes: await readNotCoveredNotes(request.moduleName),
     ...(queue.length ? { modelStep: stageFan(prompt, PLAN_ID, queue, stageJoin(prompt, JOIN_ID, PLAN_ID)) } : {}),
   };
 }
