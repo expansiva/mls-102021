@@ -314,3 +314,113 @@ void test('when the functions cannot be generated, the catalog signature stays a
   }
   assert.match(warned[0], /catalog signatures for cityLibrary: buildStagePorts/);
 });
+
+/** A table with everything `unused` has to leave out, and a list function that takes no column. */
+const COPY = defs('ontology/Copy.defs.ts', {
+  entityId: 'Copy',
+  kind: 'entity',
+  class: 'core',
+  record: {
+    fields: {
+      id: { type: 'uuid', required: true, indexed: true, derived: true },
+      code: { type: 'string', required: true, indexed: true },
+      shelf: { type: 'string', indexed: true },
+      price: { type: 'money', indexed: true },
+      out: { type: 'boolean', indexed: true, derived: true },
+      loanId: { type: 'record', to: ['Loan'], indexed: true },
+      details: { type: 'object', fields: { colour: { type: 'string', indexed: true } } },
+    },
+  },
+  capabilities: {
+    'read.byId': 'Reads one copy.',
+    'locate.byColumn': 'Lists copies.',
+    'locate.byText': 'Finds a copy by its code.',
+    'listByForeignKey': 'Lists the copies of a loan.',
+  },
+});
+
+const COPY_ACCESS = defs('access.defs.ts', {
+  actors: [{ actorId: 'librarian' }, { actorId: 'manager' }],
+  grants: [
+    {
+      grantId: 'lend', actorRef: 'librarian', entityRefs: ['Copy', 'Reader'],
+      disclosure: { mode: 'fieldsOnly', deniedFields: ['Copy.price'] },
+    },
+    { grantId: 'keep', actorRef: 'manager', entityRefs: ['Copy'], disclosure: { mode: 'fullRecord' } },
+  ],
+});
+
+function see(id: string, from: string[], extra: Partial<P1Action> = {}): P1Action {
+  return { answerId: `web.loans.${id}`, actors: ['librarian'], kind: 'see', act: id, from, steps: [], informs: [], expects: '', ...extra };
+}
+
+/** `unused` of each action, by the last part of its `answerId`; null when the key is not there. */
+async function unusedOfActions(actions: P1Action[], change: (text: string) => string = text => text): Promise<Record<string, unknown>> {
+  install();
+  const sources = await loadP1PackageSources(MODULE);
+  const files = [
+    ...sources.files.filter(file => file.path !== 'access.defs.ts'),
+    { path: 'access.defs.ts', text: COPY_ACCESS },
+    { path: 'ontology/Copy.defs.ts', text: change(COPY) },
+  ].map(file => (file.path === 'ontology/Reader.defs.ts'
+    ? { ...file, text: file.text.replace('"locate.byName"', '"locate.byTag": "Finds readers of a group.",\n    "locate.byName"') }
+    : file));
+  const out = buildP1Package({ ...sources, files, actions });
+  const sent = JSON.parse(section(out, 'actions').replace('\n## actions\n', '')) as Array<P1Action & { unused?: unknown }>;
+  return Object.fromEntries(sent.map(action => [action.answerId.split('.').pop() as string, action.unused ?? null]));
+}
+
+void test('a reading list action is told what its function takes and it does not ask for', async () => {
+  const shelf = { informs: [{ what: 'The shelf', field: 'Copy.shelf', required: false }] };
+  const unused = await unusedOfActions([
+    see('list', ['Copy.locate.byColumn'], shelf),
+    see('manage', ['Copy.locate.byColumn'], { ...shelf, actors: ['manager'] }),
+    see('both', ['Copy.locate.byColumn'], { ...shelf, actors: ['manager', 'librarian'] }),
+  ]);
+
+  // Not `id`, not calculated, not inside `details`; `price` is denied to the librarian.
+  assert.deepEqual(unused.list, {
+    filters: ['Copy.code', 'Copy.loanId'],
+    order: ['Copy.code', 'Copy.shelf', 'Copy.loanId'],
+    search: true,
+  });
+  assert.deepEqual(unused.manage, {
+    filters: ['Copy.code', 'Copy.price', 'Copy.loanId'],
+    order: ['Copy.code', 'Copy.shelf', 'Copy.price', 'Copy.loanId'],
+    search: true,
+  });
+  assert.deepEqual(unused.both, unused.list);
+});
+
+void test('with nothing left, no generated function or no list, there is no unused', async () => {
+  const unused = await unusedOfActions([
+    see('search', ['Copy.locate.byText']),
+    see('byLoan', ['Copy.listByForeignKey']),
+    see('tagged', ['Reader.locate.byTag']),
+    see('named', ['Reader.locate.byName']),
+    see('open', ['Copy.read.byId']),
+    see('undeclared', ['Reader.locate.byColumn']),
+    see('write', ['Copy.locate.byColumn'], { kind: 'do' }),
+  ]);
+
+  assert.deepEqual(unused, {
+    search: null,
+    // No column to filter or order by; the text search of the entity is still not asked for.
+    byLoan: { search: true },
+    tagged: { search: true },
+    named: null,
+    open: null,
+    undeclared: null,
+    write: null,
+  });
+
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const refused = await unusedOfActions([see('list', ['Copy.locate.byColumn'])],
+      text => text.replace('"class": "core"', '"class": "derived"'));
+    assert.deepEqual(refused, { list: null });
+  } finally {
+    console.warn = warn;
+  }
+});

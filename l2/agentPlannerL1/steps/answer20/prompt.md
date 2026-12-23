@@ -34,7 +34,7 @@ Marks: `(no function: schemaConstraint)` and `(no function: runtimeService)` mea
 
 ## Offers
 
-`offers` tells the screen side what else this backend can do for this action that the action did not ask for: a text search, a filter and by which fields, an order, paging, a limit. Offer only what helps the person in this action, and only what a capability declared by the module, a field of the ontology and the platform sentences support; cite them in `basis`. `text` is one short sentence, with no technical name. A derived field, or a field the table does not index, is not a filter nor an order of the database. Never offer what would need a change in the L4. Most actions have nothing to offer: leave it out.
+`offers` tells the screen side what else this backend can do for this action that the action did not ask for: a text search, a filter and by which fields, an order, paging, a limit. Offer only what helps the person in this action, and only what a capability declared by the module, a field of the ontology and the platform sentences support; cite them in `basis`. `text` is one short sentence, with no technical name. A derived field, or a field the table does not index, is not a filter nor an order of the database. Never offer what would need a change in the L4. `unused` in an action is what the function it calls already takes and the action does not ask for: look at each one and offer the ones a person doing this would miss. Leave `offers` out when none of them helps.
 
 ## Extra sections of the request
 

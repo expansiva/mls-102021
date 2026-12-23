@@ -32,6 +32,13 @@ import { p1SiblingsText } from '/_102021_/l2/agentPlannerL1/steps/answer20/integ
  */
 export type P1Action = Omit<PlanAction, 'actionId'> & { answerId: string };
 
+/** What the functions a `see` action calls already take and it does not ask for, fields as `<Entity>.<field>`. */
+export interface P1Unused {
+  filters?: string[];
+  order?: string[];
+  search?: true;
+}
+
 export interface P1PackageFile {
   /** Path inside the module folder: `rules.defs.ts`, `ontology/Book.defs.ts`. */
   path: string;
@@ -53,6 +60,7 @@ type L4Section = typeof L4_SECTIONS[number];
 type Family = 'mdm' | 'tdm' | 'ddm';
 
 const CATALOGS = { mdm, tdm, ddm };
+const TEXT_SEARCH: readonly string[] = ['locate.byText', 'locate.byName'];
 /** The shape is the one the port emitter writes into every `Ports.ts`. */
 const SESSION_BLOCK = [
   '### session',
@@ -117,6 +125,14 @@ export function buildP1Package(input: P1PackageSources & { actions: readonly P1A
   const files = input.files
     .filter(file => sectionOf(file.path) !== null)
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const entities = ontologyOf(files);
+  const generated = entities.length ? generatedPorts(input, entities) : null;
+  const actions = generated && !('refused' in generated)
+    ? input.actions.map(action => {
+      const unused = unusedOf(files, generated.ports, action);
+      return unused ? { ...action, unused } : action;
+    })
+    : input.actions;
   const out: string[] = [];
   for (const section of L4_SECTIONS) {
     out.push(`## ${section}`);
@@ -125,9 +141,9 @@ export function buildP1Package(input: P1PackageSources & { actions: readonly P1A
     for (const file of own) out.push(`### ${file.path}\n${file.text}`);
   }
   out.push('## siblings', siblingsText({ ...input, files }));
-  out.push('## platform', platformText({ ...input, files }));
+  out.push('## platform', platformText(entities, generated));
   out.push('## screens', JSON.stringify(screensOf(input.frontend, input.actions), null, 2));
-  out.push('## actions', JSON.stringify(input.actions, null, 2));
+  out.push('## actions', JSON.stringify(actions, null, 2));
   return `${out.join('\n\n')}\n`;
 }
 
@@ -187,12 +203,10 @@ function siblingsText(input: P1PackageSources): string {
  * case, what a table filters and orders by, and the names alone of what no entity of the family declares.
  * The signature is the one of the function the L1 generates; when the module does not build, the catalog one.
  */
-function platformText(input: P1PackageSources): string {
+function platformText(entities: readonly P1PackageFile[], generated: GeneratedPorts | { refused: string } | null): string {
   const declared: Record<Family, Set<string>> = { mdm: new Set(), tdm: new Set(), ddm: new Set() };
   const families = new Set<Family>(['mdm', 'tdm']);
   const blocks: string[] = [];
-  const entities = ontologyOf(input.files);
-  const generated = entities.length ? generatedPorts(input, entities) : null;
   if (generated && 'refused' in generated) {
     blocks.push(`The functions of this module could not be generated, so the signatures below are the generic ones of the catalog. Cause: ${generated.refused}`);
   }
@@ -283,6 +297,74 @@ function generatedLine(generated: GeneratedPorts, family: Family, entityId: stri
   return `- ${id}${signature}: ${sentence}${mark}`;
 }
 
+/**
+ * Read from the generated functions, never from a list written by hand: of the columns a list function
+ * filters and orders by, the stored ones of the record (not `id`, not calculated, not inside `details`)
+ * that the access shows to every actor of the action. Undefined when there is nothing left.
+ */
+function unusedOf(files: readonly P1PackageFile[], ports: GeneratedPorts['ports'], action: P1Action): P1Unused | undefined {
+  if (action.kind !== 'see') return undefined;
+  const grants = rows(artifactOf(files, 'access.defs.ts').grants);
+  const informed = new Set(action.informs.map(item => item.field));
+  const filters = new Set<string>();
+  const order = new Set<string>();
+  let search = false;
+  for (const ref of action.from) {
+    const [entityId, ...rest] = ref.split('.');
+    const capability = rest.join('.');
+    if (!capability.startsWith('locate.') && capability !== 'listByForeignKey') continue;
+    const functions = ports.get(entityId)?.functions ?? [];
+    const fn = functions.find(item => item.capability === capability);
+    const file = files.find(item => item.path === `ontology/${entityId}.defs.ts`);
+    if (!fn || !file) continue;
+    if (functions.some(item => TEXT_SEARCH.includes(item.capability))
+      && !action.from.some(from => TEXT_SEARCH.some(id => from === `${entityId}.${id}`))) search = true;
+    const fields = record(record(parseDefs(file).record).fields);
+    // A path under `details` is not a key of `fields`.
+    const offered = (name: string) => name !== 'id' && !!fields[name] && record(fields[name]).derived !== true
+      && action.actors.every(actor => grants.some(grant => grant.actorRef === actor
+        && strings(grant.entityRefs).includes(entityId) && showsField(grant, `${entityId}.${name}`)));
+    for (const name of whereColumns(fn.params)) {
+      if (offered(name) && !informed.has(`${entityId}.${name}`)) filters.add(`${entityId}.${name}`);
+    }
+    for (const name of orderColumns(fn.params)) {
+      if (offered(name)) order.add(`${entityId}.${name}`);
+    }
+  }
+  if (!filters.size && !order.size && !search) return undefined;
+  return {
+    ...(filters.size ? { filters: [...filters] } : {}),
+    ...(order.size ? { order: [...order] } : {}),
+    ...(search ? { search: true as const } : {}),
+  };
+}
+
+/** The keys of `where: { a?: T; "b.c"?: U }`. */
+function whereColumns(params: readonly PortParam[]): string[] {
+  const type = params.find(item => item.name === 'where')?.type ?? '';
+  return [...type.matchAll(/[{;] "?([\w$.]+)"?\?:/gu)].map(match => match[1]);
+}
+
+/** The names in `orderBy: { field: "a" | "b"; direction: … }`. */
+function orderColumns(params: readonly PortParam[]): string[] {
+  const type = params.find(item => item.name === 'orderBy')?.type ?? '';
+  const union = /field: ([^;]+);/u.exec(type)?.[1] ?? '';
+  return [...union.matchAll(/"([^"]+)"/gu)].map(match => match[1]);
+}
+
+/**
+ * Whether one grant shows the path, as the plan check of mls-102035 reads it (it does not export that).
+ * An aggregate lists no record, so it shows none.
+ */
+function showsField(grant: Record<string, unknown>, path: string): boolean {
+  const disclosure = record(grant.disclosure);
+  const covers = (item: string) => item === path || path.startsWith(`${item}.`);
+  if (strings(disclosure.deniedFields).some(covers)) return false;
+  if (disclosure.mode !== 'fieldsOnly' && disclosure.mode !== 'summaryOnly') return disclosure.mode === 'fullRecord';
+  const allowed = strings(disclosure.allowedFields);
+  return !allowed.length || allowed.some(covers);
+}
+
 /** Same reading as the port build of agentDefsL1, which does not export it. */
 function familyOf(entity: Record<string, unknown>): Family {
   const source = text(entity.source);
@@ -341,6 +423,10 @@ function record(value: unknown): Record<string, unknown> {
 
 function rows(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.map(record) : [];
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(text) : [];
 }
 
 function text(value: unknown): string {

@@ -1,5 +1,13 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_534 s6, commit C)
+
+- Package: a `see` action that calls a list function gets `unused`, by code:
+  the filters, the order and the text search the generated function already
+  takes and the action does not ask for. Only stored fields of the record that
+  the access shows to the actor.
+- `prompt.md`: the model looks at each item of `unused` when it offers.
+
 ## 2026-12-23 (d1_534 s6, commit B)
 
 - `prompt.md`: before answering an action that writes, look for what the L4
