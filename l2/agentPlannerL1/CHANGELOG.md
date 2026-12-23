@@ -1,5 +1,12 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_534 s6, commit B)
+
+- `prompt.md`: before answering an action that writes, look for what the L4
+  leaves open, decide it and answer `canIf` with owner `l4`. The text of a
+  condition is in plain words for the owner of the business; the places go in
+  `basis`.
+
 ## 2026-12-23 (d1_534 s6, commit A)
 
 - A field address written as the ontology file nests it
