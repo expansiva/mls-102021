@@ -6,8 +6,6 @@
  */
 
 import { extractNs4ClassicJsonObject } from '/_102035_/l2/solution/helpers/ns4ClassicDefs.js';
-import { readBackendPlan, readTobeBackendPlan } from '/_102035_/l2/solution/plan/files.js';
-import { effectiveBackend } from '/_102035_/l2/solution/plan/marks.js';
 import type { Ns5IntegrationArtifact } from '/_102035_/l2/solution/types.js';
 import { loadP1PackageSources, p1Actions, type P1PackageFile } from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
 
@@ -19,22 +17,19 @@ export type NotCoveredKind = typeof KINDS[number];
 export interface NotCoveredRow {
   kind: NotCoveredKind;
   id: string;
-  /** The description of the L4; empty when an answer names what the L4 no longer has. */
+  /** The description of the L4. */
   what: string;
 }
 
 /**
- * `answers` are those of the backend plan, or null when the module has no `tobe_backend.json`: then the
- * L4 alone says the arrivals and the process work. A published event is not listed: it is generated.
+ * Always from the L4, never from the backend plan: an action the plan left with no answer is still not
+ * generated. A published event is not listed: it is generated.
  */
-export function notCovered(files: readonly P1PackageFile[], answers: readonly { answerId: string }[] | null): NotCoveredRow[] {
-  const actions = p1Actions(files, []);
-  const described = new Map(actions.map(action => [action.answerId, action.act]));
+export function notCovered(files: readonly P1PackageFile[]): NotCoveredRow[] {
   const rows: NotCoveredRow[] = [];
-  for (const { answerId } of answers ?? actions) {
+  for (const { answerId, act } of p1Actions(files, [])) {
     const named = /^(arrival|process)\.(.+)$/u.exec(answerId);
-    if (!named) continue;
-    rows.push({ kind: named[1] as 'arrival' | 'process', id: named[2], what: described.get(answerId) ?? '' });
+    if (named) rows.push({ kind: named[1] as 'arrival' | 'process', id: named[2], what: act });
   }
   const file = files.find(item => item.path === 'integration.defs.ts');
   if (!file) return rows;
@@ -58,10 +53,8 @@ export function notCoveredNotes(rows: readonly NotCoveredRow[]): string[] {
 /** The notes of a stage. It never stops the stage: when the list cannot be made, the note says why. */
 export async function readNotCoveredNotes(moduleName: string): Promise<string[]> {
   try {
-    const [sources, tobe] = await Promise.all([loadP1PackageSources(moduleName), readTobeBackendPlan(moduleName)]);
-    // `tobe_backend.json` holds only what differs from `backend.json`: the answers are the two together.
-    const answers = tobe ? effectiveBackend(await readBackendPlan(moduleName), tobe).answers : null;
-    return notCoveredNotes(notCovered(sources.files, answers));
+    const sources = await loadP1PackageSources(moduleName);
+    return notCoveredNotes(notCovered(sources.files));
   } catch (error) {
     const cause = error instanceof Error ? error.message : String(error);
     console.warn(`agentDefsL1 ${moduleName}: the list of what is not generated: ${cause}`);
