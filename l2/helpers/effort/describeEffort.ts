@@ -1523,7 +1523,7 @@ const LADDER = [
   'Nothing on the backend only for a rule about display alone; then say why in reason.',
 ].join('\n');
 
-/** Pure. A prompt only for `rule added`; every other item is null and `describeEffort` answers it. Null when an L2 contract route already cites the rule. */
+/** Pure. A prompt only for `rule added`; every other item is null and `describeEffort` answers it. Null when an L2 contract route already cites the rule, or when the defs have no usecase to choose from. */
 export function effortPromptFrom(
   input: EffortInput,
   defs: Record<string, string>,
@@ -1532,6 +1532,7 @@ export function effortPromptFrom(
   if (input.item.kind !== 'rule' || input.item.op !== 'added') return null;
   if (pagesCitingRule(contracts, ruleIdOf(input.item)).length > 0) return null;
   const units = catalogOf(defs);
+  if (!units.some(unit => unit.kind === 'usecase')) return null;
   const rule = rulePhrase(input.item);
   const body = units.flatMap(unit => unit.lines);
   const prompt = [

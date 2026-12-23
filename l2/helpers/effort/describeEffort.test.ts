@@ -1627,3 +1627,59 @@ function outboundLine(op: L4DiffItem['op'], before: unknown, after: unknown): L4
 function inputOf(item: L4DiffItem): EffortInput {
   return input(item, 'stock');
 }
+
+const OFICINA_ENTITY_PATH = 'l1/oficina/layer_1_domain/entities/ordem.defs.ts';
+const OFICINA_USECASE_PATH = 'l1/oficina/layer_2_application/usecases/abrirOrdem.defs.ts';
+const OFICINA_RULE = addedRule('prazoInformado', 'Toda ordem tem um prazo.');
+const OFICINA_INPUT: EffortInput = { ...OFICINA_RULE, module: 'oficina' };
+const OFICINA_ENTITY = { [OFICINA_ENTITY_PATH]: defOf('domainEntity', { entityId: 'Ordem', invariants: ['prazo'] }) };
+
+async function describeInLayer(defs: Record<string, string>): Promise<Awaited<ReturnType<typeof describeEffort>>> {
+  const files = Object.fromEntries(Object.entries(defs).map(([path, source]) => {
+    const parts = path.split('/').slice(1);
+    const shortName = parts.pop()!.replace('.defs.ts', '');
+    return [path, { project: 102047, level: 1, folder: parts.join('/'), shortName, extension: '.defs.ts', getContent: async () => source }];
+  }));
+  const previous = (globalThis as { mls?: unknown }).mls;
+  (globalThis as { mls?: unknown }).mls = { actualProject: 102047, stor: { files } };
+  const info = mock.method(console, 'info', () => undefined);
+  try {
+    return await describeEffort(OFICINA_INPUT);
+  } finally {
+    info.mock.restore();
+    (globalThis as { mls?: unknown }).mls = previous;
+  }
+}
+
+function assertComputedWithoutUnits(answer: Awaited<ReturnType<typeof describeEffort>>): void {
+  assert.equal(answer.status, 'computed');
+  assert.deepEqual([answer.materialize, answer.regenerateDefs, answer.create, answer.remove], [[], [], [], []]);
+}
+
+void test('d1_539: regra nova com a camada vazia não pede o modelo', async () => {
+  assert.equal(effortPromptFrom(OFICINA_INPUT, {}), null);
+  assertComputedWithoutUnits(await describeInLayer({}));
+});
+
+void test('d1_539: regra nova com entidade e sem caso de uso não pede o modelo', async () => {
+  assert.equal(effortPromptFrom(OFICINA_INPUT, OFICINA_ENTITY), null);
+  assertComputedWithoutUnits(await describeInLayer(OFICINA_ENTITY));
+});
+
+void test('d1_539: com caso de uso o pedido não muda', () => {
+  const request = effortPromptFrom(OFICINA_INPUT, {
+    ...OFICINA_ENTITY,
+    [OFICINA_USECASE_PATH]: defOf('usecase', { usecaseId: 'abrirOrdem', entityId: 'Ordem', operation: 'create' }),
+  });
+  assert.ok(request);
+  assert.equal(request.prompt, [
+    'Rule prazoInformado: Toda ordem tem um prazo.',
+    'Units:',
+    'entity ordem invariants=["prazo"]',
+    'usecase abrirOrdem entity=Ordem operation=create rules=[]',
+    "A rule about data that an operation writes is guaranteed in that operation's usecase: pick it (existing). The requests that call it follow.",
+    'New routes or usecases are not chosen here: they come from the page contract.',
+    'Nothing on the backend only for a rule about display alone; then say why in reason.',
+  ].join('\n'));
+  assert.equal(JSON.stringify(request.schema), '{"type":"object","additionalProperties":false,"required":["existing","reason"],"properties":{"existing":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["usecase"],"properties":{"usecase":{"type":"string","enum":["abrirOrdem"]}}}},"reason":{"type":"string"}}}');
+});
