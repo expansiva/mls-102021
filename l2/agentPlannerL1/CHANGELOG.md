@@ -1,5 +1,16 @@
 # agentPlannerL1
 
+## 2026-12-22 (d1_534 s4)
+
+- `answer20` is tied to the plan files of the L4: `planFiles.ts` reads the whole
+  plan of screens, the previous answers, the L4 and, from the second round on,
+  the file the step received; it writes `tobe_backend.json` and, last,
+  `pool/l1/answer20/round-<n>.json`. An action left with no answer keeps its
+  ready one.
+- `agentP1Answer.ts` puts the step on the dispatch table and loads it on first
+  use, so the static graph of the agent does not grow. The step refuses a
+  prompt without `l4Files: true`. `entry10` and `plan20` are unchanged.
+
 ## 2026-12-22 (d1_534 s1b and s2)
 
 - `answer20` answers: tool `submitP1Answers` (`answer.ts`), `prompt.md` and

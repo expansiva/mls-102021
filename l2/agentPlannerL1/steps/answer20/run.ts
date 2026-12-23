@@ -435,7 +435,9 @@ function parseArgs(value: unknown): PlanStepArgs {
   const raw: unknown = JSON.parse(String(value || '{}'));
   const moduleName = isRecord(raw) && typeof raw.moduleName === 'string' ? raw.moduleName.trim() : '';
   const round = isRecord(raw) && typeof raw.round === 'number' && Number.isInteger(raw.round) ? raw.round : 0;
-  if (!isRecord(raw) || !moduleName || round < 1) throw new Error('answer20 needs moduleName and round.');
+  if (!isRecord(raw) || raw.l4Files !== true || !moduleName || round < 1) {
+    throw new Error('answer20 only runs for agentPlannerL4 /l4files: the step needs { moduleName, l4Files: true, round, file }.');
+  }
   // The canonical root, so a `/candidate` of an earlier task does not receive the draft.
   applyP1CandidateRoot(moduleName, '');
   const file = typeof raw.file === 'string' ? raw.file : '';

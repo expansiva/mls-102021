@@ -35,7 +35,7 @@ Depois de entregar o plano, **apaga** da caixa `pool/l1` as mensagens que leu na
 
 `skills/architecture.md` entra no prompt dessa chamada (`steps/plan20/agentP1Plan.ts`).
 
-**`steps/answer20` (em construção; nenhum passo o cria ainda).** É o caminho dos arquivos do plano no L4, em que o modelo responde a cada ação (`can`, `canIf` ou `cannot`). Está em `P1_STEP_IDS` e fora de `P1_FLOW_STEP_IDS`: o comando de hoje continua montando só `entry10` e `plan20`. Falta ligar a leitura e a gravação dos arquivos (`registerP1AnswerStep` recebe as duas, e a conferência do `mls-102035` junto com a leitura).
+**`steps/answer20` (quem o cria é o `agentPlannerL4 /l4files`).** É o caminho dos arquivos do plano no L4, em que o modelo responde a cada ação (`can`, `canIf` ou `cannot`). Está em `P1_STEP_IDS` e fora de `P1_FLOW_STEP_IDS`: o comando de hoje continua montando só `entry10` e `plan20`. O passo recebe `{ moduleName, l4Files: true, round, file }`, com `planId` `answer20`, `answer20-2` ou `answer20-3`, e não usa a mensagem do pool nem o `pipeline.json`. Sem `l4Files: true`, recusa. É carregado só quando é despachado, para ficar fora do grafo estático do agente.
 
 | arquivo | o que faz |
 |---|---|
@@ -43,6 +43,14 @@ Depois de entregar o plano, **apaga** da caixa `pool/l1` as mensagens que leu na
 | `answer.ts` | a ferramenta `submitP1Answers` e a leitura da resposta; `kind` é posto pelo código |
 | `prompt.md` | o que se pede ao modelo (`reasoning`, esforço alto) |
 | `run.ts` | uma volta: a chamada, as correções, a segunda pergunta do `cannot` e o que se entrega |
+| `planFiles.ts` | o que a volta lê e o que grava |
+| `agentP1Answer.ts` | põe o passo no despacho e carrega os outros no primeiro uso |
+
+O que uma volta lê e grava:
+
+- **Lê** o L4 do módulo; as telas do plano inteiro (`frontend.json` com o `tobe_frontend.json` por cima); as respostas de antes (`backend.json` com o `tobe_backend.json` por cima); e, na 2ª e na 3ª volta, o arquivo que veio em `file`, relativo a `l4/<mod>/pool/`, com `changed` e `replies`. Sem um dos dois, é erro com o nome do arquivo. Sem nenhuma tela planejada nem pronta, é erro: senão toda resposta pronta seria retirada.
+- **Conferência:** `checkBackendPlan` do `mls-102035`, sobre as telas e o L4. O que ela recusa volta ao modelo como veio.
+- **Grava** `l4/<mod>/tobe_backend.json`, marcado pelo plano inteiro contra o `backend.json`, e, por último, `pool/l1/answer20/round-<n>.json`, que diz que a volta acabou. Os dois saem também quando sobra ação sem resposta ou a chamada falha de vez; o motivo vai em `warnings`. Falha não retira resposta pronta. `tables` são as entidades do L4 com `storage.target` `moduleDatabase`.
 
 O que o pacote leva:
 
