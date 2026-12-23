@@ -1,5 +1,19 @@
 # agentPlannerL1
 
+## 2026-12-22 (d1_534 s1b and s2)
+
+- `answer20` answers: tool `submitP1Answers` (`answer.ts`), `prompt.md` and
+  `run.ts` (one round: the call, up to two corrections, a second question for
+  each `cannot`, doubts, and the rounds after the first). `answer20` is in
+  `P1_STEP_IDS`, outside the flow; no step creates it yet. The types come from
+  `mls-102035` (`answer20/types.ts` is gone). `ownerStepId` also takes
+  `<step>-<round>-done` as a done anchor.
+- Package: the signature of a capability is the one of the generated port
+  function (catalog one, with a line saying why, when the module does not
+  build); process functions without `receives` are actions; the place of a
+  process task is `workflows.<processId>.<taskId>`; a file that cannot be read
+  says why.
+
 ## 2026-12-22 (d1_534 s1)
 
 - New `steps/answer20/package.ts`: the text answer20 hands to the model (the

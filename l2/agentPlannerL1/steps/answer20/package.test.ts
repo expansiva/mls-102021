@@ -8,8 +8,8 @@ import {
   buildP1Package,
   loadP1PackageSources,
   p1Actions,
+  type P1Action,
 } from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
-import type { P1Action } from '/_102021_/l2/agentPlannerL1/steps/answer20/types.js';
 
 const PROJECT = 109999;
 const MODULE = 'cityLibrary';
@@ -31,9 +31,20 @@ const L4: Record<string, string> = {
     entityId: 'Loan',
     kind: 'entity',
     class: 'core',
+    record: {
+      fields: {
+        id: { type: 'uuid', required: true, filledBy: 'system' },
+        readerId: { type: 'record', to: ['Reader'], required: true, indexed: true },
+        dueDate: { type: 'date', required: true, indexed: true },
+        note: { type: 'string' },
+        lateDays: { type: 'integer', derived: true },
+      },
+    },
     capabilities: {
       'read.byId': 'Reads one loan.',
       'locate.byColumn': 'Lists loans by reader.',
+      'read.mdmRecord': 'Reads the reader of a loan.',
+      'transaction': 'Lends and counts in one write.',
       'cityLibrary.printSlip': 'Prints the slip of a loan.',
     },
   }),
@@ -42,6 +53,15 @@ const L4: Record<string, string> = {
     kind: 'role',
     subtype: 'Person',
     source: '/_102034_/l4/ontology/mdm.defs.ts',
+    record: {
+      fields: {
+        id: { type: 'uuid', required: true, filledBy: 'system' },
+        details: {
+          type: 'object',
+          fields: { identification: { type: 'object', fields: { name: { type: 'string', required: true } } } },
+        },
+      },
+    },
     capabilities: { 'locate.byName': 'Finds a reader by name.' },
   }),
   'rules.defs.ts': defs('rules.defs.ts', { rules: [{ ruleId: 'threeBooksAtMost', text: 'A reader holds three books at most.' }] }),
@@ -55,6 +75,10 @@ const L4: Record<string, string> = {
         { taskId: 'draftNotice', kind: 'llm', description: 'Writes the notice.' },
         { taskId: 'pause', kind: 'wait', description: 'Waits a week.' },
         { taskId: 'weeklyCheck', kind: 'alert', description: 'Check the late list every week.' },
+      ],
+      functions: [
+        { functionId: 'countLate', description: 'Counts the late loans of a reader.' },
+        { functionId: 'takeBack', receives: 'kiosk.returnBook', description: 'Takes a book back from the kiosk.' },
       ],
     }],
   }),
@@ -175,9 +199,13 @@ void test('a declared capability has sentence and signature; an undeclared one o
   const platform = section(await packageOfModule(), 'platform', 'screens');
 
   assert.match(platform, /### Loan \(tdm\)\n- read\.byId\(id: string\) -> Row \| null: Reads one row/);
-  assert.match(platform, /- locate\.byColumn\(where: Where, orderBy\?: OrderBy, limit\?: number = 20, offset\?: number\) -> .*: Lists rows filtered by equality on indexed columns/);
-  assert.match(platform, /- cityLibrary\.printSlip: not in the platform catalog/);
+  // The signature is the one of the generated function: what it filters and orders by is named.
+  assert.match(platform, /- locate\.byColumn\(where: \{ readerId\?: string; dueDate\?: string \}, orderBy\?: \{ field: "readerId" \| "dueDate"; direction: "asc" \| "desc" \}, limit\?: number = 20, offset\?: number\) -> .*: Lists rows filtered by equality on indexed columns/);
+  assert.match(platform, /- read\.mdmRecord\(\) -> null: .* \[the L4 does not state: mdmFk\]/);
+  assert.match(platform, /- transaction \(no function: runtimeService\): /);
+  assert.match(platform, /- cityLibrary\.printSlip \(no function: notInCatalog\): not in the platform catalog/);
   assert.match(platform, /### Reader \(mdm\)\n- locate\.byName\(name: string\) -> Row\[\]: Finds records whose name/);
+  assert.doesNotMatch(platform, /could not be generated/);
 
   assert.ok(platform.includes(`- details: ${tdm.storage.details}`));
   assert.ok(platform.includes(`- indexes: ${tdm.storage.indexes}`));
@@ -219,7 +247,18 @@ void test('the actions are the received ones and the ones with no screen that th
     ['process.lateReturn.markLate', 'do'],
     ['process.lateReturn.draftNotice', 'do'],
     ['process.lateReturn.weeklyCheck', 'do'],
+    // A function is backend work too; the one that `receives` is already the arrival of the kiosk.
+    ['process.lateReturn.countLate', 'do'],
   ]);
+  assert.deepEqual(
+    actions.filter(action => action.answerId.startsWith('process.')).map(action => action.from),
+    [
+      ['workflows.lateReturn.markLate'],
+      ['workflows.lateReturn.draftNotice'],
+      ['workflows.lateReturn.weeklyCheck'],
+      ['workflows.lateReturn.countLate'],
+    ],
+  );
   for (const action of actions.slice(1)) assert.deepEqual(action.actors, []);
   assert.deepEqual(actions[2], {
     answerId: 'event.loanOpened', actors: [], kind: 'do', act: 'Publishes the loan.',
@@ -234,5 +273,26 @@ void test('the screens follow the actions of the call, and a broken L4 file is n
   assert.match(section(alone, 'screens', 'actions'), /\[\]/);
 
   const broken = sources.files.map(file => (file.path === 'integration.defs.ts' ? { ...file, text: 'export const x = {' } : file));
-  assert.throws(() => p1Actions(broken, RECEIVED), /cannot read integration\.defs\.ts/);
+  assert.throws(() => p1Actions(broken, RECEIVED), /cannot read integration\.defs\.ts: .+/);
+});
+
+void test('when the functions cannot be generated, the catalog signature stays and a line says why', async () => {
+  install();
+  const sources = await loadP1PackageSources(MODULE);
+  // A table of the module in a family stages 1 and 2 do not take.
+  const files = sources.files.map(file => (file.path === 'ontology/Loan.defs.ts'
+    ? { ...file, text: file.text.replace('"class": "core"', '"class": "derived"') }
+    : file));
+  const warned: string[] = [];
+  const warn = console.warn;
+  console.warn = (message: string) => { warned.push(message); };
+  try {
+    const platform = section(buildP1Package({ ...sources, files, actions: RECEIVED }), 'platform', 'screens');
+    assert.match(platform, /could not be generated, so the signatures below are the generic ones of the catalog\. Cause: buildStagePorts: Loan family is ddm/);
+    assert.match(platform, /- locate\.byName\(name: string\) -> Row\[\]: /);
+    assert.doesNotMatch(platform, /no function:/);
+  } finally {
+    console.warn = warn;
+  }
+  assert.match(warned[0], /catalog signatures for cityLibrary: buildStagePorts/);
 });

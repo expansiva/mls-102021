@@ -35,14 +35,30 @@ Depois de entregar o plano, **apaga** da caixa `pool/l1` as mensagens que leu na
 
 `skills/architecture.md` entra no prompt dessa chamada (`steps/plan20/agentP1Plan.ts`).
 
-**`steps/answer20` (em construção; nenhum passo o chama ainda).** É o caminho dos arquivos do plano no L4, em que o modelo responde a cada ação. Por enquanto existe só o pacote que o modelo vai receber (`steps/answer20/package.ts`), montado por código:
+**`steps/answer20` (em construção; nenhum passo o cria ainda).** É o caminho dos arquivos do plano no L4, em que o modelo responde a cada ação (`can`, `canIf` ou `cannot`). Está em `P1_STEP_IDS` e fora de `P1_FLOW_STEP_IDS`: o comando de hoje continua montando só `entry10` e `plan20`. Falta ligar a leitura e a gravação dos arquivos (`registerP1AnswerStep` recebe as duas, e a conferência do `mls-102035` junto com a leitura).
+
+| arquivo | o que faz |
+|---|---|
+| `package.ts` | monta, por código, o texto que o modelo recebe |
+| `answer.ts` | a ferramenta `submitP1Answers` e a leitura da resposta; `kind` é posto pelo código |
+| `prompt.md` | o que se pede ao modelo (`reasoning`, esforço alto) |
+| `run.ts` | uma volta: a chamada, as correções, a segunda pergunta do `cannot` e o que se entrega |
+
+O que o pacote leva:
 
 | seção do pacote | o que leva |
 |---|---|
 | `module`, `journeys`, `ontology`, `rules`, `access`, `workflows`, `integration` | os `.defs.ts` inteiros da raiz do módulo, de `ontology/` e de `journeys/`; `improve.defs.ts`, `pool`, `pipeline` e `tobe` ficam fora |
-| `platform` | por entidade, frase e assinatura de cada capacidade declarada; o que se filtra e se ordena numa tabela; só o nome do que o módulo não declara |
+| `platform` | por entidade, frase e assinatura de cada capacidade declarada; a assinatura é a da função que o L1 gera (etapas 1 e 2 do agentDefsL1, em memória, sem gravar). Se o módulo não passa nelas, fica a assinatura do catálogo e uma linha diz a causa. O que se filtra e se ordena numa tabela; só o nome do que o módulo não declara |
 | `screens` | `label`, `description`, `actors` e `shows` das telas do `tobe_frontend.json` que têm ação a responder |
-| `actions` | as ações das telas, mais as sem tela que o código tira da integração (chegadas, eventos) e dos processos (tarefas que não são de pessoa nem de espera) |
+| `actions` | as ações das telas, mais as sem tela que o código tira da integração (chegadas, eventos) e dos processos (tarefas que não são de pessoa nem de espera, e funções sem `receives`) |
+
+Uma volta (`answer20`, `answer20-2`, `answer20-3`; quem conta é quem cria o passo):
+
+- A 1ª pergunta tudo. Da 2ª em diante: o que veio em `changed` (como novo, sem a resposta anterior), o que estava em aberto (`cannot`, ou `canIf` de `screen`) e tem `reply` (vai com a resposta anterior), e o que ainda não tem resposta. As outras ficam como estão; a resposta de ação que saiu do plano sai.
+- Resposta recusada (pela leitura ou pela conferência) volta sozinha, com o motivo, até duas vezes. Depois fica sem resposta, e a anterior, se existe, permanece. As outras seguem.
+- Cada `cannot` é perguntado de novo, sozinho, só com o lugar mais próximo que ele citou e a frase da plataforma. Iguais: vale. Diferentes: dúvida, e a resposta fica `cannot` com as duas razões.
+- Uma chamada por vez, em passos filhos (`…-repair-N`, `…-recheck-N`, `…-transport-N`). O estado entre elas é `pool/l1/answer20-draft.json`. Chamada que não volta é tentada mais uma vez.
 
 ## 4. O que não faz
 

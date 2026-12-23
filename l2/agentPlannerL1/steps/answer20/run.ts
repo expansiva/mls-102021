@@ -1,0 +1,531 @@
+/// <mls fileReference="_102021_/l2/agentPlannerL1/steps/answer20/run.ts" enhancement="_blank"/>
+
+/**
+ * One round of answer20: the call for the open actions, up to two corrections of what is refused, and a
+ * second question for each `cannot`, one call at a time. The state between calls is
+ * `pool/l1/answer20-draft.json`. Who counts the rounds is the caller; loading and delivering are its ports.
+ */
+
+import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { readJson, writeJson } from '/_102035_/l2/solution/fs.js';
+import type {
+  PlanAnswer,
+  PlanDoubt,
+  PlanReply,
+  PlanStepArgs,
+  PlanWarning,
+} from '/_102035_/l2/solution/plan/types.js';
+import { applyP1CandidateRoot, p1DraftFile, readP1AgentText } from '/_102021_/l2/agentPlannerL1/helpers/p1Core.js';
+import { P1_STEP_HOOKS, updateStatus } from '/_102021_/l2/agentPlannerL1/helpers/p1Dispatch.js';
+import { requireP1SystemPrompt } from '/_102021_/l2/agentPlannerL1/helpers/p1Alias.js';
+import {
+  buildP1AnswersTool,
+  readP1Answers,
+  type P1AnswerCheck,
+  type P1Unanswered,
+} from '/_102021_/l2/agentPlannerL1/steps/answer20/answer.js';
+import {
+  buildP1Package,
+  p1Actions,
+  p1CapabilitySentence,
+  type P1Action,
+  type P1PackageSources,
+} from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
+import { unwrapP1ArtifactPayload } from '/_102021_/l2/agentPlannerL1/steps/plan20/contracts.js';
+
+const MAX_REPAIRS = 2;
+const MAX_TRANSPORT_RETRIES = 1;
+/** A place of the L4, in the form of `basis`. */
+const L4_PLACE = /^(journeys|ontology|rules|access|workflows|integration)\.\S+$/u;
+
+export interface P1AnswerInput {
+  sources: P1PackageSources;
+  /** Screen actions of the whole plan, the ready pages included. */
+  screens: P1Action[];
+  /** Answers kept from before this round; on the first one, the ready ones, if any. */
+  previous: PlanAnswer[];
+  /** `answerId` of the new or changed actions (second round on). */
+  changed: string[];
+  /** What the screen side said about the open answers (second round on). */
+  replies: PlanReply[];
+  /** The check of `mls-102035` over the pages and the L4 of this module. */
+  check: P1AnswerCheck;
+}
+
+export interface P1RoundResult {
+  round: number;
+  /** Every answer of the plan, the ones kept from before included. */
+  answers: PlanAnswer[];
+  /** Answered in this round. */
+  answered: string[];
+  /** Kept answers whose action is no longer in the plan. */
+  removed: string[];
+  unanswered: P1Unanswered[];
+  doubts: PlanDoubt[];
+  warnings: PlanWarning[];
+}
+
+export interface P1AnswerPorts {
+  load(args: PlanStepArgs): Promise<P1AnswerInput>;
+  /** Writes what the round decided and returns the paths written. */
+  deliver(args: PlanStepArgs, result: P1RoundResult): Promise<string[]>;
+}
+
+interface P1Call {
+  planId: string;
+  /** The round, or the second question, this call and its corrections belong to. */
+  base: string;
+  ids: string[];
+  /** The `cannot` this call asks again; empty on the call of the round. */
+  recheck: string;
+  attempt: number;
+  transport: number;
+  /** Why each of `ids` was refused in the call before; empty on a first call. */
+  refused: P1Unanswered[];
+}
+
+interface P1Draft {
+  round: number;
+  call: P1Call;
+  /** Answers of this round. */
+  accepted: PlanAnswer[];
+  /** `cannot` still waiting for its second question. */
+  toRecheck: string[];
+  rechecks: number;
+  unanswered: P1Unanswered[];
+  doubts: PlanDoubt[];
+  warnings: PlanWarning[];
+}
+
+interface FollowUp {
+  answerId: string;
+  previous: PlanAnswer;
+  reply: string;
+}
+
+interface Asked {
+  /** Every action of the plan, with and without screen. */
+  actions: P1Action[];
+  /** Asked in this round. */
+  ids: string[];
+  /** The ones of `ids` that go with the previous answer and the reply. */
+  followUps: FollowUp[];
+}
+
+export function p1RoundPlanId(round: number): string {
+  return round > 1 ? `answer20-${round}` : 'answer20';
+}
+
+/** Puts answer20 on the dispatch table. */
+export function registerP1AnswerStep(ports: P1AnswerPorts): void {
+  P1_STEP_HOOKS.answer20 = {
+    beforePromptStep: async (_agent: IAgentMeta, context, parentStep, step, hookSequential, args) => {
+      try {
+        const round = parseArgs(args || step.prompt);
+        const input = await ports.load(round);
+        const asked = askedOf(input, round.round);
+        let draft: P1Draft;
+        if ((step.planning?.planId || '') === p1RoundPlanId(round.round)) {
+          draft = startDraft(round.round, asked, input.changed);
+          await writeDraft(round.moduleName, draft);
+          if (!asked.ids.length) return await finish(ports, context, parentStep, step, hookSequential, round, input, asked, draft);
+        } else {
+          draft = await readDraft(round, step);
+        }
+        return [await promptReady(context, parentStep, hookSequential, args || String(step.prompt || ''), input, asked, draft)];
+      } catch (error) {
+        return [updateStatus(context, parentStep, step, hookSequential, 'failed', errorMessage(error))];
+      }
+    },
+    afterPromptStep: async (_agent: IAgentMeta, context, parentStep, step, hookSequential) => {
+      try {
+        const round = parseArgs(step.prompt);
+        const draft = await readDraft(round, step);
+        const input = await ports.load(round);
+        const asked = askedOf(input, round.round);
+        const { retry, trace } = settleCall(draft, input, asked, step);
+        const next = nextCall(draft, retry);
+        if (!next) {
+          await writeDraft(round.moduleName, draft);
+          return await finish(ports, context, parentStep, step, hookSequential, round, input, asked, draft);
+        }
+        draft.call = next;
+        await writeDraft(round.moduleName, draft);
+        const parent = mutableParent(context, parentStep);
+        return [
+          addStep(context, parent, callStep(round, next.planId)),
+          updateStatus(context, parent, step, hookSequential, 'completed', `${trace}; next ${next.planId}`),
+        ];
+      } catch (error) {
+        return [updateStatus(context, parentStep, step, hookSequential, 'failed', errorMessage(error))];
+      }
+    },
+  };
+}
+
+/** Round one asks everything. Later ones ask what changed, what was replied while open and what has no answer. */
+function askedOf(input: P1AnswerInput, round: number): Asked {
+  const actions = p1Actions(input.sources.files, input.screens);
+  if (round === 1) return { actions, ids: actions.map(action => action.answerId), followUps: [] };
+  const previous = new Map(input.previous.map(answer => [answer.answerId, answer]));
+  const changed = new Set(input.changed);
+  const replies = new Map(input.replies.map(item => [item.answerId, item.reply]));
+  const followUps: FollowUp[] = [];
+  const ids: string[] = [];
+  for (const { answerId } of actions) {
+    const prior = previous.get(answerId);
+    const reply = replies.get(answerId);
+    if (changed.has(answerId) || !prior) {
+      ids.push(answerId);
+    } else if (reply !== undefined && isOpen(prior)) {
+      ids.push(answerId);
+      followUps.push({ answerId, previous: prior, reply });
+    }
+  }
+  return { actions, ids, followUps };
+}
+
+/** A doubt is kept as `cannot`, so it is open too. */
+function isOpen(answer: PlanAnswer): boolean {
+  return answer.answer === 'cannot' || (answer.answer === 'canIf' && answer.condition.owner === 'screen');
+}
+
+function startDraft(round: number, asked: Asked, changed: readonly string[]): P1Draft {
+  const planId = p1RoundPlanId(round);
+  const known = new Set(asked.actions.map(action => action.answerId));
+  const warnings = changed
+    .filter(id => !known.has(id))
+    .map(id => warning('P1_UNKNOWN_CHANGED', id, 'listed as changed and it is not an action of the plan'));
+  return {
+    round,
+    call: { planId, base: planId, ids: asked.ids, recheck: '', attempt: 0, transport: 0, refused: [] },
+    accepted: [],
+    toRecheck: [],
+    rechecks: 0,
+    unanswered: [],
+    doubts: [],
+    warnings,
+  };
+}
+
+/**
+ * Takes the answer of the current call into the draft; what is refused stays in `draft.call.refused`.
+ * `retry` says the call did not come back and is to be made again.
+ */
+function settleCall(
+  draft: P1Draft,
+  input: P1AnswerInput,
+  asked: Asked,
+  step: mls.msg.AIAgentStep,
+): { retry: boolean; trace: string } {
+  const call = draft.call;
+  const raw = step.interaction?.payload?.[0];
+  const payload = unwrapP1ArtifactPayload(raw);
+  if (!isRecord(payload) || !Array.isArray(payload.answers)) {
+    const failure = promptFailure(raw);
+    if (call.transport < MAX_TRANSPORT_RETRIES) return { retry: true, trace: `${call.planId} failed: ${failure}` };
+    call.refused = call.ids.map(answerId => ({ answerId, reason: `the call failed: ${failure}` }));
+    giveUp(draft);
+    return { retry: false, trace: `${call.planId} failed for good: ${failure}` };
+  }
+
+  const byId = new Map(asked.actions.map(action => [action.answerId, action]));
+  const read = readP1Answers(payload, call.ids.map(id => required(byId, id)));
+  const inCall = new Set(call.ids);
+  const inRound = new Set(asked.ids);
+  const settled = [
+    ...input.previous.filter(answer => !inRound.has(answer.answerId) && byId.has(answer.answerId)),
+    ...draft.accepted.filter(answer => !inCall.has(answer.answerId)),
+  ];
+  const issues = input.check([...settled, ...read.answers]);
+  // The reading comes first: an answer it refused never reached the check, which would only call it missing.
+  const reasons = new Map(read.refused.map(({ answerId, reason }): [string, string[]] => [answerId, [reason]]));
+  const unread = new Set(reasons.keys());
+  for (const issue of issues) {
+    const id = /^answers\[([^\]]+)\]/u.exec(issue.where)?.[1] ?? '';
+    if (unread.has(id)) continue;
+    if (inCall.has(id)) reasons.set(id, [...reasons.get(id) ?? [], `${issue.code}: ${issue.message}`]);
+    else if (!draft.unanswered.some(item => item.answerId === id)) addWarning(draft, issue);
+  }
+  for (const id of read.notAsked) {
+    addWarning(draft, warning('P1_NOT_ASKED', id, `answered in ${call.planId} and not asked; ignored`));
+  }
+
+  call.refused = call.ids.filter(id => reasons.has(id)).map(id => ({ answerId: id, reason: required(reasons, id).join(' ') }));
+  for (const answer of read.answers) {
+    if (reasons.has(answer.answerId)) continue;
+    if (call.recheck) {
+      compare(draft, answer);
+      continue;
+    }
+    draft.accepted.push(answer);
+    if (answer.answer === 'cannot') draft.toRecheck.push(answer.answerId);
+  }
+  const trace = `${call.planId} read: ${call.ids.length - call.refused.length} of ${call.ids.length} accepted`
+    + (read.notAsked.length ? `, not asked: ${read.notAsked.join(', ')}` : '');
+  if (call.refused.length && call.attempt >= MAX_REPAIRS) giveUp(draft);
+  return { retry: false, trace };
+}
+
+/** The refused actions of the call will not be asked again. */
+function giveUp(draft: P1Draft): void {
+  const call = draft.call;
+  if (call.recheck) {
+    for (const { answerId, reason } of call.refused) {
+      addWarning(draft, warning('P1_RECHECK_FAILED', answerId, `the \`cannot\` was not asked twice: ${reason}`));
+    }
+  } else {
+    draft.unanswered.push(...call.refused);
+  }
+  call.refused = [];
+}
+
+/** Both `cannot`: it stands. Different: a doubt, kept as `cannot` with the two reasons. */
+function compare(draft: P1Draft, second: PlanAnswer): void {
+  const at = draft.accepted.findIndex(answer => answer.answerId === second.answerId);
+  const first = draft.accepted[at];
+  if (!first || first.answer !== 'cannot' || second.answer === 'cannot') return;
+  draft.doubts.push({ answerId: first.answerId, first, second });
+  const reason = second.answer === 'canIf' ? second.condition.text : second.does;
+  draft.accepted[at] = { ...first, missing: { ...first.missing, whyNot: `${first.missing.whyNot} / ${reason}` } };
+}
+
+/** The same call again, or a correction of what was refused, or the next second question. */
+function nextCall(draft: P1Draft, retry: boolean): P1Call | null {
+  const call = draft.call;
+  const corrected = (attempt: number): string => attempt ? `${call.base}-repair-${attempt}` : call.base;
+  if (retry) {
+    const transport = call.transport + 1;
+    return { ...call, planId: `${corrected(call.attempt)}-transport-${transport}`, transport };
+  }
+  if (call.refused.length) {
+    const attempt = call.attempt + 1;
+    return { ...call, planId: corrected(attempt), ids: call.refused.map(item => item.answerId), attempt, transport: 0 };
+  }
+  const [recheck, ...rest] = draft.toRecheck;
+  if (!recheck) return null;
+  draft.toRecheck = rest;
+  draft.rechecks += 1;
+  const base = `${p1RoundPlanId(draft.round)}-recheck-${draft.rechecks}`;
+  return { planId: base, base, ids: [recheck], recheck, attempt: 0, transport: 0, refused: [] };
+}
+
+async function promptReady(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  hookSequential: number,
+  args: string,
+  input: P1AnswerInput,
+  asked: Asked,
+  draft: P1Draft,
+): Promise<mls.msg.AgentIntentPromptReady> {
+  const prompt = await readP1AgentText('steps/answer20', 'prompt', '.md');
+  const systemPrompt = prompt.replace(/^<!-- mls [^>]*-->\s*/u, '');
+  requireP1SystemPrompt(parentStep.agentName || 'agentPlannerL1', systemPrompt);
+  const tool = buildP1AnswersTool();
+  return {
+    type: 'prompt_ready',
+    args,
+    messageId: context.message.orderAt,
+    threadId: context.message.threadId,
+    taskId: context.task?.PK || '',
+    hookSequential,
+    parentStepId: parentStep.stepId,
+    systemPrompt,
+    humanPrompt: humanPrompt(input, asked, draft),
+    tools: [tool],
+    toolChoice: { type: 'function', function: { name: tool.function.name } },
+  };
+}
+
+/** The package for the actions of the call, then what this kind of call adds. */
+function humanPrompt(input: P1AnswerInput, asked: Asked, draft: P1Draft): string {
+  const call = draft.call;
+  const byId = new Map(asked.actions.map(action => [action.answerId, action]));
+  const sections = [buildP1Package({ ...input.sources, actions: call.ids.map(id => required(byId, id)) })];
+  if (call.recheck) {
+    const closest = closestText(input, draft.accepted.find(answer => answer.answerId === call.recheck));
+    if (closest) sections.push(`## closest\n\n${closest}\n`);
+  } else {
+    const followUps = asked.followUps.filter(item => call.ids.includes(item.answerId));
+    if (followUps.length) sections.push(`## previous\n\n${JSON.stringify(followUps, null, 2)}\n`);
+  }
+  if (call.refused.length) {
+    sections.push(`## refused\n\n${call.refused.map(item => `- ${item.answerId}: ${item.reason}`).join('\n')}\n`);
+  }
+  return sections.join('\n');
+}
+
+/**
+ * The nearest thing the first `cannot` named, with its whole platform sentence. Only the place goes,
+ * never a word of that answer: the second question has to be a fresh one.
+ */
+function closestText(input: P1AnswerInput, first: PlanAnswer | undefined): string {
+  if (first?.answer !== 'cannot') return '';
+  const place = (first.missing.nearest.split(/\s/u)[0] ?? '').replace(/[,;:.]+$/u, '');
+  const sentence = p1CapabilitySentence(input.sources.files, place);
+  if (!sentence && !L4_PLACE.test(place)) return '';
+  return `- \`${place}\`${sentence ? `: ${sentence}` : ''}`;
+}
+
+/** Ends the round: every answer of the plan goes to the port, then the done anchor. */
+async function finish(
+  ports: P1AnswerPorts,
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+  round: PlanStepArgs,
+  input: P1AnswerInput,
+  asked: Asked,
+  draft: P1Draft,
+): Promise<mls.msg.AgentIntent[]> {
+  const result = roundResult(input, asked, draft);
+  const artifactPaths = await ports.deliver(round, result);
+  const parent = mutableParent(context, parentStep);
+  const trace = `${p1RoundPlanId(round.round)} done: ${result.answered.length} answered, `
+    + `${result.unanswered.length} without answer, ${result.doubts.length} in doubt`;
+  return [
+    addStep(context, parent, {
+      type: 'result',
+      stepId: 0,
+      interaction: null,
+      stepTitle: 'Answer done',
+      status: 'completed',
+      nextSteps: [],
+      result: JSON.stringify({ moduleName: round.moduleName, round: round.round, artifactPaths, completedStep: 'answer20' }),
+      planning: { planId: `${p1RoundPlanId(round.round)}-done`, dependsOn: [], executionMode: 'manual_later', executionHost: 'client' },
+    } as mls.msg.AIResultStep),
+    updateStatus(context, parent, step, hookSequential, 'completed', trace),
+  ];
+}
+
+/** Kept answers stay as they are, in place; one whose action left the plan leaves; a failure removes nothing. */
+function roundResult(input: P1AnswerInput, asked: Asked, draft: P1Draft): P1RoundResult {
+  const ids = new Set(asked.actions.map(action => action.answerId));
+  const fresh = new Map(draft.accepted.map(answer => [answer.answerId, answer]));
+  const kept = input.previous.filter(answer => ids.has(answer.answerId));
+  const had = new Set(kept.map(answer => answer.answerId));
+  const answers = [
+    ...kept.map(answer => fresh.get(answer.answerId) ?? answer),
+    ...asked.actions.flatMap(({ answerId }) => {
+      const answer = had.has(answerId) ? undefined : fresh.get(answerId);
+      return answer ? [answer] : [];
+    }),
+  ];
+  return {
+    round: draft.round,
+    answers,
+    answered: answers.filter(answer => fresh.has(answer.answerId)).map(answer => answer.answerId),
+    removed: input.previous.filter(answer => !ids.has(answer.answerId)).map(answer => answer.answerId),
+    unanswered: draft.unanswered,
+    doubts: draft.doubts,
+    warnings: [
+      ...draft.warnings,
+      ...draft.unanswered.map(({ answerId, reason }) => warning(
+        'P1_UNANSWERED',
+        answerId,
+        had.has(answerId) ? `${reason} The previous answer stays.` : reason,
+      )),
+    ],
+  };
+}
+
+function parseArgs(value: unknown): PlanStepArgs {
+  const raw: unknown = JSON.parse(String(value || '{}'));
+  const moduleName = isRecord(raw) && typeof raw.moduleName === 'string' ? raw.moduleName.trim() : '';
+  const round = isRecord(raw) && typeof raw.round === 'number' && Number.isInteger(raw.round) ? raw.round : 0;
+  if (!isRecord(raw) || !moduleName || round < 1) throw new Error('answer20 needs moduleName and round.');
+  // The canonical root, so a `/candidate` of an earlier task does not receive the draft.
+  applyP1CandidateRoot(moduleName, '');
+  const file = typeof raw.file === 'string' ? raw.file : '';
+  return { moduleName, l4Files: true, round, ...(file ? { file } : {}) };
+}
+
+async function writeDraft(moduleName: string, draft: P1Draft): Promise<void> {
+  await writeJson(p1DraftFile(moduleName, 'answer20'), draft);
+}
+
+async function readDraft(args: PlanStepArgs, step: mls.msg.AIAgentStep): Promise<P1Draft> {
+  const draft = await readJson<P1Draft>(p1DraftFile(args.moduleName, 'answer20'));
+  const planId = step.planning?.planId || '';
+  if (!draft || draft.round !== args.round || draft.call.planId !== planId) {
+    throw new Error(`answer20-draft.json of ${args.moduleName} is not the one of ${planId}.`);
+  }
+  return draft;
+}
+
+/** A follow-up call of the same round. It waits for prompt_ready. */
+function callStep(args: PlanStepArgs, planId: string): mls.msg.AIAgentStep {
+  return {
+    type: 'agent',
+    stepId: 0,
+    interaction: null,
+    stepTitle: `Answer · ${planId}`,
+    status: 'waiting_human_input',
+    nextSteps: [],
+    agentName: 'agentPlannerL1',
+    prompt: JSON.stringify({ ...args, planId }),
+    rags: [],
+    planning: { planId, dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+  };
+}
+
+function addStep(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIPayload,
+): mls.msg.AgentIntentAddStep {
+  return {
+    type: 'add-step',
+    messageId: context.message.orderAt,
+    threadId: context.message.threadId,
+    taskId: context.task?.PK || '',
+    parentStepId: parentStep.stepId,
+    step,
+  };
+}
+
+/** The parent while it is open, else the root of the task. */
+function mutableParent(context: mls.msg.ExecutionContext, parentStep: mls.msg.AIAgentStep): mls.msg.AIAgentStep {
+  const root = context.task?.iaCompressed?.nextSteps?.[0];
+  const find = (steps: mls.msg.AIPayload[]): mls.msg.AIPayload | undefined => {
+    for (const step of steps) {
+      if (step.stepId === parentStep.stepId) return step;
+      const inner = find(step.nextSteps || []);
+      if (inner) return inner;
+    }
+    return undefined;
+  };
+  const current = root ? find([root]) : undefined;
+  if (current?.type === 'agent' && current.status !== 'completed' && current.status !== 'failed') return current;
+  return root?.type === 'agent' ? root : parentStep;
+}
+
+function addWarning(draft: P1Draft, item: PlanWarning): void {
+  const known = draft.warnings.some(row => row.code === item.code && row.where === item.where && row.message === item.message);
+  if (!known) draft.warnings.push({ code: item.code, where: item.where, message: item.message });
+}
+
+function warning(code: string, answerId: string, message: string): PlanWarning {
+  return { code, where: `answers[${answerId}]`, message };
+}
+
+function promptFailure(raw: unknown): string {
+  if (isRecord(raw) && typeof raw.result === 'string' && raw.result.trim()) return raw.result.trim();
+  return 'the model returned no usable answer';
+}
+
+function required<T>(map: ReadonlyMap<string, T>, id: string): T {
+  const value = map.get(id);
+  if (value === undefined) throw new Error(`answer20 has no '${id}' in the plan.`);
+  return value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

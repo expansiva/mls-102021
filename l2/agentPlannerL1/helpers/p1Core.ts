@@ -34,7 +34,8 @@ export type P1Device = typeof P1_DEVICE;
 /** Steps the current flow.json actually runs. */
 export const P1_FLOW_STEP_IDS = ['entry10', 'plan20'] as const;
 
-export const P1_STEP_IDS = P1_FLOW_STEP_IDS;
+/** `answer20` is not in the flow: the conversation over the plan files of the L4 creates it. */
+export const P1_STEP_IDS = [...P1_FLOW_STEP_IDS, 'answer20'] as const;
 
 export type P1FlowStepId = typeof P1_FLOW_STEP_IDS[number];
 export type P1StepId = typeof P1_STEP_IDS[number];
@@ -45,11 +46,13 @@ export const P1_FLOW_LAST_STEP_ID: P1FlowStepId = P1_FLOW_STEP_IDS[P1_FLOW_STEP_
 export const P1_STEP_TITLES: Record<P1StepId, string> = {
   entry10: 'Entry',
   plan20: 'Plan',
+  answer20: 'Answer',
 };
 
 export const P1_STEP_DEPENDS_ON: Record<P1StepId, readonly string[]> = {
   entry10: [],
   plan20: ['entry10-done'],
+  answer20: [],
 };
 
 /** Pool message file: `<stamp>_<thread>_<round>`. `needs.json` does not match. */
@@ -172,7 +175,8 @@ export function applyP1CandidateRoot(moduleName: string, candidate: string): str
 export function ownerStepId(planId: string, prompt?: string): P1StepId | '' {
   if (isP1StepId(planId)) return planId;
   for (const id of P1_STEP_IDS) {
-    if (planId === `${id}-done` || planId.startsWith(`${id}-clarification`)) return '';
+    // `<step>-done`, or `<step>-<round>-done` for a step that runs in rounds.
+    if (new RegExp(`^${id}(-\\d+)?-done$`).test(planId) || planId.startsWith(`${id}-clarification`)) return '';
     if (planId.startsWith(`${id}-`)) return id;
   }
   if (isPoolEntryPrompt(prompt)) return 'entry10';

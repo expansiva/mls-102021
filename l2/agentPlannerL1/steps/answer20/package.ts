@@ -8,11 +8,22 @@
 import { ddm } from '/_102034_/l4/ontology/ddm.defs.js';
 import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
+import type { PortParam } from '/_102034_/l1/mdm/defs/ontologyTypes.js';
 
 import { moduleFile, readSourceText, type Ns5FileInfo } from '/_102035_/l2/solution/fs.js';
 import { extractNs4ClassicJsonObject } from '/_102035_/l2/solution/helpers/ns4ClassicDefs.js';
+import type { PlanAction } from '/_102035_/l2/solution/plan/types.js';
+import { buildDomain, parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
+import { buildStagePorts, type StagePortDefinition } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import { catalogMethodParams, catalogSentence } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
-import type { P1Action } from '/_102021_/l2/agentPlannerL1/steps/answer20/types.js';
+
+/**
+ * An action to answer: the screen action of the plan under its `answerId`
+ * (`<frontend>.<pageId>.<actionId>`), or one with no screen (`event.<id>`, `arrival.<id>`,
+ * `arrival.<connectionId>.<operationId>` or `process.<processId>.<taskId or functionId>`), with no actors.
+ */
+export type P1Action = Omit<PlanAction, 'actionId'> & { answerId: string };
 
 export interface P1PackageFile {
   /** Path inside the module folder: `rules.defs.ts`, `ontology/Book.defs.ts`. */
@@ -21,6 +32,8 @@ export interface P1PackageFile {
 }
 
 export interface P1PackageSources {
+  project: number;
+  moduleName: string;
   files: P1PackageFile[];
   /** `tobe_frontend.json` as written; empty when the module has none. */
   frontend: string;
@@ -72,7 +85,13 @@ export function p1Actions(files: readonly P1PackageFile[], received: readonly P1
       // A `human` task is already a screen action, and a `wait` asks nothing of the backend.
       if (task.kind !== 'mechanical' && task.kind !== 'llm' && task.kind !== 'alert') continue;
       const id = `${text(process.processId)}.${text(task.taskId)}`;
-      add(`process.${id}`, 'do', task.description, `workflows.processes.${id}`);
+      add(`process.${id}`, 'do', task.description, `workflows.${id}`);
+    }
+    for (const fn of rows(process.functions)) {
+      // A function that `receives` is already the arrival of that connection operation.
+      if (text(fn.receives)) continue;
+      const id = `${text(process.processId)}.${text(fn.functionId)}`;
+      add(`process.${id}`, 'do', fn.description, `workflows.${id}`);
     }
   }
   return actions;
@@ -90,7 +109,7 @@ export function buildP1Package(input: P1PackageSources & { actions: readonly P1A
     if (!own.length) out.push('(none)');
     for (const file of own) out.push(`### ${file.path}\n${file.text}`);
   }
-  out.push('## platform', platformText(files));
+  out.push('## platform', platformText({ ...input, files }));
   out.push('## screens', JSON.stringify(screensOf(input.frontend, input.actions), null, 2));
   out.push('## actions', JSON.stringify(input.actions, null, 2));
   return `${out.join('\n\n')}\n`;
@@ -111,26 +130,53 @@ export async function loadP1PackageSources(moduleName: string): Promise<P1Packag
   }
   const plan: Ns5FileInfo = { ...base, shortName: 'tobe_frontend', extension: '.json' };
   const stored = mls.stor.files[mls.stor.getKeyToFile(plan)];
-  return { files, frontend: stored && stored.status !== 'deleted' ? await readSourceText(plan) : '' };
+  return {
+    project: base.project,
+    moduleName,
+    files,
+    frontend: stored && stored.status !== 'deleted' ? await readSourceText(plan) : '',
+  };
+}
+
+/**
+ * The platform sentence of the capability a place names (`ontology.<Entity>.capabilities.<id>`, or the
+ * bare id); empty when the place names no capability of a catalog.
+ */
+export function p1CapabilitySentence(files: readonly P1PackageFile[], place: string): string {
+  const named = /^ontology\.([^.]+)\.capabilities\.(.+)$/u.exec(place);
+  if (!named) {
+    return catalogSentence(place, 'tdm') || catalogSentence(place, 'mdm') || catalogSentence(place, 'ddm');
+  }
+  const file = files.find(item => item.path === `ontology/${named[1]}.defs.ts`);
+  return file ? catalogSentence(named[2], familyOf(parseDefs(file))) : '';
 }
 
 /**
  * Sentence and signature of each capability an entity declares; then, once, what a table filters and
  * orders by, and the names alone of what no entity of the family declares.
+ * The signature is the one of the function the L1 generates; when the module does not build, the catalog one.
  */
-function platformText(files: readonly P1PackageFile[]): string {
+function platformText(input: P1PackageSources): string {
   const declared: Record<Family, Set<string>> = { mdm: new Set(), tdm: new Set(), ddm: new Set() };
   const families = new Set<Family>(['mdm', 'tdm']);
   const blocks: string[] = [];
-  for (const file of files) {
-    if (sectionOf(file.path) !== 'ontology' || file.path === 'ontology/index.defs.ts') continue;
+  const entities = input.files.filter(file => sectionOf(file.path) === 'ontology' && file.path !== 'ontology/index.defs.ts');
+  const generated = entities.length ? generatedPorts(input, entities) : null;
+  if (generated && 'refused' in generated) {
+    blocks.push(`The functions of this module could not be generated, so the signatures below are the generic ones of the catalog. Cause: ${generated.refused}`);
+  }
+  for (const file of entities) {
     const entity = parseDefs(file);
     const family = familyOf(entity);
     families.add(family);
     const lines = Object.keys(record(entity.capabilities)).map(id => {
       declared[family].add(id);
       const sentence = catalogSentence(id, family) || 'not in the platform catalog';
-      return `- ${id}${signatureOf(family, id)}: ${sentence}`;
+      if (!generated || 'refused' in generated) {
+        const params = catalogMethodParams(family, id);
+        return `- ${id}${params ? signatureOf(params, returnsOf(family, id)) : ''}: ${sentence}`;
+      }
+      return generatedLine(generated, text(entity.entityId), id, sentence);
     });
     blocks.push([`### ${text(entity.entityId)} (${family})`, ...(lines.length ? lines : ['(declares no capability)'])].join('\n'));
   }
@@ -149,6 +195,56 @@ function platformText(files: readonly P1PackageFile[]): string {
   return blocks.join('\n\n');
 }
 
+interface GeneratedPorts {
+  /** Port data by entity id. */
+  ports: Map<string, StagePortDefinition['data']>;
+  /** `<Entity>.<capability>` to what the L4 does not state for that function. */
+  missing: Map<string, string>;
+}
+
+/** The ports of the module as stages 1 and 2 of agentDefsL1 build them, in memory: nothing is written. */
+function generatedPorts(input: P1PackageSources, entities: readonly P1PackageFile[]): GeneratedPorts | { refused: string } {
+  const { project, moduleName } = input;
+  const qualified = (file: P1PackageFile) => ({ path: `l4/${moduleName}/${file.path}`, text: file.text });
+  try {
+    const ontology = entities.map(qualified);
+    const entityFolder = `${folderFor('entity').folder}/`;
+    const domain = buildDomain(project, moduleName, ontology)
+      .filter(file => file.path.startsWith(entityFolder))
+      .map(file => ({ path: `l1/${moduleName}/${file.path}`, text: file.content }));
+    const integration = input.files.filter(file => file.path === 'integration.defs.ts').map(qualified);
+    const built = buildStagePorts(project, moduleName, [...ontology, ...integration], domain);
+    const ports = new Map<string, StagePortDefinition['data']>();
+    for (const file of built.files) {
+      // `Ports.defs.ts` shares the folder and has no entity.
+      const def = parseDefObject(file.content, file.path) as { artifactType: string };
+      if (def.artifactType !== 'l1Port') continue;
+      const port = def as StagePortDefinition;
+      ports.set(port.data.entity, port.data);
+    }
+    const missing = new Map<string, string>();
+    for (const gap of built.gaps) {
+      if (gap.generic) missing.set(`${gap.entity}.${gap.capability}`, gap.generic.missing);
+    }
+    return { ports, missing };
+  } catch (error) {
+    const cause = error instanceof Error ? error.message : String(error);
+    console.warn(`agentPlannerL1 answer20: catalog signatures for ${moduleName}: ${cause}`);
+    return { refused: cause };
+  }
+}
+
+function generatedLine(generated: GeneratedPorts, entityId: string, id: string, sentence: string): string {
+  const port = generated.ports.get(entityId);
+  const fn = port?.functions.find(item => item.capability === id);
+  if (!fn) {
+    const reason = port?.notImplemented.find(item => item.capability === id)?.reason;
+    return `- ${id}${reason ? ` (no function: ${reason})` : ''}: ${sentence}`;
+  }
+  const missing = generated.missing.get(`${entityId}.${id}`);
+  return `- ${id}${signatureOf(fn.params, fn.returns)}: ${sentence}${missing ? ` [the L4 does not state: ${missing}]` : ''}`;
+}
+
 /** Same reading as the port build of agentDefsL1, which does not export it. */
 function familyOf(entity: Record<string, unknown>): Family {
   const source = text(entity.source);
@@ -157,16 +253,19 @@ function familyOf(entity: Record<string, unknown>): Family {
   return 'tdm';
 }
 
-/** `(id: string) -> Row | null`; empty when the catalog of the family has no signature for the id. */
-function signatureOf(family: Family, id: string): string {
-  const params = catalogMethodParams(family, id);
-  if (!params) return '';
-  const signatures: Readonly<Record<string, { returns: string }>> = CATALOGS[family].signatures;
+/** `(id: string) -> Row | null`. */
+function signatureOf(params: readonly PortParam[], returns: string): string {
   const list = params.map(param => {
     const fallback = param.default === undefined ? '' : ` = ${JSON.stringify(param.default)}`;
     return `${param.name}${param.optional ? '?' : ''}: ${param.type}${fallback}`;
   });
-  return `(${list.join(', ')}) -> ${signatures[id].returns}`;
+  return `(${list.join(', ')}) -> ${returns}`;
+}
+
+/** Only for an id `catalogMethodParams` knows, so the signature exists. */
+function returnsOf(family: Family, id: string): string {
+  const signatures: Readonly<Record<string, { returns: string }>> = CATALOGS[family].signatures;
+  return signatures[id].returns;
 }
 
 /** Label, description, actors and what is shown, of each screen that has an action to answer. */
@@ -185,8 +284,9 @@ function screensOf(frontend: string, actions: readonly P1Action[]): unknown[] {
 function parseDefs(file: P1PackageFile): Record<string, unknown> {
   try {
     return record(JSON.parse(extractNs4ClassicJsonObject(file.text)));
-  } catch {
-    throw new Error(`agentPlannerL1 cannot read ${file.path}`);
+  } catch (error) {
+    const cause = error instanceof Error ? error.message : String(error);
+    throw new Error(`agentPlannerL1 cannot read ${file.path}: ${cause}`);
   }
 }
 
