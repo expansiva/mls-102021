@@ -1,5 +1,16 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_542 s2)
+
+- `steps/answer20/prompt.md`: what the L4 leaves open also covers a value the person may type that is limited on one
+  side only, such as an amount that may not go over a total and nothing says whether it may be negative. The model
+  decides and leaves a note.
+
+## 2026-12-23 (d1_542 s1)
+
+- `steps/answer20/prompt.md`: an action refuses a value the person informs that is outside the `min` or the `max` of
+  its field.
+
 ## 2026-12-23 (d1_541 s5)
 
 - `run.ts`, `answer.ts`: each `unanswered` item carries `cause` (`callFailed`, `noAnswer`, `repeated`, `refused`) and,
