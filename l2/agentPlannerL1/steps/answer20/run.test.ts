@@ -33,6 +33,7 @@ const SOURCES: P1PackageSources = {
   project: PROJECT,
   moduleName: MODULE,
   frontend: '',
+  siblings: {},
   files: [
     {
       path: 'ontology/Loan.defs.ts',

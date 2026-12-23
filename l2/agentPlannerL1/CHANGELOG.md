@@ -1,5 +1,14 @@
 # agentPlannerL1
 
+## 2026-12-22 (d1_534 s3)
+
+- Package: a `siblings` section, after `integration`, with the other side of each
+  arrival and event, from `checkIntegrationFit` of `mls-102035`: what the event
+  carries, with type and `derived`; where each field the arrival needs comes
+  from, and its status; and what each receiver of an event of the module asks
+  for. `(none)` when no other module is on the other side.
+- `prompt.md`: how to read `siblings`.
+
 ## 2026-12-22 (d1_534 s2b)
 
 - `prompt.md`: a rule the L4 states is not a condition; what to answer when two

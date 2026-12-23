@@ -184,8 +184,10 @@ void test('the package carries the whole L4, in order, and nothing from improve,
 
   assert.deepEqual(
     [...out.matchAll(/^## (\S+)$/gmu)].map(match => match[1]),
-    ['module', 'journeys', 'ontology', 'rules', 'access', 'workflows', 'integration', 'platform', 'screens', 'actions'],
+    ['module', 'journeys', 'ontology', 'rules', 'access', 'workflows', 'integration', 'siblings', 'platform', 'screens', 'actions'],
   );
+  // No registry: no module on the other side.
+  assert.equal(section(out, 'siblings', 'platform').trim(), '## siblings\n\n(none)');
   assert.deepEqual(
     [...out.matchAll(/^### (\S+\.defs\.ts)$/gmu)].map(match => match[1]),
     [

@@ -40,6 +40,7 @@ Depois de entregar o plano, **apaga** da caixa `pool/l1` as mensagens que leu na
 | arquivo | o que faz |
 |---|---|
 | `package.ts` | monta, por código, o texto que o modelo recebe |
+| `integration.ts` | a seção `siblings` do pacote: o outro lado de cada chegada e de cada evento |
 | `answer.ts` | a ferramenta `submitP1Answers` e a leitura da resposta; `kind` é posto pelo código |
 | `prompt.md` | o que se pede ao modelo (`reasoning`, esforço alto) |
 | `run.ts` | uma volta: a chamada, as correções, a segunda pergunta do `cannot` e o que se entrega |
@@ -48,7 +49,7 @@ Depois de entregar o plano, **apaga** da caixa `pool/l1` as mensagens que leu na
 
 O que uma volta lê e grava:
 
-- **Lê** o L4 do módulo; as telas do plano inteiro (`frontend.json` com o `tobe_frontend.json` por cima); as respostas de antes (`backend.json` com o `tobe_backend.json` por cima); e, na 2ª e na 3ª volta, o arquivo que veio em `file`, relativo a `l4/<mod>/pool/`, com `changed` e `replies`. Sem um dos dois, é erro com o nome do arquivo. Sem nenhuma tela planejada nem pronta, é erro: senão toda resposta pronta seria retirada.
+- **Lê** o L4 do módulo; o registry e, de cada irmão, a integração e a ontologia (para a seção `siblings`); as telas do plano inteiro (`frontend.json` com o `tobe_frontend.json` por cima); as respostas de antes (`backend.json` com o `tobe_backend.json` por cima); e, na 2ª e na 3ª volta, o arquivo que veio em `file`, relativo a `l4/<mod>/pool/`, com `changed` e `replies`. Sem um dos dois, é erro com o nome do arquivo. Sem nenhuma tela planejada nem pronta, é erro: senão toda resposta pronta seria retirada.
 - **Conferência:** `checkBackendPlan` do `mls-102035`, sobre as telas e o L4. O que ela recusa volta ao modelo como veio.
 - **Grava** `l4/<mod>/tobe_backend.json`, marcado pelo plano inteiro contra o `backend.json`, e, por último, `pool/l1/answer20/round-<n>.json`, que diz que a volta acabou. Os dois saem também quando sobra ação sem resposta ou a chamada falha de vez; o motivo vai em `warnings`. Falha não retira resposta pronta. `tables` são as entidades do L4 com `storage.target` `moduleDatabase`.
 
@@ -57,6 +58,7 @@ O que o pacote leva:
 | seção do pacote | o que leva |
 |---|---|
 | `module`, `journeys`, `ontology`, `rules`, `access`, `workflows`, `integration` | os `.defs.ts` inteiros da raiz do módulo, de `ontology/` e de `journeys/`; `improve.defs.ts`, `pool`, `pipeline` e `tobe` ficam fora |
+| `siblings` | o que está no outro módulo, por `checkIntegrationFit` do `mls-102035`. Por chegada de irmão do registry: quem publica, os campos que o evento leva (tipo e `derived`) e, por campo que a chegada precisa, `from`, situação (`ok`, `handled`, `staleSource`, `noSource`, `notMapped`, `fixedValue`) e `value` ou `published`. Por evento publicado que alguém recebe: os campos que cada um pede, e o que o evento não leva. Irmão sem L4 é dito; sem ninguém do outro lado, `(none)`. Nunca o L4 do outro. `fixedValue` vem do `arrivalValues` do report do L1 do próprio módulo |
 | `platform` | por entidade, frase e assinatura de cada capacidade declarada; a assinatura é a da função que o L1 gera (etapas 1 e 2 do agentDefsL1, em memória, sem gravar). Se o módulo não passa nelas, fica a assinatura do catálogo e uma linha diz a causa. Função que o L4 não deixa tipar (`signature`, `mdmFk`) nunca sai com assinatura vazia: vai a do catálogo, se houver, senão só o nome e a frase; a marca de `mdmFk` fica, a de `signature` não. O que se filtra e se ordena numa tabela; só o nome do que o módulo não declara |
 | `screens` | `label`, `description`, `actors` e `shows` das telas do `tobe_frontend.json` que têm ação a responder |
 | `actions` | as ações das telas, mais as sem tela que o código tira da integração (chegadas, eventos) e dos processos (tarefas que não são de pessoa nem de espera, e funções sem `receives`) |

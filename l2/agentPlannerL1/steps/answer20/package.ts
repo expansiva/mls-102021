@@ -1,8 +1,9 @@
 /// <mls fileReference="_102021_/l2/agentPlannerL1/steps/answer20/package.ts" enhancement="_blank"/>
 
 /**
- * What answer20 hands to the model: the whole L4 of the module, what the platform offers, the screens
- * and the actions to answer. Every function takes texts and returns text, except the one that reads the stor.
+ * What answer20 hands to the model: the whole L4 of the module, the other side of its integration, what
+ * the platform offers, the screens and the actions to answer. Every function takes what was read and
+ * returns text, except the one that reads the stor.
  */
 
 import { ddm } from '/_102034_/l4/ontology/ddm.defs.js';
@@ -12,11 +13,17 @@ import type { PortParam } from '/_102034_/l1/mdm/defs/ontologyTypes.js';
 
 import { moduleFile, readSourceText, type Ns5FileInfo } from '/_102035_/l2/solution/fs.js';
 import { extractNs4ClassicJsonObject } from '/_102035_/l2/solution/helpers/ns4ClassicDefs.js';
+import { checkIntegrationFit, type IntegrationFitInput, type IntegrationFitModule } from '/_102035_/l2/solution/integrationFit.js';
+import { readIntegrationFitFixedValues } from '/_102035_/l2/solution/integrationFitFixedValues.js';
+import { readIntegrationFitSiblings } from '/_102035_/l2/solution/integrationFitRun.js';
+import { readNs5Siblings } from '/_102035_/l2/solution/ns5Siblings.js';
 import type { PlanAction } from '/_102035_/l2/solution/plan/types.js';
+import type { Ns5IntegrationArtifact, Ns5OntologyAnyEntity } from '/_102035_/l2/solution/types.js';
 import { buildDomain, parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 import { buildStagePorts, type StagePortDefinition } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import { catalogMethodParams, catalogSentence } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { p1SiblingsText } from '/_102021_/l2/agentPlannerL1/steps/answer20/integration.js';
 
 /**
  * An action to answer: the screen action of the plan under its `answerId`
@@ -37,6 +44,10 @@ export interface P1PackageSources {
   files: P1PackageFile[];
   /** `tobe_frontend.json` as written; empty when the module has none. */
   frontend: string;
+  /** The other modules of the registry, as the integration fit reads them; null when one has no L4. */
+  siblings: Readonly<Record<string, IntegrationFitModule | null>>;
+  /** Fields this module already fills on its own, from the report of its L1. */
+  fixedValues?: IntegrationFitInput['fixedValues'];
 }
 
 const L4_SECTIONS = ['module', 'journeys', 'ontology', 'rules', 'access', 'workflows', 'integration'] as const;
@@ -109,6 +120,7 @@ export function buildP1Package(input: P1PackageSources & { actions: readonly P1A
     if (!own.length) out.push('(none)');
     for (const file of own) out.push(`### ${file.path}\n${file.text}`);
   }
+  out.push('## siblings', siblingsText({ ...input, files }));
   out.push('## platform', platformText({ ...input, files }));
   out.push('## screens', JSON.stringify(screensOf(input.frontend, input.actions), null, 2));
   out.push('## actions', JSON.stringify(input.actions, null, 2));
@@ -135,6 +147,8 @@ export async function loadP1PackageSources(moduleName: string): Promise<P1Packag
     moduleName,
     files,
     frontend: stored && stored.status !== 'deleted' ? await readSourceText(plan) : '',
+    siblings: await readIntegrationFitSiblings(await readNs5Siblings(moduleName)),
+    fixedValues: await readIntegrationFitFixedValues([moduleName]),
   };
 }
 
@@ -151,6 +165,25 @@ export function p1CapabilitySentence(files: readonly P1PackageFile[], place: str
   return file ? catalogSentence(named[2], familyOf(parseDefs(file))) : '';
 }
 
+function ontologyOf(files: readonly P1PackageFile[]): P1PackageFile[] {
+  return files.filter(file => sectionOf(file.path) === 'ontology' && file.path !== 'ontology/index.defs.ts');
+}
+
+/** The integration fit of the module, run here over what was read, and told by `p1SiblingsText`. */
+function siblingsText(input: P1PackageSources): string {
+  const module: IntegrationFitModule = {
+    integration: artifactOf(input.files, 'integration.defs.ts') as unknown as Ns5IntegrationArtifact,
+    entities: ontologyOf(input.files).map(file => parseDefs(file) as unknown as Ns5OntologyAnyEntity),
+  };
+  const report = checkIntegrationFit({
+    moduleName: input.moduleName,
+    module,
+    siblings: input.siblings,
+    fixedValues: input.fixedValues,
+  });
+  return p1SiblingsText(report, input.siblings, module);
+}
+
 /**
  * Sentence and signature of each capability an entity declares; then, once, what a table filters and
  * orders by, and the names alone of what no entity of the family declares.
@@ -160,7 +193,7 @@ function platformText(input: P1PackageSources): string {
   const declared: Record<Family, Set<string>> = { mdm: new Set(), tdm: new Set(), ddm: new Set() };
   const families = new Set<Family>(['mdm', 'tdm']);
   const blocks: string[] = [];
-  const entities = input.files.filter(file => sectionOf(file.path) === 'ontology' && file.path !== 'ontology/index.defs.ts');
+  const entities = ontologyOf(input.files);
   const generated = entities.length ? generatedPorts(input, entities) : null;
   if (generated && 'refused' in generated) {
     blocks.push(`The functions of this module could not be generated, so the signatures below are the generic ones of the catalog. Cause: ${generated.refused}`);
