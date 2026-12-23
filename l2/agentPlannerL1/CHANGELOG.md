@@ -1,5 +1,13 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_534 s8)
+
+- `answer.ts`: a field address drops the `record` after the entity and each
+  `fields` that only contains, in any mix; the check still refuses what does not
+  exist.
+- `prompt.md`: what the action already fixes is not an offer; whatever creates a
+  record accounts for the origin of every required field, not only an arrival.
+
 ## 2026-12-23 (d1_534 s6, commit E)
 
 - Package: `unused.order` leaves out `record` fields: ordering by one follows the

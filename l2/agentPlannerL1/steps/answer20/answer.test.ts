@@ -104,34 +104,48 @@ const L4 = {
   entities: [{
     schemaVersion: '2026-09-17-ns5-ontology-v3.1',
     entityId: 'Loan',
-    record: { fields: { dueDate: { type: 'date' }, details: { type: 'object', fields: { shelf: { type: 'string' } } } } },
+    record: { fields: { dueDate: { type: 'date' }, details: { type: 'object', fields: { shelf: { type: 'string' }, fields: { type: 'string' } } } } },
   }],
   workflows: { processes: [] },
   integration: { inbound: [], outbound: [], plugins: [] },
 } as unknown as L4PlanSources;
 
-void test('a field written as the ontology file nests it is read as the address of the plan; a broken form stays refused', () => {
-  const written = ['ontology.Loan.record.fields.dueDate', 'ontology.Loan.record.fields.details.fields.shelf'];
-  const read = ['ontology.Loan.dueDate', 'ontology.Loan.details.shelf'];
-  const broken = [
-    'ontology.Loan.record.dueDate',
+void test('a field written with the containers of the ontology file is read as the address of the plan, and what does not exist is refused', () => {
+  const written = [
+    'ontology.Loan.dueDate',
+    'ontology.Loan.record.fields.dueDate',
+    'ontology.Loan.record.fields.details.fields.shelf',
+    'ontology.Loan.record.details.shelf',
     'ontology.Loan.record.details.fields.shelf',
     'ontology.Loan.record.fields.details.shelf',
-    'ontology.Loan.record.fields.details.fields',
-    'ontology.Loan.record.fields.dueDate.type',
-    'ontology.Loan.fields.dueDate',
+    'ontology.Loan.details.fields.shelf',
+    'ontology.Loan.record.fields.details.fields.fields',
+    'ontology.Loan.details.fields',
   ];
-  const basis = [...written, ...broken];
+  const read = [
+    'ontology.Loan.dueDate',
+    'ontology.Loan.dueDate',
+    'ontology.Loan.details.shelf',
+    'ontology.Loan.details.shelf',
+    'ontology.Loan.details.shelf',
+    'ontology.Loan.details.shelf',
+    'ontology.Loan.details.shelf',
+    'ontology.Loan.details.fields',
+    'ontology.Loan.details.fields',
+  ];
+  const unknown = ['ontology.Loan.record.fields.details.shelve', 'ontology.Loan.record.fields.dueDate.type'];
+  const unknownRead = ['ontology.Loan.details.shelve', 'ontology.Loan.dueDate.type'];
+  const basis = [...written, ...unknown];
   const [answer] = readP1Answers({ answers: [
     row('web.loans.list', { basis, offers: [{ text: 'Filters by due date.', basis }] }),
   ] }, ASKED.slice(0, 1)).answers;
 
-  assert.deepEqual(answer.basis, [...read, ...broken]);
-  assert.deepEqual(answer.offers?.[0].basis, [...read, ...broken]);
+  assert.deepEqual(answer.basis, [...read, ...unknownRead]);
+  assert.deepEqual(answer.offers?.[0].basis, [...read, ...unknownRead]);
 
   const refused = (where: string) => checkBackendPlan({ frontend: 'web', pages: [], answers: [answer] }, L4)
     .filter(issue => issue.where === where && issue.code === 'L4PLAN_UNKNOWN_BASIS')
     .map(issue => /^basis '([^']+)'/u.exec(issue.message)?.[1]);
-  assert.deepEqual(refused('answers[web.loans.list]'), broken);
-  assert.deepEqual(refused('answers[web.loans.list].offers'), broken);
+  assert.deepEqual(refused('answers[web.loans.list]'), unknownRead);
+  assert.deepEqual(refused('answers[web.loans.list].offers'), unknownRead);
 });

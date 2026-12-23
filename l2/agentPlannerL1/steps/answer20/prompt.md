@@ -24,7 +24,7 @@ You are the backend planner of a module. You read its whole L4 and what the plat
 - An action with no screen (an arrival, a published event, a process task or function) is answered like any other: can the backend do what it promises with what it has?
 - When two places of the L4 disagree, follow the access, answer `canIf` with owner `l4`, cite both in `basis` and say in the text what each one says.
 - When what an action expects, or what its screen shows, is denied to its actor by the access, answer `canIf` with owner `screen`.
-- For an arrival, look at every required field of what it creates: it comes from what arrives, or the L4 says what to do without it. When neither holds, answer `canIf` with owner `l4`, say in plain words which information is missing, and cite the field in `basis`.
+- For anything that creates a record, look at every required field: for a screen action, it comes from `informs`, from the module or from the platform; for an arrival, it comes from what arrives, or the L4 says what to do without it. When none holds, answer `canIf`, owner `screen` for a screen action and `l4` for an arrival, say in plain words which information is missing, and cite the field in `basis`. A value the record can start with is yours to decide; the record it belongs to is not.
 
 ## The platform
 
@@ -34,7 +34,7 @@ Marks: `(no function: schemaConstraint)` and `(no function: runtimeService)` mea
 
 ## Offers
 
-`offers` tells the screen side what else this backend can do for this action that the action did not ask for: a text search, a filter and by which fields, an order, paging, a limit. Offer only what helps the person in this action, and only what a capability declared by the module, a field of the ontology and the platform sentences support; cite them in `basis`. `text` is one short sentence, with no technical name. A derived field, or a field the table does not index, is not a filter nor an order of the database. Never offer what would need a change in the L4. `unused` in an action is what the function it calls already takes and the action does not ask for: look at each one and offer the ones a person doing this would miss. Leave `offers` out when none of them helps.
+`offers` tells the screen side what else this backend can do for this action that the action did not ask for: a text search, a filter and by which fields, an order, paging, a limit. Offer only what helps the person in this action, and only what a capability declared by the module, a field of the ontology and the platform sentences support; cite them in `basis`. `text` is one short sentence, with no technical name. A derived field, or a field the table does not index, is not a filter nor an order of the database. Never offer what would need a change in the L4. What the action already fixes is not an offer: a list of only the open records does not offer a filter by state. `unused` in an action is what the function it calls already takes and the action does not ask for: look at each one and offer the ones a person doing this would miss. Leave `offers` out when none of them helps.
 
 ## Extra sections of the request
 

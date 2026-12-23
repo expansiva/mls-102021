@@ -41,7 +41,7 @@ Depois de entregar o plano, **apaga** da caixa `pool/l1` as mensagens que leu na
 |---|---|
 | `package.ts` | monta, por código, o texto que o modelo recebe |
 | `integration.ts` | a seção `siblings` do pacote: o outro lado de cada chegada e de cada evento |
-| `answer.ts` | a ferramenta `submitP1Answers` e a leitura da resposta; `kind` é posto pelo código, e um endereço de campo escrito como no arquivo da ontologia (`ontology.<E>.record.fields.<a>.fields.<b>`), em `basis` ou `offers[].basis`, vira `ontology.<E>.<a>.<b>` |
+| `answer.ts` | a ferramenta `submitP1Answers` e a leitura da resposta; `kind` é posto pelo código, e um endereço de campo escrito com os recipientes do arquivo da ontologia (o `record` depois da entidade e cada `fields` seguido de um nome, em qualquer mistura), em `basis` ou `offers[].basis`, vira `ontology.<E>.<a>.<b>` |
 | `prompt.md` | o que se pede ao modelo (`reasoning`, esforço alto) |
 | `run.ts` | uma volta: a chamada, as correções, a segunda pergunta do `cannot` e o que se entrega |
 | `planFiles.ts` | o que a volta lê e o que grava |

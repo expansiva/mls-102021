@@ -34,8 +34,6 @@ const OWNERS = ['backend', 'screen', 'l4', 'platform'] as const;
 const PLACES = ['l4', 'platform'] as const;
 /** An action with one of these prefixes has no screen: its answer is a `do`. */
 const NO_SCREEN = /^(event|arrival|process)\./u;
-/** A field written as the ontology file nests it: `ontology.<Entity>.record.fields.<a>.fields.<b>`. */
-const FILE_FIELD = /^(ontology\.[^.]+)\.record((?:\.fields\.[^.]+)+)$/u;
 
 export function buildP1AnswersTool(): mls.msg.LLMTool {
   const text = { type: 'string', minLength: 1 };
@@ -188,12 +186,20 @@ function readAnswer(
   return answer && !issues.length ? { answer, offerIssues } : { reason: [...issues, ...offerIssues].join('; ') };
 }
 
-/** The address of the plan, `ontology.<Entity>.<a>.<b>`. Any other form stays as it came, for the check to refuse. */
+/**
+ * The address of the plan, `ontology.<Entity>.<a>.<b>`, from one written with the containers of the ontology
+ * file: the `record` after the entity and each `fields` with a name after it, in any mix. The name after a
+ * `fields` stays, so a field called `fields` does too. Only the form is read: the check refuses what does not exist.
+ */
 function planPlace(place: string): string {
-  const [, entity, nested] = FILE_FIELD.exec(place) ?? [];
-  if (!nested) return place;
-  // `nested` splits into '', 'fields', <a>, 'fields', <b>: the names are the even ones after the first.
-  return [entity, ...nested.split('.').filter((_, index) => index % 2 === 0 && index > 0)].join('.');
+  const [root, entity, ...path] = place.split('.');
+  if (root !== 'ontology' || !path.length) return place;
+  const names: string[] = [];
+  for (let index = path[0] === 'record' && path.length > 1 ? 1 : 0; index < path.length; index += 1) {
+    if (path[index] === 'fields' && index + 1 < path.length) index += 1;
+    names.push(path[index]);
+  }
+  return [root, entity, ...names].join('.');
 }
 
 function record(value: unknown): Record<string, unknown> {
