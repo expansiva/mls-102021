@@ -1,5 +1,11 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_540 s1)
+
+- `prompt.md`: a transition refuses the record that is not in one of its `from`
+  states, even when the screen lists only the right ones; `does` says by what an
+  action searches, filters or orders, and `basis` cites the capability.
+
 ## 2026-12-23 (d1_534 s9)
 
 - `prompt.md`: two people doing it at the same time leaves the list of what the
