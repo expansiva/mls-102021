@@ -172,11 +172,8 @@ function platformText(input: P1PackageSources): string {
     const lines = Object.keys(record(entity.capabilities)).map(id => {
       declared[family].add(id);
       const sentence = catalogSentence(id, family) || 'not in the platform catalog';
-      if (!generated || 'refused' in generated) {
-        const params = catalogMethodParams(family, id);
-        return `- ${id}${params ? signatureOf(params, returnsOf(family, id)) : ''}: ${sentence}`;
-      }
-      return generatedLine(generated, text(entity.entityId), id, sentence);
+      if (!generated || 'refused' in generated) return `- ${id}${catalogSignatureOf(family, id)}: ${sentence}`;
+      return generatedLine(generated, family, text(entity.entityId), id, sentence);
     });
     blocks.push([`### ${text(entity.entityId)} (${family})`, ...(lines.length ? lines : ['(declares no capability)'])].join('\n'));
   }
@@ -234,7 +231,11 @@ function generatedPorts(input: P1PackageSources, entities: readonly P1PackageFil
   }
 }
 
-function generatedLine(generated: GeneratedPorts, entityId: string, id: string, sentence: string): string {
+/**
+ * A function the L4 does not let be typed (`signature`, `mdmFk`) would read as one that takes and gives
+ * nothing: the catalog signature goes in its place, or only name and sentence when the catalog has none.
+ */
+function generatedLine(generated: GeneratedPorts, family: Family, entityId: string, id: string, sentence: string): string {
   const port = generated.ports.get(entityId);
   const fn = port?.functions.find(item => item.capability === id);
   if (!fn) {
@@ -242,7 +243,12 @@ function generatedLine(generated: GeneratedPorts, entityId: string, id: string, 
     return `- ${id}${reason ? ` (no function: ${reason})` : ''}: ${sentence}`;
   }
   const missing = generated.missing.get(`${entityId}.${id}`);
-  return `- ${id}${signatureOf(fn.params, fn.returns)}: ${sentence}${missing ? ` [the L4 does not state: ${missing}]` : ''}`;
+  const signature = missing === 'signature' || missing === 'mdmFk'
+    ? catalogSignatureOf(family, id)
+    : signatureOf(fn.params, fn.returns);
+  // `signature` says nothing to the model: what it is shown, or not shown, is already the answer.
+  const mark = missing && missing !== 'signature' ? ` [the L4 does not state: ${missing}]` : '';
+  return `- ${id}${signature}: ${sentence}${mark}`;
 }
 
 /** Same reading as the port build of agentDefsL1, which does not export it. */
@@ -262,10 +268,12 @@ function signatureOf(params: readonly PortParam[], returns: string): string {
   return `(${list.join(', ')}) -> ${returns}`;
 }
 
-/** Only for an id `catalogMethodParams` knows, so the signature exists. */
-function returnsOf(family: Family, id: string): string {
+/** Empty when the catalog of the family has no signature for the id. */
+function catalogSignatureOf(family: Family, id: string): string {
+  const params = catalogMethodParams(family, id);
+  if (!params) return '';
   const signatures: Readonly<Record<string, { returns: string }>> = CATALOGS[family].signatures;
-  return signatures[id].returns;
+  return signatureOf(params, signatures[id].returns);
 }
 
 /** Label, description, actors and what is shown, of each screen that has an action to answer. */

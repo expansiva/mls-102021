@@ -24,6 +24,8 @@ export interface P1ReadAnswers {
   answers: PlanAnswer[];
   /** Asked actions with no usable answer. */
   refused: P1Unanswered[];
+  /** Answers with an incomplete offer, which is left out of them. */
+  badOffers: P1Unanswered[];
   /** `answerId` that came and was not asked. */
   notAsked: string[];
 }
@@ -82,6 +84,7 @@ export function readP1Answers(payload: unknown, asked: readonly P1Action[]): P1R
   const out: P1ReadAnswers = {
     answers: [],
     refused: [],
+    badOffers: [],
     notAsked: [...new Set(rows.map(row => string(row.answerId)).filter(id => !ids.has(id)))],
   };
   for (const action of asked) {
@@ -93,14 +96,24 @@ export function readP1Answers(payload: unknown, asked: readonly P1Action[]): P1R
       continue;
     }
     const read = readAnswer(own[0], action);
-    if ('reason' in read) out.refused.push({ answerId, reason: read.reason });
-    else out.answers.push(read.answer);
+    if ('reason' in read) {
+      out.refused.push({ answerId, reason: read.reason });
+      continue;
+    }
+    out.answers.push(read.answer);
+    if (read.offerIssues.length) out.badOffers.push({ answerId, reason: read.offerIssues.join('; ') });
   }
   return out;
 }
 
-/** An incomplete row is refused whole: nothing is completed or dropped in silence. */
-function readAnswer(row: Record<string, unknown>, action: P1Action): { answer: PlanAnswer } | { reason: string } {
+/**
+ * An incomplete row is refused whole: nothing is completed or dropped in silence. An incomplete offer,
+ * which is optional, is left out of the answer and named apart.
+ */
+function readAnswer(
+  row: Record<string, unknown>,
+  action: P1Action,
+): { answer: PlanAnswer; offerIssues: string[] } | { reason: string } {
   const issues: string[] = [];
   const need = (value: unknown, name: string): string => {
     const out = string(value);
@@ -132,11 +145,15 @@ function readAnswer(row: Record<string, unknown>, action: P1Action): { answer: P
     writes: strings(row.writes, 'writes'),
   };
   // Absent and empty are the same: most actions have nothing to offer.
-  const offers = row.offers === undefined || row.offers === null ? [] : objects(row.offers, 'offers').map((item): PlanOffer => {
+  const beforeOffers = issues.length;
+  const offers = row.offers === undefined || row.offers === null ? [] : objects(row.offers, 'offers').flatMap((item): PlanOffer[] => {
+    const before = issues.length;
     const basis = strings(item.basis, 'offers.basis');
     if (!basis.length) issues.push('offers.basis is empty');
-    return { text: need(item.text, 'offers.text'), basis };
+    const offer = { text: need(item.text, 'offers.text'), basis };
+    return issues.length > before ? [] : [offer];
   });
+  const offerIssues = issues.splice(beforeOffers);
   if (offers.length) base.offers = offers;
 
   let answer: PlanAnswer | null = null;
@@ -166,7 +183,7 @@ function readAnswer(row: Record<string, unknown>, action: P1Action): { answer: P
   } else {
     issues.push('answer must be can, canIf or cannot');
   }
-  return answer && !issues.length ? { answer } : { reason: issues.join('; ') };
+  return answer && !issues.length ? { answer, offerIssues } : { reason: [...issues, ...offerIssues].join('; ') };
 }
 
 function record(value: unknown): Record<string, unknown> {

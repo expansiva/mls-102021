@@ -2,7 +2,8 @@
 
 /**
  * One round of answer20: the call for the open actions, up to two corrections of what is refused, and a
- * second question for each `cannot`, one call at a time. The state between calls is
+ * second question for each `cannot`, one call at a time. An offer that stays wrong is dropped, and the
+ * answer stands. The state between calls is
  * `pool/l1/answer20-draft.json`. Who counts the rounds is the caller; loading and delivering are its ports.
  */
 
@@ -89,12 +90,20 @@ interface P1Draft {
   call: P1Call;
   /** Answers of this round. */
   accepted: PlanAnswer[];
+  /** Answers refused only for an offer, already without it: used when no better one comes. */
+  spares: Spare[];
   /** `cannot` still waiting for its second question. */
   toRecheck: string[];
   rechecks: number;
   unanswered: P1Unanswered[];
   doubts: PlanDoubt[];
   warnings: PlanWarning[];
+}
+
+interface Spare {
+  answer: PlanAnswer;
+  /** Why the offers left out of it were refused. */
+  reason: string;
 }
 
 interface FollowUp {
@@ -200,6 +209,7 @@ function startDraft(round: number, asked: Asked, changed: readonly string[]): P1
     round,
     call: { planId, base: planId, ids: asked.ids, recheck: '', attempt: 0, transport: 0, refused: [] },
     accepted: [],
+    spares: [],
     toRecheck: [],
     rechecks: 0,
     unanswered: [],
@@ -240,26 +250,36 @@ function settleCall(
   const issues = input.check([...settled, ...read.answers]);
   // The reading comes first: an answer it refused never reached the check, which would only call it missing.
   const reasons = new Map(read.refused.map(({ answerId, reason }): [string, string[]] => [answerId, [reason]]));
+  const offerReasons = new Map(read.badOffers.map(({ answerId, reason }): [string, string[]] => [answerId, [reason]]));
   const unread = new Set(reasons.keys());
   for (const issue of issues) {
     const id = /^answers\[([^\]]+)\]/u.exec(issue.where)?.[1] ?? '';
     if (unread.has(id)) continue;
-    if (inCall.has(id)) reasons.set(id, [...reasons.get(id) ?? [], `${issue.code}: ${issue.message}`]);
-    else if (!draft.unanswered.some(item => item.answerId === id)) addWarning(draft, issue);
+    if (inCall.has(id)) {
+      const own = issue.where === offersWhere(id) ? offerReasons : reasons;
+      own.set(id, [...own.get(id) ?? [], `${issue.code}: ${issue.message}`]);
+    } else if (!draft.unanswered.some(item => item.answerId === id)) addWarning(draft, issue);
   }
   for (const id of read.notAsked) {
     addWarning(draft, warning('P1_NOT_ASKED', id, `answered in ${call.planId} and not asked; ignored`));
   }
 
-  call.refused = call.ids.filter(id => reasons.has(id)).map(id => ({ answerId: id, reason: required(reasons, id).join(' ') }));
+  call.refused = call.ids.flatMap(answerId => {
+    const own = [...reasons.get(answerId) ?? [], ...offerReasons.get(answerId) ?? []];
+    return own.length ? [{ answerId, reason: own.join(' ') }] : [];
+  });
   for (const answer of read.answers) {
-    if (reasons.has(answer.answerId)) continue;
-    if (call.recheck) {
-      compare(draft, answer);
+    const answerId = answer.answerId;
+    if (reasons.has(answerId)) continue;
+    const offerReason = offerReasons.get(answerId);
+    if (!offerReason) {
+      accept(draft, answer);
       continue;
     }
-    draft.accepted.push(answer);
-    if (answer.answer === 'cannot') draft.toRecheck.push(answer.answerId);
+    draft.spares = [
+      ...draft.spares.filter(spare => spare.answer.answerId !== answerId),
+      { answer: withoutBadOffers(input, settled, answer), reason: offerReason.join(' ') },
+    ];
   }
   const trace = `${call.planId} read: ${call.ids.length - call.refused.length} of ${call.ids.length} accepted`
     + (read.notAsked.length ? `, not asked: ${read.notAsked.join(', ')}` : '');
@@ -267,15 +287,45 @@ function settleCall(
   return { retry: false, trace };
 }
 
-/** The refused actions of the call will not be asked again. */
+/** The answer goes into the round; the one of a second question is only compared with the first. */
+function accept(draft: P1Draft, answer: PlanAnswer): void {
+  if (draft.call.recheck) {
+    compare(draft, answer);
+    return;
+  }
+  draft.accepted.push(answer);
+  if (answer.answer === 'cannot') draft.toRecheck.push(answer.answerId);
+}
+
+/** The check names the offers of an answer apart from the rest of it. */
+function offersWhere(answerId: string): string {
+  return `answers[${answerId}].offers`;
+}
+
+/** The check does not say which offer is wrong, so each one goes through it alone. */
+function withoutBadOffers(input: P1AnswerInput, settled: readonly PlanAnswer[], answer: PlanAnswer): PlanAnswer {
+  const { offers = [], ...rest } = answer;
+  const good = offers.filter(offer => !input.check([...settled, { ...rest, offers: [offer] } as PlanAnswer])
+    .some(issue => issue.where === offersWhere(answer.answerId)));
+  return (good.length ? { ...rest, offers: good } : rest) as PlanAnswer;
+}
+
+/**
+ * The refused actions of the call will not be asked again. One that had an answer wrong only in its
+ * offers takes it: an optional field does not take the action down.
+ */
 function giveUp(draft: P1Draft): void {
   const call = draft.call;
-  if (call.recheck) {
-    for (const { answerId, reason } of call.refused) {
+  for (const { answerId, reason } of call.refused) {
+    const spare = draft.spares.find(item => item.answer.answerId === answerId);
+    if (spare) {
+      addWarning(draft, warning('P1_OFFER_DROPPED', answerId, `an offer was left out of the answer: ${spare.reason}`));
+      accept(draft, spare.answer);
+    } else if (call.recheck) {
       addWarning(draft, warning('P1_RECHECK_FAILED', answerId, `the \`cannot\` was not asked twice: ${reason}`));
+    } else {
+      draft.unanswered.push({ answerId, reason });
     }
-  } else {
-    draft.unanswered.push(...call.refused);
   }
   call.refused = [];
 }
@@ -305,6 +355,8 @@ function nextCall(draft: P1Draft, retry: boolean): P1Call | null {
   const [recheck, ...rest] = draft.toRecheck;
   if (!recheck) return null;
   draft.toRecheck = rest;
+  // A second question is a fresh one: it never takes an answer of the calls before it.
+  draft.spares = [];
   draft.rechecks += 1;
   const base = `${p1RoundPlanId(draft.round)}-recheck-${draft.rechecks}`;
   return { planId: base, base, ids: [recheck], recheck, attempt: 0, transport: 0, refused: [] };

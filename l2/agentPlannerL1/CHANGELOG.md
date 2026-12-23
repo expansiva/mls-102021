@@ -1,5 +1,16 @@
 # agentPlannerL1
 
+## 2026-12-22 (d1_534 s2b)
+
+- `prompt.md`: a rule the L4 states is not a condition; what to answer when two
+  places of the L4 disagree, when the access denies what the action expects, and
+  when an arrival has no source for a required field; a declared capability
+  exists without a signature, and what the marks of the platform section mean.
+- Package: a function with no typed signature (`signature`, `mdmFk`) is never
+  shown with an empty one.
+- A wrong offer is sent back like any refusal; when only the offers are left
+  wrong, they fall with `P1_OFFER_DROPPED` and the answer stays.
+
 ## 2026-12-22 (d1_534 s4)
 
 - `answer20` is tied to the plan files of the L4: `planFiles.ts` reads the whole

@@ -94,6 +94,9 @@ function fakeCheck(expected: readonly string[]): (answers: PlanAnswer[]) => Plan
       .map(id => ({ code: 'UNANSWERED', where: `answers[${id}]`, message: `'${id}' has no answer.` })),
     ...answers.filter(answer => answer.basis.includes('rules.ghost'))
       .map(answer => ({ code: 'UNKNOWN_BASIS', where: `answers[${answer.answerId}]`, message: `basis 'rules.ghost' is not in the L4.` })),
+    // As the real check names them: apart from the rest of the answer.
+    ...answers.filter(answer => answer.offers?.some(offer => offer.basis.includes('rules.ghost')))
+      .map(answer => ({ code: 'UNKNOWN_BASIS', where: `answers[${answer.answerId}].offers`, message: `basis 'rules.ghost' is not in the L4.` })),
   ];
 }
 
@@ -311,6 +314,75 @@ void test('after two corrections the action stays without answer and the others 
   assert.match(result.unanswered[0].reason, /UNKNOWN_BASIS/);
   assert.deepEqual(result.answered, [LIST, EVENT]);
   assert.deepEqual(result.warnings.map(item => [item.code, item.where]), [['P1_UNANSWERED', `answers[${LEND}]`]]);
+});
+
+const GOOD_OFFER = { text: 'Filters by due date.', basis: ['ontology.Loan.dueDate'] };
+const WRONG_OFFER = { text: 'Filters by a ghost.', basis: ['rules.ghost'] };
+
+void test('a wrong offer is sent back; after two corrections only the offer falls and the answer stays', async () => {
+  const bad = can(LEND, { offers: [GOOD_OFFER, WRONG_OFFER] });
+  const ran = await runRound({ round: 1, calls: [[bad, can(LIST), can(EVENT)], [bad], [bad]] });
+
+  assert.deepEqual(ran.calls.map(call => call.planId), ['answer20', 'answer20-repair-1', 'answer20-repair-2']);
+  assert.deepEqual(actionsOf(ran.calls[1]), [LEND]);
+  assert.match(extra(ran.calls[1], 'refused'), /- web\.loans\.lend: UNKNOWN_BASIS: basis 'rules\.ghost' is not in the L4\./);
+  const [result] = ran.results;
+  assert.deepEqual(answerOf(result, LEND).offers, [GOOD_OFFER]);
+  assert.deepEqual(result.answered, [LEND, LIST, EVENT]);
+  assert.deepEqual(result.unanswered, []);
+  assert.deepEqual(result.warnings.map(item => [item.code, item.where]), [['P1_OFFER_DROPPED', `answers[${LEND}]`]]);
+  assert.match(result.warnings[0].message, /rules\.ghost/);
+});
+
+void test('a corrected offer is taken, with no warning', async () => {
+  const ran = await runRound({
+    round: 1,
+    calls: [[can(LEND, { offers: [WRONG_OFFER] }), can(LIST), can(EVENT)], [can(LEND, { offers: [GOOD_OFFER] })]],
+  });
+
+  assert.deepEqual(answerOf(ran.results[0], LEND).offers, [GOOD_OFFER]);
+  assert.deepEqual(ran.results[0].warnings, []);
+});
+
+void test('an incomplete offer goes the same way, and a cannot that carried it is still asked twice', async () => {
+  const bad = { ...cannot(LIST), offers: [{ text: 'By date.', basis: [] }] };
+  const ran = await runRound({ round: 1, calls: [[can(LEND), bad, can(EVENT)], [bad], [bad], [cannot(LIST)]] });
+
+  assert.deepEqual(ran.calls.map(call => call.planId), ['answer20', 'answer20-repair-1', 'answer20-repair-2', 'answer20-recheck-1']);
+  const [result] = ran.results;
+  assert.equal(answerOf(result, LIST).answer, 'cannot');
+  assert.ok(!('offers' in answerOf(result, LIST)));
+  assert.deepEqual(result.unanswered, []);
+  assert.deepEqual(result.warnings.map(item => item.code), ['P1_OFFER_DROPPED']);
+});
+
+void test('a correction that does not come back leaves the answer with the wrong offer out', async () => {
+  const ran = await runRound({
+    round: 1,
+    calls: [[can(LEND, { offers: [WRONG_OFFER] }), can(LIST), can(EVENT)], { failure: 'timeout' }, { failure: 'timeout' }],
+  });
+
+  const [result] = ran.results;
+  assert.ok(!('offers' in answerOf(result, LEND)));
+  assert.deepEqual(result.unanswered, []);
+  assert.deepEqual(result.warnings.map(item => item.code), ['P1_OFFER_DROPPED']);
+});
+
+void test('the second question never takes an answer kept from the first calls', async () => {
+  const ran = await runRound({
+    round: 1,
+    calls: [
+      [can(LEND), can(LIST, { offers: [WRONG_OFFER] }), can(EVENT)],
+      [cannot(LIST)],
+      { failure: 'timeout' },
+      { failure: 'timeout' },
+    ],
+  });
+
+  const [result] = ran.results;
+  assert.equal(answerOf(result, LIST).answer, 'cannot');
+  assert.deepEqual(result.doubts, []);
+  assert.deepEqual(result.warnings.map(item => item.code), ['P1_RECHECK_FAILED']);
 });
 
 void test('the second round takes only what is open or changed, and keeps the rest as it was', async () => {

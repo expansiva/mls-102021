@@ -57,7 +57,7 @@ O que o pacote leva:
 | seção do pacote | o que leva |
 |---|---|
 | `module`, `journeys`, `ontology`, `rules`, `access`, `workflows`, `integration` | os `.defs.ts` inteiros da raiz do módulo, de `ontology/` e de `journeys/`; `improve.defs.ts`, `pool`, `pipeline` e `tobe` ficam fora |
-| `platform` | por entidade, frase e assinatura de cada capacidade declarada; a assinatura é a da função que o L1 gera (etapas 1 e 2 do agentDefsL1, em memória, sem gravar). Se o módulo não passa nelas, fica a assinatura do catálogo e uma linha diz a causa. O que se filtra e se ordena numa tabela; só o nome do que o módulo não declara |
+| `platform` | por entidade, frase e assinatura de cada capacidade declarada; a assinatura é a da função que o L1 gera (etapas 1 e 2 do agentDefsL1, em memória, sem gravar). Se o módulo não passa nelas, fica a assinatura do catálogo e uma linha diz a causa. Função que o L4 não deixa tipar (`signature`, `mdmFk`) nunca sai com assinatura vazia: vai a do catálogo, se houver, senão só o nome e a frase; a marca de `mdmFk` fica, a de `signature` não. O que se filtra e se ordena numa tabela; só o nome do que o módulo não declara |
 | `screens` | `label`, `description`, `actors` e `shows` das telas do `tobe_frontend.json` que têm ação a responder |
 | `actions` | as ações das telas, mais as sem tela que o código tira da integração (chegadas, eventos) e dos processos (tarefas que não são de pessoa nem de espera, e funções sem `receives`) |
 
@@ -65,6 +65,7 @@ Uma volta (`answer20`, `answer20-2`, `answer20-3`; quem conta é quem cria o pas
 
 - A 1ª pergunta tudo. Da 2ª em diante: o que veio em `changed` (como novo, sem a resposta anterior), o que estava em aberto (`cannot`, ou `canIf` de `screen`) e tem `reply` (vai com a resposta anterior), e o que ainda não tem resposta. As outras ficam como estão; a resposta de ação que saiu do plano sai.
 - Resposta recusada (pela leitura ou pela conferência) volta sozinha, com o motivo, até duas vezes. Depois fica sem resposta, e a anterior, se existe, permanece. As outras seguem.
+- Oferta errada (incompleta, ou `basis` que não existe) também volta. Se depois das correções só a oferta estiver errada, ou a correção não voltar, cai a oferta errada, com aviso `P1_OFFER_DROPPED`, e a resposta fica.
 - Cada `cannot` é perguntado de novo, sozinho, só com o lugar mais próximo que ele citou e a frase da plataforma. Iguais: vale. Diferentes: dúvida, e a resposta fica `cannot` com as duas razões.
 - Uma chamada por vez, em passos filhos (`…-repair-N`, `…-recheck-N`, `…-transport-N`). O estado entre elas é `pool/l1/answer20-draft.json`. Chamada que não volta é tentada mais uma vez.
 

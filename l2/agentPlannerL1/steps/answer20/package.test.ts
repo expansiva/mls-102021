@@ -45,6 +45,7 @@ const L4: Record<string, string> = {
       'locate.byColumn': 'Lists loans by reader.',
       'read.mdmRecord': 'Reads the reader of a loan.',
       'transaction': 'Lends and counts in one write.',
+      'attach.document': 'Keeps the signed slip of a loan.',
       'cityLibrary.printSlip': 'Prints the slip of a loan.',
     },
   }),
@@ -201,7 +202,11 @@ void test('a declared capability has sentence and signature; an undeclared one o
   assert.match(platform, /### Loan \(tdm\)\n- read\.byId\(id: string\) -> Row \| null: Reads one row/);
   // The signature is the one of the generated function: what it filters and orders by is named.
   assert.match(platform, /- locate\.byColumn\(where: \{ readerId\?: string; dueDate\?: string \}, orderBy\?: \{ field: "readerId" \| "dueDate"; direction: "asc" \| "desc" \}, limit\?: number = 20, offset\?: number\) -> .*: Lists rows filtered by equality on indexed columns/);
-  assert.match(platform, /- read\.mdmRecord\(\) -> null: .* \[the L4 does not state: mdmFk\]/);
+  // With no column that points at a master record, the catalog signature stays, and the mark says why.
+  assert.match(platform, /- read\.mdmRecord\(field: MdmField\) -> MdmRecord: .* \[the L4 does not state: mdmFk\]/);
+  // No signature anywhere: only name and sentence, never an empty one.
+  assert.match(platform, /- attach\.document: Stores a photo/);
+  assert.doesNotMatch(platform, /-> :|the L4 does not state: signature/);
   assert.match(platform, /- transaction \(no function: runtimeService\): /);
   assert.match(platform, /- cityLibrary\.printSlip \(no function: notInCatalog\): not in the platform catalog/);
   assert.match(platform, /### Reader \(mdm\)\n- locate\.byName\(name: string\) -> Row\[\]: Finds records whose name/);
