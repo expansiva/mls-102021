@@ -70,7 +70,7 @@ const NEAREST = 'ontology.Loan.capabilities.locate.byColumn';
 function can(answerId: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     answerId, answer: 'can', basis: [NEAREST], does: `Does ${answerId}.`,
-    refuses: [], reads: ['Loan'], writes: [], ...extra,
+    refuses: [], reads: ['Loan'], writes: [], notes: [], ...extra,
   };
 }
 
@@ -510,7 +510,7 @@ void test('a later round, its correction and its second question have no offers;
     changed: [LIST, EVENT],
     calls: [
       // The wrong offer neither refuses the answer nor makes a warning.
-      [can(LIST, { offers: [{ text: 'By ghost.', basis: ['rules.ghost'] }] }), can(EVENT, { does: '', offers: [OFFER] })],
+      [can(LIST, { offers: [{ text: 'By ghost.', basis: ['rules.ghost'] }] }), can(EVENT, { basis: ['rules.ghost'], offers: [OFFER] })],
       [cannot(EVENT)],
       [{ ...cannot(EVENT), offers: 'none' }],
     ],

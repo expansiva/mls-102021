@@ -5,6 +5,7 @@
  * The check of an answer against the L4 lives in mls-102035; here is only its type.
  */
 
+import type { ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 import type { PlanAnswer, PlanAnswerBase, PlanOffer, PlanRefusal, PlanWarning } from '/_102035_/l2/solution/plan/types.js';
 import type { P1Action } from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
 
@@ -30,8 +31,8 @@ export interface P1ReadAnswers {
   notAsked: string[];
 }
 
-const OWNERS = ['backend', 'screen', 'l4', 'platform'] as const;
 const PLACES = ['l4', 'platform'] as const;
+const IMPORTANCES: readonly ImproveNoteDraft['importance'][] = ['must', 'should', 'could', 'none'];
 /** An action with one of these prefixes has no screen: its answer is a `do`. */
 const NO_SCREEN = /^(event|arrival|process)\./u;
 
@@ -45,15 +46,30 @@ export function buildP1AnswersTool(offers = true): mls.msg.LLMTool {
     required: Object.keys(properties).filter(key => !optional.includes(key)),
     properties,
   });
+  const note = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['subject', 'l4Names', 'l4Says', 'decided', 'ifWrong', 'importance', 'l4ShouldSay'],
+    properties: {
+      subject: { type: 'string', description: 'Short camelCase English name of the matter. One item for each matter.' },
+      l4Names: { type: 'array', description: 'L4 entities, fields, rules or journeys the note is about. [] when there is none.', items: { type: 'string' } },
+      l4Says: { type: 'string', description: 'What the L4 says about it and where, in its own words, or that it says nothing. A route need is not the L4.' },
+      decided: { type: 'string', description: 'What this action does about it, clear enough for the next action to do the same. When it could not be done, say so.' },
+      ifWrong: { type: 'string', description: 'What happens to the person using the module if this is not what they wanted, and whether they would notice.' },
+      importance: { type: 'string', enum: [...IMPORTANCES], description: 'How much the L4 needs to change, judged against what the user asked for in `request` and not against every module that could exist. must: something the user asked for does not work, or gives a wrong result. should: it works, and the user will probably ask to change it. could: everything the user asked for works and is right, even if a stored value could be better; the change only helps a case the user did not ask for. none: noted only to keep the actions equal.' },
+      l4ShouldSay: { type: 'string', description: 'One sentence with what the L4 should say. Empty when importance is none.' },
+    },
+  };
   const answer = (value: PlanAnswer['answer'], extra: Record<string, unknown>) => object({
     answerId: text,
     answer: { type: 'string', const: value },
     basis: texts,
-    does: value === 'cannot' ? { type: 'string' } : text,
+    does: { type: 'string' },
     ...extra,
     refuses: { type: 'array', items: object({ when: text, says: text }) },
     reads: texts,
     writes: texts,
+    notes: { type: 'array', items: note },
     ...(offers ? { offers: { type: 'array', items: object({ text, basis: { type: 'array', minItems: 1, items: text } }) } } : {}),
   }, ['offers']);
   const answers = {
@@ -61,7 +77,7 @@ export function buildP1AnswersTool(offers = true): mls.msg.LLMTool {
     items: {
       anyOf: [
         answer('can', {}),
-        answer('canIf', { condition: object({ owner: { type: 'string', enum: [...OWNERS] }, text }) }),
+        answer('canIf', { condition: object({ text }) }),
         answer('cannot', {
           missing: object({ what: text, where: { type: 'string', enum: [...PLACES] }, nearest: text, whyNot: text }),
         }),
@@ -140,7 +156,7 @@ function readAnswer(
     answerId: action.answerId,
     kind: NO_SCREEN.test(action.answerId) ? 'do' : action.kind,
     basis: strings(row.basis, 'basis').map(planPlace),
-    does: value === 'cannot' ? string(row.does) : need(row.does, 'does'),
+    does: string(row.does),
     refuses: objects(row.refuses, 'refuses').map((item): PlanRefusal => ({
       when: need(item.when, 'refuses.when'),
       says: need(item.says, 'refuses.says'),
@@ -148,6 +164,8 @@ function readAnswer(
     reads: strings(row.reads, 'reads'),
     writes: strings(row.writes, 'writes'),
   };
+  const notes = readNotes(row.notes, issues);
+  if (notes?.length) base.notes = notes;
   // Absent and empty are the same: most actions have nothing to offer.
   const beforeOffers = issues.length;
   const offers = row.offers === undefined || row.offers === null ? [] : objects(row.offers, 'offers').flatMap((item): PlanOffer[] => {
@@ -165,9 +183,7 @@ function readAnswer(
     answer = { ...base, answer: 'can' };
   } else if (value === 'canIf') {
     const condition = record(row.condition);
-    const owner = OWNERS.find(item => item === condition.owner);
-    if (!owner) issues.push(`condition.owner must be one of ${OWNERS.join(', ')}`);
-    else answer = { ...base, answer: 'canIf', condition: { owner, text: need(condition.text, 'condition.text') } };
+    answer = { ...base, answer: 'canIf', condition: { owner: 'screen', text: need(condition.text, 'condition.text') } };
   } else if (value === 'cannot') {
     const missing = record(row.missing);
     const where = PLACES.find(item => item === missing.where);
@@ -204,6 +220,40 @@ function planPlace(place: string): string {
     names.push(path[index]);
   }
   return [root, entity, ...names].join('.');
+}
+
+/** An empty list is not written. An incomplete item refuses the whole answer. */
+function readNotes(value: unknown, issues: string[]): ImproveNoteDraft[] | undefined {
+  if (!Array.isArray(value)) {
+    issues.push('notes must be a list');
+    return undefined;
+  }
+  return value.map((item): ImproveNoteDraft => {
+    const note = record(item);
+    const importance = IMPORTANCES.find(one => one === note.importance);
+    if (!importance) issues.push(`notes.importance must be one of ${IMPORTANCES.join(', ')}`);
+    const names = Array.isArray(note.l4Names) && note.l4Names.every(name => !!string(name))
+      ? note.l4Names.map(name => string(name))
+      : [];
+    if (!Array.isArray(note.l4Names) || note.l4Names.some(name => !string(name))) issues.push('notes.l4Names must be a list of texts');
+    const said = string(note.l4ShouldSay);
+    if (typeof note.l4ShouldSay !== 'string') issues.push('notes.l4ShouldSay is empty');
+    return {
+      subject: needText(note.subject, 'notes.subject', issues),
+      l4Names: names,
+      l4Says: needText(note.l4Says, 'notes.l4Says', issues),
+      decided: needText(note.decided, 'notes.decided', issues),
+      ifWrong: needText(note.ifWrong, 'notes.ifWrong', issues),
+      l4ShouldSay: said,
+      importance: importance ?? 'none',
+    };
+  });
+}
+
+function needText(value: unknown, name: string, issues: string[]): string {
+  const out = string(value);
+  if (!out) issues.push(`${name} is empty`);
+  return out;
 }
 
 function record(value: unknown): Record<string, unknown> {

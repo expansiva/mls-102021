@@ -1,5 +1,10 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_541 s1)
+
+- `answer.ts`: each answer carries `notes` (an empty list is not stored). A `canIf` condition is only `text`; the code sets `owner` to `screen`. `does` may be empty on every answer.
+- `prompt.md`: `basis` cites `uniqueKeys`; what the L4 leaves open is decided and noted, not a condition.
+
 ## 2026-12-23 (d1_540 s1)
 
 - `prompt.md`: a transition refuses the record that is not in one of its `from`

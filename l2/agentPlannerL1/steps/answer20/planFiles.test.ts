@@ -198,7 +198,7 @@ function installModule(): void {
 function row(answerId: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     answerId, answer: 'can', basis: ['ontology.Loan'], does: `Does ${answerId}.`,
-    refuses: [], reads: ['Loan'], writes: [], ...extra,
+    refuses: [], reads: ['Loan'], writes: [], notes: [], ...extra,
   };
 }
 
