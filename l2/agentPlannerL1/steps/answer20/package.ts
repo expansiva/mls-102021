@@ -22,6 +22,7 @@ import { buildDomain, parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stag
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 import { buildStagePorts, type StagePortDefinition } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import { catalogMethodParams, catalogSentence } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { SESSION_ACTOR } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import { p1SiblingsText } from '/_102021_/l2/agentPlannerL1/steps/answer20/integration.js';
 
 /**
@@ -52,6 +53,12 @@ type L4Section = typeof L4_SECTIONS[number];
 type Family = 'mdm' | 'tdm' | 'ddm';
 
 const CATALOGS = { mdm, tdm, ddm };
+/** The shape is the one the port emitter writes into every `Ports.ts`. */
+const SESSION_BLOCK = [
+  '### session',
+  'What a use case knows of who is signed in. `mdmId` is null when the login is not linked to a person. Nothing else about the person comes.',
+  SESSION_ACTOR,
+].join('\n');
 
 /**
  * The section of an L4 file, or null when it does not go to the model: only the root, `ontology/`
@@ -176,8 +183,8 @@ function siblingsText(input: P1PackageSources): string {
 }
 
 /**
- * Sentence and signature of each capability an entity declares; then, once, what a table filters and
- * orders by, and the names alone of what no entity of the family declares.
+ * Sentence and signature of each capability an entity declares; then, once, what the session gives a use
+ * case, what a table filters and orders by, and the names alone of what no entity of the family declares.
  * The signature is the one of the function the L1 generates; when the module does not build, the catalog one.
  */
 function platformText(input: P1PackageSources): string {
@@ -201,6 +208,7 @@ function platformText(input: P1PackageSources): string {
     });
     blocks.push([`### ${text(entity.entityId)} (${family})`, ...(lines.length ? lines : ['(declares no capability)'])].join('\n'));
   }
+  blocks.push(SESSION_BLOCK);
   blocks.push([
     '### What a table filters and orders by',
     `- details: ${tdm.storage.details}`,

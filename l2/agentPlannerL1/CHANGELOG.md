@@ -1,5 +1,15 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_534 s6, commit A)
+
+- A field address written as the ontology file nests it
+  (`ontology.<E>.record.fields.<a>.fields.<b>`) is read as the address of the
+  plan, in `basis` and in `offers[].basis`. Any other form is still refused.
+- A correction carries, with each reason, the answer that was given, and the
+  prompt asks to fix only what was refused.
+- Package: a `session` block in `## platform`, with the `SessionActor` shape of
+  the port emitter.
+
 ## 2026-12-23 (d1_534 s3b)
 
 - `siblings` no longer takes fixed values from the report of the L1: the L4

@@ -82,7 +82,12 @@ interface P1Call {
   attempt: number;
   transport: number;
   /** Why each of `ids` was refused in the call before; empty on a first call. */
-  refused: P1Unanswered[];
+  refused: P1Refused[];
+}
+
+interface P1Refused extends P1Unanswered {
+  /** The rows the model answered the action with, as they came; absent when none came. */
+  given?: Record<string, unknown>[];
 }
 
 interface P1Draft {
@@ -264,9 +269,12 @@ function settleCall(
     addWarning(draft, warning('P1_NOT_ASKED', id, `answered in ${call.planId} and not asked; ignored`));
   }
 
-  call.refused = call.ids.flatMap(answerId => {
+  const rows = payload.answers.filter(isRecord);
+  call.refused = call.ids.flatMap((answerId): P1Refused[] => {
     const own = [...reasons.get(answerId) ?? [], ...offerReasons.get(answerId) ?? []];
-    return own.length ? [{ answerId, reason: own.join(' ') }] : [];
+    if (!own.length) return [];
+    const given = rows.filter(row => typeof row.answerId === 'string' && row.answerId.trim() === answerId);
+    return [{ answerId, reason: own.join(' '), ...(given.length ? { given } : {}) }];
   });
   for (const answer of read.answers) {
     const answerId = answer.answerId;
@@ -402,10 +410,13 @@ function humanPrompt(input: P1AnswerInput, asked: Asked, draft: P1Draft): string
     const followUps = asked.followUps.filter(item => call.ids.includes(item.answerId));
     if (followUps.length) sections.push(`## previous\n\n${JSON.stringify(followUps, null, 2)}\n`);
   }
-  if (call.refused.length) {
-    sections.push(`## refused\n\n${call.refused.map(item => `- ${item.answerId}: ${item.reason}`).join('\n')}\n`);
-  }
+  if (call.refused.length) sections.push(`## refused\n\n${call.refused.map(refusedText).join('\n')}\n`);
   return sections.join('\n');
+}
+
+/** The reason, then each answer given to the action, one JSON per line. */
+function refusedText({ answerId, reason, given = [] }: P1Refused): string {
+  return [`- ${answerId}: ${reason}`, ...given.map(row => `  ${JSON.stringify(row)}`)].join('\n');
 }
 
 /**

@@ -34,6 +34,8 @@ const OWNERS = ['backend', 'screen', 'l4', 'platform'] as const;
 const PLACES = ['l4', 'platform'] as const;
 /** An action with one of these prefixes has no screen: its answer is a `do`. */
 const NO_SCREEN = /^(event|arrival|process)\./u;
+/** A field written as the ontology file nests it: `ontology.<Entity>.record.fields.<a>.fields.<b>`. */
+const FILE_FIELD = /^(ontology\.[^.]+)\.record((?:\.fields\.[^.]+)+)$/u;
 
 export function buildP1AnswersTool(): mls.msg.LLMTool {
   const text = { type: 'string', minLength: 1 };
@@ -135,7 +137,7 @@ function readAnswer(
   const base: PlanAnswerBase = {
     answerId: action.answerId,
     kind: NO_SCREEN.test(action.answerId) ? 'do' : action.kind,
-    basis: strings(row.basis, 'basis'),
+    basis: strings(row.basis, 'basis').map(planPlace),
     does: value === 'cannot' ? string(row.does) : need(row.does, 'does'),
     refuses: objects(row.refuses, 'refuses').map((item): PlanRefusal => ({
       when: need(item.when, 'refuses.when'),
@@ -148,7 +150,7 @@ function readAnswer(
   const beforeOffers = issues.length;
   const offers = row.offers === undefined || row.offers === null ? [] : objects(row.offers, 'offers').flatMap((item): PlanOffer[] => {
     const before = issues.length;
-    const basis = strings(item.basis, 'offers.basis');
+    const basis = strings(item.basis, 'offers.basis').map(planPlace);
     if (!basis.length) issues.push('offers.basis is empty');
     const offer = { text: need(item.text, 'offers.text'), basis };
     return issues.length > before ? [] : [offer];
@@ -184,6 +186,14 @@ function readAnswer(
     issues.push('answer must be can, canIf or cannot');
   }
   return answer && !issues.length ? { answer, offerIssues } : { reason: [...issues, ...offerIssues].join('; ') };
+}
+
+/** The address of the plan, `ontology.<Entity>.<a>.<b>`. Any other form stays as it came, for the check to refuse. */
+function planPlace(place: string): string {
+  const [, entity, nested] = FILE_FIELD.exec(place) ?? [];
+  if (!nested) return place;
+  // `nested` splits into '', 'fields', <a>, 'fields', <b>: the names are the even ones after the first.
+  return [entity, ...nested.split('.').filter((_, index) => index % 2 === 0 && index > 0)].join('.');
 }
 
 function record(value: unknown): Record<string, unknown> {

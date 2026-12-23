@@ -38,7 +38,7 @@ Marks: `(no function: schemaConstraint)` and `(no function: runtimeService)` mea
 ## Extra sections of the request
 
 - `previous`: the answer given before to an action, and what the screen side replied. The reply is a clue, not a proof: change the answer only if the place of the L4 or of the platform it cites supports the change.
-- `refused`: why the answer of each of these actions was refused. Answer them again and fix that.
+- `refused`: the answer you gave to each of these actions and why it was refused. Send it again with only what was refused fixed, and keep the rest as it was.
 - `closest`: the nearest thing this backend has for the action. Say whether it serves the action, and answer the action.
 - `siblings`: what the modules on the other side of each arrival and event have. A field marked `derived` is calculated: the one who publishes it has to calculate it before publishing. `staleSource` means the arrival cites a field the publisher no longer has: answer `canIf` with owner `l4` and name the field that now holds it, when there is one. `noSource` and `notMapped` on a required field are a decision missing in the L4. `handled` means the L4 says what to do without the field: it is in `value`, and it is not a condition.
 

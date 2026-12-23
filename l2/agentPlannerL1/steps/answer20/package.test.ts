@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
+import { SESSION_ACTOR } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
 import {
   buildP1Package,
   loadP1PackageSources,
@@ -225,6 +226,16 @@ void test('a declared capability has sentence and signature; an undeclared one o
   assert.ok(!platform.includes(tdm.capabilities['locate.byText'].sentence));
   assert.match(platform, /^- mdm: .*locate\.byDocument/mu);
   assert.doesNotMatch(platform, /^- ddm:/mu);
+});
+
+void test('the platform says what the session gives a use case, in the shape the port emitter writes', async () => {
+  const platform = section(await packageOfModule(), 'platform', 'screens');
+
+  assert.ok(platform.includes(
+    '### session\nWhat a use case knows of who is signed in. `mdmId` is null when the login is not linked to a person.'
+    + ` Nothing else about the person comes.\n${SESSION_ACTOR}\n\n`,
+  ));
+  assert.equal(platform.split('### session').length, 2);
 });
 
 void test('only the screens with an action to answer go, with what they show', async () => {

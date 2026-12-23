@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { checkBackendPlan, type L4PlanSources } from '/_102035_/l2/solution/plan/check.js';
 import { buildP1AnswersTool, readP1Answers } from '/_102021_/l2/agentPlannerL1/steps/answer20/answer.js';
 import type { P1Action } from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
 
@@ -94,4 +95,43 @@ void test('an incomplete, repeated or unasked answer is named, never completed',
   const extra = readP1Answers({ answers: [row('web.loans.list'), row('web.loans.other')] }, ASKED.slice(0, 1));
   assert.deepEqual(extra.notAsked, ['web.loans.other']);
   assert.equal(extra.answers.length, 1);
+});
+
+const L4 = {
+  access: { actors: [], grants: [] },
+  rules: { rules: [] },
+  journeys: [],
+  entities: [{
+    schemaVersion: '2026-09-17-ns5-ontology-v3.1',
+    entityId: 'Loan',
+    record: { fields: { dueDate: { type: 'date' }, details: { type: 'object', fields: { shelf: { type: 'string' } } } } },
+  }],
+  workflows: { processes: [] },
+  integration: { inbound: [], outbound: [], plugins: [] },
+} as unknown as L4PlanSources;
+
+void test('a field written as the ontology file nests it is read as the address of the plan; a broken form stays refused', () => {
+  const written = ['ontology.Loan.record.fields.dueDate', 'ontology.Loan.record.fields.details.fields.shelf'];
+  const read = ['ontology.Loan.dueDate', 'ontology.Loan.details.shelf'];
+  const broken = [
+    'ontology.Loan.record.dueDate',
+    'ontology.Loan.record.details.fields.shelf',
+    'ontology.Loan.record.fields.details.shelf',
+    'ontology.Loan.record.fields.details.fields',
+    'ontology.Loan.record.fields.dueDate.type',
+    'ontology.Loan.fields.dueDate',
+  ];
+  const basis = [...written, ...broken];
+  const [answer] = readP1Answers({ answers: [
+    row('web.loans.list', { basis, offers: [{ text: 'Filters by due date.', basis }] }),
+  ] }, ASKED.slice(0, 1)).answers;
+
+  assert.deepEqual(answer.basis, [...read, ...broken]);
+  assert.deepEqual(answer.offers?.[0].basis, [...read, ...broken]);
+
+  const refused = (where: string) => checkBackendPlan({ frontend: 'web', pages: [], answers: [answer] }, L4)
+    .filter(issue => issue.where === where && issue.code === 'L4PLAN_UNKNOWN_BASIS')
+    .map(issue => /^basis '([^']+)'/u.exec(issue.message)?.[1]);
+  assert.deepEqual(refused('answers[web.loans.list]'), broken);
+  assert.deepEqual(refused('answers[web.loans.list].offers'), broken);
 });

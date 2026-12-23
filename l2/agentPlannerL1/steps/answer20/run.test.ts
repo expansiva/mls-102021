@@ -317,6 +317,20 @@ void test('after two corrections the action stays without answer and the others 
   assert.deepEqual(result.warnings.map(item => [item.code, item.where]), [['P1_UNANSWERED', `answers[${LEND}]`]]);
 });
 
+void test('what is refused goes back with the answer that was given; with no answer, only the reason', async () => {
+  const bad = can(LEND, { basis: ['rules.ghost'], reads: ['Loan', 'Reader'] });
+  const ran = await runRound({ round: 1, calls: [[bad, can(LIST)], [can(LEND), can(EVENT)]] });
+
+  assert.equal(extra(ran.calls[1], 'refused').trim(), [
+    '## refused',
+    '',
+    `- ${LEND}: UNKNOWN_BASIS: basis 'rules.ghost' is not in the L4.`,
+    `  ${JSON.stringify(bad)}`,
+    `- ${EVENT}: no answer came for this action`,
+  ].join('\n'));
+  assert.deepEqual(ran.results[0].answered, [LEND, LIST, EVENT]);
+});
+
 const GOOD_OFFER = { text: 'Filters by due date.', basis: ['ontology.Loan.dueDate'] };
 const WRONG_OFFER = { text: 'Filters by a ghost.', basis: ['rules.ghost'] };
 

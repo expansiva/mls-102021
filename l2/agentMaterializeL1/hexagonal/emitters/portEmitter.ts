@@ -253,7 +253,7 @@ function eventPublishers(index: StagePortsIndex): { lines: string[]; entities: s
 }
 
 /** The session actor lives on the use-case input. One shape, written here, not on the ports index. */
-const SESSION_ACTOR = [
+export const SESSION_ACTOR = [
   'export interface SessionActor {',
   '  mdmId: string | null;',
   '  organization: string;',
