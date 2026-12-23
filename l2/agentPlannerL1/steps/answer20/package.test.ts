@@ -252,6 +252,31 @@ void test('only the screens with an action to answer go, with what they show', a
   assert.doesNotMatch(out, /Shelf map/);
 });
 
+void test('what a screen shows of a pointed record goes with each of its two reading actions', async () => {
+  // The loan points at the reader. The other action of the screen reads readers for something else.
+  const shows = [
+    { what: 'The open loans', entity: 'Loan', fields: ['Loan.dueDate', 'Loan.readerId'] },
+    { what: 'Who holds each one', entity: 'Reader', fields: ['Reader.details.identification.name'] },
+  ];
+  const desk = { pageId: 'loans', label: 'Loans desk', description: 'Where a book is lent.', actors: ['librarian'], shows };
+  const frontend = JSON.stringify({ frontend: 'web', pages: [{ ...desk, does: [] }] });
+  const actions: P1Action[] = [
+    see('openLoans', ['Loan.locate.byColumn']),
+    see('readersWhoMayBorrow', ['Reader.locate.byName']),
+  ];
+  install();
+  const sources = await loadP1PackageSources(MODULE);
+
+  // Together, as in the first round, and each one alone, as when only one of them is asked again.
+  for (const asked of [actions, [actions[0]], [actions[1]]]) {
+    const out = buildP1Package({ ...sources, frontend, actions: asked });
+
+    assert.deepEqual(JSON.parse(section(out, 'screens', 'actions').replace('\n## screens\n', '')), [desk]);
+    const sent = JSON.parse(section(out, 'actions').replace('\n## actions\n', '')) as P1Action[];
+    assert.deepEqual(sent.map(action => action.answerId), asked.map(action => action.answerId));
+  }
+});
+
 void test('the actions are the received ones and the ones with no screen that the L4 asks for', async () => {
   const out = await packageOfModule();
   const actions = JSON.parse(section(out, 'actions').replace('\n## actions\n', '')) as P1Action[];

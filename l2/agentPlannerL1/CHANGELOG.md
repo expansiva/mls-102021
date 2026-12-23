@@ -1,5 +1,11 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_534 s6, commit D)
+
+- `prompt.md`: `reads` has every entity the answer needs, and a reading action
+  brings the fields the screen `shows` of a record the one read points at, even
+  when another action of the screen reads that entity for something else.
+
 ## 2026-12-23 (d1_534 s6, commit C)
 
 - Package: a `see` action that calls a list function gets `unused`, by code:
