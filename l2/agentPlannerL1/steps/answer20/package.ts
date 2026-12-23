@@ -11,7 +11,7 @@ import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
 import type { PortParam } from '/_102034_/l1/mdm/defs/ontologyTypes.js';
 
-import { moduleFile, readSourceText, type Ns5FileInfo } from '/_102035_/l2/solution/fs.js';
+import { moduleFile, readSourceText } from '/_102035_/l2/solution/fs.js';
 import { extractNs4ClassicJsonObject } from '/_102035_/l2/solution/helpers/ns4ClassicDefs.js';
 import { checkIntegrationFit, type IntegrationFitModule } from '/_102035_/l2/solution/integrationFit.js';
 import { readIntegrationFitSiblings } from '/_102035_/l2/solution/integrationFitRun.js';
@@ -29,8 +29,10 @@ import { p1SiblingsText } from '/_102021_/l2/agentPlannerL1/steps/answer20/integ
  * An action to answer: the screen action of the plan under its `answerId`
  * (`<frontend>.<pageId>.<actionId>`), or one with no screen (`event.<id>`, `arrival.<id>`,
  * `arrival.<connectionId>.<operationId>` or `process.<processId>.<taskId or functionId>`), with no actors.
+ * `act` is the description of the L4 on an action with no screen, and empty on a screen action, whose
+ * text is the one of its steps: empty, it does not go to the model.
  */
-export type P1Action = Omit<PlanAction, 'actionId'> & { answerId: string };
+export type P1Action = Omit<PlanAction, 'actionId'> & { answerId: string; actors: string[]; act: string };
 
 /** What the functions a `see` action calls already take and it does not ask for, fields as `<Entity>.<field>`. */
 export interface P1Unused {
@@ -49,7 +51,10 @@ export interface P1PackageSources {
   project: number;
   moduleName: string;
   files: P1PackageFile[];
-  /** `tobe_frontend.json` as written; empty when the module has none. */
+  /**
+   * The plan of the screens as JSON text, `{ frontend, pages }`. The caller gives it: what is read from
+   * the stor leaves it empty.
+   */
   frontend: string;
   /** The other modules of the registry, as the integration fit reads them; null when one has no L4. */
   siblings: Readonly<Record<string, IntegrationFitModule | null>>;
@@ -88,7 +93,7 @@ export function p1Actions(files: readonly P1PackageFile[], received: readonly P1
   const workflows = artifactOf(files, 'workflows.defs.ts');
   const actions = [...received];
   const add = (answerId: string, kind: P1Action['kind'], act: unknown, place: string) => {
-    actions.push({ answerId, actors: [], kind, act: text(act), from: [place], steps: [], informs: [], expects: '' });
+    actions.push({ answerId, actors: [], kind, act: text(act), from: [place], steps: [], informs: [], order: [] });
   };
 
   for (const item of rows(integration.inbound)) {
@@ -146,11 +151,11 @@ export function buildP1Package(input: P1PackageSources & { actions: readonly P1A
   out.push('## siblings', siblingsText({ ...input, files }));
   out.push('## platform', platformText(entities, generated));
   out.push('## screens', JSON.stringify(screensOf(input.frontend, input.actions), null, 2));
-  out.push('## actions', JSON.stringify(actions, null, 2));
+  out.push('## actions', JSON.stringify(actions.map(action => sentAction(files, action)), null, 2));
   return `${out.join('\n\n')}\n`;
 }
 
-/** The only read of the stor. */
+/** Reads the L4 and the other modules from the stor. */
 export async function loadP1PackageSources(moduleName: string): Promise<P1PackageSources> {
   const base = moduleFile(moduleName);
   const files: P1PackageFile[] = [];
@@ -163,13 +168,11 @@ export async function loadP1PackageSources(moduleName: string): Promise<P1Packag
     if (sectionOf(path) === null) continue;
     files.push({ path, text: await readSourceText(file) });
   }
-  const plan: Ns5FileInfo = { ...base, shortName: 'tobe_frontend', extension: '.json' };
-  const stored = mls.stor.files[mls.stor.getKeyToFile(plan)];
   return {
     project: base.project,
     moduleName,
     files,
-    frontend: stored && stored.status !== 'deleted' ? await readSourceText(plan) : '',
+    frontend: '',
     siblings: await readIntegrationFitSiblings(await readNs5Siblings(moduleName)),
   };
 }
@@ -185,6 +188,24 @@ export function p1CapabilitySentence(files: readonly P1PackageFile[], place: str
   }
   const file = files.find(item => item.path === `ontology/${named[1]}.defs.ts`);
   return file ? catalogSentence(named[2], familyOf(parseDefs(file))) : '';
+}
+
+/** The action as the model reads it: each step with its text of the L4, and no empty `act`. */
+function sentAction(files: readonly P1PackageFile[], action: P1Action): object {
+  return {
+    ...action,
+    act: action.act || undefined,
+    steps: action.steps.map(place => stepOf(files, action.answerId, place)),
+  };
+}
+
+/** A step the L4 does not have would reach the model as an action with no text, so it throws. */
+function stepOf(files: readonly P1PackageFile[], answerId: string, ref: string): { place: string; title: string; description: string } {
+  const [journeyId, stepId] = ref.split('.');
+  const journey = artifactOf(files, `journeys/${journeyId}.defs.ts`);
+  const step = rows(record(journey.business).steps).find(item => item.stepId === stepId);
+  if (!step) throw new Error(`agentPlannerL1 answer20: step '${ref}' of action '${answerId}' is not in the L4`);
+  return { place: `journeys.${ref}`, title: text(step.title), description: text(step.description) };
 }
 
 function ontologyOf(files: readonly P1PackageFile[]): P1PackageFile[] {
@@ -310,6 +331,7 @@ function unusedOf(files: readonly P1PackageFile[], ports: GeneratedPorts['ports'
   if (action.kind !== 'see') return undefined;
   const grants = rows(artifactOf(files, 'access.defs.ts').grants);
   const informed = new Set(action.informs.map(item => item.field));
+  const ordered = new Set(action.order);
   const filters = new Set<string>();
   const order = new Set<string>();
   let search = false;
@@ -332,7 +354,9 @@ function unusedOf(files: readonly P1PackageFile[], ports: GeneratedPorts['ports'
       if (offered(name) && !informed.has(`${entityId}.${name}`)) filters.add(`${entityId}.${name}`);
     }
     for (const name of orderColumns(fn.params)) {
-      if (offered(name) && record(fields[name]).type !== 'record') order.add(`${entityId}.${name}`);
+      if (offered(name) && !ordered.has(`${entityId}.${name}`) && record(fields[name]).type !== 'record') {
+        order.add(`${entityId}.${name}`);
+      }
     }
   }
   if (!filters.size && !order.size && !search) return undefined;
@@ -394,7 +418,7 @@ function catalogSignatureOf(family: Family, id: string): string {
   return signatureOf(params, signatures[id].returns);
 }
 
-/** Label, description, actors and what is shown, of each screen that has an action to answer. */
+/** Label, short explanation, actors and what is shown, of each screen that has an action to answer. */
 function screensOf(frontend: string, actions: readonly P1Action[]): unknown[] {
   if (!frontend.trim()) return [];
   const plan = record(JSON.parse(frontend));
@@ -403,7 +427,7 @@ function screensOf(frontend: string, actions: readonly P1Action[]): unknown[] {
       const prefix = `${text(plan.frontend)}.${text(page.pageId)}.`;
       return actions.some(action => action.answerId.startsWith(prefix));
     })
-    .map(({ pageId, label, description, actors, shows }) => ({ pageId, label, description, actors, shows }));
+    .map(({ pageId, label, explain, actors, shows }) => ({ pageId, label, explain: record(explain).short, actors, shows }));
 }
 
 /** A file the code cannot read would drop actions or capabilities without a word, so it throws. */

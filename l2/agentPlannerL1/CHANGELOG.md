@@ -1,5 +1,12 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_541 s2)
+
+- `package.ts`: a screen action goes with the text of each journey step it cites (a step the L4 does not have is
+  an error), with `detail` and `order` as they came and no `act`; screens go with `explain.short`; the plan of the
+  screens is no longer read from `tobe_frontend.json`; an order the action already brings is not offered.
+- `prompt.md`: what an action of a screen has.
+
 ## 2026-12-23 (d1_541 s1)
 
 - `answer.ts`: each answer carries `notes` (an empty list is not stored). A `canIf` condition is only `text`; the code sets `owner` to `screen`. `does` may be empty on every answer.

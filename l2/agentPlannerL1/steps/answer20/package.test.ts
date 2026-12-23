@@ -25,7 +25,12 @@ const L4: Record<string, string> = {
   'journeys/index.defs.ts': defs('journeys/index.defs.ts', { journeys: [{ journeyId: 'lendBook' }] }),
   'journeys/lendBook.defs.ts': defs('journeys/lendBook.defs.ts', {
     journeyId: 'lendBook',
-    business: { goal: 'hand a copy to a member', steps: [{ stepId: 'register', kind: 'act' }] },
+    business: {
+      goal: 'hand a copy to a member',
+      steps: [
+        { stepId: 'register', kind: 'act', title: 'Register the loan', description: 'The librarian records who takes the copy.' },
+      ],
+    },
   }),
   'ontology/index.defs.ts': defs('ontology/index.defs.ts', { entities: ['Loan', 'Reader'] }),
   'ontology/Loan.defs.ts': defs('ontology/Loan.defs.ts', {
@@ -105,21 +110,23 @@ const LEFT_OUT: Array<[folder: string, shortName: string, extension: string]> = 
   ['tobe/plan', 'module', '.defs.ts'],
   ['tobe/plan/ontology', 'Loan', '.defs.ts'],
   ['', 'tobe_backend', '.json'],
+  ['', 'tobe_frontend', '.json'],
 ];
 
 const FRONTEND = JSON.stringify({
-  schemaVersion: '2026-12-22-frontend-v1',
-  moduleName: MODULE,
   frontend: 'web',
   pages: [
     {
-      pageId: 'loans', label: 'Loans desk', description: 'Where a book is lent.', icon: 'book', actors: ['librarian'],
-      shows: [{ what: 'The open loans', entity: 'Loan', fields: ['Loan.dueDate'] }],
+      pageId: 'loans', label: 'Loans desk', explain: { short: 'Where a book is lent.', more: 'Long help.' }, icon: 'book',
+      actors: ['librarian'],
+      shows: [{ entity: 'Loan', maintenance: 'CRUD', fields: ['Loan.dueDate'] }],
       does: [],
       contract: 'l2/cityLibrary/web/contracts/loans.defs.ts',
-      mark: 'new',
     },
-    { pageId: 'shelves', label: 'Shelf map', description: 'Nothing to answer.', actors: ['librarian'], shows: [], does: [] },
+    {
+      pageId: 'shelves', label: 'Shelf map', explain: { short: 'Nothing to answer.', more: '' },
+      actors: ['librarian'], shows: [], does: [],
+    },
   ],
 });
 
@@ -127,11 +134,11 @@ const RECEIVED: P1Action[] = [{
   answerId: 'web.loans.lend',
   actors: ['librarian'],
   kind: 'do',
-  act: 'Lend a copy to a reader',
+  act: '',
   from: ['Loan.create'],
   steps: ['lendBook.register'],
   informs: [{ what: 'The reader', field: 'Loan.readerId', required: true }],
-  expects: 'The loan appears in the list.',
+  order: [],
 }];
 
 function install(): void {
@@ -154,7 +161,6 @@ function install(): void {
     seed(folder, shortName, extension, `LEFT-OUT ${folder}/${shortName}${extension}`);
   }
   seed('journeys', 'oldJourney', '.defs.ts', 'LEFT-OUT deleted', 'deleted');
-  seed('', 'tobe_frontend', '.json', FRONTEND);
   (globalThis as unknown as Record<string, unknown>).mls = {
     actualProject: PROJECT,
     stor: { files, getKeyToFile: keyOf },
@@ -164,7 +170,7 @@ function install(): void {
 async function packageOfModule(): Promise<string> {
   install();
   const sources = await loadP1PackageSources(MODULE);
-  return buildP1Package({ ...sources, actions: p1Actions(sources.files, RECEIVED) });
+  return buildP1Package({ ...sources, frontend: FRONTEND, actions: p1Actions(sources.files, RECEIVED) });
 }
 
 function section(text: string, name: string, next?: string): string {
@@ -245,9 +251,9 @@ void test('only the screens with an action to answer go, with what they show', a
   assert.deepEqual(screens, [{
     pageId: 'loans',
     label: 'Loans desk',
-    description: 'Where a book is lent.',
+    explain: 'Where a book is lent.',
     actors: ['librarian'],
-    shows: [{ what: 'The open loans', entity: 'Loan', fields: ['Loan.dueDate'] }],
+    shows: [{ entity: 'Loan', maintenance: 'CRUD', fields: ['Loan.dueDate'] }],
   }]);
   assert.doesNotMatch(out, /Shelf map/);
 });
@@ -258,8 +264,9 @@ void test('what a screen shows of a pointed record goes with each of its two rea
     { what: 'The open loans', entity: 'Loan', fields: ['Loan.dueDate', 'Loan.readerId'] },
     { what: 'Who holds each one', entity: 'Reader', fields: ['Reader.details.identification.name'] },
   ];
-  const desk = { pageId: 'loans', label: 'Loans desk', description: 'Where a book is lent.', actors: ['librarian'], shows };
-  const frontend = JSON.stringify({ frontend: 'web', pages: [{ ...desk, does: [] }] });
+  const desk = { pageId: 'loans', label: 'Loans desk', explain: 'Where a book is lent.', actors: ['librarian'], shows };
+  const page = { ...desk, explain: { short: desk.explain, more: '' }, does: [] };
+  const frontend = JSON.stringify({ frontend: 'web', pages: [page] });
   const actions: P1Action[] = [
     see('openLoans', ['Loan.locate.byColumn']),
     see('readersWhoMayBorrow', ['Reader.locate.byName']),
@@ -281,7 +288,11 @@ void test('the actions are the received ones and the ones with no screen that th
   const out = await packageOfModule();
   const actions = JSON.parse(section(out, 'actions').replace('\n## actions\n', '')) as P1Action[];
 
-  assert.deepEqual(actions[0], RECEIVED[0]);
+  const { act: _act, ...received } = RECEIVED[0];
+  assert.deepEqual(actions[0], {
+    ...received,
+    steps: [{ place: 'journeys.lendBook.register', title: 'Register the loan', description: 'The librarian records who takes the copy.' }],
+  });
   assert.deepEqual(actions.slice(1).map(action => [action.answerId, action.kind]), [
     ['arrival.readerEnrolled', 'do'],
     ['event.loanOpened', 'do'],
@@ -305,8 +316,68 @@ void test('the actions are the received ones and the ones with no screen that th
   for (const action of actions.slice(1)) assert.deepEqual(action.actors, []);
   assert.deepEqual(actions[2], {
     answerId: 'event.loanOpened', actors: [], kind: 'do', act: 'Publishes the loan.',
-    from: ['integration.outbound.loanOpened'], steps: [], informs: [], expects: '',
+    from: ['integration.outbound.loanOpened'], steps: [], informs: [], order: [],
   });
+});
+
+function journey(journeyId: string, actorRef: string, stepIds: string[]): { path: string; text: string } {
+  const steps = stepIds.map(stepId => ({ stepId, kind: 'act', title: `Title of ${stepId}`, description: `Text of ${stepId}.` }));
+  const path = `journeys/${journeyId}.defs.ts`;
+  return { path, text: defs(path, { journeyId, business: { actorRef, steps } }) };
+}
+
+function sentOf(out: string): Array<Record<string, unknown>> {
+  return JSON.parse(section(out, 'actions').replace('\n## actions\n', '')) as Array<Record<string, unknown>>;
+}
+
+function stepText(ref: string): Record<string, string> {
+  const stepId = ref.split('.')[1];
+  return { place: `journeys.${ref}`, title: `Title of ${stepId}`, description: `Text of ${stepId}.` };
+}
+
+void test('a screen action reaches the model with the text of each of its steps, its detail and no act', async () => {
+  install();
+  const sources = await loadP1PackageSources(MODULE);
+  const files = [...sources.files, journey('shelving', 'librarian', ['find', 'sort', 'keep'])];
+  const steps = ['shelving.find', 'shelving.sort', 'shelving.keep'];
+  const action = see('shelf', ['Loan.locate.byColumn'], { steps, detail: 'Brings the closed loans too.' });
+  const [sent] = sentOf(buildP1Package({ ...sources, files, actions: [action], offers: false }));
+
+  assert.deepEqual(sent.steps, steps.map(stepText));
+  assert.equal(sent.detail, 'Brings the closed loans too.');
+  assert.ok(!('act' in sent));
+  assert.ok(!('expects' in sent));
+});
+
+void test('on one screen of two actors, each action arrives with the actor of its step and not with both', async () => {
+  install();
+  const sources = await loadP1PackageSources(MODULE);
+  const files = [...sources.files, journey('clerkSettings', 'clerk', ['retire']), journey('keeperSettings', 'keeper', ['rename'])];
+  const page = {
+    pageId: 'settings', label: 'Settings', explain: { short: 'The base tables.', more: '' }, actors: ['clerk', 'keeper'], shows: [],
+  };
+  const actions = [
+    see('retireLoan', ['Loan.update'], { kind: 'do', actors: ['clerk'], steps: ['clerkSettings.retire'] }),
+    see('renameReader', ['Reader.update'], { kind: 'do', actors: ['keeper'], steps: ['keeperSettings.rename'] }),
+  ];
+  const frontend = JSON.stringify({ frontend: 'web', pages: [page] });
+  const sent = sentOf(buildP1Package({ ...sources, files, frontend, actions }));
+
+  assert.deepEqual(sent.map(item => [item.actors, item.steps]), [
+    [['clerk'], [stepText('clerkSettings.retire')]],
+    [['keeper'], [stepText('keeperSettings.rename')]],
+  ]);
+});
+
+void test('a step that the L4 does not have is an error that names it', async () => {
+  install();
+  const sources = await loadP1PackageSources(MODULE);
+  for (const step of ['lendBook.vanished', 'noJourney.register']) {
+    assert.throws(
+      () => buildP1Package({ ...sources, actions: [see('lost', ['Loan.read.byId'], { steps: [step] })] }),
+      new RegExp(`step '${step.replace('.', '\\.')}' of action 'web\\.loans\\.lost' is not in the L4`),
+    );
+  }
 });
 
 void test('the screens follow the actions of the call, and a broken L4 file is not dropped in silence', async () => {
@@ -376,7 +447,7 @@ const COPY_ACCESS = defs('access.defs.ts', {
 });
 
 function see(id: string, from: string[], extra: Partial<P1Action> = {}): P1Action {
-  return { answerId: `web.loans.${id}`, actors: ['librarian'], kind: 'see', act: id, from, steps: [], informs: [], expects: '', ...extra };
+  return { answerId: `web.loans.${id}`, actors: ['librarian'], kind: 'see', act: '', from, steps: [], informs: [], order: [], ...extra };
 }
 
 /** `unused` of each action, by the last part of its `answerId`; null when the key is not there. */
@@ -416,6 +487,18 @@ void test('a reading list action is told what its function takes and it does not
     search: true,
   });
   assert.deepEqual(unused.both, unused.list);
+});
+
+void test('an order the action already brings is not offered again', async () => {
+  const unused = await unusedOfActions([
+    see('sorted', ['Copy.locate.byColumn'], { order: ['Copy.shelf'] }),
+  ]);
+
+  assert.deepEqual(unused.sorted, {
+    filters: ['Copy.code', 'Copy.shelf', 'Copy.loanId'],
+    order: ['Copy.code'],
+    search: true,
+  });
 });
 
 void test('with nothing left, no generated function or no list, there is no unused', async () => {
