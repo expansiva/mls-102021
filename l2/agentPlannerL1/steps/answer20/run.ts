@@ -126,6 +126,14 @@ interface Asked {
   followUps: FollowUp[];
 }
 
+/**
+ * Offers are asked and written on the first round only: nothing reads the ones of a later round. It holds
+ * for the call of the round, its corrections and its second questions.
+ */
+function takesOffers(round: number): boolean {
+  return round === 1;
+}
+
 export function p1RoundPlanId(round: number): string {
   return round > 1 ? `answer20-${round}` : 'answer20';
 }
@@ -245,7 +253,7 @@ function settleCall(
   }
 
   const byId = new Map(asked.actions.map(action => [action.answerId, action]));
-  const read = readP1Answers(payload, call.ids.map(id => required(byId, id)));
+  const read = readP1Answers(payload, call.ids.map(id => required(byId, id)), takesOffers(draft.round));
   const inCall = new Set(call.ids);
   const inRound = new Set(asked.ids);
   const settled = [
@@ -382,7 +390,7 @@ async function promptReady(
   const prompt = await readP1AgentText('steps/answer20', 'prompt', '.md');
   const systemPrompt = prompt.replace(/^<!-- mls [^>]*-->\s*/u, '');
   requireP1SystemPrompt(parentStep.agentName || 'agentPlannerL1', systemPrompt);
-  const tool = buildP1AnswersTool();
+  const tool = buildP1AnswersTool(takesOffers(draft.round));
   return {
     type: 'prompt_ready',
     args,
@@ -402,16 +410,24 @@ async function promptReady(
 function humanPrompt(input: P1AnswerInput, asked: Asked, draft: P1Draft): string {
   const call = draft.call;
   const byId = new Map(asked.actions.map(action => [action.answerId, action]));
-  const sections = [buildP1Package({ ...input.sources, actions: call.ids.map(id => required(byId, id)) })];
+  const offers = takesOffers(draft.round);
+  const sections = [buildP1Package({ ...input.sources, actions: call.ids.map(id => required(byId, id)), offers })];
   if (call.recheck) {
     const closest = closestText(input, draft.accepted.find(answer => answer.answerId === call.recheck));
     if (closest) sections.push(`## closest\n\n${closest}\n`);
   } else {
     const followUps = asked.followUps.filter(item => call.ids.includes(item.answerId));
-    if (followUps.length) sections.push(`## previous\n\n${JSON.stringify(followUps, null, 2)}\n`);
+    const sent = offers ? followUps : followUps.map(item => ({ ...item, previous: withoutOffers(item.previous) }));
+    if (sent.length) sections.push(`## previous\n\n${JSON.stringify(sent, null, 2)}\n`);
   }
-  if (call.refused.length) sections.push(`## refused\n\n${call.refused.map(refusedText).join('\n')}\n`);
+  const refused = offers ? call.refused : call.refused.map(({ given, ...item }) => ({ ...item, given: given?.map(withoutOffers) }));
+  if (refused.length) sections.push(`## refused\n\n${refused.map(refusedText).join('\n')}\n`);
   return sections.join('\n');
+}
+
+function withoutOffers<T extends object>(answer: T): T {
+  const { offers: _offers, ...rest } = answer as T & { offers?: unknown };
+  return rest as T;
 }
 
 /** The reason, then each answer given to the action, one JSON per line. */

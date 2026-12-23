@@ -1,5 +1,13 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_534 s9)
+
+- `prompt.md`: two people doing it at the same time leaves the list of what the
+  L4 may leave open.
+- From the second round on there are no offers: the package goes without
+  `unused`, the tool without `offers`, and one that comes anyway is left out
+  without refusing the answer. The first round is as before.
+
 ## 2026-12-23 (d1_534 s8)
 
 - `answer.ts`: a field address drops the `record` after the entity and each

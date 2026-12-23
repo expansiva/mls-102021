@@ -35,7 +35,8 @@ const PLACES = ['l4', 'platform'] as const;
 /** An action with one of these prefixes has no screen: its answer is a `do`. */
 const NO_SCREEN = /^(event|arrival|process)\./u;
 
-export function buildP1AnswersTool(): mls.msg.LLMTool {
+/** Without `offers` the tool has no such property: they are asked on the first round only. */
+export function buildP1AnswersTool(offers = true): mls.msg.LLMTool {
   const text = { type: 'string', minLength: 1 };
   const texts = { type: 'array', items: text };
   const object = (properties: Record<string, unknown>, optional: readonly string[] = []) => ({
@@ -53,7 +54,7 @@ export function buildP1AnswersTool(): mls.msg.LLMTool {
     refuses: { type: 'array', items: object({ when: text, says: text }) },
     reads: texts,
     writes: texts,
-    offers: { type: 'array', items: object({ text, basis: { type: 'array', minItems: 1, items: text } }) },
+    ...(offers ? { offers: { type: 'array', items: object({ text, basis: { type: 'array', minItems: 1, items: text } }) } } : {}),
   }, ['offers']);
   const answers = {
     type: 'array',
@@ -77,8 +78,11 @@ export function buildP1AnswersTool(): mls.msg.LLMTool {
   } as mls.msg.LLMTool;
 }
 
-/** `payload` is the unwrapped tool arguments. `kind` comes from the action, never from the model. */
-export function readP1Answers(payload: unknown, asked: readonly P1Action[]): P1ReadAnswers {
+/**
+ * `payload` is the unwrapped tool arguments. `kind` comes from the action, never from the model. Without
+ * `takeOffers`, an offer that comes anyway is left out without a word.
+ */
+export function readP1Answers(payload: unknown, asked: readonly P1Action[], takeOffers = true): P1ReadAnswers {
   const rows = list(record(payload).answers).map(record);
   const ids = new Set(asked.map(action => action.answerId));
   const out: P1ReadAnswers = {
@@ -95,7 +99,7 @@ export function readP1Answers(payload: unknown, asked: readonly P1Action[]): P1R
       out.refused.push({ answerId, reason });
       continue;
     }
-    const read = readAnswer(own[0], action);
+    const read = readAnswer(takeOffers ? own[0] : { ...own[0], offers: undefined }, action);
     if ('reason' in read) {
       out.refused.push({ answerId, reason: read.reason });
       continue;

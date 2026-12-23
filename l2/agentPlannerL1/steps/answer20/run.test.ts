@@ -13,6 +13,7 @@ import type { PlanAnswer, PlanReply, PlanWarning } from '/_102035_/l2/solution/p
 import { createAgent } from '/_102021_/l2/agentPlannerL1/agentPlannerL1.js';
 import { buildP1PlannedSteps, ownerStepId } from '/_102021_/l2/agentPlannerL1/helpers/p1Core.js';
 import { P1_STEP_HOOKS, hooksFor } from '/_102021_/l2/agentPlannerL1/helpers/p1Dispatch.js';
+import { buildP1AnswersTool } from '/_102021_/l2/agentPlannerL1/steps/answer20/answer.js';
 import type { P1Action, P1PackageSources } from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
 import {
   p1RoundPlanId,
@@ -107,6 +108,7 @@ interface Scenario {
   previous?: PlanAnswer[];
   changed?: string[];
   replies?: PlanReply[];
+  sources?: P1PackageSources;
   /** One per call: the `answers` rows, or a payload that did not come back. */
   calls: Array<Record<string, unknown>[] | { failure: string }>;
 }
@@ -115,6 +117,7 @@ interface Call {
   planId: string;
   system: string;
   human: string;
+  tool: string;
 }
 
 interface Ran {
@@ -163,7 +166,7 @@ async function runRound(scenario: Scenario): Promise<Ran> {
   const ran: Ran = { calls: [], results: [], done: '', statuses: [], traces: [] };
   registerP1AnswerStep({
     load: async () => ({
-      sources: SOURCES,
+      sources: scenario.sources ?? SOURCES,
       screens,
       previous: scenario.previous ?? [],
       changed: scenario.changed ?? [],
@@ -206,7 +209,7 @@ async function runRound(scenario: Scenario): Promise<Ran> {
     let added = before;
     if (ready) {
       assert.equal(ready.tools?.[0].function.name, 'submitP1Answers');
-      ran.calls.push({ planId: step.planning!.planId, system: ready.systemPrompt ?? '', human: ready.humanPrompt ?? '' });
+      ran.calls.push({ planId: step.planning!.planId, system: ready.systemPrompt ?? '', human: ready.humanPrompt ?? '', tool: JSON.stringify(ready.tools?.[0]) });
       const next = queue.shift();
       assert.ok(next, `no recorded answer for ${step.planning!.planId}`);
       const payload = Array.isArray(next)
@@ -476,6 +479,69 @@ void test('a second question that never comes back leaves the cannot standing, w
   assert.equal(answerOf(result, LIST).answer, 'cannot');
   assert.deepEqual(result.unanswered, []);
   assert.deepEqual(result.warnings.map(item => item.code), ['P1_RECHECK_FAILED']);
+});
+
+/** SOURCES with an access that shows the loan, so the list function has something left to offer. */
+const OFFERING: P1PackageSources = {
+  ...SOURCES,
+  files: [...SOURCES.files, {
+    path: 'access.defs.ts',
+    text: defs({ grants: [{ grantId: 'desk', actorRef: 'librarian', entityRefs: ['Loan'], disclosure: { mode: 'fullRecord' } }] }),
+  }],
+};
+const LISTING: P1Action[] = [screen('lend', 'do'), { ...screen('list', 'see'), from: ['Loan.locate.byColumn'] }];
+const OFFER = { text: 'Filters by due date.', basis: ['ontology.Loan.dueDate'] };
+
+void test('the first round sends `unused`, asks offers and keeps them', async () => {
+  const ran = await runRound({
+    round: 1, sources: OFFERING, screens: LISTING,
+    calls: [[can(LEND), can(LIST, { offers: [OFFER] }), can(EVENT)]],
+  });
+
+  assert.match(ran.calls[0].human, /"unused": \{/u);
+  assert.equal(ran.calls[0].tool, JSON.stringify(buildP1AnswersTool()));
+  assert.deepEqual(answerOf(ran.results[0], LIST).offers, [OFFER]);
+});
+
+void test('a later round, its correction and its second question have no offers; one that comes is left out', async () => {
+  const ran = await runRound({
+    round: 2, sources: OFFERING, screens: LISTING,
+    previous: [kept(LEND, { offers: [OFFER] }), kept(LIST, { offers: [OFFER] }), kept(EVENT)],
+    changed: [LIST, EVENT],
+    calls: [
+      // The wrong offer neither refuses the answer nor makes a warning.
+      [can(LIST, { offers: [{ text: 'By ghost.', basis: ['rules.ghost'] }] }), can(EVENT, { does: '', offers: [OFFER] })],
+      [cannot(EVENT)],
+      [{ ...cannot(EVENT), offers: 'none' }],
+    ],
+  });
+
+  assert.deepEqual(ran.calls.map(call => call.planId), ['answer20-2', 'answer20-2-repair-1', 'answer20-2-recheck-1']);
+  for (const call of ran.calls) {
+    assert.equal(call.tool, JSON.stringify(buildP1AnswersTool(false)));
+    assert.doesNotMatch(call.tool, /offers/u);
+    assert.doesNotMatch(call.human.slice(call.human.indexOf('\n## actions\n')), /"unused"|"offers"/u);
+  }
+  const [result] = ran.results;
+  assert.deepEqual(result.warnings, []);
+  assert.deepEqual(result.unanswered, []);
+  assert.ok(!('offers' in answerOf(result, LIST)));
+  assert.ok(!('offers' in answerOf(result, EVENT)));
+  // Not asked again: it stays as it was.
+  assert.deepEqual(answerOf(result, LEND).offers, [OFFER]);
+});
+
+void test('a follow-up goes with the previous answer without its offers', async () => {
+  const prior = kept(LIST, {
+    answer: 'canIf', condition: { owner: 'screen', text: 'OLDCONDITION' }, offers: [OFFER],
+  } as Partial<PlanAnswer>);
+  const ran = await runRound({
+    round: 2, previous: [kept(LEND), prior, kept(EVENT)], replies: [{ answerId: LIST, reply: 'REPLYTEXT' }],
+    calls: [[can(LIST)]],
+  });
+
+  assert.match(extra(ran.calls[0], 'previous'), /OLDCONDITION/u);
+  assert.doesNotMatch(ran.calls[0].human, /"offers"/u);
 });
 
 void test('answer20 is dispatched by its round ids, never by its done anchor, and stays out of the flow', () => {

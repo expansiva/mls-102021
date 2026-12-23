@@ -120,14 +120,17 @@ export function p1Actions(files: readonly P1PackageFile[], received: readonly P1
   return actions;
 }
 
-/** `actions` is exactly what this call answers: the screens shown are the ones of those actions. */
-export function buildP1Package(input: P1PackageSources & { actions: readonly P1Action[] }): string {
+/**
+ * `actions` is exactly what this call answers: the screens shown are the ones of those actions.
+ * With `offers: false` no action gets `unused`, which is there to be offered.
+ */
+export function buildP1Package(input: P1PackageSources & { actions: readonly P1Action[]; offers?: boolean }): string {
   const files = input.files
     .filter(file => sectionOf(file.path) !== null)
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const entities = ontologyOf(files);
   const generated = entities.length ? generatedPorts(input, entities) : null;
-  const actions = generated && !('refused' in generated)
+  const actions = input.offers !== false && generated && !('refused' in generated)
     ? input.actions.map(action => {
       const unused = unusedOf(files, generated.ports, action);
       return unused ? { ...action, unused } : action;
