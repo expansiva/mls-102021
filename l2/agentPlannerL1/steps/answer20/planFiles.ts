@@ -2,7 +2,8 @@
 
 /**
  * The ports of answer20 over the files of `agentPlannerL4 /l4files`: what a round reads and what it writes.
- * `round-<n>.json` is written last: it says the round is over.
+ * Everything it writes is under `pool/`; `round-<n>.json`, with the whole plan, is written last: it says the
+ * round is over.
  */
 
 import {
@@ -13,19 +14,13 @@ import {
   writeJson,
   type Ns5FileInfo,
 } from '/_102035_/l2/solution/fs.js';
+import { planActionActors } from '/_102035_/l2/solution/plan/actors.js';
 import { checkBackendPlan, type L4PlanSources } from '/_102035_/l2/solution/plan/check.js';
-import {
-  readBackendPlan,
-  readFrontendPlan,
-  readTobeBackendPlan,
-  readTobeFrontendPlan,
-  tobeBackendPlanFile,
-  writeTobeBackendPlan,
-} from '/_102035_/l2/solution/plan/files.js';
-import { effectiveBackend, effectiveFrontend, markBackend } from '/_102035_/l2/solution/plan/marks.js';
+import { readPlanScreens } from '/_102035_/l2/solution/plan/files.js';
 import { readL4PlanSources } from '/_102035_/l2/solution/plan/sources.js';
 import {
   planAnswerId,
+  type PlanAnswer,
   type PlanBackendInput,
   type PlanBackendRound,
   type PlanPage,
@@ -36,63 +31,43 @@ import {
 import { loadP1PackageSources, type P1Action } from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
 import type { P1AnswerInput, P1RoundResult } from '/_102021_/l2/agentPlannerL1/steps/answer20/run.js';
 
-const ANSWER_GONE = 'No action of the plan asks for this answer any more.';
-const TABLE_GONE = 'The entity is no longer a table of the module database.';
-
 interface Screens {
   frontend: string;
-  /** Ready and pending pages: the whole plan. */
   pages: PlanPage[];
 }
 
 export async function loadP1AnswerInput(args: PlanStepArgs): Promise<P1AnswerInput> {
   const { moduleName } = args;
   const talk = await readRoundInput(args);
-  const [sources, l4, screens, ready, tobe] = await Promise.all([
+  const [sources, l4, screens, previous] = await Promise.all([
     loadP1PackageSources(moduleName),
     readL4PlanSources(moduleName),
-    readScreens(moduleName),
-    readBackendPlan(moduleName),
-    readTobeBackendPlan(moduleName),
+    readPlanScreens(moduleName, args.round),
+    readPreviousAnswers(args),
   ]);
   return {
     sources: { ...sources, frontend: JSON.stringify(screens) },
-    screens: screenActions(screens),
-    previous: effectiveBackend(ready, tobe).answers,
+    screens: screenActions(screens, l4.journeys),
+    previous,
     changed: talk.changed,
     replies: talk.replies,
     check: answers => checkBackendPlan({ frontend: screens.frontend, pages: screens.pages, answers }, l4),
   };
 }
 
-/** `tobe_backend.json` from the whole plan, then `round-<n>.json`, also when actions were left without answer. */
+/** Only `round-<n>.json`, also when actions were left without answer: the L4 is written by who closes the conversation. */
 export async function deliverP1Answers(args: PlanStepArgs, result: P1RoundResult): Promise<string[]> {
   const { moduleName } = args;
-  const [l4, ready] = await Promise.all([readL4PlanSources(moduleName), readBackendPlan(moduleName)]);
-  const answered = new Set(result.answers.map(answer => answer.answerId));
-  const failed = new Set(result.unanswered.map(item => item.answerId));
-  // An action that failed is not an action that left: what is ready stays in the plan.
-  const stays = (ready?.answers ?? []).filter(answer => failed.has(answer.answerId) && !answered.has(answer.answerId));
-  const plan = markBackend(
-    moduleName,
-    { answers: [...result.answers, ...stays], tables: moduleTables(l4) },
-    ready,
-    {
-      answers: Object.fromEntries((ready?.answers ?? []).map(answer => [answer.answerId, ANSWER_GONE])),
-      tables: Object.fromEntries((ready?.tables ?? []).map(table => [table.entity, TABLE_GONE])),
-    },
-  );
-  await writeTobeBackendPlan(plan);
   const round: PlanBackendRound = {
     round: args.round,
+    answers: result.answers,
+    tables: moduleTables(await readL4PlanSources(moduleName)),
     answered: result.answered,
+    unanswered: result.unanswered,
     doubts: result.doubts,
     warnings: result.warnings,
   };
-  const roundPath = await writeJson(poolFile(moduleName, `l1/answer20/round-${args.round}.json`), round);
-  // A `tobe_` with no item is deleted, so it is not a path of this round.
-  const pending = plan.answers.length + plan.tables.length;
-  return [...pending ? [displayPath(tobeBackendPlanFile(moduleName))] : [], roundPath];
+  return [await writeJson(poolFile(moduleName, `l1/answer20/round-${args.round}.json`), round)];
 }
 
 /** What the screen side said, in the file the step received. The first round has none. */
@@ -117,21 +92,26 @@ async function readRoundInput(args: PlanStepArgs): Promise<{ changed: string[]; 
   return { changed, replies };
 }
 
-/** With no plan of screens at all every ready answer would be retired, so it is an error. */
-async function readScreens(moduleName: string): Promise<Screens> {
-  const [ready, tobe] = await Promise.all([readFrontendPlan(moduleName), readTobeFrontendPlan(moduleName)]);
-  const frontend = tobe?.frontend ?? ready?.frontend;
-  if (!frontend) {
-    throw new Error(`answer20 has no screens to answer: ${moduleName} has no tobe_frontend.json nor frontend.json.`);
+/** The backend answers of the round before, from its own `round-<n>.json`. The first round has none. */
+async function readPreviousAnswers({ moduleName, round }: PlanStepArgs): Promise<PlanAnswer[]> {
+  if (round === 1) return [];
+  const info = poolFile(moduleName, `l1/answer20/round-${round - 1}.json`);
+  let value: Partial<PlanBackendRound> | null;
+  try {
+    value = JSON.parse(await readSourceText(info)) as Partial<PlanBackendRound> | null;
+  } catch (error) {
+    throw unreadable(info, error instanceof Error ? error.message : String(error));
   }
-  return { frontend, pages: effectiveFrontend(ready, tobe).pages };
+  if (!Array.isArray(value?.answers)) throw unreadable(info, `'answers' must be a list`);
+  return value.answers;
 }
 
-/** An action that names no actor is done by the ones of its page, as the check of the plan reads it. */
-function screenActions({ frontend, pages }: Screens): P1Action[] {
+/** The actors of a screen action are the ones of the steps it cites. */
+function screenActions({ frontend, pages }: Screens, journeys: L4PlanSources['journeys']): P1Action[] {
   return pages.flatMap(page => page.does.map(({ actionId, ...action }): P1Action => ({
     ...action,
-    actors: action.actors.length ? action.actors : page.actors,
+    actors: planActionActors(action.steps, journeys),
+    act: '',
     answerId: planAnswerId(frontend, page.pageId, actionId),
   })));
 }

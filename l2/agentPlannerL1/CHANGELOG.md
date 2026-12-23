@@ -1,5 +1,11 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_541 s3)
+
+- `planFiles.ts`: a round writes only under `pool/`, and `round-<n>.json` carries the whole plan (answers,
+  tables, unanswered). The screens come from the plan of the round, the actors from the steps, and the answers of
+  before from the backend's own `round-<n-1>.json`; a missing file is an error with its path.
+
 ## 2026-12-23 (d1_541 s2)
 
 - `package.ts`: a screen action goes with the text of each journey step it cites (a step the L4 does not have is

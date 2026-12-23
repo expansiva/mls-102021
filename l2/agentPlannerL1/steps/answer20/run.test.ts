@@ -57,7 +57,7 @@ const SOURCES: P1PackageSources = {
 function screen(actionId: string, kind: P1Action['kind']): P1Action {
   return {
     answerId: `web.loans.${actionId}`, kind, actors: ['librarian'], act: `${actionId} a loan`,
-    from: [], steps: [], informs: [], expects: '',
+    from: [], steps: [], informs: [], order: [],
   };
 }
 
@@ -405,7 +405,7 @@ void test('the second question never takes an answer kept from the first calls',
 
 void test('the second round takes only what is open or changed, and keeps the rest as it was', async () => {
   const lend = kept(LEND, { answer: 'can' });
-  const event = kept(EVENT, { answer: 'canIf', condition: { owner: 'backend', text: 'Once.' } } as Partial<PlanAnswer>);
+  const event = kept(EVENT);
   const list = kept(LIST, {
     kind: 'see', answer: 'cannot', does: 'OLDLIST',
     missing: { what: 'A filter.', where: 'platform', nearest: 'none', whyNot: 'No.' },

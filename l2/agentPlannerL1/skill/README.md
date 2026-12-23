@@ -49,9 +49,9 @@ Depois de entregar o plano, **apaga** da caixa `pool/l1` as mensagens que leu na
 
 O que uma volta lê e grava:
 
-- **Lê** o L4 do módulo; o registry e, de cada irmão, a integração e a ontologia (para a seção `siblings`); as telas do plano inteiro (`frontend.json` com o `tobe_frontend.json` por cima); as respostas de antes (`backend.json` com o `tobe_backend.json` por cima); e, na 2ª e na 3ª volta, o arquivo que veio em `file`, relativo a `l4/<mod>/pool/`, com `changed` e `replies`. Sem um dos dois, é erro com o nome do arquivo. Sem nenhuma tela planejada nem pronta, é erro: senão toda resposta pronta seria retirada.
+- **Lê** o L4 do módulo; o registry e, de cada irmão, a integração e a ontologia (para a seção `siblings`); o plano das telas da volta, que o L2 grava em `pool/l2/frontend20/round-<n>.json`; na 2ª e na 3ª volta, as respostas de antes do próprio `pool/l1/answer20/round-<n-1>.json` e o arquivo que veio em `file`, relativo a `l4/<mod>/pool/`, com `changed` e `replies`. Sem um desses arquivos, é erro com o caminho.
 - **Conferência:** `checkBackendPlan` do `mls-102035`, sobre as telas e o L4. O que ela recusa volta ao modelo como veio.
-- **Grava** `l4/<mod>/tobe_backend.json`, marcado pelo plano inteiro contra o `backend.json`, e, por último, `pool/l1/answer20/round-<n>.json`, que diz que a volta acabou. Os dois saem também quando sobra ação sem resposta ou a chamada falha de vez; o motivo vai em `warnings`. Falha não retira resposta pronta. `tables` são as entidades do L4 com `storage.target` `moduleDatabase`.
+- **Grava** só em `l4/<mod>/pool/`: o rascunho e, por último, `pool/l1/answer20/round-<n>.json`, com o plano inteiro (`answers`, `tables`, `answered`, `unanswered`, `doubts`, `warnings`), que diz que a volta acabou. Ele sai também quando sobra ação sem resposta ou a chamada falha de vez. Os quatro arquivos do plano no L4 quem grava é o fecho da conversa. `tables` são as entidades do L4 com `storage.target` `moduleDatabase`.
 
 O que o pacote leva:
 

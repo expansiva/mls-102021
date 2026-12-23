@@ -12,7 +12,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import type { PlanAnswer, TobeBackendFile } from '/_102035_/l2/solution/plan/types.js';
+import type { PlanAnswer, PlanBackendRound } from '/_102035_/l2/solution/plan/types.js';
 import { createAgent } from '/_102021_/l2/agentPlannerL1/agentPlannerL1.js';
 import type { P1Action } from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
 
@@ -20,8 +20,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT = 109999;
 const MODULE = 'cityLibrary';
 const SCHEMA = '2026-09-17-ns5-ontology-v3.1';
-const BACKEND_SCHEMA = '2026-12-22-backend-v1';
-const FRONTEND_SCHEMA = '2026-12-22-frontend-v1';
 
 const LEND = 'web.loans.lend';
 const LIST = 'web.loans.list';
@@ -128,7 +126,7 @@ function writeL4(): void {
   });
   put('journeys/index.defs.ts', { journeys: [{ journeyId: 'lendBooks' }] });
   put('journeys/lendBooks.defs.ts', {
-    journeyId: 'lendBooks', business: { steps: [{ stepId: 'lend', kind: 'act', entity: 'Loan', effect: 'create' }] },
+    journeyId: 'lendBooks', business: { actorRef: 'librarian', steps: [{ stepId: 'lend', kind: 'act', entity: 'Loan', effect: 'create' }] },
   });
   put('ontology/index.defs.ts', {
     schemaVersion: SCHEMA, moduleName: MODULE, entities: [{ entityId: 'Book' }, { entityId: 'Loan' }, { entityId: 'Reader' }],
@@ -146,21 +144,22 @@ function writeL4(): void {
   }));
 }
 
-function action(actionId: string, kind: 'see' | 'do', act = `${actionId} a loan`) {
-  return { actionId, kind, act, actors: [], from: [], steps: [], informs: [], expects: '' };
+function action(actionId: string, kind: 'see' | 'do', detail = '') {
+  return { actionId, kind, from: [], steps: ['lendBooks.lend'], informs: [], order: [], ...(detail ? { detail } : {}) };
 }
 
-function page(actions: ReturnType<typeof action>[]) {
-  return {
-    pageId: 'loans', label: 'Loans', description: 'The open loans.', icon: 'book', actors: ['librarian'], shows: [],
-    does: actions, contract: `l2/${MODULE}/web/contracts/loans.defs.ts`,
-  };
-}
-
-function screens(relative: 'frontend.json' | 'tobe_frontend.json', actions: ReturnType<typeof action>[]): void {
-  put(relative, {
-    schemaVersion: FRONTEND_SCHEMA, moduleName: MODULE, frontend: 'web',
-    pages: [{ ...page(actions), ...(relative === 'frontend.json' ? {} : { mark: 'new' }) }], withoutScreen: [],
+/** The plan of the screens one round of the conversation delivered. */
+function screens(round: number, actions: ReturnType<typeof action>[]): void {
+  put(`pool/l2/frontend20/round-${round}.json`, {
+    round,
+    plan: {
+      frontend: 'web', withoutScreen: [],
+      pages: [{
+        pageId: 'loans', label: 'Loans', icon: 'book', actors: ['librarian'], shows: [],
+        explain: { short: 'The open loans.', more: 'Lend and renew.' }, does: actions,
+        contract: `l2/${MODULE}/web/contracts/loans.defs.ts`,
+      }],
+    },
   });
 }
 
@@ -211,11 +210,11 @@ function cannot(answerId: string): Record<string, unknown> {
 
 const rows = (ids: readonly string[]) => ids.map(id => row(id));
 
-function ready(answerId: string, kind: 'see' | 'do' = 'do'): PlanAnswer {
+function kept(answerId: string, extra: Record<string, unknown> = {}): PlanAnswer {
   return {
-    answerId, kind, answer: 'can', basis: ['ontology.Loan'], does: `Ready ${answerId}.`,
-    refuses: [], reads: ['Loan'], writes: [],
-  };
+    answerId, kind: 'do', answer: 'can', basis: ['ontology.Loan'], does: `Kept ${answerId}.`,
+    refuses: [], reads: ['Loan'], writes: [], ...extra,
+  } as PlanAnswer;
 }
 
 interface Call {
@@ -299,16 +298,21 @@ function section(call: Call, name: string): string {
 }
 
 const asked = (call: Call): string[] => (JSON.parse(section(call, 'actions')) as P1Action[]).map(item => item.answerId);
-const tobeAnswers = (): Map<string, TobeBackendFile['answers'][number]> =>
-  new Map(read<TobeBackendFile>('tobe_backend.json').answers.map(item => [item.answerId, item]));
-const lastWritten = (): string => written[written.length - 1];
 const roundFile = (round: number) => `pool/l1/answer20/round-${round}.json`;
+const roundOf = (round: number) => read<PlanBackendRound>(roundFile(round));
+const answerOf = (round: number, answerId: string) => roundOf(round).answers.find(item => item.answerId === answerId);
+const lastWritten = (): string => written[written.length - 1];
+/** Nothing outside `pool/` is written, and none of the four plan files appears. */
+function onlyPool(): void {
+  assert.deepEqual(written.filter(item => !item.startsWith(`${MODULE}/pool/`)), []);
+  for (const name of ['frontend', 'tobe_frontend', 'backend', 'tobe_backend']) assert.ok(!has(`${name}.json`), name);
+}
 
-void test('three rounds: the whole plan is marked, only what is open or changed is asked, the round file is last', async () => {
+void test('three rounds: each file carries the whole plan, the next one starts from it, only the pool is written', async () => {
   installModule();
-  screens('tobe_frontend.json', THREE);
+  screens(1, THREE);
   // A draft left by an earlier conversation does not enter the first round.
-  put('pool/l1/answer20-draft.json', { round: 1, call: { planId: 'answer20-repair-1' }, accepted: [ready(LEND)] });
+  put('pool/l1/answer20-draft.json', { round: 1, call: { planId: 'answer20-repair-1' }, accepted: [kept(LEND)] });
 
   const first = await runStep({ round: 1 }, [
     [row(LEND), cannot(LIST), row(RENEW, { answer: 'canIf', condition: { owner: 'screen', text: 'Pick the loan.' } }), ...rows(NO_SCREEN)],
@@ -318,115 +322,95 @@ void test('three rounds: the whole plan is marked, only what is open or changed 
   assert.deepEqual(first.calls.map(call => call.planId), ['answer20', 'answer20-recheck-1']);
   assert.deepEqual(asked(first.calls[0]).sort(), [LEND, LIST, RENEW, ...NO_SCREEN].sort());
   assert.match(section(first.calls[0], 'screens'), /"label": "Loans"/);
-  assert.match(section(first.calls[0], 'actions'), /"librarian"/);
+  // The actor comes from the step the action cites.
+  const sent = JSON.parse(section(first.calls[0], 'actions')) as P1Action[];
+  assert.deepEqual(sent.find(item => item.answerId === LEND)!.actors, ['librarian']);
+  assert.ok(!('act' in sent.find(item => item.answerId === LEND)!));
   assert.equal(first.done, 'answer20-done');
   assert.ok(first.statuses.every(status => status === 'completed'), first.traces.join('\n'));
 
-  const one = read<TobeBackendFile>('tobe_backend.json');
-  assert.equal(one.schemaVersion, BACKEND_SCHEMA);
-  assert.ok([...one.answers, ...one.tables].every(item => item.mark === 'new'));
+  const one = roundOf(1);
+  assert.deepEqual(Object.keys(one), ['round', 'answers', 'tables', 'answered', 'unanswered', 'doubts', 'warnings']);
   assert.equal(one.answers.length, 8);
+  assert.deepEqual(one.answered, one.answers.map(item => item.answerId));
+  assert.deepEqual(one.unanswered, []);
   // The role lives in the platform, so it is no table of the module.
-  assert.deepEqual(one.tables.map(item => item.mark !== 'remove' && item.entity), ['Book', 'Loan']);
-  assert.deepEqual(read<{ answered: string[] }>(roundFile(1)), {
-    round: 1, answered: one.answers.map(item => item.answerId), doubts: [], warnings: [],
-  });
+  assert.deepEqual(one.tables, [{ entity: 'Book' }, { entity: 'Loan' }]);
   assert.equal(lastWritten(), `${MODULE}/${roundFile(1)}`);
+  onlyPool();
 
   // Round 2: the screen side changed one action and replied to the refused one.
-  screens('tobe_frontend.json', [action('lend', 'do'), action('list', 'see'), action('renew', 'do', 'renew the chosen loan')]);
+  screens(2, [action('lend', 'do'), action('list', 'see'), action('renew', 'do', 'Renews the chosen loan.')]);
   put('pool/l1/answer20/input-2.json', { round: 2, changed: [RENEW], replies: [{ answerId: LIST, reply: 'REPLYTEXT' }] });
 
   const second = await runStep({ round: 2, file: 'l1/answer20/input-2.json' }, [[row(LIST), row(RENEW)]]);
 
-  assert.deepEqual(second.calls.map(call => call.planId), ['answer20-2']);
   assert.deepEqual(asked(second.calls[0]), [LIST, RENEW]);
   assert.match(section(second.calls[0], 'previous'), /REPLYTEXT/);
-  assert.equal(second.done, 'answer20-2-done');
-  const two = read<TobeBackendFile>('tobe_backend.json');
+  const two = roundOf(2);
   assert.deepEqual(two.answers.map(item => item.answerId), one.answers.map(item => item.answerId));
-  assert.equal(tobeAnswers().get(LIST)!.mark, 'new');
-  assert.equal((tobeAnswers().get(LIST) as PlanAnswer).answer, 'can');
-  assert.deepEqual(tobeAnswers().get(LEND), one.answers[0]);
-  assert.deepEqual(read<{ answered: string[] }>(roundFile(2)).answered, [LIST, RENEW]);
+  assert.equal(answerOf(2, LIST)!.answer, 'can');
+  assert.deepEqual(two.answers[0], one.answers[0]);
+  assert.deepEqual(two.answered, [LIST, RENEW]);
   assert.equal(lastWritten(), `${MODULE}/${roundFile(2)}`);
 
   // Round 3: nothing changed and nothing is open, so no call; the file of the round is written all the same.
+  screens(3, THREE);
   put('pool/l1/answer20/input-3.json', { round: 3, changed: [], replies: [] });
   const third = await runStep({ round: 3, file: 'l1/answer20/input-3.json' }, []);
 
   assert.deepEqual(third.calls, []);
   assert.equal(third.done, 'answer20-3-done');
-  assert.deepEqual(read(roundFile(3)), { round: 3, answered: [], doubts: [], warnings: [] });
-  assert.deepEqual(read<TobeBackendFile>('tobe_backend.json'), two);
-  assert.equal(lastWritten(), `${MODULE}/${roundFile(3)}`);
+  assert.deepEqual(roundOf(3), { ...two, round: 3, answered: [], doubts: [], warnings: [] });
+  onlyPool();
 });
 
-function writeReady(): void {
-  screens('frontend.json', [action('lend', 'do'), action('list', 'see')]);
-  put('backend.json', {
-    schemaVersion: BACKEND_SCHEMA, moduleName: MODULE,
-    answers: [ready(LEND), ready(LIST, 'see'), ready('web.loans.gone'), ...NO_SCREEN.map(id => ready(id))],
-    tables: [{ entity: 'Book' }, { entity: 'Loan' }, { entity: 'Shelf' }],
-  });
-}
-
-void test('a ready action that fails is not retired; one that left the screens is, with the reason', async () => {
+void test('a new answer replaces the whole one with its notes, a failed one stays, an action that left takes its own', async () => {
   installModule();
-  writeReady();
-  // Pending from an earlier conversation: the failed action must not go on as removed.
-  put('tobe_backend.json', {
-    schemaVersion: BACKEND_SCHEMA, moduleName: MODULE, answers: [{ answerId: LEND, mark: 'remove', why: 'Earlier.' }], tables: [],
+  const note = { subject: 'loan term', decided: 'Two weeks.' };
+  const notes = [note];
+  put(roundFile(1), {
+    round: 1,
+    answers: [kept(LEND, { notes }), kept(LIST, { notes }), kept('web.loans.gone', { notes }), ...NO_SCREEN.map(id => kept(id, { notes }))],
   });
-  const bad = row(LEND, { basis: ['rules.ghost'] });
-  const same = NO_SCREEN.map(id => row(id, { does: `Ready ${id}.` }));
+  screens(2, [action('lend', 'do'), action('list', 'see')]);
+  put('pool/l1/answer20/input-2.json', { round: 2, changed: [LEND, LIST], replies: [] });
+  const bad = row(LIST, { basis: ['rules.ghost'] });
 
-  const ran = await runStep({ round: 1 }, [[bad, row(LIST), ...same], [bad], [bad]]);
+  const ran = await runStep({ round: 2, file: 'l1/answer20/input-2.json' }, [[row(LEND), bad], [bad], [bad]]);
 
-  assert.deepEqual(ran.calls.map(call => call.planId), ['answer20', 'answer20-repair-1', 'answer20-repair-2']);
   assert.match(section(ran.calls[1], 'refused'), /L4PLAN_UNKNOWN_BASIS: basis 'rules\.ghost' is not in the L4\. Valid basis/);
-  const tobe = read<TobeBackendFile>('tobe_backend.json');
-  assert.deepEqual(tobe.answers.map(item => [item.answerId, item.mark]), [[LIST, 'change'], ['web.loans.gone', 'remove']]);
-  assert.deepEqual(tobe.answers[1], {
-    answerId: 'web.loans.gone', mark: 'remove', why: 'No action of the plan asks for this answer any more.',
-  });
-  assert.deepEqual(tobe.tables, [{ entity: 'Shelf', mark: 'remove', why: 'The entity is no longer a table of the module database.' }]);
-  const round = read<{ answered: string[]; warnings: { code: string; where: string; message: string }[] }>(roundFile(1));
-  assert.ok(!round.answered.includes(LEND));
-  assert.deepEqual(round.warnings.map(item => [item.code, item.where]), [['P1_UNANSWERED', `answers[${LEND}]`]]);
-  assert.match(round.warnings[0].message, /L4PLAN_UNKNOWN_BASIS/);
-  assert.equal(lastWritten(), `${MODULE}/${roundFile(1)}`);
+  const two = roundOf(2);
+  assert.deepEqual(two.answers.map(item => item.answerId).sort(), [LEND, LIST, ...NO_SCREEN].sort());
+  assert.ok(!('notes' in answerOf(2, LEND)!));
+  assert.deepEqual(answerOf(2, LIST), kept(LIST, { notes }));
+  assert.deepEqual(answerOf(2, EVENT), kept(EVENT, { notes }));
+  assert.deepEqual(two.answered, [LEND]);
+  assert.deepEqual(two.unanswered.map(item => item.answerId), [LIST]);
+  assert.match(two.unanswered[0].reason, /L4PLAN_UNKNOWN_BASIS/);
+  onlyPool();
 });
 
-void test('a call that fails for good still writes the round file and retires nothing that is asked', async () => {
+void test('a call that fails for good still writes the round file, with each action and reason', async () => {
   installModule();
-  writeReady();
+  screens(1, [action('lend', 'do')]);
 
   const ran = await runStep({ round: 1 }, [{ failure: 'timeout' }, { failure: 'timeout' }]);
 
   assert.equal(ran.done, 'answer20-done');
-  const tobe = read<TobeBackendFile>('tobe_backend.json');
-  assert.deepEqual(tobe.answers.map(item => [item.answerId, item.mark]), [['web.loans.gone', 'remove']]);
-  const round = read<{ answered: string[]; warnings: { code: string }[] }>(roundFile(1));
-  assert.deepEqual(round.answered, []);
-  assert.equal(round.warnings.filter(item => item.code === 'P1_UNANSWERED').length, 7);
-});
-
-void test('with no ready file and no answer the round still ends, with each action and reason', async () => {
-  installModule();
-  screens('tobe_frontend.json', [action('lend', 'do')]);
-
-  await runStep({ round: 1 }, [{ failure: 'timeout' }, { failure: 'timeout' }]);
-
-  assert.deepEqual(read<TobeBackendFile>('tobe_backend.json').answers, []);
-  const round = read<{ warnings: { where: string }[] }>(roundFile(1));
-  assert.deepEqual(round.warnings.map(item => item.where).sort(), [LEND, ...NO_SCREEN].map(id => `answers[${id}]`).sort());
+  const one = roundOf(1);
+  assert.deepEqual(one.answers, []);
+  assert.deepEqual(one.unanswered.map(item => item.answerId).sort(), [LEND, ...NO_SCREEN].sort());
+  assert.ok(one.unanswered.every(item => /timeout/.test(item.reason)));
+  onlyPool();
 });
 
 void test('the received file is the one read, and it needs changed and replies', async () => {
   installModule();
-  screens('tobe_frontend.json', THREE);
+  screens(1, THREE);
   await runStep({ round: 1 }, [rows([LEND, LIST, RENEW, ...NO_SCREEN])]);
+  screens(2, THREE);
+  screens(3, THREE);
 
   // Whatever the path says, it is that file, under pool/.
   put('pool/l1/answer20/input-2.json', { round: 2, changed: [LEND], replies: [] });
@@ -451,19 +435,36 @@ void test('the received file is the one read, and it needs changed and replies',
   await refused(undefined, undefined, /round 3 of cityLibrary needs 'file'/);
 });
 
-void test('without l4Files nothing runs, and a module with no screens at all is an error', async () => {
+void test('a missing plan of screens or round before is an error with its path, and nothing is written', async () => {
+  const failed = async (round: number, expected: RegExp) => {
+    const before = written.length;
+    const ran = await runStep({ round, ...(round > 1 ? { file: `l1/answer20/input-${round}.json` } : {}) }, []);
+    assert.deepEqual(ran.statuses, ['failed']);
+    assert.match(ran.traces[0], expected);
+    assert.equal(written.length, before);
+  };
+
   installModule();
-  screens('tobe_frontend.json', THREE);
+  // The four files are not read in its place.
+  put('frontend.json', { frontend: 'web', pages: [] });
+  await failed(1, /pool\/l2\/frontend20\/round-1\.json/);
+
+  installModule();
+  for (const round of [2, 3]) {
+    screens(round, THREE);
+    put(`pool/l1/answer20/input-${round}.json`, { round, changed: [], replies: [] });
+  }
+  await failed(2, /pool\/l1\/answer20\/round-1\.json/);
+  await failed(3, /pool\/l1\/answer20\/round-2\.json/);
+  put(roundFile(1), { round: 1 });
+  await failed(2, /round-1\.json: 'answers' must be a list/);
+});
+
+void test('without l4Files nothing runs', async () => {
+  installModule();
+  screens(1, THREE);
   const bare = await runStep({ round: 1, l4Files: false }, []);
   assert.deepEqual(bare.statuses, ['failed']);
   assert.match(bare.traces[0], /only runs for agentPlannerL4 \/l4files/);
-
-  installModule();
-  writeReady();
-  delete files[keyOf(infoOf('frontend.json'))];
-  const empty = await runStep({ round: 1 }, []);
-  assert.deepEqual(empty.statuses, ['failed']);
-  assert.match(empty.traces[0], /no tobe_frontend\.json nor frontend\.json/);
-  assert.ok(!has('tobe_backend.json'));
   assert.deepEqual(written, []);
 });

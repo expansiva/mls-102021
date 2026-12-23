@@ -43,7 +43,7 @@ export interface P1AnswerInput {
   sources: P1PackageSources;
   /** Screen actions of the whole plan, the ready pages included. */
   screens: P1Action[];
-  /** Answers kept from before this round; on the first one, the ready ones, if any. */
+  /** Answers of the round before; none on the first one. */
   previous: PlanAnswer[];
   /** `answerId` of the new or changed actions (second round on). */
   changed: string[];
@@ -209,7 +209,7 @@ function askedOf(input: P1AnswerInput, round: number): Asked {
 
 /** A doubt is kept as `cannot`, so it is open too. */
 function isOpen(answer: PlanAnswer): boolean {
-  return answer.answer === 'cannot' || (answer.answer === 'canIf' && answer.condition.owner === 'screen');
+  return answer.answer === 'cannot' || answer.answer === 'canIf';
 }
 
 function startDraft(round: number, asked: Asked, changed: readonly string[]): P1Draft {
