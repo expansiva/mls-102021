@@ -481,6 +481,55 @@ void test('a second question that never comes back leaves the cannot standing, w
   assert.deepEqual(result.warnings.map(item => item.code), ['P1_RECHECK_FAILED']);
 });
 
+void test('an action without answer says which of the four causes it was', async () => {
+  const twice = [can(LEND), can(LEND)];
+  const ran = await runRound({
+    round: 1,
+    calls: [twice, twice, twice],
+  });
+
+  assert.deepEqual(
+    ran.results[0].unanswered.map(({ answerId, cause, codes }) => [answerId, cause, codes]),
+    [[LEND, 'repeated', undefined], [LIST, 'noAnswer', undefined], [EVENT, 'noAnswer', undefined]],
+  );
+
+  const bad = can(LEND, { reads: 'Loan' });
+  const refused = await runRound({ round: 1, calls: [[bad, can(LIST), can(EVENT)], [bad], [bad]] });
+  assert.deepEqual(
+    refused.results[0].unanswered,
+    [{ answerId: LEND, cause: 'refused', reason: 'reads must be a list of texts' }],
+  );
+
+  const failed = await runRound({ round: 1, calls: [{ failure: 'timeout' }, { failure: 'timeout' }] });
+  assert.deepEqual(
+    failed.results[0].unanswered,
+    [LEND, LIST, EVENT].map(answerId => ({ answerId, cause: 'callFailed', reason: 'the call failed: timeout' })),
+  );
+});
+
+void test('a check that refuses three times gives its codes, each once, and the trace keeps the detail', async () => {
+  const bad = can(LEND, { basis: ['rules.ghost'], offers: [{ text: 'By ghost.', basis: ['rules.ghost'] }] });
+  const ran = await runRound({ round: 1, calls: [[bad, can(LIST), can(EVENT)], [bad], [bad]] });
+
+  const [item] = ran.results[0].unanswered;
+  assert.equal(item.cause, 'refused');
+  assert.deepEqual(item.codes, ['UNKNOWN_BASIS']);
+  assert.match(item.reason, /UNKNOWN_BASIS.*UNKNOWN_BASIS/u);
+  assert.ok(ran.traces.some(trace => trace.includes(`${LEND} (refused: UNKNOWN_BASIS): ${item.reason}`)));
+});
+
+void test('a second answer with an empty does leaves only the first reason on the doubt', async () => {
+  const ran = await runRound({
+    round: 1,
+    calls: [[can(LEND), cannot(LIST), can(EVENT)], [can(LIST, { does: '' })]],
+  });
+
+  const list = answerOf(ran.results[0], LIST);
+  assert.equal(ran.results[0].doubts.length, 1);
+  assert.ok(list.answer === 'cannot');
+  assert.equal(list.missing.whyNot, 'FIRSTWHY');
+});
+
 /** SOURCES with an access that shows the loan, so the list function has something left to offer. */
 const OFFERING: P1PackageSources = {
   ...SOURCES,

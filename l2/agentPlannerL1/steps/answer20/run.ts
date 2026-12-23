@@ -14,6 +14,7 @@ import type {
   PlanDoubt,
   PlanReply,
   PlanStepArgs,
+  PlanUnanswered,
   PlanWarning,
 } from '/_102035_/l2/solution/plan/types.js';
 import { applyP1CandidateRoot, p1DraftFile, readP1AgentText } from '/_102021_/l2/agentPlannerL1/helpers/p1Core.js';
@@ -23,7 +24,6 @@ import {
   buildP1AnswersTool,
   readP1Answers,
   type P1AnswerCheck,
-  type P1Unanswered,
 } from '/_102021_/l2/agentPlannerL1/steps/answer20/answer.js';
 import {
   buildP1Package,
@@ -61,7 +61,7 @@ export interface P1RoundResult {
   answered: string[];
   /** Kept answers whose action is no longer in the plan. */
   removed: string[];
-  unanswered: P1Unanswered[];
+  unanswered: PlanUnanswered[];
   doubts: PlanDoubt[];
   warnings: PlanWarning[];
 }
@@ -85,7 +85,7 @@ interface P1Call {
   refused: P1Refused[];
 }
 
-interface P1Refused extends P1Unanswered {
+interface P1Refused extends PlanUnanswered {
   /** The rows the model answered the action with, as they came; absent when none came. */
   given?: Record<string, unknown>[];
 }
@@ -100,7 +100,7 @@ interface P1Draft {
   /** `cannot` still waiting for its second question. */
   toRecheck: string[];
   rechecks: number;
-  unanswered: P1Unanswered[];
+  unanswered: PlanUnanswered[];
   doubts: PlanDoubt[];
   warnings: PlanWarning[];
 }
@@ -247,7 +247,7 @@ function settleCall(
   if (!isRecord(payload) || !Array.isArray(payload.answers)) {
     const failure = promptFailure(raw);
     if (call.transport < MAX_TRANSPORT_RETRIES) return { retry: true, trace: `${call.planId} failed: ${failure}` };
-    call.refused = call.ids.map(answerId => ({ answerId, reason: `the call failed: ${failure}` }));
+    call.refused = call.ids.map(answerId => ({ answerId, cause: 'callFailed', reason: `the call failed: ${failure}` }));
     giveUp(draft);
     return { retry: false, trace: `${call.planId} failed for good: ${failure}` };
   }
@@ -263,6 +263,8 @@ function settleCall(
   const issues = input.check([...settled, ...read.answers]);
   // The reading comes first: an answer it refused never reached the check, which would only call it missing.
   const reasons = new Map(read.refused.map(({ answerId, reason }): [string, string[]] => [answerId, [reason]]));
+  const causes = new Map(read.refused.map(({ answerId, cause }) => [answerId, cause]));
+  const codes = new Map<string, Set<string>>();
   const offerReasons = new Map(read.badOffers.map(({ answerId, reason }): [string, string[]] => [answerId, [reason]]));
   const unread = new Set(reasons.keys());
   for (const issue of issues) {
@@ -271,6 +273,7 @@ function settleCall(
     if (inCall.has(id)) {
       const own = issue.where === offersWhere(id) ? offerReasons : reasons;
       own.set(id, [...own.get(id) ?? [], `${issue.code}: ${issue.message}`]);
+      codes.set(id, (codes.get(id) ?? new Set<string>()).add(issue.code));
     } else if (!draft.unanswered.some(item => item.answerId === id)) addWarning(draft, issue);
   }
   for (const id of read.notAsked) {
@@ -282,7 +285,9 @@ function settleCall(
     const own = [...reasons.get(answerId) ?? [], ...offerReasons.get(answerId) ?? []];
     if (!own.length) return [];
     const given = rows.filter(row => typeof row.answerId === 'string' && row.answerId.trim() === answerId);
-    return [{ answerId, reason: own.join(' '), ...(given.length ? { given } : {}) }];
+    const cause = causes.get(answerId) ?? 'refused';
+    const found = codes.get(answerId);
+    return [{ answerId, cause, ...(found ? { codes: [...found] } : {}), reason: own.join(' '), ...(given.length ? { given } : {}) }];
   });
   for (const answer of read.answers) {
     const answerId = answer.answerId;
@@ -332,7 +337,8 @@ function withoutBadOffers(input: P1AnswerInput, settled: readonly PlanAnswer[], 
  */
 function giveUp(draft: P1Draft): void {
   const call = draft.call;
-  for (const { answerId, reason } of call.refused) {
+  for (const { given: _given, ...failure } of call.refused) {
+    const { answerId, reason } = failure;
     const spare = draft.spares.find(item => item.answer.answerId === answerId);
     if (spare) {
       addWarning(draft, warning('P1_OFFER_DROPPED', answerId, `an offer was left out of the answer: ${spare.reason}`));
@@ -340,7 +346,7 @@ function giveUp(draft: P1Draft): void {
     } else if (call.recheck) {
       addWarning(draft, warning('P1_RECHECK_FAILED', answerId, `the \`cannot\` was not asked twice: ${reason}`));
     } else {
-      draft.unanswered.push({ answerId, reason });
+      draft.unanswered.push(failure);
     }
   }
   call.refused = [];
@@ -353,7 +359,8 @@ function compare(draft: P1Draft, second: PlanAnswer): void {
   if (!first || first.answer !== 'cannot' || second.answer === 'cannot') return;
   draft.doubts.push({ answerId: first.answerId, first, second });
   const reason = second.answer === 'canIf' ? second.condition.text : second.does;
-  draft.accepted[at] = { ...first, missing: { ...first.missing, whyNot: `${first.missing.whyNot} / ${reason}` } };
+  const whyNot = [first.missing.whyNot, reason].filter(Boolean).join(' / ');
+  draft.accepted[at] = { ...first, missing: { ...first.missing, whyNot } };
 }
 
 /** The same call again, or a correction of what was refused, or the next second question. */
@@ -463,7 +470,10 @@ async function finish(
   const artifactPaths = await ports.deliver(round, result);
   const parent = mutableParent(context, parentStep);
   const trace = `${p1RoundPlanId(round.round)} done: ${result.answered.length} answered, `
-    + `${result.unanswered.length} without answer, ${result.doubts.length} in doubt`;
+    + `${result.unanswered.length} without answer, ${result.doubts.length} in doubt`
+    // `pool/` goes away at the end of the conversation: the detail of each failure stays here too.
+    + draft.unanswered.map(({ answerId, cause, codes, reason }) =>
+      `; ${answerId} (${cause}${codes ? `: ${codes.join(', ')}` : ''}): ${reason}`).join('');
   return [
     addStep(context, parent, {
       type: 'result',

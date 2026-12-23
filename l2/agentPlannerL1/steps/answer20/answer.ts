@@ -6,13 +6,13 @@
  */
 
 import type { ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
-import type { PlanAnswer, PlanAnswerBase, PlanOffer, PlanRefusal, PlanWarning } from '/_102035_/l2/solution/plan/types.js';
+import type { PlanAnswer, PlanAnswerBase, PlanOffer, PlanRefusal, PlanUnanswered, PlanWarning } from '/_102035_/l2/solution/plan/types.js';
 import type { P1Action } from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
 
 export const P1_ANSWERS_TOOL_NAME = 'submitP1Answers';
 
-/** An action left with no answer, and why. */
-export interface P1Unanswered {
+/** What was wrong with the offers of an answer. */
+export interface P1BadOffer {
   answerId: string;
   reason: string;
 }
@@ -24,9 +24,9 @@ export interface P1ReadAnswers {
   /** One for each asked action that came whole. */
   answers: PlanAnswer[];
   /** Asked actions with no usable answer. */
-  refused: P1Unanswered[];
+  refused: PlanUnanswered[];
   /** Answers with an incomplete offer, which is left out of them. */
-  badOffers: P1Unanswered[];
+  badOffers: P1BadOffer[];
   /** `answerId` that came and was not asked. */
   notAsked: string[];
 }
@@ -111,13 +111,14 @@ export function readP1Answers(payload: unknown, asked: readonly P1Action[], take
     const answerId = action.answerId;
     const own = rows.filter(row => string(row.answerId) === answerId);
     if (own.length !== 1) {
-      const reason = own.length ? 'it was answered more than once' : 'no answer came for this action';
-      out.refused.push({ answerId, reason });
+      out.refused.push(own.length
+        ? { answerId, cause: 'repeated', reason: 'it was answered more than once' }
+        : { answerId, cause: 'noAnswer', reason: 'no answer came for this action' });
       continue;
     }
     const read = readAnswer(takeOffers ? own[0] : { ...own[0], offers: undefined }, action);
     if ('reason' in read) {
-      out.refused.push({ answerId, reason: read.reason });
+      out.refused.push({ answerId, cause: 'refused', reason: read.reason });
       continue;
     }
     out.answers.push(read.answer);

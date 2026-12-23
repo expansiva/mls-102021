@@ -1,5 +1,12 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_541 s5)
+
+- `run.ts`, `answer.ts`: each `unanswered` item carries `cause` (`callFailed`, `noAnswer`, `repeated`, `refused`) and,
+  when the check refused it, `codes`. The sentence a person reads is written by whoever writes the file.
+- The trace of the step that ends the round keeps the detail of each failure, since `pool/` is removed later.
+- A doubt whose second answer has an empty `does` keeps only the first reason.
+
 ## 2026-12-23 (d1_541 s4)
 
 - `run.ts`: an action is in `answers` or in `unanswered`, never in both. One that changed or had no answer and
