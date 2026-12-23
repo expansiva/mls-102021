@@ -35,6 +35,15 @@ Depois de entregar o plano, **apaga** da caixa `pool/l1` as mensagens que leu na
 
 `skills/architecture.md` entra no prompt dessa chamada (`steps/plan20/agentP1Plan.ts`).
 
+**`steps/answer20` (em construção; nenhum passo o chama ainda).** É o caminho dos arquivos do plano no L4, em que o modelo responde a cada ação. Por enquanto existe só o pacote que o modelo vai receber (`steps/answer20/package.ts`), montado por código:
+
+| seção do pacote | o que leva |
+|---|---|
+| `module`, `journeys`, `ontology`, `rules`, `access`, `workflows`, `integration` | os `.defs.ts` inteiros da raiz do módulo, de `ontology/` e de `journeys/`; `improve.defs.ts`, `pool`, `pipeline` e `tobe` ficam fora |
+| `platform` | por entidade, frase e assinatura de cada capacidade declarada; o que se filtra e se ordena numa tabela; só o nome do que o módulo não declara |
+| `screens` | `label`, `description`, `actors` e `shows` das telas do `tobe_frontend.json` que têm ação a responder |
+| `actions` | as ações das telas, mais as sem tela que o código tira da integração (chegadas, eventos) e dos processos (tarefas que não são de pessoa nem de espera) |
+
 ## 4. O que não faz
 
 - Não escreve def nem `.ts`. Isso é do agentDefsL1 e do agentMaterializeL1.

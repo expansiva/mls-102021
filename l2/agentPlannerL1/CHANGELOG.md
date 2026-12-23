@@ -1,5 +1,13 @@
 # agentPlannerL1
 
+## 2026-12-22 (d1_534 s1)
+
+- New `steps/answer20/package.ts`: the text answer20 hands to the model (the
+  whole L4 of the module, what the platform offers, the screens and the actions
+  to answer, including arrivals, published events and process tasks), with
+  provisional types in `steps/answer20/types.ts`. No step calls it yet;
+  `entry10` and `plan20` are unchanged.
+
 ## 2026-12-04 (d1_402 A1)
 
 - `plan20` family `ddm` uses the shared window-read predicate (`read.window` or `aggregate.byWindow`).
