@@ -479,11 +479,19 @@ async function finish(
   ];
 }
 
-/** Kept answers stay as they are, in place; one whose action left the plan leaves; a failure removes nothing. */
+/**
+ * Kept answers stay as they are, in place; one whose action left the plan leaves. An action is in `answers`
+ * or in `unanswered`, never in both: one that failed when asked as new (changed, or without answer) loses
+ * the answer given to the old one, so the next round asks it again. A failed follow-up is the same action:
+ * its previous answer stays and only the warning says it failed.
+ */
 function roundResult(input: P1AnswerInput, asked: Asked, draft: P1Draft): P1RoundResult {
   const ids = new Set(asked.actions.map(action => action.answerId));
   const fresh = new Map(draft.accepted.map(answer => [answer.answerId, answer]));
-  const kept = input.previous.filter(answer => ids.has(answer.answerId));
+  const replied = new Set(asked.followUps.map(item => item.answerId));
+  const unanswered = draft.unanswered.filter(item => !replied.has(item.answerId));
+  const failed = new Set(unanswered.map(item => item.answerId));
+  const kept = input.previous.filter(answer => ids.has(answer.answerId) && !failed.has(answer.answerId));
   const had = new Set(kept.map(answer => answer.answerId));
   const answers = [
     ...kept.map(answer => fresh.get(answer.answerId) ?? answer),
@@ -497,14 +505,14 @@ function roundResult(input: P1AnswerInput, asked: Asked, draft: P1Draft): P1Roun
     answers,
     answered: answers.filter(answer => fresh.has(answer.answerId)).map(answer => answer.answerId),
     removed: input.previous.filter(answer => !ids.has(answer.answerId)).map(answer => answer.answerId),
-    unanswered: draft.unanswered,
+    unanswered,
     doubts: draft.doubts,
     warnings: [
       ...draft.warnings,
       ...draft.unanswered.map(({ answerId, reason }) => warning(
         'P1_UNANSWERED',
         answerId,
-        had.has(answerId) ? `${reason} The previous answer stays.` : reason,
+        replied.has(answerId) ? `${reason} The previous answer stays.` : reason,
       )),
     ],
   };

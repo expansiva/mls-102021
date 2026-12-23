@@ -365,30 +365,63 @@ void test('three rounds: each file carries the whole plan, the next one starts f
   onlyPool();
 });
 
-void test('a new answer replaces the whole one with its notes, a failed one stays, an action that left takes its own', async () => {
+void test('a new answer replaces the whole one with its notes, a failed one goes unless it is a follow-up, an action that left takes its own', async () => {
   installModule();
   const note = { subject: 'loan term', decided: 'Two weeks.' };
   const notes = [note];
+  const open = kept(RENEW, {
+    answer: 'cannot', notes,
+    missing: { what: 'A filter.', where: 'l4', nearest: 'ontology.Loan', whyNot: 'No.' },
+  });
   put(roundFile(1), {
     round: 1,
-    answers: [kept(LEND, { notes }), kept(LIST, { notes }), kept('web.loans.gone', { notes }), ...NO_SCREEN.map(id => kept(id, { notes }))],
+    answers: [
+      kept(LEND, { notes }), kept(LIST, { notes }), open, kept('web.loans.gone', { notes }),
+      ...NO_SCREEN.map(id => kept(id, { notes })),
+    ],
   });
-  screens(2, [action('lend', 'do'), action('list', 'see')]);
-  put('pool/l1/answer20/input-2.json', { round: 2, changed: [LEND, LIST], replies: [] });
-  const bad = row(LIST, { basis: ['rules.ghost'] });
+  screens(2, THREE);
+  put('pool/l1/answer20/input-2.json', { round: 2, changed: [LEND, LIST], replies: [{ answerId: RENEW, reply: 'Done.' }] });
+  const bad = [row(LIST, { basis: ['rules.ghost'] }), row(RENEW, { basis: ['rules.ghost'] })];
 
-  const ran = await runStep({ round: 2, file: 'l1/answer20/input-2.json' }, [[row(LEND), bad], [bad], [bad]]);
+  const ran = await runStep({ round: 2, file: 'l1/answer20/input-2.json' }, [[row(LEND), ...bad], bad, bad]);
 
   assert.match(section(ran.calls[1], 'refused'), /L4PLAN_UNKNOWN_BASIS: basis 'rules\.ghost' is not in the L4\. Valid basis/);
   const two = roundOf(2);
-  assert.deepEqual(two.answers.map(item => item.answerId).sort(), [LEND, LIST, ...NO_SCREEN].sort());
+  // LIST changed and failed: its old answer goes. RENEW was only replied to: its answer stays.
+  assert.deepEqual(two.answers.map(item => item.answerId).sort(), [LEND, RENEW, ...NO_SCREEN].sort());
   assert.ok(!('notes' in answerOf(2, LEND)!));
-  assert.deepEqual(answerOf(2, LIST), kept(LIST, { notes }));
+  assert.deepEqual(answerOf(2, RENEW), open);
   assert.deepEqual(answerOf(2, EVENT), kept(EVENT, { notes }));
   assert.deepEqual(two.answered, [LEND]);
   assert.deepEqual(two.unanswered.map(item => item.answerId), [LIST]);
   assert.match(two.unanswered[0].reason, /L4PLAN_UNKNOWN_BASIS/);
+  const warned = two.warnings.filter(item => item.code === 'P1_UNANSWERED');
+  assert.deepEqual(warned.map(item => item.where), [`answers[${LIST}]`, `answers[${RENEW}]`]);
+  assert.match(warned[1].message, /The previous answer stays\./);
   onlyPool();
+});
+
+void test('a changed action that fails is asked again in the next round, without being in changed', async () => {
+  installModule();
+  screens(1, THREE);
+  await runStep({ round: 1 }, [rows([LEND, LIST, RENEW, ...NO_SCREEN])]);
+  screens(2, [action('lend', 'do', 'Lends the chosen copy.'), action('list', 'see'), action('renew', 'do')]);
+  put('pool/l1/answer20/input-2.json', { round: 2, changed: [LEND], replies: [] });
+  const lost = { failure: 'timeout' };
+  await runStep({ round: 2, file: 'l1/answer20/input-2.json' }, [lost, lost]);
+
+  assert.equal(answerOf(2, LEND), undefined);
+  assert.deepEqual(roundOf(2).unanswered.map(item => item.answerId), [LEND]);
+
+  screens(3, [action('lend', 'do', 'Lends the chosen copy.'), action('list', 'see'), action('renew', 'do')]);
+  put('pool/l1/answer20/input-3.json', { round: 3, changed: [], replies: [] });
+  const third = await runStep({ round: 3, file: 'l1/answer20/input-3.json' }, [[row(LEND, { does: 'New.' })]]);
+
+  assert.deepEqual(asked(third.calls[0]), [LEND]);
+  assert.equal(answerOf(3, LEND)!.does, 'New.');
+  assert.deepEqual(roundOf(3).answered, [LEND]);
+  assert.deepEqual(roundOf(3).unanswered, []);
 });
 
 void test('a call that fails for good still writes the round file, with each action and reason', async () => {

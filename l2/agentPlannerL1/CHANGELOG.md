@@ -1,5 +1,12 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_541 s4)
+
+- `run.ts`: an action is in `answers` or in `unanswered`, never in both. One that changed or had no answer and
+  failed loses the old answer and is asked again in the next round; a failed follow-up keeps its answer and is
+  only warned.
+- `answer.ts`: the note descriptions name the `sourcePrompt` of the module and what a screen asks.
+
 ## 2026-12-23 (d1_541 s3)
 
 - `planFiles.ts`: a round writes only under `pool/`, and `round-<n>.json` carries the whole plan (answers,

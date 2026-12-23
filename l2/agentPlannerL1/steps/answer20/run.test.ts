@@ -451,21 +451,21 @@ void test('a round with nothing to ask delivers without a model call', async () 
   assert.equal(ran.done, 'answer20-3-done');
 });
 
-void test('a failure removes nothing: the call is tried once more and the previous answer stays', async () => {
-  const prior = kept(LIST, { does: 'OLDLIST' });
+void test('a changed action that fails loses its old answer: the call is tried once more', async () => {
   const ran = await runRound({
     round: 2,
-    previous: [kept(LEND), prior, kept(EVENT)],
+    previous: [kept(LEND), kept(LIST, { does: 'OLDLIST' }), kept(EVENT)],
     changed: [LIST],
     calls: [{ failure: 'timeout' }, { failure: 'timeout' }],
   });
 
   assert.deepEqual(ran.calls.map(call => call.planId), ['answer20-2', 'answer20-2-transport-1']);
   const [result] = ran.results;
-  assert.equal(answerOf(result, LIST), prior);
+  assert.deepEqual(result.answers.map(item => item.answerId), [LEND, EVENT]);
+  assert.deepEqual(result.unanswered.map(item => item.answerId), [LIST]);
   assert.deepEqual(result.answered, []);
   assert.deepEqual(result.removed, []);
-  assert.match(result.warnings[0].message, /the call failed: timeout The previous answer stays\./);
+  assert.match(result.warnings[0].message, /^the call failed: timeout$/);
 });
 
 void test('a second question that never comes back leaves the cannot standing, with a warning', async () => {
