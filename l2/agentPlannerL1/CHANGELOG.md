@@ -8,6 +8,12 @@
   the access shows to the actor.
 - `prompt.md`: the model looks at each item of `unused` when it offers.
 
+## 2026-12-23 (d1_534 s6, two fixes to commit B)
+
+- `prompt.md`: `owner` is set apart from where the places go, and an arrival
+  with no source for a required field is told in plain words, the field in
+  `basis`.
+
 ## 2026-12-23 (d1_534 s6, commit B)
 
 - `prompt.md`: before answering an action that writes, look for what the L4
