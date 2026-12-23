@@ -300,7 +300,8 @@ function generatedLine(generated: GeneratedPorts, family: Family, entityId: stri
 /**
  * Read from the generated functions, never from a list written by hand: of the columns a list function
  * filters and orders by, the stored ones of the record (not `id`, not calculated, not inside `details`)
- * that the access shows to every actor of the action. Undefined when there is nothing left.
+ * that the access shows to every actor of the action. A `record` field filters but does not order:
+ * ordering by it follows the internal id, not the name of the record. Undefined when there is nothing left.
  */
 function unusedOf(files: readonly P1PackageFile[], ports: GeneratedPorts['ports'], action: P1Action): P1Unused | undefined {
   if (action.kind !== 'see') return undefined;
@@ -328,7 +329,7 @@ function unusedOf(files: readonly P1PackageFile[], ports: GeneratedPorts['ports'
       if (offered(name) && !informed.has(`${entityId}.${name}`)) filters.add(`${entityId}.${name}`);
     }
     for (const name of orderColumns(fn.params)) {
-      if (offered(name)) order.add(`${entityId}.${name}`);
+      if (offered(name) && record(fields[name]).type !== 'record') order.add(`${entityId}.${name}`);
     }
   }
   if (!filters.size && !order.size && !search) return undefined;

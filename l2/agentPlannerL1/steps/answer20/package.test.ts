@@ -404,14 +404,15 @@ void test('a reading list action is told what its function takes and it does not
   ]);
 
   // Not `id`, not calculated, not inside `details`; `price` is denied to the librarian.
+  // `loanId` is a `record` field: it filters, and it does not order.
   assert.deepEqual(unused.list, {
     filters: ['Copy.code', 'Copy.loanId'],
-    order: ['Copy.code', 'Copy.shelf', 'Copy.loanId'],
+    order: ['Copy.code', 'Copy.shelf'],
     search: true,
   });
   assert.deepEqual(unused.manage, {
     filters: ['Copy.code', 'Copy.price', 'Copy.loanId'],
-    order: ['Copy.code', 'Copy.shelf', 'Copy.price', 'Copy.loanId'],
+    order: ['Copy.code', 'Copy.shelf', 'Copy.price'],
     search: true,
   });
   assert.deepEqual(unused.both, unused.list);

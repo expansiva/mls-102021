@@ -1,5 +1,12 @@
 # agentPlannerL1
 
+## 2026-12-23 (d1_534 s6, commit E)
+
+- Package: `unused.order` leaves out `record` fields: ordering by one follows the
+  internal id, not the name of the record. `unused.filters` keeps them.
+- `prompt.md`: `reads` has the entities whose fields a reading action brings
+  along, not every record the one read points at.
+
 ## 2026-12-23 (d1_534 s6, commit D)
 
 - `prompt.md`: `reads` has every entity the answer needs, and a reading action
