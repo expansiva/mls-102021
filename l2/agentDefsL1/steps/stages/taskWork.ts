@@ -10,7 +10,7 @@ import { planOperationItem, type PlanOperation } from '/_102035_/l2/solution/pla
 import { improveSelectedIds } from '/_102035_/l2/solution/improve/model.js';
 import { readImproveStore } from '/_102035_/l2/solution/improve/store.js';
 import type { L4DiffItem } from '/_102035_/l2/solution/poolPlan.js';
-import { readInventoryFromStor, type InventoryRoute } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { readDiffBaseId, readInventoryFromStor, readOutboundEvent, type InventoryRoute } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { routeHit, type Stage4Report, type Touch } from '/_102021_/l2/agentDefsL1/steps/stages/newRelease.js';
 
 const EVENT = 'event.';
@@ -30,7 +30,8 @@ interface OperationTask extends OperationRoutes {
 
 export interface TaskWork {
   operations: OperationTask[];
-  notices: Array<{ item: string; name: string }>;
+  /** `name` and `on` as a body def keeps the notice. No `on` when no outbound row has the id of the task. */
+  notices: Array<{ item: string; name: string; on?: string }>;
   /** `where` of the layer 1 origins of the selected suggestions. */
   origins: string[];
   /** Routes of the operations with a task. */
@@ -75,7 +76,7 @@ export async function readTaskWork(project: number, moduleName: string, diff: re
     if (!task.item.startsWith(prefix)) continue;
     const id = task.item.slice(prefix.length);
     // A notice that left still takes the bodies that publish it: they are written again without it.
-    if (id.startsWith(EVENT)) notices.push({ item: task.item, name: id.slice(EVENT.length) });
+    if (id.startsWith(EVENT)) notices.push({ item: task.item, ...await noticeOf(project, moduleName, id.slice(EVENT.length)) });
     if (NO_SCREEN.test(id) || task.do === 'remove') continue;
     const operation = backend.operations.find(item => item.operationId === id);
     if (!operation) throw new Error(`tobe_backend.json of ${moduleName} has the task ${task.item} and backend.json has no such operation. Nothing was run.`);
@@ -90,6 +91,16 @@ export async function readTaskWork(project: number, moduleName: string, diff: re
     key: JSON.stringify({ tasks: tobe.tasks.map(task => [task.item, task.do, task.why]), origins, diff }),
     lines: operations.map(item => `${item.item}: ${item.rule}${item.routes.length ? ` -> ${item.routes.join(', ')}` : ''}.`),
   };
+}
+
+/** The task names the outbound `id`; a body keeps its `event` and `on`. A notice that left is only in the L4 the diff starts from. */
+async function noticeOf(project: number, moduleName: string, outboundId: string): Promise<{ name: string; on?: string }> {
+  let row = await readOutboundEvent(project, moduleName, outboundId);
+  if (!row) {
+    const baseId = await readDiffBaseId(project, moduleName);
+    if (baseId) row = await readOutboundEvent(project, moduleName, outboundId, baseId);
+  }
+  return row ? { name: row.event, on: row.on } : { name: outboundId };
 }
 
 /** A suggestion with no `origins`, or not selected, chooses nothing. */
@@ -123,15 +134,18 @@ export function unitsOfTasks(
     ...asked.filter(route => !work.routes.includes(route)).map(route => ({ item: `route:${route}`, units: candidates([route]) })),
     ...work.notices.map(notice => ({
       item: notice.item,
-      units: ordered([...bodies].filter(([, body]) => publishes(body, notice.name)).map(([name]) => name)),
+      units: ordered([...bodies].filter(([, body]) => publishes(body, notice)).map(([name]) => name)),
     })),
     ...work.origins.map(where => ({ item: `origin:${where}`, units: ordered([where]) })),
   ];
 }
 
-function publishes(body: Record<string, unknown>, notice: string): boolean {
-  return Array.isArray(body.events) && body.events.some((event: unknown) =>
-    Boolean(event) && typeof event === 'object' && (event as { name?: unknown }).name === notice);
+function publishes(body: Record<string, unknown>, notice: TaskWork['notices'][number]): boolean {
+  return Array.isArray(body.events) && body.events.some((event: unknown) => {
+    if (!event || typeof event !== 'object') return false;
+    const { name, on } = event as { name?: unknown; on?: unknown };
+    return name === notice.name && (notice.on === undefined || on === notice.on);
+  });
 }
 
 function parts(writes: string | undefined): string[] {

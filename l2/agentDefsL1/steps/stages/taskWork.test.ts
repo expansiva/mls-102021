@@ -201,14 +201,14 @@ async function command(text: string): Promise<{ status: string; trace: string; p
 }
 
 
-const OUTBOUND = (carries: string[]): string => defs({ outbound: [{ id: 'binAdded', kind: 'event', event: 'binAdded', on: 'Bin.create', entityRefs: ['Bin'], description: 'A bin was added', carries }] });
+const OUTBOUND = (carries: string[]): string => defs({ outbound: [{ id: 'announceBin', kind: 'event', event: 'binAdded', on: 'Bin.create', entityRefs: ['Bin'], description: 'A bin was added', carries }] });
 
 function operation(operationId: string, kind: 'see' | 'do', writes: string[]) {
   return { operationId, kind, basis: [], does: `Does ${operationId}.`, refuses: [], reads: [], writes };
 }
 
 /** Names that do not match the routes, as a plan may bring them: `findBins` and `addBin`. */
-const OPERATIONS = [operation('web.bins.findBins', 'see', []), operation('web.bins.saveBin', 'do', ['Bin']), operation('event.binAdded', 'do', [])];
+const OPERATIONS = [operation('web.bins.findBins', 'see', []), operation('web.bins.saveBin', 'do', ['Bin']), operation('event.announceBin', 'do', [])];
 
 function seedRootJson(files: Files, shortName: string, value: unknown): void {
   seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName, extension: '.json' }, JSON.stringify(value));
@@ -394,10 +394,20 @@ test('d1_553 s2: a changed notice redoes the case that publishes it, and only it
   const files = await finishedModule();
   assert.match(layer(files).get('layer_2_application/usecases/fileStock.defs.ts') ?? '', /"binAdded"/u);
   seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'integration', extension: '.defs.ts' }, OUTBOUND(['code', 'id']));
-  seedTasks(files, ['operation:event.binAdded']);
+  seedTasks(files, ['operation:event.announceBin']);
   const result = await release(files);
   assert.deepEqual(result.asked, [['fileStock']]);
   assert.deepEqual(result.changed, ['layer_2_application/usecases/fileStock.defs.ts', 'layer_2_application/usecases/fileStock.ts']);
+});
+
+test('d1_553 s2: a notice that left is found by its id in the L4 of before, and only its publisher is redone', async () => {
+  const files = await finishedModule();
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'integration', extension: '.defs.ts' }, defs({ outbound: [] }));
+  seedRootJson(files, 'tobe_backend', { schemaVersion: '2026-12-23-tobe-v1', moduleName: MODULE, tasks: [{ item: 'operation:event.announceBin', do: 'remove', why: 'the L4 dropped it' }], notes: [] });
+  const result = await release(files);
+  assert.deepEqual(result.asked, [['fileStock']]);
+  assert.ok(result.changed.includes('layer_2_application/usecases/fileStock.defs.ts'));
+  assert.ok(!result.changed.some(path => path.includes('browseStock')));
 });
 
 test('d1_553 s2: a selected suggestion redoes the case of its layer 1 origin', async () => {

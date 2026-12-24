@@ -3,7 +3,7 @@
 import { dropTsOfMovedDef } from '/_102021_/l2/agentDefsL1/steps/stages/defWriter.js';
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
-import { operationsWithoutRoute, pageOperations, readInventoryFromRelease, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
+import { operationsWithoutRoute, pageOperations, readDiffBaseId, readInventoryFromRelease, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { listAccepted, readBodies, readStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/newRelease.js';
 import { routeEntityScopes } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/routeScope.js';
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument, type StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
@@ -522,16 +522,8 @@ export function diffBase(project: number, moduleName: string): () => Promise<Mod
   let cached: Promise<ModuleInventory | null> | undefined;
   return () => {
     cached ??= (async () => {
-      const file = mls.stor.files[mls.stor.getKeyToFile({ project, level: 4, folder: `${moduleName}/pool/l1/web`, shortName: 'l4diff', extension: '.json' } as FileInfo)] as StorFile | undefined;
-      if (!file || file.status === 'deleted') return null;
-      let baseId: unknown;
-      try {
-        baseId = ((JSON.parse(await readText(file)) as { revision?: { baseId?: unknown } }).revision ?? {}).baseId;
-      } catch (error) {
-        console.warn(`stage 3: ${moduleName}/pool/l1/web/l4diff.json was not read for its base release: ${error instanceof Error ? error.message : String(error)}`);
-        return null;
-      }
-      return typeof baseId === 'string' && baseId !== '' ? readInventoryFromRelease(project, moduleName, baseId) : null;
+      const baseId = await readDiffBaseId(project, moduleName);
+      return baseId ? readInventoryFromRelease(project, moduleName, baseId) : null;
     })();
     return cached;
   };

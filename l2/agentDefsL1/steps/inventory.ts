@@ -284,6 +284,32 @@ export async function readInventoryFromRelease(project: number, moduleName: stri
   return inventoryFromFiles(found);
 }
 
+/** The release the New Release diff starts from, as `l4diff.json` names it. Null when the diff is not in the stor or does not say. */
+export async function readDiffBaseId(project: number, moduleName: string): Promise<string | null> {
+  const path = `l4/${moduleName}/pool/l1/web/l4diff.json`;
+  const file = (mls.stor.files as Record<string, StorFile | undefined>)[mls.stor.getKeyToFile({ project, level: 4, folder: `${moduleName}/pool/l1/web`, shortName: 'l4diff', extension: '.json' })];
+  if (!file || file.status === 'deleted') return null;
+  try {
+    const parsed = JSON.parse(await readStorText(file, path)) as { revision?: { baseId?: unknown } };
+    const baseId = parsed.revision?.baseId;
+    return typeof baseId === 'string' && baseId !== '' ? baseId : null;
+  } catch (error) {
+    console.warn(`${path} was not read for its base release: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
+
+/** `event` and `on` of the outbound event with this id, in the `integration.defs.ts` of now or of the copy of `revision`. Null when it has no such row. */
+export async function readOutboundEvent(project: number, moduleName: string, outboundId: string, revision?: string): Promise<{ event: string; on: string } | null> {
+  const folder = revision ? `${moduleName}/pipeline/releases/${revision}/l4` : moduleName;
+  const file = (mls.stor.files as Record<string, StorFile | undefined>)[mls.stor.getKeyToFile({ project, level: 4, folder, shortName: 'integration', extension: '.defs.ts' })];
+  if (!file || file.status === 'deleted') return null;
+  const path = `l4/${folder}/integration.defs.ts`;
+  const outbound = asArray(asRecord(parseDefsJson(await readStorText(file, path), path))?.outbound);
+  const row = outbound.map(asRecord).find(item => item?.kind === 'event' && item.id === outboundId);
+  return row && typeof row.event === 'string' ? { event: row.event, on: asString(row.on) } : null;
+}
+
 /** The texts of the L4 that the inventory reads (the root and `ontology/` of the module), without the `improve.defs.ts`: the names the L4 has come from these, never from `tobe/`, `pool/`, `pipeline/` or another module. */
 export async function readL4Texts(project: number, moduleName: string): Promise<string[]> {
   if (!/^[a-z][A-Za-z0-9]*$/u.test(moduleName)) throw new Error(`Invalid module name: ${moduleName}`);
