@@ -363,3 +363,12 @@ void test('d1_513 s1b: the hexagonal runner imports the new controllers and skip
   assert.deepEqual(seedMiss({ id: '<seed:Veiculo.id>' }, datasets, 0), []);
   assert.deepEqual(seedMiss({ id: '<seed:Motorista.id>' }, datasets, 0), ['Motorista']);
 });
+
+void test('d1_563: a text leaf named as a timestamp or date field of the L4 gets a valid date; another text leaf stays sample', () => {
+  const tree = mkdtempSync(path.join(os.tmpdir(), 'smoke-dates-'));
+  const write = (rel: string, text: string) => { mkdirSync(path.dirname(path.join(tree, rel)), { recursive: true }); writeFileSync(path.join(tree, rel), text); };
+  write('l4/demo/ontology/Visit.defs.ts', `export const visit = ${JSON.stringify({ record: { fields: { startsAt: { type: 'timestamp' }, details: { type: 'object', fields: { demo: { type: 'object', fields: { dueOn: { type: 'date' }, note: { type: 'string' } } } } } } } })} as const;\n`);
+  write('l2/demo/web/contracts/visits.defs.ts', "export interface VisitContracts {\n  'demo.visits.list': { kind: 'qry'; input: { startsAt: string; note: string; filter: { dueOn: string | null }; state: 'open' | 'done' }; output: { n: number } };\n}\n");
+  const route = planSmoke(tree, 102099, 'demo', '/nowhere').routes.find(item => item.route === 'demo.visits.list');
+  assert.deepEqual(route?.input, { startsAt: '2026-01-01T00:00:00.000Z', note: 'sample', filter: { dueOn: '2026-01-01' }, state: 'open' });
+});

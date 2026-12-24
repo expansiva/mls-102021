@@ -76,6 +76,13 @@ arquivo órfão.
   as relações ativas entre os dois e tira o contato do resumo. `list_contacts` (mesma capacidade do
   `link_contact`; o nome decide) só lê: os canais ativos de que cada id é dono, um por dono, com tipo e valor, numa
   chamada; canal sem valor ou de tipo fora das sete opções é `MDM_RECORD_SHAPE`. `link` segue com o modelo.
+- **Leituras do papel com e-mail de acesso no bloco** (d1_563) — quando o `locate_users` do def devolve `loginEmail`
+  (o L4 o declara derivado dentro de `details.<módulo>`), `read_byId`, `locate_byName` e `locate_byRole` também são do
+  código, sem modelo: só devolvem quem tem o papel, as listas andam todas as páginas, e o método privado `withLogin` põe o
+  e-mail no bloco (registro sem bloco sai como veio). Arquivo que ainda tem `was not generated` num método que o código
+  escreve é juntado de novo dos corpos guardados, sem chamada; para refazer só ele:
+  `{"target":"_<projeto>_/l1/<módulo>/layer_1_external/persistence/<Entidade>Adapter.ts"}` (precisa dos corpos aceitos
+  em `pipeline/agentMaterializeL1/adapters/<Entidade>/`).
 - **Tradução do registro da plataforma** — `fromMdm` é do código. `tags` é lido em `details.tags`, onde a
   plataforma o guarda (`hexagonal/emitters/mdmStoredPath.ts`, que a seed também usa). Quem ainda não tem o papel
   não tem o bloco `details.<módulo>`: quando o tipo o diz opcional, o bloco ausente sai ausente; presente e
@@ -220,5 +227,6 @@ O dono do módulo, fora do agente. O comando é o de `testing/smoke/smokeCli.ts`
 1. Materializar: `@@agentMaterializeL1 {"scope":"<m>"}`. O relatório diz `SMOKE_PENDING` ou `SMOKE_STALE`.
 2. Smoke, a partir de `l2`, com `<base>` na raiz do `mls-base`:
    `TSX_TSCONFIG_PATH=<base>/test/tsconfig.runtime.json <base>/node_modules/.bin/tsx --import <base>/test/register-hooks.mjs --import <base>/test/setup-l2.ts agentMaterializeL1/testing/smoke/smokeCli.ts <m> <repositório> --write`
-   Diferença de propósito, uma a uma, na mesma linha: `--accept "<caso>" --reason "<porquê, 20 caracteres ou mais>"` e `--by <nome>`. Não há aceitar todas. O que não for nomeado continua a bloquear. Uma entrada por diferença em `smokeAccepted.json`.
+   Diferença de propósito, uma a uma, na mesma linha: `--accept "<caso>" --reason "<porquê, 20 caracteres ou mais>"` e `--by <nome>`. Texto da entrada com o nome de um campo `timestamp` ou `date` do L4 do módulo vai com uma data válida (`smokePlan.ts`).
+   Não há aceitar todas. O que não for nomeado continua a bloquear. Uma entrada por diferença em `smokeAccepted.json`.
 3. Só o relatório: `@@agentMaterializeL1 {"report":true,"scope":"<m>"}`. Lê os recibos que existem e não gera. Aí o relatório pode ser `complete`.

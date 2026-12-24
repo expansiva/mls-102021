@@ -2219,11 +2219,11 @@ test('d1_561 s2: the translator reads a person without the role, and reads detai
   assert.deepEqual(before.map(item => [item.id, item.loginEmail, Object.hasOwn(item.details, 'care'), item.details.identification.tags]), [[first, 'ana@example.test', false, []]]);
   assert.equal(await adapter.read_byId(first), null);
 
-  // Receives the role; read_byId returns it with the tags.
+  // Receives the role; read_byId returns it with the tags. d1_563: the code writes this read, so the e-mail is in the block.
   await adapter.assign_role(first, { category: 'doctor', active: true });
   const read = await adapter.read_byId(first);
   assert.deepEqual(read?.details.identification.tags, [role]);
-  assert.deepEqual(read?.details.care, { category: 'doctor', active: true, loginEmail: undefined });
+  assert.deepEqual(read?.details.care, { category: 'doctor', active: true, loginEmail: 'ana@example.test' });
 
   // A block that is present and incomplete is still a shape error.
   const second = await userOf('Bia', 'C-2', 'bia@example.test');

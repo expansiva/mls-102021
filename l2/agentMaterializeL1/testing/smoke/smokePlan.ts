@@ -12,7 +12,7 @@ import { catalogOperations } from '/_102021_/l2/agentMaterializeL1/emitters/conn
 import type { SmokeDeclaredGap, SmokeSeedDeclaration } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
 import { layoutOf } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokeLayout.js';
 import { moduleAdapterIds } from '/_102021_/l2/agentMaterializeL1/testing/smoke/smokePort.js';
-import { hasUnresolved, sampleOf, typeNodeOf, typeTableOf, type TypeTable } from '/_102021_/l2/agentMaterializeL1/testing/smoke/typeModel.js';
+import { hasUnresolved, ISO_SAMPLE, sampleOf, typeNodeOf, typeTableOf, type TypeTable } from '/_102021_/l2/agentMaterializeL1/testing/smoke/typeModel.js';
 
 export interface SmokeRoute {
   page: string;
@@ -343,11 +343,46 @@ function realBodiesOf(module: string): Array<{ route: string; variant: string; i
   } catch { return []; }
 }
 
+/** d1_563: the names of the `timestamp` and `date` fields of the ontology of the module, each with a valid value of that type. */
+function dateSamplesOf(tree: string, module: string): ReadonlyMap<string, string> {
+  const samples = new Map<string, string>();
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== 'object') return;
+    const fields = (node as { fields?: unknown }).fields;
+    if (fields && typeof fields === 'object') {
+      for (const [name, field] of Object.entries(fields as Record<string, { type?: unknown } | null>)) {
+        if (field?.type === 'timestamp') samples.set(name, ISO_SAMPLE);
+        else if (field?.type === 'date') samples.set(name, ISO_SAMPLE.slice(0, 10));
+      }
+    }
+    for (const child of Object.values(node)) walk(child);
+  };
+  for (const file of filesUnder(path.join(tree, 'l4', module, 'ontology'), '.defs.ts')) {
+    const match = /=\s*(\{[\s\S]*\})\s*as const/u.exec(readFileSync(file, 'utf8'));
+    if (!match) continue;
+    try {
+      walk(JSON.parse(match[1]));
+    } catch (error) {
+      console.warn(`smoke: ${path.basename(file)} of ${module} could not be read, so its date fields are not known (${error instanceof Error ? error.message : String(error)})`);
+    }
+  }
+  return samples;
+}
+
+/** A text leaf of the sample named as a date field gets a date: a contract written on the route line has no comment to say so. */
+function withDates(value: unknown, dates: ReadonlyMap<string, string>, key = ''): unknown {
+  if (value === 'sample') return dates.get(key) ?? value;
+  if (Array.isArray(value)) return value.map(item => withDates(item, dates, key));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, withDates(item, dates, name)]));
+  return value;
+}
+
 /** The plan of the smoke of `module` in `tree`; `base` is the root with the platform projects (`mls-102034`…). */
 export function planSmoke(tree: string, project: number, module: string, base: string): SmokePlan {
   const contracts = filesUnder(path.join(tree, 'l2', module, 'web', 'contracts'), '.defs.ts');
   const routes: SmokeRoute[] = [];
   const typeSources: Record<string, string> = {};
+  const dates = dateSamplesOf(tree, module);
   for (const file of contracts) {
     const pageId = path.basename(file, '.defs.ts');
     const source = readFileSync(file, 'utf8');
@@ -357,7 +392,7 @@ export function planSmoke(tree: string, project: number, module: string, base: s
     const targets = seedTargets(tree, module, pageId);
     const entities = outputEntities(tree, module, pageId);
     for (const item of contractMembers(source, /Contracts$/u)) {
-      const sample = sampleOf(typeNodeOf(item.input), table);
+      const sample = withDates(sampleOf(typeNodeOf(item.input), table), dates);
       const input = sample && typeof sample === 'object' && !Array.isArray(sample) ? { ...(sample as Record<string, unknown>) } : {};
       for (const name of Object.keys(input)) {
         const entity = typeof input[name] === 'string' ? entityOfIdParam(name, entities.get(item.route) ?? []) : '';

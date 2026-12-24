@@ -782,11 +782,25 @@ export function methodAtLine(methods: readonly JoinedMethod[], line: number): st
 export function isCodeWritten(adapter: L1AdapterDef, fn: AdapterFunction): boolean {
   const data = adapter.data;
   if (data.family !== 'mdm' || !data.roleTag || !data.fieldMap || !data.subtype) return false;
-  return fn.function === ASSIGN_ROLE_FUNCTION || fn.capability === 'link.contact' || fn.capability === 'unlink';
+  return fn.function === ASSIGN_ROLE_FUNCTION || fn.capability === 'link.contact' || fn.capability === 'unlink'
+    || isLoginRead(adapter, fn);
+}
+
+/** The reads of a role that return the record. */
+const ROLE_READS: ReadonlySet<string> = new Set(['read.byId', 'locate.byName', 'locate.byTag']);
+
+/**
+ * d1_563. A role read of an entity whose derived login e-mail sits inside the module block: there is no decision in it, so the code writes it.
+ * The def says that shape on `locate.users`: its items add `loginEmail` only when the L4 declares it derived inside `details.<module>`.
+ */
+function isLoginRead(adapter: L1AdapterDef, fn: AdapterFunction): boolean {
+  return ROLE_READS.has(fn.capability)
+    && adapter.data.functions.some(item => item.capability === 'locate.users' && /\bloginEmail\?:/u.test(item.returns));
 }
 
 export function codeMethod(adapter: L1AdapterDef, fn: AdapterFunction, recordName: string): string | null {
   if (!isCodeWritten(adapter, fn)) return null;
+  if (isLoginRead(adapter, fn)) return loginReadMethod(adapter, fn, recordName);
   // By name, before `link.contact`: both have that capability.
   if (fn.function === LIST_CONTACTS_FUNCTION) return listContactsMethod(adapter, fn, recordName);
   const [first, second, third] = fn.params.map(param => param.name);
@@ -847,6 +861,49 @@ export function codeMethod(adapter: L1AdapterDef, fn: AdapterFunction, recordNam
     `      patch: { contacts: contacts.filter(item => item.mdmId !== ${second}) },`,
     '    });',
     '  }',
+    '}',
+  ].join('\n');
+}
+
+/** Only records that carry the role are returned, each through `withLogin`. A list walks every page. */
+function loginReadMethod(adapter: L1AdapterDef, fn: AdapterFunction, recordName: string): string {
+  const head = `${methodHead(fn, recordName)} {`;
+  const param = fn.params[0]?.name;
+  if (fn.capability !== 'locate.byTag' && !param) throw new Error(`agentMaterializeL1: ${adapter.artifactId}.${fn.function} needs one param`);
+  if (fn.capability === 'read.byId') {
+    return [
+      head,
+      `  const reads = await this.ctx.mdm.collection.getMany({ mdmIds: [${param}] });`,
+      '  const read = reads[0] ?? null;',
+      '  if (!read || !this.hasRole(read)) return null;',
+      '  return this.withLogin(read);',
+      '}',
+    ].join('\n');
+  }
+  const role = quote(adapter.data.roleTag ?? '');
+  const byName = fn.capability === 'locate.byName' ? `, name: ${param}` : '';
+  return [
+    head,
+    `  const found: ${recordName}[] = [];`,
+    '  for (let page = 1; ; page += 1) {',
+    `    const listed = await this.ctx.mdm.collection.listByType({ type: ${role}, subtype: ${quote(adapter.data.subtype ?? '')}, tags: [${role}]${byName}, page });`,
+    '    const reads = listed.items.length ? await this.ctx.mdm.collection.getMany({ mdmIds: listed.items.map(item => item.mdmId) }) : [];',
+    '    for (const read of reads) if (this.hasRole(read)) found.push(await this.withLogin(read));',
+    '    if (listed.items.length === 0 || listed.page * listed.pageSize >= listed.total) return found;',
+    '  }',
+    '}',
+  ].join('\n');
+}
+
+/** The record with the login e-mail read from the platform, inside the module block. A record with no block is returned as it is. */
+function emitWithLogin(entity: string, moduleName: string): string {
+  return [
+    `private async withLogin(read: MdmEntityReadResult): Promise<${rowTypeName(entity, false)}> {`,
+    '  const record = this.fromMdm(read);',
+    `  const block = record.details.${moduleName};`,
+    '  if (block === undefined) return record;',
+    '  const loginEmail = (await this.ctx.mdm.identity.getLoginEmail(read.mdmId)) ?? undefined;',
+    `  return { ...record, details: { ...record.details, ${moduleName}: { ...block, loginEmail } } };`,
     '}',
   ].join('\n');
 }
@@ -1090,6 +1147,7 @@ function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, str
       emitToMdmPatch(adapter.data.entityId, adapter.data.fieldMap),
       emitPatchedBlock(),
       ...(adapter.data.roleTag ? [roleHelpers('', adapter.data.roleTag)] : []),
+      ...(adapter.data.functions.some(fn => isLoginRead(adapter, fn)) && adapter.data.roleTag ? [emitWithLogin(adapter.data.entityId, adapter.moduleName)] : []),
     ]
     : [
       ...(adapter.data.mdmTargets ?? []).map(target => emitFromMdm(

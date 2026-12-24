@@ -1019,6 +1019,15 @@ export async function declaredGap(project: number, moduleName: string, units: re
   return { decided: true, cause: cause || 'refused' };
 }
 
+/** d1_563: a file that still holds the declared gap of a method the code writes now is joined again from the saved bodies. No model call. */
+function holdsGapCodeWrites(adapter: L1AdapterDef, fileText: string): boolean {
+  return adapter.data.functions.some(fn => {
+    if (!isCodeWritten(adapter, fn)) return false;
+    const method = methodSource(fileText, fn.function);
+    return !!method && method.includes(`${adapter.artifactId}.${fn.function} was not generated`) && onlyThrowsUnavailable(method);
+  });
+}
+
 async function needsRepair(project: number, moduleName: string, units: readonly M12Unit[], adapter: L1AdapterDef, fn: AdapterFunction): Promise<boolean> {
   const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
   if (!family || isCodeWritten(adapter, fn)) return false;
@@ -1079,7 +1088,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
     for (const fn of adapter.data.functions) {
       if (await compileOpen(project, moduleName, adapter, fn)) compileStillOpen = true;
     }
-    if (storExists(unit.output) && !refreshThis && !compileStillOpen) {
+    if (storExists(unit.output) && !refreshThis && !compileStillOpen && !holdsGapCodeWrites(adapter, await readOptional(unit.output) ?? '')) {
       await writeUnitStatus(project, moduleName, { layer: 'l1adapters', unitId: unit.unitId, defRef: unit.defRef, status: 'reused', code: '', attempt: 0, diagnostic: 'kept: already exists', inputHash: '', outputs: {} });
       continue;
     }

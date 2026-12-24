@@ -35,7 +35,7 @@ function docOf(member: ts.Node): string {
   } catch { return ''; }
 }
 
-const ISO_SAMPLE = '2026-01-01T00:00:00.000Z';
+export const ISO_SAMPLE = '2026-01-01T00:00:00.000Z';
 
 function members(node: ts.TypeLiteralNode): Array<{ name: string; optional: boolean; type: ts.TypeNode; iso?: boolean }> {
   const out: Array<{ name: string; optional: boolean; type: ts.TypeNode; iso?: boolean }> = [];
