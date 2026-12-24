@@ -6,10 +6,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { buildDomain } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import type { UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { checkUsecaseBody } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
-import { bodyGateFacts, renderBodyPackage, type BodyPackageInput, type BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
+import { bodyGateFacts, renderBodyPackage, unknownRuleIds, type BodyPackageInput, type BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
 
 function wrap(name: string, object: unknown): string {
   return `export const ${name} = ${JSON.stringify(object)} as const;\n`;
@@ -510,4 +511,66 @@ void test('d1_544 s2: with a plan, operations and decisions come between integra
     notes: [],
   };
   assert.deepEqual(checkUsecaseBody(bodyGateFacts(given), citing, 'restockBin'), []);
+});
+
+const CONSENT_RULE = 'rule-person-privacy-consent-required-br-eu';
+
+/** The invented module with entities that cite platform rules and use platform objects. */
+function withEntities(...entities: Array<{ entityId: string; rules?: string[]; fields?: Record<string, unknown> }>): BodyPackageInput {
+  const base = input();
+  base.l4Files.push(...entities.map(item => source(`l4/shelf/ontology/${item.entityId}.defs.ts`, {
+    entityId: item.entityId,
+    ...(item.rules ? { rules: item.rules } : {}),
+    record: { fields: item.fields ?? {} },
+  })));
+  return base;
+}
+
+function sectionOf(text: string, name: string): string[] {
+  const block = text.split('\n\n').find(item => item === name || item.startsWith(`${name}\n`));
+  return block ? block.split('\n').slice(1) : [];
+}
+
+void test('d1_560: a cited platform rule follows the module rules with the catalog text', () => {
+  const lines = sectionOf(renderBodyPackage(withEntities({ entityId: 'Guest', rules: ['titlePresent', CONSENT_RULE] })), 'rules');
+  assert.match(lines[0] ?? '', /titlePresent/u);
+  assert.equal(lines.at(-1), `${CONSENT_RULE} | ${mdm.rules[CONSENT_RULE]}`);
+  assert.equal(lines.filter(line => line.startsWith('titlePresent |')).length, 0);
+});
+
+void test('d1_560: a platform rule two entities cite is one line, and the lines are ordered by id', () => {
+  const other = 'rule-foreign-namespace-refused';
+  const lines = sectionOf(renderBodyPackage(withEntities(
+    { entityId: 'Guest', rules: [CONSENT_RULE] },
+    { entityId: 'Member', rules: [CONSENT_RULE, other] },
+  )), 'rules');
+  assert.deepEqual(lines.filter(line => line.startsWith('rule-')).map(line => line.split(' | ')[0]), [other, CONSENT_RULE]);
+});
+
+void test('d1_560: a rule the catalog does not have gives no line and is reported by id', () => {
+  const facts = withEntities({ entityId: 'Guest', rules: ['rule-nobody-knows', 'constructor'] });
+  assert.deepEqual(sectionOf(renderBodyPackage(facts), 'rules'), sectionOf(renderBodyPackage(input()), 'rules'));
+  assert.deepEqual(unknownRuleIds(facts), ['constructor', 'rule-nobody-knows']);
+});
+
+void test('d1_560: a platform object an entity uses gives its fields, with the objects they use', () => {
+  const text = renderBodyPackage(withEntities({ entityId: 'Guest', fields: {
+    details: { type: 'object', fields: {
+      consent: { type: 'object', of: 'PrivacyConsent' },
+      addresses: { type: 'object', of: 'Address', collection: true },
+    } },
+  } }));
+  const lines = sectionOf(text, 'platform types');
+  assert.ok(lines.includes('PrivacyConsent'));
+  assert.ok(lines.includes(`channel | string | required | ${mdm.types.PrivacyConsent.channel.description}`));
+  assert.ok(lines.includes('revokedAt | timestamp | optional'));
+  assert.ok(lines.includes('GeoPoint'), 'an object used by a used object comes too');
+  assert.equal(lines.includes('ContactSummary'), false);
+});
+
+void test('d1_560: a module with nothing of the platform gets the same package as before', () => {
+  const text = renderBodyPackage(input());
+  assert.deepEqual(sectionOf(text, 'rules'), [input().l4Files[2]?.text.trimEnd()]);
+  assert.equal(text.includes('platform types'), false);
+  assert.deepEqual(unknownRuleIds(input()), []);
 });

@@ -1,5 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.ts" enhancement="_blank"/>
 
+import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
+import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
 import type { ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 import type { InventoryPlan } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { RouteContractView } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
@@ -73,18 +75,38 @@ interface PortDefRow {
   functions: PortFunctionRow[];
 }
 
-/** Text the model reads. One word per section header. */
+/** The two keys of the platform catalogs this package quotes. A catalog may have neither. */
+interface PlatformCatalog {
+  rules?: Readonly<Record<string, string>>;
+  types?: Readonly<Record<string, Readonly<Record<string, PlatformField>>>>;
+}
+
+interface PlatformField {
+  type: string;
+  required?: boolean;
+  description?: string;
+  of?: string;
+  collection?: boolean;
+  values?: readonly string[];
+}
+
+// `tdm` has neither key today, so the assertion is what lets the two be read alike.
+const PLATFORM_CATALOGS: readonly PlatformCatalog[] = [mdm, tdm as PlatformCatalog];
+
+/** Text the model reads. One word per section header, except `platform types`. */
 export function renderBodyPackage(input: BodyPackageInput): string {
   const entities = ontologyFiles(input.l4Files);
   const models = modelRows(input.modelFiles);
   const ports = portRows(input.portFiles);
+  const platformTypes = platformTypeLines(input.l4Files);
   const sections = [
     section('usecase', [`${input.usecase.name} | ${input.usecase.description}`]),
     section('request', requestLines(input.l4Files)),
     section('routes', input.routes.map(routeLine)),
     section('contracts', contractLines(input.routes)),
     section('entities', entities.map(file => file.text.trimEnd())),
-    section('rules', fileTexts(input.l4Files, isRulesPath)),
+    section('rules', [...fileTexts(input.l4Files, isRulesPath), ...platformRules(input.l4Files).lines]),
+    ...(platformTypes.length ? [section('platform types', platformTypes)] : []),
     section('access', fileTexts(input.l4Files, isAccessPath)),
     section('journeys', fileTexts(input.l4Files, isJourneyPath)),
     section('integration', fileTexts(input.l4Files, isIntegrationPath)),
@@ -99,6 +121,11 @@ export function renderBodyPackage(input: BodyPackageInput): string {
     ...(input.current ? [section('current', [input.current.trimEnd()])] : []),
   ];
   return `${sections.join('\n\n')}\n`;
+}
+
+/** Rule ids an entity of the package cites that neither the module nor a platform catalog defines. */
+export function unknownRuleIds(input: BodyPackageInput): string[] {
+  return platformRules(input.l4Files).unknown;
 }
 
 /** Facts the gate checks. Read from the same files the package shows. */
@@ -281,6 +308,75 @@ function notebookLine(note: BodyNotebookNote): string {
     .join(' | ');
 }
 
+/** One line per rule an entity cites and the module does not define, with the catalog text, ordered by id. */
+function platformRules(files: BodySourceFile[]): { lines: string[]; unknown: string[] } {
+  const own = new Set<string>();
+  for (const file of files.filter(item => isRulesPath(item.path))) {
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    for (const id of Object.keys(asRecord(value.rules, `${file.path} rules`))) own.add(id);
+  }
+  const lines: string[] = [];
+  const unknown: string[] = [];
+  for (const id of entityRuleIds(files)) {
+    if (own.has(id)) continue;
+    const text = PLATFORM_CATALOGS.find(catalog => catalog.rules && Object.hasOwn(catalog.rules, id))?.rules?.[id];
+    if (text === undefined) unknown.push(id);
+    else lines.push(`${id} | ${text}`);
+  }
+  return { lines, unknown };
+}
+
+/** Ids the L4 entities list in `rules`, ordered and not repeated. */
+function entityRuleIds(files: BodySourceFile[]): string[] {
+  const ids: string[] = [];
+  for (const file of files.filter(item => isOntologyEntityPath(item.path))) {
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    if (value.rules === undefined) continue;
+    if (!Array.isArray(value.rules)) throw new Error(`bodyPackage: ${file.path} rules is not a list`);
+    ids.push(...value.rules.map(rule => asString(rule, `${file.path} rules`)));
+  }
+  return [...new Set(ids)].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+/** The catalog objects the entities use (`of`), and the ones those objects use: each with its fields. */
+function platformTypeLines(files: BodySourceFile[]): string[] {
+  const pending: string[] = [];
+  for (const file of files.filter(item => isOntologyEntityPath(item.path))) {
+    const value = asRecord(parseDefObject(file.text, file.path), file.path);
+    collectObjectNames(asRecord(value.record, `${file.path} record`).fields, pending);
+  }
+  const used = new Map<string, Readonly<Record<string, PlatformField>>>();
+  for (let index = 0; index < pending.length; index += 1) {
+    const name = pending[index];
+    if (used.has(name)) continue;
+    const fields = PLATFORM_CATALOGS.find(catalog => catalog.types && Object.hasOwn(catalog.types, name))?.types?.[name];
+    if (!fields) continue;
+    used.set(name, fields);
+    for (const field of Object.values(fields)) if (field.of) pending.push(field.of);
+  }
+  return [...used.keys()]
+    .sort((a, b) => a.localeCompare(b, 'en'))
+    .flatMap(name => [name, ...Object.entries(used.get(name) ?? {}).map(([key, field]) => platformFieldLine(key, field))]);
+}
+
+function collectObjectNames(fields: unknown, names: string[]): void {
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return;
+  for (const value of Object.values(fields)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const field = value as Record<string, unknown>;
+    if (typeof field.of === 'string') names.push(field.of);
+    collectObjectNames(field.fields, names);
+  }
+}
+
+function platformFieldLine(name: string, field: PlatformField): string {
+  const scalar = field.values ? `${field.type}(${field.values.join(', ')})` : field.of ? `${field.type} of ${field.of}` : field.type;
+  const type = field.collection === true ? `${scalar}[]` : scalar;
+  const row = [name, type, field.required === true ? 'required' : 'optional'];
+  if (field.description) row.push(field.description);
+  return row.join(' | ');
+}
+
 /** Module rules plus the ones an L4 entity lists in `rules`, which may name a platform rule. */
 function ruleIds(files: BodySourceFile[]): string[] {
   const ids: string[] = [];
@@ -289,12 +385,7 @@ function ruleIds(files: BodySourceFile[]): string[] {
     const rules = asRecord(value.rules, `${file.path} rules`);
     ids.push(...Object.keys(rules));
   }
-  for (const file of files.filter(item => isOntologyEntityPath(item.path))) {
-    const value = asRecord(parseDefObject(file.text, file.path), file.path);
-    if (value.rules === undefined) continue;
-    if (!Array.isArray(value.rules)) throw new Error(`bodyPackage: ${file.path} rules is not a list`);
-    ids.push(...value.rules.map(rule => asString(rule, `${file.path} rules`)));
-  }
+  ids.push(...entityRuleIds(files));
   return [...new Set(ids)].sort((a, b) => a.localeCompare(b, 'en'));
 }
 

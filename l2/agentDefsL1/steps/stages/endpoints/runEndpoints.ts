@@ -640,13 +640,17 @@ function packageOf(route: EndpointRoutePlan, loaded: Loaded): unknown {
 }
 
 /** What the access of the L4 gives each actor of the route, in its own words and order. It does not depend on the parts. */
-function accessOf(actors: readonly string[], inventory: ModuleInventory): Array<{ actor: string; grants: Array<{ grantId: string; entities: string[]; mode: string; description: string }> }> {
-  return actors.map(actor => ({
-    actor,
-    grants: inventory.grants
-      .filter(grant => grant.actorRef === actor)
-      .map(grant => ({ grantId: grant.grantId, entities: [...grant.entityRefs], mode: grant.scopeMode, description: grant.scopeDescription })),
-  }));
+function accessOf(actors: readonly string[], inventory: ModuleInventory): Array<{ actor: string; personEntity?: string; grants: Array<{ grantId: string; entities: string[]; mode: string; description: string }> }> {
+  return actors.map(actor => {
+    const personEntity = inventory.actors.find(item => item.actorId === actor)?.personEntity;
+    return {
+      actor,
+      ...(personEntity ? { personEntity } : {}),
+      grants: inventory.grants
+        .filter(grant => grant.actorRef === actor)
+        .map(grant => ({ grantId: grant.grantId, entities: [...grant.entityRefs], mode: grant.scopeMode, description: grant.scopeDescription })),
+    };
+  });
 }
 
 function mergeNotes(...groups: ReadonlyArray<readonly string[]>): string[] {

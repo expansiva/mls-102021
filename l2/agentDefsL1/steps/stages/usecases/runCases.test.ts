@@ -950,3 +950,18 @@ void test('d1_556 s1: the written case takes what its notice carries from the L4
   const body = parseDefObject(stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts'), 'restock') as { events: unknown[] };
   assert.deepEqual(body.events, [{ name: 'binFiled', on: 'Bin.locate', entity: 'Bin', publishes: 'Publishes the id and the code of the bin.', carries: ['Bin.id', 'Bin.code'] }]);
 });
+
+void test('d1_560: a cited rule that neither the module nor the platform defines is one note of the stage', async () => {
+  const { files } = installStudio();
+  const text = controllers()[0]?.text ?? '';
+  seedWorld(files, text);
+  seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Bin', extension: '.defs.ts' }, l4Text('ontology/Bin.defs.ts', {
+    schemaVersion: 'fixture', entityId: 'Bin', description: 'A bin', rules: ['rule-nobody-knows'], record: { fields: { id: { type: 'uuid' }, code: { type: 'string' } } },
+  }));
+  await seedStage3(files, text);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  const listed = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeBusinessCases', listAnswer());
+  await humanPromptOf(nextStep(listed));
+  await humanPromptOf(nextStep(listed));
+  assert.deepEqual(reportFile(files).notes, ['rule in neither the module nor the platform catalog: rule-nobody-knows']);
+});

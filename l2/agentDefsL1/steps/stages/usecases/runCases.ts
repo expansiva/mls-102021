@@ -10,7 +10,7 @@ import { interfacesNamedBy } from '/_102021_/l2/agentDefsL1/steps/routePackage.j
 import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { USECASE_SCHEMA, WRITE_STAGE_USECASE, WRITE_STAGE_USECASE_PARAMETERS, parseUsecaseAnswer, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { checkUsecaseBody, normalizeUsecaseBody } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
-import { bodyGateFacts, renderBodyPackage, type BodyPackageInput, type BodyRouteContract, type BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
+import { bodyGateFacts, renderBodyPackage, unknownRuleIds, type BodyPackageInput, type BodyRouteContract, type BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
 import { deriveBody, renderNotGeneratedDef, renderUsecaseDef, type UsecaseNeeds } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.js';
 import { nameMainInterface } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/outputTypes.js';
 import {
@@ -648,8 +648,18 @@ async function preparePrompt(
   const report = await readReport(job.project, job.module);
   if (!report?.list) throw new Error(`runCases: ${job.module} has no accepted list`);
   const system = await readAgentText('agentDefsL1/steps/stages/usecases', 'promptStageUsecaseBody', '.md');
-  const text = renderBodyPackage(bodyInput(job, loaded, report.list, await readNotebook(job.project, job.module)));
+  const input = bodyInput(job, loaded, report.list, await readNotebook(job.project, job.module));
+  await noteUnknownRules(job, unknownRuleIds(input));
+  const text = renderBodyPackage(input);
   return [promptReady(context, parentStep, step, hookSequential, system.trim(), humanPrompt(text, job), WRITE_STAGE_USECASE, 'Submit one use case body.', WRITE_STAGE_USECASE_PARAMETERS)];
+}
+
+/** A rule the package cannot quote is a note of the stage, once per id. */
+async function noteUnknownRules(job: CasesJob, ids: readonly string[]): Promise<void> {
+  if (!ids.length) return;
+  const report = await readReport(job.project, job.module);
+  const notes = mergeNotes(report?.notes ?? [], ids.map(id => `rule in neither the module nor the platform catalog: ${id}`));
+  await writeReport(job.project, job.module, { ...blankReport(job.module, report), notes });
 }
 
 function humanPrompt(pack: string, job: CasesJob): string {

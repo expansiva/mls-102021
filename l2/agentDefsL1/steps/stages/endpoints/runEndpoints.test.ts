@@ -492,12 +492,16 @@ test('stage 3 of the fixture module closes through the agent hooks', async () =>
       const values = (pack.l4 ?? []).flatMap(entity => entity.fields.flatMap(field => field.values ?? []));
       assert.ok(values.includes('preventivaVencida'), 'an enum field carries its L4 values');
     }
-    const expected = route.actors.map(actor => ({
-      actor,
-      grants: inventory.grants
-        .filter(grant => grant.actorRef === actor)
-        .map(grant => ({ grantId: grant.grantId, entities: grant.entityRefs, mode: grant.scopeMode, description: grant.scopeDescription })),
-    }));
+    const expected = route.actors.map(actor => {
+      const personEntity = inventory.actors.find(item => item.actorId === actor)?.personEntity;
+      return {
+        actor,
+        ...(personEntity ? { personEntity } : {}),
+        grants: inventory.grants
+          .filter(grant => grant.actorRef === actor)
+          .map(grant => ({ grantId: grant.grantId, entities: grant.entityRefs, mode: grant.scopeMode, description: grant.scopeDescription })),
+      };
+    });
     assert.deepEqual(pack.access, expected, unit);
     for (const row of expected) for (const grant of row.grants) seenModes.add(grant.mode);
     for (const slice of pack.slices ?? []) assert.equal('actorScope' in slice, false, unit);
@@ -643,7 +647,7 @@ export interface BinsContracts {
     dataScope: { mode, description: `Scope of ${grantId}.` }, disclosure: { mode: 'fullRecord', description: 'All' },
   });
   seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'access', extension: '.defs.ts' }, defs({
-    actors: ['clerk', 'guest', 'visitor', 'auditor'].map(actorId => ({ actorId, title: actorId, description: actorId, personEntity: '' })),
+    actors: ['clerk', 'guest', 'visitor', 'auditor'].map(actorId => ({ actorId, title: actorId, description: actorId, personEntity: actorId === 'guest' ? 'Visitor' : '' })),
     grants: [
       grant('binOwn', 'clerk', ['Bin', 'Lid'], 'own'),
       grant('binAssigned', 'clerk', ['Bin'], 'assigned'),
@@ -657,7 +661,7 @@ export interface BinsContracts {
   const row = (grantId: string, entities: string[], mode: string) => ({ grantId, entities, mode, description: `Scope of ${grantId}.` });
   const expected = [
     { actor: 'clerk', grants: [row('binOwn', ['Bin', 'Lid'], 'own'), row('binAssigned', ['Bin'], 'assigned'), row('binRelated', ['Bin'], 'related')] },
-    { actor: 'guest', grants: [row('binPublic', ['Bin'], 'public'), row('binOrganization', ['Bin'], 'organization'), row('binCustom', ['Bin'], 'custom')] },
+    { actor: 'guest', personEntity: 'Visitor', grants: [row('binPublic', ['Bin'], 'public'), row('binOrganization', ['Bin'], 'organization'), row('binCustom', ['Bin'], 'custom')] },
     { actor: 'visitor', grants: [] },
   ];
   await recorded(files);
