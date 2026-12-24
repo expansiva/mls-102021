@@ -105,7 +105,7 @@ export function emitTable(table: L1TableDef, project: number): TableEmit {
 }
 
 function emitColumn(column: TableColumn, report: string[]): Record<string, unknown> {
-  const mapped = postgresType(column);
+  const mapped = columnPostgresType(column);
   if (mapped.note) report.push(mapped.note);
   const out: Record<string, unknown> = { name: column.name, postgresType: mapped.sql };
   if (!column.required) out.nullable = true;
@@ -119,7 +119,8 @@ function emitColumn(column: TableColumn, report: string[]): Record<string, unkno
   return out;
 }
 
-function postgresType(column: TableColumn): { sql: string; note: string | null } {
+/** The column type the table file declares. The adapter test takes the sample of a column from here. */
+export function columnPostgresType(column: TableColumn): { sql: string; note: string | null } {
   if (column.type === 'object') return { sql: 'JSONB', note: null };
   const form = scalarForm(column.type);
   if (form) return { sql: form.sql, note: null };

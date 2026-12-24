@@ -83,6 +83,12 @@ arquivo órfão.
   escreve é juntado de novo dos corpos guardados, sem chamada; para refazer só ele:
   `{"target":"_<projeto>_/l1/<módulo>/layer_1_external/persistence/<Entidade>Adapter.ts"}` (precisa dos corpos aceitos
   em `pipeline/agentMaterializeL1/adapters/<Entidade>/`).
+- **Teste gerado do adaptador de tabela** (`hexagonal/emitters/adapterTestEmitter.ts`) — o valor de uma coluna sai do
+  `postgresType` dela, o mesmo que a tabela declara (`columnPostgresType`): inteiro em coluna inteira, ISO com
+  milissegundos em `TIMESTAMPTZ`, `AAAA-MM-DD` em `DATE`, texto decimal em `NUMERIC` de campo texto; `TEXT`,
+  `BOOLEAN` e o que está dentro de `details` seguem o tipo do campo; tipo de coluna sem regra pula o teste. Cada
+  teste começa com a tabela vazia. O filtro prefere coluna sem índice único e o valor "outro" é de fato outro (o
+  segundo da lista fechada); o teste de `locate_byColumn` grava uma linha fora do filtro, que ordena primeiro.
 - **Tradução do registro da plataforma** — `fromMdm` é do código. `tags` é lido em `details.tags`, onde a
   plataforma o guarda (`hexagonal/emitters/mdmStoredPath.ts`, que a seed também usa). Quem ainda não tem o papel
   não tem o bloco `details.<módulo>`: quando o tipo o diz opcional, o bloco ausente sai ausente; presente e

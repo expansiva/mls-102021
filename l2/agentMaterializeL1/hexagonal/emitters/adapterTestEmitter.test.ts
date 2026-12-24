@@ -217,6 +217,56 @@ test('a version leaf keeps the port type when a note before the export contains 
   assert.equal(source.includes('"version":"v'), false);
 });
 
+test('the sample of a column comes from its type, every test starts with an empty table, and a filter leaves a row out', () => {
+  const fields: PortField[] = [
+    { name: 'id', type: 'string', required: true },
+    { name: 'total', type: 'number', required: true },
+    { name: 'openedAt', type: 'string', required: true },
+    { name: 'code', type: 'number', required: true },
+    { name: 'kind', type: '"Open" | "Closed"', required: true },
+    { name: 'details.weight', type: 'number', required: true },
+  ];
+  const table = probeTable();
+  table.data.columns = [
+    { name: 'id', type: 'uuid', required: true },
+    { name: 'total', type: 'integer', required: true },
+    { name: 'openedAt', type: 'timestamp', required: true },
+    { name: 'code', type: 'integer', required: true },
+    { name: 'kind', type: 'enum', required: true },
+    { name: 'details', type: 'object', required: true },
+  ];
+  table.data.uniqueKeys = [{ columns: ['code'] }];
+  const adapter = probeAdapter('count', 'Record', []);
+  adapter.data.functions = [{
+    capability: 'count', function: 'count', params: [{ name: 'where', type: '{ code?: number; kind?: "Open" | "Closed" }' }], returns: 'number', catalog: '',
+  }, {
+    capability: 'locate.byColumn', function: 'locate', params: [{ name: 'where', type: '{ code?: number }' }], returns: '{ items: Row[] }', catalog: '',
+  }];
+  const source = emitAdapterTest({ adapter, table, fields, project: PROJECT });
+  assert.match(source, /"total":80,"openedAt":"2026-12-14T00:01:20\.000Z","code":80/u);
+  assert.match(source, /"openedAt":"2026-12-14T00:01:21\.000Z"/u);
+  assert.match(source, /"weight":80\.5/u);
+  assert.match(source, /test\.beforeEach\(/u);
+  assert.match(source, /DELETE FROM ' \+ quoteIdent\(schema\)/u);
+  // `code` is unique: the count filters by `kind`, and the third row carries the second member of the list.
+  assert.match(source, /count\(\{ kind: seeded\[0\]!\.kind \}\)/u);
+  assert.deepEqual([...source.matchAll(/"code":8[012],"kind":"(Open|Closed)"/gu)].map(match => match[1]), ['Open', 'Open', 'Closed']);
+  // Only the unique column is left to filter the list: each row has its value, and the middle one is asked for.
+  assert.match(source, /locate\(\{ code: seeded\[1\]!\.code \}, \{ field: "id", direction: 'desc' \}, 1, 0\)/u);
+});
+
+test('an amount column takes a decimal text', () => {
+  const table = probeTable();
+  table.data.columns = [{ name: 'id', type: 'uuid', required: true }, { name: 'amount', type: 'money', required: true }];
+  const source = emitAdapterTest({
+    adapter: probeAdapter('read.byId', 'string', []), table,
+    fields: [{ name: 'id', type: 'string', required: true }, { name: 'amount', type: 'string', required: true }],
+    project: PROJECT,
+  });
+  // `money` is NUMERIC: an amount of the entity is a decimal text, one per seed.
+  assert.match(source, /"amount":"50\.50"/u);
+});
+
 function probeTable(): L1TableDef {
   return {
     schemaVersion: M1_DEFINITION_SCHEMA,

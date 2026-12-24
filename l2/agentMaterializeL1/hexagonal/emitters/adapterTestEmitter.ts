@@ -10,6 +10,7 @@
 
 import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import type { PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { columnPostgresType } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 import { adapterRelFolder, quotedRelPath, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
 export interface AdapterTestEmitInput {
@@ -45,8 +46,12 @@ export function emitAdapterTest(input: AdapterTestEmitInput): string {
   const columns = input.table.data.columns.map(column => column.name);
   const functions = input.adapter.data.functions.filter(fn => fn.capability !== 'read.mdmRecord');
   const optional = optionalNames(functions);
-  const shape = richestObject(functions);
-  const body = functions.map(fn => renderTest(fn, entity, record, leaves, optional, shape)).join('\n\n');
+  const values: ColumnValues = {
+    shape: richestObject(functions),
+    sql: new Map(input.table.data.columns.map(column => [column.name, columnPostgresType(column).sql])),
+    keys: [input.table.data.primaryKey, ...input.table.data.uniqueKeys.map(key => key.columns)],
+  };
+  const body = functions.map(fn => renderTest(fn, entity, record, leaves, optional, values)).join('\n\n');
   const folder = adapterRelFolder(moduleName, input.folder);
   const tableWalk = quotedRelPath(folder, 'layer_1_external/persistence');
   return [
@@ -255,6 +260,11 @@ test.before(async () => {
   adapter = new AdapterPlaceholder(repo, { moduleId: MODULE_ID } as RequestContext);
 });
 
+/** Each test starts with an empty table, in the schema of this file only. */
+test.beforeEach(async () => {
+  if (pool && schema) await pool.query('DELETE FROM ' + quoteIdent(schema) + '.' + sqlTable);
+});
+
 test.after(async () => {
   if (previousCwd) process.chdir(previousCwd);
   resetProjectsConfigCache();
@@ -282,7 +292,7 @@ function leafFields(fields: readonly PortField[]): PortField[] {
   return fields.filter(field => !fields.some(other => other.name.startsWith(`${field.name}.`)));
 }
 
-function renderTest(fn: AdapterFunction, entity: string, record: string, leaves: readonly PortField[], optional: ReadonlySet<string>, shape: string): string {
+function renderTest(fn: AdapterFunction, entity: string, record: string, leaves: readonly PortField[], optional: ReadonlySet<string>, values: ColumnValues): string {
   const title = `${entity}.${fn.function}`;
   const gap = [...(fn.missingFromL4 ?? []), ...(fn.missingFromCatalog ?? [])];
   if (gap.length > 0) {
@@ -296,13 +306,13 @@ function renderTest(fn: AdapterFunction, entity: string, record: string, leaves:
 });`;
   }
   try {
-    if (fn.capability === 'create') return createTest(title, fn, record, leaves, shape);
-    if (fn.capability === 'read.byId') return readTest(title, fn, record, leaves, shape);
-    if (fn.capability === 'locate.byColumn') return locateTest(title, fn, record, leaves, shape);
-    if (fn.capability === 'listByForeignKey') return listTest(title, fn, record, leaves, optional, shape);
-    if (fn.capability === 'count') return countTest(title, fn, record, leaves, optional, shape);
-    if (fn.capability === 'update') return updateTest(title, fn, record, leaves, shape);
-    if (fn.capability === 'delete') return deleteTest(title, fn, record, leaves, shape);
+    if (fn.capability === 'create') return createTest(title, fn, record, leaves, values);
+    if (fn.capability === 'read.byId') return readTest(title, fn, record, leaves, values);
+    if (fn.capability === 'locate.byColumn') return locateTest(title, fn, record, leaves, values);
+    if (fn.capability === 'listByForeignKey') return listTest(title, fn, record, leaves, optional, values);
+    if (fn.capability === 'count') return countTest(title, fn, record, leaves, optional, values);
+    if (fn.capability === 'update') return updateTest(title, fn, record, leaves, values);
+    if (fn.capability === 'delete') return deleteTest(title, fn, record, leaves, values);
     return `test(${JSON.stringify(title)}, { skip: ${JSON.stringify(`not measured: ${fn.capability} is outside the table proof`)} }, () => undefined);`;
   } catch (error) {
     if (error instanceof UnmeasuredField) {
@@ -312,9 +322,9 @@ function renderTest(fn: AdapterFunction, entity: string, record: string, leaves:
   }
 }
 
-function createTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], shape: string): string {
+function createTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], values: ColumnValues): string {
   const param = fn.params.find(item => item.name === 'record');
-  const built = unwrapToParam(rowOf(leaves, 40, shape), param?.type ?? shape);
+  const built = unwrapToParam(rowOf(leaves, 40, values), param?.type ?? values.shape);
   const row: Record<string, unknown> = isBag(built) ? built : {};
   const omitId = param?.type.includes('Omit') === true;
   if (omitId) {
@@ -339,8 +349,8 @@ ${checks}
 });`;
 }
 
-function readTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], shape: string): string {
-  const row = rowOf(leaves, 50, shape);
+function readTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], values: ColumnValues): string {
+  const row = rowOf(leaves, 50, values);
   return `test(${JSON.stringify(`${title} returns the seeded row`)}, { skip: !optedIn && skipReason }, async () => {
   const input = ${cast(record, row)};
   await insertSql(input as unknown as Record<string, unknown>);
@@ -351,20 +361,34 @@ function readTest(title: string, fn: AdapterFunction, record: string, leaves: re
 });`;
 }
 
-function locateTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], shape: string): string {
+function locateTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], values: ColumnValues): string {
   const orderField = firstLiteral(fn, 'orderBy') ?? 'id';
-  const filterField = whereColumn(fn, orderField);
-  const shared = sample(leafNamed(leaves, filterField), 60, false, shape);
+  const filterField = whereColumn(fn, orderField, leaves, values);
+  const leaf = leafNamed(leaves, filterField);
+  // A column a unique index holds cannot repeat: each row has its own value and the filter picks the middle one.
+  const alone = standsAlone(filterField, leaves, values);
+  const shared = sample(leaf, 60, false, values);
+  const seededRow = (seed: number): Record<string, unknown> => {
+    const row = rowOf(leaves, seed, values);
+    setPath(row, orderField, sample(leafNamed(leaves, orderField), seed, false, values));
+    return row;
+  };
   const rows = [0, 1, 2].map(index => {
-    const row = rowOf(leaves, 60 + index, shape);
-    setPath(row, filterField, shared);
-    setPath(row, orderField, sample(leafNamed(leaves, orderField), 60 + index));
+    const row = seededRow(60 + index);
+    setPath(row, filterField, alone ? sample(leaf, 60 + index, false, values) : shared);
     return row;
   });
+  // A row outside the filter that sorts first: an adapter that ignores the filter returns another row.
+  let outside = '';
+  if (!alone) {
+    const row = seededRow(63);
+    setPath(row, filterField, otherThan(leaf, shared, 69, values));
+    outside = `\n  await insertSql(${JSON.stringify(row)} as unknown as Record<string, unknown>);`;
+  }
   return `test(${JSON.stringify(`${title} filters, orders and pages`)}, { skip: !optedIn && skipReason }, async () => {
   const seeded = ${JSON.stringify(rows)} as ${record}[];
-  for (const row of seeded) await insertSql(row as unknown as Record<string, unknown>);
-  const page = await adapter.${fn.function}({ ${filterField}: seeded[0]!.${filterField} }, { field: ${JSON.stringify(orderField)}, direction: 'desc' }, 1, 1);
+  for (const row of seeded) await insertSql(row as unknown as Record<string, unknown>);${outside}
+  const page = await adapter.${fn.function}({ ${filterField}: seeded[${alone ? 1 : 0}]!.${filterField} }, { field: ${JSON.stringify(orderField)}, direction: 'desc' }, 1, ${alone ? 0 : 1});
   assert.equal(page.pageSize, 1);
   assert.equal(page.items.length, 1);
   const ordered = [...seeded].sort((left, right) => String(right.${orderField}).localeCompare(String(left.${orderField})));
@@ -372,32 +396,35 @@ function locateTest(title: string, fn: AdapterFunction, record: string, leaves: 
 });`;
 }
 
-function listTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], optional: ReadonlySet<string>, shape: string): string {
+function listTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], optional: ReadonlySet<string>, values: ColumnValues): string {
   const field = firstLiteral(fn, 'field') ?? 'id';
   const leaf = leafNamed(leaves, field);
-  const wanted = sample(leaf, 70, false, shape);
-  const other = sample(leaf, 79, false, shape);
+  const alone = standsAlone(field, leaves, values);
+  const wanted = sample(leaf, 70, false, values);
+  const other = otherThan(leaf, wanted, 79, values);
   const rows = [0, 1, 2].map(index => {
-    const row = rowOf(leaves, 70 + index, shape);
-    setPath(row, field, index === 2 ? other : wanted);
+    const row = rowOf(leaves, 70 + index, values);
+    setPath(row, field, alone ? sample(leaf, 70 + index, false, values) : index === 2 ? other : wanted);
     return row;
   });
+  const expected = alone ? '[seeded[0]!.id]' : '[seeded[0]!.id, seeded[1]!.id]';
   return `test(${JSON.stringify(`${title} returns one foreign key`)}, { skip: !optedIn && skipReason }, async () => {
   const seeded = ${JSON.stringify(rows)} as ${record}[];
   for (const row of seeded) await insertSql(row as unknown as Record<string, unknown>);
   const found = await adapter.${fn.function}(${JSON.stringify(field)}, ${readSample(field, wanted, optional)});
-  assert.deepEqual(found.map(row => row.id).sort(), [seeded[0]!.id, seeded[1]!.id].sort());
+  assert.deepEqual(found.map(row => row.id).sort(), ${expected}.sort());
 });`;
 }
 
-function countTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], optional: ReadonlySet<string>, shape: string): string {
-  const field = whereColumn(fn, 'id');
+function countTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], optional: ReadonlySet<string>, values: ColumnValues): string {
+  const field = whereColumn(fn, 'id', leaves, values);
   const leaf = leafNamed(leaves, field);
-  const wanted = sample(leaf, 80, false, shape);
-  const other = sample(leaf, 89, false, shape);
+  const alone = standsAlone(field, leaves, values);
+  const wanted = sample(leaf, 80, false, values);
+  const other = otherThan(leaf, wanted, 89, values);
   const rows = [0, 1, 2].map(index => {
-    const row = rowOf(leaves, 80 + index, shape);
-    setPath(row, field, index === 2 ? other : wanted);
+    const row = rowOf(leaves, 80 + index, values);
+    setPath(row, field, alone ? sample(leaf, 80 + index, false, values) : index === 2 ? other : wanted);
     return row;
   });
   const read = readSample(field, wanted, optional);
@@ -410,13 +437,13 @@ function countTest(title: string, fn: AdapterFunction, record: string, leaves: r
 });`;
 }
 
-function updateTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], shape: string): string {
-  const row = rowOf(leaves, 90, shape);
-  const conflict = rowOf(leaves, 100, shape);
+function updateTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], values: ColumnValues): string {
+  const row = rowOf(leaves, 90, values);
+  const conflict = rowOf(leaves, 100, values);
   const target = (fn.writes ?? []).find(path => path !== 'id' && path !== 'version')
     ?? leaves.find(leaf => leaf.name !== 'id' && leaf.name !== 'version')?.name
     ?? 'id';
-  const changed = sample(leafNamed(leaves, target), 91, true, shape);
+  const changed = sample(leafNamed(leaves, target), 91, true, values);
   const patch = patchValue(row, target, changed);
   const unchanged = leaves
     .filter(leaf => leaf.name !== target && leaf.name !== 'id' && leaf.name !== 'version')
@@ -456,8 +483,8 @@ function patchValue(row: Record<string, unknown>, pathName: string, value: unkno
   return { [head]: copy };
 }
 
-function deleteTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], shape: string): string {
-  const row = rowOf(leaves, 95, shape);
+function deleteTest(title: string, fn: AdapterFunction, record: string, leaves: readonly PortField[], values: ColumnValues): string {
+  const row = rowOf(leaves, 95, values);
   return `test(${JSON.stringify(`${title} removes the row`)}, { skip: !optedIn && skipReason }, async () => {
   const input = ${cast(record, row)};
   await insertSql(input as unknown as Record<string, unknown>);
@@ -472,10 +499,26 @@ function firstLiteral(fn: AdapterFunction, param: string): string | null {
   return match?.[1] ?? null;
 }
 
-function whereColumn(fn: AdapterFunction, avoid: string): string {
+/** A filter column, one that may repeat when there is one. */
+function whereColumn(fn: AdapterFunction, avoid: string, leaves: readonly PortField[], values: ColumnValues): string {
   const param = fn.params.find(item => item.name === 'where');
   const names = param ? [...param.type.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\?/gu)].map(item => item[1] ?? '') : [];
-  return names.find(name => name !== avoid) ?? names[0] ?? 'id';
+  const others = names.filter(name => name !== avoid);
+  return others.find(name => !standsAlone(name, leaves, values)) ?? others[0] ?? names[0] ?? 'id';
+}
+
+/** True when two rows cannot share the value of `column`: every other column of one of its unique keys has one sample for all rows. */
+function standsAlone(column: string, leaves: readonly PortField[], values: ColumnValues): boolean {
+  return values.keys.some(key => key.includes(column) && key.every(other => other === column
+    || sample(leafNamed(leaves, other), 0, false, values) === sample(leafNamed(leaves, other), 1, false, values)));
+}
+
+/** A value that differs from `wanted`: the second member of a closed list, the other boolean, or the sample of another seed. */
+function otherThan(field: PortField, wanted: unknown, seed: number, values: ColumnValues): unknown {
+  const other = sample(field, seed, true, values);
+  if (other !== wanted) return other;
+  if (typeof wanted === 'boolean') return !wanted;
+  throw new UnmeasuredField(field.name, field.type);
 }
 
 function anchorColumn(leaves: readonly PortField[]): string {
@@ -486,9 +529,9 @@ function leafNamed(leaves: readonly PortField[], name: string): PortField {
   return leaves.find(leaf => leaf.name === name) ?? { name, type: 'string', required: true };
 }
 
-function rowOf(leaves: readonly PortField[], seed: number, shape = ''): Record<string, unknown> {
+function rowOf(leaves: readonly PortField[], seed: number, values: ColumnValues): Record<string, unknown> {
   const value: Record<string, unknown> = {};
-  for (const leaf of leaves) setPath(value, leaf.name, sample(leaf, seed, false, shape));
+  for (const leaf of leaves) setPath(value, leaf.name, sample(leaf, seed, false, values));
   return value;
 }
 
@@ -520,6 +563,14 @@ class UnmeasuredField extends Error {
   }
 }
 
+/** What the table says about each column, and the richest object a function takes. */
+interface ColumnValues {
+  shape: string;
+  sql: ReadonlyMap<string, string>;
+  /** Primary key and unique keys, by column. */
+  keys: readonly (readonly string[])[];
+}
+
 /** Names written `name?:` on a function parameter. Reading one off the row is `T | undefined`. */
 function optionalNames(functions: readonly AdapterFunction[]): Set<string> {
   const names = new Set<string>();
@@ -539,11 +590,45 @@ function readSample(field: string, value: unknown, optional: ReadonlySet<string>
   return `seeded[0]!.${field} ?? ${JSON.stringify(value)}`;
 }
 
-function sample(field: PortField, seed: number, alternate = false, shape = ''): unknown {
+function sample(field: PortField, seed: number, alternate: boolean, values: ColumnValues): unknown {
+  const { shape } = values;
   const min = field.min ?? 0;
+  const sql = values.sql.get(field.name);
+  if (sql !== undefined) {
+    const own = columnSample(field, sql, seed);
+    if (own !== undefined) return own;
+  }
   const typed = sampleType(field.name, field.type, seed, alternate, min);
   const at = shape ? typeAt(shape, field.name) : null;
   return at ? alignToShape(typed, at, seed, alternate, min) : typed;
+}
+
+/**
+ * The column refuses a value the TypeScript type allows (`number` on INTEGER, a text on TIMESTAMPTZ), so the sample of a
+ * column comes from its `postgresType`. `undefined`: the field type decides. A column type with no rule is not guessed.
+ * A timestamp carries milliseconds: the platform reads it back through `toISOString()`.
+ */
+function columnSample(field: PortField, sql: string, seed: number): unknown {
+  switch (sql) {
+    case 'TEXT':
+    case 'BOOLEAN':
+    case 'JSONB':
+      return undefined;
+    case 'SMALLINT':
+    case 'INTEGER':
+    case 'BIGINT':
+      return Math.max(field.min ?? 0, seed);
+    case 'NUMERIC':
+      // An amount is an exact decimal text in the entity; a `number` field keeps its own sample.
+      return /^(number|integer)\b/u.test(field.type) ? undefined : `${Math.max(field.min ?? 0, seed)}.50`;
+    case 'TIMESTAMP':
+    case 'TIMESTAMPTZ':
+      return new Date(Date.UTC(2026, 11, 14) + seed * 1000).toISOString();
+    case 'DATE':
+      return new Date(Date.UTC(2026, 11, 14 + seed)).toISOString().slice(0, 10);
+    default:
+      throw new UnmeasuredField(field.name, sql);
+  }
 }
 
 function sampleType(name: string, typeName: string, seed: number, alternate: boolean, min: number): unknown {
