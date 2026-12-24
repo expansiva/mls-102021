@@ -614,7 +614,7 @@ test('d1_528 s6d.1: the schema and the prompt let a rule cite the field, and kee
 
 test('d1_528 s6d.1b: the rules and notes descriptions of the tool say the same as the prompt', () => {
   const { rules, notes } = WRITE_STAGE_USECASE_PARAMETERS.properties;
-  assert.equal(rules.description, 'The rules this operation applies and the values it calculates. Each `rule` is a rule id from the L4 rules, the L4 field whose description says the calculation, or the subject of a note. When the output returns an entity, say here how each of its `derived` fields is filled, or why it is absent.');
+  assert.equal(rules.description, 'The rules this operation applies and the values it calculates. Each `rule` is a rule id from the L4 rules, the L4 field whose description says the calculation, or the subject of a note. When the output returns an entity, say here how each of its `derived` fields is filled, or why it is absent. When the use case publishes an event, say here how each field its `carries` lists in `integration`, and the port does not bring, is computed before it is published.');
   assert.equal(notes.description, 'Every choice about the business that the L4 leaves open and this use case made, and every place where the L4 goes against the request. How the code is built is not one. The next use cases follow them.');
 });
 
@@ -648,7 +648,7 @@ test('d1_528 s6e: an entity the output cites needs a word in rules for each deri
 });
 
 test('d1_528 s6e: the description of the rules list asks for the derived fields of a returned entity', () => {
-  assert.ok(WRITE_STAGE_USECASE_PARAMETERS.properties.rules.description.endsWith(
+  assert.ok(WRITE_STAGE_USECASE_PARAMETERS.properties.rules.description.includes(
     ' When the output returns an entity, say here how each of its `derived` fields is filled, or why it is absent.',
   ));
 });

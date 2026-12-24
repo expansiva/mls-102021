@@ -29,7 +29,7 @@ const describedField = {
   ...fieldSchema,
   properties: {
     name: { ...fieldSchema.properties.name, description: 'Field name. A dotted path makes a nested object.' },
-    type: { ...fieldSchema.properties.type, description: 'string, number, boolean, an entity name, an entity name followed by [] for a list, or a union of quoted literals (`"open" | "received"`). A field may end in ` | null`.' },
+    type: { ...fieldSchema.properties.type, description: 'string, number, boolean, an entity name, an entity name followed by [] for a list, or a union of quoted literals (`"open" | "received"`). A field may end in ` | null`. An amount is `string`: exact decimal text, as the ports take it.' },
     required: { ...fieldSchema.properties.required, description: 'false makes the field optional in the generated type.' },
   },
 };
@@ -91,7 +91,7 @@ export const WRITE_STAGE_USECASE_PARAMETERS = {
     },
     rules: {
       type: 'array',
-      description: 'The rules this operation applies and the values it calculates. Each `rule` is a rule id from the L4 rules, the L4 field whose description says the calculation, or the subject of a note. When the output returns an entity, say here how each of its `derived` fields is filled, or why it is absent.',
+      description: 'The rules this operation applies and the values it calculates. Each `rule` is a rule id from the L4 rules, the L4 field whose description says the calculation, or the subject of a note. When the output returns an entity, say here how each of its `derived` fields is filled, or why it is absent. When the use case publishes an event, say here how each field its `carries` lists in `integration`, and the port does not bring, is computed before it is published.',
       items: {
         type: 'object',
         additionalProperties: false,

@@ -1,5 +1,12 @@
 # agentDefsL1
 
+## 2026-12-23 (d1_546, second adjustment)
+
+- Two field descriptions of the `writeStageUsecase` tool, no gate. `type` of a
+  field: an amount is `string`, exact decimal text, as the ports take it. `rules`:
+  when the use case publishes an event, say how each field its `carries` lists and
+  the port does not bring is computed. That sentence left the body prompt.
+
 ## 2026-12-23 (d1_546)
 
 - Three sentences of prompt, no code and no gate. Case list: operation ids are not
