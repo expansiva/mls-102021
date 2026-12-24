@@ -26,7 +26,7 @@ export const definition = {
           }
         ],
         "returns": "Row[]",
-        "sentence": "Finds records whose name contains the typed text, anywhere in the string · listByType narrows by subtype and status in the index table and then matches the name in memory; aliases are not consulted and there is no default page size · anyone looking a record up · platform: partial · only records that already have the role of this module: any other person is not returned"
+        "sentence": "Finds records whose name contains the typed text, anywhere in the string · listByType narrows by subtype and status in the index table and then matches the name in memory; aliases are not consulted and there is no default page size · anyone looking a record up · platform: partial · only records that already have the role of this module: any other record is not returned"
       },
       {
         "name": "locate_byRole",
@@ -45,7 +45,7 @@ export const definition = {
           }
         ],
         "returns": "Row | null",
-        "sentence": "Reads one record, or a handful at once, when the id is already known · get, getMany and hydrateMany over the index plus the document store, O(1) each · any screen that already holds the mdmId, and every list that has to fill in the records it points at · platform: ready · only records that already have the role of this module: any other person is not returned"
+        "sentence": "Reads one record, or a handful at once, when the id is already known · get, getMany and hydrateMany over the index plus the document store, O(1) each · any screen that already holds the mdmId, and every list that has to fill in the records it points at · platform: ready · only records that already have the role of this module: any other record is not returned"
       },
       {
         "name": "register_createOrAttach",
@@ -61,7 +61,7 @@ export const definition = {
           }
         ],
         "returns": "Row",
-        "sentence": "Creates the record when it does not exist and, either way, marks it with the module role · locate.byDocument, create when absent, then attachRole writes details[moduleId], the tag, the audit row and the recomputed compact refs · whoever registers · platform: ready · a person that already exists keeps the stored data: what was sent is not written, only the role is given",
+        "sentence": "Creates the record when it does not exist and, either way, marks it with the module role · locate.byDocument, create when absent, then attachRole writes details[moduleId], the tag, the audit row and the recomputed compact refs · whoever registers · platform: ready · a record that already exists keeps the stored data: what was sent is not written, only the role is given",
         "writeFields": [
           "details.assetVehicle.model",
           "details.assetVehicle.plate",

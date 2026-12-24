@@ -1140,7 +1140,7 @@ test('d1_561 s1: the port says who does not have the role yet', () => {
   });
   const say = (name: string, capability: string, entity: Record<string, unknown>) =>
     portSentence(name, capability, 'mdm', { moduleName: 'harbor', entity, written: [] });
-  const only = ' · only records that already have the role of this module: any other person is not returned';
+  const only = ' · only records that already have the role of this module: any other record is not returned';
   for (const [name, capability] of [['read_byId', 'read.byId'], ['locate_byName', 'locate.byName'], ['locate_byDocument', 'locate.byDocument']] as const) {
     const plain = say(name, capability, keeper({ [capability]: 'Reads.' }, { roleTag: '' }));
     assert.equal(say(name, capability, keeper({ [capability]: 'Reads.' })), `${plain}${only}`);
@@ -1149,7 +1149,7 @@ test('d1_561 s1: the port says who does not have the role yet', () => {
   const attach = keeper({ 'register.createOrAttach': 'Registers.' });
   assert.equal(
     say('register_createOrAttach', 'register.createOrAttach', attach),
-    `${say('register_createOrAttach', 'register.createOrAttach', { ...attach, roleTag: '' })} · a person that already exists keeps the stored data: what was sent is not written, only the role is given`,
+    `${say('register_createOrAttach', 'register.createOrAttach', { ...attach, roleTag: '' })} · a record that already exists keeps the stored data: what was sent is not written, only the role is given`,
   );
 
   const users = (entity: Record<string, unknown>) => assemblePort('harbor', entity).port.data.functions.find(item => item.function === 'locate_users');

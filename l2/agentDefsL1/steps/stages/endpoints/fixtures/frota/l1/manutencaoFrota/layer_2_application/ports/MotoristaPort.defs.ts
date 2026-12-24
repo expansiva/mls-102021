@@ -66,7 +66,7 @@ export const definition = {
           }
         ],
         "returns": "Row | null",
-        "sentence": "Reads one record, or a handful at once, when the id is already known · get, getMany and hydrateMany over the index plus the document store, O(1) each · any screen that already holds the mdmId, and every list that has to fill in the records it points at · platform: ready · only records that already have the role of this module: any other person is not returned; locate_users reads who does not have it yet"
+        "sentence": "Reads one record, or a handful at once, when the id is already known · get, getMany and hydrateMany over the index plus the document store, O(1) each · any screen that already holds the mdmId, and every list that has to fill in the records it points at · platform: ready · only records that already have the role of this module: any other record is not returned; locate_users reads who does not have it yet"
       },
       {
         "name": "edit_moduleNamespace",

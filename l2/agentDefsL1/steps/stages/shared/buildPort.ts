@@ -245,9 +245,9 @@ const SECOND_FUNCTIONS: ReadonlyMap<string, string> = new Map([
 
 /** Reads that filter by the module role. A person without it is not returned. */
 const ROLE_ONLY_READS: ReadonlySet<string> = new Set(['read_byId', 'locate_byName', 'locate_byDocument']);
-const ROLE_ONLY_NOTE = 'only records that already have the role of this module: any other person is not returned';
+const ROLE_ONLY_NOTE = 'only records that already have the role of this module: any other record is not returned';
 const ROLE_ONLY_USERS_NOTE = 'locate_users reads who does not have it yet';
-const ATTACH_KEEPS_NOTE = 'a person that already exists keeps the stored data: what was sent is not written, only the role is given';
+const ATTACH_KEEPS_NOTE = 'a record that already exists keeps the stored data: what was sent is not written, only the role is given';
 
 /** A platform record (mdm) that is a role of the module. */
 function isPlatformRole(family: 'mdm' | 'ddm' | 'tdm', entity: Record<string, unknown>): boolean {
