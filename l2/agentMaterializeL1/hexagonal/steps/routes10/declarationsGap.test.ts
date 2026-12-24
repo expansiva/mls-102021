@@ -24,7 +24,12 @@ void test('d1_495 s6: a use case without a .ts does not stop the declarations, a
   "one.read": { "access": { "actors": ["clerk"], "grants": ["read"] } },
   "two.read": { "access": { "actors": ["clerk"], "grants": ["read"] } },
   "three.read": { "access": { "actors": ["clerk"], "grants": ["read"] } }
-} as const;\n`,
+} as const;
+export interface DeskRoutes {
+  'one.read': { input: Record<string, never> };
+  'two.read': { input: Record<string, never> };
+  'three.read': { input: Record<string, never> };
+}\n`,
     [`${MODULE}/layer_1_external/auth/authorityMap.defs.ts`]: 'export const entries = [{ "grantId": "read", "actorRef": "clerk" }] as const;\n',
     [`${MODULE}/layer_1_external/assembly.ts`]: 'export function authorizeRoute(): string[] { return []; }\n',
     [`${MODULE}/layer_1_external/http_controllers/one.defs.ts`]: page('one', 'readOne', 'ReadOne'),

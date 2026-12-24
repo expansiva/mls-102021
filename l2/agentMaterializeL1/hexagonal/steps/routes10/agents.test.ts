@@ -34,6 +34,10 @@ const CONTRACT = `export const deskContracts = {
   'desk.readTicket': { access: { actors: ['clerk'], grants: ['readTickets'], scope: 'organization' } },
   'board.readTicket': { access: { actors: ['clerk'], grants: ['readTickets'], scope: 'organization' } }
 } as const;
+export interface DeskRoutes {
+  'desk.readTicket': { input: { id: string } };
+  'board.readTicket': { input: { id: string } };
+}
 `;
 
 function install(project: number, withUsecaseTs: boolean): Record<string, FakeFile> {
@@ -174,6 +178,70 @@ void test('d1_495 s3b: two routes of two pages become two files, the next round 
     assert.equal(missing.some(item => item.type === 'add-step'), false);
     // d1_495 s6 D4: a module whose use cases have no .ts does not refuse the step; each route is notGenerated and the step completes.
     assert.match(JSON.stringify(missing), /notGenerated: [A-Za-z._]+: use case [A-Za-z]+ not generated/);
+  } finally {
+    useRealRouteCompiler();
+    useRealDeclarationBuilder();
+  }
+});
+
+void test('d1_548 s3: refresh joins the pages from the stored bodies through the step, with no model call', async () => {
+  useRouteCompiler(() => '');
+  let built = 0;
+  useDeclarationBuilder(input => {
+    built += 1;
+    return input.usecases.map(file => ({ rel: file.rel, dts: 'export {};\n' }));
+  });
+  try {
+    const project = 9060;
+    const files = install(project, true);
+    const phase = createPhase();
+    const worker = createFn();
+    const ctx = context();
+    const plain = JSON.stringify({ project, module: MODULE, scope: MODULE, target: '', force: false });
+    const refresh = JSON.stringify({ project, module: MODULE, scope: MODULE, target: '', force: false, refresh: true });
+    const opened = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(4, plain, 'routes10-548'), 1);
+    const fan = opened.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode);
+    assert.ok(fan && fan.type === 'add-step');
+    const parent = fan.step as mls.msg.AIAgentStep;
+    parent.stepId = 8;
+    for (const [index, name] of [...(fan.executionMode?.args ?? [])].entries()) {
+      const child = step(20 + index, name, `548-fn-${index}`);
+      await worker.beforePromptStep!(worker, ctx, parent, child, index, name);
+      child.interaction = recorded(READ_BODY);
+      await worker.afterPromptStep!(worker, ctx, parent, child, 4 + index);
+    }
+    const fileOf = (shortName: string): FakeFile => files[keyOf({ project, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName, extension: '.ts' })]!;
+    const fresh = fileOf('desk').content;
+    assert.match(fresh, /checkRouteInput\(input\.request\.params, desk_readTicketInput\);/u);
+    const stale = fresh.replace('  checkRouteInput(input.request.params, desk_readTicketInput);\n', '');
+    const run = async (args: string, id: number): Promise<string> => {
+      const intents = await phase.beforePromptStep!(phase, ctx, step(1, '', 'root'), step(id, args, `routes10-548-${id}`), id);
+      assert.equal(intents.some(item => item.type === 'add-step' || item.type === 'prompt_ready'), false);
+      return (intents.find(item => item.type === 'update-status') as { traceMsg?: string }).traceMsg ?? '';
+    };
+    const calls = built;
+    // The step serves the bytes of its own writes: a change on disk goes through the same io.
+    const io = storEndpointsIo(project);
+    const deskRef = `${MODULE}/layer_1_external/http_controllers/desk.ts`;
+    const unitRef = `${MODULE}/pipeline/agentMaterializeL1/routes/desk--desk_readTicket.json`;
+
+    await io.write(deskRef, stale);
+    await run(plain, 30);
+    assert.equal(fileOf('desk').content, stale);
+
+    const first = await run(refresh, 31);
+    assert.match(first, /route calls: 0/u);
+    assert.match(first, /desk\.ts: written/u);
+    assert.match(first, /board\.ts: kept/u);
+    assert.equal(fileOf('desk').content, fresh);
+    assert.match(await run(refresh, 32), /desk\.ts: kept/u);
+
+    await io.write(unitRef, ((await io.read(unitRef)) ?? '').replace(/"defHash": "[^"]*"/u, '"defHash": "moved"'));
+    await io.write(deskRef, stale);
+    const missing = await run(refresh, 33);
+    assert.match(missing, /desk\.ts: not touched: no stored body for desk\.desk_readTicket/u);
+    assert.equal(fileOf('desk').content, stale);
+    assert.equal(built, calls);
   } finally {
     useRealRouteCompiler();
     useRealDeclarationBuilder();

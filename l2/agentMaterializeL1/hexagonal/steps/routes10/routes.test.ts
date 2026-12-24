@@ -46,6 +46,10 @@ const CONTRACT = `export const deskContracts = {
   }
 } as const;
 export type DeskContracts = typeof deskContracts;
+export interface DeskRoutes {
+  'desk.readTicket': { input: { id: string } };
+  'desk.saveTicket': { input: Record<string, never> };
+}
 `;
 
 const AUTHORITY = `export const entries = [
@@ -289,7 +293,7 @@ void test('d1_495 s3: a route that cannot be calculated is written with the decl
   const def = parse(stored[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.defs.ts`] ?? '') as { routes: L1EndpointProse[] };
   def.routes.push(route('countOpen', ['ReadTicket'], 'desk.countOpen'));
   stored[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.defs.ts`] = `export const definition = ${JSON.stringify(def)} as const;\n`;
-  stored[`l2/${STAGE_MODULE}/web/contracts/desk.ts`] = `${CONTRACT}\nexport const extra = { 'desk.countOpen': { access: { actors: ['clerk'], grants: ['readTickets'], scope: 'organization' } } };\n`;
+  stored[`l2/${STAGE_MODULE}/web/contracts/desk.ts`] = `${CONTRACT}\nexport const extra = { 'desk.countOpen': { access: { actors: ['clerk'], grants: ['readTickets'], scope: 'organization' } } };\nexport interface MoreRoutes { 'desk.countOpen': { input: Record<string, never> } }\n`;
   const io = memoryIo(stored);
   const note = 'the candidates do not say how to count open tickets';
   const body = `throw new AppError('NOT_FOUND', 'The candidates do not say how to count open tickets.', STATUS.unavailable);`;

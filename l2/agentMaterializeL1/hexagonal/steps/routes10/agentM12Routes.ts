@@ -4,7 +4,7 @@ import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_BUILD, M12_ROUTE_FN_AGENT_NAME, M12_ROUTE_JOIN_AGENT_NAME, M12_ROUTES_AGENT_NAME, clip, errorText, parseM12StepInvocation, runArgsJson } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { ATTEMPTS_PER_UNIT, waitingReason } from '/_102021_/l2/helpers/waves/waves.js';
-import { DEFAULT_MAX_COST, MAX_PARALLEL, fanoutStep, joinStep, openRun, prepareDeclarations, releaseLostCall, repairList, resetRouteRound, routeWork, unitCounts, type NamedUnits } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
+import { DEFAULT_MAX_COST, MAX_PARALLEL, fanoutStep, joinStep, openRun, loadRoutes, prepareDeclarations, refreshPages, releaseLostCall, repairList, resetRouteRound, routeWork, unitCounts, type NamedUnits } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
 import { loadStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
 
@@ -26,6 +26,12 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     await loadStepPrompt('routes10');
     const io = storEndpointsIo(parsed.project);
     const pick: NamedUnits | undefined = parsed.onlyUnits?.length ? { onlyUnits: parsed.onlyUnits, reopenNamed: true, dry: parsed.dry === true } : undefined;
+    // d1_548 s3: `refresh` joins the pages from the stored bodies and calls no model. A route named in `only` is asked, as below.
+    const routes = parsed.refresh ? await loadRoutes(io, parsed.module) : null;
+    if (routes && !(parsed.onlyUnits ?? []).some(name => routes.has(name))) {
+      const pages = await refreshPages(io, parsed.project, parsed.module, parsed.dry === true);
+      return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip(['route calls: 0', ...pages, `build ${M12_BUILD}`, (await repairList(io, parsed.module)).report].join('\n'), 3000))];
+    }
     const work = await routeWork(io, parsed.module, pick);
     let pending = work.filter(item => item.pending).map(item => item.name);
     const lines = [`route calls: ${pending.length}`, ...work.map(item => `${item.name} ${item.reason}`), `call ceiling: ${parsed.calls ?? pending.length * ATTEMPTS_PER_UNIT}`, `build ${M12_BUILD}`];

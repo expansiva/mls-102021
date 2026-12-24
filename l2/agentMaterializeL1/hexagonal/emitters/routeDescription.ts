@@ -70,14 +70,14 @@ export function ontologyEntity(value: unknown): OntologyEntityFacts | null {
   return { entityId, title: text(root.title), fields };
 }
 
-function nameOf(name: ts.PropertyName | undefined): string {
+export function nameOf(name: ts.PropertyName | undefined): string {
   return name && (ts.isIdentifier(name) || ts.isStringLiteral(name)) ? name.text : '';
 }
 
-const member = (node: ts.TypeLiteralNode, name: string): ts.PropertySignature | undefined =>
+export const member = (node: ts.TypeLiteralNode, name: string): ts.PropertySignature | undefined =>
   node.members.filter(ts.isPropertySignature).find(item => nameOf(item.name) === name);
 
-const literalText = (node: ts.TypeNode | undefined): string =>
+export const literalText = (node: ts.TypeNode | undefined): string =>
   node && ts.isLiteralTypeNode(node) && ts.isStringLiteral(node.literal) ? node.literal.text : '';
 
 /** The first labelled text of the route comment (the purpose), in one line. */
@@ -120,36 +120,66 @@ function leavesOf(node: ts.TypeNode, table: ReadonlyMap<string, ts.TypeNode>, pa
     : []));
 }
 
-function inputOf(leaf: Leaf, entity: OntologyEntityFacts | undefined, entities: ReadonlyMap<string, OntologyEntityFacts>): RouteInput {
-  const last = leaf.path.split('.').at(-1) ?? leaf.path;
-  const field = entity?.fields.get(leaf.path);
-  const base = { path: leaf.path, ...(leaf.required ? { required: true as const } : {}) };
-  if (last === 'id') return { ...base, type: 'uuid', role: 'ref' };
+export type RouteWire = 'string' | 'number' | 'boolean' | 'money' | 'enum';
+
+/** Who is a reference, a version or an integer. One rule for the description and for the input check. */
+export function fieldKind(path: string, wire: RouteWire, entity: OntologyEntityFacts | undefined, entities: ReadonlyMap<string, OntologyEntityFacts>): { type: RouteInputType; role?: 'ref' | 'version' } {
+  const last = path.split('.').at(-1) ?? path;
+  const field = entity?.fields.get(path);
+  if (last === 'id') return { type: 'uuid', role: 'ref' };
   const linked = field?.link || [...entities.keys()].some(id => last === `${id.charAt(0).toLowerCase()}${id.slice(1)}Id`);
   const role = last === 'version' ? { role: 'version' as const } : linked ? { role: 'ref' as const } : {};
-  if (leaf.wire === 'enum') {
-    // The field of the L4 is the one of this input only when it has every value of the contract.
-    const same = field && leaf.values.every(value => field.values.has(value)) ? field : undefined;
-    const values = leaf.values.map(value => ({ value, label: same?.values.get(value) || value }));
-    return { ...base, type: 'enum', ...role, label: same?.title || last, values };
+  if (wire === 'enum') return { type: 'enum', ...role };
+  return { type: field && FITS[wire].has(field.type) ? field.type as RouteInputType : wire, ...role };
+}
+
+function inputOf(leaf: Leaf, entity: OntologyEntityFacts | undefined, entities: ReadonlyMap<string, OntologyEntityFacts>): RouteInput {
+  const last = leaf.path.split('.').at(-1) ?? leaf.path;
+  const base = { path: leaf.path, ...(leaf.required ? { required: true as const } : {}) };
+  const kind = fieldKind(leaf.path, leaf.wire as RouteWire, entity, entities);
+  if (kind.type !== 'enum') return { ...base, ...kind };
+  // The field of the L4 is the one of this input only when it has every value of the contract.
+  const field = entity?.fields.get(leaf.path);
+  const same = field && leaf.values.every(value => field.values.has(value)) ? field : undefined;
+  const values = leaf.values.map(value => ({ value, label: same?.values.get(value) || value }));
+  return { ...base, ...kind, label: same?.title || last, values };
+}
+
+export interface ContractRoute {
+  source: ts.SourceFile;
+  /** Type aliases and interfaces of the contract, by name. */
+  types: ReadonlyMap<string, ts.TypeNode>;
+  /** Interfaces whose entry in `types` leaves something out (`extends`, a member that is not a property). */
+  partial: ReadonlySet<string>;
+  found?: ts.PropertySignature;
+}
+
+/** The types of a contract and the member of one route. */
+export function readContractRoute(contractText: string, routeKey: string): ContractRoute {
+  const source = ts.createSourceFile('contract.ts', contractText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const types = new Map<string, ts.TypeNode>();
+  const partial = new Set<string>();
+  let found: ts.PropertySignature | undefined;
+  for (const statement of source.statements) {
+    if (ts.isTypeAliasDeclaration(statement)) types.set(statement.name.text, statement.type);
+    if (!ts.isInterfaceDeclaration(statement)) continue;
+    const members = statement.members.filter(ts.isPropertySignature);
+    if (statement.heritageClauses?.length || members.length !== statement.members.length) partial.add(statement.name.text);
+    types.set(statement.name.text, ts.factory.createTypeLiteralNode(members));
+    found ??= members.find(item => nameOf(item.name) === routeKey);
   }
-  const wire = leaf.wire as keyof typeof FITS;
-  const type = field && FITS[wire].has(field.type) ? field.type as RouteInputType : wire;
-  return { ...base, type, ...role };
+  return { source, types, partial, ...(found ? { found } : {}) };
+}
+
+/** A command takes the entity of its `writes`; a query, the one it reads. */
+export function routeEntity(route: ts.TypeLiteralNode, entities: ReadonlyMap<string, OntologyEntityFacts>, readEntity: string): OntologyEntityFacts | undefined {
+  const writes = literalText(member(route, 'writes')?.type);
+  return entities.get(literalText(member(route, 'kind')?.type) === 'cmd' ? writes.split('.')[0] ?? '' : readEntity);
 }
 
 /** `readEntity` is the entity a query reads; a command takes the one of its `writes`. */
 export function describeRoute(contractText: string, routeKey: string, entities: ReadonlyMap<string, OntologyEntityFacts>, readEntity: string): DescribedRoute {
-  const source = ts.createSourceFile('contract.ts', contractText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const table = new Map<string, ts.TypeNode>();
-  let found: ts.PropertySignature | undefined;
-  for (const statement of source.statements) {
-    if (ts.isTypeAliasDeclaration(statement)) table.set(statement.name.text, statement.type);
-    if (!ts.isInterfaceDeclaration(statement)) continue;
-    const members = statement.members.filter(ts.isPropertySignature);
-    table.set(statement.name.text, ts.factory.createTypeLiteralNode(members));
-    found ??= members.find(item => nameOf(item.name) === routeKey);
-  }
+  const { source, types: table, found } = readContractRoute(contractText, routeKey);
   if (!found?.type || !ts.isTypeLiteralNode(found.type)) return { reason: 'the contract has no type for the route' };
   const route = found.type;
   const kind = literalText(member(route, 'kind')?.type);
@@ -161,7 +191,7 @@ export function describeRoute(contractText: string, routeKey: string, entities: 
   const actorsType = access && ts.isTypeLiteralNode(access) ? member(access, 'actors')?.type : undefined;
   const actors = actorsType && ts.isTupleTypeNode(actorsType) ? actorsType.elements.map(item => literalText(item as ts.TypeNode)).filter(Boolean) : [];
   const writes = kind === 'cmd' ? literalText(member(route, 'writes')?.type) : '';
-  const entity = entities.get(kind === 'cmd' ? writes.split('.')[0] ?? '' : readEntity);
+  const entity = routeEntity(route, entities, readEntity);
   const inputType = member(route, 'input')?.type;
   let leaves = inputType ? leavesOf(inputType, table, '', true, new Set()) : [];
   const paged = kind === 'qry' && ['page', 'pageSize'].every(name => leaves.some(leaf => leaf.path === name));

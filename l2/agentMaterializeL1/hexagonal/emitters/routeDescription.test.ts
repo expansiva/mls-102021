@@ -6,6 +6,7 @@ import test from 'node:test';
 import { emitAssembly } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/assemblyEmitter.js';
 import { emitPage } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/pageEmitter.js';
 import { describeRoute, ontologyEntity } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/routeDescription.js';
+import { routeInputSchema } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/routeInputSchema.js';
 import { compileUsecaseTree } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
 
 const PROJECT = 102096;
@@ -88,7 +89,11 @@ void test('d1_547 s2: the contract wins over an L4 type that does not fit, a lin
 void test('d1_547 s2: the emitted page and assembly compile against the types of the platform', () => {
   const describe = describeRoute(CONTRACT, 'shelf.desk.change', ENTITIES, '').describe;
   const contract = `/_${PROJECT}_/l2/${MODULE}/web/contracts/desk.js`;
-  const source = emitPage({ project: PROJECT, moduleName: MODULE, page: 'shelf', contract, routes: [{ route: 'shelf.desk.change', functionName: 'change', body: '  void actor;\n  return { ok: true, data: null, error: null };', usecases: [], access: { actors: ['clerk'], grants: [] }, describe }] });
+  const input = routeInputSchema(CONTRACT, 'shelf.desk.change', ENTITIES, '');
+  const source = emitPage({ project: PROJECT, moduleName: MODULE, page: 'shelf', contract, routes: [{ route: 'shelf.desk.change', functionName: 'change', body: '  void actor;\n  return { ok: true, data: null, error: null };', usecases: [], access: { actors: ['clerk'], grants: [] }, input, describe }] });
+  assert.match(source, /^import \{ checkRouteInput, type RouteInputSchema \} from '\/_102034_\/l1\/server\/layer_2_controllers\/routeInput\.js';$/mu);
+  assert.match(source, /actorOf\(input\.ctx, roles\);\n  checkRouteInput\(input\.request\.params, changeInput\);\n  void actor;/u);
+  assert.equal(source.includes('checkInput'), false);
   const stub = `export function actorOf(..._a: unknown[]): unknown { return null; }
 export function authorizeRoute(..._a: unknown[]): string[] { return []; }
 export const callRead = 0, callWrite = 0, checkInput = 0, pick = 0, projectOutput = 0;

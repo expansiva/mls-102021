@@ -13,6 +13,8 @@ import { ATTEMPTS_PER_UNIT, askUnit, type WaveUnit } from '/_102021_/l2/helpers/
 import { compileUsecaseTree, type UsecaseTreeInput } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
 import { emitUsecaseDeclarations, type UsecaseDeclarationsInput, type UsecaseDeclaration } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseDeclarations.js';
 import { emitPage, routeAccess, type PageRouteEmit } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/pageEmitter.js';
+import { routeInputSchema } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/routeInputSchema.js';
+import { placeByCode } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 import { describeRoute, ontologyEntity, type DescribedRoute, type OntologyEntityFacts } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/routeDescription.js';
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
@@ -259,8 +261,8 @@ export async function routePackageText(io: EndpointsIo, moduleName: string, name
   return packageOf(io, moduleName, loaded);
 }
 
-/** d1_547. The description of one route, from its contract and the L4 entity: the written one of a command, the first one read of a query. */
-async function descriptionFor(io: EndpointsIo, moduleName: string, route: L1EndpointProse, contractText: string): Promise<DescribedRoute> {
+/** The L4 entities of the module and the one the route reads. */
+async function entitiesFor(io: EndpointsIo, moduleName: string, route: L1EndpointProse): Promise<{ entities: Map<string, OntologyEntityFacts>; readEntity: string }> {
   let readEntity = '';
   for (const name of route.usecases) {
     const def = parseDefsText((await io.read(`${moduleName}/layer_2_application/usecases/${name}.defs.ts`)) ?? '') as { reads?: Array<{ port?: unknown; entity?: unknown }> } | null;
@@ -273,6 +275,12 @@ async function descriptionFor(io: EndpointsIo, moduleName: string, route: L1Endp
     const found = ontologyEntity(parseDefsText((await io.read(ref)) ?? ''));
     if (found) entities.set(found.entityId, found);
   }
+  return { entities, readEntity };
+}
+
+/** d1_547. The description of one route, from its contract and the L4 entity: the written one of a command, the first one read of a query. */
+async function descriptionFor(io: EndpointsIo, moduleName: string, route: L1EndpointProse, contractText: string): Promise<DescribedRoute> {
+  const { entities, readEntity } = await entitiesFor(io, moduleName, route);
   return describeRoute(contractText, route.route, entities, readEntity);
 }
 
@@ -300,7 +308,16 @@ async function descriptionReport(io: EndpointsIo, moduleName: string): Promise<s
   return lines;
 }
 
-async function pageSource(io: EndpointsIo, project: number, moduleName: string, page: string, extras: ReadonlyMap<string, PageRouteEmit> | null): Promise<string> {
+/** A function the join writes. The input check comes from the contract, in `pageSource`. */
+type RouteBody = Omit<PageRouteEmit, 'input'>;
+
+/** A stored body the page takes: accepted, or the declared error. */
+function storedBody(unit: RouteUnit): boolean {
+  const declared = unit.reportNote?.startsWith('notGenerated:') === true;
+  return unit.body.trim() !== '' && (unit.status === 'accepted' || declared);
+}
+
+async function pageSource(io: EndpointsIo, project: number, moduleName: string, page: string, extras: ReadonlyMap<string, RouteBody> | null): Promise<string> {
   const routes = await loadRoutes(io, moduleName);
   const bodies: PageRouteEmit[] = [];
   let contract = '';
@@ -310,16 +327,17 @@ async function pageSource(io: EndpointsIo, project: number, moduleName: string, 
     const authority = (await io.read(`${moduleName}/layer_1_external/auth/authorityMap.defs.ts`)) ?? '';
     const contractText = await readContractText(io, loaded.route.contract);
     const access = routeAccess(contractText, loaded.route.route, authority);
-    const { describe } = await descriptionFor(io, moduleName, loaded.route, contractText);
+    const { entities, readEntity } = await entitiesFor(io, moduleName, loaded.route);
+    const { describe } = describeRoute(contractText, loaded.route.route, entities, readEntity);
     const extra = extras?.get(loaded.route.function);
     if (extra) {
-      bodies.push({ ...extra, access, ...(describe ? { describe } : {}) });
+      bodies.push({ ...extra, access, input: routeInputSchema(contractText, loaded.route.route, entities, readEntity), ...(describe ? { describe } : {}) });
       continue;
     }
     const unit = await readUnit(io, moduleName, name, loaded.hash);
-    const declared = unit.reportNote?.startsWith('notGenerated:') === true;
-    if (!unit.body.trim() || (unit.status !== 'accepted' && !declared)) continue;
+    if (!storedBody(unit)) continue;
     bodies.push({
+      input: routeInputSchema(contractText, loaded.route.route, entities, readEntity),
       route: loaded.route.route,
       functionName: loaded.route.function,
       body: unit.body,
@@ -329,6 +347,32 @@ async function pageSource(io: EndpointsIo, project: number, moduleName: string, 
     });
   }
   return emitPage({ project, moduleName, page, contract, routes: bodies });
+}
+
+/**
+ * d1_548 s3. `refresh`: each page is joined again from the stored bodies, with no model call. A page with a route that has no
+ * stored body for its def as it is now is not touched: joining it would drop that route from the file.
+ */
+export async function refreshPages(io: EndpointsIo, project: number, moduleName: string, dry = false): Promise<string[]> {
+  const pages = new Map<string, string[]>();
+  for (const [name, loaded] of [...await loadRoutes(io, moduleName)].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
+    const missing = pages.get(loaded.page) ?? [];
+    if (!storedBody(await readUnit(io, moduleName, name, loaded.hash))) missing.push(name);
+    pages.set(loaded.page, missing);
+  }
+  const lines: string[] = [];
+  for (const [page, missing] of pages) {
+    const ref = pageRef(moduleName, page);
+    if (missing.length) {
+      lines.push(`${ref}: not touched: no stored body for ${missing.join(', ')}`);
+      continue;
+    }
+    const source = await pageSource(io, project, moduleName, page, null);
+    const decision = placeByCode(await io.read(ref), source, ref, { refresh: true, dry });
+    if (decision.write) await io.write(ref, source);
+    lines.push(decision.line);
+  }
+  return lines;
 }
 
 function declaredBody(code: string, reason: string): string {
@@ -378,7 +422,7 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
       const code = (await errorCodes(io, moduleName))[0] ?? 'ROUTE_NOT_DEFINED';
       const phrase = `route ${loaded.route.function} was not generated`;
       const reportNote = `notGenerated: ${name}: ${problems.join(' ')}`;
-      const fallback: PageRouteEmit = {
+      const fallback: RouteBody = {
         route: loaded.route.route,
         functionName: loaded.route.function,
         body: declaredBody(code, phrase),
@@ -399,7 +443,7 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
   const contractText = await readContractText(io, loaded.route.contract);
   const conferred = checkRouteAnswer(loaded.route, answer, codes, kinds, outputListPaths(contractText, loaded.route.route));
   if (conferred.length) return refuse(conferred, answer, true);
-  const emit: PageRouteEmit = {
+  const emit: RouteBody = {
     route: loaded.route.route,
     functionName: loaded.route.function,
     body: answer.body,
@@ -415,7 +459,7 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
       const code = codes[0] ?? 'ROUTE_NOT_DEFINED';
       const phrase = `route ${loaded.route.function} was not generated`;
       const reportNote = `notGenerated: ${name}: ${problems.join(' ')}`;
-      const fallback: PageRouteEmit = { ...emit, body: declaredBody(code, phrase), usecases: [] };
+      const fallback: RouteBody = { ...emit, body: declaredBody(code, phrase), usecases: [] };
       await io.write(pageRef(moduleName, loaded.page), await pageSource(io, project, moduleName, loaded.page, new Map([[fallback.functionName, fallback]])));
       await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems, compileAttempts, reportNote, body: fallback.body, note: reportNote });
       return { outcome: 'accepted', problems: [reportNote] };
@@ -647,7 +691,7 @@ export async function prepareDeclarations(io: EndpointsIo, project: number, modu
     else usecases.push({ rel, text });
   }
   const routes = await loadRoutes(io, moduleName);
-  const declared: Array<{ page: string; emit: PageRouteEmit }> = [];
+  const declared: Array<{ page: string; emit: RouteBody }> = [];
   const code = (await errorCodes(io, moduleName))[0] ?? 'ROUTE_NOT_DEFINED';
   for (const [routeName, loaded] of routes) {
     const absent = loaded.route.usecases.filter(name => missing.has(name));
@@ -669,9 +713,9 @@ export async function prepareDeclarations(io: EndpointsIo, project: number, modu
       },
     });
   }
-  const byPage = new Map<string, Map<string, PageRouteEmit>>();
+  const byPage = new Map<string, Map<string, RouteBody>>();
   for (const item of declared) {
-    const extras = byPage.get(item.page) ?? new Map<string, PageRouteEmit>();
+    const extras = byPage.get(item.page) ?? new Map<string, RouteBody>();
     extras.set(item.emit.functionName, item.emit);
     byPage.set(item.page, extras);
   }

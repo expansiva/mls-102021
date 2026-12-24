@@ -4,6 +4,7 @@
 
 import { REFUSALS } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import type { RouteDescription } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/routeDescription.js';
+import type { RouteInputSchema } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/routeInputSchema.js';
 
 export interface RouteAccessLists {
   actors: string[];
@@ -18,6 +19,8 @@ export interface PageRouteEmit {
   /** Use case names the body calls, in source order. */
   usecases: string[];
   access: RouteAccessLists;
+  /** What the route accepts, checked before the body. */
+  input: RouteInputSchema;
   /** What the assistant sees. Without it the route is not offered. */
   describe?: RouteDescription;
 }
@@ -111,8 +114,9 @@ export function emitPage(input: PageEmitInput): string {
     '',
     `import { AppError, type BffResponse, type ControllerRoute, type IRequestEnvelope } from '/_102034_/l1/server/layer_2_controllers/contracts.js';`,
     `import type { ${pageType(page)} } from '${input.contract}';`,
-    `import { actorOf, authorizeRoute, callRead, callWrite, checkInput, pick, projectOutput } from '${base}/layer_1_external/assembly.js';`,
+    `import { actorOf, authorizeRoute, callRead, callWrite, pick, projectOutput } from '${base}/layer_1_external/assembly.js';`,
   ];
+  lines.push(`import { checkRouteInput, type RouteInputSchema } from '/_102034_/l1/server/layer_2_controllers/routeInput.js';`);
   for (const name of used) {
     lines.push(`import { ${usecaseCallName(name)} } from '${base}/layer_2_application/usecases/${name}.js';`);
   }
@@ -120,8 +124,11 @@ export function emitPage(input: PageEmitInput): string {
     '',
     `const STATUS = ${JSON.stringify(REFUSALS)} as const;`,
     '',
-    'export const routes: ControllerRoute[] = [',
   );
+  // Outside the functions: the platform keeps the validator by the object.
+  for (const route of routes) lines.push(`const ${route.functionName}Input: RouteInputSchema = ${JSON.stringify(route.input)};`);
+  if (routes.length) lines.push('');
+  lines.push('export const routes: ControllerRoute[] = [');
   for (const route of routes) {
     const describe = route.describe ? `, describe: ${JSON.stringify(route.describe)}` : '';
     lines.push(`  { key: '${route.route}', handler: ${route.functionName}${describe} },`);
@@ -135,6 +142,7 @@ export function emitPage(input: PageEmitInput): string {
       `export async function ${route.functionName}(input: IRequestEnvelope): Promise<BffResponse> {`,
       `  const roles = authorizeRoute(input, { actors: ${actors}, grants: ${grants} });`,
       '  const actor = actorOf(input.ctx, roles);',
+      `  checkRouteInput(input.request.params, ${route.functionName}Input);`,
       indentBody(route.body),
       '}',
     );

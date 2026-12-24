@@ -110,9 +110,16 @@ arquivo órfão.
 | `refusals09` (`hexagonal/steps/refusals09`) | só no módulo com caso `v3`, antes do `endpoints07`: grava `layer_1_external/refusalMessages.ts`, as frases das recusas num bloco i18n (`en` pelo código, a língua do módulo pelo modelo). O arquivo que existe só é refeito pelo `target` dele, que roda só este passo | código + **modelo**, uma chamada |
 | `seeds11` (`hexagonal/steps/seeds11`) | linhas que faltam em `seeds.ts`; MDM por código | código + **modelo** por tabela |
 | `usecaseDts` (agente em `hexagonal/steps/usecases08`) | o `.d.ts` dos casos de uso, depois da montagem e antes da rota | código |
-| `routes10` (`hexagonal/steps/routes10`) | uma rota por chamada, junta na página; caso de uso ausente vira rota declarada e não gerada | código junta; **modelo** escreve o corpo |
+| `routes10` (`hexagonal/steps/routes10`) | uma rota por chamada, junta na página; caso de uso ausente vira rota declarada e não gerada; com `refresh`, junta a página de novo dos corpos guardados, sem chamada | código junta; **modelo** escreve o corpo |
 | `register70` (`steps/register70`) | registra o módulo no `l5`, ou diz que a página importa arquivo ausente | código |
 | `finalize80` (`steps/finalize80`) | escreve o `report.json`; com `target` de def ausente, tira o órfão | código |
+
+A conferência da entrada sai por código (d1_548): `hexagonal/emitters/routeInputSchema.ts` faz, do `input` do
+contrato L2, o esquema de cada rota; a página o guarda numa constante e chama `checkRouteInput` (`_102034_`,
+`routeInput.ts`) depois do papel e antes do corpo, que recusa com 400. Forma que o esquema não sabe dizer (objeto
+aberto, união de objetos) para com a rota e o caminho. `{"scope":"<módulo>","refresh":true}` refaz a página dos corpos
+guardados, sem modelo: igual fica, diferente é escrita; página com rota sem corpo guardado que valha não é tocada, e o
+relatório diz qual. Rota nomeada em `only` continua pedindo o modelo.
 
 A descrição do módulo sai por código (d1_547): `moduleDescription` em `assembly.ts` e `describe` em cada rota
 (`hexagonal/emitters/routeDescription.ts`, do contrato L2 e da ontologia L4). Entrada obrigatória em lista ou objeto
