@@ -574,3 +574,14 @@ void test('d1_560: a module with nothing of the platform gets the same package a
   assert.equal(text.includes('platform types'), false);
   assert.deepEqual(unknownRuleIds(input()), []);
 });
+
+void test('d1_553 s4: a rule the current def cites is known, and without the current def it is refused', () => {
+  const answer: UsecaseAnswer = {
+    input: [], output: 'export interface RestockBinOutput { done: boolean }', reads: [], writes: [],
+    rules: [{ rule: 'oldDecision', how: 'Applied here.' }], access: [], gaps: [], errors: [], notes: [],
+  };
+  const unknown = 'rules oldDecision is not a rule id, an L4 field or the subject of a note';
+  const current = wrap('definition', { name: 'restockBin', rules: [{ rule: 'oldDecision', how: 'Decided before.' }] });
+  assert.ok(!checkUsecaseBody(bodyGateFacts({ ...input(), current }), answer, 'restockBin').includes(unknown));
+  assert.ok(checkUsecaseBody(bodyGateFacts(input()), answer, 'restockBin').includes(unknown));
+});

@@ -45,7 +45,7 @@ export interface BodyPackageInput {
   portFiles: BodySourceFile[];
   /** Notes of the layer notebook now on disk. Absent or empty: the section is empty. */
   notebook?: readonly BodyNotebookNote[];
-  /** Text of the accepted def of this use case now on disk. Absent for a use case with none. Context only: it is not a hash input. */
+  /** Text of the accepted def of this use case now on disk. Absent for a use case with none. Not a hash input. The gate takes the `rules` names it cites as known. */
   current?: string;
   /** The approved operations and notes of the screens this use case serves (`planOfPages`). Absent for a module with no `backend.json`. */
   plan?: InventoryPlan;
@@ -152,7 +152,10 @@ export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
     routeActors: input.routes.map(route => ({ route: route.route, actors: [...route.actors] })),
     actorIds: actorIds(input.l4Files),
     entityIds: ontologyFiles(input.l4Files).map(file => file.entityId).sort((a, b) => a.localeCompare(b, 'en')),
-    noteSubjects: [...new Set([...shownNotes(input), ...input.plan?.notes ?? []].map(note => note.subject))].sort((a, b) => a.localeCompare(b, 'en')),
+    noteSubjects: [...new Set([
+      ...[...shownNotes(input), ...input.plan?.notes ?? []].map(note => note.subject),
+      ...currentRuleNames(input),
+    ])].sort((a, b) => a.localeCompare(b, 'en')),
     optionalLeaves: optionalLeaves(input.l4Files, models),
     actorPersons: actorPersons(input.l4Files),
     recordLeaves: recordLeaves(input.l4Files),
@@ -295,6 +298,19 @@ function requestLines(files: BodySourceFile[]): string[] {
     if (typeof value.sourcePrompt === 'string' && value.sourcePrompt !== '') lines.push(value.sourcePrompt);
   }
   return lines;
+}
+
+/**
+ * The names the accepted def of this use case cites in `rules`. They were accepted once, and the decision
+ * or note behind a name may be gone now: a New Release brings only the decisions of its own conversation.
+ */
+function currentRuleNames(input: BodyPackageInput): string[] {
+  if (!input.current) return [];
+  const where = `${input.usecase.name} current def`;
+  const { rules } = asRecord(parseDefObject(input.current, where), where);
+  if (rules === undefined) return [];
+  if (!Array.isArray(rules)) throw new Error(`bodyPackage: ${where} rules is not a list`);
+  return rules.map(rule => requiredString(asRecord(rule, `${where} rules`), 'rule', where));
 }
 
 /** The notes of the other units. The ones of this use case leave: a redo decides them again. */

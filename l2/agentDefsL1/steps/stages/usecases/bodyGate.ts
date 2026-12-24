@@ -38,7 +38,7 @@ export interface BodyGateFacts {
   /** Actors of each route this use case serves, as the L2 contract declares them. */
   routeActors: Array<{ route: string; actors: string[] }>;
   entityIds: string[];
-  /** Subjects of the notebook notes the package shows. */
+  /** Subjects of the notes and decisions the package shows, and the names the current def cites in `rules`. */
   noteSubjects: string[];
   /** Leaf names, by entity, that are derived or not required in the L4. */
   optionalLeaves: Record<string, string[]>;
