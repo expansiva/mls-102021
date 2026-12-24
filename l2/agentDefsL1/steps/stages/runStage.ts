@@ -59,6 +59,11 @@ export interface StageRunRequest {
   unitsDone: readonly string[];
   /** Stage 3 route ids, or stage 4 use-case names, `/stage <m> redo` sends back to the model. Absent on a normal start. */
   redo?: readonly string[];
+  /**
+   * Stage 3 of a New Release chosen by tasks: the route ids to send to the model. A route with no prose goes too;
+   * every other one keeps its prose, even when its signature moved. Absent on any other run.
+   */
+  ask?: readonly string[];
 }
 
 export interface StageRunResult {
@@ -313,7 +318,7 @@ async function runNewRelease(project: number, moduleName: string): Promise<Stage
 }
 
 /** Runs one recorded stage. `newRelease` calls this; it does not copy the stage runners. */
-export async function executeStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false): Promise<StageOutcome> {
+export async function executeStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false, ask?: readonly string[]): Promise<StageOutcome> {
   const doc = await readStages(project, moduleName);
   if (doc.module !== moduleName) throw new Error(`stages.json module is ${doc.module}, expected ${moduleName}.`);
   const recorded = doc.stages.filter(item => Number.isInteger(item.n));
@@ -385,7 +390,7 @@ export async function executeStage(project: number, moduleName: string, stage: n
     }
   }
   const unitsDone = resume && mine?.unitsDone ? [...mine.unitsDone] : [];
-  const result = await runner({ project, moduleName, unitsDone, ...(redoNames.length > 0 ? { redo: redoNames } : {}) });
+  const result = await runner({ project, moduleName, unitsDone, ...(redoNames.length > 0 ? { redo: redoNames } : {}), ...(ask ? { ask } : {}) });
   const written = await writeResultFiles(project, moduleName, result.files, removed);
   // A stale rerun keeps the old files through the runner (it reuses them by signature). Drop only paths the new output left out. A throw above leaves the stale record untouched.
   if (!resume && staleMine && !reopen) {

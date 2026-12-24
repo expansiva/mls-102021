@@ -369,28 +369,47 @@ async function closeStage(
   job: CasesJob,
   trace: string,
 ): Promise<mls.msg.AgentIntent[]> {
-  const loaded = await load(job.project, job.module);
   const report = await readReport(job.project, job.module);
   if (!report?.list) throw new Error(`runCases: ${job.module} has no accepted list`);
   const sameMatter = sameMatterLines(await readNotebook(job.project, job.module));
-  const usecaseFiles = loaded.usecases.map(file => modulePath(job.module, file.path)).filter(path => path.includes('/usecases/'));
-  const closed = closeCases(loaded.controllers, report.list.candidates as CloseCandidate[], usecaseFiles);
-  if (closed.errors.length) {
-    return [updateStatus(context, parentStep, step, hookSequential, 'failed', `failed:\n${closed.errors.join('\n')}`)];
-  }
   const gone: string[] = [];
-  for (const file of closed.files) {
-    const dropped = await dropTsOfMovedDef(job.project, job.module, file.path, file.content);
-    if (dropped) gone.push(dropped);
-    await writeText(locate(job.project, job.module, file.path), file.content);
+  const errors = await closeListedCases(job.project, job.module, gone);
+  if (errors.length) {
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', `failed:\n${errors.join('\n')}`)];
   }
-  const doc = await readStages(job.project, job.module);
+  const notes = [...report.notes.filter(line => !line.startsWith(SAME_MATTER)), ...sameMatter];
+  await writeReport(job.project, job.module, { ...blankReport(job.module, report), notes });
+  const pending = report.notGenerated ?? [];
+  const tail = (pending.length
+    ? ` Not generated: ${pending.map(item => `${item.name} (${item.reason})`).join('; ')}`
+    : '') + (gone.length ? ` Removed: ${gone.join(', ')}.` : '');
+  return [updateStatus(context, parentStep, step, hookSequential, 'completed', `${trace} Stage 4 of ${job.module} is closed.${tail}${sameMatter.map(line => ` ${line}.`).join('')}`)];
+}
+
+/**
+ * The code part of closing stage 4, with no model call: each page def gets the use cases of its routes, and
+ * `stages.json` records stage 4 complete. Returns what keeps it from closing; then nothing is written.
+ * A page def that changed loses its `.ts`, and `removed` receives it.
+ */
+export async function closeListedCases(project: number, moduleName: string, removed: string[] = []): Promise<string[]> {
+  const loaded = await load(project, moduleName);
+  const report = await readReport(project, moduleName);
+  if (!report?.list) throw new Error(`runCases: ${moduleName} has no accepted list`);
+  const usecaseFiles = loaded.usecases.map(file => modulePath(moduleName, file.path)).filter(path => path.includes('/usecases/'));
+  const closed = closeCases(loaded.controllers, report.list.candidates as CloseCandidate[], usecaseFiles);
+  if (closed.errors.length) return closed.errors;
+  for (const file of closed.files) {
+    const dropped = await dropTsOfMovedDef(project, moduleName, file.path, file.content);
+    if (dropped) removed.push(dropped);
+    await writeText(locate(project, moduleName, file.path), file.content);
+  }
+  const doc = await readStages(project, moduleName);
   const stage3 = doc.stages.find(item => item.n === 3);
-  if (!stage3) throw new Error(`stage 3 is not recorded for ${job.module}.`);
+  if (!stage3) throw new Error(`stage 3 is not recorded for ${moduleName}.`);
   const refreshed = await refreshHashes(stage3, closed.files);
   const index = doc.stages.findIndex(item => item.n === 3);
   doc.stages[index] = refreshed;
-  const written = await writtenUsecaseFiles(job.project, job.module, report.list.create.map(item => item.name));
+  const written = await writtenUsecaseFiles(project, moduleName, report.list.create.map(item => item.name));
   const stage4: StageRecord = {
     n: 4,
     files: written,
@@ -401,14 +420,8 @@ async function closeStage(
   const at = doc.stages.findIndex(item => item.n === 4);
   if (at < 0) doc.stages.push(stage4);
   else doc.stages[at] = stage4;
-  await writeStages(job.project, job.module, doc);
-  const notes = [...report.notes.filter(line => !line.startsWith(SAME_MATTER)), ...sameMatter];
-  await writeReport(job.project, job.module, { ...blankReport(job.module, report), notes });
-  const pending = report.notGenerated ?? [];
-  const tail = (pending.length
-    ? ` Not generated: ${pending.map(item => `${item.name} (${item.reason})`).join('; ')}`
-    : '') + (gone.length ? ` Removed: ${gone.join(', ')}.` : '');
-  return [updateStatus(context, parentStep, step, hookSequential, 'completed', `${trace} Stage 4 of ${job.module} is closed.${tail}${sameMatter.map(line => ` ${line}.`).join('')}`)];
+  await writeStages(project, moduleName, doc);
+  return [];
 }
 
 async function repairOrFail(

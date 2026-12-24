@@ -4,6 +4,7 @@ import { readImproveNotes } from '/_102035_/l2/solution/improve/notes.js';
 import { L4_DIFF_KINDS, L4_DIFF_OPS, L4_DIFF_SCHEMA, type L4DiffItem, type L4DiffKind, type L4DiffOp } from '/_102035_/l2/solution/poolPlan.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
+import { readTaskWork, unitsOfTasks, type TaskWork } from '/_102021_/l2/agentDefsL1/steps/stages/taskWork.js';
 import type { StageOutcome } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 
 const DIFF_SCHEMA = L4_DIFF_SCHEMA;
@@ -17,6 +18,7 @@ export interface NewReleaseHooks {
     reopen: boolean,
     redo?: readonly string[],
     keepNext?: boolean,
+    ask?: readonly string[],
   ) => Promise<StageOutcome>;
   restoreStaleStage: (project: number, moduleName: string, stage: number) => Promise<void>;
 }
@@ -32,7 +34,7 @@ interface StoredFile {
   getContent?: () => Promise<unknown>;
 }
 
-interface Touch {
+export interface Touch {
   item: string;
   units: string[];
 }
@@ -45,21 +47,32 @@ export interface Stage4Report {
     candidates?: Array<{ route?: string; usecases?: string[] }>;
   };
   units?: Array<{ name?: string; gate?: string }>;
-  newRelease?: { diff?: L4DiffItem[]; routes?: string[]; needsBefore?: Record<string, string[]>; state?: NewReleaseState };
+  queue?: string[];
+  /** With `backend.json`, `work` identifies the tasks and `routes` are the ones already sent to the model for it. */
+  newRelease?: { diff?: L4DiffItem[]; routes?: string[]; needsBefore?: Record<string, string[]>; state?: NewReleaseState; work?: string; touched?: Touch[] };
   [key: string]: unknown;
 }
 
-/** `/stage <module> newRelease`. Stages 1–3 run by the existing stage command. Stage 4 redoes only the touched bodies and the ones with a `must` note. */
+/**
+ * `/stage <module> newRelease`. Stages 1–3 run by the existing stage command. Stage 4 redoes only some bodies: with
+ * `backend.json`, the ones the tasks reach (`taskWork.ts`); without it, the ones the L4 diff touches and the ones with a `must` note.
+ */
 export async function runNewReleaseStages(project: number, moduleName: string, hooks: NewReleaseHooks): Promise<StageOutcome> {
   await markNewReleaseOpen(project, moduleName);
   const diff = await readDiff(project, moduleName);
+  const work = await readTaskWork(project, moduleName, diff);
   await hooks.executeStage(project, moduleName, 1, true, [], true);
   await hooks.executeStage(project, moduleName, 2, false);
-  const needsBefore = await readRouteNeeds(project, moduleName);
-  const stage3 = await hooks.executeStage(project, moduleName, 3, false);
+  const needsBefore = work ? new Map<string, string[]>() : await readRouteNeeds(project, moduleName);
+  const asked = work ? await askedRoutes(project, moduleName, work) : [];
+  const stage3 = work
+    ? await hooks.executeStage(project, moduleName, 3, false, [], false, work.routes.filter(route => !asked.includes(route)))
+    : await hooks.executeStage(project, moduleName, 3, false);
+  // Kept by task set: a second run of the same tasks does not send again a route whose prose it already got.
+  if (work) await rememberAsked(project, moduleName, work, [...asked, ...work.routes, ...await readStage3Queue(project, moduleName)]);
   if (stage3.modelStep) {
     // The next run finds stage 3 closed with an empty queue. The routes it redid stay in stage4.json, with the prose they had, until a run uses them.
-    await rememberRoutes(project, moduleName, await readStage3Queue(project, moduleName), needsBefore);
+    if (!work) await rememberRoutes(project, moduleName, await readStage3Queue(project, moduleName), needsBefore);
     return finishNewRelease(project, moduleName, { ...stage3, trace: `${stage3.trace} New release waits for stage 3 before any body.` }, 'repeat');
   }
   const report = await readStage4(project, moduleName);
@@ -67,6 +80,7 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
     const listed = await hooks.executeStage(project, moduleName, 4, false);
     return finishNewRelease(project, moduleName, { ...listed, trace: `${listed.trace} New release opened the use-case list once.` }, 'repeat');
   }
+  if (work) return redoByTasks(project, moduleName, hooks, diff, work);
   if (sameDiff(report?.newRelease?.diff, diff)) {
     await hooks.restoreStaleStage(project, moduleName, 4);
     return finishNewRelease(project, moduleName, { trace: `New release for ${moduleName}: 0 unit(s). The same diff is already recorded.` }, 'done');
@@ -84,6 +98,46 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
   await writeNewRelease(project, moduleName, diff, touched);
   const listed = units.length ? units.join(', ') : 'none';
   return finishNewRelease(project, moduleName, { ...outcome, trace: `${outcome.trace} New release touched: ${listed}.` }, 'done');
+}
+
+/** Stage 4 of a module with `backend.json`. With no body to redo, the page defs and the record are still closed by code. */
+async function redoByTasks(project: number, moduleName: string, hooks: NewReleaseHooks, diff: readonly L4DiffItem[], work: TaskWork): Promise<StageOutcome> {
+  const report = await readStage4(project, moduleName);
+  const asked = report?.newRelease?.routes ?? [];
+  const same = report?.newRelease?.touched !== undefined && sameDiff(report.newRelease.diff, diff);
+  const touched = same ? [] : unitsOfTasks(work, asked, await readBodies(project, moduleName), report);
+  const units = [...new Set(touched.flatMap(item => item.units))].sort((a, b) => a.localeCompare(b, 'en'));
+  await hooks.restoreStaleStage(project, moduleName, 4);
+  let outcome: StageOutcome;
+  if (units.length > 0) {
+    outcome = await hooks.executeStage(project, moduleName, 4, false, units);
+  } else if (report?.queue?.length) {
+    outcome = await hooks.executeStage(project, moduleName, 4, false);
+  } else {
+    const { closeListedCases } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js');
+    const errors = await closeListedCases(project, moduleName);
+    if (errors.length) throw new Error(`Stage 4 of ${moduleName} was not closed:\n${errors.join('\n')}`);
+    outcome = { trace: same
+      ? `New release for ${moduleName}: 0 unit(s). The same tasks are already recorded.`
+      : `Stage 4 of ${moduleName} has no body to redo.` };
+  }
+  if (!same) await writeNewRelease(project, moduleName, diff, touched, { work: work.key, routes: asked });
+  const listed = units.length ? units.join(', ') : 'none';
+  const lines = work.lines.map(line => `\n${line}`).join('');
+  return finishNewRelease(project, moduleName, { ...outcome, trace: `${outcome.trace} New release touched: ${listed}.${lines}` }, 'done');
+}
+
+/** The routes already sent to the model for these same tasks. Another task set starts with none. */
+async function askedRoutes(project: number, moduleName: string, work: TaskWork): Promise<string[]> {
+  const record = (await readStage4(project, moduleName))?.newRelease;
+  return record?.work === work.key ? record.routes ?? [] : [];
+}
+
+async function rememberAsked(project: number, moduleName: string, work: TaskWork, routes: readonly string[]): Promise<void> {
+  const current = await readStage4(project, moduleName) ?? {};
+  const kept = current.newRelease?.work === work.key ? current.newRelease : { state: current.newRelease?.state };
+  const next = { ...current, newRelease: { ...kept, work: work.key, routes: [...new Set(routes)].sort((a, b) => a.localeCompare(b, 'en')) } };
+  await writeStored(stage4Info(project, moduleName), `${JSON.stringify(next, null, 2)}\n`);
 }
 
 /** A round that has not reached `done` must not keep a previous `done`. Written before `readDiff`, so a throw still leaves `repeat`. */
@@ -172,7 +226,7 @@ function rows(value: unknown): Array<Record<string, unknown>> {
   return value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item));
 }
 
-function routeHit(route: string, routes: ReadonlySet<string>): boolean {
+export function routeHit(route: string, routes: ReadonlySet<string>): boolean {
   for (const queued of routes) {
     if (queued === route || queued.endsWith(`.${route}`) || route.endsWith(`.${queued}`)) return true;
   }
@@ -315,10 +369,16 @@ function routesWithNewNeeds(queued: ReadonlySet<string>, before: Record<string, 
   return changed;
 }
 
-/** The routes are consumed with the diff: they were used for this `touched`. */
-async function writeNewRelease(project: number, moduleName: string, diff: readonly L4DiffItem[], touched: readonly Touch[]): Promise<void> {
+/** By diff, the routes are consumed: they were used for this `touched`. By tasks, they stay with the task set. */
+async function writeNewRelease(
+  project: number,
+  moduleName: string,
+  diff: readonly L4DiffItem[],
+  touched: readonly Touch[],
+  tasks?: { work: string; routes: string[] },
+): Promise<void> {
   const current = await readStage4(project, moduleName) ?? {};
-  const next = { ...current, newRelease: { diff, touched } };
+  const next = { ...current, newRelease: { diff, touched, ...tasks } };
   await writeStored(stage4Info(project, moduleName), `${JSON.stringify(next, null, 2)}\n`);
 }
 

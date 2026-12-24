@@ -152,12 +152,27 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
       queue.push(route.routeId);
       continue;
     }
-    const kept = rows.get(route.routeId);
-    const accepted = kept?.gate === 'accepted' && (writtenNeeds.get(route.routeId)?.length ?? 0) > 0;
+    let kept = rows.get(route.routeId);
+    const written = (writtenNeeds.get(route.routeId)?.length ?? 0) > 0;
     const keys = await signaturesOf(route, loaded.inventory, scopes.get(route.routeId));
-    if (accepted && await rowIsCurrent(kept, route, keys, scopes.get(route.routeId), base)) {
+    // With `ask`, the caller chose the routes: the signature does not send any other one back, and a named one is not reused.
+    const chosen = request.ask !== undefined;
+    if (chosen && written && !request.ask?.includes(route.routeId)) {
+      kept ??= { name: route.routeId, model: '', cost: 0, calls: 0, ms: 0, gate: 'accepted', errors: [], attempts: [], signature: keys.signature };
+      kept.gate = 'accepted';
+      kept.errors = [];
       kept.signature = keys.signature;
       if (keys.scopeSignature !== undefined) kept.scopeSignature = keys.scopeSignature;
+      rows.set(route.routeId, kept);
+      done.push(route.routeId);
+      continue;
+    }
+    const accepted = !chosen && kept?.gate === 'accepted' && written;
+    if (accepted && await rowIsCurrent(kept, route, keys, scopes.get(route.routeId), base)) {
+      if (kept) {
+        kept.signature = keys.signature;
+        if (keys.scopeSignature !== undefined) kept.scopeSignature = keys.scopeSignature;
+      }
       done.push(route.routeId);
       continue;
     }
