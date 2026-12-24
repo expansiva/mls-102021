@@ -525,7 +525,7 @@ void test('d1_529 s1: a catalog transition without expectedVersion stays as befo
   assert.equal(fn.writeFields, undefined);
 });
 
-test('d1_559 s1: the stage port carries assign_role and link_contact with their own sentences', () => {
+test('d1_559 s1: the stage port carries assign_role, link_contact and list_contacts with their own sentences', () => {
   const l4 = wrap('harborKeeper', `{
     "entityId": "Keeper",
     "kind": "role",
@@ -549,10 +549,81 @@ test('d1_559 s1: the stage port carries assign_role and link_contact with their 
   const def = parseDefObject(file.content, file.path) as unknown as StagePortDefinition;
   console.log(JSON.stringify(def.data.functions.filter(fn => fn.name !== 'edit_moduleNamespace')));
   const byName = Object.fromEntries(def.data.functions.map(fn => [fn.name, fn]));
-  assert.deepEqual(Object.keys(byName), ['edit_moduleNamespace', 'assign_role', 'link_contact']);
+  assert.deepEqual(Object.keys(byName), ['edit_moduleNamespace', 'assign_role', 'link_contact', 'list_contacts']);
+  assert.match(byName.list_contacts?.sentence ?? '', /^The active contacts of the given records.*relatedOfMany\(HasContact\)/u);
+  assert.equal(byName.list_contacts?.writeFields, undefined);
   assert.match(byName.assign_role?.sentence ?? '', /^Gives the role to a person that already exists.*entity\.attachRole/u);
+  assert.ok(byName.assign_role?.sentence.endsWith(' · who already has the role is refused with an error whose code is ALREADY_REGISTERED'));
   assert.deepEqual(byName.assign_role?.writeFields, [`details.${MODULE}.grade`, `details.${MODULE}.note`]);
   assert.equal(byName.assign_role?.nullable, undefined);
   assert.equal(byName.edit_moduleNamespace?.sentence, catalogSentence('edit.moduleNamespace', 'mdm'));
   assert.equal(byName.link_contact?.sentence, `${catalogSentence('link.contact', 'mdm')} · the value appears afterwards in details.base.contacts, in title`);
 });
+
+/** Sentence of each function of the one port built from `l4`. */
+function sentencesOf(entityId: string, storage: 'mdm' | 'table', l4: string, fields: string): Record<string, string> {
+  const built = buildStagePorts(PROJECT, MODULE, [{ path: `l4/${MODULE}/ontology/${entityId}.defs.ts`, text: wrap(`harbor${entityId}`, l4) }], [
+    { path: `l1/${MODULE}/layer_3_domain/entities/${entityId}.defs.ts`, text: entityDef(entityId, storage, fields) },
+  ]);
+  const file = built.files.find(item => item.path.endsWith(`${entityId}Port.defs.ts`));
+  assert.ok(file);
+  const def = parseDefObject(file.content, file.path) as unknown as StagePortDefinition;
+  return Object.fromEntries(def.data.functions.map(fn => [fn.name, fn.sentence]));
+}
+
+function berth(uniqueKeys: string): Record<string, string> {
+  return sentencesOf('Berth', 'table', `{
+    "entityId": "Berth",
+    "kind": "entity",
+    ${uniqueKeys}
+    "record": { "fields": {
+      "id": { "type": "uuid", "required": true, "derived": true },
+      "code": { "type": "string", "required": true },
+      "note": { "type": "string" }
+    } },
+    "capabilities": { "create": "Writes.", "update": "Changes.", "read.byId": "Reads." }
+  }`, '[{ "path": "code", "writtenBy": "module" }, { "path": "note", "writtenBy": "module" }]');
+}
+
+test('d1_559 s1c: a function that writes a unique key says the code of the repeated row', () => {
+  const repeated = ' · a row that repeats code throws an error whose code is 23505';
+  const keyed = berth('"uniqueKeys": [["code"]],');
+  assert.equal(keyed.create, `${catalogSentence('create', 'tdm')}${repeated}`);
+  assert.equal(keyed.update, `${catalogSentence('update', 'tdm')}${repeated}`);
+  assert.equal(keyed.read_byId, catalogSentence('read.byId', 'tdm'));
+  const plain = berth('');
+  assert.equal(plain.create, catalogSentence('create', 'tdm'));
+  assert.equal(plain.update, catalogSentence('update', 'tdm'));
+});
+
+function skipper(platformPath: string, capabilities: string): Record<string, string> {
+  return sentencesOf('Skipper', 'mdm', `{
+    "entityId": "Skipper",
+    "kind": "role",
+    "subtype": "Person",
+    "roleTag": "${MODULE}.Skipper",
+    "record": { "fields": { "details": { "type": "object", "fields": { "person": { "type": "object", "fields": {
+      "docId": { "type": "string", "title": "Document" },
+      "nickname": { "type": "string", "title": "Nickname" }
+    } } } } } },
+    "capabilities": ${capabilities}
+  }`, `[{ "path": "${platformPath}", "writtenBy": "module" }]`);
+}
+
+test('d1_559 s1c: edit_platformFields that writes the document says the code of a repeated one', () => {
+  const edit = '{ "edit.platformFields": "Changes the document and the nickname." }';
+  const catalog = catalogSentence('edit.platformFields', 'mdm');
+  assert.equal(
+    skipper('details.person.docId', edit).edit_platformFields,
+    `${catalog} · a document that another record already holds throws an error whose code is DUPLICATE_RECORD`,
+  );
+  assert.equal(skipper('details.person.nickname', edit).edit_platformFields, catalog);
+});
+
+test('d1_559 s1c: listLinks of a record with link.contact points to list_contacts', () => {
+  const catalog = catalogSentence('listLinks', 'mdm');
+  const both = skipper('details.person.nickname', '{ "link.contact": "Links the phone.", "listLinks": "Shows the contacts." }');
+  assert.equal(both.listLinks, `${catalog} · contacts are not read here: list_contacts reads them`);
+  assert.equal(skipper('details.person.nickname', '{ "listLinks": "Shows the links." }').listLinks, catalog);
+});
+

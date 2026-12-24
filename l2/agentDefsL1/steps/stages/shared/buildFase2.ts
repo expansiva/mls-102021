@@ -262,7 +262,8 @@ export function adapterFunction(
   entity: Record<string, unknown>,
   moduleName: string,
 ): { item: AdapterFunction; gap: string | null } {
-  const catalog = portSentence(fn.function, fn.capability, family);
+  const writes = fn.writes ?? adapterWrites(fn, family, entity, moduleName);
+  const catalog = portSentence(fn.function, fn.capability, family, { entity, written: writes ?? [] });
   const item: AdapterFunction = {
     capability: fn.capability,
     function: fn.function,
@@ -271,7 +272,6 @@ export function adapterFunction(
     catalog,
   };
   // The port `writes` stay as they are (`edit.*`). The adapter adds the rest from the record and the params.
-  const writes = fn.writes ?? adapterWrites(fn, family, entity, moduleName);
   if (writes) item.writes = writes;
   if (fn.missingFromL4?.length) item.missingFromL4 = [...fn.missingFromL4];
   if (family === 'mdm' && fn.capability === 'register.createOrAttach' && !declaresLookupKey(entity)) {

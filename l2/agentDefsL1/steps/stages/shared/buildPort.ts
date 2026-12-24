@@ -229,23 +229,70 @@ export function refuseSharedFunctionName(entityId: string, capabilities: readonl
 /** Second function of `edit.moduleNamespace`: gives the module role to a person that already exists. */
 export const ASSIGN_ROLE_FUNCTION = 'assign_role';
 const ASSIGN_ROLE_CAPABILITY = 'edit.moduleNamespace';
-const ASSIGN_ROLE_SENTENCE = 'Gives the role to a person that already exists, with the fields of the module · entity.attachRole(mdmId, role, namespace)';
+const ASSIGN_ROLE_SENTENCE = 'Gives the role to a person that already exists, with the fields of the module · entity.attachRole(mdmId, role, namespace) · who already has the role is refused with an error whose code is ALREADY_REGISTERED';
 const LINK_CONTACT_NOTE = 'the value appears afterwards in details.base.contacts, in title';
 
-/** Sentence of one port function: the catalog's, except where the function says more than its capability. */
-export function portSentence(name: string, capability: string, family: 'mdm' | 'ddm' | 'tdm'): string {
-  if (name === ASSIGN_ROLE_FUNCTION) return ASSIGN_ROLE_SENTENCE;
-  const sentence = catalogSentence(capability, family);
-  return capability === 'link.contact' && family === 'mdm' ? `${sentence} · ${LINK_CONTACT_NOTE}` : sentence;
+/** Second function of `link.contact`: the contacts of the given records, with their type. */
+export const LIST_CONTACTS_FUNCTION = 'list_contacts';
+const LIST_CONTACTS_CAPABILITY = 'link.contact';
+const LIST_CONTACTS_SENTENCE = 'The active contacts of the given records, with the type and the value of each. One call for a whole page; mdmId is what unlink takes · collection.relatedOfMany(HasContact) and collection.getMany';
+
+/** Capability each second function comes from. Its name is not `functionName` of that capability. */
+const SECOND_FUNCTIONS: ReadonlyMap<string, string> = new Map([
+  [ASSIGN_ROLE_FUNCTION, ASSIGN_ROLE_CAPABILITY],
+  [LIST_CONTACTS_FUNCTION, LIST_CONTACTS_CAPABILITY],
+]);
+
+/** What a sentence reads besides the catalog: the L4 entity and the paths the function writes. */
+export interface SentenceSubject {
+  entity: Record<string, unknown>;
+  written: readonly string[];
 }
 
-/** Fails when two functions share a name, or a name is not `functionName` of the capability (`assign_role` excepted). */
+/** Columns of each `uniqueKeys` item of the L4: a name, a list of names or `{ columns }`. */
+function uniqueKeyColumns(entity: Record<string, unknown>): string[][] {
+  const keys = Array.isArray(entity.uniqueKeys) ? entity.uniqueKeys : [];
+  return keys
+    .map(key => typeof key === 'string' ? [key] : stringList(Array.isArray(key) ? key : record(key)?.columns))
+    .filter(columns => columns.length > 0);
+}
+
+/** What the function refuses or does not do, taken from the L4 entity. Each item is one more part of the sentence. */
+function sentenceWarnings(name: string, family: 'mdm' | 'ddm' | 'tdm', subject: SentenceSubject): string[] {
+  const { entity, written } = subject;
+  const out: string[] = [];
+  if (family === 'tdm') {
+    const touches = (column: string) => written.some(path => path === column || path.startsWith(`${column}.`));
+    for (const columns of uniqueKeyColumns(entity)) {
+      // The table refuses the row with the database error as it is; nothing translates it.
+      if (name === 'create' || columns.some(touches)) out.push(`a row that repeats ${columns.join(', ')} throws an error whose code is 23505`);
+    }
+  }
+  if (family === 'mdm' && name === 'edit_platformFields' && written.some(path => path.split('.').pop() === 'docId')) {
+    out.push('a document that another record already holds throws an error whose code is DUPLICATE_RECORD');
+  }
+  if (family === 'mdm' && name === 'listLinks' && record(entity.capabilities)?.[LIST_CONTACTS_CAPABILITY] !== undefined) {
+    out.push(`contacts are not read here: ${LIST_CONTACTS_FUNCTION} reads them`);
+  }
+  return out;
+}
+
+/** Sentence of one port function: the catalog's, plus what the function says beyond its capability. */
+export function portSentence(name: string, capability: string, family: 'mdm' | 'ddm' | 'tdm', subject: SentenceSubject): string {
+  if (name === ASSIGN_ROLE_FUNCTION) return ASSIGN_ROLE_SENTENCE;
+  if (name === LIST_CONTACTS_FUNCTION) return LIST_CONTACTS_SENTENCE;
+  const sentence = catalogSentence(capability, family);
+  // No catalog sentence stays empty: the caller reports that gap.
+  if (!sentence) return sentence;
+  const note = capability === 'link.contact' && family === 'mdm' ? [LINK_CONTACT_NOTE] : [];
+  return [sentence, ...note, ...sentenceWarnings(name, family, subject)].join(' · ');
+}
+
+/** Fails when two functions share a name, or a name is not `functionName` of the capability (second functions excepted). */
 export function refusePortFunctionNames(entityId: string, functions: ReadonlyArray<{ capability: string; function: string }>): void {
   const names = new Map<string, string>();
   for (const item of functions) {
-    const expected = item.function === ASSIGN_ROLE_FUNCTION && item.capability === ASSIGN_ROLE_CAPABILITY
-      ? ASSIGN_ROLE_FUNCTION
-      : functionName(item.capability);
+    const expected = SECOND_FUNCTIONS.get(item.function) === item.capability ? item.function : functionName(item.capability);
     if (item.function !== expected) {
       throw new Error(`agentDefsL1 refuses ${entityId}: ${item.function} is not ${item.capability} with '.' replaced by '_'`);
     }
@@ -915,6 +962,18 @@ function contactTypeParam(): PortParam {
   return { name: 'contactType', type: values.map(value => JSON.stringify(value)).join(' | '), optional: true, default: 'Phone' };
 }
 
+/** `list_contacts`, the second function of `link.contact`: the record summary of a contact has no type. */
+function listContacts(): PortFunction {
+  const { type } = contactTypeParam();
+  return {
+    capability: LIST_CONTACTS_CAPABILITY,
+    function: LIST_CONTACTS_FUNCTION,
+    description: LIST_CONTACTS_SENTENCE,
+    params: [{ name: 'mdmIds', type: 'string[]' }],
+    returns: `Array<{ ownerId: string; mdmId: string; contactType: ${type}; value: string }>`,
+  };
+}
+
 const PLACEHOLDER_TYPES = new Set(['Where', 'OrderBy', 'SearchFields', 'ForeignKey', 'Status', 'MdmField', 'MdmRecord', 'PlatformPatch', 'NamespacePatch']);
 
 /** `derived` paths. Top-level ones can stay an `Omit`. A nested one needs a written type, because `Omit` does not reach inside an object. */
@@ -1296,6 +1355,7 @@ export function assemblePort(
       const assign = assignRole(moduleName, entity, family, ids, writes);
       if (assign) functions.push(assign);
     }
+    if (id === LIST_CONTACTS_CAPABILITY && family === 'mdm') functions.push(listContacts());
   }
   refusePortFunctionNames(entityId || moduleName, functions);
   const source = options.project !== undefined && options.sourceFile

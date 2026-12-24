@@ -268,15 +268,15 @@ test('the eleven modules close declared = functions + reasons', () => {
         if (gap.missing === 'platformFields') unnamedPlatform.push(`${moduleName}.${gap.entityId}`);
       }
       const names = [
-        // `assign_role` is the second function of one declared capability (d1_559).
-        ...port.data.functions.filter(item => item.function !== 'assign_role').map(item => item.capability),
+        // `assign_role` and `list_contacts` are second functions of one declared capability (d1_559).
+        ...port.data.functions.filter(item => item.function !== 'assign_role' && item.function !== 'list_contacts').map(item => item.capability),
         ...port.data.notImplemented.map(item => item.capability),
       ];
       const declaredIds = Object.keys((entity.capabilities ?? {}) as Record<string, unknown>);
       assert.deepEqual(names.sort(), [...declaredIds].sort(), `${moduleName}.${entity.entityId}`);
       assert.equal(new Set(names).size, names.length, `${moduleName}.${entity.entityId}`);
       declared += names.length;
-      functions += port.data.functions.filter(item => item.function !== 'assign_role').length;
+      functions += port.data.functions.filter(item => item.function !== 'assign_role' && item.function !== 'list_contacts').length;
       for (const gap of port.data.notImplemented) {
         byReason[gap.reason] = (byReason[gap.reason] ?? 0) + 1;
         if (gap.reason === 'platformNotReady') notReadyById[gap.capability] = (notReadyById[gap.capability] ?? 0) + 1;
@@ -1065,7 +1065,7 @@ test('d1_559 s1: a role with its own field and no register gives the role by ass
   assert.deepEqual(assign, {
     capability: 'edit.moduleNamespace',
     function: 'assign_role',
-    description: 'Gives the role to a person that already exists, with the fields of the module · entity.attachRole(mdmId, role, namespace)',
+    description: 'Gives the role to a person that already exists, with the fields of the module · entity.attachRole(mdmId, role, namespace) · who already has the role is refused with an error whose code is ALREADY_REGISTERED',
     params: [
       { name: 'mdmId', type: 'string' },
       { name: 'fields', type: "{ grade: string; note?: string; shifts?: NonNullable<Row['details']['harbor']>['shifts'] }" },
@@ -1093,4 +1093,28 @@ test('d1_559 s1: a role with its own field and no register gives the role by ass
     { name: 'value', type: 'string' },
     { name: 'contactType', type: '"Phone" | "Email" | "WhatsApp" | "Instagram" | "LinkedIn" | "X" | "Other"', optional: true, default: 'Phone' },
   ]);
+});
+
+test('d1_559 s1b: link.contact of an mdm record also gives list_contacts, with the type of each contact', () => {
+  const entity = (capabilities: Record<string, string>) => ({
+    entityId: 'Keeper',
+    kind: 'role',
+    subtype: 'Person',
+    roleTag: 'harbor.Keeper',
+    capabilities,
+    record: { fields: { details: { type: 'object', fields: {} } } },
+  });
+  const [link, list, ...rest] = assemblePort('harbor', entity({ 'link.contact': 'Links the phone.' })).port.data.functions;
+  assert.equal(rest.length, 0);
+  assert.equal(link?.function, 'link_contact');
+  assert.deepEqual(list, {
+    capability: 'link.contact',
+    function: 'list_contacts',
+    description: 'The active contacts of the given records, with the type and the value of each. One call for a whole page; mdmId is what unlink takes · collection.relatedOfMany(HasContact) and collection.getMany',
+    params: [{ name: 'mdmIds', type: 'string[]' }],
+    returns: 'Array<{ ownerId: string; mdmId: string; contactType: "Phone" | "Email" | "WhatsApp" | "Instagram" | "LinkedIn" | "X" | "Other"; value: string }>',
+  });
+  const links = assemblePort('harbor', entity({ listLinks: 'Shows the links.' })).port.data.functions;
+  assert.deepEqual(links.map(item => item.function), ['listLinks']);
+  assert.throws(() => refusePortFunctionNames('Keeper', [{ capability: 'listLinks', function: 'list_contacts' }]), /is not listLinks/u);
 });

@@ -93,6 +93,8 @@ O caminho em vigor é `/rebuild` e `/stage`. O agente escreve os defs de um mód
 
 - `edit.moduleNamespace` dá também `assign_role(mdmId, fields)` quando a entidade é papel com `roleTag`, o módulo tem campo próprio gravável e ela não declara nenhuma `register.*`. A pessoa é escolhida entre as que existem, e é essa função que dá o papel. `fields` leva os campos do módulo, obrigatório o que o L4 marca `required`.
 - `link_contact` leva `contactType` opcional, com `Phone` quando não vem; as opções são as do canal de contato da plataforma. O tipo não se deduz do valor.
+- `link.contact` de cadastro MDM dá também `list_contacts(mdmIds)`: os contatos ativos de cada id, com `ownerId`, `mdmId` (o que o `unlink` recebe), `contactType` e `value`. O resumo do cadastro não guarda o tipo, e é daqui que ele sai. `listLinks` não muda de assinatura.
+- A `sentence` diz o que a função recusa, tirado do L4: `23505` em `create` e em quem grava campo de `uniqueKeys` (tabela); `DUPLICATE_RECORD` em `edit_platformFields` que grava `docId`; em `listLinks` de cadastro com `link.contact`, que os contatos se leem por `list_contacts`. A de `assign_role` diz `ALREADY_REGISTERED` para quem já tem o papel.
 
 A etapa seguinte só começa com a anterior gravada e completa, e com o hash dos arquivos anteriores igual ao do disco. Rodar de novo uma etapa que não é a última exige `reopen`, salvo `redo`.
 
