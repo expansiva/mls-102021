@@ -924,3 +924,29 @@ void test('d1_544 s2: a case that serves routes of two screens gets the operatio
   assert.deepEqual(shown, ['web.desk.count', 'web.bar.pour', 'event.binFiled']);
   assert.match(prompt, /\n\ndecisions\n\nmodels\n/u);
 });
+
+void test('d1_556 s1: the written case takes what its notice carries from the L4 and the approved text from the plan', async () => {
+  const { files } = installStudio();
+  seedWorld(files, controllers()[0]?.text ?? '');
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'integration', extension: '.defs.ts' }, l4Text('integration.defs.ts', {
+    schemaVersion: 'fixture', outbound: [{ id: 'binFiled', kind: 'event', event: 'binFiled', on: 'Bin.locate', carries: ['Bin.id', 'Bin.code'] }],
+  }));
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'backend', extension: '.json' }, JSON.stringify({
+    schemaVersion: BACKEND_PLAN_SCHEMA_VERSION, moduleName: MODULE, tables: [],
+    operations: [{ operationId: 'event.binFiled', kind: 'do', basis: [], does: 'Publishes the id and the code of the bin.', refuses: [], reads: [], writes: [] }],
+  }));
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/ports`, shortName: 'BinPort', extension: '.defs.ts' }, defs('layer_2_application/ports/BinPort.defs.ts', {
+    artifactType: 'l1Port', artifactId: 'BinPort',
+    data: { entity: 'Bin', functions: [{ name: 'locate', returns: 'Bin', params: [{ name: 'label', type: 'string' }], writeFields: ['code'] }] },
+  }));
+  const list = { create: [{ name: 'restock', description: 'The clerk restocks a bin.' }], candidates: [{ route: 'desk.alpha', usecases: ['restock'] }] };
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
+    generatedBy: 'agentDefsL1', stage: 'cases', module: MODULE, units: [{ name: 'list', gate: 'accepted' }], list, notGenerated: [], cost: 0, calls: 0, notes: [], task: '', taskCalls: 0, taskCost: 0, queue: ['restock'],
+  })}\n`);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', {
+    ...bodyAnswer(), output: 'export interface restockOutput {\n  bin: Bin;\n}', writes: [{ port: 'BinPort', function: 'locate', fields: ['code'] }],
+  });
+  const body = parseDefObject(stored(files, 'layer_2_application/usecases', 'restock', '.defs.ts'), 'restock') as { events: unknown[] };
+  assert.deepEqual(body.events, [{ name: 'binFiled', on: 'Bin.locate', entity: 'Bin', publishes: 'Publishes the id and the code of the bin.', carries: ['Bin.id', 'Bin.code'] }]);
+});

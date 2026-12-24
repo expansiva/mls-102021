@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/bodyDerive.ts" enhancement="_blank"/>
 
+import type { InventoryPlan } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { folderFor, isDefFileName } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 import { USECASE_SCHEMA, type UsecaseAnswer, type UsecaseError } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
@@ -10,6 +11,16 @@ export interface DerivedEvent {
   name: string;
   on: string;
   entity: string;
+  /** `does` of the approved `event.<outbound id>` operation of the backend plan, word for word. */
+  publishes?: string;
+  /** `carries` of the L4 outbound event. */
+  carries?: string[];
+}
+
+/** Where what a notice takes comes from: the L4 of the module and its approved backend plan. */
+export interface NoticeSources {
+  l4: readonly BodySourceFile[];
+  plan?: InventoryPlan;
 }
 
 export interface DerivedBody {
@@ -41,6 +52,7 @@ export function deriveBody(
   answer: UsecaseAnswer,
   portFiles: BodySourceFile[],
   portsIndex: BodySourceFile,
+  sources: NoticeSources = { l4: [] },
 ): DerivedBody {
   const ports = new Map<string, LoadedPort>();
   for (const file of portFiles) {
@@ -73,7 +85,7 @@ export function deriveBody(
   if (answer.access.length > 0) dependencies.push(qualify(project, `l4/${moduleName}/access.defs.ts`));
   dependencies.sort((a, b) => a.localeCompare(b, 'en'));
   return {
-    events: [...unique.values()].sort((a, b) => a.name.localeCompare(b.name, 'en')),
+    events: withNotices(moduleName, [...unique.values()].sort((a, b) => a.name.localeCompare(b.name, 'en')), sources),
     transaction: answer.writes.length > 0,
     dependencies,
   };
@@ -207,6 +219,37 @@ function indexEvents(file: BodySourceFile): DerivedEvent[] {
       entity: requiredString(event, 'entity', file.path),
     };
   });
+}
+
+/** Adds what the L4 and the plan say each notice takes. A notice they say nothing about stays as it is. */
+function withNotices(moduleName: string, events: DerivedEvent[], sources: NoticeSources): DerivedEvent[] {
+  if (events.length === 0) return events;
+  const file = sources.l4.find(item => item.path === `l4/${moduleName}/integration.defs.ts`);
+  const outbound = file ? asRecord(parseDefObject(file.text, file.path), file.path).outbound : undefined;
+  const rows = (Array.isArray(outbound) ? outbound : [])
+    .map(item => asRecord(item, `l4/${moduleName}/integration.defs.ts outbound`))
+    .filter(row => row.kind === 'event');
+  return events.map(event => {
+    const row = rows.find(item => item.event === event.name && item.on === event.on);
+    // The plan names the operation by the outbound `id`, which is not always the event name.
+    const operationId = `event.${typeof row?.id === 'string' && row.id !== '' ? row.id : event.name}`;
+    const publishes = sources.plan?.operations.find(item => item.operationId === operationId)?.does;
+    const carries = row ? carriesOf(row, `l4/${moduleName}/integration.defs.ts ${event.name}`) : [];
+    return {
+      ...event,
+      ...(publishes?.trim() ? { publishes } : {}),
+      ...(carries.length ? { carries } : {}),
+    };
+  });
+}
+
+function carriesOf(row: Record<string, unknown>, where: string): string[] {
+  const value = row.carries;
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every((item): item is string => typeof item === 'string' && item !== '')) {
+    throw new Error(`bodyDerive: ${where} carries is not a list of field names`);
+  }
+  return [...value];
 }
 
 function loadEntityPort(file: BodySourceFile): LoadedPort | undefined {

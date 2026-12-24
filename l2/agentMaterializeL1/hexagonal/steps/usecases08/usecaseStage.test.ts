@@ -18,7 +18,7 @@ import { acceptUsecase, gateCall, openRun, promptAlias, promptFor, stubClosedSta
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('usecases08', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
-import { STAGE_USECASE_SCHEMA, checkStageUsecase, emitStageNotGenerated, emitStageUsecaseFile, type StageUsecaseDef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+import { STAGE_USECASE_SCHEMA, checkStageUsecase, emitStageNotGenerated, emitStageUsecaseFile, stageUsecasePackage, type StageUsecaseDef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 const PROJECT = 102096;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -427,4 +427,23 @@ void test('d1_512 g3c: a paged call through the ports.transaction callback is th
   return { rows: page.items };
 });`;
   assert.deepEqual(checkStageUsecase(stageDef('ListPeople', {}), answer(other), PAGE_FNS), []);
+});
+
+void test('d1_556 s1: the package of a case says what each notice takes, only when the def says it', () => {
+  const packageOf = (events: StageUsecaseDef['events']): string => stageUsecasePackage({
+    def: stageDef('SaveTicket', { events }), project: PROJECT, moduleName: STAGE_MODULE,
+    l4ByEntity: { Ticket: ONTOLOGY }, rulesText: RULES, portsTs: {}, domainTs: {}, errorsTs: '',
+  });
+  const base = { name: 'ticketFiled', on: 'Ticket.update', entity: 'Ticket' };
+  const approved = 'Publishes that a ticket was filed: its id and its title.';
+  const carries = ['Ticket.id', 'Ticket.title'];
+  const eventsOf = (text: string): string => /^# Events\n[\s\S]*?(?=\n\n# )/mu.exec(text)?.[0] ?? '';
+  const limit = 'Leave every other optional field of the record out of the payload.';
+  const both = eventsOf(packageOf([{ ...base, publishes: approved, carries }]));
+  console.log(both);
+  assert.equal(both, `# Events\n- ticketFiled, after Ticket.update: carries only Ticket.id, Ticket.title. Approved: "${approved}"\n${limit}`);
+  assert.equal(eventsOf(packageOf([{ ...base, publishes: approved }])), `# Events\n- ticketFiled, after Ticket.update: Approved: "${approved}"\n${limit}`);
+  assert.equal(eventsOf(packageOf([{ ...base, carries }, { ...base, name: 'ticketSeen' }])), `# Events\n- ticketFiled, after Ticket.update: carries only Ticket.id, Ticket.title.\n${limit}`);
+  assert.equal(eventsOf(packageOf([base])), '');
+  assert.equal(eventsOf(packageOf([])), '');
 });

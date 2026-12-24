@@ -437,7 +437,7 @@ async function writeBody(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswe
   if (!index) throw new Error(`runCases: ${job.module} has no Ports.defs.ts`);
   const facts = bodyGateFacts(bodyInput(job, loaded, list, notebook));
   const normalized = normalizeUsecaseBody(facts, answer);
-  const derived = deriveBody(job.project, job.module, normalized, loaded.ports, index);
+  const derived = deriveBody(job.project, job.module, normalized, loaded.ports, index, { l4: loaded.l4, plan: loaded.inventory.plan });
   const rendered = renderUsecaseDef(job.project, job.module, job.unit, created?.description ?? '', routeNeeds(list, loaded, job.unit), normalized, derived, facts.entityIds);
   await dropTsOfMovedDef(job.project, job.module, modulePath(job.module, rendered.path), rendered.content);
   await writeText(locate(job.project, job.module, modulePath(job.module, rendered.path)), rendered.content);

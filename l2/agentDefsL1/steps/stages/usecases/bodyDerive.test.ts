@@ -108,6 +108,38 @@ void test('d1_491 s4b: the rendered def is importable and keeps the key order', 
   assert.deepEqual(parseDefsText(refused.content), refusedValue);
 });
 
+const PLAN_TEXT = 'Publishes that a ticket was opened: its id and its bin. Nothing else.';
+
+function noticeSources(carries: boolean, plan: boolean): Parameters<typeof deriveBody>[5] {
+  return {
+    l4: [source('l4/shelf/integration.defs.ts', {
+      outbound: [{ id: 'ticketWasOpened', kind: 'event', event: 'ticketOpened', on: 'Ticket.create', ...(carries ? { carries: ['Ticket.id', 'Ticket.binId'] } : {}) }],
+    })],
+    ...(plan ? { plan: { operations: [{ operationId: 'event.ticketWasOpened', kind: 'do', basis: [], does: PLAN_TEXT, refuses: [], reads: [], writes: [] }], notes: [] } } : {}),
+  } as Parameters<typeof deriveBody>[5];
+}
+
+function renderedWith(sources: Parameters<typeof deriveBody>[5], writes: UsecaseAnswer['writes']): string {
+  const made = answer(writes);
+  const derived = deriveBody(102021, 'shelf', made, PORTS, INDEX, sources);
+  return renderUsecaseDef(102021, 'shelf', 'restockBin', 'The clerk restocks a bin.', NEEDS, made, derived, ['Ticket']).content;
+}
+
+const CREATE: UsecaseAnswer['writes'] = [{ port: 'TicketPort', function: 'create', fields: ['details.title'] }];
+
+void test('d1_556 s1: the def keeps what the plan and the L4 say a notice takes, each when there is one', () => {
+  const base = { name: 'ticketOpened', on: 'Ticket.create', entity: 'Ticket' };
+  const events = (carries: boolean, plan: boolean) => deriveBody(102021, 'shelf', answer(CREATE), PORTS, INDEX, noticeSources(carries, plan)).events;
+  assert.deepEqual(events(true, true), [{ ...base, publishes: PLAN_TEXT, carries: ['Ticket.id', 'Ticket.binId'] }]);
+  assert.deepEqual(events(false, true), [{ ...base, publishes: PLAN_TEXT }]);
+  assert.deepEqual(events(true, false), [{ ...base, carries: ['Ticket.id', 'Ticket.binId'] }]);
+});
+
+void test('d1_556 s1: with no plan and no carries, and with no notice, the def is byte for byte the same', () => {
+  assert.equal(renderedWith(noticeSources(false, false), CREATE), renderedWith(undefined, CREATE));
+  assert.equal(renderedWith(noticeSources(true, true), []), renderedWith(undefined, []));
+});
+
 const ROWS = `/** One ticket, with the bin it is in. */
 export interface TicketRow extends Ticket {
   bin: Bin;

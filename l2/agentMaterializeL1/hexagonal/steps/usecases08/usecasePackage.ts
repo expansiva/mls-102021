@@ -117,7 +117,8 @@ export interface StageUsecaseDef {
   access: Array<{ actor: string; how: string }>;
   gaps: Array<{ name: string; text: string }>;
   errors: Array<{ code: string; category: string; defaultTextEn: string; i18nKey?: string }>;
-  events: Array<{ name: string; on: string; entity: string }>;
+  /** `publishes` and `carries` say what the notice takes, when the plan or the L4 says it. */
+  events: Array<{ name: string; on: string; entity: string; publishes?: string; carries?: string[] }>;
   transaction: boolean;
   notGenerated?: boolean;
 }
@@ -294,6 +295,7 @@ export function stageUsecasePackage(input: StagePackageInput): string {
   const head = emitStageUsecaseFile(def, input.project, input.moduleName, `  ${BODY_MARK}`, '', usesMoney(def, input.l4ByEntity));
   // The interfaces are in the head; the JSON of the def does not repeat them.
   const { types: _types, ...json } = def;
+  const notices = noticeLines(def.events);
   const parts = [
     section('Use case', `${def.name}: ${def.description}\ntransaction: ${def.transaction ? 'write' : 'read'}`),
     section('Def', `\`\`\`json\n${JSON.stringify(json, null, 2)}\n\`\`\``),
@@ -302,10 +304,24 @@ export function stageUsecasePackage(input: StagePackageInput): string {
     section('Ports', (Object.entries(input.portsTs).map(([name, text]) => `## ${name}\n\`\`\`ts\n${text.trim()}\n\`\`\``).join('\n\n') || '(none)') + (callsVersioned(def, input.portsTs) ? `\n\n${STALE_VERSION_NOTE}` : '')),
     section('Types', Object.entries(input.domainTs).map(([name, text]) => `## ${name}\n\`\`\`ts\n${text.trim()}\n\`\`\``).join('\n\n') || '(none)'),
     section('Errors', input.errorsTs.trim() ? `\`\`\`ts\n${input.errorsTs.trim()}\n\`\`\`` : '(none)'),
+    ...(notices.length ? [section('Events', [...notices, NOTICE_LIMIT].join('\n'))] : []),
     section('Head of the file (written by the code; you write the JSDoc and the body)', `\`\`\`ts\n${head.trim()}\n\`\`\``),
     section('What you return', 'The tool `writeUsecase`: `body` (the JSDoc and the statements of the function), `helpers` (or an empty text) and `unexplained` (an empty list).'),
   ];
   return parts.join('\n\n');
+}
+
+const NOTICE_LIMIT = 'Leave every other optional field of the record out of the payload.';
+
+/** One line per notice the def says something about. A notice with neither part gets no line, so the limit does not reach it. */
+function noticeLines(events: StageUsecaseDef['events']): string[] {
+  return events.flatMap(event => {
+    const said = [
+      ...(event.carries?.length ? [`carries only ${event.carries.join(', ')}.`] : []),
+      ...(event.publishes ? [`Approved: "${event.publishes}"`] : []),
+    ];
+    return said.length ? [`- ${event.name}, after ${event.on}: ${said.join(' ')}`] : [];
+  });
 }
 
 /** d1_547 s5. The code of a stale write comes from the platform (`moduleDataRuntime.ts`). */

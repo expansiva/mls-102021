@@ -128,6 +128,10 @@ A descrição do módulo sai por código (d1_547): `moduleDescription` em `assem
 (`hexagonal/emitters/routeDescription.ts`, do contrato L2 e da ontologia L4). Entrada obrigatória em lista ou objeto
 aberto fica sem `describe`, e o relatório das rotas diz qual. O `usecases08` lê o def `v2` e o `v3`; outra versão para.
 
+No pacote do caso, a seção `Events` (d1_556) só existe quando algum aviso do def tem `publishes` ou `carries`: uma linha por
+aviso que tem, com o que ele leva e o texto aprovado, e uma linha fixa que manda deixar de fora os outros campos opcionais do
+registro. O tipo do aviso continua sendo o registro inteiro: o código não recusa campo a mais, e o obrigatório vai.
+
 As recusas saem na língua do módulo (d1_547 s4): a montagem lê `refusalText(<função do caso>, <código>)`; sem frase,
 sai o inglês do próprio erro. Código, status e `i18nKey` não mudam. `force` e `refresh` do módulo mantêm o arquivo; sem chamada e sem arquivo, ele sai em inglês, com o marcador;
 `{"target":"_<projeto>_/l1/<módulo>/layer_1_external/refusalMessages.ts"}` o refaz só quando a resposta traz todas as chaves (senão o arquivo fica e o relatório diz por quê).
