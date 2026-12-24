@@ -611,13 +611,18 @@ void test('an action taken out is in removed with the reason received', async ()
 
 void test('a failed operation is asked again, with its stored operation or as new without one', async () => {
   const failed = (id: string): PlanTask => ({ item: `operation:${id}`, do: 'change', why: 'x', failed: 'No filter.' });
-  revisedModule([], [failed(LIST), failed(RENEW)], OPERATIONS.filter(item => item.operationId !== RENEW));
+  revisedModule([RULE], [failed(LIST), failed(RENEW)], OPERATIONS.filter(item => item.operationId !== RENEW));
 
-  const ran = await runStep(REVISE, [[row(LIST), row(RENEW)]]);
+  const ran = await runStep(REVISE, [[row(LEND), row(LIST), row(RENEW)]]);
 
-  assert.deepEqual(asked(ran.calls[0]), [LIST, RENEW]);
-  assert.deepEqual(before(ran.calls[0]).map(item => item.answerId), [LIST]);
-  assert.deepEqual(roundOf(1).answered.sort(), [LIST, RENEW].sort());
+  assert.deepEqual(asked(ran.calls[0]), [LEND, LIST, RENEW]);
+  // LEND is reached and was not open; RENEW is open with no stored operation, so it goes as new.
+  assert.deepEqual(
+    (before(ran.calls[0]) as { answerId: string; previous?: object; open?: string }[])
+      .map(({ previous, ...item }) => ({ ...item, previous: !!previous })),
+    [{ answerId: LEND, previous: true }, { answerId: LIST, open: 'No filter.', previous: true }],
+  );
+  assert.deepEqual(roundOf(1).answered.sort(), [LEND, LIST, RENEW].sort());
 });
 
 void test('a failed operation whose call fails again is unanswered, so who closes the plan keeps it open', async () => {

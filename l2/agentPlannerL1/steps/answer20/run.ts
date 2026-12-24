@@ -68,8 +68,8 @@ export interface P1Revision {
   items: L4DiffItem[];
   /** Why the change reaches the answer of before to this action; null when it does not. */
   touched: (answer: PlanAnswer, action: P1Action) => string | null;
-  /** `answerId` left open by the conversation before. */
-  open: ReadonlySet<string>;
+  /** `answerId` left open by the conversation before, with what `failed` says of it. */
+  open: ReadonlyMap<string, string>;
 }
 
 export interface P1RoundResult {
@@ -150,6 +150,8 @@ interface Asked {
 interface AnsweredBefore {
   answerId: string;
   previous: PlanAnswer;
+  /** What `failed` says of it, when the conversation before left it open. */
+  open?: string;
 }
 
 /**
@@ -252,9 +254,11 @@ function askedOfRevision(input: P1AnswerInput, revision: P1Revision, actions: P1
     const prior = previous.get(answerId);
     if (changed.has(answerId) || !prior) {
       ids.push(answerId);
-    } else if (revision.open.has(answerId) || revision.touched(prior, action) !== null) {
+    } else {
+      const open = revision.open.get(answerId);
+      if (open === undefined && revision.touched(prior, action) === null) continue;
       ids.push(answerId);
-      before.push({ answerId, previous: prior });
+      before.push({ answerId, previous: prior, ...(open === undefined ? {} : { open }) });
     }
   }
   return { actions, ids, followUps: [], before };
@@ -487,7 +491,7 @@ function humanPrompt(input: P1AnswerInput, asked: Asked, draft: P1Draft): string
     if (sent.length) sections.push(`## previous\n\n${JSON.stringify(sent, null, 2)}\n`);
     const before = asked.before
       .filter(item => call.ids.includes(item.answerId))
-      .map(item => ({ answerId: item.answerId, previous: withoutOffers(item.previous) }));
+      .map(item => ({ ...item, previous: withoutOffers(item.previous) }));
     if (before.length) sections.push(`## answered before\n\n${JSON.stringify(before, null, 2)}\n`);
   }
   if (input.revision?.items.length) {

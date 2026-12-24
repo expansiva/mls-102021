@@ -141,11 +141,11 @@ async function readDefinitionAnswers(moduleName: string): Promise<PlanAnswer[]> 
  * place, so it goes to the places as it is, not through `planAnswerCites`, which reads `from` as a capability.
  */
 function revisionOf(items: L4DiffItem[], l4: L4PlanSources, tobe: TobeBackendFile | null): P1Revision {
-  const failed = new Set((tobe?.tasks ?? []).filter(task => task.failed).map(task => task.item));
   const prefix = planOperationItem('');
   return {
     items,
-    open: new Set([...failed].filter(item => item.startsWith(prefix)).map(item => item.slice(prefix.length))),
+    open: new Map((tobe?.tasks ?? []).flatMap(({ item, failed }): [string, string][] =>
+      failed && item.startsWith(prefix) ? [[item.slice(prefix.length), failed]] : [])),
     touched: (answer, action) => {
       const noScreen = NO_SCREEN.test(action.answerId);
       const cites = planAnswerCites(answer, noScreen ? [] : action.from);
