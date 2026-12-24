@@ -1,7 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/publish/runPublish.ts" enhancement="_blank"/>
 
 import type { ImproveContribution } from '/_102035_/l2/solution/improve/types.js';
-import { improveFileOf, writeRoundImprove } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import type { InventoryGrant } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import type { RoutePackage } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
 import { checkRouteAnswer } from '/_102021_/l2/agentDefsL1/steps/routeGate.js';
@@ -51,9 +50,8 @@ export interface PublishReport {
   heldGapReports?: Array<{ cause: string; routes: string[]; missing: string }>;
   /** Defs of an earlier generation that this one does not write, removed because they carry `generatedBy: agentDefsL1`. */
   removedStale?: string[];
-  improveError?: string;
-  /** Files this publish wrote outside `l1/<module>`. Absent when Improve was not written. */
-  outside?: string[];
+  /** How many suggestions of `improve` this publish did not write: `/publish` writes nothing in the L4. */
+  improveNotWritten: number;
 }
 
 interface CauseHit {
@@ -275,16 +273,6 @@ export async function publishModule(
   })) : [];
   const toImprove = holdGaps ? contributions.filter(item => !(item.cause ?? '').startsWith('l4Gap.')) : contributions;
   const readingConflicts = ambiguityConflicts(catalog.routes);
-  let improveError = '';
-  let outside: string[] | undefined;
-  if (toImprove.length) {
-    try {
-      await writeRoundImprove(project, moduleName, toImprove);
-      outside = [improveFileOf(moduleName)];
-    } catch (error) {
-      improveError = error instanceof Error ? error.message : String(error);
-    }
-  }
   const calls = await readCallLog(project, moduleName);
   const report: PublishReport = {
     generatedBy: 'agentDefsL1',
@@ -309,8 +297,7 @@ export async function publishModule(
     ...(readingConflicts.length ? { readingConflicts } : {}),
     ...(removedStale.length ? { removedStale } : {}),
     ...(holdGaps ? { heldGapReports } : {}),
-    ...(improveError ? { improveError } : {}),
-    ...(outside ? { outside } : {}),
+    improveNotWritten: toImprove.length,
   };
   await writeText(
     { project, level: 1, folder: `${moduleName}/pipeline/agentDefsL1`, shortName: 'report', extension: '.json' },

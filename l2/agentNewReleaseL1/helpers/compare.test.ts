@@ -672,6 +672,18 @@ function seedEqualPair(add: ReturnType<typeof installStor>['add']): { body: stri
   return { body, source };
 }
 
+test('d1_551 s3: the notebook at the root of the module is not compared as a def', async (t) => {
+  const stor = installStor();
+  t.after(() => stor.restore());
+  seedPlan(stor.add);
+  completeReport(stor.add);
+  seedEqualPair(stor.add);
+  stor.add(1, 'tarefas_old', 'improve', '.defs.ts', 'export const definition = { "notes": [] } as const;\n');
+  const result = await run();
+  assert.match(result, /usecase createTarefa: igual /);
+  assert.doesNotMatch(result, /improve\.defs\.ts/);
+});
+
 test('a failure halfway through the copies restores the module and then drops _old', async (t) => {
   let moduleWrites = 0;
   const stor = installStor({

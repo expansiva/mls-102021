@@ -260,7 +260,8 @@ function definitionOrNull(source: string): Record<string, unknown> | null {
 }
 
 function isDef(rel: string): boolean {
-  return rel.endsWith('.defs.ts') && !rel.startsWith('pipeline/') && !rel.startsWith('materialization/');
+  // `improve.defs.ts` at the root of the module is the notebook of the layer, not a def.
+  return rel.endsWith('.defs.ts') && rel !== 'improve.defs.ts' && !rel.startsWith('pipeline/') && !rel.startsWith('materialization/');
 }
 
 const MASTER_PROJECT = '102021';

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { improveNotesInfo } from '/_102035_/l2/solution/improve/notes.js';
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { runNewReleaseStages, type NewReleaseHooks } from '/_102021_/l2/agentDefsL1/steps/stages/newRelease.js';
@@ -609,7 +610,7 @@ test('d1_528 s2: a new rule that nobody cites redoes the case with a must note; 
     items: [{ changeId: 'rule:noLateLoan', kind: 'rule', op: 'added', entity: '', source: 'rules.defs.ts' }],
   })}\n`);
   const row = (id: string, where: string, importance: string) => ({ id, where, importance, producer: 'agentDefsL1', subject: 'lateLoan' });
-  seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline`, shortName: 'improveNotes', extension: '.json' }, `${JSON.stringify({
+  seed(host.files, improveNotesInfo(PROJECT, MODULE, 1), `${JSON.stringify({
     schemaVersion: '2026-12-22-improve-notes-v1',
     moduleName: MODULE,
     lastId: 3,

@@ -14,7 +14,8 @@ import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/bui
 import { renderD2ContractV2 } from '/_102020_/l2/helpers/contractV2/render.js';
 import { afterStageCases, beforeStageCases, CASES_COST_LIMIT, canonicalRedoCases, runCasesStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js';
 import { USECASE_SCHEMA, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
-import { IMPROVE_NOTES_SCHEMA_VERSION, type ImproveNote, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
+import { IMPROVE_NOTES_SCHEMA_VERSION, improveNotesInfo, readImproveNotes, type ImproveNote, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
+import { displayPath } from '/_102035_/l2/solution/fs.js';
 import { BACKEND_PLAN_SCHEMA_VERSION } from '/_102035_/l2/solution/plan/types.js';
 
 const PROJECT = 102099;
@@ -429,8 +430,8 @@ void test('d1_491 s5c: the stage writes bodies, the note, a not-generated case, 
   assert.equal(body.description, 'The clerk restocks a bin.');
   assert.equal(body.dependencies.some(item => item.endsWith('/ports/BinPort.defs.ts')), true);
   assert.equal(body.dependencies.some(item => item.endsWith('/access.defs.ts')), true);
-  assert.deepEqual(notebook(files).map(note => [note.producer, note.where, note.subject]), [['agentDefsL1', 'restock', 'shelfLimit']]);
-  assert.equal(Object.keys(files).some(key => key.endsWith('/improve.defs.ts')), false, 'stage 4 does not write Improve');
+  assert.deepEqual((await notebook()).map(note => [note.producer, note.where, note.subject]), [['agentDefsL1', 'restock', 'shelfLimit']]);
+  assert.equal(Object.values(files).some(file => file.level === 4 && file.shortName === 'improve'), false, 'stage 4 does not write Improve');
   assert.match(traceOf(accepted), /restock/u);
 
   const repair = await drive(nextStep(accepted), 'writeStageUsecase', refusedBody());
@@ -594,11 +595,10 @@ void test('d1_491 s6: the L4 revision copies under pipeline/ are not the L4 of n
   assert.equal(prompt.includes('ghost'), false);
 });
 
-const NOTEBOOK = { project: PROJECT, level: 1, folder: `${MODULE}/pipeline`, shortName: 'improveNotes', extension: '.json' };
+const NOTEBOOK = improveNotesInfo(PROJECT, MODULE, 1);
 
-function notebook(files: Record<string, StoredFile>): ImproveNote[] {
-  const file = files[fileKey(NOTEBOOK)];
-  return file ? (JSON.parse(file.content) as { notes: ImproveNote[] }).notes : [];
+async function notebook(): Promise<ImproveNote[]> {
+  return (await readImproveNotes(PROJECT, MODULE, 1))?.notes ?? [];
 }
 
 function note(subject: string, extra: Partial<ImproveNoteDraft> = {}): ImproveNoteDraft {
@@ -636,7 +636,7 @@ void test('d1_528 s2: the next case gets the note, a redo replaces only its own,
   ]));
   assert.match(traceOf(first), /notebook refused a note of restock: binOrder \(unknown importance\)/u);
   assert.deepEqual(reportFile(files).notes, ['notebook refused a note of restock: binOrder (unknown importance)']);
-  assert.deepEqual(notebook(files).map(row => [row.where, row.subject]), [['restock', 'shelfLimit']]);
+  assert.deepEqual((await notebook()).map(row => [row.where, row.subject]), [['restock', 'shelfLimit']]);
 
   const prompt = await humanPromptOf(nextStep(first));
   assert.match(prompt, /^notebook\nshelfLimit \| restock \| Nothing\. \| Decided shelfLimit\. \| must$/mu);
@@ -654,18 +654,18 @@ void test('d1_528 s2: the next case gets the note, a redo replaces only its own,
   assert.equal(reportFile(files).notes?.includes(conflict), true);
   assert.equal(reportFile(files).notes?.some(line => line.includes('auditOnly')), false);
 
-  const auditNotes = notebook(files).filter(row => row.where === 'audit');
+  const auditNotes = (await notebook()).filter(row => row.where === 'audit');
   const redo = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list', 'audit'], redo: ['restock'] });
   const redone = await drive(redo.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', answerWith([note('binCode')]));
   assert.equal(statusOf(redone), 'completed');
-  assert.deepEqual(notebook(files).filter(row => row.where === 'audit'), auditNotes, 'the notes of the other case stay, ids included');
-  assert.deepEqual(notebook(files).filter(row => row.where === 'restock').map(row => row.subject), ['binCode']);
+  assert.deepEqual((await notebook()).filter(row => row.where === 'audit'), auditNotes, 'the notes of the other case stay, ids included');
+  assert.deepEqual((await notebook()).filter(row => row.where === 'restock').map(row => row.subject), ['binCode']);
   assert.equal(reportFile(files).notes?.includes(conflict), false, 'a matter no longer repeated leaves the report');
 
   // A redone case that answers with no note ends with none.
   const again = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list', 'restock'], redo: ['audit'] });
   await drive(again.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', answerWith([]));
-  assert.deepEqual(notebook(files).map(row => row.where), ['restock']);
+  assert.deepEqual((await notebook()).map(row => row.where), ['restock']);
 });
 
 function seedCaseNotes(files: Record<string, StoredFile>, rows: Array<[where: string, subject: string]>): void {
@@ -696,14 +696,14 @@ void test('d1_528 r1: a redo that ends not generated keeps no old note', async (
   const dropped = await drive(nextStep(repair), 'writeStageUsecase', refusedBody());
   assert.equal(statusOf(dropped), 'completed');
   assert.equal(reportFile(files).notGenerated?.some(item => item.name === 'restock'), true);
-  assert.deepEqual(notebook(files).map(row => [row.where, row.subject]), [['audit', 'auditOld']]);
+  assert.deepEqual((await notebook()).map(row => [row.where, row.subject]), [['audit', 'auditOld']]);
 });
 
 void test('d1_528 r1: in a redo of two cases the first does not get the old note of the second, and gets the note of a third', async () => {
   const files = await seedRedoWorld();
   seedCaseNotes(files, [['restock', 'restockOld'], ['audit', 'auditOld'], ['keptCase', 'keptMatter']]);
   const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: ['list'], redo: ['restock', 'audit'] });
-  assert.deepEqual(notebook(files).map(row => row.where), ['keptCase']);
+  assert.deepEqual((await notebook()).map(row => row.where), ['keptCase']);
   assert.equal(JSON.parse(String(opened.modelStep?.prompt)).unit, 'restock');
   const prompt = await humanPromptOf(opened.modelStep as mls.msg.AIAgentStep);
   assert.match(prompt, /^notebook\nkeptMatter \| keptCase \| Nothing\. \| Decided keptMatter\. \| should$/mu);
@@ -722,7 +722,7 @@ void test('d1_528 s2: stage 4 from zero drops the notes of the use cases and kee
     notes: [row('n1', 'agentDefsL1', 'restock'), row('n2', 'agentDefsL1', 'goneCase'), row('n3', 'agentDefsL1', 'table:Bin'), row('n4', 'otherAgent', 'restock')],
   })}\n`);
   await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
-  assert.deepEqual(notebook(files).map(item => item.id), ['n3', 'n4']);
+  assert.deepEqual((await notebook()).map(item => item.id), ['n3', 'n4']);
 });
 
 void test('d1_528 s2: a notebook that cannot be read or written fails the step with the message', async () => {
@@ -735,7 +735,7 @@ void test('d1_528 s2: a notebook that cannot be read or written fails the step w
   seed(files, NOTEBOOK, 'not json');
   const before = await beforeStageCases(context(), parentOf(context()), step, 1);
   assert.equal(statusOf(before), 'failed');
-  assert.match(traceOf(before), /notes file is unreadable: l1\/shelf\/pipeline\/improveNotes\.json/u);
+  assert.match(traceOf(before), new RegExp(`notes file is unreadable: ${displayPath(NOTEBOOK).replace(/\./gu, '\\.')}`, 'u'));
   const after = await afterStageCases(context(), parentOf(context()), withAnswer(step, 'writeStageUsecase', answerWith([])), 2);
   assert.equal(statusOf(after), 'failed');
   assert.match(traceOf(after), /notes file is unreadable/u);

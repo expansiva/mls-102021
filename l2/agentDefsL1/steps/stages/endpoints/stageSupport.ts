@@ -367,7 +367,8 @@ export async function readStageFiles(project: number, moduleName: string): Promi
   const found: StageUsecaseSourceFile[] = [];
   for (const file of levelFiles(project, 1, moduleName)) {
     const rel = relative(moduleName, file);
-    if (!rel.endsWith('.defs.ts')) continue;
+    // `improve.defs.ts` at the root of the module is the notebook of the layer, not a def.
+    if (!rel.endsWith('.defs.ts') || rel === 'improve.defs.ts') continue;
     found.push({ path: `l1/${moduleName}/${rel}`, text: await readText(file) });
   }
   found.sort((a, b) => a.path.localeCompare(b.path, 'en'));

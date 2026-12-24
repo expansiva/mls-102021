@@ -13,9 +13,6 @@ import { BACKEND_PLAN_SCHEMA_VERSION, TOBE_PLAN_SCHEMA_VERSION } from '/_102035_
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import { ENDPOINT_COST_LIMIT, joinStageEndpoints, runEndpointsStage3 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
-import { recordModuleGaps, useImproveReader, useImproveWriter, useRevisionReader } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
-import { emptyImproveArtifact, improveSuggestionIdForReport } from '/_102035_/l2/solution/improve/model.js';
-import type { ImproveArtifact, ImproveContribution, ImprovePriority } from '/_102035_/l2/solution/improve/types.js';
 
 const PROJECT = 102099;
 const MODULE = 'shelf';
@@ -673,53 +670,6 @@ export interface BinsContracts {
     const pack = JSON.parse((ready[0] as { humanPrompt?: string }).humanPrompt ?? '') as { access: unknown; slices: unknown[] };
     assert.equal(pack.slices.length, parts, id);
     assert.deepEqual(pack.access, expected, id);
-  }
-});
-
-function gapArtifact(requirement: string, priority: ImprovePriority, baseRevision: string): ImproveArtifact {
-  const artifact = emptyImproveArtifact(MODULE);
-  const id = `rep-${requirement}`;
-  artifact.reports.push({
-    id, moduleName: MODULE, requirement, target: requirement, cause: requirement, source: [],
-    title: requirement, motivation: requirement, firstSeenAt: 't', lastSeenAt: 't', baseRevision,
-    evidenceRefs: [], verificationStatus: 'verified', classification: 'moduleGap',
-  });
-  artifact.suggestions.push({
-    id: improveSuggestionIdForReport(id), reportIds: [id], priority, title: requirement, motivation: requirement,
-    proposedChange: requirement, status: 'proposed', baseRevision,
-  });
-  return artifact;
-}
-
-test('d1_528 s3: recordModuleGaps, now in improveReport, keeps the stored priority and returns the reason of a failure', async () => {
-  useRevisionReader(async () => 'base-bbbb');
-  useImproveReader(async () => gapArtifact('l4Gap.tint', 'must', 'base-aaaa'));
-  const rows: ImproveContribution[] = [];
-  useImproveWriter(async (_project, _module, contributions) => { rows.push(...contributions); });
-  const input = {
-    project: PROJECT,
-    module: MODULE,
-    gaps: [
-      { name: 'l4Gap.tint', text: 'tint', evidenceRefs: ['desk.alpha'] },
-      { name: 'l4Gap.fresh', text: 'fresh', evidenceRefs: ['desk.alpha'] },
-    ],
-  };
-  try {
-    assert.equal(await recordModuleGaps(input), undefined);
-    assert.equal(rows.find(row => row.requirement === 'l4Gap.tint')?.priority, 'must');
-    assert.equal(rows.find(row => row.requirement === 'l4Gap.fresh')?.priority, 'should');
-    assert.equal(rows[0]?.classification, 'moduleGap');
-    assert.equal(rows[0]?.verificationStatus, 'verified');
-    assert.deepEqual(rows[0]?.source?.evidenceRefs, ['desk.alpha']);
-
-    useImproveWriter(async () => { throw new Error('disk full'); });
-    assert.equal(await recordModuleGaps(input), 'disk full');
-    useRevisionReader(async () => '');
-    assert.equal(await recordModuleGaps(input), 'the current L4 revision is empty');
-  } finally {
-    useRevisionReader(null);
-    useImproveReader(null);
-    useImproveWriter(null);
   }
 });
 

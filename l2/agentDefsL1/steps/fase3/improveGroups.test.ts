@@ -6,7 +6,6 @@ import test from 'node:test';
 import { validateL1Endpoint } from '/_102021_/l2/helpers/l1Defs/l1DefsValidate.js';
 import { L1_DEFS_SCHEMA_VERSION, type L1Gap } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import { generationUnfinishedOf, groupGaps, groupOf, isContractName, missingDefinitionOf, proposedChangeOf, readingCauseOf } from '/_102021_/l2/agentDefsL1/steps/fase3/improveGroups.js';
-import { contributionsOf } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { l4NamesFrom } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
 import { stampGapCause } from '/_102021_/l2/agentDefsL1/steps/stages/shared/needs.js';
 
@@ -103,24 +102,6 @@ void test('d1_475 s6b: l2Contract only when every name is of the paging envelope
   assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculoAlemKmProximaPreventiva', 'page'] }, leaves).cause, 'l4Gap.veiculoAlemKmProximaPreventiva');
   assert.equal(stampGapCause({ what: 'x', basedOn: ['veiculos', 'page'] }).cause, 'l4Gap.veiculos', 'with no output leaf the root is not known');
   assert.equal(isContractName('input.page', []), true);
-});
-
-void test('d1_475 s5: the suggestions are one per group of the L4 with priority must, one per reading, none for the contract', () => {
-  const groups = groupGaps([
-    { route: 'm.a.one', gap: gap('lacks the km', ['ruleA']) },
-    { route: 'm.a.one', gap: gap('contract', ['veiculos'], 'l2Contract.veiculos') },
-  ], kinds);
-  const list = contributionsOf('m', groups, [
-    { route: 'm.a.one', needs: [{ interpretations: [{ reading: 'latest wins', basedOn: ['SomePort.read', 'ruleA'], cause: 'ambiguity.SomePort.read' }] }] },
-    { route: 'm.b.two', needs: [{ interpretations: [{ reading: 'latest wins', basedOn: ['ruleA'], cause: 'ambiguity.ruleA' }, { reading: 'a port only', basedOn: ['SomePort.read'], cause: 'ambiguity.SomePort.read' }] }] },
-  ], kinds, 'rev-1', '2026-12-15T00:00:00.000Z');
-  assert.deepEqual(list.map(item => [item.cause, item.priority ?? '-', item.classification, item.baseRevision]), [
-    ['l4Gap.ruleA', 'must', 'moduleGap', 'rev-1'],
-    ['ambiguity.ruleA', '-', 'unclassified', 'rev-1'],
-  ]);
-  assert.deepEqual(list[1].source?.evidenceRefs, ['m.a.one', 'm.b.two']);
-  assert.equal(list[1].motivation, 'latest wins');
-  assert.equal(list.length, 2, 'the reading that cites only a port goes to no suggestion');
 });
 
 void test('d1_475 s6b: the cause of a reading in the Improve is the first name of its basedOn that the L4 has', () => {

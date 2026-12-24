@@ -240,6 +240,23 @@ void test('describeEffort lê defs de persistência sob l1 e ignora pipeline', a
   }
 });
 
+void test('d1_551 s3: the notebook at the root of the module does not count as a file of the layer', async () => {
+  const notebook = { project: 102047, level: 1, folder: 'shelf', shortName: 'improve', extension: '.defs.ts', getContent: async () => 'export const definition = {} as const;' };
+  const previous = (globalThis as { mls?: unknown }).mls;
+  (globalThis as { mls?: unknown }).mls = { actualProject: 102047, stor: { files: { notebook } } };
+  const logged: unknown[][] = [];
+  const info = mock.method(console, 'info', (...args: unknown[]) => {
+    logged.push(args);
+  });
+  try {
+    await describeEffort(input(rule('noLateLoan'), 'shelf'));
+    assert.deepEqual(logged, [['rule:noLateLoan', 'nada gerado nesta camada']]);
+  } finally {
+    info.mock.restore();
+    (globalThis as { mls?: unknown }).mls = previous;
+  }
+});
+
 void test('describeEffort sem arquivo na camada devolve computed vazio', async () => {
   const previous = (globalThis as { mls?: unknown }).mls;
   (globalThis as { mls?: unknown }).mls = { actualProject: 102047, stor: { files: {} } };

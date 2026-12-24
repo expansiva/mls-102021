@@ -7,7 +7,6 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import type { RoutePackage } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
-import { useImproveWriter } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
 import { applyCatalog, improveContributions, publishModule, type PublishRoute } from '/_102021_/l2/agentDefsL1/steps/publish/runPublish.js';
 
 const TARGET = fileURLToPath(new URL('../../fixtures/manutencaoFrota/target/', import.meta.url));
@@ -136,36 +135,22 @@ test('writing the target yields the 15 files', async () => {
   const ambiguities = report.improve.filter(item => item.cause.startsWith('ambiguity.'));
   assert.equal(ambiguities.length, 4);
   assert.ok(ambiguities.every(item => item.classification === 'unclassified' && item.priority === undefined));
-  const improve = studio.files[fileKey({ project: PROJECT, level: 4, folder: MODULE, shortName: 'improve', extension: '.defs.ts' })];
-  assert.ok(improve);
-  assert.match(improve.content, /moduleGap/);
-  assert.match(improve.content, /"priority": "should"/u);
-  assert.equal(improve.content.includes('"classification": "moduleGap"') && ambiguities.every(item => !improve.content.includes(`"cause": "${item.cause}"`) || improve.content.includes('"classification": "unclassified"')), true);
-  for (const item of ambiguities) {
-    const causeAt = improve.content.indexOf(`"cause": "${item.cause}"`);
-    assert.ok(causeAt >= 0, item.cause);
-    const window = improve.content.slice(Math.max(0, causeAt - 400), causeAt + 200);
-    assert.equal(window.includes('moduleGap'), false);
-    assert.equal(window.includes('"priority"'), false);
-  }
+  assert.equal(studio.files[fileKey({ project: PROJECT, level: 4, folder: MODULE, shortName: 'improve', extension: '.defs.ts' })], undefined);
   assert.equal(report.blindPoints.length, 1);
   assert.ok(report.ports.length > 0);
-  assert.deepEqual(report.outside, [`l4/${MODULE}/improve.defs.ts`]);
+  assert.equal(report.improveNotWritten, report.improve.length);
 });
 
-test('d1_510 s3: Improve written names the file outside l1; a thrown writer and an empty publish do not', async () => {
-  installStudio();
+test('d1_551 s3: /publish writes no suggestion in the L4 and says how many it did not write', async () => {
+  const studio = installStudio();
   const empty = await publishModule(PROJECT, MODULE, []);
-  assert.equal(empty.improve.length, 0);
-  assert.equal(empty.outside, undefined);
-  useImproveWriter(async () => { throw new Error('disk full'); });
-  try {
-    const refused = await publishModule(PROJECT, MODULE, targetRoutes());
-    assert.equal(refused.outside, undefined);
-    assert.match(refused.improveError ?? '', /disk full/u);
-  } finally {
-    useImproveWriter(null);
-  }
+  assert.equal(empty.improveNotWritten, 0);
+  const before = 'export const definition = { "reports": [] } as const;\n';
+  seed(studio.files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'improve', extension: '.defs.ts' }, before);
+  const report = await publishModule(PROJECT, MODULE, targetRoutes());
+  assert.ok(report.improve.length > 0);
+  assert.equal(report.improveNotWritten, report.improve.length);
+  assert.equal(studio.files[fileKey({ project: PROJECT, level: 4, folder: MODULE, shortName: 'improve', extension: '.defs.ts' })]?.content, before);
 });
 
 test('an existing file without generatedBy is refused and stays intact', async () => {

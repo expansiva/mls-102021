@@ -514,7 +514,8 @@ async function v1Mark(project: number, moduleName: string): Promise<string | und
   for (const file of moduleFiles(project, moduleName)) {
     const folder = String(file.folder ?? '');
     if (folder === prefix || folder.startsWith(`${prefix}/`)) return V1_CONTROLLERS;
-    if (file.extension !== '.defs.ts') continue;
+    // `improve.defs.ts` at the root of the module is the notebook of the layer, not a def.
+    if (file.extension !== '.defs.ts' || (folder === moduleName && file.shortName === 'improve')) continue;
     const text = await readText(file);
     if (/"artifactType"\s*:\s*"usecase"/u.test(text)) return 'artifactType "usecase"';
   }

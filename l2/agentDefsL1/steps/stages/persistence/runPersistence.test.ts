@@ -7,7 +7,7 @@ import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/bui
 import { buildStagePorts } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import { executeStage, sha256Hex, type StageRecord, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { assertPersistenceGate, newRequiredColumnGaps, requiredColumnNote, requiredColumnSubject, runPersistenceStage5, type RequiredColumn } from '/_102021_/l2/agentDefsL1/steps/stages/persistence/runPersistence.js';
-import { replaceImproveNotes, type ImproveNote } from '/_102035_/l2/solution/improve/notes.js';
+import { improveNotesInfo, readImproveNotes, replaceImproveNotes, type ImproveNote } from '/_102035_/l2/solution/improve/notes.js';
 
 const PROJECT = 102099;
 const MODULE = 'desk';
@@ -314,7 +314,7 @@ void test('d1_512 g1b: a new required column without a default is a gap only on 
   assert.match(requiredColumnSubject('Ticket', 'plate'), /^[a-z][A-Za-z0-9]*$/u);
 });
 
-const NOTEBOOK = { project: PROJECT, level: 1, folder: `${MODULE}/pipeline`, shortName: 'improveNotes', extension: '.json' };
+const NOTEBOOK = improveNotesInfo(PROJECT, MODULE, 1);
 
 /** The rest of the L4: the notebook stamps each note with the release id, which reads every indexed artifact. */
 function seedRelease(files: Record<string, StoredFile>, entities: readonly string[] = ['Agent', 'Ticket']): void {
@@ -356,9 +356,8 @@ async function seedNewColumn(): Promise<{ files: Record<string, StoredFile>; tic
   return { files, ticket };
 }
 
-function notebook(files: Record<string, StoredFile>): ImproveNote[] {
-  const file = files[fileKey(NOTEBOOK)];
-  return file ? (JSON.parse(file.content) as { notes: ImproveNote[] }).notes : [];
+async function notebook(): Promise<ImproveNote[]> {
+  return (await readImproveNotes(PROJECT, MODULE, 1))?.notes ?? [];
 }
 
 void test('d1_528 s3: stage 5 writes the new required column in the notebook, and a rerun with no new column keeps the note', async () => {
@@ -368,8 +367,8 @@ void test('d1_528 s3: stage 5 writes the new required column in the notebook, an
   const text = requiredColumnNote('Ticket', 'plate');
   assert.deepEqual(withGap.notes, [text]);
   assert.equal(withGap.outside, undefined);
-  assert.equal(Object.values(files).some(file => file.shortName === 'improve'), false, 'no Improve file');
-  const written = notebook(files);
+  assert.equal(Object.values(files).some(file => file.level === 4 && file.shortName === 'improve'), false, 'no Improve file');
+  const written = (await notebook());
   assert.equal(written.length, 1);
   const { id, at, l4Revision, ...note } = written[0];
   assert.ok(id && at && l4Revision);
@@ -389,11 +388,11 @@ void test('d1_528 s3: stage 5 writes the new required column in the notebook, an
   seedStage(files, withGap.files);
   const again = await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
   assert.equal(again.notes, undefined);
-  assert.deepEqual(notebook(files), written);
+  assert.deepEqual((await notebook()), written);
 
   ticket.content = ticket.content.replace('"plate": {', '"color": { "type": "string", "required": true }, "plate": {');
   await runPersistenceStage5({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
-  assert.deepEqual(notebook(files).map(row => row.where), ['table:Ticket.plate', 'table:Ticket.color']);
+  assert.deepEqual((await notebook()).map(row => row.where), ['table:Ticket.plate', 'table:Ticket.color']);
 
   const clean = installStudio();
   seedModule(clean, null);
@@ -434,14 +433,14 @@ void test('d1_528 s3 r1: stage 5 removes the note of a column that no longer sto
     assert.ok(file.content.includes(from), from);
     file.content = file.content.replace(from, to);
   };
-  const wheres = () => notebook(files).map(row => `${row.producer} ${row.where}`);
+  const wheres = async () => (await notebook()).map(row => `${row.producer} ${row.where}`);
   await run();
 
   change('Ticket', '"title":', '"plate": { "type": "string", "required": true }, "title":');
   change('Visit', '"label":', '"place": { "type": "string", "required": true }, "label":');
   await run();
-  assert.deepEqual(wheres(), ['agentDefsL1 table:Ticket.plate', 'agentDefsL1 table:Visit.place']);
-  const visit = notebook(files)[1];
+  assert.deepEqual(await wheres(), ['agentDefsL1 table:Ticket.plate', 'agentDefsL1 table:Visit.place']);
+  const visit = (await notebook())[1];
 
   const stored = files[fileKey(NOTEBOOK)];
   stored.status = 'untouched';
@@ -450,18 +449,18 @@ void test('d1_528 s3 r1: stage 5 removes the note of a column that no longer sto
 
   change('Ticket', '"plate": { "type": "string", "required": true }', '"plate": { "type": "string", "required": true, "default": "none" }');
   await run();
-  assert.deepEqual(notebook(files), [visit]);
+  assert.deepEqual((await notebook()), [visit]);
 
   change('Visit', '"place": { "type": "string", "required": true }', '"place": { "type": "string", "required": false }');
   await run();
-  assert.deepEqual(notebook(files), []);
+  assert.deepEqual((await notebook()), []);
 
   const draft = { subject: 'kept', l4Names: [], l4Says: '', decided: 'kept', ifWrong: '', l4ShouldSay: '', importance: 'should' as const };
   const gone = [{ where: 'table:Ticket.removed', notes: [draft] }, { where: 'table:Removed.code', notes: [draft] }];
   await replaceImproveNotes(PROJECT, MODULE, 1, { producer: 'agentDefsL1', units: [...gone, { where: 'listTickets', notes: [draft] }] });
   await replaceImproveNotes(PROJECT, MODULE, 1, { producer: 'otherAgent', units: gone });
   await run();
-  assert.deepEqual(wheres(), ['agentDefsL1 listTickets', 'otherAgent table:Ticket.removed', 'otherAgent table:Removed.code']);
+  assert.deepEqual(await wheres(), ['agentDefsL1 listTickets', 'otherAgent table:Ticket.removed', 'otherAgent table:Removed.code']);
 });
 
 void test('d1_514 m0 a: a stale stage 5 rerun on a disk equal to its output keeps every def and records them all', async () => {

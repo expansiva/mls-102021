@@ -76,6 +76,9 @@ arquivo órfão.
 - **Seeds** — `hexagonal/steps/seeds11`: uma chamada do modelo por tabela que ainda não está em `seeds.ts`.
   Tabela já coberta, ou já `accepted`, fica. Tabela cuja chave estrangeira não tem linha aceita espera.
   A seed MDM é código (`writeMdmSeed`), antes das chamadas. O join grava `seeds.ts`.
+  Coluna obrigatória do L4 sem valor para os registros iniciais vira uma anotação no caderno do L1
+  (`producer: agentMaterializeL1`, `where: seed:<coluna>`); a anotação da coluna que deixou de faltar sai.
+  Nada é escrito na lista do Improve do L4.
 - **Registro no `l5`** — `register70` chama `hexagonal/steps/endpoints07/registerHexagonal.ts`. A página em
   `http_controllers` é o controller, uma tabela é tabela, a montagem (`assembly.ts`, escrito pelo
   `endpoints07`) é a raiz de composição. A página de rotas em si é do `routes10`. Só uma rodada do módulo

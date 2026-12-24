@@ -7,7 +7,7 @@ import { stepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/step
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { askUnit, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
-import { recordModuleGaps } from '/_102021_/l2/agentDefsL1/steps/fase3/improveReport.js';
+import { readImproveNotes, replaceImproveNotes, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 import { mdmSources, planMdmSeed } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/seeds11/mdmRecords.js';
 import { actorMdmSeedRows, l4ActorsOf } from '/_102021_/l2/agentMaterializeL1/helpers/mdmSeedRows.js';
 
@@ -462,25 +462,51 @@ export async function writeMdmSeed(io: EndpointsIo, project: number, moduleName:
   return report;
 }
 
-async function recordL4SeedGaps(project: number, moduleName: string, gaps: readonly { table: string; column: string; mdmId: string; origin: 'l4' | 'platform' }[]): Promise<string> {
-  const l4 = gaps.filter(gap => gap.origin === 'l4');
-  if (l4.length === 0) return '';
-  const byColumn = new Map<string, typeof l4>();
-  for (const gap of l4) {
-    const list = byColumn.get(gap.column) ?? [];
-    list.push(gap);
-    byColumn.set(gap.column, list);
+const NOTES_PRODUCER = 'agentMaterializeL1';
+const NOTES_LAYER = 1;
+const SEED_WHERE = 'seed:';
+
+type SeedGap = { table: string; column: string; mdmId: string; origin: 'l4' | 'platform' };
+
+/** The L1 notebook note of a required column the first records have no value for. */
+function seedColumnDraft(column: string, tables: readonly string[]): ImproveNoteDraft {
+  return {
+    subject: `first records: ${column}`,
+    l4Names: [],
+    l4Says: 'The column is required and has no default, and the first records have no value for it.',
+    decided: `The first records without ${column} were not created: ${tables.join(', ')}.`,
+    ifWrong: 'The module starts without these records.',
+    l4ShouldSay: `A value for ${column} in the first records, or that it is not required.`,
+    importance: 'should',
+  };
+}
+
+/**
+ * One note of the L1 notebook per column of the L4 left without a value, and the note of a column that no longer is missing leaves.
+ * A note that would say the same is not written again. A failure is the returned text; the caller goes on.
+ */
+async function recordL4SeedGaps(project: number, moduleName: string, gaps: readonly SeedGap[]): Promise<string> {
+  const tables = new Map<string, Set<string>>();
+  for (const gap of gaps) {
+    if (gap.origin !== 'l4') continue;
+    tables.set(gap.column, (tables.get(gap.column) ?? new Set<string>()).add(gap.table));
   }
-  const reason = await recordModuleGaps({
-    project,
-    module: moduleName,
-    gaps: [...byColumn].map(([column, items]) => ({
-      name: `l4Gap.mdmSeed${column.charAt(0).toUpperCase()}${column.slice(1)}`,
-      text: items.map(gap => `${gap.table} ${gap.column} ${gap.mdmId}: NOT NULL column has no value and no default; the row was not seeded.`).join('\n'),
-      evidenceRefs: items.map(gap => gap.table),
-    })),
-  });
-  return reason ? `Improve was not written: ${reason}` : '';
+  const open = new Map([...tables].map(([column, names]) => [`${SEED_WHERE}${column}`, seedColumnDraft(column, [...names].sort())]));
+  try {
+    const stored = (await readImproveNotes(project, moduleName, NOTES_LAYER))?.notes ?? [];
+    const mine = new Map(stored
+      .filter(note => note.producer === NOTES_PRODUCER && note.where.startsWith(SEED_WHERE))
+      .map(note => [note.where, note.decided]));
+    const units = [
+      ...[...mine.keys()].filter(where => !open.has(where)).map(where => ({ where, notes: [] })),
+      ...[...open].filter(([where, draft]) => mine.get(where) !== draft.decided).map(([where, draft]) => ({ where, origin: 'code' as const, notes: [draft] })),
+    ];
+    if (units.length === 0) return '';
+    const result = await replaceImproveNotes(project, moduleName, NOTES_LAYER, { producer: NOTES_PRODUCER, units });
+    return result.refused.map(item => `notebook refused a note of ${item.where}: ${item.note.subject} (${item.reason})`).join('\n');
+  } catch (error) {
+    return `the notebook was not updated for the first records of ${moduleName}: ${error instanceof Error ? error.message : String(error)}`;
+  }
 }
 
 export async function promptAlias(io: EndpointsIo, moduleName: string, tableId: string): Promise<'code' | 'reasoning'> {

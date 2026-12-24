@@ -471,13 +471,13 @@ test('d1_469 s5a: /publish writes the defs from accepted routes, holds l4Gap, an
   const report = JSON.parse(host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'report', extension: '.json' })].content) as {
     heldGapReports: Array<{ cause: string }>;
     improve: Array<{ cause: string }>;
+    improveNotWritten: number;
   };
   assert.ok(report.heldGapReports.some(item => item.cause === 'l4Gap.situacaoDoPlano'));
   assert.equal(report.improve.some(item => item.cause.startsWith('l4Gap.')), false);
-  const improve = Object.values(host.files).find(file => file.level === 4 && file.shortName === 'improve');
-  assert.ok(improve, 'ambiguity causes still go to Improve');
-  assert.equal(improve.content.includes('l4Gap.'), false);
-  assert.equal(improve.content.includes('moduleGap'), false);
+  assert.ok(report.improve.length > 0);
+  assert.equal(report.improveNotWritten, report.improve.length);
+  assert.equal(Object.values(host.files).some(file => file.level === 4 && file.shortName === 'improve'), false, '/publish writes nothing in the L4 list');
 
   const extra = `@@agentDefsL1 ${MODULE} /publish extra`;
   const refused = await agent.beforePromptImplicit!(meta(), context(extra), extra);

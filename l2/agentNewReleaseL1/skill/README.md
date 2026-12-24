@@ -20,6 +20,8 @@ O ajuste do plano (o "postprocess") corre antes de qualquer arquivo mudar de lug
 
 **`/compare`** lê o `report.json` do agentDefsL1. Com o relatório de hoje a porta não abre, então não chega a comparar os defs: restaura o módulo e o plano e apaga `_old` (`helpers/compare.ts`, `helpers/undo.ts`). A comparação dos `*.defs.ts` e o apagar de `_old` no sucesso só correm se `outcome` e `defsStatus` estiverem `complete`.
 
+O `improve.defs.ts` da raiz do módulo é o caderno da camada, não um def: o `/compare` não o compara.
+
 ## 2. Conceitos
 
 - **`igual`** — o def novo, sem o `doc` e sem o `status` do envelope, é o mesmo que o de `_old` (`helpers/compare.ts`). **Não é** “o texto do arquivo é idêntico”. O def, o `.ts` ao lado, o `.test.ts` do controller e o recibo dessa unidade voltam de `_old`, byte a byte. O código decide; o modelo não lê.

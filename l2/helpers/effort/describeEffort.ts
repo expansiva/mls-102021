@@ -1379,6 +1379,11 @@ function contractPageId(file: StorFile, moduleName: string): string | null {
   return file.shortName;
 }
 
+/** `improve.defs.ts` at the root of the module is the notebook of the layer, not a def. */
+function isLayerNotebook(file: StorFile, moduleName: string): boolean {
+  return String(file.folder || '') === moduleName && file.shortName === 'improve' && file.extension === '.defs.ts';
+}
+
 /** Same project filter as `productPath`, any extension. */
 function moduleFileInLayer(file: StorFile, moduleName: string): boolean {
   const appProject = typeof mls.actualProject === 'number' ? mls.actualProject : Number.NaN;
@@ -1387,6 +1392,7 @@ function moduleFileInLayer(file: StorFile, moduleName: string): boolean {
   const folder = String(file.folder || '');
   const prefix = `${moduleName}/`;
   if (folder !== moduleName && !folder.startsWith(prefix)) return false;
+  if (isLayerNotebook(file, moduleName)) return false;
   const parts = folder.split('/');
   return !parts.includes('pipeline') && !parts.includes('materialization');
 }
@@ -1406,6 +1412,7 @@ function productPath(file: StorFile, moduleName: string, extension: '.defs.ts' |
   const folder = String(file.folder || '');
   const prefix = `${moduleName}/`;
   if (folder !== moduleName && !folder.startsWith(prefix)) return null;
+  if (isLayerNotebook(file, moduleName)) return null;
   const parts = folder.split('/');
   if (parts.includes('pipeline') || parts.includes('materialization')) return null;
   return `l1/${folder}/${file.shortName}${extension}`;
