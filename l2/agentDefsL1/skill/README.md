@@ -89,6 +89,11 @@ O caminho em vigor é `/rebuild` e `/stage`. O agente escreve os defs de um mód
 
 **Fim:** quando um `/stage` comum (não o `newRelease`) deixa as etapas 1 a 6 gravadas, sem `complete: false` nem `stale`, sem `notGenerated` no `stage4.json` e sem passo de modelo, ele apaga os arquivos de `pipeline/agentDefsL1/` (`stages.json` por último) e, onde o host sabe, as pastas vazias; o caderno fica. A mensagem final traz, por etapa, o número de arquivos e as `notes`. Depois disso, `/stage <m> <n>` responde `nothing to do` (há a montagem e não há `stages.json`) e não grava nada; `reopen`, `redo` e `newRelease` recusam antes de gravar (`the defs of <m> are finished and their stage record is gone; /rebuild starts over`), até a d1_553.
 
+**Portas de cadastro (etapa 2), o que não é um para um com o catálogo** (`steps/stages/shared/buildPort.ts`):
+
+- `edit.moduleNamespace` dá também `assign_role(mdmId, fields)` quando a entidade é papel com `roleTag`, o módulo tem campo próprio gravável e ela não declara nenhuma `register.*`. A pessoa é escolhida entre as que existem, e é essa função que dá o papel. `fields` leva os campos do módulo, obrigatório o que o L4 marca `required`.
+- `link_contact` leva `contactType` opcional, com `Phone` quando não vem; as opções são as do canal de contato da plataforma. O tipo não se deduz do valor.
+
 A etapa seguinte só começa com a anterior gravada e completa, e com o hash dos arquivos anteriores igual ao do disco. Rodar de novo uma etapa que não é a última exige `reopen`, salvo `redo`.
 
 ## 4. O que não faz, e de quem é

@@ -268,14 +268,15 @@ test('the eleven modules close declared = functions + reasons', () => {
         if (gap.missing === 'platformFields') unnamedPlatform.push(`${moduleName}.${gap.entityId}`);
       }
       const names = [
-        ...port.data.functions.map(item => item.capability),
+        // `assign_role` is the second function of one declared capability (d1_559).
+        ...port.data.functions.filter(item => item.function !== 'assign_role').map(item => item.capability),
         ...port.data.notImplemented.map(item => item.capability),
       ];
       const declaredIds = Object.keys((entity.capabilities ?? {}) as Record<string, unknown>);
       assert.deepEqual(names.sort(), [...declaredIds].sort(), `${moduleName}.${entity.entityId}`);
       assert.equal(new Set(names).size, names.length, `${moduleName}.${entity.entityId}`);
       declared += names.length;
-      functions += port.data.functions.length;
+      functions += port.data.functions.filter(item => item.function !== 'assign_role').length;
       for (const gap of port.data.notImplemented) {
         byReason[gap.reason] = (byReason[gap.reason] ?? 0) + 1;
         if (gap.reason === 'platformNotReady') notReadyById[gap.capability] = (notReadyById[gap.capability] ?? 0) + 1;
@@ -1027,4 +1028,69 @@ test('d1_500 s4: a namespace list or object is one model-typed property, and a m
     writeFields: ['details.ledger.absent'],
   });
   assert.deepEqual(absent.genericSignatures.map(item => item.missing), ['namespace:absent']);
+});
+
+test('d1_559 s1: a role with its own field and no register gives the role by assign_role, and link_contact takes the type', () => {
+  const role = (capabilities: Record<string, string>, extra: Record<string, unknown> = {}) => ({
+    entityId: 'Keeper',
+    kind: 'role',
+    subtype: 'Person',
+    roleTag: 'harbor.Keeper',
+    capabilities,
+    record: {
+      fields: {
+        details: {
+          type: 'object',
+          fields: {
+            harbor: {
+              type: 'object',
+              fields: {
+                grade: { type: 'string', required: true },
+                note: { type: 'string' },
+                shifts: { type: 'object', collection: true, fields: { day: { type: 'date' } } },
+                score: { type: 'number', derived: true },
+              },
+            },
+          },
+        },
+      },
+    },
+    ...extra,
+  });
+  const edit = { 'edit.moduleNamespace': 'Gives the role and changes the grade.' };
+  const built = assemblePort('harbor', role(edit));
+  const [namespace, assign] = built.port.data.functions;
+  assert.equal(built.port.data.functions.length, 2);
+  assert.equal(namespace?.function, 'edit_moduleNamespace');
+  assert.deepEqual(assign, {
+    capability: 'edit.moduleNamespace',
+    function: 'assign_role',
+    description: 'Gives the role to a person that already exists, with the fields of the module · entity.attachRole(mdmId, role, namespace)',
+    params: [
+      { name: 'mdmId', type: 'string' },
+      { name: 'fields', type: "{ grade: string; note?: string; shifts?: NonNullable<Row['details']['harbor']>['shifts'] }" },
+    ],
+    returns: 'Row',
+    writes: namespace?.writes,
+  });
+  assert.deepEqual(built.genericSignatures, []);
+
+  const written = assemblePort('harbor', role(edit), null, { writeFields: ['details.harbor.note'] }).port.data.functions;
+  assert.equal(written[1]?.params[1]?.type, '{ note?: string }');
+  assert.deepEqual(written[1]?.writes, ['details.harbor.note']);
+
+  const names = (entity: Record<string, unknown>, writeFields?: string[]) =>
+    assemblePort('harbor', entity, null, { writeFields }).port.data.functions.map(item => item.function);
+  assert.equal(names(role({ ...edit, 'register.createOrAttach': 'Registers.' }), ['details.harbor.note']).includes('assign_role'), false);
+  assert.equal(names(role({ ...edit, 'register.asProspect': 'Registers.' })).includes('assign_role'), false);
+  assert.equal(names(role(edit), []).includes('assign_role'), false);
+  assert.equal(names(role(edit, { roleTag: '' })).includes('assign_role'), false);
+
+  const contact = assemblePort('harbor', role({ 'link.contact': 'Links the phone.' })).port.data.functions[0];
+  assert.equal(contact?.description, 'Links the phone. · the value appears afterwards in details.base.contacts, in title');
+  assert.deepEqual(contact?.params, [
+    { name: 'mdmId', type: 'string' },
+    { name: 'value', type: 'string' },
+    { name: 'contactType', type: '"Phone" | "Email" | "WhatsApp" | "Instagram" | "LinkedIn" | "X" | "Other"', optional: true, default: 'Phone' },
+  ]);
 });

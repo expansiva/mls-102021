@@ -226,11 +226,26 @@ export function refuseSharedFunctionName(entityId: string, capabilities: readonl
   refusePortFunctionNames(entityId, capabilities.map(id => ({ capability: id, function: functionName(id) })));
 }
 
-/** Fails when two functions share a name, or a name is not `functionName` of the capability. */
+/** Second function of `edit.moduleNamespace`: gives the module role to a person that already exists. */
+export const ASSIGN_ROLE_FUNCTION = 'assign_role';
+const ASSIGN_ROLE_CAPABILITY = 'edit.moduleNamespace';
+const ASSIGN_ROLE_SENTENCE = 'Gives the role to a person that already exists, with the fields of the module · entity.attachRole(mdmId, role, namespace)';
+const LINK_CONTACT_NOTE = 'the value appears afterwards in details.base.contacts, in title';
+
+/** Sentence of one port function: the catalog's, except where the function says more than its capability. */
+export function portSentence(name: string, capability: string, family: 'mdm' | 'ddm' | 'tdm'): string {
+  if (name === ASSIGN_ROLE_FUNCTION) return ASSIGN_ROLE_SENTENCE;
+  const sentence = catalogSentence(capability, family);
+  return capability === 'link.contact' && family === 'mdm' ? `${sentence} · ${LINK_CONTACT_NOTE}` : sentence;
+}
+
+/** Fails when two functions share a name, or a name is not `functionName` of the capability (`assign_role` excepted). */
 export function refusePortFunctionNames(entityId: string, functions: ReadonlyArray<{ capability: string; function: string }>): void {
   const names = new Map<string, string>();
   for (const item of functions) {
-    const expected = functionName(item.capability);
+    const expected = item.function === ASSIGN_ROLE_FUNCTION && item.capability === ASSIGN_ROLE_CAPABILITY
+      ? ASSIGN_ROLE_FUNCTION
+      : functionName(item.capability);
     if (item.function !== expected) {
       throw new Error(`agentDefsL1 refuses ${entityId}: ${item.function} is not ${item.capability} with '.' replaced by '_'`);
     }
@@ -818,34 +833,86 @@ function compoundKind(row: Record<string, unknown>): 'list' | 'object' | null {
   return null;
 }
 
-function namespacePatch(writes: readonly string[], moduleName: string, entity: Record<string, unknown>): { type: string; missing: string | null } {
+/**
+ * One property per module field named in `writes`; a list or object is one model-typed property.
+ * `patch`: every property may be absent and an optional one may be cleared with `null`.
+ * `create`: what the L4 marks `required: true` is required, and nothing is `null`.
+ */
+function namespaceFields(
+  writes: readonly string[],
+  moduleName: string,
+  entity: Record<string, unknown>,
+  mode: 'patch' | 'create',
+): { parts: string[]; missing: string | null } {
   const details = record(record(record(entity.record)?.fields)?.details);
   const branch = record(record(details?.fields)?.[moduleName]);
   const fields = record(branch?.fields);
   const prefix = `details.${moduleName}.`;
   const parts: string[] = [];
   const grouped = new Set<string>();
+  const property = (name: string, row: Record<string, unknown>, type: string) => mode === 'patch'
+    ? `${prop(name)}?: ${nullOnOptional(row, type)}`
+    : `${prop(name)}${row.required === true ? '' : '?'}: ${type}`;
   for (const write of writes) {
     if (!write.startsWith(prefix)) continue;
     const name = write.slice(prefix.length);
     const segment = name.split('.')[0] ?? name;
     const head = fields ? record(fields[segment]) : null;
-    if (!head) return { type: '', missing: `namespace:${segment}` };
+    if (!head) return { parts, missing: `namespace:${segment}` };
     if (compoundKind(head)) {
       if (grouped.has(segment)) continue;
       grouped.add(segment);
-      const model = `NonNullable<Row['details']['${moduleName}']>['${segment}']`;
-      parts.push(`${prop(segment)}?: ${nullOnOptional(head, model)}`);
+      parts.push(property(segment, head, `NonNullable<Row['details']['${moduleName}']>['${segment}']`));
       continue;
     }
     const row = name === segment ? head : (fields ? record(fields[name]) : null);
-    if (!row) return { type: '', missing: `namespace:${name}` };
+    if (!row) return { parts, missing: `namespace:${name}` };
     const type = tsOf(row);
-    if (!type) return { type: '', missing: `type:${write}` };
-    parts.push(`${prop(name)}?: ${nullOnOptional(row, type)}`);
+    if (!type) return { parts, missing: `type:${write}` };
+    parts.push(property(name, row, type));
   }
-  if (parts.length === 0) return { type: '', missing: 'namespaceFields' };
+  return { parts, missing: parts.length === 0 ? 'namespaceFields' : null };
+}
+
+function namespacePatch(writes: readonly string[], moduleName: string, entity: Record<string, unknown>): { type: string; missing: string | null } {
+  const { parts, missing } = namespaceFields(writes, moduleName, entity, 'patch');
+  if (missing) return { type: '', missing };
   return { type: `{ details: { ${prop(moduleName)}?: { ${parts.join('; ')} } } }`, missing: null };
+}
+
+/**
+ * `assign_role`, the second function of `edit.moduleNamespace`. Only for a role (`roleTag`) with a writable
+ * module field and no `register.*`: there the person is picked among those that exist, and no other function
+ * gives the role. `null` otherwise, also when the fields cannot be typed (the edit already reports that gap).
+ */
+function assignRole(
+  moduleName: string,
+  entity: Record<string, unknown>,
+  family: 'mdm' | 'ddm' | 'tdm',
+  declaredIds: readonly string[],
+  writes: readonly string[],
+): PortFunction | null {
+  const tag = typeof entity.roleTag === 'string' ? entity.roleTag.trim() : '';
+  if (family !== 'mdm' || !tag || declaredIds.some(id => id.startsWith('register.'))) return null;
+  const { parts, missing } = namespaceFields(writes, moduleName, entity, 'create');
+  if (missing) return null;
+  return {
+    capability: ASSIGN_ROLE_CAPABILITY,
+    function: ASSIGN_ROLE_FUNCTION,
+    description: ASSIGN_ROLE_SENTENCE,
+    params: [{ name: 'mdmId', type: 'string' }, { name: 'fields', type: `{ ${parts.join('; ')} }` }],
+    returns: 'Row',
+    writes: [...writes],
+  };
+}
+
+/** The contact type is a choice, never guessed from the value. The options are the ones of the platform contact record. */
+function contactTypeParam(): PortParam {
+  const channel = record(record(record(mdm)?.subtypes)?.ContactChannel);
+  const contactType = record(record(channel?.fields)?.contactType);
+  const values = contactType ? enumValues(contactType) : [];
+  if (!values.includes('Phone')) throw new Error('agentDefsL1 cannot read the catalog contact type');
+  return { name: 'contactType', type: values.map(value => JSON.stringify(value)).join(' | '), optional: true, default: 'Phone' };
 }
 
 const PLACEHOLDER_TYPES = new Set(['Where', 'OrderBy', 'SearchFields', 'ForeignKey', 'Status', 'MdmField', 'MdmRecord', 'PlatformPatch', 'NamespacePatch']);
@@ -1102,6 +1169,7 @@ function signatureOf(
       setType('patch', typed.type);
     }
   }
+  if (id === 'link.contact') params.push(contactTypeParam());
   if (id === 'read.mdmRecord') {
     const links = fkTargets(entity, entityId);
     const mdmLinks: Array<{ field: string; to: string }> = [];
@@ -1204,8 +1272,9 @@ export function assemblePort(
       continue;
     }
     const signature = signatureOf(id, entity, entityId, moduleName, family, familiesOf(options.entities), options);
-    const description = declared && typeof declared[id] === 'string' ? declared[id] as string : '';
-    if (signature.missing) genericSignatures.push(genericGap(entityId, id, signature.missing, description, options));
+    const phrase = declared && typeof declared[id] === 'string' ? declared[id] as string : '';
+    const description = id === 'link.contact' && family === 'mdm' ? `${phrase} · ${LINK_CONTACT_NOTE}` : phrase;
+    if (signature.missing) genericSignatures.push(genericGap(entityId, id, signature.missing, phrase, options));
     const fn: PortFunction = {
       capability: id,
       function: functionName(id),
@@ -1223,6 +1292,10 @@ export function assemblePort(
     if (writes?.some(item => item.startsWith('roleTag:'))) missingCatalog.push('removeRole');
     if (missingCatalog.length > 0) fn.missingFromCatalog = missingCatalog;
     functions.push(fn);
+    if (id === ASSIGN_ROLE_CAPABILITY && writes) {
+      const assign = assignRole(moduleName, entity, family, ids, writes);
+      if (assign) functions.push(assign);
+    }
   }
   refusePortFunctionNames(entityId || moduleName, functions);
   const source = options.project !== undefined && options.sourceFile

@@ -293,7 +293,7 @@ void test('d1_484 s0: Ports.defs.ts declares transaction and the entity ports st
   const clerk = load(byPath.get('layer_2_application/ports/ClerkPort.defs.ts') ?? '', 'clerk') as StagePortDefinition;
   assert.deepEqual(ticket.data.functions.map(fn => fn.name).sort(), ['create', 'locate_byText', 'read_byId', 'update']);
   assert.deepEqual(ticket.data.notImplemented, [{ capability: 'ghost.cap', reason: 'notInCatalog' }]);
-  assert.deepEqual(clerk.data.functions.map(fn => fn.name).sort(), ['edit_moduleNamespace', 'edit_platformFields', 'locate_byRole', 'read_byId']);
+  assert.deepEqual(clerk.data.functions.map(fn => fn.name).sort(), ['assign_role', 'edit_moduleNamespace', 'edit_platformFields', 'locate_byRole', 'read_byId']);
   assert.equal(JSON.stringify(ticket).includes('transaction'), false);
   assert.equal(JSON.stringify(clerk).includes('transaction'), false);
 });
@@ -523,4 +523,36 @@ void test('d1_529 s1: a catalog transition without expectedVersion stays as befo
   const fn = withTransitionSignature(UNVERSIONED_TRANSITION, () => transitionOf(MARKED_FIELDS, ['remark']));
   assert.deepEqual(fn.params, [{ name: 'id', type: 'string' }, { name: 'status', type: '"open" | "held"' }]);
   assert.equal(fn.writeFields, undefined);
+});
+
+test('d1_559 s1: the stage port carries assign_role and link_contact with their own sentences', () => {
+  const l4 = wrap('harborKeeper', `{
+    "entityId": "Keeper",
+    "kind": "role",
+    "subtype": "Person",
+    "roleTag": "${MODULE}.Keeper",
+    "record": { "fields": { "details": { "type": "object", "fields": { "${MODULE}": { "type": "object", "fields": {
+      "grade": { "type": "string", "required": true },
+      "note": { "type": "string" }
+    } } } } } },
+    "capabilities": { "edit.moduleNamespace": "Gives the role.", "link.contact": "Links the phone." }
+  }`);
+  const domain = entityDef('Keeper', 'mdm', `[
+    { "path": "details.${MODULE}.grade", "writtenBy": "module" },
+    { "path": "details.${MODULE}.note", "writtenBy": "module" }
+  ]`);
+  const built = buildStagePorts(PROJECT, MODULE, [{ path: `l4/${MODULE}/ontology/Keeper.defs.ts`, text: l4 }], [
+    { path: `l1/${MODULE}/layer_3_domain/entities/Keeper.defs.ts`, text: domain },
+  ]);
+  const file = built.files.find(item => item.path.endsWith('KeeperPort.defs.ts'));
+  assert.ok(file);
+  const def = parseDefObject(file.content, file.path) as unknown as StagePortDefinition;
+  console.log(JSON.stringify(def.data.functions.filter(fn => fn.name !== 'edit_moduleNamespace')));
+  const byName = Object.fromEntries(def.data.functions.map(fn => [fn.name, fn]));
+  assert.deepEqual(Object.keys(byName), ['edit_moduleNamespace', 'assign_role', 'link_contact']);
+  assert.match(byName.assign_role?.sentence ?? '', /^Gives the role to a person that already exists.*entity\.attachRole/u);
+  assert.deepEqual(byName.assign_role?.writeFields, [`details.${MODULE}.grade`, `details.${MODULE}.note`]);
+  assert.equal(byName.assign_role?.nullable, undefined);
+  assert.equal(byName.edit_moduleNamespace?.sentence, catalogSentence('edit.moduleNamespace', 'mdm'));
+  assert.equal(byName.link_contact?.sentence, `${catalogSentence('link.contact', 'mdm')} · the value appears afterwards in details.base.contacts, in title`);
 });

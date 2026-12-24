@@ -3,8 +3,9 @@
 import type { PortParam } from '/_102034_/l1/mdm/defs/ontologyTypes.js';
 
 import {
+  ASSIGN_ROLE_FUNCTION,
   assemblePort,
-  catalogSentence,
+  portSentence,
   stateField,
   transitionPatchFields,
   type GenericSignature,
@@ -253,7 +254,7 @@ function stageFunction(
     capability: fn.capability,
     params: fn.params,
     returns: fn.returns,
-    sentence: catalogSentence(fn.capability, family),
+    sentence: portSentence(fn.function, fn.capability, family),
   };
   const selected = stageWriteFields(fn, fields, l4, moduleName);
   if (selected) {
@@ -284,6 +285,7 @@ function stageWriteFields(
   if (fn.function === 'register_createOrAttach' || fn.function === 'edit_platformFields') {
     return modulePaths.filter(path => !underModule(path));
   }
+  if (fn.function === ASSIGN_ROLE_FUNCTION) return modulePaths.filter(underModule);
   if (fn.function === 'edit_moduleNamespace') {
     if (fn.params.some(param => param.name === 'assign')) return [];
     return modulePaths.filter(underModule);

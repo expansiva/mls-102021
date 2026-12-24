@@ -7,7 +7,7 @@ import { writtenByOf } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildD
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import {
   assemblePort,
-  catalogSentence,
+  portSentence,
   type PortBuildOptions,
   type PortFunction,
   type PortParam,
@@ -262,7 +262,7 @@ export function adapterFunction(
   entity: Record<string, unknown>,
   moduleName: string,
 ): { item: AdapterFunction; gap: string | null } {
-  const catalog = catalogSentence(fn.capability, family);
+  const catalog = portSentence(fn.function, fn.capability, family);
   const item: AdapterFunction = {
     capability: fn.capability,
     function: fn.function,
