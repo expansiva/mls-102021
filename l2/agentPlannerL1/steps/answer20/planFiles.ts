@@ -148,7 +148,7 @@ function revisionOf(items: L4DiffItem[], l4: L4PlanSources, tobe: TobeBackendFil
       failed && item.startsWith(prefix) ? [[item.slice(prefix.length), failed]] : [])),
     touched: (answer, action) => {
       const noScreen = NO_SCREEN.test(action.answerId);
-      const cites = planAnswerCites(answer, noScreen ? [] : action.from);
+      const cites = planAnswerCites(answer, noScreen ? [] : action.from, noScreen || !action.actors.length ? undefined : action.actors);
       const places = noScreen ? [...cites.places, ...action.from] : cites.places;
       return planWhy(planTouchedBy({ ...cites, places }, items, l4)) || null;
     },

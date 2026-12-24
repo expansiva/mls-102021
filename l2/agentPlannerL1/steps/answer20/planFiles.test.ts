@@ -21,6 +21,8 @@ import {
   type PlanTask,
 } from '/_102035_/l2/solution/plan/types.js';
 import type { L4DiffItem } from '/_102035_/l2/solution/poolPlan.js';
+import type { L4PlanSources } from '/_102035_/l2/solution/plan/check.js';
+import { planAnswerCites, planTouchedBy } from '/_102035_/l2/solution/plan/touched.js';
 import { createAgent } from '/_102021_/l2/agentPlannerL1/agentPlannerL1.js';
 import { buildP1AnswersTool } from '/_102021_/l2/agentPlannerL1/steps/answer20/answer.js';
 import type { P1Action } from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
@@ -703,6 +705,54 @@ void test('candidate reads and writes only under the version root, and the next 
 
   await runStep({ round: 1 }, [rows(ALL)]);
   assert.ok(has(roundFile(1)));
+});
+
+/** A grant of `actorRef` over the books changed: the entity every operation of the definition reads. */
+function grantOf(actorRef: string): L4DiffItem {
+  const grant = { grantId: `${actorRef}Reads`, actorRef, entityRefs: ['Book'] };
+  return {
+    changeId: `grant:${grant.grantId}`, kind: 'grant', op: 'changed', entity: '', source: 'access',
+    before: { ...grant, dataScope: { mode: 'own' } }, after: { ...grant, dataScope: { mode: 'organization' } },
+  };
+}
+
+/** `lend` is of the librarian, `renew` of the member, and `list` cites no step: nobody is known to do it. */
+function moduleOfTwoActors(changed: L4DiffItem): void {
+  installModule();
+  put('journeys/index.defs.ts', { journeys: [{ journeyId: 'lendBooks' }, { journeyId: 'renewBooks' }] });
+  put('journeys/renewBooks.defs.ts', {
+    journeyId: 'renewBooks', business: { actorRef: 'member', steps: [{ stepId: 'renew', kind: 'act', entity: 'Loan', effect: 'update' }] },
+  });
+  screens(1, [
+    action('lend', 'do'), { ...action('list', 'see'), steps: [] }, { ...action('renew', 'do'), steps: ['renewBooks.renew'] },
+  ]);
+  definition(OPERATIONS);
+  revision([changed]);
+}
+
+void test('a changed access of one actor asks only the actions of that actor', async () => {
+  moduleOfTwoActors(grantOf('member'));
+
+  const ran = await runStep(REVISE, [rows([LIST, RENEW, ...NO_SCREEN])]);
+
+  assert.deepEqual(asked(ran.calls[0]), [LIST, RENEW, ...NO_SCREEN]);
+  assert.equal(asWritten(answerOf(1, LEND)!), JSON.stringify(OPERATIONS[0]));
+});
+
+void test('a changed access does not leave out an action nobody is known to do', async () => {
+  moduleOfTwoActors(grantOf('visitor'));
+
+  const ran = await runStep(REVISE, [rows([LIST, ...NO_SCREEN])]);
+
+  assert.deepEqual(asked(ran.calls[0]), [LIST, ...NO_SCREEN]);
+});
+
+void test('without the actors, the reach of an answer is the wide one: every access of what it reads', () => {
+  const sources = { entities: [] } as unknown as L4PlanSources;
+  const reached = (actors?: string[]) => planTouchedBy(planAnswerCites(kept(LEND, { reads: ['Book'] }), [], actors), [grantOf('visitor')], sources);
+
+  assert.deepEqual(reached(), ['changed grant:visitorReads']);
+  assert.deepEqual(reached(['librarian']), []);
 });
 
 void test('a revision file that cannot be read, or has no items or no removed, is refused with its name', async () => {
