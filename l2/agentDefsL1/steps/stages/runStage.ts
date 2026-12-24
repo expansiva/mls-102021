@@ -225,11 +225,16 @@ async function runRebuild(project: number, moduleName: string): Promise<StageOut
 
 async function runStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false): Promise<StageOutcome> {
   if (await isFinishedAndCleaned(project, moduleName)) {
+    if (reopen || redo.length > 0) throw finishedRefusal(moduleName);
     return { trace: `nothing to do: the defs of ${moduleName} are finished; /rebuild starts over` };
   }
   const outcome = await executeStage(project, moduleName, stage, reopen, redo, keepNext);
   if (outcome.modelStep || !await isFinished(project, moduleName)) return outcome;
   return { ...outcome, trace: `${outcome.trace}\n${await removeAgentFolder(project, moduleName)}` };
+}
+
+function finishedRefusal(moduleName: string): Error {
+  return new Error(`the defs of ${moduleName} are finished and their stage record is gone; /rebuild starts over`);
 }
 
 /** A finished module has the assembly def and no `stages.json`: `removeAgentFolder` took it. */
@@ -293,6 +298,8 @@ async function removeEmptyFolders(project: number, moduleName: string): Promise<
 }
 
 async function runNewRelease(project: number, moduleName: string): Promise<StageOutcome> {
+  // Refused before `markNewReleaseOpen` writes `stage4.json`, which would bring the agent folder back (d1_551).
+  if (await isFinishedAndCleaned(project, moduleName)) throw finishedRefusal(moduleName);
   const { runNewReleaseStages } = await import('/_102021_/l2/agentDefsL1/steps/stages/newRelease.js');
   return runNewReleaseStages(project, moduleName, {
     executeStage,
