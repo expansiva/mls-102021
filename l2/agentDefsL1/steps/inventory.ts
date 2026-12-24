@@ -83,7 +83,7 @@ export interface InventoryEntity {
   capabilities: InventoryCapability[];
   ruleIds: string[];
   events: InventoryEvent[];
-  /** Foreign keys of the entity (relationships with `mode: fk`, direction `to`). Convention 45. */
+  /** Foreign keys of the entity (relationships with `mode: fk` whose `via` names this entity). Convention 45. */
   references: InventoryReference[];
 }
 
@@ -418,19 +418,20 @@ function readEntity(value: unknown): InventoryEntity | null {
       .map(([name, description]) => ({ name, description })),
     ruleIds: asArray(root.rules).filter((item): item is string => typeof item === 'string'),
     events: [],
-    references: readReferences(asRecord(root.relationships)),
+    references: readReferences(root.entityId, asRecord(root.relationships)),
   };
 }
 
-function readReferences(relationships: Record<string, unknown> | null): InventoryReference[] {
+function readReferences(entityId: string, relationships: Record<string, unknown> | null): InventoryReference[] {
   const out: InventoryReference[] = [];
   for (const raw of Object.values(relationships ?? {})) {
     const row = asRecord(raw);
-    if (!row || row.mode !== 'fk' || row.direction !== 'to') continue;
-    const via = asString(row.via);
-    const field = via.includes('.') ? via.slice(via.lastIndexOf('.') + 1) : via;
+    if (!row || row.mode !== 'fk') continue;
+    // `via` is `<Entity>.<field>` and names who holds the key; `direction` is written on either side.
+    const [owner, ...path] = asString(row.via).split('.');
+    const field = path.join('.');
     const to = asString(row.to);
-    if (field && to) out.push({ field, to, required: row.required === true });
+    if (owner === entityId && field && to) out.push({ field, to, required: row.required === true });
   }
   return out;
 }
