@@ -379,8 +379,10 @@ test('d1_553 s2: a change that reaches one operation asks its route and its case
   assert.deepEqual(result.asked, [[ROUTES[0]], ['browseStock']]);
   assert.match(result.traces, /operation:web\.bins\.findBins: same kind -> shelf\.bins\.listBins\./u);
   // The new field moves the defs of the entity (code of stages 1, 2 and 5); of the rest, only the asked route and its case.
+  // The closed page def changed, so its own .ts left with it (d1_552 s2).
+  assert.equal(layer(files).has('layer_1_external/http_controllers/bins.ts'), false);
   assert.deepEqual(result.changed, [
-    'layer_1_external/http_controllers/bins.defs.ts',
+    'layer_1_external/http_controllers/bins.defs.ts', 'layer_1_external/http_controllers/bins.ts',
     ...['BinAdapter', 'BinTable'].flatMap(name => [`layer_1_external/persistence/${name}.defs.ts`, `layer_1_external/persistence/${name}.ts`]),
     'layer_2_application/ports/BinPort.defs.ts', 'layer_2_application/ports/BinPort.ts',
     'layer_2_application/usecases/browseStock.defs.ts', 'layer_2_application/usecases/browseStock.ts',
