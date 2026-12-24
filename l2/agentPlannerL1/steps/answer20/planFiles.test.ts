@@ -12,8 +12,17 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
-import type { PlanAnswer, PlanBackendRound } from '/_102035_/l2/solution/plan/types.js';
+import {
+  BACKEND_PLAN_SCHEMA_VERSION,
+  TOBE_PLAN_SCHEMA_VERSION,
+  type PlanAnswer,
+  type PlanBackendRound,
+  type PlanOperation,
+  type PlanTask,
+} from '/_102035_/l2/solution/plan/types.js';
+import type { L4DiffItem } from '/_102035_/l2/solution/poolPlan.js';
 import { createAgent } from '/_102021_/l2/agentPlannerL1/agentPlannerL1.js';
+import { buildP1AnswersTool } from '/_102021_/l2/agentPlannerL1/steps/answer20/answer.js';
 import type { P1Action } from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -169,10 +178,12 @@ const THREE = [action('lend', 'do'), action('list', 'see'), action('renew', 'do'
 function installModule(): void {
   files = {};
   written = [];
-  seed(
-    { project: 102021, level: 2, folder: 'agentPlannerL1/steps/answer20', shortName: 'prompt', extension: '.md' },
-    readFileSync(path.join(HERE, 'prompt.md'), 'utf8'),
-  );
+  for (const shortName of ['prompt', 'revise']) {
+    seed(
+      { project: 102021, level: 2, folder: 'agentPlannerL1/steps/answer20', shortName, extension: '.md' },
+      readFileSync(path.join(HERE, `${shortName}.md`), 'utf8'),
+    );
+  }
   (globalThis as unknown as Record<string, unknown>).mls = {
     actualProject: PROJECT,
     events: { addEventListener() {}, removeEventListener() {}, dispatch() {}, fireFileAction() {} },
@@ -219,7 +230,9 @@ function kept(answerId: string, extra: Record<string, unknown> = {}): PlanAnswer
 
 interface Call {
   planId: string;
+  system: string;
   human: string;
+  tool: string;
 }
 
 interface Ran {
@@ -231,7 +244,7 @@ interface Ran {
 
 /** One step of the L4 planner, run to its done anchor. */
 async function runStep(
-  asked: { round: number; file?: string; l4Files?: boolean },
+  asked: { round: number; file?: string; l4Files?: boolean; candidate?: string },
   calls: Array<Record<string, unknown>[] | { failure: string }>,
 ): Promise<Ran> {
   const ran: Ran = { calls: [], done: '', statuses: [], traces: [] };
@@ -264,7 +277,10 @@ async function runStep(
     const prompt = before.find(intent => intent.type === 'prompt_ready') as mls.msg.AgentIntentPromptReady | undefined;
     let added = before;
     if (prompt) {
-      ran.calls.push({ planId: step.planning!.planId, human: prompt.humanPrompt ?? '' });
+      ran.calls.push({
+        planId: step.planning!.planId, system: prompt.systemPrompt ?? '', human: prompt.humanPrompt ?? '',
+        tool: JSON.stringify(prompt.tools?.[0]),
+      });
       const next = queue.shift();
       assert.ok(next, `no recorded answer for ${step.planning!.planId}`);
       const payload = Array.isArray(next)
@@ -330,7 +346,7 @@ void test('three rounds: each file carries the whole plan, the next one starts f
   assert.ok(first.statuses.every(status => status === 'completed'), first.traces.join('\n'));
 
   const one = roundOf(1);
-  assert.deepEqual(Object.keys(one), ['round', 'answers', 'tables', 'answered', 'unanswered', 'doubts', 'warnings']);
+  assert.deepEqual(Object.keys(one), ['round', 'answers', 'tables', 'answered', 'unanswered', 'doubts', 'removed', 'warnings']);
   assert.equal(one.answers.length, 8);
   assert.deepEqual(one.answered, one.answers.map(item => item.answerId));
   assert.deepEqual(one.unanswered, []);
@@ -501,3 +517,224 @@ void test('without l4Files nothing runs', async () => {
   assert.match(bare.traces[0], /only runs for agentPlannerL4 \/l4files/);
   assert.deepEqual(written, []);
 });
+
+/** The `can` of each action as the definition of the backend keeps it. */
+function operation(operationId: string, extra: Record<string, unknown> = {}): PlanOperation {
+  return {
+    operationId, kind: 'do', basis: ['ontology.Book'], does: `Kept ${operationId}.`,
+    refuses: [], reads: ['Book'], writes: [], ...extra,
+  } as PlanOperation;
+}
+
+const ALL = [LEND, LIST, RENEW, ...NO_SCREEN];
+const INPUT = 'pool/l1/answer20/input-1.json';
+const GONE = 'No action of the plan asks for this answer any more.';
+const RULE: L4DiffItem = {
+  changeId: 'rule:oneLoanPerCopy', kind: 'rule', op: 'changed', entity: '', source: 'rules',
+  before: 'A copy has one loan.', after: 'A copy has one open loan.',
+};
+
+/** Only LEND cites the rule; every other operation reads an entity the change is not of. */
+const OPERATIONS = ALL.map(id => operation(id, id === LEND ? { basis: ['rules.oneLoanPerCopy'] } : {}));
+
+function definition(operations: readonly PlanOperation[], tasks: PlanTask[] = []): void {
+  put('backend.json', { schemaVersion: BACKEND_PLAN_SCHEMA_VERSION, moduleName: MODULE, operations, tables: [] });
+  put('tobe_backend.json', { schemaVersion: TOBE_PLAN_SCHEMA_VERSION, moduleName: MODULE, tasks, notes: [] });
+}
+
+function revision(items: L4DiffItem[], extra: Record<string, unknown> = {}): void {
+  put(INPUT, { round: 1, changed: [], replies: [], removed: [], items, ...extra });
+}
+
+const REVISE = { round: 1, file: 'l1/answer20/input-1.json' };
+const before = (call: Call): { answerId: string }[] => JSON.parse(section(call, 'answered before') || '[]');
+/** As `operationOf` of the What writes it. */
+const asWritten = (answer: PlanAnswer): string => {
+  const { answerId, kind, basis, does, refuses, reads, writes } = answer;
+  return JSON.stringify({ operationId: answerId, kind, basis, does, refuses, reads, writes });
+};
+
+function revisedModule(items: L4DiffItem[], tasks: PlanTask[] = [], operations = OPERATIONS): void {
+  installModule();
+  screens(1, THREE);
+  definition(operations, tasks);
+  revision(items);
+}
+
+void test('a revision asks only what the change reaches, with the previous answer and the changes', async () => {
+  revisedModule([RULE]);
+
+  const ran = await runStep(REVISE, [[row(LEND, { does: 'New.' })]]);
+
+  assert.deepEqual(asked(ran.calls[0]), [LEND]);
+  const { operationId, ...same } = OPERATIONS[0];
+  assert.deepEqual(before(ran.calls[0]), [{ answerId: LEND, previous: { answerId: operationId, answer: 'can', ...same } }]);
+  assert.deepEqual(JSON.parse(section(ran.calls[0], 'what changed in the L4')), [RULE]);
+  assert.match(ran.calls[0].system, /`answered before` has the answer/u);
+  assert.doesNotMatch(ran.calls[0].tool, /offers/u);
+  const one = roundOf(1);
+  assert.deepEqual(one.answered, [LEND]);
+  assert.equal(answerOf(1, LEND)!.does, 'New.');
+  for (const id of ALL.filter(item => item !== LEND)) {
+    assert.equal(asWritten(answerOf(1, id)!), JSON.stringify(OPERATIONS.find(item => item.operationId === id)), id);
+  }
+  onlyPoolWritten();
+});
+
+void test('a change that reaches nothing, with nothing changed: no call, and every answer in round-1.json', async () => {
+  revisedModule([{ ...RULE, changeId: 'rule:other' }]);
+
+  const ran = await runStep(REVISE, []);
+
+  assert.deepEqual(ran.calls, []);
+  assert.equal(ran.done, 'answer20-done');
+  assert.deepEqual(roundOf(1).answers.map(asWritten), OPERATIONS.map(item => JSON.stringify(item)));
+  assert.deepEqual(roundOf(1).answered, []);
+});
+
+void test('an action taken out is in removed with the reason received', async () => {
+  installModule();
+  screens(1, [action('lend', 'do'), action('list', 'see')]);
+  definition([...OPERATIONS, operation('web.fines.pay'), operation('event.gone'), operation('event.old')], [
+    { item: 'operation:event.old', do: 'remove', why: 'Dropped before.' },
+  ]);
+  revision([], { removed: [{ id: 'loans.renew', why: 'No renewals.' }, { id: 'fines', why: 'No fines.' }] });
+
+  await runStep(REVISE, []);
+
+  assert.deepEqual(roundOf(1).removed, [
+    { id: RENEW, why: 'No renewals.' }, { id: 'web.fines.pay', why: 'No fines.' },
+    { id: 'event.gone', why: GONE }, { id: 'event.old', why: 'Dropped before.' },
+  ]);
+  assert.equal(answerOf(1, RENEW), undefined);
+});
+
+void test('a failed operation is asked again, with its stored operation or as new without one', async () => {
+  const failed = (id: string): PlanTask => ({ item: `operation:${id}`, do: 'change', why: 'x', failed: 'No filter.' });
+  revisedModule([], [failed(LIST), failed(RENEW)], OPERATIONS.filter(item => item.operationId !== RENEW));
+
+  const ran = await runStep(REVISE, [[row(LIST), row(RENEW)]]);
+
+  assert.deepEqual(asked(ran.calls[0]), [LIST, RENEW]);
+  assert.deepEqual(before(ran.calls[0]).map(item => item.answerId), [LIST]);
+  assert.deepEqual(roundOf(1).answered.sort(), [LIST, RENEW].sort());
+});
+
+void test('a failed operation whose call fails again is unanswered, so who closes the plan keeps it open', async () => {
+  revisedModule([], [{ item: `operation:${LIST}`, do: 'change', why: 'x', failed: 'No filter.' }]);
+  const lost = { failure: 'timeout' };
+
+  await runStep(REVISE, [lost, lost]);
+
+  assert.equal(answerOf(1, LIST), undefined);
+  assert.deepEqual(roundOf(1).unanswered.map(item => item.answerId), [LIST]);
+});
+
+void test('a change of title only asks nobody', async () => {
+  revisedModule([{
+    changeId: 'entity:Book', kind: 'entity', op: 'changed', entity: 'Book', source: 'ontology',
+    before: { entityId: 'Book', title: 'Book' }, after: { entityId: 'Book', title: 'Volume' },
+  }]);
+
+  const ran = await runStep(REVISE, []);
+
+  assert.deepEqual(ran.calls, []);
+});
+
+void test('an event whose line changed is asked, and the other actions with no screen are not', async () => {
+  revisedModule([{
+    changeId: 'outbound:loanOpened', kind: 'outbound', op: 'changed', entity: '', source: 'integration',
+    before: { id: 'loanOpened', description: 'Old.' }, after: { id: 'loanOpened', description: 'Publishes the loan.' },
+  }]);
+
+  const ran = await runStep(REVISE, [[row(EVENT)]]);
+
+  assert.deepEqual(asked(ran.calls[0]), [EVENT]);
+});
+
+void test('a reached answer that comes back with the same content stays and is not in answered', async () => {
+  revisedModule([RULE]);
+
+  await runStep(REVISE, [[row(LEND, { basis: ['rules.oneLoanPerCopy'], does: `Kept ${LEND}.`, reads: ['Book'], offers: [{ text: 'By date.', basis: ['ontology.Loan.dueDate'] }] })]]);
+
+  assert.deepEqual(roundOf(1).answered, []);
+  assert.equal(asWritten(answerOf(1, LEND)!), JSON.stringify(OPERATIONS[0]));
+  assert.ok(!('offers' in answerOf(1, LEND)!));
+});
+
+void test('candidate reads and writes only under the version root, and the next task without it does not keep it', async () => {
+  installModule();
+  const root = 'tobe/v2';
+  const info = (file: StorFile): string => `${file.folder}/${file.shortName}${file.extension}`;
+  for (const file of Object.values(files).filter(item => item.level === 4)) {
+    seed({ ...file, folder: file.folder.replace(MODULE, `${MODULE}/${root}`) }, file.content);
+  }
+  screens(1, THREE);
+  put(`${root}/pool/l2/frontend20/round-1.json`, JSON.parse(files[keyOf(infoOf('pool/l2/frontend20/round-1.json'))].content));
+  put(`${root}/backend.json`, { schemaVersion: BACKEND_PLAN_SCHEMA_VERSION, moduleName: MODULE, operations: OPERATIONS, tables: [] });
+  put(`${root}/${INPUT}`, { round: 1, changed: [LEND], replies: [], removed: [], items: [] });
+  // An event only the version has: it shows the L4 is read there.
+  put(`${root}/integration.defs.ts`, {
+    inbound: [{ id: 'bookBought', description: 'A bought book enters the shelves.' }],
+    outbound: [{ id: 'loanOpened', description: 'Publishes the loan.' }, { id: 'versionOnly', description: 'New.' }],
+    connections: [{ connectionId: 'catalog', operationId: 'lookup', direction: 'serve', effect: 'read', description: 'Answers about a book.' }],
+    plugins: [],
+  });
+  const canonical = (): string => Object.values(files)
+    .filter(file => file.level === 4 && !info(file).startsWith(`${MODULE}/${root}/`))
+    .map(file => `${info(file)}\n${file.content}`).sort().join('\n');
+  const untouched = canonical();
+
+  const ran = await runStep({ ...REVISE, candidate: `${MODULE}/${root}` }, [
+    [row(LEND, { reads: 'Loan' }), row('event.versionOnly')], [row(LEND)],
+  ]);
+  assert.deepEqual(asked(ran.calls[0]), [LEND, 'event.versionOnly']);
+
+  assert.deepEqual(ran.calls.map(call => call.planId), ['answer20', 'answer20-repair-1']);
+  assert.ok(ran.statuses.every(status => status === 'completed'), ran.traces.join('\n'));
+  assert.ok(has(`${root}/${roundFile(1)}`));
+  assert.equal(canonical(), untouched);
+  assert.ok(written.every(item => item.startsWith(`${MODULE}/${root}/pool/`)), written.join(', '));
+
+  await runStep({ round: 1 }, [rows(ALL)]);
+  assert.ok(has(roundFile(1)));
+});
+
+void test('a revision file that cannot be read, or has no items or no removed, is refused with its name', async () => {
+  const refused = async (content: unknown, expected: RegExp) => {
+    installModule();
+    screens(1, THREE);
+    if (content !== undefined) put(INPUT, content);
+    const ran = await runStep(REVISE, []);
+    assert.deepEqual(ran.statuses, ['failed']);
+    assert.match(ran.traces[0], expected);
+    assert.ok(!has(roundFile(1)));
+  };
+  await refused(undefined, /l4\/cityLibrary\/pool\/l1\/answer20\/input-1\.json/u);
+  await refused({ round: 1, changed: [], replies: [], removed: [] }, /input-1\.json: 'items' must be a list/u);
+  await refused({ round: 1, changed: [], replies: [], items: [] }, /input-1\.json: 'removed' must be a list/u);
+});
+
+void test('a plan from scratch sends the prompt alone and the tool with offers; rounds 2 and 3 send no revision', async () => {
+  installModule();
+  screens(1, THREE);
+  definition(OPERATIONS, [{ item: `operation:${LIST}`, do: 'change', why: 'x', failed: 'y' }]);
+  const first = await runStep({ round: 1 }, [rows(ALL)]);
+
+  assert.deepEqual(asked(first.calls[0]).sort(), [...ALL].sort());
+  assert.equal(first.calls[0].system, readFileSync(path.join(HERE, 'prompt.md'), 'utf8').replace(/^<!-- mls [^>]*-->\s*/u, ''));
+  assert.equal(first.calls[0].tool, JSON.stringify(buildP1AnswersTool()));
+  assert.doesNotMatch(first.calls[0].human, /## (answered before|what changed in the L4)/u);
+  assert.deepEqual(roundOf(1).removed, []);
+
+  screens(2, THREE);
+  put('pool/l1/answer20/input-2.json', { round: 2, changed: [LEND], replies: [] });
+  const second = await runStep({ round: 2, file: 'l1/answer20/input-2.json' }, [[row(LEND)]]);
+  assert.equal(second.calls[0].system, first.calls[0].system);
+  assert.doesNotMatch(second.calls[0].human, /## (answered before|what changed in the L4)/u);
+});
+
+/** Nothing outside `pool/` was written by the step. */
+function onlyPoolWritten(): void {
+  assert.deepEqual(written.filter(item => !item.startsWith(`${MODULE}/pool/`)), []);
+}

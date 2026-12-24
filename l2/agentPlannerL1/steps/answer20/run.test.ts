@@ -65,6 +65,7 @@ const LEND = 'web.loans.lend';
 const LIST = 'web.loans.list';
 const RENEW = 'web.loans.renew';
 const EVENT = 'event.loanOpened';
+const gone = { id: 'web.loans.gone', why: 'No action of the plan asks for this answer any more.' };
 const NEAREST = 'ontology.Loan.capabilities.locate.byColumn';
 
 function can(answerId: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -430,7 +431,7 @@ void test('the second round takes only what is open or changed, and keeps the re
   assert.doesNotMatch(ran.calls[0].human, /OLDRENEW|offer not used|Kept web\.loans\.lend/);
 
   const [result] = ran.results;
-  assert.deepEqual(result.removed, ['web.loans.gone']);
+  assert.deepEqual(result.removed, [gone]);
   assert.deepEqual(result.answers.map(answer => answer.answerId), [LEND, LIST, EVENT, RENEW]);
   assert.deepEqual(result.answered, [LIST, RENEW]);
   assert.equal(result.answers[0], lend);
@@ -446,7 +447,7 @@ void test('a round with nothing to ask delivers without a model call', async () 
   });
 
   assert.deepEqual(ran.calls, []);
-  assert.deepEqual(ran.results[0].removed, ['web.loans.gone']);
+  assert.deepEqual(ran.results[0].removed, [gone]);
   assert.equal(ran.results[0].answers.length, 3);
   assert.equal(ran.done, 'answer20-3-done');
 });

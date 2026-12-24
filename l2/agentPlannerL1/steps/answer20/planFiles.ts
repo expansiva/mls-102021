@@ -4,6 +4,8 @@
  * The ports of answer20 over the files of `agentPlannerL4 /l4files`: what a round reads and what it writes.
  * Everything it writes is under `pool/`; `round-<n>.json`, with the whole plan, is written last: it says the
  * round is over.
+ * A first round with `file` revises the backend definition of the module (`backend.json`); the L1 marks
+ * nothing and writes none of the four plan files.
  */
 
 import {
@@ -16,20 +18,37 @@ import {
 } from '/_102035_/l2/solution/fs.js';
 import { planActionActors } from '/_102035_/l2/solution/plan/actors.js';
 import { checkBackendPlan, type L4PlanSources } from '/_102035_/l2/solution/plan/check.js';
-import { readPlanScreens } from '/_102035_/l2/solution/plan/files.js';
+import { readBackendPlan, readPlanScreens, readTobeBackendPlan } from '/_102035_/l2/solution/plan/files.js';
 import { readL4PlanSources } from '/_102035_/l2/solution/plan/sources.js';
+import { planAnswerCites, planTouchedBy, planWhy } from '/_102035_/l2/solution/plan/touched.js';
 import {
   planAnswerId,
+  planOperationItem,
   type PlanAnswer,
   type PlanBackendInput,
   type PlanBackendRound,
   type PlanPage,
+  type PlanRemoved,
   type PlanReply,
   type PlanStepArgs,
   type PlanTable,
+  type TobeBackendFile,
 } from '/_102035_/l2/solution/plan/types.js';
+import type { L4DiffItem } from '/_102035_/l2/solution/poolPlan.js';
 import { loadP1PackageSources, type P1Action } from '/_102021_/l2/agentPlannerL1/steps/answer20/package.js';
-import type { P1AnswerInput, P1RoundResult } from '/_102021_/l2/agentPlannerL1/steps/answer20/run.js';
+import type { P1AnswerInput, P1Revision, P1RoundResult } from '/_102021_/l2/agentPlannerL1/steps/answer20/run.js';
+
+/** An action with one of these prefixes has no screen: its `from` is its own line of the L4. */
+const NO_SCREEN = /^(event|arrival|process)\./u;
+
+/** What the step received in `file`. */
+interface RoundTalk {
+  changed: string[];
+  replies: PlanReply[];
+  removed: PlanRemoved[];
+  /** Only on a revision. */
+  items?: L4DiffItem[];
+}
 
 interface Screens {
   frontend: string;
@@ -39,18 +58,22 @@ interface Screens {
 export async function loadP1AnswerInput(args: PlanStepArgs): Promise<P1AnswerInput> {
   const { moduleName } = args;
   const talk = await readRoundInput(args);
-  const [sources, l4, screens, previous] = await Promise.all([
+  const items = talk?.items;
+  const [sources, l4, screens, previous, tobe] = await Promise.all([
     loadP1PackageSources(moduleName),
     readL4PlanSources(moduleName),
     readPlanScreens(moduleName, args.round),
-    readPreviousAnswers(args),
+    items ? readDefinitionAnswers(moduleName) : readPreviousAnswers(args),
+    talk ? readTobeBackendPlan(moduleName) : null,
   ]);
   return {
     sources: { ...sources, frontend: JSON.stringify(screens) },
     screens: screenActions(screens, l4.journeys),
     previous,
-    changed: talk.changed,
-    replies: talk.replies,
+    changed: talk?.changed ?? [],
+    replies: talk?.replies ?? [],
+    ...(items ? { revision: revisionOf(items, l4, tobe) } : {}),
+    ...(talk ? { whyRemoved: removalReasons(talk.removed, tobe) } : {}),
     check: answers => checkBackendPlan({ frontend: screens.frontend, pages: screens.pages, answers }, l4),
   };
 }
@@ -65,14 +88,19 @@ export async function deliverP1Answers(args: PlanStepArgs, result: P1RoundResult
     answered: result.answered,
     unanswered: result.unanswered,
     doubts: result.doubts,
+    removed: result.removed,
     warnings: result.warnings,
   };
   return [await writeJson(poolFile(moduleName, `l1/answer20/round-${args.round}.json`), round)];
 }
 
-/** What the screen side said, in the file the step received. The first round has none. */
-async function readRoundInput(args: PlanStepArgs): Promise<{ changed: string[]; replies: PlanReply[] }> {
-  if (args.round === 1) return { changed: [], replies: [] };
+/**
+ * What the screen side said, in the file the step received. A first round without `file` is a plan from
+ * scratch and has none; with one it is a revision, which needs `removed` and `items`.
+ */
+async function readRoundInput(args: PlanStepArgs): Promise<RoundTalk | null> {
+  const revision = args.round === 1;
+  if (revision && !args.file) return null;
   if (!args.file) throw new Error(`answer20 round ${args.round} of ${args.moduleName} needs 'file'.`);
   const info = poolFile(args.moduleName, args.file);
   let value: Partial<PlanBackendInput> | null;
@@ -89,7 +117,56 @@ async function readRoundInput(args: PlanStepArgs): Promise<{ changed: string[]; 
   if (!Array.isArray(replies) || !replies.every(isReply)) {
     throw unreadable(info, `'replies' must be a list of { answerId, reply }`);
   }
-  return { changed, replies };
+  const removed: unknown = value?.removed ?? (revision ? undefined : []);
+  if (!Array.isArray(removed) || !removed.every(isRemoved)) {
+    throw unreadable(info, `'removed' must be a list of { id, why }`);
+  }
+  if (!revision) return { changed, replies, removed };
+  const items: unknown = value?.items;
+  if (!Array.isArray(items) || !items.every(isDiffItem)) {
+    throw unreadable(info, `'items' must be a list of { changeId, kind, op }`);
+  }
+  return { changed, replies, removed, items };
+}
+
+/** The operations of the backend definition, each one as the `can` that gave it. */
+async function readDefinitionAnswers(moduleName: string): Promise<PlanAnswer[]> {
+  const plan = await readBackendPlan(moduleName);
+  return (plan?.operations ?? []).map(({ operationId, kind, basis, does, refuses, reads, writes }): PlanAnswer =>
+    ({ answerId: operationId, answer: 'can', kind, basis, does, refuses, reads, writes }));
+}
+
+/**
+ * The reach of a change is the rule of `mls-102035`. The `from` of an action with no screen is already a
+ * place, so it goes to the places as it is, not through `planAnswerCites`, which reads `from` as a capability.
+ */
+function revisionOf(items: L4DiffItem[], l4: L4PlanSources, tobe: TobeBackendFile | null): P1Revision {
+  const failed = new Set((tobe?.tasks ?? []).filter(task => task.failed).map(task => task.item));
+  const prefix = planOperationItem('');
+  return {
+    items,
+    open: new Set([...failed].filter(item => item.startsWith(prefix)).map(item => item.slice(prefix.length))),
+    touched: (answer, action) => {
+      const noScreen = NO_SCREEN.test(action.answerId);
+      const cites = planAnswerCites(answer, noScreen ? [] : action.from);
+      const places = noScreen ? [...cites.places, ...action.from] : cites.places;
+      return planWhy(planTouchedBy({ ...cites, places }, items, l4)) || null;
+    },
+  };
+}
+
+/**
+ * The reason the screen side gave in this round (`<pageId>.<actionId>` for the action, `<pageId>` for all
+ * the actions of the page); else the one of the `remove` task still open.
+ */
+function removalReasons(removed: readonly PlanRemoved[], tobe: TobeBackendFile | null): (answerId: string) => string | undefined {
+  const said = new Map(removed.map(item => [item.id, item.why]));
+  const open = new Map((tobe?.tasks ?? []).filter(task => task.do === 'remove').map(task => [task.item, task.why]));
+  return answerId => {
+    const [, pageId = '', ...rest] = answerId.split('.');
+    const screen = NO_SCREEN.test(answerId) ? undefined : said.get([pageId, ...rest].join('.')) ?? said.get(pageId);
+    return screen || open.get(planOperationItem(answerId));
+  };
 }
 
 /** The backend answers of the round before, from its own `round-<n>.json`. The first round has none. */
@@ -134,6 +211,16 @@ function poolFile(moduleName: string, path: string): Ns5FileInfo {
     shortName: name.slice(0, dot),
     extension: name.slice(dot),
   };
+}
+
+function isRemoved(value: unknown): value is PlanRemoved {
+  const item = value as Partial<PlanRemoved> | null;
+  return !!item && typeof item.id === 'string' && typeof item.why === 'string';
+}
+
+function isDiffItem(value: unknown): value is L4DiffItem {
+  const item = value as Partial<L4DiffItem> | null;
+  return !!item && typeof item.changeId === 'string' && typeof item.kind === 'string' && typeof item.op === 'string';
 }
 
 function isReply(value: unknown): value is PlanReply {

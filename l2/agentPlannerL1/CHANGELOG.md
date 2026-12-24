@@ -1,5 +1,12 @@
 # agentPlannerL1
 
+## 2026-12-24 (d1_557 s1)
+
+- A first round with a `file` revises the backend definition: only the changed, the new, the open and the touched
+  actions are asked, with the previous answer and the changes of the L4, under `prompt.md` plus `revise.md`, without
+  offers. A revised answer equal to the previous one, offers apart, stays as it was.
+- The step takes `candidate`. `round-<n>.json` always has `removed`, with the reason.
+
 ## 2026-12-23 (d1_542)
 
 - `steps/answer20/prompt.md`: an action refuses a value the person informs that goes past a limit the L4 states, in the

@@ -5,13 +5,17 @@
  * second question for each `cannot`, one call at a time. An offer that stays wrong is dropped, and the
  * answer stands. The state between calls is
  * `pool/l1/answer20-draft.json`. Who counts the rounds is the caller; loading and delivering are its ports.
+ * A first round that received a `file` is a revision: only what the change of the L4 reaches is asked again.
  */
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import type { L4DiffItem } from '/_102035_/l2/solution/poolPlan.js';
 import { readJson, writeJson } from '/_102035_/l2/solution/fs.js';
+import { canonicalPlanJson } from '/_102035_/l2/solution/plan/marks.js';
 import type {
   PlanAnswer,
   PlanDoubt,
+  PlanRemoved,
   PlanReply,
   PlanStepArgs,
   PlanUnanswered,
@@ -38,6 +42,8 @@ const MAX_REPAIRS = 2;
 const MAX_TRANSPORT_RETRIES = 1;
 /** A place of the L4, in the form of `basis`. */
 const L4_PLACE = /^(journeys|ontology|rules|access|workflows|integration)\.\S+$/u;
+/** The reason of a removal nobody gave one for. */
+const ANSWER_GONE = 'No action of the plan asks for this answer any more.';
 
 export interface P1AnswerInput {
   sources: P1PackageSources;
@@ -51,6 +57,19 @@ export interface P1AnswerInput {
   replies: PlanReply[];
   /** The check of `mls-102035` over the pages and the L4 of this module. */
   check: P1AnswerCheck;
+  /** Only on a first round that revises the plan of before. */
+  revision?: P1Revision;
+  /** Why an answer left the plan; undefined when nobody said. */
+  whyRemoved?: (answerId: string) => string | undefined;
+}
+
+export interface P1Revision {
+  /** What changed in the L4. */
+  items: L4DiffItem[];
+  /** Why the change reaches the answer of before to this action; null when it does not. */
+  touched: (answer: PlanAnswer, action: P1Action) => string | null;
+  /** `answerId` left open by the conversation before. */
+  open: ReadonlySet<string>;
 }
 
 export interface P1RoundResult {
@@ -60,7 +79,7 @@ export interface P1RoundResult {
   /** Answered in this round. */
   answered: string[];
   /** Kept answers whose action is no longer in the plan. */
-  removed: string[];
+  removed: PlanRemoved[];
   unanswered: PlanUnanswered[];
   doubts: PlanDoubt[];
   warnings: PlanWarning[];
@@ -124,14 +143,22 @@ interface Asked {
   ids: string[];
   /** The ones of `ids` that go with the previous answer and the reply. */
   followUps: FollowUp[];
+  /** On a revision, the ones of `ids` that go with the previous answer. */
+  before: AnsweredBefore[];
+}
+
+interface AnsweredBefore {
+  answerId: string;
+  previous: PlanAnswer;
 }
 
 /**
- * Offers are asked and written on the first round only: nothing reads the ones of a later round. It holds
- * for the call of the round, its corrections and its second questions.
+ * Offers are asked and written on the first round of a plan from scratch only: nothing reads the ones of a
+ * later round, and a revision asked for one change. It holds for the call of the round, its corrections and
+ * its second questions.
  */
-function takesOffers(round: number): boolean {
-  return round === 1;
+function takesOffers(round: number, input: P1AnswerInput): boolean {
+  return round === 1 && !input.revision;
 }
 
 export function p1RoundPlanId(round: number): string {
@@ -185,10 +212,14 @@ export function registerP1AnswerStep(ports: P1AnswerPorts): void {
   };
 }
 
-/** Round one asks everything. Later ones ask what changed, what was replied while open and what has no answer. */
+/**
+ * Round one asks everything, unless it is a revision (`askedOfRevision`). Later ones ask what changed, what
+ * was replied while open and what has no answer.
+ */
 function askedOf(input: P1AnswerInput, round: number): Asked {
   const actions = p1Actions(input.sources.files, input.screens);
-  if (round === 1) return { actions, ids: actions.map(action => action.answerId), followUps: [] };
+  if (input.revision) return askedOfRevision(input, input.revision, actions);
+  if (round === 1) return { actions, ids: actions.map(action => action.answerId), followUps: [], before: [] };
   const previous = new Map(input.previous.map(answer => [answer.answerId, answer]));
   const changed = new Set(input.changed);
   const replies = new Map(input.replies.map(item => [item.answerId, item.reply]));
@@ -204,7 +235,29 @@ function askedOf(input: P1AnswerInput, round: number): Asked {
       followUps.push({ answerId, previous: prior, reply });
     }
   }
-  return { actions, ids, followUps };
+  return { actions, ids, followUps, before: [] };
+}
+
+/**
+ * The changed actions and the ones with no answer go as new; the open ones and the ones the change reaches
+ * go with the previous answer. The others are not asked.
+ */
+function askedOfRevision(input: P1AnswerInput, revision: P1Revision, actions: P1Action[]): Asked {
+  const previous = new Map(input.previous.map(answer => [answer.answerId, answer]));
+  const changed = new Set(input.changed);
+  const ids: string[] = [];
+  const before: AnsweredBefore[] = [];
+  for (const action of actions) {
+    const { answerId } = action;
+    const prior = previous.get(answerId);
+    if (changed.has(answerId) || !prior) {
+      ids.push(answerId);
+    } else if (revision.open.has(answerId) || revision.touched(prior, action) !== null) {
+      ids.push(answerId);
+      before.push({ answerId, previous: prior });
+    }
+  }
+  return { actions, ids, followUps: [], before };
 }
 
 /** A doubt is kept as `cannot`, so it is open too. */
@@ -253,7 +306,7 @@ function settleCall(
   }
 
   const byId = new Map(asked.actions.map(action => [action.answerId, action]));
-  const read = readP1Answers(payload, call.ids.map(id => required(byId, id)), takesOffers(draft.round));
+  const read = readP1Answers(payload, call.ids.map(id => required(byId, id)), takesOffers(draft.round, input));
   const inCall = new Set(call.ids);
   const inRound = new Set(asked.ids);
   const settled = [
@@ -394,10 +447,10 @@ async function promptReady(
   asked: Asked,
   draft: P1Draft,
 ): Promise<mls.msg.AgentIntentPromptReady> {
-  const prompt = await readP1AgentText('steps/answer20', 'prompt', '.md');
-  const systemPrompt = prompt.replace(/^<!-- mls [^>]*-->\s*/u, '');
+  const prompt = await readStepText('prompt');
+  const systemPrompt = input.revision ? `${prompt.trimEnd()}\n\n${await readStepText('revise')}` : prompt;
   requireP1SystemPrompt(parentStep.agentName || 'agentPlannerL1', systemPrompt);
-  const tool = buildP1AnswersTool(takesOffers(draft.round));
+  const tool = buildP1AnswersTool(takesOffers(draft.round, input));
   return {
     type: 'prompt_ready',
     args,
@@ -413,11 +466,17 @@ async function promptReady(
   };
 }
 
+/** A text of the step, without the header of the file. */
+async function readStepText(shortName: string): Promise<string> {
+  const text = await readP1AgentText('steps/answer20', shortName, '.md');
+  return text.replace(/^<!-- mls [^>]*-->\s*/u, '');
+}
+
 /** The package for the actions of the call, then what this kind of call adds. */
 function humanPrompt(input: P1AnswerInput, asked: Asked, draft: P1Draft): string {
   const call = draft.call;
   const byId = new Map(asked.actions.map(action => [action.answerId, action]));
-  const offers = takesOffers(draft.round);
+  const offers = takesOffers(draft.round, input);
   const sections = [buildP1Package({ ...input.sources, actions: call.ids.map(id => required(byId, id)), offers })];
   if (call.recheck) {
     const closest = closestText(input, draft.accepted.find(answer => answer.answerId === call.recheck));
@@ -426,6 +485,13 @@ function humanPrompt(input: P1AnswerInput, asked: Asked, draft: P1Draft): string
     const followUps = asked.followUps.filter(item => call.ids.includes(item.answerId));
     const sent = offers ? followUps : followUps.map(item => ({ ...item, previous: withoutOffers(item.previous) }));
     if (sent.length) sections.push(`## previous\n\n${JSON.stringify(sent, null, 2)}\n`);
+    const before = asked.before
+      .filter(item => call.ids.includes(item.answerId))
+      .map(item => ({ answerId: item.answerId, previous: withoutOffers(item.previous) }));
+    if (before.length) sections.push(`## answered before\n\n${JSON.stringify(before, null, 2)}\n`);
+  }
+  if (input.revision?.items.length) {
+    sections.push(`## what changed in the L4\n\n${JSON.stringify(input.revision.items, null, 2)}\n`);
   }
   const refused = offers ? call.refused : call.refused.map(({ given, ...item }) => ({ ...item, given: given?.map(withoutOffers) }));
   if (refused.length) sections.push(`## refused\n\n${refused.map(refusedText).join('\n')}\n`);
@@ -493,11 +559,19 @@ async function finish(
  * Kept answers stay as they are, in place; one whose action left the plan leaves. An action is in `answers`
  * or in `unanswered`, never in both: one that failed when asked as new (changed, or without answer) loses
  * the answer given to the old one, so the next round asks it again. A failed follow-up is the same action:
- * its previous answer stays and only the warning says it failed.
+ * its previous answer stays and only the warning says it failed. On a revision there is no follow-up, so a
+ * failed one is unanswered and who closes the plan keeps its operation open; and an answer that came back
+ * with the same content stays the previous object, out of `answered`.
  */
 function roundResult(input: P1AnswerInput, asked: Asked, draft: P1Draft): P1RoundResult {
   const ids = new Set(asked.actions.map(action => action.answerId));
   const fresh = new Map(draft.accepted.map(answer => [answer.answerId, answer]));
+  if (input.revision) {
+    for (const prior of input.previous) {
+      const next = fresh.get(prior.answerId);
+      if (next && sameContent(prior, next)) fresh.delete(prior.answerId);
+    }
+  }
   const replied = new Set(asked.followUps.map(item => item.answerId));
   const unanswered = draft.unanswered.filter(item => !replied.has(item.answerId));
   const failed = new Set(unanswered.map(item => item.answerId));
@@ -514,7 +588,9 @@ function roundResult(input: P1AnswerInput, asked: Asked, draft: P1Draft): P1Roun
     round: draft.round,
     answers,
     answered: answers.filter(answer => fresh.has(answer.answerId)).map(answer => answer.answerId),
-    removed: input.previous.filter(answer => !ids.has(answer.answerId)).map(answer => answer.answerId),
+    removed: input.previous
+      .filter(answer => !ids.has(answer.answerId))
+      .map(({ answerId }) => ({ id: answerId, why: input.whyRemoved?.(answerId) || ANSWER_GONE })),
     unanswered,
     doubts: draft.doubts,
     warnings: [
@@ -528,6 +604,11 @@ function roundResult(input: P1AnswerInput, asked: Asked, draft: P1Draft): P1Roun
   };
 }
 
+/** Offers apart: they are not part of what the action does. */
+function sameContent(a: PlanAnswer, b: PlanAnswer): boolean {
+  return canonicalPlanJson(withoutOffers(a)) === canonicalPlanJson(withoutOffers(b));
+}
+
 function parseArgs(value: unknown): PlanStepArgs {
   const raw: unknown = JSON.parse(String(value || '{}'));
   const moduleName = isRecord(raw) && typeof raw.moduleName === 'string' ? raw.moduleName.trim() : '';
@@ -535,10 +616,12 @@ function parseArgs(value: unknown): PlanStepArgs {
   if (!isRecord(raw) || raw.l4Files !== true || !moduleName || round < 1) {
     throw new Error('answer20 only runs for agentPlannerL4 /l4files: the step needs { moduleName, l4Files: true, round, file }.');
   }
-  // The canonical root, so a `/candidate` of an earlier task does not receive the draft.
-  applyP1CandidateRoot(moduleName, '');
+  // Without `candidate`, the canonical root: the one of an earlier task does not receive the draft.
+  const candidate = typeof raw.candidate === 'string' ? raw.candidate.trim() : '';
+  const refusal = applyP1CandidateRoot(moduleName, candidate);
+  if (refusal) throw new Error(refusal);
   const file = typeof raw.file === 'string' ? raw.file : '';
-  return { moduleName, l4Files: true, round, ...(file ? { file } : {}) };
+  return { moduleName, l4Files: true, round, ...(file ? { file } : {}), ...(candidate ? { candidate } : {}) };
 }
 
 async function writeDraft(moduleName: string, draft: P1Draft): Promise<void> {
