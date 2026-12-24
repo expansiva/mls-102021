@@ -1,5 +1,15 @@
 # agentDefsL1
 
+## 2026-12-23 (d1_546)
+
+- Three sentences of prompt, no code and no gate. Case list: operation ids are not
+  use cases, one record read by its id is one case, reads that differ only in a
+  filter are one case (a different access is not a filter), and a route that writes
+  calls one case that writes. Stage 3 route: the scope limits the records, not a
+  value the L4 derives from them for a field the actor may see. Use case body: an
+  event takes the fields its `carries` lists, and `rules` says how each one the port
+  does not bring is computed.
+
 ## 2026-12-23 (d1_545)
 
 - The route package of stage 3 has `access`: for each actor of the route, every
