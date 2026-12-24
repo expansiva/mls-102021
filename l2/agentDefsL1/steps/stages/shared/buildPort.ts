@@ -45,6 +45,9 @@ export interface PortField {
   min?: number;
   /** Upper bound from the L4, when the field states one. */
   max?: number;
+  /** Length and shape of a text, when the L4 states them. */
+  maxLength?: number;
+  pattern?: string;
   /** The L4 marks the field as derived. Absent when the L4 does not say. */
   derived?: boolean;
 }

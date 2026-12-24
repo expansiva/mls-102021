@@ -191,7 +191,7 @@ test('a written value comes from the port type: the changed literal is the next 
     project: PROJECT,
   });
   assert.match(update, /"kind":"Email"/u);
-  assert.match(update, /"addresses":\[\{"type":"Home","line1":"v90"\}\]/u);
+  assert.match(update, /"addresses":\[\{"type":"Home","line1":"addresses\.line1-90"\}\]/u);
   const skipped = emitAdapterTest({
     adapter: probeAdapter('create', 'Record', []),
     table: probeTable(),
@@ -243,8 +243,8 @@ test('the sample of a column comes from its type, every test starts with an empt
     capability: 'locate.byColumn', function: 'locate', params: [{ name: 'where', type: '{ code?: number }' }], returns: '{ items: Row[] }', catalog: '',
   }];
   const source = emitAdapterTest({ adapter, table, fields, project: PROJECT });
-  assert.match(source, /"total":80,"openedAt":"2026-12-14T00:01:20\.000Z","code":80/u);
-  assert.match(source, /"openedAt":"2026-12-14T00:01:21\.000Z"/u);
+  assert.match(source, /"total":80,"openedAt":"2026-12-14T02:01:20\.000Z","code":80/u);
+  assert.match(source, /"openedAt":"2026-12-14T02:01:21\.000Z"/u);
   assert.match(source, /"weight":80\.5/u);
   assert.match(source, /test\.beforeEach\(/u);
   assert.match(source, /DELETE FROM ' \+ quoteIdent\(schema\)/u);
@@ -264,7 +264,38 @@ test('an amount column takes a decimal text', () => {
     project: PROJECT,
   });
   // `money` is NUMERIC: an amount of the entity is a decimal text, one per seed.
-  assert.match(source, /"amount":"50\.50"/u);
+  assert.match(source, /"amount":"1050\.50"/u);
+});
+
+test('two text fields and two dates of one row differ, and a text fits the maxLength and the pattern of the L4', () => {
+  const fields: PortField[] = [
+    { name: 'id', type: 'string', required: true },
+    { name: 'details.note', type: 'string', required: true },
+    { name: 'details.author', type: 'string', required: true },
+    { name: 'details.aVeryLongFieldNameNumberOne', type: 'string', required: true, maxLength: 12 },
+    { name: 'details.aVeryLongFieldNameNumberTwo', type: 'string', required: true, maxLength: 12 },
+    { name: 'details.country', type: 'string', required: true, maxLength: 2, pattern: '^[A-Z]{2}$' },
+    { name: 'details.free', type: 'string', required: true },
+    { name: 'startedOn', type: 'string', required: true },
+    { name: 'endedOn', type: 'string', required: true },
+  ];
+  const table = probeTable();
+  table.data.columns = [
+    { name: 'id', type: 'uuid', required: true },
+    { name: 'startedOn', type: 'date', required: true },
+    { name: 'endedOn', type: 'date', required: true },
+    { name: 'details', type: 'object', required: true },
+  ];
+  const emit = (list: PortField[]) => emitAdapterTest({ adapter: probeAdapter('read.byId', 'string', []), table, fields: list, project: PROJECT });
+  const row = JSON.parse(/const input = (\{.*\}) as /u.exec(emit(fields))?.[1] ?? '{}') as { details: Record<string, string>; startedOn: string; endedOn: string };
+  assert.notEqual(row.details.note, row.details.author);
+  assert.notEqual(row.details.aVeryLongFieldNameNumberOne, row.details.aVeryLongFieldNameNumberTwo);
+  assert.equal(row.details.aVeryLongFieldNameNumberOne?.length, 12);
+  assert.match(row.details.country ?? '', /^[A-Z]{2}$/u);
+  assert.match(row.startedOn, /^\d{4}-\d{2}-\d{2}$/u);
+  assert.notEqual(row.startedOn, row.endedOn);
+  const unknown = emit([...fields, { name: 'details.code', type: 'string', required: true, pattern: '^(a|b)$' }]);
+  assert.match(unknown, /skip: "not measured: details\.code/u);
 });
 
 function probeTable(): L1TableDef {

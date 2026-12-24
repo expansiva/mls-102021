@@ -48,6 +48,8 @@ export function fieldsFromDomainText(text: string, ontologyText?: string): PortF
       required: !derived,
       ...(derived ? { derived: true } : {}),
       ...(values.length > 0 ? { enum: values } : {}),
+      ...(typeof node?.maxLength === 'number' ? { maxLength: node.maxLength } : {}),
+      ...(typeof node?.pattern === 'string' ? { pattern: node.pattern } : {}),
     });
   }
   return fields;

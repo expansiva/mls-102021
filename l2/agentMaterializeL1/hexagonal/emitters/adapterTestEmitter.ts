@@ -10,6 +10,7 @@
 
 import type { AdapterFunction, L1AdapterDef, L1TableDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import type { PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { textSample, uuidSample, type TextLimits } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/sampleText.js';
 import { columnPostgresType } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 import { adapterRelFolder, quotedRelPath, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
@@ -48,7 +49,8 @@ export function emitAdapterTest(input: AdapterTestEmitInput): string {
   const optional = optionalNames(functions);
   const values: ColumnValues = {
     shape: richestObject(functions),
-    sql: new Map(input.table.data.columns.map(column => [column.name, columnPostgresType(column).sql])),
+    // A date of the L4 is a TEXT column: it takes a date all the same.
+    columns: new Map(input.table.data.columns.map((column, position) => [column.name, { sql: column.type === 'date' ? 'DATE' : columnPostgresType(column).sql, position }])),
     keys: [input.table.data.primaryKey, ...input.table.data.uniqueKeys.map(key => key.columns)],
   };
   const body = functions.map(fn => renderTest(fn, entity, record, leaves, optional, values)).join('\n\n');
@@ -563,10 +565,15 @@ class UnmeasuredField extends Error {
   }
 }
 
+interface ColumnInfo {
+  sql: string;
+  position: number;
+}
+
 /** What the table says about each column, and the richest object a function takes. */
 interface ColumnValues {
   shape: string;
-  sql: ReadonlyMap<string, string>;
+  columns: ReadonlyMap<string, ColumnInfo>;
   /** Primary key and unique keys, by column. */
   keys: readonly (readonly string[])[];
 }
@@ -593,12 +600,12 @@ function readSample(field: string, value: unknown, optional: ReadonlySet<string>
 function sample(field: PortField, seed: number, alternate: boolean, values: ColumnValues): unknown {
   const { shape } = values;
   const min = field.min ?? 0;
-  const sql = values.sql.get(field.name);
-  if (sql !== undefined) {
-    const own = columnSample(field, sql, seed);
+  const column = values.columns.get(field.name);
+  if (column !== undefined) {
+    const own = columnSample(field, column, seed);
     if (own !== undefined) return own;
   }
-  const typed = sampleType(field.name, field.type, seed, alternate, min);
+  const typed = sampleType(field.name, field.type, seed, alternate, min, field);
   const at = shape ? typeAt(shape, field.name) : null;
   return at ? alignToShape(typed, at, seed, alternate, min) : typed;
 }
@@ -608,7 +615,9 @@ function sample(field: PortField, seed: number, alternate: boolean, values: Colu
  * column comes from its `postgresType`. `undefined`: the field type decides. A column type with no rule is not guessed.
  * A timestamp carries milliseconds: the platform reads it back through `toISOString()`.
  */
-function columnSample(field: PortField, sql: string, seed: number): unknown {
+function columnSample(field: PortField, column: ColumnInfo, seed: number): unknown {
+  // Each column is shifted by its position, so two dates or two amounts of one row differ.
+  const { sql, position } = column;
   switch (sql) {
     case 'TEXT':
     case 'BOOLEAN':
@@ -620,18 +629,18 @@ function columnSample(field: PortField, sql: string, seed: number): unknown {
       return Math.max(field.min ?? 0, seed);
     case 'NUMERIC':
       // An amount is an exact decimal text in the entity; a `number` field keeps its own sample.
-      return /^(number|integer)\b/u.test(field.type) ? undefined : `${Math.max(field.min ?? 0, seed)}.50`;
+      return /^(number|integer)\b/u.test(field.type) ? undefined : `${Math.max(field.min ?? 0, seed) + position * 1000}.50`;
     case 'TIMESTAMP':
     case 'TIMESTAMPTZ':
-      return new Date(Date.UTC(2026, 11, 14) + seed * 1000).toISOString();
+      return new Date(Date.UTC(2026, 11, 14) + position * 3_600_000 + seed * 1000).toISOString();
     case 'DATE':
-      return new Date(Date.UTC(2026, 11, 14 + seed)).toISOString().slice(0, 10);
+      return new Date(Date.UTC(2026, 11, 14 + position * 200 + seed)).toISOString().slice(0, 10);
     default:
       throw new UnmeasuredField(field.name, sql);
   }
 }
 
-function sampleType(name: string, typeName: string, seed: number, alternate: boolean, min: number): unknown {
+function sampleType(name: string, typeName: string, seed: number, alternate: boolean, min: number, limits: TextLimits = {}): unknown {
   const members = splitUnion(typeName).filter(member => member !== 'null' && member !== 'undefined');
   if (members.length === 0) throw new UnmeasuredField(name, typeName);
   if (members.length > 1) {
@@ -641,19 +650,19 @@ function sampleType(name: string, typeName: string, seed: number, alternate: boo
     }
     const scalar = members.find(member => /^(string|text|uuid|record|date|datetime|timestamp|integer|number|money|boolean)\b/u.test(member));
     if (!scalar) throw new UnmeasuredField(name, typeName);
-    return sampleType(name, scalar, seed, alternate, min);
+    return sampleType(name, scalar, seed, alternate, min, limits);
   }
   const type = members[0] ?? typeName;
   if (type.endsWith('[]')) return [sampleType(name, type.slice(0, -2).trim(), seed, alternate, min)];
-  if (type.startsWith('{')) return fillObject(type, seed, alternate, min);
+  if (type.startsWith('{')) return fillObject(name, type, seed, alternate, min);
   if (type === 'Record<string, unknown>') return {};
   switch (type) {
     case 'string':
     case 'text':
-      return `v${seed}`;
+      return limitedText(name, typeName, seed, limits);
     case 'uuid':
     case 'record':
-      return `00000000-0000-4000-8000-${String(seed).padStart(12, '0')}`;
+      return uuidSample(name, seed);
     case 'date':
       return `2026-12-${String(14 + (seed % 14)).padStart(2, '0')}`;
     case 'datetime':
@@ -668,7 +677,7 @@ function sampleType(name: string, typeName: string, seed: number, alternate: boo
     case 'boolean':
       return true;
     default:
-      if (type.startsWith('string')) return `v${seed}`;
+      if (type.startsWith('string')) return limitedText(name, typeName, seed, limits);
       if (type.startsWith('boolean')) return true;
       if (type.startsWith('integer')) return Math.max(min, seed);
       if (type.startsWith('number')) return Math.max(min, seed) + 0.5;
@@ -676,13 +685,19 @@ function sampleType(name: string, typeName: string, seed: number, alternate: boo
   }
 }
 
-function fillObject(type: string, seed: number, alternate: boolean, min: number): Record<string, unknown> {
+function fillObject(name: string, type: string, seed: number, alternate: boolean, min: number): Record<string, unknown> {
   const value: Record<string, unknown> = {};
   for (const prop of objectProps(type)) {
     if (prop.optional) continue;
-    value[prop.name] = sampleType(prop.name, prop.type, seed, alternate, min);
+    value[prop.name] = sampleType(`${name}.${prop.name}`, prop.type, seed, alternate, min);
   }
   return value;
+}
+
+function limitedText(name: string, typeName: string, seed: number, limits: TextLimits): string {
+  const text = textSample(name, seed, limits);
+  if (text === undefined) throw new UnmeasuredField(name, `${typeName} ${limits.pattern ?? ''}`.trim());
+  return text;
 }
 
 function objectProps(type: string): Array<{ name: string; optional: boolean; type: string }> {
