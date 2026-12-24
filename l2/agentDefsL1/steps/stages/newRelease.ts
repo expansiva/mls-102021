@@ -92,7 +92,8 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
   }
   if (sameDiff(report?.newRelease?.diff, diff)) {
     await hooks.restoreStaleStage(project, moduleName, 4);
-    return finishNewRelease(project, moduleName, { trace: `New release for ${moduleName}: 0 unit(s). The same diff is already recorded.` }, 'done');
+    const closed = await closeWithoutRedo(project, moduleName, hooks, `New release for ${moduleName}: 0 unit(s). The same diff is already recorded.`);
+    return finishNewRelease(project, moduleName, closed, closed.modelStep ? 'repeat' : 'done');
   }
   const queued = new Set([...await readStage3Queue(project, moduleName), ...(report?.newRelease?.routes ?? [])]);
   // A route back in the queue pulls its candidates only when its prose changed. One with no prose recorded before counts as changed.
@@ -103,15 +104,28 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
   await hooks.restoreStaleStage(project, moduleName, 4);
   const outcome = units.length > 0
     ? await hooks.executeStage(project, moduleName, 4, false, units)
-    : { trace: `Stage 4 of ${moduleName} has no touched body.` };
+    : await closeWithoutRedo(project, moduleName, hooks, `Stage 4 of ${moduleName} has no touched body.`);
   await writeNewRelease(project, moduleName, diff, touched);
   const listed = units.length ? units.join(', ') : 'none';
-  return finishNewRelease(project, moduleName, { ...outcome, trace: `${outcome.trace} New release touched: ${listed}.` }, 'done');
+  // A body still pending from an earlier run keeps the release open, as by tasks.
+  return finishNewRelease(project, moduleName, { ...outcome, trace: `${outcome.trace} New release touched: ${listed}.` }, !units.length && outcome.modelStep ? 'repeat' : 'done');
+}
+
+/**
+ * Stage 4 with no body to redo. Stage 3 may have rewritten the page defs, so their use cases are written back by code.
+ * A body still in the queue goes to the model instead: that run closes the stage.
+ */
+async function closeWithoutRedo(project: number, moduleName: string, hooks: NewReleaseHooks, trace: string): Promise<StageOutcome> {
+  if ((await readStage4(project, moduleName))?.queue?.length) return hooks.executeStage(project, moduleName, 4, false);
+  const { closeListedCases } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js');
+  const errors = await closeListedCases(project, moduleName);
+  if (errors.length) throw new Error(`Stage 4 of ${moduleName} was not closed:\n${errors.join('\n')}`);
+  return { trace };
 }
 
 /** Stage 4 of a module with `backend.json`. The retired routes leave first. With no body to redo, the page defs and the record are still closed by code. */
 async function redoByTasks(project: number, moduleName: string, hooks: NewReleaseHooks, diff: readonly L4DiffItem[], work: TaskWork): Promise<StageOutcome> {
-  const { closeListedCases, retireRoutes } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js');
+  const { retireRoutes } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js');
   const retired = await retireRoutes(project, moduleName);
   const report = await readStage4(project, moduleName);
   const asked = report?.newRelease?.routes ?? [];
@@ -122,14 +136,10 @@ async function redoByTasks(project: number, moduleName: string, hooks: NewReleas
   let outcome: StageOutcome;
   if (units.length > 0) {
     outcome = await hooks.executeStage(project, moduleName, 4, false, units);
-  } else if (report?.queue?.length) {
-    outcome = await hooks.executeStage(project, moduleName, 4, false);
   } else {
-    const errors = await closeListedCases(project, moduleName);
-    if (errors.length) throw new Error(`Stage 4 of ${moduleName} was not closed:\n${errors.join('\n')}`);
-    outcome = { trace: same
+    outcome = await closeWithoutRedo(project, moduleName, hooks, same
       ? `New release for ${moduleName}: 0 unit(s). The same tasks are already recorded.`
-      : `Stage 4 of ${moduleName} has no body to redo.` };
+      : `Stage 4 of ${moduleName} has no body to redo.`);
   }
   if (!same) await writeNewRelease(project, moduleName, diff, touched, { work: work.key, routes: asked });
   const listed = units.length ? units.join(', ') : 'none';

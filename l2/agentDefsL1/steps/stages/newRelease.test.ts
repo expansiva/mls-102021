@@ -129,7 +129,31 @@ function usecase(name: string, port: string): string {
 
 const DOMAIN = 'domain-bytes';
 const PORTS = 'port-bytes';
-const CONTROLLER = 'controller-bytes';
+const CONTROLLER = [
+  `/// <mls fileReference="_${PROJECT}_/l1/${MODULE}/layer_1_external/http_controllers/desk.defs.ts" enhancement="_blank"/>`,
+  `export const definition = ${JSON.stringify({ page: 'desk', routes: [{ route: `${MODULE}.desk.readDue`, function: 'readDue', contract: 'c', needs: ['The due date.'], usecases: ['readDue'] }] }, null, 2)} as const;`,
+  '',
+].join('\n');
+const CONTRACT = `/// <mls fileReference="_${PROJECT}_/l2/${MODULE}/web/contracts/desk.defs.ts" enhancement="_blank"/>
+
+export interface TicketRow { id: string }
+
+export interface DeskContracts {
+  /**
+   * Purpose: Read the due date.
+   * Input: None.
+   * Processing: Reads the ticket.
+   * Output: The date.
+   */
+  '${MODULE}.desk.readDue': {
+    kind: 'qry';
+    input: {};
+    output: { ok: boolean };
+    rules: [];
+    access: { actors: ['clerk']; grants: ['see']; scope: 'organization' };
+  };
+}
+`;
 const READ_DUE = usecase('readDue', 'TicketPort');
 const OTHER = usecase('otherCase', 'NotePort');
 
@@ -180,7 +204,7 @@ async function seedModule(files: Record<string, StoredFile>): Promise<void> {
         { name: 'readDue', description: 'Reads the due date.' },
         { name: 'otherCase', description: 'Reads a note.' },
       ],
-      candidates: [{ route: 'desk.readDue', usecases: ['readDue'] }],
+      candidates: [{ route: `${MODULE}.desk.readDue`, usecases: ['readDue'] }],
     },
     notGenerated: [],
     cost: 0,
@@ -198,6 +222,7 @@ async function seedModule(files: Record<string, StoredFile>): Promise<void> {
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'readDue', extension: '.defs.ts' }, READ_DUE);
   seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'otherCase', extension: '.defs.ts' }, OTHER);
   seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/pool/l1/web`, shortName: 'l4diff', extension: '.json' }, diffFile());
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'desk', extension: '.defs.ts' }, CONTRACT);
 }
 
 function bindEcho(): Array<() => void> {
@@ -499,7 +524,8 @@ test('d1_512 g6: the same diff already recorded ends on newRelease: done', async
   await seedModule(host.files);
   const item = { changeId: 'field:Ticket.details.dueDate', kind: 'field', op: 'added', entity: 'Ticket', source: 'ontology/Ticket.defs.ts' };
   const prior = {
-    list: { create: [{ name: 'readDue' }] },
+    stage: 'cases',
+    list: { create: [{ name: 'readDue' }], candidates: [{ route: `${MODULE}.desk.readDue`, usecases: ['readDue'] }] },
     units: [{ name: 'list', gate: 'accepted' }],
     newRelease: { diff: [item], routes: ['desk.readDue'] },
   };

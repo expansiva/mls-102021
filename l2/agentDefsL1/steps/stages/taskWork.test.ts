@@ -613,3 +613,20 @@ test('d1_553: a renamed event still finds the case that publishes the old name, 
   ]);
   assert.match(layer(files).get(caseFile('fileStock')) ?? '', /"binStored"/u);
 });
+
+test('d1_553: with no backend.json, a New Release with no body to redo leaves the pages with their cases, and the same diff again deletes no .ts', async () => {
+  const files = await finishedModule();
+  delete files[fileKey({ project: PROJECT, level: 4, folder: MODULE, shortName: 'backend', extension: '.json' })];
+  const before = layer(files);
+  const page = 'layer_1_external/http_controllers/bins';
+  assert.match(before.get(`${page}.defs.ts`) ?? '', /"browseStock"/u);
+
+  // Twice: no body is touched the first time, and the diff is already recorded the second.
+  for (const expected of [/has no touched body/u, /The same diff is already recorded/u]) {
+    const ran = await run('/stage newRelease');
+    assert.match(ran.trace, expected);
+    assert.match(ran.trace, /newRelease: done$/u);
+    assert.deepEqual(ran.asked, []);
+    assert.deepEqual(changedPaths(before, layer(files)), [], ran.trace);
+  }
+});

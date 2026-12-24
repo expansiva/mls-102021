@@ -89,7 +89,7 @@ O caminho em vigor é `/rebuild` e `/stage`. O agente escreve os defs de um mód
 
 **O que o `newRelease` refaz.**
 
-- **Sem `backend.json`, pelo diff:** a etapa 3 manda as rotas que a assinatura não reaproveita; a etapa 4 refaz só os corpos que o diff toca (porta da entidade, regra, rota com prosa nova) e os casos da lista com anotação `must` no caderno. O mesmo diff já registrado não refaz nada.
+- **Sem `backend.json`, pelo diff:** a etapa 3 manda as rotas que a assinatura não reaproveita; a etapa 4 refaz só os corpos que o diff toca (porta da entidade, regra, rota com prosa nova) e os casos da lista com anotação `must` no caderno. O mesmo diff já registrado não refaz nada. Sem corpo a refazer (nenhum tocado, ou o mesmo diff), o código fecha a etapa 4 sem modelo, como no caminho por tarefas: os casos voltam às páginas que a etapa 3 reescreveu. Com corpo ainda na fila, é a etapa 4 que segue e a última linha é `newRelease: repeat`.
 - **Com `backend.json`, pelas tarefas** (`steps/stages/taskWork.ts`). O diff não escolhe nada, a assinatura também não, e o caderno não é lido para escolher. Sem `tobe_backend.json`, ou com tarefa de operação que `backend.json` não tem, para antes da etapa 1.
   - Cada tarefa `operation:web.<página>.<ação>` vira rotas da mesma tela pela primeira regra que achar: (a) a rota com o nome da ação; (b) a rota cujo `writes` tem uma parte terminada em `+<ação>`; (c) as rotas do mesmo tipo (`see` é `qry`, `do` é `cmd`) e, para `cmd`, que gravam uma entidade dos `writes` da operação; (d) todas as rotas da tela. O trace diz a regra de cada tarefa. Tarefa `remove` não escolhe rota.
   - A etapa 3 manda essas rotas e as que não têm prosa. As outras ficam, ainda que a assinatura tenha mudado.
