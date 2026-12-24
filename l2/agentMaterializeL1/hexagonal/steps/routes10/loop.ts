@@ -56,12 +56,18 @@ export interface RouteUnit {
   note: string;
   compileAttempts?: number;
   reportNote?: string;
+  /** The task that last asked or closed this record. A failure note of another task is work again. */
+  runTask?: string;
+  /** The failure note is kept while the route is asked again, until an answer closes it. */
+  retrying?: boolean;
 }
 
 export interface RouteWork {
   name: string;
   pending: boolean;
   reason: string;
+  /** Asked only because its page is joined again and no stored body holds this route. */
+  rewrite?: boolean;
 }
 
 /** `onlyUnits` reopens the named routes on the first wave (`reopenNamed`). A later wave leaves them closed. */
@@ -69,7 +75,10 @@ export interface NamedUnits {
   onlyUnits?: readonly string[];
   reopenNamed?: boolean;
   dry?: boolean;
+  taskId?: string;
 }
+
+const failureNoted = (unit: RouteUnit | null): boolean => unit?.reportNote?.startsWith('notGenerated:') === true;
 
 function namedOpen(name: string, pick?: NamedUnits): boolean {
   return pick?.reopenNamed === true && (pick.onlyUnits ?? []).includes(name);
@@ -128,22 +137,44 @@ async function readUnit(io: EndpointsIo, moduleName: string, name: string, hash:
   return { defHash: hash, calls: 0, attempts: 0, status: 'pending', problems: [], body: '', note: '' };
 }
 
-/** What the round asks. Kept and notGenerated both require `function <name>(` in the page file. A named route with `reopenNamed` is asked again. */
+/**
+ * What the round asks. A route whose `function <name>(` is in the page is kept, with or without a record. The exception is a
+ * failure record (`notGenerated:`) of another task: it is work again. The body text is never read for this.
+ * A page that is joined again also asks every route on it that no stored body holds.
+ */
 export async function routeWork(io: EndpointsIo, moduleName: string, pick?: NamedUnits): Promise<RouteWork[]> {
   const routes = await loadRoutes(io, moduleName);
+  const taskId = pick?.taskId ?? '';
   const rows: RouteWork[] = [];
+  const onPage: Array<{ row: RouteWork; page: string; stored: boolean }> = [];
   for (const [name, loaded] of [...routes].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
     const unit = await readUnit(io, moduleName, name, loaded.hash);
+    const saved = await readJson<RouteUnit>(io, unitRef(moduleName, name));
     const page = (await io.read(pageRef(moduleName, loaded.page))) ?? '';
     const present = page.includes(`function ${loaded.route.function}(`);
-    const noted = unit.reportNote?.startsWith('notGenerated:') === true;
+    const noted = failureNoted(saved);
+    const closedHere = noted && saved?.retrying !== true && (saved?.runTask ?? '') === taskId;
+    const underWay = (unit.runTask ?? '') === taskId && (unit.status === 'repair' || (unit.status === 'pending' && unit.calls > 0));
     const open = namedOpen(name, pick);
     const dryNamed = pick?.dry === true && (pick.onlyUnits ?? []).includes(name);
-    if (open) rows.push({ name, pending: true, reason: dryNamed ? 'would reopen: named in only' : 'pending' });
-    else if (present && noted) rows.push({ name, pending: false, reason: unit.reportNote ?? '' });
-    else if (present && unit.status === 'accepted') rows.push({ name, pending: false, reason: 'kept: file exists' });
-    else if (unit.status === 'failed' && !noted) rows.push({ name, pending: false, reason: 'failed: not asked again' });
-    else rows.push({ name, pending: true, reason: 'pending' });
+    let row: RouteWork;
+    if (open) row = { name, pending: true, reason: dryNamed ? 'would reopen: named in only' : 'pending' };
+    else if (present && closedHere) row = { name, pending: false, reason: saved?.reportNote ?? '' };
+    else if (present && !noted && !underWay) row = { name, pending: false, reason: 'kept: file exists' };
+    else if (unit.status === 'failed' && !noted) row = { name, pending: false, reason: 'failed: not asked again' };
+    else row = { name, pending: true, reason: 'pending' };
+    rows.push(row);
+    if (present) onPage.push({ row, page: loaded.page, stored: storedBody(unit) });
+  }
+  const joined = new Map<string, string>();
+  for (const row of rows) {
+    const page = routes.get(row.name)?.page;
+    if (row.pending && page && !joined.has(page)) joined.set(page, row.name);
+  }
+  for (const { row, page, stored } of onPage) {
+    const cause = joined.get(page);
+    if (row.pending || stored || !cause) continue;
+    Object.assign(row, { pending: true, rewrite: true, reason: `pending: the page is joined again (${cause}) and no stored body holds this route` });
   }
   return rows;
 }
@@ -311,9 +342,9 @@ async function descriptionReport(io: EndpointsIo, moduleName: string): Promise<s
 /** A function the join writes. The input check comes from the contract, in `pageSource`. */
 type RouteBody = Omit<PageRouteEmit, 'input'>;
 
-/** A stored body the page takes: accepted, or the declared error. */
+/** A stored body the page takes: accepted, or the declared error (kept while a retry has no answer yet). */
 function storedBody(unit: RouteUnit): boolean {
-  const declared = unit.reportNote?.startsWith('notGenerated:') === true;
+  const declared = failureNoted(unit) && (unit.retrying !== true || unit.status === 'pending');
   return unit.body.trim() !== '' && (unit.status === 'accepted' || declared);
 }
 
@@ -416,6 +447,7 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
   const paid = traceCost(trace);
   await addCost(io, moduleName, paid.cost);
   const base: RouteUnit = { ...unit, attempts: unit.attempts + 1 };
+  const closed: RouteUnit = { ...base, retrying: undefined };
   const refuse = async (problems: string[], answer?: RouteAnswer, declare = false): Promise<AcceptResult> => {
     const failed = base.attempts >= 2 && (base.compileAttempts ?? 0) === (unit.compileAttempts ?? 0);
     if (failed && declare) {
@@ -430,7 +462,7 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
         access: { actors: [], grants: [] },
       };
       await io.write(pageRef(moduleName, loaded.page), await pageSource(io, project, moduleName, loaded.page, new Map([[fallback.functionName, fallback]])));
-      await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems, reportNote, body: fallback.body, note: reportNote });
+      await writeJson(io, unitRef(moduleName, name), { ...closed, status: 'accepted', problems, reportNote, body: fallback.body, note: reportNote });
       return { outcome: 'accepted', problems: [reportNote] };
     }
     await writeJson(io, unitRef(moduleName, name), { ...base, status: failed ? 'failed' : 'repair', problems, ...(answer ? { body: answer.body, note: answer.note } : {}) });
@@ -461,7 +493,7 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
       const reportNote = `notGenerated: ${name}: ${problems.join(' ')}`;
       const fallback: RouteBody = { ...emit, body: declaredBody(code, phrase), usecases: [] };
       await io.write(pageRef(moduleName, loaded.page), await pageSource(io, project, moduleName, loaded.page, new Map([[fallback.functionName, fallback]])));
-      await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems, compileAttempts, reportNote, body: fallback.body, note: reportNote });
+      await writeJson(io, unitRef(moduleName, name), { ...closed, status: 'accepted', problems, compileAttempts, reportNote, body: fallback.body, note: reportNote });
       return { outcome: 'accepted', problems: [reportNote] };
     }
     await writeJson(io, unitRef(moduleName, name), { ...base, status: 'repair', problems, compileAttempts, body: answer.body, note: answer.note });
@@ -469,7 +501,7 @@ export async function acceptRoute(io: EndpointsIo, project: number, moduleName: 
   }
   await io.write(pageRef(moduleName, loaded.page), source);
   const reportNote = answer.note.trim() ? answer.note.trim() : undefined;
-  await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems: [], body: answer.body, note: answer.note, reportNote, compileAttempts: base.compileAttempts ?? 0 });
+  await writeJson(io, unitRef(moduleName, name), { ...closed, status: 'accepted', problems: [], body: answer.body, note: answer.note, reportNote, compileAttempts: base.compileAttempts ?? 0 });
   return { outcome: 'accepted', problems: reportNote ? [reportNote] : [] };
 }
 
@@ -485,11 +517,11 @@ export async function declareOpenRoutes(io: EndpointsIo, project: number, module
     const unit = await readUnit(io, moduleName, name, loaded.hash);
     if (unit.attempts < 1) continue;
     if (unit.status !== 'repair' && unit.status !== 'failed') continue;
-    if (unit.reportNote?.startsWith('notGenerated:') === true) continue;
+    if (failureNoted(unit) && unit.retrying !== true) continue;
     const phrase = `route ${loaded.route.function} was not generated`;
     const reportNote = `notGenerated: ${name}: ${unit.problems.join(' ')}`;
     const body = declaredBody(code, phrase);
-    await writeJson(io, unitRef(moduleName, name), { ...unit, reportNote, body, note: reportNote });
+    await writeJson(io, unitRef(moduleName, name), { ...unit, reportNote, body, note: reportNote, retrying: undefined });
     pages.add(loaded.page);
   }
   for (const page of pages) {
@@ -617,20 +649,27 @@ export async function askRoute(io: EndpointsIo, moduleName: string, name: string
   return verdict.ask ? 'ask' : verdict.why;
 }
 
-export async function countRouteCall(io: EndpointsIo, moduleName: string, name: string): Promise<void> {
+export async function countRouteCall(io: EndpointsIo, moduleName: string, name: string, taskId = ''): Promise<void> {
   const loaded = (await loadRoutes(io, moduleName)).get(name);
   if (!loaded) return;
   const unit = await readUnit(io, moduleName, name, loaded.hash);
-  await writeJson(io, unitRef(moduleName, name), { ...unit, calls: unit.calls + 1 });
+  await writeJson(io, unitRef(moduleName, name), { ...unit, calls: unit.calls + 1, runTask: taskId });
 }
 
-/** A route asked on purpose starts from zero. A repair keeps its history. A call still in flight is not reset. */
+/**
+ * A route asked on purpose, failed in an earlier run, or whose accepted record has no function on the page starts from zero.
+ * A repair keeps its history. A call still in flight is not reset. The failure note stays until an answer closes it.
+ */
 export async function resetRouteRound(io: EndpointsIo, moduleName: string, name: string, reopen: boolean, taskId = ''): Promise<void> {
   const loaded = (await loadRoutes(io, moduleName)).get(name);
-  if (!loaded || !reopen) return;
+  if (!loaded) return;
   const unit = await readUnit(io, moduleName, name, loaded.hash);
+  const saved = await readJson<RouteUnit>(io, unitRef(moduleName, name));
+  const noted = failureNoted(saved);
+  if (!reopen && !noted && unit.status !== 'accepted') return;
   if (callsForDecision(unit.calls, unit.attempts, await readRun(io, moduleName), taskId) > unit.attempts) return;
-  await writeJson(io, unitRef(moduleName, name), { defHash: loaded.hash, calls: 0, attempts: 0, status: 'pending', problems: [], body: '', note: '' } satisfies RouteUnit);
+  const retry = noted && saved ? { reportNote: saved.reportNote, retrying: true, body: saved.body } : {};
+  await writeJson(io, unitRef(moduleName, name), { defHash: loaded.hash, calls: 0, attempts: 0, status: 'pending', problems: [], body: '', note: '', runTask: taskId, ...retry } satisfies RouteUnit);
 }
 
 export const REPAIR_HEAD = 'Repair. The previous answer was refused:';
@@ -660,7 +699,7 @@ export async function repairList(io: EndpointsIo, moduleName: string): Promise<{
     lines.push(`${name}: ${unit.status} (calls ${unit.calls}, answers ${unit.attempts})${unit.problems.length && unit.status !== 'accepted' ? `\n    ${unit.problems.join('\n    ')}` : ''}${note}${gaps}`);
     // d1_547 s5: a body that calls nothing and only answers unavailable is named. Nothing stops.
     if (unit.body.includes('STATUS.unavailable') && !calledUsecases(unit.body, loaded.route.usecases).length) lines.push(`${name}: the body only throws unavailable`);
-    if (unit.status === 'repair' && unit.attempts < cap && unit.reportNote?.startsWith('notGenerated:') !== true) repair.push(name);
+    if (unit.status === 'repair' && unit.attempts < cap && !(failureNoted(unit) && unit.retrying !== true)) repair.push(name);
   }
   lines.push(...await descriptionReport(io, moduleName));
   return { repair, report: lines.join('\n') };
@@ -675,7 +714,7 @@ async function usecaseGap(io: EndpointsIo, moduleName: string, name: string): Pr
 }
 
 /** Candidate `.d.ts`, once, before the first wave. A stopped or missing use case is reported; the others still emit. */
-export async function prepareDeclarations(io: EndpointsIo, project: number, moduleName: string): Promise<string> {
+export async function prepareDeclarations(io: EndpointsIo, project: number, moduleName: string, taskId = ''): Promise<string> {
   // The page imports the helpers of the assembly. Without that file the compiler refuses every route for a reason that is not the answer.
   if ((await io.read(`${moduleName}/layer_1_external/assembly.ts`)) === null) throw new Error(`${moduleName}/layer_1_external/assembly.ts is absent: the endpoints step writes it before the routes`);
   const names = new Set<string>();
@@ -701,7 +740,7 @@ export async function prepareDeclarations(io: EndpointsIo, project: number, modu
     const reportNote = `notGenerated: ${routeName}: ${reason}`;
     const body = declaredBody(code, phrase);
     const unit = await readUnit(io, moduleName, routeName, loaded.hash);
-    await writeJson(io, unitRef(moduleName, routeName), { ...unit, status: 'accepted', problems: [reason], reportNote, body, note: reportNote });
+    await writeJson(io, unitRef(moduleName, routeName), { ...unit, status: 'accepted', problems: [reason], reportNote, body, note: reportNote, runTask: taskId, retrying: undefined });
     declared.push({
       page: loaded.page,
       emit: {

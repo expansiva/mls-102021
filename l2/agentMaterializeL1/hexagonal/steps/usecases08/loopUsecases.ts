@@ -52,6 +52,10 @@ export interface UnitFile {
   compileAttempts?: number;
   /** Set when the 4th tsc refusal wrote the declared error. The report shows it. */
   reportNote?: string;
+  /** The task that last asked this record. A failure note of another task is work again. */
+  runTask?: string;
+  /** The failure note is kept while the use case is asked again, until an answer closes it. */
+  retrying?: boolean;
 }
 
 export interface RunFile {
@@ -125,26 +129,34 @@ export interface NamedUnits {
   onlyUnits?: readonly string[];
   reopenNamed?: boolean;
   dry?: boolean;
+  taskId?: string;
 }
+
+const failureNoted = (unit: UnitFile | null): boolean => unit?.reportNote?.startsWith('notGenerated:') === true;
 
 function namedOpen(name: string, only: string | undefined, pick?: NamedUnits): boolean {
   return only === name || (pick?.reopenNamed === true && (pick.onlyUnits ?? []).includes(name));
 }
 
-/** What the round has to ask, and why the rest is not asked. `force` asks again what exists, what failed and what stopped. `onlyUnits` does the same for each named use case, on the first wave only. */
+/**
+ * A failure record (`notGenerated:`) of another task is work again, with the file on disk. A def that says `notGenerated` is never asked.
+ * What the round has to ask, and why the rest is not asked. `force` asks again what exists, what failed and what stopped. `onlyUnits` does the same for each named use case, on the first wave only. */
 export async function usecaseWork(io: EndpointsIo, moduleName: string, force: boolean, only?: string, pick?: NamedUnits): Promise<UsecaseWork[]> {
   const { defs } = await loadUsecaseDefs(io, moduleName);
   const rows: UsecaseWork[] = [];
-  for (const [name, { hash }] of [...defs].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
+  for (const [name, { def, hash }] of [...defs].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
     if (only && only !== name) continue;
     const unit = await readUnit(io, moduleName, name, hash);
     const recorded = await readJson<UnitFile>(io, unitRef(moduleName, name));
     const exists = (await io.read(usecaseFileRef(moduleName, name))) !== null;
     const open = namedOpen(name, only, pick);
-    if (exists && !force && !open) {
+    const refusedByDef = isStageUsecase(def) && def.notGenerated === true;
+    const retry = !refusedByDef && failureNoted(recorded) && (recorded?.retrying === true || (recorded?.runTask ?? '') !== (pick?.taskId ?? ''));
+    if (exists && !force && !open && !retry) {
       const stale = recorded && recorded.defHash !== hash;
       rows.push({ name, pending: false, reason: stale ? `kept: file exists (def changed since it was written: ${usecaseFileRef(moduleName, name)} is old; ask for it to be redone)` : 'kept: file exists' });
-    } else if (unit.status === 'stopped' && !force && !open) rows.push({ name, pending: false, reason: `stopped: the def does not explain ${unit.unexplained.join(', ')}` });
+    } else if (refusedByDef && !force && !open) rows.push({ name, pending: false, reason: 'not asked: the def says notGenerated' });
+    else if (unit.status === 'stopped' && !force && !open) rows.push({ name, pending: false, reason: `stopped: the def does not explain ${unit.unexplained.join(', ')}` });
     else if (unit.status === 'failed' && !force && !open) rows.push({ name, pending: false, reason: 'failed: not asked again (force opens it)' });
     else rows.push({ name, pending: true, reason: pick?.dry && (pick.onlyUnits ?? []).includes(name) ? 'would reopen: named in only' : 'pending' });
   }
@@ -165,8 +177,8 @@ export async function stubClosedStage(io: EndpointsIo, project: number, moduleNa
     const text = await io.read(ref);
     if (text === null) {
       const unit = await readUnit(io, moduleName, name, hash);
-      if (unit.status !== 'failed' && unit.status !== 'stopped') continue;
-      await writeStageStub(io, project, moduleName, name, def, unit, unit.problems);
+      if (def.notGenerated !== true && unit.status !== 'failed' && unit.status !== 'stopped') continue;
+      await writeStageStub(io, project, moduleName, name, def, unit, def.notGenerated === true ? ['the def says notGenerated'] : unit.problems);
       continue;
     }
     if (def.notGenerated === true) continue;
@@ -193,7 +205,7 @@ async function writeStageStub(
   const reason = problems.join(' ');
   const reportNote = `notGenerated: ${name}: ${reason}`;
   await io.write(usecaseFileRef(moduleName, name), emitStageNotGenerated(def, project, moduleName, reason));
-  await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems, reportNote });
+  await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems, reportNote, retrying: undefined });
   return { outcome: 'accepted', attempts: base.attempts, problems: [reportNote] };
 }
 
@@ -279,20 +291,27 @@ export async function promptAlias(io: EndpointsIo, moduleName: string, name: str
   return (unit.compileAttempts ?? 0) >= COMPILE_REASONING_AFTER ? 'reasoning' : 'code';
 }
 
-export async function countUsecaseCall(io: EndpointsIo, moduleName: string, name: string): Promise<void> {
+export async function countUsecaseCall(io: EndpointsIo, moduleName: string, name: string, taskId = ''): Promise<void> {
   const found = (await loadUsecaseDefs(io, moduleName)).defs.get(name);
   if (!found) return;
   const unit = await readUnit(io, moduleName, name, found.hash);
-  await writeJson(io, unitRef(moduleName, name), { ...unit, calls: unit.calls + 1 });
+  await writeJson(io, unitRef(moduleName, name), { ...unit, calls: unit.calls + 1, runTask: taskId });
 }
 
-/** The round starts a def from zero when it is asked on purpose (`only` or `force`), and keeps the history when it is only a repair. */
+/**
+ * The round starts a def from zero when it is asked on purpose (`only` or `force`), failed in an earlier run or has an accepted
+ * record and no file; it keeps the history when it is only a repair. The failure note stays until an answer closes it.
+ */
 export async function resetUsecaseRound(io: EndpointsIo, moduleName: string, name: string, reopen: boolean, taskId = ''): Promise<void> {
   const found = (await loadUsecaseDefs(io, moduleName)).defs.get(name);
-  if (!found || !reopen) return;
+  if (!found) return;
   const unit = await readUnit(io, moduleName, name, found.hash);
+  const saved = await readJson<UnitFile>(io, unitRef(moduleName, name));
+  const noted = failureNoted(saved);
+  if (!reopen && !noted && unit.status !== 'accepted') return;
   if (callsForDecision(unit.calls, unit.attempts, await readRun(io, moduleName), taskId) > unit.attempts) return;
-  await writeJson(io, unitRef(moduleName, name), fresh(found.hash));
+  const retry = noted && saved ? { reportNote: saved.reportNote, retrying: true } : {};
+  await writeJson(io, unitRef(moduleName, name), { ...fresh(found.hash), runTask: taskId, ...retry });
 }
 
 /** The facts of the module the package and the compiler need, read from its files. */
@@ -492,14 +511,14 @@ async function acceptStage(
       const reason = problems.join(' ');
       const reportNote = `notGenerated: ${name}: ${reason}`;
       await io.write(usecaseFileRef(moduleName, name), emitStageNotGenerated(def, project, moduleName, reason));
-      await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems: [], compileAttempts, reportNote, body: answer.body, helpers: answer.helpers });
+      await writeJson(io, unitRef(moduleName, name), { ...base, retrying: undefined, status: 'accepted', problems: [], compileAttempts, reportNote, body: answer.body, helpers: answer.helpers });
       return { outcome: 'accepted', attempts: base.attempts, problems: [reportNote] };
     }
     await writeJson(io, unitRef(moduleName, name), { ...base, status: 'repair', problems, compileAttempts, body: answer.body, helpers: answer.helpers });
     return { outcome: 'repair', attempts: base.attempts, problems };
   }
   await io.write(usecaseFileRef(moduleName, name), source);
-  await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems: [], body: answer.body, helpers: answer.helpers, compileAttempts: base.compileAttempts ?? 0 });
+  await writeJson(io, unitRef(moduleName, name), { ...base, reportNote: undefined, retrying: undefined, status: 'accepted', problems: [], body: answer.body, helpers: answer.helpers, compileAttempts: base.compileAttempts ?? 0 });
   return { outcome: 'accepted', attempts: base.attempts, problems: [] };
 }
 
@@ -539,7 +558,7 @@ export async function acceptUsecase(io: EndpointsIo, project: number, moduleName
   const errors = compiler({ project, moduleName, usecaseRel: `layer_2_application/usecases/${name}.ts`, source, siblings: facts.siblings });
   if (errors) return refuse(errors.split('\n').filter(Boolean), answer);
   await io.write(usecaseFileRef(moduleName, name), source);
-  await writeJson(io, unitRef(moduleName, name), { ...base, status: 'accepted', problems: [], body: answer.body, helpers: answer.helpers });
+  await writeJson(io, unitRef(moduleName, name), { ...base, reportNote: undefined, retrying: undefined, status: 'accepted', problems: [], body: answer.body, helpers: answer.helpers });
   return { outcome: 'accepted', attempts: base.attempts, problems: [] };
 }
 

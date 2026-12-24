@@ -14,7 +14,7 @@ import { STAGE_MODULE, ticketDeskFiles } from '/_102021_/l2/agentMaterializeL1/h
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
 import { packageHash } from '/_102021_/l2/agentDefsL1/steps/design/runRoute.js';
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
-import { acceptUsecase, gateCall, openRun, promptAlias, promptFor, stubClosedStage, useRealUsecaseCompiler, useUsecaseCompiler, usecaseWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
+import { acceptUsecase, countUsecaseCall, gateCall, openRun, resetUsecaseRound, promptAlias, promptFor, stubClosedStage, useRealUsecaseCompiler, useUsecaseCompiler, usecaseWork } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 import { useStepPrompt } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/stepPrompt.js';
 
 useStepPrompt('usecases08', readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'prompt.md'), 'utf8'));
@@ -446,4 +446,53 @@ void test('d1_556 s1: the package of a case says what each notice takes, only wh
   assert.equal(eventsOf(packageOf([{ ...base, carries }, { ...base, name: 'ticketSeen' }])), `# Events\n- ticketFiled, after Ticket.update: carries only Ticket.id, Ticket.title.\n${limit}`);
   assert.equal(eventsOf(packageOf([base])), '');
   assert.equal(eventsOf(packageOf([])), '');
+});
+
+const ticketRef = (name: string): string => `${STAGE_MODULE}/layer_2_application/usecases/${name}.ts`;
+const recordRef = `${STAGE_MODULE}/pipeline/agentMaterializeL1/usecases/ReadTicket.json`;
+const askedCases = async (io: ReturnType<typeof memoryIo>, taskId: string): Promise<string[]> => (await usecaseWork(io, STAGE_MODULE, false, undefined, { taskId })).filter(row => row.pending).map(row => row.name);
+
+void test('d1_552 s1: with no record and every file, no use case is asked; without one file, only that one', async () => {
+  const stored = files();
+  stored[ticketRef('ReadTicket')] = 'export {};\n';
+  stored[ticketRef('SaveTicket')] = 'export {};\n';
+  const io = memoryIo(stored);
+  assert.deepEqual(await askedCases(io, 'task-b'), []);
+  delete io.files[ticketRef('SaveTicket')];
+  assert.deepEqual(await askedCases(io, 'task-b'), ['SaveTicket']);
+});
+
+void test('d1_552 s1: a use case with a failure record is work in the next run and not in the same one', async () => {
+  useRealUsecaseCompiler();
+  const stored = files();
+  stored[ticketRef('SaveTicket')] = 'export {};\n';
+  const io = memoryIo(stored);
+  const bad = answer('return { ticket: { id: input.id } };');
+  for (let call = 0; call < 2; call += 1) {
+    await countUsecaseCall(io, STAGE_MODULE, 'ReadTicket', 'task-a');
+    await acceptUsecase(io, PROJECT, STAGE_MODULE, 'ReadTicket', bad, []);
+  }
+  assert.deepEqual(await askedCases(io, 'task-a'), []);
+  assert.deepEqual(await askedCases(io, 'task-b'), ['ReadTicket']);
+  await resetUsecaseRound(io, STAGE_MODULE, 'ReadTicket', false, 'task-b');
+  // Opened and never asked: the next run still sees the failure.
+  assert.deepEqual(await askedCases(io, 'task-c'), ['ReadTicket']);
+  await countUsecaseCall(io, STAGE_MODULE, 'ReadTicket', 'task-c');
+  assert.equal((await acceptUsecase(io, PROJECT, STAGE_MODULE, 'ReadTicket', answer(READ_BODY), [])).outcome, 'accepted');
+  const record = JSON.parse(io.files[recordRef] ?? '{}') as { reportNote?: string; retrying?: boolean };
+  assert.deepEqual([record.reportNote, record.retrying], [undefined, undefined]);
+  assert.deepEqual(await askedCases(io, 'task-d'), []);
+});
+
+void test('d1_552 s1: a use case whose def says notGenerated is written by code and never asked', async () => {
+  const stored = files();
+  stored[ticketRef('ReadTicket')] = 'export {};\n';
+  stored[ticketRef('SaveTicket')] = 'export {};\n';
+  const def = stageDef('LendTicket', { notGenerated: true, output: [], reads: [] } as Partial<StageUsecaseDef>);
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/LendTicket.defs.ts`] = `export const definition = ${JSON.stringify(def)} as const;\n`;
+  const io = memoryIo(stored);
+  assert.deepEqual(await askedCases(io, 'task-a'), []);
+  await stubClosedStage(io, PROJECT, STAGE_MODULE);
+  assert.match(io.files[ticketRef('LendTicket')] ?? '', /USECASE_NOT_DEFINED/u);
+  assert.deepEqual(await askedCases(io, 'task-b'), []);
 });

@@ -61,7 +61,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   try {
     await loadStepPrompt('usecases08');
     const io = storEndpointsIo(parsed.project);
-    const work = await usecaseWork(io, parsed.module, parsed.force === true, parsed.onlyFunction);
+    const work = await usecaseWork(io, parsed.module, parsed.force === true, parsed.onlyFunction, { taskId: context.task?.PK || '' });
     // A use case still waiting for its first answer keeps the round open: the join does not close without it.
     const first = (await Promise.all(work.filter(item => item.pending).map(item => unitCounts(io, parsed.module, item.name)))).filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts);
     if (first.length) {

@@ -34,7 +34,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     if (asked !== 'ask') return [updateM12Status(context, parentStep, step, hookSequential, 'completed', `No call for ${name}: ${asked === 'waiting' ? waitingReason([name]) : asked}`)];
     const gate = await gateCall(io, parsed.module, context.task?.PK || '');
     if (gate !== 'call') return [updateM12Status(context, parentStep, step, hookSequential, 'completed', `No call for ${name}: ${gate}`)];
-    await countUsecaseCall(io, parsed.module, name);
+    await countUsecaseCall(io, parsed.module, name, context.task?.PK || '');
     const human = await humanFor(io, parsed.project, parsed.module, name);
     return [m12PromptReady(context, parentStep, { ...step, prompt: name }, hookSequential, {
       system: promptFor(await promptAlias(io, parsed.module, name)),

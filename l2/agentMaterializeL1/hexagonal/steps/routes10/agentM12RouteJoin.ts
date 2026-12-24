@@ -45,7 +45,7 @@ export async function scheduleRouteJoinAgain(context: mls.msg.ExecutionContext, 
   if (!state || typeof state.joinWaited !== 'number') return null;
   const wave = waveNumber(parentStep.planning?.planId || '');
   const io = storEndpointsIo(project);
-  const units = (await Promise.all((await routeWork(io, moduleName)).map(item => unitCounts(io, moduleName, item.name)))).filter((item): item is NonNullable<typeof item> => item !== null);
+  const units = (await Promise.all((await routeWork(io, moduleName, { taskId: context.task?.PK || '' })).map(item => unitCounts(io, moduleName, item.name)))).filter((item): item is NonNullable<typeof item> => item !== null);
   if (!wantsAgain({ joinWaited: state.joinWaited }, wave, units)) return null;
   const rest = { ...state };
   delete rest.joinWaited;
@@ -60,7 +60,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   try {
     await loadStepPrompt('routes10');
     const io = storEndpointsIo(parsed.project);
-    const work = await routeWork(io, parsed.module);
+    const work = await routeWork(io, parsed.module, { taskId: context.task?.PK || '' });
     const first = (await Promise.all(work.filter(item => item.pending).map(item => unitCounts(io, parsed.module, item.name)))).filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts);
     if (first.length) {
       await markJoinWaited(parsed.project, parsed.module, waveNumber(step.planning?.planId || ''));

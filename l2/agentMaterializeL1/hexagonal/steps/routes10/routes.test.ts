@@ -827,3 +827,90 @@ void test('d1_547 s5: the package of a route carries the rules and the refusals 
   await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(stub, 'no candidate'));
   assert.match((await repairList(io, STAGE_MODULE)).report, /desk\.desk_readTicket: the body only throws unavailable/u);
 });
+
+const DESK_PAGE = `${STAGE_MODULE}/layer_1_external/http_controllers/desk.ts`;
+const DESK_RECORD = `${STAGE_MODULE}/pipeline/agentMaterializeL1/routes/desk--desk_readTicket.json`;
+
+async function deskWithPage(): Promise<ReturnType<typeof memoryIo>> {
+  useRealRouteCompiler();
+  const io = memoryIo(files());
+  assert.equal((await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(READ_BODY))).outcome, 'accepted');
+  assert.equal((await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_saveTicket', answer(SAVE_BODY))).outcome, 'accepted');
+  return io;
+}
+
+const dropRecords = (io: ReturnType<typeof memoryIo>): void => {
+  for (const ref of Object.keys(io.files)) if (ref.includes('/pipeline/agentMaterializeL1/routes/')) delete io.files[ref];
+};
+const askedOf = async (io: ReturnType<typeof memoryIo>, taskId: string): Promise<string[]> => (await routeWork(io, STAGE_MODULE, { taskId })).filter(row => row.pending).map(row => row.name);
+
+void test('d1_552 s1: with no record and the page on disk, no route is asked', async () => {
+  const io = await deskWithPage();
+  for (const ref of Object.keys(io.files)) if (ref.includes('/pipeline/')) delete io.files[ref];
+  const work = await routeWork(io, STAGE_MODULE, { taskId: 'task-b' });
+  assert.deepEqual(work.map(row => [row.pending, row.reason]), [[false, 'kept: file exists'], [false, 'kept: file exists']]);
+});
+
+void test('d1_552 s1: a ready route whose body only throws, with no record, is not asked', async () => {
+  useRealRouteCompiler();
+  const io = memoryIo(files());
+  const stub = `throw new AppError('NOT_FOUND', 'no candidate', STATUS.unavailable);`;
+  await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(stub, 'no candidate'));
+  await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_saveTicket', answer(SAVE_BODY));
+  dropRecords(io);
+  assert.deepEqual(await askedOf(io, 'task-b'), []);
+});
+
+void test('d1_552 s1: a failure record is work in the next run and not in the same one, and it stays until an answer closes it', async () => {
+  const io = await deskWithPage();
+  const name = 'desk.desk_readTicket';
+  await resetRouteRound(io, STAGE_MODULE, name, true, 'task-a');
+  const refused = `${READ_BODY}\nvoid ports;`;
+  for (let call = 0; call < 2; call += 1) {
+    await countRouteCall(io, STAGE_MODULE, name, 'task-a');
+    await acceptRoute(io, PROJECT, STAGE_MODULE, name, answer(refused));
+  }
+  assert.deepEqual(await askedOf(io, 'task-a'), []);
+  assert.deepEqual(await askedOf(io, 'task-b'), [name]);
+  await resetRouteRound(io, STAGE_MODULE, name, false, 'task-b');
+  // Opened and never asked: the next run still sees the failure, and the page keeps the declared route.
+  assert.deepEqual(await askedOf(io, 'task-c'), [name]);
+  await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_saveTicket', answer(SAVE_BODY));
+  assert.match(io.files[DESK_PAGE] ?? '', /route desk_readTicket was not generated/u);
+  await resetRouteRound(io, STAGE_MODULE, name, false, 'task-c');
+  await countRouteCall(io, STAGE_MODULE, name, 'task-c');
+  assert.equal((await acceptRoute(io, PROJECT, STAGE_MODULE, name, answer(refused))).outcome, 'repair');
+  assert.deepEqual(await askedOf(io, 'task-c'), [name]);
+  assert.deepEqual((await repairList(io, STAGE_MODULE)).repair, [name]);
+  await countRouteCall(io, STAGE_MODULE, name, 'task-c');
+  assert.equal((await acceptRoute(io, PROJECT, STAGE_MODULE, name, answer(READ_BODY))).outcome, 'accepted');
+  const record = JSON.parse(io.files[DESK_RECORD] ?? '{}') as { reportNote?: string; retrying?: boolean };
+  assert.deepEqual([record.reportNote, record.retrying], [undefined, undefined]);
+  assert.deepEqual(await askedOf(io, 'task-d'), []);
+});
+
+void test('d1_552 s1: a page with one route to redo and no records comes out with every route', async () => {
+  const io = await deskWithPage();
+  dropRecords(io);
+  const stored: Record<string, string> = { ...io.files };
+  withSkipRoute(stored);
+  const contractRef = `l2/${STAGE_MODULE}/web/contracts/desk.ts`;
+  stored[contractRef] = `${stored[contractRef]}\nexport interface SkipRoutes { 'desk.skipTicket': { input: { id: string } } }\n`;
+  Object.assign(io.files, stored);
+  const work = await routeWork(io, STAGE_MODULE, { taskId: 'task-b' });
+  assert.deepEqual(work.map(row => [row.name, row.pending, row.rewrite === true]), [
+    ['desk.desk_readTicket', true, true],
+    ['desk.desk_saveTicket', true, true],
+    ['desk.desk_skipTicket', true, false],
+  ]);
+  assert.match(work[0]?.reason ?? '', /joined again \(desk\.desk_skipTicket\)/u);
+  for (const row of work) await resetRouteRound(io, STAGE_MODULE, row.name, row.rewrite === true, 'task-b');
+  const bodies: Record<string, string> = { 'desk.desk_readTicket': READ_BODY, 'desk.desk_saveTicket': SAVE_BODY, 'desk.desk_skipTicket': READ_BODY };
+  for (const row of work) {
+    await countRouteCall(io, STAGE_MODULE, row.name, 'task-b');
+    assert.equal((await acceptRoute(io, PROJECT, STAGE_MODULE, row.name, answer(bodies[row.name] ?? ''))).outcome, 'accepted');
+  }
+  const page = io.files[DESK_PAGE] ?? '';
+  for (const fn of ['desk_readTicket', 'desk_saveTicket', 'desk_skipTicket']) assert.match(page, new RegExp(`function ${fn}\\(`, 'u'));
+  assert.deepEqual(await askedOf(io, 'task-c'), []);
+});

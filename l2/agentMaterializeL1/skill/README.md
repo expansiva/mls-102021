@@ -34,12 +34,16 @@ arquivo órfão.
 
 - **Def e o `.ts` ao lado** — um def, um `.ts` com o mesmo nome. Existe o `.ts`, não refaz: porta, tabela,
   domínio e montagem ficam (`kept`, ou `STALE, kept` quando o texto que o def emitiria agora é outro).
-  Caso de uso e função de adaptador com arquivo no disco também ficam, e a linha diz que o def mudou.
-  A rota não segue essa regra: `hexagonal/steps/routes10/loop.ts` (`readUnit`, `routeWork`) pede de novo
-  quando o hash do def da rota mudou, mesmo com a função já na página. **Não é** este agente apagar o
-  arquivo. Quem apaga o `.ts` no fluxo normal é o `agentDefsL1`, quando o conteúdo do def muda, para
-  entidade, porta, caso de uso, persistência e montagem. A página de rotas não entra nessa lista: quem a
-  refaz é o `routes10`, pelo hash. Sem esse apagar, o "existe o `.ts`, não refaz" deixaria o código velho.
+  Caso de uso, rota e função de adaptador com arquivo no disco também ficam (na rota, a `function <nome>(` na
+  página), com ou sem recibo; no caso de uso com recibo, a linha diz que o def mudou. **O par decide, com uma
+  exceção:** o que não passou na conferência, isto é, o recibo com `reportNote` `notGenerated:`, é trabalho na
+  execução seguinte (outra tarefa), não na mesma, e a marca fica até uma resposta fechar (`retrying`). O corpo nunca é
+  lido para isso: rota que o modelo escreveu só com a recusa está pronta. Def de caso de uso com `notGenerated: true`
+  não se pergunta: sem arquivo, o código escreve o declarado. Página com uma rota a fazer é juntada de novo inteira:
+  toda rota dela que está no arquivo e não tem corpo guardado entra na fila, e o trace diz quais. Rota cujo def mudou
+  **não** reabre sozinha; a página de rotas ainda não entra nos `.ts` que o `agentDefsL1` apaga. Quem apaga o `.ts`
+  no fluxo normal é o `agentDefsL1`, quando o conteúdo do def muda, para entidade, porta, caso de uso, persistência e
+  montagem. Sem esse apagar, o "existe o `.ts`, não refaz" deixa o código velho.
   Quem reescreve o texto de código, quando o texto difere, é `refresh` (não combina com `target` nem com
   `force`). Quem pede o modelo de novo no caso de uso é `force`, ou o nome em `only` / `onlyUnits`.
   `force` não reabre rota já aceita nem tabela de seed já coberta. O `.ts` também sai quando o `target`
@@ -60,7 +64,8 @@ arquivo órfão.
   adaptador (tdm/mdm), por caso de uso, por rota e por tabela de seed. O código escreve o cabeçalho, os
   tipos e a junção; o modelo escreve o corpo. A cabeça do caso de uso é do código
   (`hexagonal/steps/usecases08/agentM12HexUsecases.ts`).
-- **Recibo e reuso** — o recibo é o JSON da unidade na pasta da camada. Função de adaptador: refaz só sem
+- **Recibo e reuso** — o recibo é o JSON da unidade na pasta da camada. O `improve.defs.ts` na raiz de `l1/<m>` é o
+  caderno da camada: não é unidade nem problema de def (`helpers/m12Units.ts`). Função de adaptador: refaz só sem
   corpo aceito, com o recorte do def mudado, ou nomeada no comando (`hexagonal/emitters/adapterMaterialize.ts`,
   `reuseDecision`). Caso de uso: arquivo presente e sem `force` nem nome em `onlyUnits` fica, mesmo com
   `defHash` diferente. Mesma entrada não chama o modelo. **Não é** o `report.json`.

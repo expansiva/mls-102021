@@ -25,7 +25,8 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   try {
     await loadStepPrompt('routes10');
     const io = storEndpointsIo(parsed.project);
-    const pick: NamedUnits | undefined = parsed.onlyUnits?.length ? { onlyUnits: parsed.onlyUnits, reopenNamed: true, dry: parsed.dry === true } : undefined;
+    const taskId = context.task?.PK || '';
+    const pick: NamedUnits = { taskId, ...(parsed.onlyUnits?.length ? { onlyUnits: parsed.onlyUnits, reopenNamed: true, dry: parsed.dry === true } : {}) };
     // d1_548 s3: `refresh` joins the pages from the stored bodies and calls no model. A route named in `only` is asked, as below.
     const routes = parsed.refresh ? await loadRoutes(io, parsed.module) : null;
     if (routes && !(parsed.onlyUnits ?? []).some(name => routes.has(name))) {
@@ -36,7 +37,6 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     let pending = work.filter(item => item.pending).map(item => item.name);
     const lines = [`route calls: ${pending.length}`, ...work.map(item => `${item.name} ${item.reason}`), `call ceiling: ${parsed.calls ?? pending.length * ATTEMPTS_PER_UNIT}`, `build ${M12_BUILD}`];
     if (!pending.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([...lines, (await repairList(io, parsed.module)).report].join('\n'), 3000))];
-    const taskId = context.task?.PK || '';
     for (const name of pending) await releaseLostCall(io, parsed.module, name, taskId);
     const counts = await Promise.all(pending.map(name => unitCounts(io, parsed.module, name)));
     const flying = counts.filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts).map(item => item.name);
@@ -45,7 +45,7 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     if (parsed.calls !== undefined && pending.length > parsed.calls) {
       return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([`call cap reached: ${pending[0]} needed a model call (cap ${parsed.calls}, round needs ${pending.length})`, ...lines].join('\n'), 3000))];
     }
-    await prepareDeclarations(io, parsed.project, parsed.module);
+    await prepareDeclarations(io, parsed.project, parsed.module, taskId);
     const after = await routeWork(io, parsed.module, pick);
     const blocked = new Set(after.filter(item => !item.pending).map(item => item.name));
     pending = pending.filter(name => !blocked.has(name));
@@ -54,7 +54,8 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
       const reasons = after.map(item => `${item.name} ${item.reason}`);
       return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([`route calls: 0`, ...reasons, `build ${M12_BUILD}`, (await repairList(io, parsed.module)).report].join('\n'), 3000))];
     }
-    for (const name of pending) await resetRouteRound(io, parsed.module, name, parsed.force === true || (parsed.onlyUnits ?? []).includes(name), taskId);
+    const rewritten = new Set(work.filter(item => item.rewrite).map(item => item.name));
+    for (const name of pending) await resetRouteRound(io, parsed.module, name, parsed.force === true || (parsed.onlyUnits ?? []).includes(name) || rewritten.has(name), taskId);
     await openRun(io, parsed.module, context.task?.PK || '', parsed.calls ?? pending.length * ATTEMPTS_PER_UNIT, parsed.maxCost ?? DEFAULT_MAX_COST);
     const prompt = runArgsJson(parsed);
     const fanId = `routes10-fns-${parsed.module}-1`;

@@ -54,10 +54,13 @@ export function storEntries(): M12StorEntry[] {
   return (Object.values(mls.stor.files) as unknown as M12StorEntry[]).filter(Boolean);
 }
 
+/** `improve.defs.ts` at the root of the module is the notebook of the layer, not a unit. */
+const isNotebook = (file: M12StorEntry, moduleName: string): boolean => file.folder === moduleName && file.shortName === 'improve';
+
 /** The l1 `.defs.ts` entries of one module. The project filter matters: the stor carries the whole closure. */
 export function moduleDefEntries(project: number, moduleName: string, entries: readonly M12StorEntry[]): M12StorEntry[] {
   return entries.filter(file => file.project === project && file.level === 1 && file.extension === '.defs.ts'
-    && file.status !== 'deleted' && !!file.shortName
+    && file.status !== 'deleted' && !!file.shortName && !isNotebook(file, moduleName)
     && (file.folder === moduleName || file.folder.startsWith(`${moduleName}/`))
     && !NOT_DEFS.includes(file.folder.split('/')[1] ?? ''));
 }

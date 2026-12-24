@@ -25,7 +25,8 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
   try {
     await loadStepPrompt('usecases08');
     const io = storEndpointsIo(parsed.project);
-    const pick: NamedUnits | undefined = parsed.onlyUnits?.length ? { onlyUnits: parsed.onlyUnits, reopenNamed: true, dry: parsed.dry === true } : undefined;
+    const taskId = context.task?.PK || '';
+    const pick: NamedUnits = { taskId, ...(parsed.onlyUnits?.length ? { onlyUnits: parsed.onlyUnits, reopenNamed: true, dry: parsed.dry === true } : {}) };
     if (parsed.dry !== true && parsed.force !== true) await stubClosedStage(io, parsed.project, parsed.module);
     const work = await usecaseWork(io, parsed.module, parsed.force === true, parsed.onlyFunction, pick);
     let pending = work.filter(item => item.pending).map(item => item.name);
@@ -39,7 +40,6 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
     lines.push(`build ${M12_BUILD}`);
     if (!pending.length) return [updateM12Status(context, parentStep, step, hookSequential, 'completed', clip([...lines, (await repairList(io, parsed.module)).report].join('\n'), 3000))];
     // A prompt still in flight for this task is not asked again. A call left by another task is asked (d1_508 s2).
-    const taskId = context.task?.PK || '';
     for (const name of pending) await releaseLostCall(io, parsed.module, name, taskId);
     const counts = await Promise.all(pending.map(name => unitCounts(io, parsed.module, name)));
     const flying = counts.filter((item): item is NonNullable<typeof item> => item !== null && item.calls > item.attempts).map(item => item.name);

@@ -310,3 +310,41 @@ void test('d1_497 s7c: a missing contract fails the route unit and the step text
   assert.equal(unit.calls, 1);
   assert.equal(unit.attempts, 1);
 });
+
+void test('d1_552 s1: the step asks a route that failed again only in the next task', async () => {
+  useRouteCompiler(() => '');
+  useDeclarationBuilder(input => input.usecases.map(file => ({ rel: file.rel, dts: 'export {};\n' })));
+  try {
+    const project = 9070;
+    install(project, true);
+    const phase = createPhase();
+    const worker = createFn();
+    const join = createJoin();
+    const run = JSON.stringify({ project, module: MODULE, scope: MODULE, target: '', force: false });
+    const phaseStep = step(4, run, 'routes10-552');
+    const asked = (intents: mls.msg.AgentIntent[]): string[] => (intents.find(item => item.type === 'add-step' && (item as { executionMode?: { args?: string[] } }).executionMode) as { executionMode?: { args?: string[] } } | undefined)?.executionMode?.args ?? [];
+    const opened = await phase.beforePromptStep!(phase, context(), step(1, '', 'root'), phaseStep, 1);
+    const parent = (opened.find(item => item.type === 'add-step') as { step: mls.msg.AIAgentStep }).step;
+    parent.stepId = 8;
+    for (let wave = 0; wave < 2; wave += 1) {
+      for (const [index, name] of (wave === 0 ? asked(opened) : ['board.board_readTicket']).entries()) {
+        const child = step(20 + wave * 10 + index, name, `552-fn-${wave}-${index}`);
+        await worker.beforePromptStep!(worker, context(), parent, child, index, name);
+        child.interaction = recorded(name === 'board.board_readTicket' ? 'authorizeRoute(input, { actors: [], grants: [] });' : READ_BODY);
+        await worker.afterPromptStep!(worker, context(), parent, child, 4 + index);
+      }
+      await join.beforePromptStep!(join, context(), phaseStep, step(40 + wave, run, `routes10-join-${MODULE}-${wave + 1}`), 9 + wave);
+    }
+    const same = await phase.beforePromptStep!(phase, context(), step(1, '', 'root'), step(50, run, 'routes10-552-same'), 20);
+    assert.deepEqual(asked(same), []);
+    const nextTask = { ...context(), task: { PK: 'task-next' } } as mls.msg.ExecutionContext;
+    const next = await phase.beforePromptStep!(phase, nextTask, step(1, '', 'root'), step(51, run, 'routes10-552-next'), 21);
+    assert.deepEqual(asked(next), ['board.board_readTicket']);
+    const child = step(60, 'board.board_readTicket', '552-next-fn');
+    const sent = await worker.beforePromptStep!(worker, nextTask, parent, child, 0, 'board.board_readTicket');
+    assert.equal(sent.some(item => item.type === 'prompt_ready'), true);
+  } finally {
+    useRealRouteCompiler();
+    useRealDeclarationBuilder();
+  }
+});
