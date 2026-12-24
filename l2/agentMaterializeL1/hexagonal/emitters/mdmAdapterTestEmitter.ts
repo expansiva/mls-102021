@@ -54,9 +54,9 @@ export function emitMdmAdapterTest(input: MdmAdapterTestEmitInput): MdmAdapterTe
   const pending: string[] = [];
   const functions = input.adapter.data.functions.filter(fn => fn.capability !== 'read.mdmRecord');
   const tests = functions.map(fn => renderMdmTest(fn, {
-    entity, moduleName, roleTag, subtype, fields: input.fields, fieldMap: input.adapter.data.fieldMap ?? [], pending,
+    entity, moduleName, roleTag, subtype, fields: input.fields, fieldMap: input.adapter.data.fieldMap ?? [], pending, functions,
   }));
-  const body = tests.join('\n\n');
+  const body = tests.filter(Boolean).join('\n\n');
   const source = fileHeader({
     project: input.project,
     moduleName,
@@ -390,6 +390,7 @@ interface RenderCtx {
   fields: readonly PortField[];
   fieldMap: readonly MdmFieldMapEntry[];
   pending: string[];
+  functions: readonly AdapterFunction[];
 }
 
 function renderMdmTest(fn: AdapterFunction, ctx: RenderCtx): string {
@@ -398,6 +399,10 @@ function renderMdmTest(fn: AdapterFunction, ctx: RenderCtx): string {
   if (fn.function === ASSIGN_ROLE_FUNCTION) return assignRoleTest(title, fn, ctx);
   // By name: `list_contacts` has the capability of `link_contact`.
   if (fn.function === LIST_CONTACTS_FUNCTION) return listContactsTest(title, fn, ctx);
+  const contacts = contactFunctions(ctx.functions);
+  // One test proves the pair: `unlink` has no test of its own when it is there.
+  if (contacts && fn === contacts.link) return contactLinkTest(title, contacts, ctx);
+  if (contacts && fn === contacts.unlink) return '';
   if (isPlatformOnly(fn)) return platformTest(title, fn);
   if (fn.capability.startsWith('register.')) return registerTest(title, fn, ctx);
   if (fn.capability === 'read.byId') return readByIdTest(title, fn, ctx);
@@ -584,6 +589,41 @@ function listContactsTest(title: string, fn: AdapterFunction, ctx: RenderCtx): s
   await ctx.mdm.entity.unlink({ relationshipId: linked.relationship.id });
   assert.deepEqual(await adapter.${fn.function}([owner, other]), []);
   assert.deepEqual(await adapter.${fn.function}([]), []);
+});`;
+}
+
+interface ContactFunctions {
+  link: AdapterFunction;
+  list: AdapterFunction;
+  unlink: AdapterFunction;
+}
+
+/** The three contact functions the code writes; the proof needs all of them. */
+function contactFunctions(functions: readonly AdapterFunction[]): ContactFunctions | null {
+  const list = functions.find(fn => fn.function === LIST_CONTACTS_FUNCTION);
+  const link = functions.find(fn => fn.capability === 'link.contact' && fn.function !== LIST_CONTACTS_FUNCTION);
+  const unlink = functions.find(fn => fn.capability === 'unlink');
+  return link && list && unlink ? { link, list, unlink } : null;
+}
+
+/** A phone registered twice is one contact, one relation and one line of the summary; ended, it is none. */
+function contactLinkTest(title: string, fns: ContactFunctions, ctx: RenderCtx): string {
+  return `test(${JSON.stringify(`${title} and ${fns.unlink.function} register a phone once and end it`)}, { skip: !optedIn && skipReason }, async () => {
+  const owner = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'phone-owner', false);
+  const value = '+5511999990001';
+  const relations = async () => ((await ctx.mdm.collection.relatedOfMany({ mdmIds: [owner], type: 'HasContact' }))[owner] ?? []).length;
+  const summary = async () => (((await sqlDocument(owner))?.details as { contacts?: Array<{ title?: string }> } | undefined)?.contacts ?? []).map(item => item.title);
+  await adapter.${fns.link.function}(owner, value);
+  const listed = await adapter.${fns.list.function}([owner]);
+  assert.deepEqual(listed.map(item => [item.ownerId, item.contactType, item.value]), [[owner, 'Phone', value]]);
+  await adapter.${fns.link.function}(owner, value);
+  assert.deepEqual(await adapter.${fns.list.function}([owner]), listed);
+  assert.equal(await relations(), 1);
+  assert.deepEqual(await summary(), [value]);
+  await adapter.${fns.unlink.function}(owner, listed[0]!.mdmId);
+  assert.deepEqual(await adapter.${fns.list.function}([owner]), []);
+  assert.equal(await relations(), 0);
+  assert.deepEqual(await summary(), []);
 });`;
 }
 

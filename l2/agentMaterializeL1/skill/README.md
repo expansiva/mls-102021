@@ -99,7 +99,8 @@ arquivo órfão.
 - **Teste gerado do adaptador de papel** (`hexagonal/emitters/mdmAdapterTestEmitter.ts`) — o valor novo de um campo
   da plataforma sai do `maxLength`/`pattern` do L4 e difere do semeado; o papel é semeado com o bloco do módulo
   inteiro (os campos que o L4 marca como obrigatórios, com valor que a edição não grava). `locate_users` sempre
-  semeia o login.
+  semeia o login. `link_contact`, `list_contacts` e `unlink` têm uma prova só: o telefone registrado duas vezes é
+  um contato, uma relação e uma linha no resumo, e encerrado some dos três.
 - **Lacuna declarada de função de adaptador** — a checagem recusou a função duas vezes e o `tsc` não entrou:
   o join grava o método que lança `AppError` com `STATUS.unavailable` (501) e a mensagem
   `<Adaptador>.<função> was not generated` (`declaredUnavailableMethod`). O texto do `tsc` não entra no

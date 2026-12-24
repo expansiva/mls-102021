@@ -415,3 +415,20 @@ test('the value an edit writes comes from the L4 limits, and the role is seeded 
   assert.match(source, /const ROLE_BLOCK: Record<string, string \| number \| boolean> = \{ "tier": "silver", "open": false \};/u);
   assert.match(source, /attachRole\(created\.mdmId, roleTag, ROLE_BLOCK\);/u);
 });
+
+test('link_contact and unlink share one proof: the phone is registered once and ended', () => {
+  const entity = MDM[0];
+  const { built, port } = builtOf(entity);
+  const adapter: L1AdapterDef = JSON.parse(JSON.stringify(built.adapter)) as L1AdapterDef;
+  const fn = (name: string, capability: string): AdapterFunction => ({ function: name, capability, params: [], returns: 'void', catalog: '' });
+  const contacts = [fn('link_contact', 'link.contact'), fn('list_contacts', 'link.contact'), fn('unlink', 'unlink')];
+  const emit = (added: AdapterFunction[]) => {
+    adapter.data.functions = [...built.adapter.data.functions, ...added];
+    return emitMdmAdapterTest({ adapter, fields: port.data.record.fields, project: PROJECT });
+  };
+  const all = emit(contacts);
+  assert.match(all.source, /\.link_contact and unlink register a phone once and end it"/u);
+  assert.equal(counts(all.source).some(title => title === `"${entity}.unlink"`), false);
+  // Without the list there is nothing to read the result with: the two stay unmeasured.
+  assert.match(emit(contacts.filter(item => item.function !== 'list_contacts')).source, /not measured: unlink is outside the mdm proof/u);
+});
