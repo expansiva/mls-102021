@@ -22,7 +22,7 @@ O caminho em vigor é `/rebuild` e `/stage`. O agente escreve os defs de um mód
 | arquivo | o que é | quem lê depois |
 |---|---|---|
 | `pipeline/agentDefsL1/stages.json` | o registro das etapas (`finished`, unidades, `stale`); a pasta toda sai quando o `/stage` termina o módulo inteiro | o próprio `/stage` |
-| `pipeline/agentDefsL1/removed.json` | o hash do def que um `reopen` apagou, só para entidade, porta, caso de uso, persistência e montagem | a escrita seguinte do mesmo def (`steps/stages/defWriter.ts`); o arquivo some quando o mapa fica vazio |
+| `pipeline/agentDefsL1/removed.json` | o hash do def que um `reopen` apagou, só para entidade, porta, caso de uso, persistência, montagem e página de rotas (desta, só o def fechado pela etapa 4, e o primeiro fica até outro fechamento) | a escrita seguinte do mesmo def (`steps/stages/defWriter.ts`); o arquivo some quando o mapa fica vazio |
 | `layer_3_domain/entities/<Entidade>.defs.ts` e `layer_3_domain/errors.defs.ts` | entidades e os três erros fixos | etapas 2, 3 e 5; o materializador |
 | `layer_2_application/ports/<Entidade>Port.defs.ts` e `Ports.defs.ts` | portas | etapas 3, 4, 5 e 6; o materializador |
 | `pipeline/agentDefsL1/stage2.json` | lacunas de porta que a etapa 2 não copiou | não entra em `stages.json`; este agente não o relê |
@@ -102,7 +102,7 @@ A etapa seguinte só começa com a anterior gravada e completa, e com o hash dos
 ## 4. O que não faz, e de quem é
 
 - **Não muda o L4** (o What). O `/rebuild`, o `/stage` e o `/publish` não acrescentam nada ao Improve do L4.
-- **Não escreve o `.ts` ao lado do def** (o agentMaterializeL1). Se o def de entidade, porta, caso de uso, persistência ou montagem muda de conteúdo, o `.ts` desse caminho é apagado (`steps/stages/defWriter.ts`) para o materializador julgar de novo. A página de rotas não entra nessa lista: o materializador a refaz no passo `routes10`, pelo hash do def da rota, e o arquivo da página fica.
+- **Não escreve o `.ts` ao lado do def** (o agentMaterializeL1). Se o def de entidade, porta, caso de uso, persistência ou montagem muda de conteúdo, o `.ts` desse caminho é apagado (`steps/stages/defWriter.ts`) para o materializador julgar de novo. A página de rotas também segue o def, mas só de fechado para fechado: a etapa 3 a escreve sem casos de uso e a etapa 4 a completa, então o `.ts` da página só é apagado quando o def depois do fechamento da etapa 4 difere do de antes da etapa 3 (`needs` ou casos de uso de uma rota), e só o daquela página.
 - **Não implementa tela** (o L2).
 - **Não publica** o runtime. O `/publish` abaixo é o caminho anterior.
 - **Não lê** os arquivos de trabalho do agentPlannerL1: do `pool/l1` usa só o `l4diff.json`. O plano aprovado que ele lê é o `backend.json` do L4 (item 1).

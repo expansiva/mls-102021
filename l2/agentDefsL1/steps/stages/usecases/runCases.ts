@@ -378,7 +378,12 @@ async function closeStage(
   if (closed.errors.length) {
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', `failed:\n${closed.errors.join('\n')}`)];
   }
-  for (const file of closed.files) await writeText(locate(job.project, job.module, file.path), file.content);
+  const gone: string[] = [];
+  for (const file of closed.files) {
+    const dropped = await dropTsOfMovedDef(job.project, job.module, file.path, file.content);
+    if (dropped) gone.push(dropped);
+    await writeText(locate(job.project, job.module, file.path), file.content);
+  }
   const doc = await readStages(job.project, job.module);
   const stage3 = doc.stages.find(item => item.n === 3);
   if (!stage3) throw new Error(`stage 3 is not recorded for ${job.module}.`);
@@ -400,9 +405,9 @@ async function closeStage(
   const notes = [...report.notes.filter(line => !line.startsWith(SAME_MATTER)), ...sameMatter];
   await writeReport(job.project, job.module, { ...blankReport(job.module, report), notes });
   const pending = report.notGenerated ?? [];
-  const tail = pending.length
+  const tail = (pending.length
     ? ` Not generated: ${pending.map(item => `${item.name} (${item.reason})`).join('; ')}`
-    : '';
+    : '') + (gone.length ? ` Removed: ${gone.join(', ')}.` : '');
   return [updateStatus(context, parentStep, step, hookSequential, 'completed', `${trace} Stage 4 of ${job.module} is closed.${tail}${sameMatter.map(line => ` ${line}.`).join('')}`)];
 }
 

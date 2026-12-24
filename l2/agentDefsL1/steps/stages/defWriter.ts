@@ -1,12 +1,13 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/defWriter.ts" enhancement="_blank"/>
 
-import { DEF_FOLDERS, type DefKind } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
+import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
+import { DEF_FOLDERS, folderFor, type DefKind } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 
 /**
  * Def kinds whose `.ts` the materializer decides by existence alone: it makes the file only when it is absent and never reads a hash.
- * A route page is not one of them: `routes10` redoes a route when its own def moves, so the page file stays.
+ * A route page (`httpController`) is judged closed against closed: stage 3 writes it open (no use case on its routes) and stage 4 closes it.
  */
-const TS_FOLLOWS_DEF: ReadonlySet<DefKind> = new Set<DefKind>(['entity', 'port', 'usecase', 'persistence', 'assembly']);
+const TS_FOLLOWS_DEF: ReadonlySet<DefKind> = new Set<DefKind>(['entity', 'port', 'usecase', 'persistence', 'assembly', 'httpController']);
 
 interface StorFile {
   status?: string;
@@ -20,6 +21,26 @@ export function tsFollowsDef(rel: string): boolean {
   const slash = rel.lastIndexOf('/');
   const folder = slash < 0 ? '' : rel.slice(0, slash);
   return DEF_FOLDERS.some(entry => entry.folder === folder && TS_FOLLOWS_DEF.has(entry.kind));
+}
+
+function isRoutePage(rel: string): boolean {
+  return rel.startsWith(`${folderFor('httpController').folder}/`);
+}
+
+/** True when every route of the page names a use case, which is how stage 4 leaves it. A def that cannot be read is not closed. */
+function isClosedPage(rel: string, text: string): boolean {
+  let page: unknown;
+  try {
+    page = parseDefObject(text, rel);
+  } catch (error) {
+    console.warn(`defWriter: ${rel} was not read, so it is not taken as a closed page: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+  const routes = (page as { routes?: unknown }).routes;
+  return Array.isArray(routes) && routes.length > 0 && routes.every(route => {
+    const usecases = (route as { usecases?: unknown } | null)?.usecases;
+    return Array.isArray(usecases) && usecases.length > 0;
+  });
 }
 
 const REMOVED_FILE = { shortName: 'removed', extension: '.json' } as const;
@@ -69,43 +90,55 @@ function locateDef(project: number, moduleName: string, rel: string): { folder: 
   return { folder: slash < 0 ? moduleName : `${moduleName}/${rel.slice(0, slash)}`, shortName: rel.slice(slash + 1, -'.defs.ts'.length) };
 }
 
+/** The def on disk, or `undefined` when there is none. */
+async function readDef(project: number, moduleName: string, rel: string): Promise<string | undefined> {
+  const { folder, shortName } = locateDef(project, moduleName, rel);
+  const def = mls.stor.files[mls.stor.getKeyToFile({ project, level: 1, folder, shortName, extension: '.defs.ts' } as mls.stor.IFileInfo)] as StorFile | undefined;
+  return def && def.status !== 'deleted' ? readText(def) : undefined;
+}
+
 /**
  * Called by a stage that deletes a def it will write again (`/stage N reopen`, with or without `keep`), before the delete.
  * It keeps the hash of the def, so the writer can still tell later, in this command or the next, whether the def moved.
+ * For a route page only a closed def is kept, and the first one stays until a closed def is written again.
  * A def of another kind keeps nothing.
  */
 export async function rememberRemovedDef(project: number, moduleName: string, rel: string): Promise<void> {
   if (!tsFollowsDef(rel)) return;
-  const { folder, shortName } = locateDef(project, moduleName, rel);
-  const def = mls.stor.files[mls.stor.getKeyToFile({ project, level: 1, folder, shortName, extension: '.defs.ts' } as mls.stor.IFileInfo)] as StorFile | undefined;
-  if (!def || def.status === 'deleted') return;
+  const text = await readDef(project, moduleName, rel);
+  if (text === undefined || (isRoutePage(rel) && !isClosedPage(rel, text))) return;
   const removed = await readRemoved(project, moduleName);
-  removed[rel] = await sha256Of(await readText(def));
+  if (isRoutePage(rel) && removed[rel] !== undefined) return;
+  removed[rel] = await sha256Of(text);
   await writeRemoved(project, moduleName, removed);
 }
 
 /**
  * Called before a def is written. A def whose content differs from the one before deletes the `.ts` beside it (same stem, extension exactly `.ts`),
  * so the materializer makes that unit again. The one before is the def on disk, or, when a reopen deleted it, the hash `rememberRemovedDef` kept.
+ * A route page written open deletes nothing: the closed def it replaces is kept, and the closed def written later is compared with it.
  * A def with the same content, a new def (no def on disk and none remembered) and a def of another kind delete nothing.
  * Returns the path of the `.ts` it deleted, relative to the module.
  */
 export async function dropTsOfMovedDef(project: number, moduleName: string, rel: string, next: string): Promise<string | undefined> {
   if (!tsFollowsDef(rel)) return undefined;
-  const { folder, shortName } = locateDef(project, moduleName, rel);
-  const def = mls.stor.files[mls.stor.getKeyToFile({ project, level: 1, folder, shortName, extension: '.defs.ts' } as mls.stor.IFileInfo)] as StorFile | undefined;
-  let moved: boolean;
-  if (def && def.status !== 'deleted') {
-    moved = await readText(def) !== next;
-  } else {
-    const removed = await readRemoved(project, moduleName);
-    const was = removed[rel];
-    if (was === undefined) return undefined;
-    moved = was !== await sha256Of(next);
+  const page = isRoutePage(rel);
+  if (page && !isClosedPage(rel, next)) {
+    await rememberRemovedDef(project, moduleName, rel);
+    return undefined;
+  }
+  const onDisk = await readDef(project, moduleName, rel);
+  const removed = await readRemoved(project, moduleName);
+  // What a page kept wins over the disk, which then holds an open def. For the other kinds the disk wins.
+  const kept = page || onDisk === undefined ? removed[rel] : undefined;
+  let was = kept;
+  if (was === undefined && onDisk !== undefined && (!page || isClosedPage(rel, onDisk))) was = await sha256Of(onDisk);
+  if (kept !== undefined) {
     delete removed[rel];
     await writeRemoved(project, moduleName, removed);
   }
-  if (!moved) return undefined;
+  if (was === undefined || was === await sha256Of(next)) return undefined;
+  const { folder, shortName } = locateDef(project, moduleName, rel);
   const ts = mls.stor.files[mls.stor.getKeyToFile({ project, level: 1, folder, shortName, extension: '.ts' } as mls.stor.IFileInfo)] as StorFile | undefined;
   if (!ts || ts.status === 'deleted') return undefined;
   const { deleteFile } = await import('/_102027_/l2/libStor.js');

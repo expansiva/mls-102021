@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.ts" enhancement="_blank"/>
 
+import { dropTsOfMovedDef } from '/_102021_/l2/agentDefsL1/steps/stages/defWriter.js';
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { operationsWithoutRoute, pageOperations, readInventoryFromRelease, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
@@ -426,7 +427,11 @@ export async function joinStageEndpoints(project: number, moduleName: string, ta
     answers.set(route.routeId, { needs: file.needs });
   }
   const written = writeEndpointFiles(moduleName, loaded.plan, loaded.inventory.grants, loaded.stage1, loaded.stage2, answers);
-  for (const file of written) await writeText(locate(project, moduleName, file.path), file.content);
+  for (const file of written) {
+    // A page here is open (stage 4 closes it): this only keeps the closed def it replaces.
+    await dropTsOfMovedDef(project, moduleName, file.path, file.content);
+    await writeText(locate(project, moduleName, file.path), file.content);
+  }
   const done = loaded.plan.routes.filter(route => accepted.has(route.routeId)).map(route => route.routeId);
   if (written.length > 0) await recordFiles(project, moduleName, written, done, loaded.plan.routes.map(route => route.routeId));
   const cost = units.reduce((sum, row) => sum + row.cost, 0);

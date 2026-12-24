@@ -69,6 +69,9 @@ function installStudio(): { files: Record<string, StoredFile> } {
           file.status = 'changed';
           return true;
         },
+        deleteFile: async (file: StoredFile) => {
+          file.status = 'deleted';
+        },
       },
     },
   };
@@ -469,6 +472,31 @@ void test('d1_491 s5c: the stage writes bodies, the note, a not-generated case, 
   assert.deepEqual(stage4?.unitsDone, ['list', 'restock', 'audit']);
 });
 
+
+void test('d1_552 s2: the close of stage 4 deletes the .ts of a page whose routes have other use cases, and only then', async () => {
+  const controllerPath = 'layer_1_external/http_controllers/desk.defs.ts';
+  const folder = `${MODULE}/layer_1_external/http_controllers`;
+  for (const [was, deleted] of [['keptCase', false], ['oldCase', true]] as const) {
+    const { files } = installStudio();
+    const open = controllers()[0]?.text ?? '';
+    const closed = open.replaceAll('"usecases": []', `"usecases": [\n        "${was}"\n      ]`);
+    assert.notEqual(closed, open);
+    seedWorld(files, closed);
+    seed(files, { project: PROJECT, level: 1, folder, shortName: 'desk', extension: '.ts' }, 'code of desk');
+    seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify({
+      module: MODULE,
+      stages: [{ n: 3, files: [{ path: controllerPath, sha256: await sha256Hex(closed) }], finishedAt: 't', unitsDone: ['desk.alpha', 'desk.beta'], complete: true }],
+    })}\n`);
+    const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+    const done = await drive(opened.modelStep as mls.msg.AIAgentStep, 'writeBusinessCases', {
+      create: [],
+      candidates: [{ route: 'desk.alpha', usecases: ['keptCase'] }, { route: 'desk.beta', usecases: ['keptCase'] }],
+    });
+    assert.equal(statusOf(done), 'completed', traceOf(done));
+    assert.equal(files[fileKey({ project: PROJECT, level: 1, folder, shortName: 'desk', extension: '.ts' })]?.status === 'deleted', deleted, was);
+    assert.equal(traceOf(done).includes('Removed: layer_1_external/http_controllers/desk.ts.'), deleted, was);
+  }
+});
 
 void test('d1_491 s5c: an accepted list with no pending use case and no close refuses to resume', async () => {
   const { files } = installStudio();

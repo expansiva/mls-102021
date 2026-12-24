@@ -11,6 +11,8 @@ import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { inventoryFromFiles, planOfPages, readInventoryFromStor, type DefsFile } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { BACKEND_PLAN_SCHEMA_VERSION, TOBE_PLAN_SCHEMA_VERSION } from '/_102035_/l2/solution/plan/types.js';
 import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+import { dropTsOfMovedDef } from '/_102021_/l2/agentDefsL1/steps/stages/defWriter.js';
+import { closeCases } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/closeCases.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import { ENDPOINT_COST_LIMIT, joinStageEndpoints, runEndpointsStage3 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 
@@ -64,6 +66,9 @@ function installStudio(): { files: Record<string, StoredFile> } {
           file.content = value.content ?? '';
           file.status = 'changed';
           return true;
+        },
+        deleteFile: async (file: StoredFile) => {
+          file.status = 'deleted';
         },
       },
     },
@@ -824,6 +829,86 @@ test('the join holds the next wave when the task is already at the cost ceiling'
 function defText(files: Record<string, StoredFile>, page: string): string {
   return files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: page, extension: '.defs.ts' })]?.content ?? '';
 }
+
+const PAGES_FOLDER = `${MODULE}/layer_1_external/http_controllers`;
+
+/** Runs a stage 3 command to its join, with the model answering `needs` for each route it asks. Returns the routes asked. */
+async function answerStage(command: string, needs: (routeId: string) => string): Promise<string[]> {
+  const opened = await openStage(command);
+  const agent = createAgent();
+  const ctx = context();
+  const fan = opened.step as mls.msg.AIAgentStep;
+  const asked = fanMode(fan).args;
+  for (const unit of asked) {
+    const child = childStep(fan, unit);
+    await agent.beforePromptStep!(meta(), ctx, fan, child, 2, unit);
+    await agent.afterPromptStep!(meta(), ctx, fan, withAnswer(child, { needs: [needs(unit)] }), 3);
+  }
+  await joinStageEndpoints(PROJECT, MODULE, 'task-1');
+  return asked;
+}
+
+/** What the close of stage 4 does with the pages: fill the use cases of each route, judge the `.ts`, write. Returns the `.ts` deleted. */
+async function closePages(files: Record<string, StoredFile>, usecaseOf: (routeId: string) => string): Promise<string[]> {
+  const controllers = ['bins', 'crates'].map(page => ({ path: `l1/${MODULE}/layer_1_external/http_controllers/${page}.defs.ts`, text: defText(files, page) }));
+  const candidates = controllers.flatMap(file => [...file.text.matchAll(/"route": "([^"]+)"/gu)].map(match => ({ route: match[1]!, usecases: [usecaseOf(match[1]!)] })));
+  const known = candidates.map(item => `layer_2_application/usecases/${item.usecases[0]}.defs.ts`);
+  const closed = closeCases(controllers, candidates, known);
+  assert.deepEqual(closed.errors, []);
+  const gone: string[] = [];
+  for (const file of closed.files) {
+    const dropped = await dropTsOfMovedDef(PROJECT, MODULE, file.path, file.content);
+    if (dropped) gone.push(dropped);
+    const page = file.path.slice(file.path.lastIndexOf('/') + 1, -'.defs.ts'.length);
+    seed(files, { project: PROJECT, level: 1, folder: PAGES_FOLDER, shortName: page, extension: '.defs.ts' }, file.content);
+  }
+  return gone;
+}
+
+function seedPageCode(files: Record<string, StoredFile>): void {
+  for (const page of ['bins', 'crates']) seed(files, { project: PROJECT, level: 1, folder: PAGES_FOLDER, shortName: page, extension: '.ts' }, `code of ${page}`);
+}
+
+function pageCode(files: Record<string, StoredFile>): string[] {
+  return ['bins', 'crates'].filter(page => files[fileKey({ project: PROJECT, level: 1, folder: PAGES_FOLDER, shortName: page, extension: '.ts' })]?.status !== 'deleted');
+}
+
+async function closedWorld(): Promise<Record<string, StoredFile>> {
+  const { files } = installStudio();
+  l4(files);
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'crates', extension: '.defs.ts' }, CRATES);
+  await recorded(files);
+  await answerStage(`@@agentDefsL1 ${MODULE} /stage 3`, () => 'I need the code.');
+  assert.deepEqual(await closePages(files, () => 'keep'), []);
+  seedPageCode(files);
+  return files;
+}
+
+test('d1_552 s2: stages 3 and 4 redone with the same result delete no page .ts', async () => {
+  const files = await closedWorld();
+  const before = [defText(files, 'bins'), defText(files, 'crates')];
+  const asked = await answerStage(`@@agentDefsL1 ${MODULE} /stage 3 reopen`, () => 'I need the code.');
+  assert.equal(asked.length, 3, 'the reopen asks every route again');
+  assert.doesNotMatch(defText(files, 'bins'), /"keep"/u, 'between the stages the page is open');
+  assert.deepEqual(pageCode(files), ['bins', 'crates']);
+  assert.deepEqual(await closePages(files, () => 'keep'), []);
+  assert.deepEqual([defText(files, 'bins'), defText(files, 'crates')], before);
+  assert.deepEqual(pageCode(files), ['bins', 'crates']);
+});
+
+test('d1_552 s2: a route with other needs or other use cases deletes only the .ts of its page', async () => {
+  const needs = await closedWorld();
+  await answerStage(`@@agentDefsL1 ${MODULE} /stage 3 redo bins.listBins`, () => 'I need the label.');
+  // A second open write before the close does not replace what the page was.
+  await joinStageEndpoints(PROJECT, MODULE, 'task-1');
+  assert.deepEqual(pageCode(needs), ['bins', 'crates'], 'an open page deletes nothing');
+  assert.deepEqual(await closePages(needs, () => 'keep'), ['layer_1_external/http_controllers/bins.ts']);
+  assert.deepEqual(pageCode(needs), ['crates']);
+
+  const cases = await closedWorld();
+  assert.deepEqual(await closePages(cases, route => route.endsWith('.listCrates') ? 'other' : 'keep'), ['layer_1_external/http_controllers/crates.ts']);
+  assert.deepEqual(pageCode(cases), ['bins']);
+});
 
 function readTree(root: string): DefsFile[] {
   const out: DefsFile[] = [];

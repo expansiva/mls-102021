@@ -400,9 +400,10 @@ test('d1_514 g3: a def rewritten with the same content keeps the .ts beside it',
   assert.equal(sibling.content, 'generated-from-v1');
 });
 
-test('d1_514 g3: a route page def with other content keeps the .ts of the page (routes10 redoes route by route)', async () => {
-  const { defs, sibling } = await staleDefRun('layer_1_external/http_controllers', 'def-v2');
-  assert.equal(defs.content, 'def-v2');
+test('d1_552 s2: an open route page def does not delete the .ts of the page', async () => {
+  // Stage 3 writes a page with no use case on its routes; the .ts is judged when stage 4 closes it.
+  const { defs, sibling } = await staleDefRun('layer_1_external/http_controllers', 'export const definition = {"routes":[{"usecases":[]}]} as const;');
+  assert.match(defs.content, /usecases/u);
   assert.notEqual(sibling.status, 'deleted');
   assert.equal(sibling.content, 'generated-from-v1');
 });
