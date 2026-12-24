@@ -2082,3 +2082,143 @@ test('d1_559 s2: the code writes assign_role, link_contact and unlink, proved on
   console.log(joined.source.slice(joined.source.indexOf('  async list_contacts'), joined.source.indexOf('  async unlink')));
   rmSync(dir, { recursive: true, force: true });
 });
+
+interface ClinicianRow {
+  id: string;
+  version: number;
+  details: {
+    identification: { name: string; tags: string[] };
+    care?: { category: string; active: boolean; loginEmail?: string };
+  };
+}
+
+interface ClinicianAdapter {
+  read_byId(mdmId: string): Promise<ClinicianRow | null>;
+  locate_users(name?: string, status?: string, roleTag?: string, roleTagMode?: string): Promise<{ items: Array<ClinicianRow & { loginEmail?: string }> }>;
+  assign_role(mdmId: string, fields: { category: string; active: boolean }): Promise<ClinicianRow>;
+}
+
+test('d1_561 s2: the translator reads a person without the role, and reads details.tags', async () => {
+  const entity = 'Clinician';
+  const moduleName = 'care';
+  const role = 'care.Clinician';
+  const project = 102099;
+  const l4 = {
+    entityId: entity,
+    kind: 'role',
+    subtype: 'Person',
+    roleTag: role,
+    capabilities: {
+      'read.byId': 'Reads one clinician.',
+      'locate.users': 'Chooses a clinician from the users; the login e-mail is read from the platform.',
+      'edit.moduleNamespace': 'Gives the role to the chosen person, informs or corrects the category.',
+    },
+    record: {
+      fields: {
+        id: { type: 'uuid', required: true },
+        version: { type: 'number', required: true },
+        details: {
+          type: 'object',
+          required: true,
+          fields: {
+            identification: {
+              type: 'object',
+              fields: {
+                name: { type: 'string', required: true },
+                tags: { type: 'string', required: true, collection: true, filledBy: 'platform' },
+              },
+            },
+            care: {
+              type: 'object',
+              fields: {
+                category: { type: 'string', required: true },
+                active: { type: 'boolean', required: true },
+                loginEmail: { type: 'string', derived: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const l4Path = `l4/${moduleName}/ontology/${entity}.defs.ts`;
+  const l4Text = `export const clinician = ${JSON.stringify(l4)} as const;\nexport default clinician;\n`;
+  const domainFiles = buildDomain(project, moduleName, [{ path: l4Path, text: l4Text }]);
+  const entityDef = domainFiles.find(file => file.path.endsWith(`/${entity}.defs.ts`));
+  assert.ok(entityDef);
+  const entityDefinition = parseDefObject(entityDef.content, entityDef.path) as { artifactId: string; data: DomainEntityData };
+  const modelSource = emitDomainEntity({ project, moduleName, artifactId: entityDefinition.artifactId, data: entityDefinition.data, ontology: l4 });
+  const stage = buildStagePorts(project, moduleName, [{ path: l4Path, text: l4Text }], domainFiles.map(file => ({ path: `l1/${moduleName}/${file.path}`, text: file.content })));
+  const portDefFile = stage.files.find(file => file.path.endsWith(`/${entity}Port.defs.ts`));
+  assert.ok(portDefFile);
+  const portSource = emitStagePort(parseDefObject(portDefFile.content, portDefFile.path) as StagePortDefinition, project);
+  const previousMls = (globalThis as { mls?: unknown }).mls;
+  (globalThis as { mls: unknown }).mls = stageStudio(project, [
+    { level: 4, folder: `${moduleName}/ontology`, shortName: entity, extension: '.defs.ts', content: l4Text },
+    ...domainFiles.map(file => stageSeed(moduleName, 1, file.path, file.content)),
+    ...stage.files.map(file => stageSeed(moduleName, 1, file.path, file.content)),
+  ]);
+  let adapterDef: L1AdapterDef;
+  try {
+    const persisted = await runPersistenceStage5({ project, moduleName, unitsDone: [] });
+    const written = persisted.files.find(file => file.path.endsWith(`/${entity}Adapter.defs.ts`));
+    assert.ok(written);
+    adapterDef = parseDefObject(written.content, written.path) as L1AdapterDef;
+  } finally {
+    (globalThis as { mls?: unknown }).mls = previousMls;
+  }
+  const byName = (name: string): AdapterFunction => {
+    const found = adapterDef.data.functions.find(fn => fn.function === name);
+    assert.ok(found, name);
+    return found;
+  };
+  const record = `${entity}Record`;
+  const users = byName('locate_users');
+  const edit = byName('edit_moduleNamespace');
+  const bodies = new Map([
+    ['read_byId', `${methodHead(byName('read_byId'), record)} {\n  const [found] = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  if (!found || !this.hasRole(found)) return null;\n  return this.fromMdm(found);\n}`],
+    [users.function, `${methodHead(users, record)} {\n  const page = await this.ctx.mdm.identity.listUsers({ ...(name ? { name } : {}), ...(status ? { status } : {}), ...(roleTag ? { roleTag } : {}), ...(roleTagMode ? { roleTagMode } : {}) });\n  const reads = await this.ctx.mdm.collection.getMany({ mdmIds: page.items.map(item => item.mdmId) });\n  const items = await Promise.all(reads.map(async read => ({ ...this.fromMdm(read), loginEmail: (await this.ctx.mdm.identity.getLoginEmail(read.mdmId)) ?? undefined })));\n  return { items };\n}`],
+    [edit.function, `${methodHead(edit, record)} {\n  const found = await this.ctx.mdm.entity.get({ mdmId });\n  this.assertRole(found);\n  return this.fromMdm(found);\n}`],
+  ]);
+  const joined = joinAdapter(adapterDef, bodies, project, new Map([[entity, portSource]]), new Map([[entity, modelSource]]));
+  assert.ok('source' in joined);
+  assert.match(joined.source, /const extra_identification_tags = this\.mdmKey\(flat, 'tags'\);/u);
+  assert.match(joined.source, /\.\.\.\(block_care === undefined \|\| block_care === null \? \{\} : \{ care: \{/u);
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-without-role-'));
+  for (const folder of ['layer_3_domain/entities', 'layer_2_application/ports', 'layer_1_external/adapters']) mkdirSync(path.join(dir, folder), { recursive: true });
+  writeFileSync(path.join(dir, `layer_3_domain/entities/${entity}.ts`), modelSource);
+  writeFileSync(path.join(dir, `layer_2_application/ports/${entity}Port.ts`), portSource);
+  const adapterFile = path.join(dir, `layer_1_external/adapters/${entity}Adapter.ts`);
+  writeFileSync(adapterFile, joined.source);
+  assert.equal(typecheckStrict(dir), '', joined.source);
+
+  const loaded = await import(pathToFileURL(adapterFile).href) as { ClinicianAdapter: new (ctx: unknown) => ClinicianAdapter };
+  const data = createMemoryDataRuntime({ sandbox: true });
+  const platform = createRequestContext(data, { sandbox: true });
+  const ctx = createRequestContext(data, { sandbox: true, moduleId: moduleName });
+  const adapter = new loaded.ClinicianAdapter(ctx);
+  const userOf = async (name: string, docId: string, email: string): Promise<string> => {
+    const { mdmId } = await platform.mdm.entity.create({ details: { subtype: 'Person', name, docType: 'Other', docId, countryCode: 'US' } });
+    await data.mdmTag.insert({ record: { id: `${mdmId}:login`, entityType: 'MdmEntity', entityId: mdmId, tag: email, namespace: 'login', module: 'organization', createdBy: 'test', createdByType: 'system', createdAt: '2026-10-20T00:00:00.000Z' } });
+    return mdmId;
+  };
+
+  // Without the role: listed with the login e-mail, without the module block; not returned by read_byId.
+  const first = await userOf('Ana', 'C-1', 'ana@example.test');
+  const before = (await adapter.locate_users(undefined, 'Active', role, 'without')).items;
+  assert.deepEqual(before.map(item => [item.id, item.loginEmail, Object.hasOwn(item.details, 'care'), item.details.identification.tags]), [[first, 'ana@example.test', false, []]]);
+  assert.equal(await adapter.read_byId(first), null);
+
+  // Receives the role; read_byId returns it with the tags.
+  await adapter.assign_role(first, { category: 'doctor', active: true });
+  const read = await adapter.read_byId(first);
+  assert.deepEqual(read?.details.identification.tags, [role]);
+  assert.deepEqual(read?.details.care, { category: 'doctor', active: true, loginEmail: undefined });
+
+  // A block that is present and incomplete is still a shape error.
+  const second = await userOf('Bia', 'C-2', 'bia@example.test');
+  await ctx.mdm.entity.attachRole(second, role, { category: 'therapist' });
+  await assert.rejects(adapter.read_byId(second), (error: unknown) => error instanceof AppError && error.code === 'MDM_RECORD_SHAPE' && /care\.active/u.test(error.message));
+  rmSync(dir, { recursive: true, force: true });
+});

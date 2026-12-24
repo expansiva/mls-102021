@@ -1084,7 +1084,7 @@ function shapeOf(entity: string, ports: ReadonlyMap<string, string>, entities: R
 function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, string>, entities: ReadonlyMap<string, string> = new Map()): string[] {
   const methods = adapter.data.family === 'mdm' && adapter.data.fieldMap && adapter.data.subtype
     ? [
-      emitFromMdm('fromMdm', adapter.data.entityId, adapter.data.fieldMap, shapeOf(adapter.data.entityId, ports, entities), adapter.data.subtype),
+      emitFromMdm('fromMdm', adapter.data.entityId, adapter.data.fieldMap, shapeOf(adapter.data.entityId, ports, entities), adapter.data.subtype, adapter.moduleName),
       emitToMdmDetails(adapter.data.entityId, adapter.data.subtype, adapter.data.fieldMap),
       emitToMdmPatch(adapter.data.entityId, adapter.data.fieldMap),
       emitPatchedBlock(),
@@ -1097,6 +1097,7 @@ function translatorMethods(adapter: L1AdapterDef, ports: ReadonlyMap<string, str
         target.fieldMap,
         shapeOf(target.entityId, ports, entities),
         target.subtype,
+        adapter.moduleName,
       )),
       ...(adapter.data.mdmTargets ?? []).map(target => roleHelpers(target.entityId, target.roleTag)),
     ];
@@ -1148,13 +1149,22 @@ interface PortLeaf {
   nestedObject: boolean;
 }
 
-function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMapEntry[], portSource: string, subtype: string): string {
+function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMapEntry[], portSource: string, subtype: string, moduleName: string): string {
   const groups = groupEntries(entries);
   const locals: string[] = ['  const flat = read.details;'];
   const lines = [`private ${name}(read: MdmEntityReadResult): ${rowTypeName(entity, false)} {`, '  return {', '    id: read.mdmId,', '    version: read.version,', '    details: {'];
   const covered = new Set<string>();
+  // A person without the role has no module block: an optional one that is absent stays absent, a present one is checked leaf by leaf.
+  const optionalGroups = optionalPortGroups(portSource, entity);
+  const open = (group: string): string => {
+    if (group !== moduleName || !optionalGroups.has(group)) return `      ${group}: {`;
+    const block = `block_${group}`;
+    locals.push(`  const ${block} = this.mdmKey(flat, ${quote(group)});`);
+    return `      ...(${block} === undefined || ${block} === null ? {} : { ${group}: {`;
+  };
+  const close = (group: string): string => group === moduleName && optionalGroups.has(group) ? '      } }),' : '      },';
   for (const [group, items] of groups) {
-    lines.push(`      ${group}: {`);
+    lines.push(open(group));
     const leaves = portLeaves(portSource, entity, group);
     for (const entry of items) {
       const local = localName(entry);
@@ -1167,15 +1177,15 @@ function emitFromMdm(name: string, entity: string, entries: readonly MdmFieldMap
       if (covered.has(`${group}.${leaf.name}`)) continue;
       lines.push(`        ${unreadLeaf(leaf, subtype, locals, group)}`);
     }
-    lines.push('      },');
+    lines.push(close(group));
   }
   for (const group of portGroupNames(portSource, entity)) {
     if (groups.has(group)) continue;
     const leaves = portLeaves(portSource, entity, group);
     if (leaves.length === 0) continue;
-    lines.push(`      ${group}: {`);
+    lines.push(open(group));
     for (const leaf of leaves) lines.push(`        ${unreadLeaf(leaf, subtype, locals, group)}`);
-    lines.push('      },');
+    lines.push(close(group));
   }
   lines.push('    },', '  };', '}');
   return [lines[0], ...locals, ...lines.slice(1)].join('\n');
@@ -1229,6 +1239,11 @@ function portGroupNames(source: string, entity: string): string[] {
 
 function portLeaves(source: string, entity: string, group: string): PortLeaf[] {
   return parsePortGroups(source, entity).get(group) ?? [];
+}
+
+/** Groups of `details` the record type declares with `?`. */
+function optionalPortGroups(source: string, entity: string): Set<string> {
+  return new Set([...parsePortGroups(source, entity).keys()].filter(group => new RegExp(`\\b${group}\\?\\s*:\\s*\\{`, 'u').test(source)));
 }
 
 /** Object groups of `<Entity>Record['details']`. `Record<string, unknown>` groups are skipped. */

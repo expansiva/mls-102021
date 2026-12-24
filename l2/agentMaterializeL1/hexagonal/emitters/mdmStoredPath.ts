@@ -7,7 +7,7 @@ export interface StoredFieldMapEntry {
   to: string;
 }
 
-/** `subtype` and `status` with no map entry sit at the top of the document. Any other unmapped leaf stays under its group. */
+/** `subtype`, `status` and `identification.tags` with no map entry sit at the top of the document. Any other unmapped leaf stays under its group. */
 export type StoredLeafKind = 'subtype' | 'status' | 'field';
 
 export function storedPathOf(fieldMap: readonly StoredFieldMapEntry[], from: string, leafKind: StoredLeafKind): string[] {
@@ -16,6 +16,6 @@ export function storedPathOf(fieldMap: readonly StoredFieldMapEntry[], from: str
   const dot = from.lastIndexOf('.');
   const group = dot >= 0 ? from.slice(0, dot) : '';
   const leaf = dot >= 0 ? from.slice(dot + 1) : from;
-  if (leafKind === 'subtype' || leafKind === 'status') return [leaf];
+  if (leafKind === 'subtype' || leafKind === 'status' || from === 'identification.tags') return [leaf];
   return group ? [group, leaf] : [leaf];
 }

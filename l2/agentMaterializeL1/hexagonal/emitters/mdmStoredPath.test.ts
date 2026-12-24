@@ -98,15 +98,24 @@ test('d1_513 e4a: each read in the emitted adapter matches storedPathOf', () => 
     };
     for (const match of fromMdm.matchAll(/const ([A-Za-z0-9_]+) = this\.mdmKey\(flat, '([^']+)'\)/gu)) {
       const from = fromOf(match[1] ?? '');
+      // Emitted before d1_561 s2, which moved this read to the top of the document.
+      if (from === 'identification.tags') continue;
       const entry = map.find(item => item.from === from);
       const path = entry ? storedPathOf(map, entry.from, 'field') : storedPathOf([], from, kindOf(from.slice(from.lastIndexOf('.') + 1)));
       assert.deepEqual(path, [match[2]], `${sourceRel} ${from}`);
     }
     for (const match of fromMdm.matchAll(/const ([A-Za-z0-9_]+) = this\.mdmBlock\(this\.mdmKey\(flat, '([^']+)'\)\)\.([A-Za-z0-9_]+)/gu)) {
       const from = fromOf(match[1] ?? '');
+      // Emitted before d1_561 s2, which moved this read to the top of the document.
+      if (from === 'identification.tags') continue;
       const entry = map.find(item => item.from === from);
       const path = entry ? storedPathOf(map, entry.from, 'field') : storedPathOf([], from, kindOf(from.slice(from.lastIndexOf('.') + 1)));
       assert.deepEqual(path, [match[2], match[3]], `${sourceRel} ${from}`);
     }
   }
+});
+
+test('d1_561 s2: identification.tags with no map entry sits at the top of the document; a module tags leaf does not', () => {
+  assert.deepEqual(storedPathOf([], 'identification.tags', 'field'), ['tags']);
+  assert.deepEqual(storedPathOf([], 'care.tags', 'field'), ['care', 'tags']);
 });

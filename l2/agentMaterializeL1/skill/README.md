@@ -71,6 +71,10 @@ arquivo órfão.
   as relações ativas entre os dois e tira o contato do resumo. `list_contacts` (mesma capacidade do
   `link_contact`; o nome decide) só lê: os canais ativos de que cada id é dono, um por dono, com tipo e valor, numa
   chamada; canal sem valor ou de tipo fora das sete opções é `MDM_RECORD_SHAPE`. `link` segue com o modelo.
+- **Tradução do registro da plataforma** — `fromMdm` é do código. `tags` é lido em `details.tags`, onde a
+  plataforma o guarda (`hexagonal/emitters/mdmStoredPath.ts`, que a seed também usa). Quem ainda não tem o papel
+  não tem o bloco `details.<módulo>`: quando o tipo o diz opcional, o bloco ausente sai ausente; presente e
+  incompleto continua `MDM_RECORD_SHAPE`.
 - **Lacuna declarada de função de adaptador** — a checagem recusou a função duas vezes e o `tsc` não entrou:
   o join grava o método que lança `AppError` com `STATUS.unavailable` (501) e a mensagem
   `<Adaptador>.<função> was not generated` (`declaredUnavailableMethod`). O texto do `tsc` não entra no
