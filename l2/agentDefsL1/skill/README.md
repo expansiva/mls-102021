@@ -74,7 +74,7 @@ O caminho em vigor é `/rebuild` e `/stage`. O agente escreve os defs de um mód
 
 | passo | o que decide | código ou modelo |
 |---|---|---|
-| `/rebuild <m>` | apaga todo o `l1/<m>` (nível 1), zera `stages.json` e roda a etapa 1. Recusa módulo v1 (controllers no caminho antigo ou def com `artifactType` `usecase`). `/rebuild` e `/stage` recusam também um módulo protegido por nome no código (`steps/stages/runStage.ts`) | código |
+| `/rebuild <m>` | apaga todo o `l1/<m>` (nível 1), zera `stages.json` e roda a etapa 1. Recusa módulo v1 (controllers no caminho antigo ou def com `artifactType` `usecase`). | código |
 | etapa 1 `steps/stages/domain` | uma entidade por arquivo da ontologia e os três erros fixos | código |
 | etapa 2 `steps/stages/ports` | uma porta por entidade, o índice `Ports` e o relatório `stage2.json` | código |
 | etapa 3 `steps/stages/endpoints` | controllers e o mapa de autoridade; a prosa (`needs`) de cada rota que a assinatura não reaproveita | código escreve o def; **modelo** uma rota por vez (`steps/stages/endpoints/promptStageEndpoint.md`), com junção que grava o relatório |

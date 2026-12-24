@@ -128,9 +128,6 @@ test('d1_480 s2: /rebuild refuses three cases and deletes nothing', async () => 
   const missing = await drive('@@agentDefsL1 /rebuild');
   assert.match(missing.text, /Module is missing/);
   assert.equal(missing.status, undefined);
-  const clinic = await drive(`@@agentDefsL1 path/agendaClinica/${MODULE} /rebuild`);
-  assert.match(clinic.text, /agendaClinica/);
-  assert.match(clinic.text, /Nothing was deleted/);
   seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/adapters/http/controllers`, shortName: 'List', extension: '.defs.ts' }, 'export const definition = {} as const;\n');
   const byFolder = await drive(`@@agentDefsL1 ${MODULE} /rebuild`);
   assert.match(byFolder.text, /v1 module/);

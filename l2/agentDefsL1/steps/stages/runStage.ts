@@ -145,9 +145,6 @@ export function isStageCommand(value: string): boolean {
 
 export async function startStageCommand(agent: IAgentMeta, context: mls.msg.ExecutionContext, userPrompt: string): Promise<mls.msg.AgentIntent[]> {
   const text = userPrompt || '';
-  if (text.includes('agendaClinica')) {
-    return refusalIntents(agent, context, 'Refused: agendaClinica is outside /rebuild and /stage. Nothing was deleted.');
-  }
   const parsed = parseCommand(text);
   if (!parsed.ok) return refusalIntents(agent, context, parsed.message);
   const project = Number(mls.actualProject || 0);
