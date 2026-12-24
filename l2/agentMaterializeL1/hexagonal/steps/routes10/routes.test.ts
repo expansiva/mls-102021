@@ -804,3 +804,17 @@ void test('d1_497 s7a: contractImport does not duplicate the project prefix', ()
     assert.equal(contractImport(102047, value).includes('/_102047_/_102047_/'), false);
   }
 });
+
+void test('d1_547 s5: the package of a route carries the rules and the refusals of each candidate, and a body that only answers unavailable is named', async () => {
+  const stored = files();
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.defs.ts`] = 'export const definition = { "schemaVersion": "2026-12-17-l1-usecase-v2", "artifactType": "l1Usecase", "name": "SaveTicket", "transaction": true, "rules": [{ "rule": "oneTitle", "how": "Refuse with titleTaken." }], "errors": [{ "code": "titleTaken", "category": "conflict", "defaultTextEn": "The title is taken." }] } as const;\n';
+  const io = memoryIo(stored);
+  const pack = await routePackageText(io, STAGE_MODULE, 'desk.desk_saveTicket');
+  assert.match(pack, /Rules:\n- oneTitle: Refuse with titleTaken\./u);
+  assert.match(pack, /Refusals:\n- titleTaken \(conflict\): The title is taken\./u);
+  assert.doesNotMatch(await routePackageText(io, STAGE_MODULE, 'desk.desk_readTicket'), /Rules:|Refusals:/u);
+  useRealRouteCompiler();
+  const stub = `throw new AppError('NOT_DEFINED', 'no', STATUS.unavailable);`;
+  await acceptRoute(io, PROJECT, STAGE_MODULE, 'desk.desk_readTicket', answer(stub, 'no candidate'));
+  assert.match((await repairList(io, STAGE_MODULE)).report, /desk\.desk_readTicket: the body only throws unavailable/u);
+});

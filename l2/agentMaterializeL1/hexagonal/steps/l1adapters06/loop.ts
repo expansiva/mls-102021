@@ -26,6 +26,9 @@ import {
   extractRuntimeSignatures,
   inputHash,
   declaredUnavailableMethod,
+  writableFunction,
+  onlyThrowsUnavailable,
+  CALCULATED_DETAILS_NOTE,
   joinAdapter,
   reuseDecision,
   methodAtLine,
@@ -346,7 +349,7 @@ async function decideFunction(
   if (saved?.body && !decision.pending) {
     const problems = checkAdapterMethod(
       saved.body,
-      fn,
+      writableFunction(fn, adapter, tableFor(units, adapter)),
       extractOf(familyOf(adapter) ?? 'tdm').allowed,
       await rowName(project, moduleName, adapter.data.entityId),
       methodCheckContext(adapter, fn),
@@ -712,14 +715,16 @@ export async function humanFor(project: number, moduleName: string, units: reado
   const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, adapter.data.family));
   const stage = await stagePort(project, moduleName, adapter.data.entityId);
   const row = rowTypeName(adapter.data.entityId, stage);
+  const writable = writableFunction(fn, adapter, tableFor(units, adapter));
   const lines = [
     `Function: ${arg}`,
     `Signature (the first line of the answer, exactly as given, then the body): ${methodHead(fn, row)}`,
-    `Entry: ${JSON.stringify(fn)}`,
+    `Entry: ${JSON.stringify(writable)}`,
     translatorsText(adapter, row, stage),
     'Runtime values use null for absent: where the port record or result has an optional field (nextCursor, loginEmail, …), convert with `?? undefined`; never assign a `string | null` to a `string | undefined`.',
     `Catalog: ${fn.catalog}`,
-    `Writes: ${JSON.stringify(fn.writes ?? [])}`,
+    `Writes: ${JSON.stringify(writable.writes ?? [])}`,
+    writable === fn ? '' : CALCULATED_DETAILS_NOTE,
     `Binding: ${adapter.data.binding.kind === 'table' ? `table ${adapter.data.binding.artifactId}` : 'mdm facade'}`,
     adapter.data.roleTag ? `Role tag: ${adapter.data.roleTag}` : '',
     adapter.data.subtype ? `Subtype: ${adapter.data.subtype}` : '',
@@ -761,7 +766,7 @@ export async function acceptAnswer(project: number, moduleName: string, units: r
   // `unusable`: the model answered (and was paid) but no method came out of it; that is a failed attempt with its cost, never a silent skip.
   const problems = unusable ? [unusable] : checkAdapterMethod(
     source,
-    fn,
+    writableFunction(fn, adapter, tableFor(units, adapter)),
     extractOf(family).allowed,
     await rowName(project, moduleName, adapter.data.entityId),
     methodCheckContext(adapter, fn),
@@ -1255,7 +1260,18 @@ export async function planJoin(project: number, moduleName: string, units: reado
     : generatorFault
       ? `compile error outside a method (generator defect): ${generatorFault}`
       : (state?.stoppedBy ?? '');
-  const report = [formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy, state?.functions ?? []), ...notGenerated, ...gapLines].join('\n');
+  // d1_547 s5: a function whose body only answers unavailable is named. Nothing stops.
+  const unavailable: string[] = [];
+  for (const unit of units) {
+    const adapter = adapterDef(unit);
+    if (!adapter) continue;
+    const current = await readOptional(unit.output) ?? '';
+    for (const fn of adapter.data.functions) {
+      const method = methodSource(current, fn.function);
+      if (method && onlyThrowsUnavailable(method)) unavailable.push(`${adapter.artifactId}.${fn.function}: the body only throws unavailable`);
+    }
+  }
+  const report = [formatReport(moduleName, callsAfter, missing, state?.limit ?? 0, stoppedBy, state?.functions ?? []), ...unavailable, ...notGenerated, ...gapLines].join('\n');
   await writeText(file(project, moduleName, 'adapters', 'report', '.json'), `${JSON.stringify({ text: report }, null, 2)}\n`);
   if (!mode.dry) {
     await emitTdmAdapterTests(project, moduleName, units, state?.refreshRedo ?? []);

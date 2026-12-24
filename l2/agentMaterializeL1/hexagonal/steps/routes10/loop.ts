@@ -164,16 +164,26 @@ function descriptionOf(value: unknown): string {
   return typeof description === 'string' ? description.trim() : '';
 }
 
-async function factsOf(io: EndpointsIo, moduleName: string, names: readonly string[]): Promise<{ kinds: Record<string, RouteKind>; descriptions: Record<string, string> }> {
+/** The rows of one list of a def, each written by `line`. A row without the text is left out. */
+function defLines(value: unknown, key: string, line: (row: Record<string, unknown>) => string): string[] {
+  const rows = value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : null;
+  return Array.isArray(rows) ? rows.filter(row => !!row && typeof row === 'object').map(line).filter(Boolean) : [];
+}
+
+async function factsOf(io: EndpointsIo, moduleName: string, names: readonly string[]): Promise<{ kinds: Record<string, RouteKind>; descriptions: Record<string, string>; rules: Record<string, string[]>; refusals: Record<string, string[]> }> {
   const kinds: Record<string, RouteKind> = {};
   const descriptions: Record<string, string> = {};
+  const rules: Record<string, string[]> = {};
+  const refusals: Record<string, string[]> = {};
   for (const name of names) {
     const parsed = parseDefsText((await io.read(`${moduleName}/layer_2_application/usecases/${name}.defs.ts`)) ?? '');
     kinds[name] = kindOfDef(parsed);
     const description = descriptionOf(parsed);
     if (description) descriptions[name] = description;
+    rules[name] = defLines(parsed, 'rules', row => row.rule && row.how ? `${String(row.rule)}: ${String(row.how)}` : '');
+    refusals[name] = defLines(parsed, 'errors', row => row.code && row.defaultTextEn ? `${String(row.code)} (${String(row.category)}): ${String(row.defaultTextEn)}` : '');
   }
-  return { kinds, descriptions };
+  return { kinds, descriptions, rules, refusals };
 }
 
 async function kindsOf(io: EndpointsIo, moduleName: string, names: readonly string[]): Promise<Record<string, RouteKind>> {
@@ -604,6 +614,8 @@ export async function repairList(io: EndpointsIo, moduleName: string): Promise<{
     for (const usecase of loaded.route.usecases) declarations[usecase] = (await io.read(declarationRef(moduleName, usecase))) ?? '';
     const gaps = (await entityTypeFacts(io, moduleName, declarations)).missing.map(entity => `\nEntity types: ${entity} missing`).join('');
     lines.push(`${name}: ${unit.status} (calls ${unit.calls}, answers ${unit.attempts})${unit.problems.length && unit.status !== 'accepted' ? `\n    ${unit.problems.join('\n    ')}` : ''}${note}${gaps}`);
+    // d1_547 s5: a body that calls nothing and only answers unavailable is named. Nothing stops.
+    if (unit.body.includes('STATUS.unavailable') && !calledUsecases(unit.body, loaded.route.usecases).length) lines.push(`${name}: the body only throws unavailable`);
     if (unit.status === 'repair' && unit.attempts < cap && unit.reportNote?.startsWith('notGenerated:') !== true) repair.push(name);
   }
   lines.push(...await descriptionReport(io, moduleName));

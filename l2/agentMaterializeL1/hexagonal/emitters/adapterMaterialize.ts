@@ -119,6 +119,29 @@ export interface FunctionDefSlice {
   mdmTargets?: { roleTag: string; subtype: string }[];
 }
 
+export const CALCULATED_DETAILS_NOTE = 'details has only calculated fields: write details: {}.';
+
+/**
+ * d1_547 s5. A `create` of a table that requires `details` and writes nothing of it has only calculated fields there: the body writes `details: {}`.
+ * The model and the conference read this function; the def hash stays the one of the def.
+ */
+export function writableFunction(fn: AdapterFunction, adapter: L1AdapterDef, table: L1TableDef | null): AdapterFunction {
+  if (adapter.data.family !== 'tdm' || fn.capability !== 'create' || !Array.isArray(fn.writes)) return fn;
+  if (!table?.data.columns.some(column => column.name === 'details' && column.required)) return fn;
+  if (fn.writes.some(path => path === 'details' || path.startsWith('details.') || path.startsWith('details['))) return fn;
+  return { ...fn, writes: [...fn.writes, 'details'] };
+}
+
+/** A method whose whole body is one `throw new AppError(…)` of an unavailable answer. */
+export function onlyThrowsUnavailable(method: string): boolean {
+  const file = ts.createSourceFile('host.ts', `class Host {\n${method}\n}`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const member = file.statements.find(ts.isClassDeclaration)?.members.find(ts.isMethodDeclaration);
+  const only = member?.body?.statements.length === 1 ? member.body.statements[0] : undefined;
+  if (!only || !ts.isThrowStatement(only) || !ts.isNewExpression(only.expression)) return false;
+  const status = only.expression.arguments?.[2]?.getText(file);
+  return status === '501' || status === 'STATUS.unavailable';
+}
+
 /** `l1/<module>/pipeline/agentMaterializeL1/adapters/<entity>/<function>.json` */
 export function acceptedFunctionPath(moduleName: string, entityId: string, functionName: string): string {
   return `l1/${moduleName}/pipeline/agentMaterializeL1/adapters/${entityId}/${functionName}.json`;

@@ -299,13 +299,22 @@ export function stageUsecasePackage(input: StagePackageInput): string {
     section('Def', `\`\`\`json\n${JSON.stringify(json, null, 2)}\n\`\`\``),
     section('L4 of the entities', entities.map(entity => `## ${entity}\n\`\`\`ts\n${input.l4ByEntity[entity]!.trim()}\n\`\`\``).join('\n\n') || '(none)'),
     section('Rules', input.rulesText.trim() || '(none)'),
-    section('Ports', Object.entries(input.portsTs).map(([name, text]) => `## ${name}\n\`\`\`ts\n${text.trim()}\n\`\`\``).join('\n\n') || '(none)'),
+    section('Ports', (Object.entries(input.portsTs).map(([name, text]) => `## ${name}\n\`\`\`ts\n${text.trim()}\n\`\`\``).join('\n\n') || '(none)') + (callsVersioned(def, input.portsTs) ? `\n\n${STALE_VERSION_NOTE}` : '')),
     section('Types', Object.entries(input.domainTs).map(([name, text]) => `## ${name}\n\`\`\`ts\n${text.trim()}\n\`\`\``).join('\n\n') || '(none)'),
     section('Errors', input.errorsTs.trim() ? `\`\`\`ts\n${input.errorsTs.trim()}\n\`\`\`` : '(none)'),
     section('Head of the file (written by the code; you write the JSDoc and the body)', `\`\`\`ts\n${head.trim()}\n\`\`\``),
     section('What you return', 'The tool `writeUsecase`: `body` (the JSDoc and the statements of the function), `helpers` (or an empty text) and `unexplained` (an empty list).'),
   ];
   return parts.join('\n\n');
+}
+
+/** d1_547 s5. The code of a stale write comes from the platform (`moduleDataRuntime.ts`). */
+const STALE_VERSION_NOTE = 'A write with a stale version throws an error whose code is CONFLICT. Catch it only when a rule of the def says what to do then.';
+
+/** True when a function the def writes with takes `expectedVersion` in the port text. */
+function callsVersioned(def: StageUsecaseDef, portsTs: Readonly<Record<string, string>>): boolean {
+  return def.writes.some(write => Object.entries(portsTs).some(([name, text]) =>
+    name.replace(/\.ts$/u, '') === write.port && new RegExp(`\\b${write.function}\\s*\\([^)]*\\bexpectedVersion\\b`, 'u').test(text)));
 }
 
 function jsDocOf(body: string): string | null {

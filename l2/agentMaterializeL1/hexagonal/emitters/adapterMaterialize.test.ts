@@ -6,10 +6,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 
 import { M1_DEFINITION_SCHEMA } from '/_102021_/l2/helpers/l1Defs/definition.js';
 import { AppError } from '/_102034_/l1/server/layer_2_controllers/contracts.js';
 import { createRequestContext } from '/_102034_/l1/server/layer_2_controllers/execBff.js';
+import { createMemoryTableRepository } from '/_102034_/l1/server/layer_1_external/data/moduleDataRuntime.js';
 import { createMemoryDataRuntime } from '/_102034_/l1/mdm/layer_1_external/data/memory/MdmDataRuntimeMemory.js';
 import { buildFase2, mdmFieldMap, type AdapterFunction, type L1AdapterDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { buildPort, type L1PortDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
@@ -34,6 +36,8 @@ import {
   methodHead,
   RUNTIME_SIGNATURE_FILES,
   writesAllowedByCapability,
+  writableFunction,
+  onlyThrowsUnavailable,
   type AcceptedFunction,
 } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
 import { emitDomainEntity } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
@@ -1820,3 +1824,24 @@ test('d1_512 g5: a platform derived field is required on the entity path', () =>
   assert.deepEqual(derivedEntityPaths('{ "path": "id" }'), []);
 });
 
+void test('d1_547 s5: a create of a table whose details is only calculated passes the check with {} and stores the row', async () => {
+  const fn = { capability: 'create', function: 'create', params: [{ name: 'record', type: '{ code: string }' }], returns: 'Row', writes: ['code'] } as unknown as AdapterFunction;
+  const adapter = { data: { family: 'tdm' } } as unknown as L1AdapterDef;
+  const table = (required: boolean) => ({ data: { columns: [{ name: 'details', type: 'object', required }] } }) as unknown as Parameters<typeof writableFunction>[2];
+  const body = "async create(record: { code: string }): Promise<Shelf> {\n  const empty = {};\n  await this.repo.insert({ record: { id: 'a', version: 1, code: record.code, details: empty } });\n  return { id: 'a', version: 1, code: record.code, details: empty };\n}";
+  const check = (entry: AdapterFunction) => checkAdapterMethod(body, entry, ['repo.insert'], 'Shelf');
+  assert.match(check(fn).join(' '), /sets details, which is not in writes/u);
+  const writable = writableFunction(fn, adapter, table(true));
+  assert.deepEqual(writable.writes, ['code', 'details']);
+  assert.deepEqual(check(writable), []);
+  assert.equal(writableFunction(fn, adapter, table(false)), fn);
+  const carrying = { ...fn, writes: ['code', 'details.note'] };
+  assert.equal(writableFunction(carrying, adapter, table(true)), carrying);
+  const repo = createMemoryTableRepository<{ id: string; version: number; code: string; details: object }>([]);
+  const js = ts.transpileModule(`class Host {\n  constructor(repo) { this.repo = repo; }\n${body}\n}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const Host = new Function(`${js}; return Host;`)() as new (store: typeof repo) => { create(record: { code: string }): Promise<unknown> };
+  await new Host(repo).create({ code: 'x' });
+  assert.deepEqual((await repo.findOne({ where: { id: 'a' } }))?.details, {});
+  assert.equal(onlyThrowsUnavailable("async create(): Promise<Shelf> {\n  throw new AppError('PLATFORM_X', 'no', 501);\n}"), true);
+  assert.equal(onlyThrowsUnavailable(body), false);
+});

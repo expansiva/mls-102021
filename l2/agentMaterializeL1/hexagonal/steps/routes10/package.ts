@@ -26,6 +26,10 @@ export interface RoutePackageInput {
   helpers: string;
   /** `description` of each candidate def, by use case name. Absent when the def has none. */
   descriptions?: Readonly<Record<string, string>>;
+  /** `rule: how` of each candidate def, by use case name. */
+  rules?: Readonly<Record<string, readonly string[]>>;
+  /** `code (category): defaultTextEn` of each candidate def, by use case name. */
+  refusals?: Readonly<Record<string, readonly string[]>>;
   /** Body of `Entity types`: the cited entity types and their field descriptions. `(none)` when absent. */
   entityTypes?: string;
 }
@@ -102,7 +106,7 @@ export function assemblyHelpers(source: string): string {
 }
 
 /** Reads already belong to the actor's organization. The route must not refuse them for lack of a scope. */
-export const PLATFORM_GUARANTEE = 'Every read through the platform is already limited to the organization of the actor. A use case does not scope by organization again and a route must not refuse a read for lack of an organization scope.';
+export const PLATFORM_GUARANTEE = 'Every read through the platform is already limited to the organization of the actor. A use case does not scope by organization again and a route must not refuse a read for lack of an organization scope. Pages are counted from 1. A page that does not come is 1. A page size that does not come is 20, the default page of the platform.';
 
 const ENTITY_IMPORT = /from\s+['"][^'"]*\/layer_3_domain\/entities\/([A-Za-z0-9_]+)\.js['"]/gu;
 
@@ -171,7 +175,8 @@ export function routePackage(input: RoutePackageInput): string {
     const kind = input.kinds[name] ?? 'read';
     const description = input.descriptions?.[name]?.trim();
     const descriptionLine = description ? `description: ${description}\n` : '';
-    return `### ${name}\nkind: ${kind}\n${descriptionLine}\`\`\`ts\n${text || '(declaration missing)'}\n\`\`\``;
+    const list = (title: string, lines: readonly string[] | undefined): string => lines?.length ? `\n${title}:\n${lines.map(line => `- ${line}`).join('\n')}` : '';
+    return `### ${name}\nkind: ${kind}\n${descriptionLine}\`\`\`ts\n${text || '(declaration missing)'}\n\`\`\`${list('Rules', input.rules?.[name])}${list('Refusals', input.refusals?.[name])}`;
   });
   return [
     section('Route', `${input.page} ${route.route}\nfunction: ${route.function}`),
