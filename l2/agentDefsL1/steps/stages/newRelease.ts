@@ -257,9 +257,24 @@ export function routeHit(route: string, routes: ReadonlySet<string>): boolean {
   return false;
 }
 
+/** Ids of the L4 rules the diff takes out. None for a module with no `l4diff.json`. */
+export async function readRetiredRules(project: number, moduleName: string): Promise<string[]> {
+  const text = await readDiffText(project, moduleName);
+  if (text === undefined) return [];
+  return parseDiff(text, moduleName).filter(item => item.op === 'removed').flatMap(item => [...itemRules(item)]);
+}
+
+function readDiffText(project: number, moduleName: string): Promise<string | undefined> {
+  return readStored({ project, level: 4, folder: `${moduleName}/pool/l1/web`, shortName: 'l4diff', extension: '.json' });
+}
+
 async function readDiff(project: number, moduleName: string): Promise<L4DiffItem[]> {
-  const text = await readStored({ project, level: 4, folder: `${moduleName}/pool/l1/web`, shortName: 'l4diff', extension: '.json' });
+  const text = await readDiffText(project, moduleName);
   if (text === undefined) throw new Error(`l4diff.json is missing for ${moduleName}. Nothing was run.`);
+  return parseDiff(text, moduleName);
+}
+
+function parseDiff(text: string, moduleName: string): L4DiffItem[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

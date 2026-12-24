@@ -2,6 +2,7 @@
 
 import { dropTsOfMovedDef } from '/_102021_/l2/agentDefsL1/steps/stages/defWriter.js';
 import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
+import { readRetiredRules } from '/_102021_/l2/agentDefsL1/steps/stages/newRelease.js';
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { levelFiles, readStageFiles, readText, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
@@ -122,6 +123,8 @@ interface Loaded {
   /** Contract of each route id: input, output and the interfaces they cite. */
   routeContracts: Map<string, BodyRouteContract>;
   inventory: ModuleInventory;
+  /** Rules the New Release takes out of the L4. */
+  retiredRules: string[];
 }
 
 /** Names from `list.create`, in that order, with no repeats. A name outside the list is refused. */
@@ -626,6 +629,7 @@ function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, not
     portFiles: loaded.ports,
     notebook,
     ...(current ? { current } : {}),
+    ...(loaded.retiredRules.length ? { retiredRules: loaded.retiredRules } : {}),
     ...(plan ? { plan } : {}),
   };
 }
@@ -676,7 +680,8 @@ async function load(project: number, moduleName: string): Promise<Loaded> {
     output: item.route.output,
     interfaces: interfacesNamedBy(item.route.input, item.route.output, item.projections),
   }]));
-  return { controllers, usecases, l4, models, ports, pages: pagesOf(controllers), routeActors, routeContracts, inventory };
+  const retiredRules = await readRetiredRules(project, moduleName);
+  return { controllers, usecases, l4, models, ports, pages: pagesOf(controllers), routeActors, routeContracts, inventory, retiredRules };
 }
 
 function pagesOf(controllers: readonly StageUsecaseSourceFile[]): string[] {

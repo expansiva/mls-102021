@@ -585,3 +585,10 @@ void test('d1_553 s4: a rule the current def cites is known, and without the cur
   assert.ok(!checkUsecaseBody(bodyGateFacts({ ...input(), current }), answer, 'restockBin').includes(unknown));
   assert.ok(checkUsecaseBody(bodyGateFacts(input()), answer, 'restockBin').includes(unknown));
 });
+
+void test('d1_553 s5: a rule the release takes out is not known through the current def, and an older decision still is', () => {
+  const current = wrap('definition', { name: 'restockBin', rules: [{ rule: 'oldDecision', how: 'Decided before.' }, { rule: 'retiredRule', how: 'Applied before.' }] });
+  const facts = bodyGateFacts({ ...input(), current, retiredRules: ['retiredRule'] });
+  assert.ok(facts.noteSubjects.includes('oldDecision'));
+  assert.ok(!facts.noteSubjects.includes('retiredRule'));
+});

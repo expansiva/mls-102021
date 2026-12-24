@@ -45,8 +45,10 @@ export interface BodyPackageInput {
   portFiles: BodySourceFile[];
   /** Notes of the layer notebook now on disk. Absent or empty: the section is empty. */
   notebook?: readonly BodyNotebookNote[];
-  /** Text of the accepted def of this use case now on disk. Absent for a use case with none. Not a hash input. The gate takes the `rules` names it cites as known. */
+  /** Text of the accepted def of this use case now on disk. Absent for a use case with none. Not a hash input. The gate takes the `rules` names it cites as known, save the retired ones. */
   current?: string;
+  /** Ids of the L4 rules the `l4diff.json` takes out (`readRetiredRules`). Absent for none. */
+  retiredRules?: string[];
   /** The approved operations and notes of the screens this use case serves (`planOfPages`). Absent for a module with no `backend.json`. */
   plan?: InventoryPlan;
 }
@@ -154,7 +156,7 @@ export function bodyGateFacts(input: BodyPackageInput): BodyGateFacts {
     entityIds: ontologyFiles(input.l4Files).map(file => file.entityId).sort((a, b) => a.localeCompare(b, 'en')),
     noteSubjects: [...new Set([
       ...[...shownNotes(input), ...input.plan?.notes ?? []].map(note => note.subject),
-      ...currentRuleNames(input),
+      ...currentRuleNames(input).filter(name => !input.retiredRules?.includes(name)),
     ])].sort((a, b) => a.localeCompare(b, 'en')),
     optionalLeaves: optionalLeaves(input.l4Files, models),
     actorPersons: actorPersons(input.l4Files),

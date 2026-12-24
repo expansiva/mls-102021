@@ -234,6 +234,8 @@ const FIRST_LIST: ListAnswer = {
 };
 /** What the model answers to the next list calls. */
 let listAnswer = FIRST_LIST;
+/** `rules` of the next body answer. The repair that follows a refusal answers with none. */
+let bodyRules: Array<{ rule: string; how: string }> = [];
 
 /** Answers every model step a command planted and returns what was asked: route ids and use case names. */
 async function answer(planted: readonly mls.msg.AIAgentStep[], prose: string): Promise<string[]> {
@@ -263,7 +265,7 @@ async function answer(planted: readonly mls.msg.AIAgentStep[], prose: string): P
       : answered(step, 'writeStageUsecase', {
         input: [{ name: 'code', type: 'string', required: true }],
         output: `export interface ${job.unit}Output {\n  ok: boolean;\n}`,
-        reads: [], writes, rules: [], gaps: [], errors: [], notes: [],
+        reads: [], writes, rules: bodyRules.splice(0), gaps: [], errors: [], notes: [],
         access: [{ actor: 'clerk', how: 'The clerk comes from the context.' }],
       });
     const after = await agent.afterPromptStep!(meta, ctx, parentOf(ctx), reply, 2);
@@ -389,6 +391,25 @@ test('d1_553 s2: a change that reaches one operation asks its route and its case
     'layer_3_domain/entities/Bin.defs.ts', 'layer_3_domain/entities/Bin.ts',
   ]);
 });
+
+for (const [cited, calls] of [['retiredRule', 2], ['oldDecision', 1]] as const) {
+  test(`d1_553 s5: a body that cites ${cited} from its current def takes ${calls} call(s) in a release that retires retiredRule`, async () => {
+    const files = await finishedModule();
+    const def = Object.values(files).find(file => file.shortName === 'browseStock' && file.extension === '.defs.ts' && file.level === 1)!;
+    const rules = ['oldDecision', 'retiredRule'].map(rule => ({ rule, how: 'Applied before.' }));
+    const edited = def.content.replace(/"?rules"?: \[\]/u, `"rules": ${JSON.stringify(rules)}`);
+    assert.notEqual(edited, def.content, def.content);
+    seed(files, { project: PROJECT, level: 1, folder: def.folder, shortName: def.shortName, extension: '.defs.ts' }, edited);
+    seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/pool/l1/web`, shortName: 'l4diff', extension: '.json' }, JSON.stringify({
+      schemaVersion: '2026-09-21-p4-l4diff-v1', moduleName: MODULE, revision: { baseId: 'base1' },
+      items: [{ changeId: 'rule:retiredRule', kind: 'rule', op: 'removed', entity: '', source: 'rules.defs.ts' }],
+    }));
+    seedTasks(files, ['operation:web.bins.findBins']);
+    bodyRules = [{ rule: cited, how: 'Kept.' }];
+    const result = await release(files, 'From input.code, I need the record with that code and its label.');
+    assert.deepEqual(result.asked, [[ROUTES[0]], Array<string>(calls).fill('browseStock')], result.traces);
+  });
+}
 
 test('d1_553 s2: tasks that reach no operation make no call and the module stays byte for byte; the same tasks again redo nothing', async () => {
   const files = await finishedModule();
