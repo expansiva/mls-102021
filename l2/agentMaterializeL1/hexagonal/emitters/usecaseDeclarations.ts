@@ -3,7 +3,7 @@
 /** Declarations of the use cases, for the route step. They stay in memory: nothing is written next to the module. */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +53,10 @@ export function emitUsecaseDeclarations(input: UsecaseDeclarationsInput): Usecas
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, file.text);
     }
+    // A use case imports `money.js`. A copy inside the tree keeps the `rootDir` guard: any other file outside it still throws.
+    const money = path.join(root, '_102034_', 'l2', 'shared', 'money.ts');
+    mkdirSync(path.dirname(money), { recursive: true });
+    copyFileSync(path.join(MLS, 'mls-102034/l2/shared/money.ts'), money);
     for (const file of input.usecases) {
       const target = path.join(moduleRoot, file.rel);
       mkdirSync(path.dirname(target), { recursive: true });
@@ -76,6 +80,7 @@ export function emitUsecaseDeclarations(input: UsecaseDeclarationsInput): Usecas
         experimentalDecorators: true,
         baseUrl: MLS,
         paths: {
+          '/_102034_/l2/shared/money.js': [money],
           '/_102034_/*': ['mls-102034/*'],
           '/_102036_/*': ['mls-102036/*'],
           '/_102027_/*': ['mls-102027/*'],

@@ -346,7 +346,7 @@ void test('a new file is created without an editor model; an existing file is se
 void test('every prompt declares a model type the Collab LLM proxy knows (no default "cost" alias)', () => {
   const stepsDirs = [path.join(HERE, 'steps'), path.join(HERE, 'hexagonal', 'steps')];
   const prompts = stepsDirs.flatMap(steps => readdirSync(steps).map(step => path.join(steps, step, 'prompt.md'))).filter(file => existsSync(file));
-  assert.equal(prompts.length, 4, 'l1adapters06, usecases08, routes10 and seeds11 call the model');
+  assert.equal(prompts.length, 5, 'l1adapters06, refusals09, usecases08, routes10 and seeds11 call the model');
   for (const file of prompts) {
     const lines = readFileSync(file, 'utf8').split('\n');
     const declared = lines[0]?.startsWith('<!-- modelType:') ? lines[0] : lines[1] ?? '';

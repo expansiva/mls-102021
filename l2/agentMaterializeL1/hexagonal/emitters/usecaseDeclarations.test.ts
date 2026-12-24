@@ -176,3 +176,11 @@ void test('d1_498 s8c: a sibling that imports a file outside rootDir throws and 
     rmSync(outside, { recursive: true, force: true });
   }
 });
+
+void test('d1_547: a use case that imports the platform money functions still declares', () => {
+  const built = emitUsecaseDeclarations({
+    project: 102096, moduleName: 'shelf', siblings: [],
+    usecases: [{ rel: 'layer_2_application/usecases/sum.ts', text: "import { moneyAdd } from '/_102034_/l2/shared/money.js';\n/** Sums. */\nexport async function sum(a: string): Promise<string> {\n  return moneyAdd(a, a, 2);\n}\n" }],
+  });
+  assert.match(built[0]?.dts ?? '', /function sum\(a: string\): Promise<string>/u);
+});

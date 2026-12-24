@@ -3,6 +3,11 @@
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { hasHexagonalDefs } from '/_102021_/l2/agentMaterializeL1/hexagonal/hexagonalTypes.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/agentM12Endpoints.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/refusals09/agentM12Refusals.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/refusals09/agentM12RefusalFn.js';
+import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/refusals09/agentM12RefusalJoin.js';
+import { isRefusalTarget } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/refusals09/refusalTexts.js';
+import { hasV3Usecase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecases.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseFn.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/agentM12HexUsecaseJoin.js';
@@ -39,7 +44,7 @@ import '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
  * or `{"target":"<path of a .defs.ts>"}`. The root is deterministic; see flow.json.
  */
 /** Layers a `{scope, refresh, dry}` plan may schedule. Anything else writes or calls the model on the old path. */
-const HEX_DRY_LAYERS = new Set<M12Layer>(['ports', 'l1adapters', 'endpoints', 'hexSeeds', 'hexUsecases']);
+const HEX_DRY_LAYERS = new Set<M12Layer>(['ports', 'l1adapters', 'refusalTexts', 'endpoints', 'hexSeeds', 'hexUsecases']);
 
 export function createAgent(): IAgentAsync {
   return { agentName: M12_AGENT_NAME, agentProject: 102021, agentFolder: 'agentMaterializeL1', agentDescription: 'Materialize the L1 backend of a module from its defs v2, by scope or target', visibility: 'public', beforePromptImplicit, beforePromptStep };
@@ -67,6 +72,10 @@ export function planReport(request: M12Request, modules: readonly M12ModulePlan[
   for (const item of modules) {
     lines.push('', `## ${item.module}`);
     for (const layer of item.layers) {
+      if (layer === 'refusalTexts') {
+        lines.push('- refusalTexts: layer_1_external/refusalMessages.ts');
+        continue;
+      }
       if (layer === 'l1adapters') {
         const tables = item.units.filter(unit => unit.definition.artifactType === 'l1Table').map(unit => unit.unitId);
         const fns = item.units.filter(unit => unit.definition.artifactType === 'l1Adapter').flatMap(unit => {
@@ -93,6 +102,11 @@ export async function planModules(project: number, request: M12Request): Promise
   if (found.refusal) return { modules: [], refusal: found.refusal };
   const modules: M12ModulePlan[] = [];
   for (const moduleName of found.modules) {
+    // d1_547 s4: the target of the texts has no def: it runs that step alone.
+    if (request.target && isRefusalTarget(request.target, project, moduleName)) {
+      modules.push({ module: moduleName, layers: ['refusalTexts'], register: false, units: [], problems: [] });
+      continue;
+    }
     const loaded = await loadModuleUnits(project, moduleName, entries);
     const units = selectUnits(project, moduleName, loaded.units, request);
     // d1_252: the def is gone but its output stays; `target` removes it (finalize80), only when this agent wrote it.
@@ -113,7 +127,8 @@ export async function planModules(project: number, request: M12Request): Promise
     const hexRoutes = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_1_external/http_controllers` && file.extension === '.defs.ts' && file.status !== 'deleted');
     const hexSeeds = hexagonal && entries.some(file => file.project === project && file.level === 1 && file.folder === `${moduleName}/layer_1_external/persistence` && file.shortName.endsWith('Table') && file.extension === '.defs.ts' && file.status !== 'deleted');
     const stage = new Set(loaded.stageLayers);
-    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'hexSeeds' && hexSeeds) || (layer === 'hexUsecases' && hexUsecases) || (layer === 'routes' && hexRoutes) || stage.has(layer) || selectedLayers(units).includes(layer)) : selectedLayers(units);
+    const refusals = hexUsecases && await hasV3Usecase(storEndpointsIo(project), moduleName);
+    const layers = hexagonal ? M12_LAYERS.filter(layer => layer === 'endpoints' || (layer === 'refusalTexts' && refusals) || (layer === 'hexSeeds' && hexSeeds) || (layer === 'hexUsecases' && hexUsecases) || (layer === 'routes' && hexRoutes) || stage.has(layer) || selectedLayers(units).includes(layer)) : selectedLayers(units);
     // The stage format types everything from the domain: the ports import the entity types and the use cases import both. The domain goes first.
     const ordered = hexagonal && stage.has('domain') ? ['domain' as const, ...layers.filter(layer => layer !== 'domain')] : layers;
     modules.push({ module: moduleName, layers: ordered, register: registersModule(request, moduleName), units, problems: loaded.problems });

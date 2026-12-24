@@ -28,6 +28,13 @@
       "goal": "Emit each l1 table by code where the .ts is missing. For each adapter function that has no accepted body, or whose input hash changed, call the model once for the method body, check it, and join the adapter. A .ts that already exists is kept. A missing function is named and the adapter file is not written."
     },
     {
+      "planId": "refusals09-<module>",
+      "agentName": "agentM12Refusals",
+      "llm": "one call per module (agentM12RefusalFn), none for a module in English or a file that exists",
+      "when": "the module has a use case def 2026-12-22-l1-usecase-v3; before endpoints07, whose assembly imports the file",
+      "goal": "d1_547 s4: write layer_1_external/refusalMessages.ts (i18n block of a page: en by code from the defs, the language of the module by the model). An existing file is made again only by its own target, which runs this step alone, and only when the answer has every key. With no call (calls 0, error, limit) and no file, it is written all the same: en, and the language of the module as a marked copy."
+    },
+    {
       "planId": "domain10-<module>",
       "agentName": "agentM12Domain",
       "llm": false,

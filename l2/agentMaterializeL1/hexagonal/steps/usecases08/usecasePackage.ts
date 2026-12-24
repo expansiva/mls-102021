@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.ts" enhancement="_blank"/>
 
 import ts from 'typescript';
+import { readOutputTypes } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/outputTypes.js';
 import type { L1UsecaseDef } from '/_102021_/l2/helpers/l1Defs/l1DefsTypes.js';
 import type { L1PortDef } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { emitPortExcerpt } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
@@ -88,6 +89,12 @@ export function usecasePackage(input: UsecasePackageInput): string {
 
 export const STAGE_USECASE_SCHEMA = '2026-12-17-l1-usecase-v2';
 
+/** d1_547. The same def, with the output written as TypeScript above the `definition`. */
+export const STAGE_USECASE_SCHEMA_V3 = '2026-12-22-l1-usecase-v3';
+
+/** The functions of `money.js` a body may call. The code writes the import when an amount is in play. */
+const MONEY_IMPORT = "import { moneyAdd, moneyCompare, moneyMul, moneyScale, moneySub, moneySum } from '/_102034_/l2/shared/money.js';";
+
 export interface StageUsecaseField {
   name: string;
   type: string;
@@ -95,12 +102,15 @@ export interface StageUsecaseField {
 }
 
 export interface StageUsecaseDef {
-  schemaVersion: typeof STAGE_USECASE_SCHEMA;
+  schemaVersion: typeof STAGE_USECASE_SCHEMA | typeof STAGE_USECASE_SCHEMA_V3;
   artifactType: 'l1Usecase';
   name: string;
   description: string;
   input: StageUsecaseField[];
-  output: StageUsecaseField[];
+  /** v2: the fields. v3: the name of the main interface in `types`. */
+  output: StageUsecaseField[] | string;
+  /** v3 only, added by the loader: the text above the `definition` (imports, `Money`, interfaces). */
+  types?: string;
   reads: Array<{ port: string; function: string; args: string[] }>;
   writes: Array<{ port: string; function: string; fields: string[] }>;
   rules: Array<{ rule: string; how: string }>;
@@ -115,7 +125,26 @@ export interface StageUsecaseDef {
 export function isStageUsecase(value: unknown): value is StageUsecaseDef {
   if (!value || typeof value !== 'object') return false;
   const row = value as Record<string, unknown>;
-  return row.artifactType === 'l1Usecase' && row.schemaVersion === STAGE_USECASE_SCHEMA && typeof row.name === 'string';
+  const known = row.schemaVersion === STAGE_USECASE_SCHEMA || (row.schemaVersion === STAGE_USECASE_SCHEMA_V3 && typeof row.output === 'string');
+  return row.artifactType === 'l1Usecase' && known && typeof row.name === 'string';
+}
+
+/** The text above the `definition` of a v3 def, without the file reference line. */
+export function typesTextOf(defText: string): string {
+  const at = defText.indexOf('export const definition');
+  return at < 0 ? '' : defText.slice(0, at).replace(/^\/\/\/.*$/mu, '').trim();
+}
+
+/** The models the `import type` lines of a v3 def bring. */
+function importedModels(types: string): string[] {
+  return [...types.matchAll(/^import type \{ (\w+) \} from '[^']*\/layer_3_domain\/entities\/\w+\.js';/gmu)].map(match => match[1] ?? '');
+}
+
+/** d1_547. Only a v3 def: an amount in the def, or a `money` field in the L4 of an entity of the package. */
+export function usesMoney(def: StageUsecaseDef, l4ByEntity: Readonly<Record<string, string>>): boolean {
+  if (def.schemaVersion !== STAGE_USECASE_SCHEMA_V3) return false;
+  if (/\bMoney\b/u.test(def.types ?? '') || def.input.some(field => /\bmoney\b/iu.test(field.type))) return true;
+  return Object.values(l4ByEntity).some(text => /["']?type["']?\s*:\s*["']money["']/u.test(text));
 }
 
 const HTTP_STATUS = /\b(?:statusCode|httpStatus|status)\s*:\s*(?:400|401|403|404|409|422|500|502)\b/u;
@@ -171,7 +200,7 @@ function renderNode(node: FieldNode, indent: string): string[] {
 function typeNames(fields: readonly StageUsecaseField[]): string[] {
   const found = new Set<string>();
   for (const field of fields) {
-    for (const match of field.type.matchAll(/\b[A-Z][A-Za-z0-9]*\b/gu)) {
+    for (const match of field.type.replace(/"[^"]*"|'[^']*'/gu, '').matchAll(/\b[A-Z][A-Za-z0-9]*\b/gu)) {
       const name = match[0] ?? '';
       if (name && !BUILTIN_TYPES.has(name)) found.add(name);
     }
@@ -180,25 +209,37 @@ function typeNames(fields: readonly StageUsecaseField[]): string[] {
 }
 
 /** The head the code writes for a stage use case. The model writes the JSDoc and the statements. */
-export function emitStageUsecaseFile(def: StageUsecaseDef, project: number, moduleName: string, body: string, helpers: string): string {
+export function emitStageUsecaseFile(def: StageUsecaseDef, project: number, moduleName: string, body: string, helpers: string, money = false): string {
   const folder = `l1/${moduleName}/layer_2_application/usecases`;
-  const entities = typeNames([...def.input, ...def.output]).filter(name => name !== 'SessionActor');
-  const actor = typeNames([...def.input, ...def.output]).includes('SessionActor');
+  const v3 = def.schemaVersion === STAGE_USECASE_SCHEMA_V3;
+  const types = def.types ?? '';
+  const outputFields = Array.isArray(def.output) ? def.output : [];
+  const outputName = typeof def.output === 'string' && def.output ? def.output : `${def.name}Output`;
+  const cited = typeNames([...def.input, ...outputFields]);
+  const imported = v3 ? importedModels(types) : [];
+  const entities = cited.filter(name => name !== 'SessionActor' && !(v3 && name === 'Money') && !imported.includes(name));
+  const actor = cited.includes('SessionActor');
+  // A v3 def declares `Money` only when its output cites it; an amount of the input needs it too.
+  const declareMoney = v3 && cited.includes('Money') && !/\btype Money\b/u.test(types);
+  // `notGenerated` has no interfaces in the def.
+  const output = !v3
+    ? [`export interface ${outputName} {`, ...fieldLines(outputFields), '}']
+    : types ? [types] : [`export interface ${outputName} {`, '}'];
   const lines = [
     `/// <mls fileReference="_${project}_/${folder}/${def.name}.ts" enhancement="_blank"/>`,
     '',
     `import type { Ports${actor ? ', SessionActor' : ''} } from '/_${project}_/l1/${moduleName}/layer_2_application/ports/Ports.js';`,
     ...entities.map(name => `import type { ${name} } from '/_${project}_/l1/${moduleName}/layer_3_domain/entities/${name}.js';`),
+    ...(money ? [MONEY_IMPORT] : []),
     '',
+    ...(declareMoney ? ['export type Money = string;', ''] : []),
+    ...(v3 ? [...output, ''] : []),
     `export interface ${def.name}Input {`,
     ...fieldLines(def.input),
     '}',
     '',
-    `export interface ${def.name}Output {`,
-    ...fieldLines(def.output),
-    '}',
-    '',
-    `export async function ${camel(def.name)}(input: ${def.name}Input, ports: Ports): Promise<${def.name}Output> {`,
+    ...(v3 ? [] : [...output, '']),
+    `export async function ${camel(def.name)}(input: ${def.name}Input, ports: Ports): Promise<${outputName}> {`,
     body,
     '}',
     '',
@@ -235,7 +276,9 @@ export interface StagePackageInput {
 /** Entities of the ports the use case reads or writes, plus entities named in the input and output types (`Name` or `Name[]`). */
 export function stageEntitiesOf(def: StageUsecaseDef, portsByArtifact: Readonly<Record<string, string>>): string[] {
   const fromPorts = [...def.reads, ...def.writes].map(item => portsByArtifact[item.port] ?? item.port.replace(/Port$/u, ''));
-  const fromTypes = typeNames([...def.input, ...def.output]).filter(name => name !== 'SessionActor');
+  const v3 = def.schemaVersion === STAGE_USECASE_SCHEMA_V3;
+  const fromTypes = typeNames([...def.input, ...(Array.isArray(def.output) ? def.output : [])]).filter(name => name !== 'SessionActor' && !(v3 && name === 'Money'));
+  if (v3 && def.types) fromTypes.push(...readOutputTypes(def.types, def.name, importedModels(def.types)).models);
   return [...new Set([...fromPorts, ...fromTypes])].sort();
 }
 
@@ -248,10 +291,12 @@ export function stageUsecasePackage(input: StagePackageInput): string {
   const entities = Object.keys(input.l4ByEntity).sort();
   const missing = entities.filter(entity => !input.l4ByEntity[entity]?.trim());
   if (missing.length) throw new Error(`the L4 of ${missing.join(', ')} is not in the module: ${def.name} cannot be written`);
-  const head = emitStageUsecaseFile(def, input.project, input.moduleName, `  ${BODY_MARK}`, '');
+  const head = emitStageUsecaseFile(def, input.project, input.moduleName, `  ${BODY_MARK}`, '', usesMoney(def, input.l4ByEntity));
+  // The interfaces are in the head; the JSON of the def does not repeat them.
+  const { types: _types, ...json } = def;
   const parts = [
     section('Use case', `${def.name}: ${def.description}\ntransaction: ${def.transaction ? 'write' : 'read'}`),
-    section('Def', `\`\`\`json\n${JSON.stringify(def, null, 2)}\n\`\`\``),
+    section('Def', `\`\`\`json\n${JSON.stringify(json, null, 2)}\n\`\`\``),
     section('L4 of the entities', entities.map(entity => `## ${entity}\n\`\`\`ts\n${input.l4ByEntity[entity]!.trim()}\n\`\`\``).join('\n\n') || '(none)'),
     section('Rules', input.rulesText.trim() || '(none)'),
     section('Ports', Object.entries(input.portsTs).map(([name, text]) => `## ${name}\n\`\`\`ts\n${text.trim()}\n\`\`\``).join('\n\n') || '(none)'),

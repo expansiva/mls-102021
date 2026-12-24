@@ -3,6 +3,7 @@
 /** One page of routes. The code writes the file and the authorization; the model writes each function body. */
 
 import { REFUSALS } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
+import type { RouteDescription } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/routeDescription.js';
 
 export interface RouteAccessLists {
   actors: string[];
@@ -17,6 +18,8 @@ export interface PageRouteEmit {
   /** Use case names the body calls, in source order. */
   usecases: string[];
   access: RouteAccessLists;
+  /** What the assistant sees. Without it the route is not offered. */
+  describe?: RouteDescription;
 }
 
 export interface PageEmitInput {
@@ -119,7 +122,10 @@ export function emitPage(input: PageEmitInput): string {
     '',
     'export const routes: ControllerRoute[] = [',
   );
-  for (const route of routes) lines.push(`  { key: '${route.route}', handler: ${route.functionName} },`);
+  for (const route of routes) {
+    const describe = route.describe ? `, describe: ${JSON.stringify(route.describe)}` : '';
+    lines.push(`  { key: '${route.route}', handler: ${route.functionName}${describe} },`);
+  }
   lines.push('];');
   for (const route of routes) {
     const actors = JSON.stringify(route.access.actors);

@@ -42,7 +42,7 @@ void test('d1_494 s1: the plan of the stage fixture turns the hexagonal path on 
 void test('d1_495 s4: the stage fixture plans M5 after M4 and the declarations, and M3 beside M4', async () => {
   const files = install();
   for (const file of ticketDeskFiles(PROJECT)) put(files, file.folder, file.shortName, '.defs.ts', file.content);
-  put(files, `${STAGE_MODULE}/layer_2_application/usecases`, 'readTicket', '.defs.ts', 'export const definition = {"artifactType":"l1Usecase","name":"readTicket"} as const;\n');
+  put(files, `${STAGE_MODULE}/layer_2_application/usecases`, 'readTicket', '.defs.ts', 'export const definition = {"schemaVersion":"2026-12-17-l1-usecase-v2","artifactType":"l1Usecase","name":"readTicket"} as const;\n');
   put(files, `${STAGE_MODULE}/layer_1_external/http_controllers`, 'desk', '.defs.ts', 'export const definition = {"artifactType":"l1Endpoint","page":"desk"} as const;\n');
   const plan = await planModules(PROJECT, { scope: STAGE_MODULE } as never);
   assert.equal(plan.refusal, '');

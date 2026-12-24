@@ -152,8 +152,8 @@ export async function ${call}(input: ${input}, ports: Ports): Promise<{ id: stri
   return { id: '' };
 }
 `;
-  stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.defs.ts`] = 'export const definition = { "artifactType": "l1Usecase", "name": "ReadTicket", "transaction": false } as const;\n';
-  stored[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.defs.ts`] = 'export const definition = { "artifactType": "l1Usecase", "name": "SaveTicket", "transaction": true } as const;\n';
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.defs.ts`] = 'export const definition = { "schemaVersion": "2026-12-17-l1-usecase-v2", "artifactType": "l1Usecase", "name": "ReadTicket", "transaction": false } as const;\n';
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.defs.ts`] = 'export const definition = { "schemaVersion": "2026-12-17-l1-usecase-v2", "artifactType": "l1Usecase", "name": "SaveTicket", "transaction": true } as const;\n';
   stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.ts`] = usecase('readTicket', '{ id: string }');
   stored[`${STAGE_MODULE}/layer_2_application/usecases/SaveTicket.ts`] = usecase('saveTicket', '{ id: string; version: number; title: string }');
   stored[`${STAGE_MODULE}/pipeline/agentMaterializeL1/declarations/ReadTicket.d.ts`] = '/** Reads one ticket. */\nexport function readTicket(input: { id: string }, ports: unknown): Promise<{ id: string }>;\n';
@@ -169,6 +169,19 @@ export async function ${call}(input: ${input}, ports: Ports): Promise<{ id: stri
   stored[`${STAGE_MODULE}/layer_1_external/http_controllers/desk.defs.ts`] = `export const definition = ${JSON.stringify(page)} as const;\n`;
   return stored;
 }
+
+void test('d1_547 s2: two routes with the same title stay in the report, with no refusal', async () => {
+  const stored = files();
+  stored[`l2/${STAGE_MODULE}/web/contracts/desk.ts`] = `export interface DeskContracts {
+  /** Purpose: Same. */
+  'desk.readTicket': { kind: 'qry'; input: { id: string }; access: { actors: ['clerk']; grants: ['readTickets'] } };
+  /** Purpose: Same. */
+  'desk.saveTicket': { kind: 'qry'; input: { id: string }; access: { actors: ['clerk']; grants: ['readTickets'] } };
+}
+`;
+  const { report } = await repairList(memoryIo(stored), STAGE_MODULE);
+  assert.match(report, /same title "Same\.": desk\.desk_readTicket, desk\.desk_saveTicket/u);
+});
 
 void test('d1_495 s3: the prompt header is code, in English, and names no module', () => {
   const prompt = readFileSync(join(here, 'prompt.md'), 'utf8');
@@ -664,7 +677,7 @@ void test('d1_512 g4: the package states the platform guarantee and each candida
   assert.match(pack, /### Bare\nkind: write\n```ts\n\(declaration missing\)/);
   assert.equal(pack.includes('### Bare\nkind: write\ndescription:'), false);
   const stored = files();
-  stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.defs.ts`] = 'export const definition = { "artifactType": "l1Usecase", "name": "ReadTicket", "description": "Read one ticket.", "transaction": false } as const;\n';
+  stored[`${STAGE_MODULE}/layer_2_application/usecases/ReadTicket.defs.ts`] = 'export const definition = { "schemaVersion": "2026-12-17-l1-usecase-v2", "artifactType": "l1Usecase", "name": "ReadTicket", "description": "Read one ticket.", "transaction": false } as const;\n';
   const live = await routePackageText(memoryIo(stored), STAGE_MODULE, 'desk.desk_readTicket');
   assert.match(live, /kind: read\ndescription: Read one ticket\./);
   const save = await routePackageText(memoryIo(stored), STAGE_MODULE, 'desk.desk_saveTicket');

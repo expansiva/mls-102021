@@ -107,11 +107,20 @@ arquivo órfão.
 | `l1adapters06` (`hexagonal/steps/l1adapters06`) | tabela por código; cada função tdm/mdm; junta o `.ts` | código + **modelo** por função |
 | `usecases08` (`hexagonal/steps/usecases08`) | um caso de uso por chamada; arquivo que existe fica | código junta; **modelo** escreve o corpo |
 | `endpoints07` (`hexagonal/steps/endpoints07`) | grava `assembly.ts`; a montagem que não fecha para sem gravar. Lê `layer_2_application/endpoints`, que as etapas não escrevem, então no módulo de hoje não sai um `.ts` por endpoint | código |
+| `refusals09` (`hexagonal/steps/refusals09`) | só no módulo com caso `v3`, antes do `endpoints07`: grava `layer_1_external/refusalMessages.ts`, as frases das recusas num bloco i18n (`en` pelo código, a língua do módulo pelo modelo). O arquivo que existe só é refeito pelo `target` dele, que roda só este passo | código + **modelo**, uma chamada |
 | `seeds11` (`hexagonal/steps/seeds11`) | linhas que faltam em `seeds.ts`; MDM por código | código + **modelo** por tabela |
 | `usecaseDts` (agente em `hexagonal/steps/usecases08`) | o `.d.ts` dos casos de uso, depois da montagem e antes da rota | código |
 | `routes10` (`hexagonal/steps/routes10`) | uma rota por chamada, junta na página; caso de uso ausente vira rota declarada e não gerada | código junta; **modelo** escreve o corpo |
 | `register70` (`steps/register70`) | registra o módulo no `l5`, ou diz que a página importa arquivo ausente | código |
 | `finalize80` (`steps/finalize80`) | escreve o `report.json`; com `target` de def ausente, tira o órfão | código |
+
+A descrição do módulo sai por código (d1_547): `moduleDescription` em `assembly.ts` e `describe` em cada rota
+(`hexagonal/emitters/routeDescription.ts`, do contrato L2 e da ontologia L4). Entrada obrigatória em lista ou objeto
+aberto fica sem `describe`, e o relatório das rotas diz qual. O `usecases08` lê o def `v2` e o `v3`; outra versão para.
+
+As recusas saem na língua do módulo (d1_547 s4): a montagem lê `refusalText(<função do caso>, <código>)`; sem frase,
+sai o inglês do próprio erro. Código, status e `i18nKey` não mudam. `force` e `refresh` do módulo mantêm o arquivo; sem chamada e sem arquivo, ele sai em inglês, com o marcador;
+`{"target":"_<projeto>_/l1/<módulo>/layer_1_external/refusalMessages.ts"}` o refaz só quando a resposta traz todas as chaves (senão o arquivo fica e o relatório diz por quê).
 
 ## 4. O que não faz
 

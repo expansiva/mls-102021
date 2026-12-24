@@ -58,11 +58,15 @@ export interface AssemblyInput {
   entities: readonly AssemblyEntity[];
   grants: readonly AssemblyGrant[];
   /** The events the module publishes (`outbound` of the integration of the L4, kind event): one publisher each, handed to the use case as a port. */
-  events?: ReadonlyArray<{ eventId: string; entityId: string }>;
+  events?: ReadonlyArray<{ eventId: string; entityId: string; to?: string }>;
+  /** `title` of the `module.defs.ts` of the L4. Absent: the module name. */
+  title?: string;
   /** Present only when the module has a derived def with a computed field. Without it the assembly text is the one from before this step. */
   derived?: readonly AssemblyDerived[];
   /** The errors the module declares, one entry per code. The use cases throw an error with one of these codes; the assembly gives it the status of its category. */
   errors?: readonly AssemblyError[];
+  /** d1_547 s4. The module has `layer_1_external/refusalMessages.ts`: a refusal goes out with its sentence. Absent, the text is the one from before. */
+  refusalTexts?: boolean;
 }
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
@@ -286,6 +290,19 @@ export async function callWrite<TInput, TOutput>(ctx: RequestContext, run: (inpu
 
 const RUNTIME_TEXT = RUNTIME.replace('__REFUSAL_STATUS__', JSON.stringify(REFUSALS));
 
+/** The runtime of a module with sentences: the use case, by the name of its function, chooses the sentence; code, status and i18nKey stay. */
+function runtimeWithTexts(): string {
+  const changes: ReadonlyArray<readonly [string, string]> = [
+    ['function refusalOf(error: unknown): unknown {', 'function refusalOf(error: unknown, useCase: string): unknown {'],
+    ["typeof refusal.message === 'string' ? refusal.message : refusal.code", "refusalText(useCase, refusal.code) ?? (typeof refusal.message === 'string' ? refusal.message : refusal.code)"],
+    ['throw refusalOf(error);', 'throw refusalOf(error, run.name);'],
+  ];
+  return changes.reduce((text, [from, to]) => {
+    if (!text.includes(from)) throw new Error(`the runtime of the assembly has no ${from}`);
+    return text.replaceAll(from, to);
+  }, RUNTIME_TEXT);
+}
+
 const IDENT = /^[A-Za-z_$][\w$]*$/u;
 
 /** A derived that reads the derived of another entity cannot be filled: the fill reads the ports without the wrap, so that value would be empty. Stops with both names. */
@@ -353,12 +370,14 @@ export function emitAssembly(input: AssemblyInput): string {
   const lines: string[] = [
     `/// <mls fileReference="_${input.project}_/l1/${input.moduleName}/layer_1_external/assembly.ts" enhancement="_blank"/>`,
     '',
-    "import { AppError, type IRequestEnvelope, type RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';",
+    "import { AppError, type IRequestEnvelope, type ModuleDescription, type RequestContext } from '/_102034_/l1/server/layer_2_controllers/contracts.js';",
     "import { createMdmFacade } from '/_102034_/l1/mdm/layer_3_usecases/mdmFacade.js';",
     `import type { Ports, SessionActor } from '${base}/layer_2_application/ports/Ports.js';`,
     "import { CacheRuntimeMemory } from '/_102034_/l1/server/layer_1_external/cache/CacheRuntimeMemory.js';",
+    ...(input.refusalTexts ? [`import { refusalText } from '${base}/layer_1_external/refusalMessages.js';`] : []),
     ...(events.length ? ["import { publishModuleEvent } from '/_102034_/l1/server/layer_1_external/events/publishModuleEvent.js';"] : []),
   ];
+  const runtime = input.refusalTexts ? runtimeWithTexts() : RUNTIME_TEXT;
   const domainOf = (entityId: string): boolean => entities.some(entity => entity.entityId === entityId && entity.domainType === true);
   for (const entity of entities) {
     const port = `${base}/layer_2_application/ports/${entity.entityId}Port.js`;
@@ -374,6 +393,9 @@ export function emitAssembly(input: AssemblyInput): string {
     lines.push(`import { ${derivedFunctionName(item.entityId)} } from '${base}/layer_2_application/derived/${item.entityId}Derived.js';`);
   }
   lines.push('', 'export type { Ports, SessionActor };', '', `export const MODULE = ${JSON.stringify(input.moduleName)};`, '');
+  const publishes = events.map(event => ({ eventId: event.eventId, ...(event.to ? { to: event.to } : {}) }));
+  lines.push('/** What the module says about itself; the server reads it at run time. */');
+  lines.push(`export const moduleDescription: ModuleDescription = ${JSON.stringify({ title: input.title || input.moduleName, ...(publishes.length ? { publishes } : {}) })};`, '');
   lines.push('/** The grants of the access of the module, one list: the actor that holds each and the scope of its data. The platform reads `entries` (grantId, actorRef) to give the actors of the module to who is logged in (alpha). */');
   lines.push('export const entries: Array<{ grantId: string; actorRef: string; scope: string }> = [');
   for (const grant of grants) lines.push(`  { grantId: ${JSON.stringify(grant.grantId)}, actorRef: ${JSON.stringify(grant.actorRef)}, scope: ${JSON.stringify(grant.scopeMode)} },`);
@@ -426,7 +448,7 @@ export function emitAssembly(input: AssemblyInput): string {
     lines.push(...facadeLines);
     for (const entity of entities) lines.push(adapterLine(entity, portKeyOf(entity.entityId)));
     lines.push(eventsLine, '    transaction,', '  };', '  face = bare;', '  return face;', '}');
-    return `${lines.join('\n')}\n${RUNTIME_TEXT}`;
+    return `${lines.join('\n')}\n${runtime}`;
   }
   for (const item of derived) lines.push(...emitWrap(item, domainOf(item.entityId)));
   lines.push('async function portsOf(ctx: RequestContext, fills?: readonly string[]): Promise<Ports> {');
@@ -442,5 +464,5 @@ export function emitAssembly(input: AssemblyInput): string {
       : `    ${key}: bare.${key},`);
   }
   lines.push('    events: bare.events,', '    transaction: bare.transaction,', '  };', '  return face;', '}');
-  return `${lines.join('\n')}\n${RUNTIME_TEXT}`;
+  return `${lines.join('\n')}\n${runtime}`;
 }

@@ -55,7 +55,7 @@ function install(project: number, withUsecaseTs: boolean): Record<string, FakeFi
   add(`${MODULE}/layer_1_external/http_controllers`, 'board', '.defs.ts', page('board', 'board_readTicket', 'board.readTicket'));
   add(`${MODULE}/layer_3_domain`, 'errors', '.defs.ts', 'export const definition = { "data": { "errors": [{ "code": "NOT_FOUND" }] } } as const;\n');
   add(`${MODULE}/layer_1_external/auth`, 'authorityMap', '.defs.ts', 'export const entries = [{ "grantId": "readTickets", "actorRef": "clerk" }] as const;\n');
-  add(`${MODULE}/layer_2_application/usecases`, 'ReadTicket', '.defs.ts', 'export const definition = { "artifactType": "l1Usecase", "name": "ReadTicket", "transaction": false } as const;\n');
+  add(`${MODULE}/layer_2_application/usecases`, 'ReadTicket', '.defs.ts', 'export const definition = { "schemaVersion": "2026-12-17-l1-usecase-v2", "artifactType": "l1Usecase", "name": "ReadTicket", "transaction": false } as const;\n');
   if (withUsecaseTs) {
     add(`${MODULE}/layer_2_application/usecases`, 'ReadTicket', '.ts', `export async function readTicket(input: { id: string }): Promise<{ id: string }> {\n  void input;\n  return { id: '' };\n}\n`);
   }

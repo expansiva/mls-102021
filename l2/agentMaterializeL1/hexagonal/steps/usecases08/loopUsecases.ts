@@ -11,7 +11,7 @@ import { emitUsecaseFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitt
 import { adapterDefRefs, derivedFieldRefs, parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { checkUsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/checkUsecase.js';
-import { ANSWER_TOOL, checkStageUsecase, cursorPortKeys, emitStageNotGenerated, emitStageUsecaseFile, isStageUsecase, readUsecaseAnswer, refusalTexts, stageEntitiesOf, stageUsecasePackage, usecasePackage, type StageUsecaseDef, type UsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
+import { ANSWER_TOOL, checkStageUsecase, cursorPortKeys, emitStageNotGenerated, emitStageUsecaseFile, isStageUsecase, readUsecaseAnswer, refusalTexts, stageEntitiesOf, stageUsecasePackage, typesTextOf, usesMoney, STAGE_USECASE_SCHEMA_V3, usecasePackage, type StageUsecaseDef, type UsecaseAnswer } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
 export { ANSWER_SCHEMA, ANSWER_TOOL } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 
@@ -79,16 +79,25 @@ export interface UsecaseDefs {
   defs: Map<string, { def: L1UsecaseDef | StageUsecaseDef; hash: string }>;
 }
 
+/** d1_547. A def this loader cannot read stops with its file and version: skipping it would leave the route as not generated, in silence. */
 export async function loadUsecaseDefs(io: EndpointsIo, moduleName: string): Promise<UsecaseDefs> {
   const defs = new Map<string, { def: L1UsecaseDef | StageUsecaseDef; hash: string }>();
   for (const ref of (await io.list(`${moduleName}/layer_2_application/usecases`)).filter(item => item.endsWith('.defs.ts'))) {
-    const text = await io.read(ref);
-    const parsed = parseDefsText(text ?? '');
-    if (isStageUsecase(parsed)) defs.set(parsed.name, { def: parsed, hash: packageHash(JSON.stringify(parsed)) });
-    else {
-      const def = parsed as L1UsecaseDef | null;
-      if (def?.artifactType === 'l1Usecase' && def.usecaseId) defs.set(def.usecaseId, { def, hash: packageHash(JSON.stringify(def)) });
+    const text = (await io.read(ref)) ?? '';
+    const parsed = parseDefsText(text) as { artifactType?: unknown; schemaVersion?: unknown; usecaseId?: unknown } | null;
+    if (!parsed) throw new Error(`use case def ${ref} could not be read`);
+    if (isStageUsecase(parsed)) {
+      const def: StageUsecaseDef = parsed.schemaVersion === STAGE_USECASE_SCHEMA_V3 ? { ...parsed, types: typesTextOf(text) } : parsed;
+      defs.set(def.name, { def, hash: packageHash(JSON.stringify(def)) });
+      continue;
     }
+    if (parsed.artifactType !== 'l1Usecase') continue;
+    const version = typeof parsed.schemaVersion === 'string' ? parsed.schemaVersion : '';
+    const older = typeof parsed.usecaseId === 'string' && parsed.usecaseId !== '' && (!version || /-d1v\d+$/u.test(version));
+    if (older) {
+      const def = parsed as unknown as L1UsecaseDef;
+      defs.set(def.usecaseId, { def, hash: packageHash(JSON.stringify(def)) });
+    } else throw new Error(`use case def ${ref} has a version this materializer does not read: ${version || '(none)'}`);
   }
   return { defs };
 }
@@ -318,6 +327,8 @@ export async function moduleFacts(io: EndpointsIo, project: number, moduleName: 
   for (const ref of await adapterDefRefs(io, moduleName)) await take(ref.replace(/\.defs\.ts$/u, '.ts'));
   for (const ref of (await io.list(`${moduleName}/layer_1_external/persistence`)).filter(item => item.endsWith('Table.defs.ts'))) await take(ref.replace(/\.defs\.ts$/u, '.ts'));
   await take(`${moduleName}/layer_1_external/assembly.ts`);
+  // d1_547 s4: the assembly of a v3 module imports it; a module without it is not missing anything here.
+  if ((await io.read(`${moduleName}/layer_1_external/refusalMessages.ts`)) !== null) await take(`${moduleName}/layer_1_external/refusalMessages.ts`);
   const integration = parseDefsText((await io.read(`l4/${moduleName}/integration.defs.ts`)) ?? '') as { outbound?: Array<{ kind?: string; event?: string; on?: string }> } | null;
   const events = (integration?.outbound ?? []).filter(item => item.kind === 'event' && item.event).map(item => ({ eventId: String(item.event), entityId: String(item.on ?? '').split('.')[0] ?? '' }));
   const rules = ((parseDefsText((await io.read(`l4/${moduleName}/rules.defs.ts`)) ?? '') as { rules?: Record<string, string> } | null)?.rules ?? {});
@@ -472,7 +483,7 @@ async function acceptStage(
   const bundle = await stageBundle(io, moduleName, def);
   const absent = bundle.entities.filter(entity => !bundle.domainTs[`${entity}.ts`]);
   if (absent.length) return refuse([`the type of ${absent.join(', ')} is not written yet`], answer);
-  const source = emitStageUsecaseFile(def, project, moduleName, answer.body, answer.helpers);
+  const source = emitStageUsecaseFile(def, project, moduleName, answer.body, answer.helpers, usesMoney(def, bundle.l4ByEntity));
   const errors = compiler({ project, moduleName, usecaseRel: `layer_2_application/usecases/${name}.ts`, source, siblings: bundle.siblings });
   if (errors) {
     const compileAttempts = (base.compileAttempts ?? 0) + 1;

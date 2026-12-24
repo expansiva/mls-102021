@@ -13,6 +13,7 @@ import { ATTEMPTS_PER_UNIT, askUnit, type WaveUnit } from '/_102021_/l2/helpers/
 import { compileUsecaseTree, type UsecaseTreeInput } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseCompile.js';
 import { emitUsecaseDeclarations, type UsecaseDeclarationsInput, type UsecaseDeclaration } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/usecaseDeclarations.js';
 import { emitPage, routeAccess, type PageRouteEmit } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/pageEmitter.js';
+import { describeRoute, ontologyEntity, type DescribedRoute, type OntologyEntityFacts } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/routeDescription.js';
 import { parseDefsText } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { assemblyHelpers, calledUsecases, checkRouteAnswer, entityNamesIn, entityTypeText, entityTypesSection, kindOfDef, ontologyDescriptionLines, outputListPaths, readRouteAnswer, routePackage, type RouteAnswer, type RouteKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/package.js';
@@ -248,6 +249,47 @@ export async function routePackageText(io: EndpointsIo, moduleName: string, name
   return packageOf(io, moduleName, loaded);
 }
 
+/** d1_547. The description of one route, from its contract and the L4 entity: the written one of a command, the first one read of a query. */
+async function descriptionFor(io: EndpointsIo, moduleName: string, route: L1EndpointProse, contractText: string): Promise<DescribedRoute> {
+  let readEntity = '';
+  for (const name of route.usecases) {
+    const def = parseDefsText((await io.read(`${moduleName}/layer_2_application/usecases/${name}.defs.ts`)) ?? '') as { reads?: Array<{ port?: unknown; entity?: unknown }> } | null;
+    const first = def?.reads?.[0];
+    readEntity = typeof first?.entity === 'string' ? first.entity : typeof first?.port === 'string' ? first.port.replace(/Port$/u, '') : '';
+    if (readEntity) break;
+  }
+  const entities = new Map<string, OntologyEntityFacts>();
+  for (const ref of await io.list(`l4/${moduleName}/ontology`)) {
+    const found = ontologyEntity(parseDefsText((await io.read(ref)) ?? ''));
+    if (found) entities.set(found.entityId, found);
+  }
+  return describeRoute(contractText, route.route, entities, readEntity);
+}
+
+/** What the report says about the descriptions: the routes without one, repeated titles, and what the L4 asks that no description says. */
+async function descriptionReport(io: EndpointsIo, moduleName: string): Promise<string[]> {
+  const lines: string[] = [];
+  const titles = new Map<string, string[]>();
+  for (const [name, loaded] of [...await loadRoutes(io, moduleName)].sort(([left], [right]) => left.localeCompare(right, 'en'))) {
+    const contract = await io.read(contractReadRef(loaded.route.contract));
+    if (!contract) continue;
+    const described = await descriptionFor(io, moduleName, loaded.route, contract);
+    if (!described.describe) lines.push(`${name}: no description: ${described.reason}`);
+    else titles.set(described.describe.title, [...(titles.get(described.describe.title) ?? []), name]);
+    for (const path of described.omitted ?? []) lines.push(`${name}: not in the description: the optional input ${path} is a list or an open object`);
+  }
+  for (const [title, names] of titles) if (names.length > 1) lines.push(`same title "${title}": ${names.join(', ')}`);
+  const integration = (parseDefsText((await io.read(`l4/${moduleName}/integration.defs.ts`)) ?? '') ?? {}) as Record<string, unknown>;
+  for (const key of ['inbound', 'outbound', 'plugins', 'connections']) {
+    const items = Array.isArray(integration[key]) ? integration[key] as Array<Record<string, unknown>> : [];
+    for (const item of items) {
+      if (key === 'outbound' && item.kind === 'event') continue;
+      lines.push(`not in the description (serves, consumes, outside systems): ${key} ${String(item.id ?? item.pluginId ?? item.connectionId ?? '')}`);
+    }
+  }
+  return lines;
+}
+
 async function pageSource(io: EndpointsIo, project: number, moduleName: string, page: string, extras: ReadonlyMap<string, PageRouteEmit> | null): Promise<string> {
   const routes = await loadRoutes(io, moduleName);
   const bodies: PageRouteEmit[] = [];
@@ -258,9 +300,10 @@ async function pageSource(io: EndpointsIo, project: number, moduleName: string, 
     const authority = (await io.read(`${moduleName}/layer_1_external/auth/authorityMap.defs.ts`)) ?? '';
     const contractText = await readContractText(io, loaded.route.contract);
     const access = routeAccess(contractText, loaded.route.route, authority);
+    const { describe } = await descriptionFor(io, moduleName, loaded.route, contractText);
     const extra = extras?.get(loaded.route.function);
     if (extra) {
-      bodies.push({ ...extra, access });
+      bodies.push({ ...extra, access, ...(describe ? { describe } : {}) });
       continue;
     }
     const unit = await readUnit(io, moduleName, name, loaded.hash);
@@ -272,6 +315,7 @@ async function pageSource(io: EndpointsIo, project: number, moduleName: string, 
       body: unit.body,
       usecases: calledUsecases(unit.body, loaded.route.usecases),
       access,
+      ...(describe ? { describe } : {}),
     });
   }
   return emitPage({ project, moduleName, page, contract, routes: bodies });
@@ -422,7 +466,7 @@ async function siblingFiles(io: EndpointsIo, moduleName: string): Promise<Array<
       if (text !== null) files.push({ rel: ts.slice(`${moduleName}/`.length), text });
     }
   }
-  for (const rel of ['layer_2_application/ports/Ports.ts', 'layer_3_domain/errors.ts', 'layer_1_external/assembly.ts']) {
+  for (const rel of ['layer_2_application/ports/Ports.ts', 'layer_3_domain/errors.ts', 'layer_1_external/assembly.ts', 'layer_1_external/refusalMessages.ts']) {
     const text = await io.read(`${moduleName}/${rel}`);
     if (text !== null && !files.some(file => file.rel === rel)) files.push({ rel, text });
   }
@@ -562,6 +606,7 @@ export async function repairList(io: EndpointsIo, moduleName: string): Promise<{
     lines.push(`${name}: ${unit.status} (calls ${unit.calls}, answers ${unit.attempts})${unit.problems.length && unit.status !== 'accepted' ? `\n    ${unit.problems.join('\n    ')}` : ''}${note}${gaps}`);
     if (unit.status === 'repair' && unit.attempts < cap && unit.reportNote?.startsWith('notGenerated:') !== true) repair.push(name);
   }
+  lines.push(...await descriptionReport(io, moduleName));
   return { repair, report: lines.join('\n') };
 }
 

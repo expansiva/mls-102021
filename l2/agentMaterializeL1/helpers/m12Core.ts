@@ -24,6 +24,9 @@ export const M12_ROUTE_FN_AGENT_NAME = 'agentM12RouteFn' as const;
 export const M12_ROUTE_JOIN_AGENT_NAME = 'agentM12RouteJoin' as const;
 export const M12_L1ADAPTER_FN_AGENT_NAME = 'agentM12L1AdapterFn' as const;
 export const M12_L1ADAPTER_JOIN_AGENT_NAME = 'agentM12L1AdapterJoin' as const;
+export const M12_REFUSALS_AGENT_NAME = 'agentM12Refusals' as const;
+export const M12_REFUSAL_FN_AGENT_NAME = 'agentM12RefusalFn' as const;
+export const M12_REFUSAL_JOIN_AGENT_NAME = 'agentM12RefusalJoin' as const;
 export const M12_SEEDS_AGENT_NAME = 'agentM12Seeds' as const;
 export const M12_SEED_FN_AGENT_NAME = 'agentM12SeedFn' as const;
 export const M12_SEED_JOIN_AGENT_NAME = 'agentM12SeedJoin' as const;
@@ -37,15 +40,16 @@ export const M12_SEED_JOIN_AGENT_NAME = 'agentM12SeedJoin' as const;
  */
 // The workflow service (§11) calls the usecases and is called by the request services: between the two.
 // d1_208: the declaration of a system outside the app comes before the gateways (persistence) and the routes (requests) that read its types.
-export const M12_LAYERS = ['ports', 'l1adapters', 'endpoints', 'hexSeeds', 'hexUsecases', 'routes', 'domain'] as const;
+export const M12_LAYERS = ['ports', 'l1adapters', 'refusalTexts', 'endpoints', 'hexSeeds', 'hexUsecases', 'routes', 'domain'] as const;
 export type M12Layer = typeof M12_LAYERS[number];
 
-export const M12_STEP_IDS = ['ports05', 'l1adapters06', 'endpoints07', 'seeds11', 'usecases08', 'usecaseDts', 'routes10', 'domain10', 'register70', 'finalize80'] as const;
+export const M12_STEP_IDS = ['ports05', 'l1adapters06', 'refusals09', 'endpoints07', 'seeds11', 'usecases08', 'usecaseDts', 'routes10', 'domain10', 'register70', 'finalize80'] as const;
 export type M12StepId = typeof M12_STEP_IDS[number];
 
 const LAYER_STEP: Record<M12Layer, M12StepId> = {
   ports: 'ports05',
   l1adapters: 'l1adapters06',
+  refusalTexts: 'refusals09',
   endpoints: 'endpoints07',
   hexSeeds: 'seeds11',
   hexUsecases: 'usecases08',
@@ -56,6 +60,7 @@ const LAYER_STEP: Record<M12Layer, M12StepId> = {
 const STEP_AGENT: Record<M12StepId, string> = {
   ports05: M12_PORTS_AGENT_NAME,
   l1adapters06: M12_L1ADAPTERS_AGENT_NAME,
+  refusals09: M12_REFUSALS_AGENT_NAME,
   endpoints07: M12_ENDPOINTS_AGENT_NAME,
   seeds11: M12_SEEDS_AGENT_NAME,
   usecases08: M12_HEX_USECASES_AGENT_NAME,
@@ -69,6 +74,7 @@ const STEP_AGENT: Record<M12StepId, string> = {
 const STEP_TITLE: Record<M12StepId, string> = {
   ports05: 'Materialize ports',
   l1adapters06: 'Materialize l1 adapters',
+  refusals09: 'Materialize the sentences of the refusals, one model call',
   endpoints07: 'Materialize the endpoints and the assembly (hexagonal)',
   seeds11: 'Materialize the seed rows (hexagonal), one model call each',
   usecases08: 'Materialize the use cases (hexagonal), one model call each',
@@ -154,6 +160,7 @@ export const M12_HELP = [
   'target: one unit by its .defs.ts or the .ts generated from it, e.g. "_102047_/l1/comandaRestaurante/layer_2_application/usecases/createMesa.defs.ts" (regenerated regardless of reuse; a model unit whose only change is a dependency is kept when its file compiles against it and goes to the repair when it does not, unless "force": true).',
   'target also names a unit an emitter writes (it has no def): the module engine by its file, "_102047_/l1/<module>/layer_1_external/adapters/workflow/engine.ts", or "<module>/engine".',
   'target of a def that no longer exists (its .defs.ts or .ts) removes the output this agent wrote for it and its status file; a file edited by hand stays, with ORPHAN_EDITED.',
+  '{"target":"_<project>_/l1/<module>/layer_1_external/refusalMessages.ts"}: writes only the sentences of the refusals (one model call when the module is not in English): no assembly, no l5. Only this target makes the file again; "force" and "refresh" on the module keep it.',
   '{"report":true,"scope":"<module>"}: only rewrites the report of the module from the receipts that exist: it generates nothing (step 3 of the smoke procedure).',
   '{"scope":"<module>","dry":true} / {"target":"…","dry":true}: lists the model units the run would generate, would keep or repair, and the serve pages it skips; it generates nothing. Every scope or target run states the same count in its plan.',
   '{"stamp":true,"scope":"<module>","dry":true}: writes the `inputParts` of the model units whose receipt still matches their inputs, and only that (no model, no output touched); "dry" only counts and lists the receipts that do not match. A unit without them generates from scratch on a target. d1_353: it also adds the `imports` half (the text of the files of the module the unit imports) to a receipt that has the other two: run it BEFORE a connection, entity or port is regenerated, because a scope run compares that half and compiles the unit whose imports moved (a receipt without it is reused as before).',
@@ -299,7 +306,7 @@ export function isM12PhasePlanId(value: string): boolean {
 }
 
 /** Steps that stay on the adapter branch while use cases run beside it. */
-const ADAPTER_BRANCH: ReadonlySet<M12StepId> = new Set(['endpoints07']);
+const ADAPTER_BRANCH: ReadonlySet<M12StepId> = new Set(['refusals09', 'endpoints07']);
 
 /**
  * Phase steps for each module, then the l5 registration when the whole module is in scope, then its report.
@@ -321,7 +328,8 @@ export function buildM12PlannedSteps(
     const stepIds: M12StepId[] = [
       ...layerOrder.filter(layer => item.layers.includes(layer)).map(layer => LAYER_STEP[layer]),
       // d1_477 s4f: a dry plan lists the work and writes nothing. register70 and finalize80 write.
-      ...(request.dry ? [] : [...(item.register ? ['register70' as const] : []), 'finalize80' as const]),
+      // d1_547 s4: a run of the texts alone registers nothing and writes no report of the module.
+      ...(request.dry || (item.layers.length === 1 && item.layers[0] === 'refusalTexts') ? [] : [...(item.register ? ['register70' as const] : []), 'finalize80' as const]),
     ];
     const parallel = stepIds.includes('l1adapters06') && stepIds.includes('usecases08');
     const usecasesAt = stepIds.indexOf('usecases08');

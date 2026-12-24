@@ -1,5 +1,6 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.ts" enhancement="_blank"/>
 
+import { STAGE_USECASE_SCHEMA_V3 } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
 import { STAGE_PORT_SCHEMA } from '/_102021_/l2/agentDefsL1/steps/stages/ports/buildStagePorts.js';
 import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { assemblyDefRef, checkAssemblyDef } from '/_102021_/l2/helpers/l1Defs/assemblyDef.js';
@@ -105,6 +106,14 @@ export async function declaredErrors(reader: ModuleReader, moduleName: string): 
   return { errors: [...found.values()].map(({ code, category, i18nKey }) => ({ code, category, i18nKey })).sort((left, right) => left.code.localeCompare(right.code, 'en')), problems };
 }
 
+/** d1_547 s4. A module with a use case in the v3 form has the file of the sentences of its refusals, and its assembly reads it. */
+export async function hasV3Usecase(reader: ModuleReader, moduleName: string): Promise<boolean> {
+  for (const ref of (await reader.list(`${moduleName}/layer_2_application/usecases`)).filter(item => item.endsWith('.defs.ts'))) {
+    if (record(parseDefsText((await reader.read(ref)) ?? '')).schemaVersion === STAGE_USECASE_SCHEMA_V3) return true;
+  }
+  return false;
+}
+
 export interface AssemblyLoad {
   input: AssemblyInput | null;
   errors: string[];
@@ -155,7 +164,8 @@ export async function loadAssemblyInput(reader: ModuleReader, project: number, m
   for (const grant of grants) if (!grant.actorRef) errors.push(`grant ${grant.grantId} has no actor in ${accessRef}`);
   const events = (row.events as string[]).map(eventId => {
     const found = outbound.find(item => text(item.event) === eventId);
-    return { eventId, entityId: text(found?.on).split('.')[0] ?? '' };
+    const to = text(found?.to);
+    return { eventId, entityId: text(found?.on).split('.')[0] ?? '', ...(to && to !== 'any' ? { to } : {}) };
   });
   for (const event of events) {
     if (!event.entityId) errors.push(`event ${event.eventId} has no \`on\` in ${integrationRef}`);
@@ -196,5 +206,7 @@ export async function loadAssemblyInput(reader: ModuleReader, project: number, m
   const declared = await declaredErrors(reader, moduleName);
   errors.push(...declared.problems);
   if (errors.length) return { input: null, errors };
-  return { input: { moduleName, project, entities, grants, events, errors: declared.errors, ...(derived.some(item => item.fields.length > 0) ? { derived } : {}) }, errors: [] };
+  const title = text(record(parseDefsText((await reader.read(`l4/${moduleName}/module.defs.ts`)) ?? '')).title);
+  const refusalTexts = await hasV3Usecase(reader, moduleName);
+  return { input: { moduleName, project, ...(title ? { title } : {}), ...(refusalTexts ? { refusalTexts: true as const } : {}), entities, grants, events, errors: declared.errors, ...(derived.some(item => item.fields.length > 0) ? { derived } : {}) }, errors: [] };
 }
