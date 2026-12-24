@@ -1855,7 +1855,15 @@ interface ContactRow {
   details: { base: { contacts: Array<{ mdmId: string; title: string }> }; workshop?: { specialty?: string; night?: boolean } };
 }
 
+interface ContactEntry {
+  ownerId: string;
+  mdmId: string;
+  contactType: string;
+  value: string;
+}
+
 interface ContactAdapter {
+  list_contacts(mdmIds: string[]): Promise<ContactEntry[]>;
   read_byId(mdmId: string): Promise<ContactRow | null>;
   locate_byRole(): Promise<ContactRow[]>;
   assign_role(mdmId: string, fields: { specialty: string; night?: boolean }): Promise<ContactRow>;
@@ -1930,7 +1938,8 @@ test('d1_559 s2: the code writes assign_role, link_contact and unlink, proved on
     assert.ok(found, name);
     return found;
   };
-  assert.deepEqual(adapterDef.data.functions.filter(fn => isCodeWritten(adapterDef, fn)).map(fn => fn.function), ['assign_role', 'link_contact', 'unlink']);
+  assert.deepEqual(adapterDef.data.functions.filter(fn => isCodeWritten(adapterDef, fn)).map(fn => fn.function), ['assign_role', 'link_contact', 'list_contacts', 'unlink']);
+  assert.equal(writesAllowedByCapability(byName('list_contacts').capability, 'list_contacts'), 'read');
   assert.deepEqual(writesAllowedByCapability(byName('assign_role').capability, 'assign_role'), ['ctx.mdm.entity.attachRole']);
   assert.ok((writesAllowedByCapability('edit.moduleNamespace', 'edit_moduleNamespace') as string[]).includes('ctx.mdm.entity.update'));
 
@@ -1949,6 +1958,8 @@ test('d1_559 s2: the code writes assign_role, link_contact and unlink, proved on
   assert.match(emittedTest, /statusCode === 409/u);
   assert.match(emittedTest, /Mechanic\.edit_moduleNamespace writes the namespace/u);
   assert.equal(emittedTest.includes('assign_role(withRole'), false);
+  assert.match(emittedTest, /Mechanic\.list_contacts returns the active contacts of the owner with their type/u);
+  assert.match(emittedTest, /adapter\.list_contacts\(\[owner, other\]\)/u);
 
   const dir = mkdtempSync(path.join(tmpdir(), 'l1-role-contact-'));
   for (const folder of ['layer_3_domain/entities', 'layer_2_application/ports', 'layer_1_external/adapters']) mkdirSync(path.join(dir, folder), { recursive: true });
@@ -2043,5 +2054,31 @@ test('d1_559 s2: the code writes assign_role, link_contact and unlink, proved on
   await ctx.mdm.entity.update({ mdmId: third, expectedVersion: await version(third), patch: { contacts: [{ mdmId: mail.mdmId, title: 'c@example.test' }] } });
   await adapter.link_contact(third, '+15550111');
   assert.deepEqual(await titles(third), ['c@example.test', '+15550111']);
+
+  // d1_559 s1b: two records in one call, one with three contacts and one with none; an ended contact stays out.
+  const full = await person('Duda', 'T-4');
+  const bare = await person('Enzo', 'T-5');
+  await adapter.assign_role(full, { specialty: 'glass' });
+  await adapter.assign_role(bare, { specialty: 'seats' });
+  await adapter.link_contact(full, '+15550122');
+  await adapter.link_contact(full, '+15550133', 'WhatsApp');
+  await adapter.link_contact(full, 'd@example.test', 'Email');
+  const read = async (ids: string[]): Promise<string[]> =>
+    (await adapter.list_contacts(ids)).map(item => `${item.ownerId === full ? 'full' : 'other'} ${item.contactType} ${item.value}`).sort();
+  const all = ['full Email d@example.test', 'full Phone +15550122', 'full WhatsApp +15550133'];
+  assert.deepEqual(await read([full, bare]), all);
+  assert.deepEqual(await read([bare]), []);
+  assert.deepEqual(await read([]), []);
+  const rows = await adapter.list_contacts([full]);
+  assert.deepEqual(rows.map(item => item.mdmId).sort(), (await relations(full)).sort());
+  // Held twice by the platform: one row.
+  const ending = rows.find(item => item.contactType === 'WhatsApp')?.mdmId ?? '';
+  await platform.mdm.entity.link({ fromId: full, toId: ending, type: 'HasContact' });
+  assert.deepEqual(await read([full, bare]), all);
+  await adapter.unlink(full, ending);
+  assert.deepEqual(await read([full, bare]), ['full Email d@example.test', 'full Phone +15550122']);
+  // The channel does not own the relationship.
+  assert.deepEqual(await adapter.list_contacts([rows[0]?.mdmId ?? '']), []);
+  console.log(joined.source.slice(joined.source.indexOf('  async list_contacts'), joined.source.indexOf('  async unlink')));
   rmSync(dir, { recursive: true, force: true });
 });

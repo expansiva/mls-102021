@@ -65,10 +65,12 @@ arquivo órfão.
   `reuseDecision`). Caso de uso: arquivo presente e sem `force` nem nome em `onlyUnits` fica, mesmo com
   `defHash` diferente. Mesma entrada não chama o modelo. **Não é** o `report.json`.
 - **Método de adaptador escrito pelo código** — no adaptador de papel (`mdm` com `roleTag`), `assign_role`,
-  `link.contact` e `unlink` não vão ao modelo nem têm corpo aceito: o join os escreve
+  `link.contact` (`link_contact` e `list_contacts`) e `unlink` não vão ao modelo nem têm corpo aceito: o join os escreve
   (`isCodeWritten`, `codeMethod` em `hexagonal/emitters/adapterMaterialize.ts`). Papel repetido é 409; o canal é
   achado por tipo (`Phone` quando não vem) e valor, como veio; o vínculo não se duplica; `unlink` encerra todas
-  as relações ativas entre os dois e tira o contato do resumo. `link` segue com o modelo.
+  as relações ativas entre os dois e tira o contato do resumo. `list_contacts` (mesma capacidade do
+  `link_contact`; o nome decide) só lê: os canais ativos de que cada id é dono, um por dono, com tipo e valor, numa
+  chamada; canal sem valor ou de tipo fora das sete opções é `MDM_RECORD_SHAPE`. `link` segue com o modelo.
 - **Lacuna declarada de função de adaptador** — a checagem recusou a função duas vezes e o `tsc` não entrou:
   o join grava o método que lança `AppError` com `STATUS.unavailable` (501) e a mensagem
   `<Adaptador>.<função> was not generated` (`declaredUnavailableMethod`). O texto do `tsc` não entra no

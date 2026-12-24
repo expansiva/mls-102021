@@ -7,7 +7,7 @@
  */
 
 import type { AdapterFunction, L1AdapterDef, MdmFieldMapEntry } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
-import { ASSIGN_ROLE_FUNCTION, type PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { ASSIGN_ROLE_FUNCTION, LIST_CONTACTS_FUNCTION, type PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
 export interface MdmAdapterTestEmitInput {
@@ -364,6 +364,8 @@ function renderMdmTest(fn: AdapterFunction, ctx: RenderCtx): string {
   const title = `${ctx.entity}.${fn.function}`;
   // By name: `assign_role` has the capability of `edit_moduleNamespace` and another proof.
   if (fn.function === ASSIGN_ROLE_FUNCTION) return assignRoleTest(title, fn, ctx);
+  // By name: `list_contacts` has the capability of `link_contact`.
+  if (fn.function === LIST_CONTACTS_FUNCTION) return listContactsTest(title, fn, ctx);
   if (isPlatformOnly(fn)) return platformTest(title, fn);
   if (fn.capability.startsWith('register.')) return registerTest(title, fn, ctx);
   if (fn.capability === 'read.byId') return readByIdTest(title, fn, ctx);
@@ -529,6 +531,20 @@ function assignRoleTest(title: string, fn: AdapterFunction, ctx: RenderCtx): str
   assert.equal(await sqlRoleTags(created.mdmId, ${JSON.stringify(ctx.roleTag)}), 1);
   assert.deepEqual(readMapped((await sqlDocument(created.mdmId))?.details as Record<string, unknown>, ${JSON.stringify(ctx.moduleName)}), ${fields});
   await assert.rejects(() => adapter.${fn.function}(created.mdmId, ${fields}), (error: unknown) => error instanceof AppError && error.statusCode === 409);
+});`;
+}
+
+function listContactsTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
+  return `test(${JSON.stringify(`${title} returns the active contacts of the owner with their type`)}, { skip: !optedIn && skipReason }, async () => {
+  const owner = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'with-contact', false);
+  const other = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'no-contact', false);
+  const value = 'list-' + owner + '@example.com';
+  const channel = await ctx.mdm.entity.create({ details: { subtype: 'ContactChannel', name: value, contactType: 'Email', value } });
+  const linked = await ctx.mdm.entity.link({ fromId: owner, toId: channel.mdmId, type: 'HasContact' });
+  assert.deepEqual(await adapter.${fn.function}([owner, other]), [{ ownerId: owner, mdmId: channel.mdmId, contactType: 'Email', value }]);
+  await ctx.mdm.entity.unlink({ relationshipId: linked.relationship.id });
+  assert.deepEqual(await adapter.${fn.function}([owner, other]), []);
+  assert.deepEqual(await adapter.${fn.function}([]), []);
 });`;
 }
 

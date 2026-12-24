@@ -13,7 +13,7 @@ import ts from 'typescript';
 import { filledDerivedLeaves, filledDerivedPaths } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
 import { storedPathOf, type StoredLeafKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmStoredPath.js';
 
-import { ASSIGN_ROLE_FUNCTION } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { ASSIGN_ROLE_FUNCTION, LIST_CONTACTS_FUNCTION } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import type { AdapterFunction, L1AdapterDef, L1TableDef, MdmFieldMapEntry, TableColumn } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { adapterRelFolder, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { repositoryNameOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
@@ -51,10 +51,12 @@ const CONTROL_KEYS = new Set(['mdmId', 'id', 'version', 'expectedVersion', 'wher
 /**
  * Write calls one capability may make.
  * `'read'` means a read: a write call is refused. An empty list means this capability writes nothing.
- * `assign_role` shares the capability of `edit_moduleNamespace`, so the function name decides it.
+ * `assign_role` shares the capability of `edit_moduleNamespace`, and `list_contacts` the one of `link_contact`,
+ * so the function name decides them.
  */
 export function writesAllowedByCapability(capability: string, functionName = ''): readonly string[] | 'read' {
   if (functionName === ASSIGN_ROLE_FUNCTION) return ['ctx.mdm.entity.attachRole'];
+  if (functionName === LIST_CONTACTS_FUNCTION) return 'read';
   if (capability === 'create') return ['repo.insert', 'repo.upsert'];
   if (capability === 'update' || capability === 'transition') return ['repo.update'];
   if (capability === 'delete') return ['repo.delete'];
@@ -772,7 +774,7 @@ export function methodAtLine(methods: readonly JoinedMethod[], line: number): st
 }
 
 /**
- * d1_559 s2. Role, contact and end of a relationship of a role adapter: the code writes the method, no model.
+ * d1_559. Role, contacts and end of a relationship of a role adapter: the code writes the method, no model.
  * The platform does not refuse a second `attachRole` (it replaces the module block) nor a second `link` (it duplicates
  * the relationship), and it does not write the contact summary, so those three rules live in the method.
  */
@@ -784,6 +786,8 @@ export function isCodeWritten(adapter: L1AdapterDef, fn: AdapterFunction): boole
 
 export function codeMethod(adapter: L1AdapterDef, fn: AdapterFunction, recordName: string): string | null {
   if (!isCodeWritten(adapter, fn)) return null;
+  // By name, before `link.contact`: both have that capability.
+  if (fn.function === LIST_CONTACTS_FUNCTION) return listContactsMethod(adapter, fn, recordName);
   const [first, second, third] = fn.params.map(param => param.name);
   if (!first || !second) throw new Error(`agentMaterializeL1: ${adapter.artifactId}.${fn.function} needs two params`);
   const head = `${methodHead(fn, recordName)} {`;
@@ -842,6 +846,32 @@ export function codeMethod(adapter: L1AdapterDef, fn: AdapterFunction, recordNam
     `      patch: { contacts: contacts.filter(item => item.mdmId !== ${second}) },`,
     '    });',
     '  }',
+    '}',
+  ].join('\n');
+}
+
+/** The active contacts each record owns, one row per owner and channel, with one call for the whole list. */
+function listContactsMethod(adapter: L1AdapterDef, fn: AdapterFunction, recordName: string): string {
+  const ids = fn.params[0]?.name;
+  if (!ids) throw new Error(`agentMaterializeL1: ${adapter.artifactId}.${fn.function} needs the ids param`);
+  // The platform record types `contactType` as a string; the port names its options, so the method checks them.
+  const options = /contactType: ([^;}]+)/u.exec(fn.returns)?.[1]?.split('|').map(option => option.trim()).join(', ');
+  if (!options) throw new Error(`agentMaterializeL1: ${adapter.artifactId}.${fn.function} returns no contact type`);
+  return [
+    `${methodHead(fn, recordName)} {`,
+    `  const types = [${options}] as const;`,
+    `  const related = await this.ctx.mdm.collection.relatedOfMany({ mdmIds: ${ids}, type: 'HasContact' });`,
+    '  // `from` is the owner side. A relationship the platform holds twice gives one row.',
+    '  const owned = Object.entries(related).flatMap(([ownerId, refs]) =>',
+    `    [...new Set(refs.filter(ref => ref.direction === 'from').map(ref => ref.mdmId))].map(mdmId => ({ ownerId, mdmId })));`,
+    '  const reads = await this.ctx.mdm.collection.getMany({ mdmIds: owned.map(item => item.mdmId) });',
+    '  const channels = new Map(reads.map(read => [read.mdmId, read.details]));',
+    '  return owned.flatMap(({ ownerId, mdmId }) => {',
+    '    const channel = channels.get(mdmId);',
+    `    if (channel?.subtype !== 'ContactChannel') return [];`,
+    `    const contactType = types.find(option => option === channel.contactType) ?? this.missing('contactType');`,
+    `    return [{ ownerId, mdmId, contactType, value: channel.value ?? this.missing('value') }];`,
+    '  });',
     '}',
   ].join('\n');
 }
