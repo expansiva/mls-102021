@@ -224,7 +224,72 @@ async function runRebuild(project: number, moduleName: string): Promise<StageOut
 }
 
 async function runStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false): Promise<StageOutcome> {
-  return executeStage(project, moduleName, stage, reopen, redo, keepNext);
+  if (await isFinishedAndCleaned(project, moduleName)) {
+    return { trace: `nothing to do: the defs of ${moduleName} are finished; /rebuild starts over` };
+  }
+  const outcome = await executeStage(project, moduleName, stage, reopen, redo, keepNext);
+  if (outcome.modelStep || !await isFinished(project, moduleName)) return outcome;
+  return { ...outcome, trace: `${outcome.trace}\n${await removeAgentFolder(project, moduleName)}` };
+}
+
+/** A finished module has the assembly def and no `stages.json`: `removeAgentFolder` took it. */
+async function isFinishedAndCleaned(project: number, moduleName: string): Promise<boolean> {
+  const stages = mls.stor.files[mls.stor.getKeyToFile(stagesInfo(project, moduleName))] as StorFile | undefined;
+  if (stages && stages.status !== 'deleted') return false;
+  return await readRel(project, moduleName, `${folderFor('assembly').folder}/assembly.defs.ts`) !== undefined;
+}
+
+/** Stages 1 to 6 recorded, none pending or stale, and no use case left not generated. */
+async function isFinished(project: number, moduleName: string): Promise<boolean> {
+  const { stages } = await readStages(project, moduleName);
+  if (![1, 2, 3, 4, 5, 6].every(n => stages.some(item => item.n === n))) return false;
+  if (stages.some(item => item.complete === false || item.stale === true)) return false;
+  const text = await readRel(project, moduleName, `${STAGES_FOLDER}/stage4.json`);
+  if (text === undefined) return true;
+  const report = JSON.parse(text) as { notGenerated?: unknown[] };
+  return !report.notGenerated?.length;
+}
+
+/**
+ * Deletes the files of this agent's pipeline folder, then the empty folders where the host can.
+ * `stages.json` goes last, so a fall in the middle can still be resumed. The notebook sits beside this folder and stays.
+ */
+async function removeAgentFolder(project: number, moduleName: string): Promise<string> {
+  const { stages } = await readStages(project, moduleName);
+  const { deleteFile } = await import('/_102027_/l2/libStor.js');
+  const folder = `${moduleName}/${STAGES_FOLDER}`;
+  const isStages = (file: StorFile): boolean => file.folder === folder && file.shortName === STAGES_NAME && file.extension === '.json';
+  const files = moduleFiles(project, moduleName)
+    .filter(file => file.folder === folder || String(file.folder ?? '').startsWith(`${folder}/`))
+    .sort((a, b) => Number(isStages(a)) - Number(isStages(b)));
+  const removed: string[] = [];
+  for (const file of files) {
+    removed.push(`${String(file.folder).slice(moduleName.length + 1)}/${file.shortName}${file.extension}`);
+    await deleteFile(file as unknown as mls.stor.IFileInfo);
+  }
+  const summary = stages.map(item => [`Stage ${item.n}: ${item.files.length} file(s).`, ...(item.notes ?? [])].join('\n'));
+  return [
+    `The defs of ${moduleName} are finished. Removed: ${removed.sort((a, b) => a.localeCompare(b, 'en')).join(', ')}.`,
+    await removeEmptyFolders(project, moduleName),
+    ...summary,
+  ].join('\n');
+}
+
+/** The host keeps a folder that still holds a file and returns those files; `pipeline/` stays while the notebook is in it. */
+async function removeEmptyFolders(project: number, moduleName: string): Promise<string> {
+  const { hostRemoveDir } = await import('/_102035_/l2/solution/fs.js');
+  const removeDir = hostRemoveDir();
+  if (!removeDir) return 'Folders not removed (this program cannot remove folders).';
+  const lines: string[] = [];
+  for (const folder of [STAGES_FOLDER, 'pipeline']) {
+    const held = await removeDir(project, 1, `${moduleName}/${folder}`);
+    if (held.length) {
+      lines.push(`Folder ${folder}/ kept, it holds: ${held.join(', ')}.`);
+      break;
+    }
+    lines.push(`Folder ${folder}/ removed.`);
+  }
+  return lines.join(' ');
 }
 
 async function runNewRelease(project: number, moduleName: string): Promise<StageOutcome> {

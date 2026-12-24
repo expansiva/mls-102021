@@ -21,7 +21,7 @@ O caminho em vigor é `/rebuild` e `/stage`. O agente escreve os defs de um mód
 
 | arquivo | o que é | quem lê depois |
 |---|---|---|
-| `pipeline/agentDefsL1/stages.json` | o registro das etapas (`finished`, unidades, `stale`) | o próprio `/stage` |
+| `pipeline/agentDefsL1/stages.json` | o registro das etapas (`finished`, unidades, `stale`); a pasta toda sai quando o `/stage` termina o módulo inteiro | o próprio `/stage` |
 | `pipeline/agentDefsL1/removed.json` | o hash do def que um `reopen` apagou, só para entidade, porta, caso de uso, persistência e montagem | a escrita seguinte do mesmo def (`steps/stages/defWriter.ts`); o arquivo some quando o mapa fica vazio |
 | `layer_3_domain/entities/<Entidade>.defs.ts` e `layer_3_domain/errors.defs.ts` | entidades e os três erros fixos | etapas 2, 3 e 5; o materializador |
 | `layer_2_application/ports/<Entidade>Port.defs.ts` e `Ports.defs.ts` | portas | etapas 3, 4, 5 e 6; o materializador |
@@ -86,6 +86,8 @@ O caminho em vigor é `/rebuild` e `/stage`. O agente escreve os defs de um mód
 | `reopen keep` | apaga só os arquivos desta etapa; as seguintes ficam gravadas, incompletas e `stale` | código |
 | `newRelease` | lê o `l4diff.json`, reabre a etapa 1 com `keep` e roda 2 e 3. Se a etapa 3 ainda tem rota no modelo, ou se acabou de abrir a lista da etapa 4, para e pede para repetir o comando. Senão refaz só os corpos que o diff toca e os casos da lista com anotação `must` no caderno (o mesmo diff já registrado não refaz nada). A última linha é `newRelease: repeat` ou `newRelease: done` (`steps/stages/newRelease.ts`). Sem diff, não roda nada | código, e modelo se a etapa 3 ou a lista ou um corpo precisar |
 | etapa 7 | `parseCommand` aceita o número 7 (`steps/stages/runStage.ts`). Não há escritor: `executeStage` responde que a etapa ainda não está implementada. Nada é apagado | código recusa |
+
+**Fim:** quando um `/stage` comum (não o `newRelease`) deixa as etapas 1 a 6 gravadas, sem `complete: false` nem `stale`, sem `notGenerated` no `stage4.json` e sem passo de modelo, ele apaga os arquivos de `pipeline/agentDefsL1/` (`stages.json` por último) e, onde o host sabe, as pastas vazias; o caderno fica. A mensagem final traz, por etapa, o número de arquivos e as `notes`. Depois disso, `/stage <m> <n>` responde `nothing to do` (há a montagem e não há `stages.json`) e não grava nada.
 
 A etapa seguinte só começa com a anterior gravada e completa, e com o hash dos arquivos anteriores igual ao do disco. Rodar de novo uma etapa que não é a última exige `reopen`, salvo `redo`.
 

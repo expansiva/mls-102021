@@ -423,6 +423,8 @@ async function reopenDefRun(defFolder: string, kindStage: number, reopenAt: numb
   }));
   try {
     assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
+    // A use case left not generated keeps `stages.json` after stage 6, so the module can still be reopened (d1_551).
+    seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, '{"notGenerated":[{"name":"lend","reason":"no body"}]}');
     for (let n = 2; n <= 6; n += 1) assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage ${n}`)).status, 'completed');
     seed(host.files, { project: PROJECT, level: 1, folder, shortName: 'page', extension: '.ts' }, 'generated-from-v1');
     assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage ${reopenAt} reopen`)).status, 'completed');
@@ -826,4 +828,193 @@ test('d1_512 g1b: stage notes go on the trace and on the stage record, and the s
   } finally {
     restore();
   }
+});
+
+const AGENT_FOLDER = `${MODULE}/pipeline/agentDefsL1`;
+const STAGE_PATHS = [
+  'layer_3_domain/one.txt',
+  'layer_2_application/ports/two.txt',
+  'layer_1_external/three.txt',
+  'layer_2_application/cases/four.txt',
+  'layer_1_external/persistence/five.txt',
+  'layer_1_external/assembly.defs.ts',
+];
+
+interface FinishHost {
+  files: Record<string, StoredFile>;
+  /** Folders on the fake disk, relative to level 1. An emptied folder stays until `removeDir` takes it. */
+  folders: Set<string>;
+  deleted: string[];
+  restore: () => void;
+}
+
+function pipelineSeed(files: Record<string, StoredFile>, folder: string, shortName: string, content: string): void {
+  seed(files, { project: PROJECT, level: 1, folder, shortName, extension: '.json' }, content);
+}
+
+/**
+ * Six stub stages and a `removeDir` with the desktop host's contract: it keeps a folder that holds a file and
+ * returns those files; otherwise the folder and its empty children leave.
+ */
+function installFinishHost(options: { notGenerated?: boolean; failOnce?: number; modelStepOn?: number } = {}): FinishHost {
+  const { files } = installStudio();
+  const folders = new Set<string>();
+  const deleted: string[] = [];
+  const track = (folder: string): void => {
+    const parts = folder.split('/');
+    for (let i = 1; i <= parts.length; i += 1) folders.add(parts.slice(0, i).join('/'));
+  };
+  const under = (folder: string, root: string): boolean => folder === root || folder.startsWith(`${root}/`);
+  const localStor = (globalThis as unknown as { mls: { stor: { localStor: Record<string, unknown> } } }).mls.stor.localStor;
+  localStor.deleteFile = async (file: StoredFile) => {
+    track(file.folder);
+    deleted.push(`${file.shortName}${file.extension}`);
+    file.status = 'deleted';
+  };
+  localStor.removeDir = (project: number, level: number, folder: string): string[] => {
+    assert.equal(project, PROJECT);
+    assert.equal(level, 1);
+    const held = live(files).filter(file => file.level === level && under(file.folder, folder));
+    if (held.length) return held.map(file => `l1/${file.folder}/${file.shortName}${file.extension}`);
+    for (const item of [...folders]) if (under(item, folder)) folders.delete(item);
+    return [];
+  };
+  let failed = false;
+  const restores = STAGE_PATHS.map((path, index) => bindStageRunner(index + 1, async () => {
+    const stage = index + 1;
+    if (stage === options.failOnce && !failed) {
+      failed = true;
+      throw new Error(`stage ${stage} broke`);
+    }
+    if (stage === 4) {
+      const notGenerated = options.notGenerated ? [{ name: 'lend', reason: 'no body' }] : [];
+      pipelineSeed(files, AGENT_FOLDER, 'stage4', JSON.stringify({ notGenerated }));
+      pipelineSeed(files, `${AGENT_FOLDER}/stage3`, 'route', '{}');
+      track(`${AGENT_FOLDER}/stage3`);
+    }
+    return {
+      files: [{ path, content: `stage ${stage}` }],
+      notes: [`note of stage ${stage}`],
+      ...(stage === options.modelStepOn ? { modelStep: { type: 'agent', stepId: 0, nextSteps: [] } as unknown as mls.msg.AIAgentStep } : {}),
+    };
+  }));
+  return { files, folders, deleted, restore: () => restores.forEach(restore => restore()) };
+}
+
+async function stagesUpTo(last: number): Promise<void> {
+  assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
+  for (let stage = 2; stage <= last; stage += 1) {
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage ${stage}`)).status, 'completed');
+  }
+}
+
+function agentFiles(host: FinishHost): string[] {
+  return live(host.files).filter(file => file.folder === AGENT_FOLDER || file.folder.startsWith(`${AGENT_FOLDER}/`)).map(file => file.shortName).sort();
+}
+
+test('d1_551 s2: a finished module loses the agent folder and keeps the notebook', async () => {
+  const host = installFinishHost();
+  try {
+    await stagesUpTo(5);
+    // Seeded after `/rebuild`, which takes the whole module tree.
+    pipelineSeed(host.files, `${MODULE}/pipeline`, 'improveNotes', 'notebook');
+    assert.ok(agentFiles(host).includes('stages'));
+    const run = await drive(`@@agentDefsL1 ${MODULE} /stage 6`);
+    assert.equal(run.status, 'completed');
+    assert.deepEqual(agentFiles(host), []);
+    assert.equal(host.folders.has(AGENT_FOLDER), false);
+    assert.equal(host.folders.has(`${AGENT_FOLDER}/stage3`), false);
+    assert.equal(host.folders.has(`${MODULE}/pipeline`), true);
+    assert.equal(host.deleted.at(-1), 'stages.json');
+    assert.equal(live(host.files).find(file => file.shortName === 'improveNotes')?.content, 'notebook');
+    for (let stage = 1; stage <= 6; stage += 1) {
+      assert.match(run.text, new RegExp(`Stage ${stage}: 1 file\\(s\\)\\.\\nnote of stage ${stage}`, 'u'));
+    }
+    assert.match(run.text, /pipeline\/agentDefsL1\/stages\.json/u);
+    assert.match(run.text, /Folder pipeline\/ kept, it holds: l1\/library\/pipeline\/improveNotes\.json\./u);
+  } finally {
+    host.restore();
+  }
+});
+
+test('d1_551 s2: without a notebook the empty pipeline folder leaves too', async () => {
+  const host = installFinishHost();
+  try {
+    await stagesUpTo(6);
+    assert.equal(host.folders.has(`${MODULE}/pipeline`), false);
+    assert.equal(host.folders.has(AGENT_FOLDER), false);
+  } finally {
+    host.restore();
+  }
+});
+
+test('d1_551 s2: a use case not generated keeps the agent folder', async () => {
+  const host = installFinishHost({ notGenerated: true });
+  try {
+    await stagesUpTo(6);
+    assert.deepEqual(agentFiles(host), ['route', 'stage4', 'stages']);
+    assert.deepEqual(host.deleted, []);
+  } finally {
+    host.restore();
+  }
+});
+
+test('d1_551 s2: a stale stage keeps the agent folder', async () => {
+  const host = installFinishHost();
+  try {
+    await stagesUpTo(5);
+    const doc = stagesDoc(host.files);
+    doc.stages[2].stale = true;
+    pipelineSeed(host.files, AGENT_FOLDER, 'stages', JSON.stringify(doc));
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 6`)).status, 'completed');
+    assert.deepEqual(agentFiles(host), ['route', 'stage4', 'stages']);
+  } finally {
+    host.restore();
+  }
+});
+
+test('d1_551 s2: a command that leaves a model step keeps the agent folder', async () => {
+  const host = installFinishHost({ modelStepOn: 6 });
+  try {
+    await stagesUpTo(6);
+    assert.deepEqual(agentFiles(host), ['route', 'stage4', 'stages']);
+  } finally {
+    host.restore();
+  }
+});
+
+test('d1_551 s2: a failure at stage 5 deletes nothing, resumes and cleans at the end', async () => {
+  const host = installFinishHost({ failOnce: 5 });
+  try {
+    await stagesUpTo(4);
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 5`)).status, 'failed');
+    assert.deepEqual(agentFiles(host), ['route', 'stage4', 'stages']);
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 5`)).status, 'completed');
+    assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage 6`)).status, 'completed');
+    assert.deepEqual(agentFiles(host), []);
+  } finally {
+    host.restore();
+  }
+});
+
+test('d1_551 s2: stage 6 again after the end writes nothing', async () => {
+  const host = installFinishHost();
+  try {
+    await stagesUpTo(6);
+    const snapshot = () => Object.entries(host.files).map(([key, file]) => `${key} ${file.status} ${file.content}`);
+    const before = snapshot();
+    const again = await drive(`@@agentDefsL1 ${MODULE} /stage 6`);
+    assert.equal(again.status, 'completed');
+    assert.match(again.text, /nothing to do: the defs of library are finished; \/rebuild starts over/u);
+    assert.deepEqual(snapshot(), before);
+  } finally {
+    host.restore();
+  }
+});
+
+test('d1_551 s2: without stages.json and without the assembly def the error stays', async () => {
+  installStudio();
+  const run = await drive(`@@agentDefsL1 ${MODULE} /stage 6`);
+  assert.equal(run.status, 'failed');
+  assert.match(run.text, /stages\.json is missing for library\. Run \/rebuild first\./u);
 });
