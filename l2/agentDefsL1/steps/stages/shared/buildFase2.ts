@@ -263,7 +263,7 @@ export function adapterFunction(
   moduleName: string,
 ): { item: AdapterFunction; gap: string | null } {
   const writes = fn.writes ?? adapterWrites(fn, family, entity, moduleName);
-  const catalog = portSentence(fn.function, fn.capability, family, { entity, written: writes ?? [] });
+  const catalog = portSentence(fn.function, fn.capability, family, { moduleName, entity, written: writes ?? [] });
   const item: AdapterFunction = {
     capability: fn.capability,
     function: fn.function,

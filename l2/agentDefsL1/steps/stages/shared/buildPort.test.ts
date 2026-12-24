@@ -13,7 +13,7 @@ import { emitPort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/por
 import { ddm } from '/_102034_/l4/ontology/ddm.defs.js';
 import { mdm } from '/_102034_/l4/ontology/mdm.defs.js';
 import { tdm } from '/_102034_/l4/ontology/tdm.defs.js';
-import { L1_PORT_ENVELOPE_KEYS, assemblePort, buildPort, catalogMethodParams, functionName, refusePortFunctionNames, refuseSharedFunctionName, renderPort, tableCapabilityIds, type PortReason } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { L1_PORT_ENVELOPE_KEYS, assemblePort, buildPort, catalogMethodParams, functionName, portSentence, refusePortFunctionNames, refuseSharedFunctionName, renderPort, tableCapabilityIds, type PortReason } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 
 /** The eleven modules that already have an L1. agendaClinica stays out. */
 const MODULES = [
@@ -753,7 +753,7 @@ test('d1_472 s6d: column locate returns the page envelope and user locate return
   }
   const motorista = assemblePort('manutencaoFrota', fixtureEntity('Motorista.defs.ts'), null, options).port;
   const users = motorista.data.functions.find(item => item.function === 'locate_users');
-  assert.equal(users?.returns, '{ items: Row[]; nextCursor?: string }');
+  assert.equal(users?.returns, '{ items: Array<Row & { loginEmail?: string }>; nextCursor?: string }');
   assert.equal(users?.params.find(param => param.name === 'roleTagMode')?.type, '"with" | "without"');
   assert.equal(users?.params.find(param => param.name === 'status')?.type, '"Active" | "Inactive" | "Merged" | "Blocked" | "all"');
   assert.equal(users?.missingFromCatalog, undefined);
@@ -1117,4 +1117,48 @@ test('d1_559 s1b: link.contact of an mdm record also gives list_contacts, with t
   const links = assemblePort('harbor', entity({ listLinks: 'Shows the links.' })).port.data.functions;
   assert.deepEqual(links.map(item => item.function), ['listLinks']);
   assert.throws(() => refusePortFunctionNames('Keeper', [{ capability: 'listLinks', function: 'list_contacts' }]), /is not listLinks/u);
+});
+
+test('d1_561 s1: the port says who does not have the role yet', () => {
+  const keeper = (capabilities: Record<string, string>, extra: Record<string, unknown> = {}, email = true) => ({
+    entityId: 'Keeper',
+    kind: 'role',
+    subtype: 'Person',
+    roleTag: 'harbor.Keeper',
+    capabilities,
+    record: {
+      fields: {
+        details: {
+          type: 'object',
+          fields: {
+            harbor: { type: 'object', fields: email ? { loginEmail: { type: 'string', derived: true } } : {} },
+          },
+        },
+      },
+    },
+    ...extra,
+  });
+  const say = (name: string, capability: string, entity: Record<string, unknown>) =>
+    portSentence(name, capability, 'mdm', { moduleName: 'harbor', entity, written: [] });
+  const only = ' · only records that already have the role of this module: any other person is not returned';
+  for (const [name, capability] of [['read_byId', 'read.byId'], ['locate_byName', 'locate.byName'], ['locate_byDocument', 'locate.byDocument']] as const) {
+    const plain = say(name, capability, keeper({ [capability]: 'Reads.' }, { roleTag: '' }));
+    assert.equal(say(name, capability, keeper({ [capability]: 'Reads.' })), `${plain}${only}`);
+    assert.equal(say(name, capability, keeper({ [capability]: 'Reads.', 'locate.users': 'Lists.' })), `${plain}${only}; locate_users reads who does not have it yet`);
+  }
+  const attach = keeper({ 'register.createOrAttach': 'Registers.' });
+  assert.equal(
+    say('register_createOrAttach', 'register.createOrAttach', attach),
+    `${say('register_createOrAttach', 'register.createOrAttach', { ...attach, roleTag: '' })} · a person that already exists keeps the stored data: what was sent is not written, only the role is given`,
+  );
+
+  const users = (entity: Record<string, unknown>) => assemblePort('harbor', entity).port.data.functions.find(item => item.function === 'locate_users');
+  const list = { 'locate.users': 'Lists.' };
+  const plain = say('locate_users', 'locate.users', keeper(list, { roleTag: '' }));
+  assert.equal(users(keeper(list))?.returns, '{ items: Array<Row & { loginEmail?: string }>; nextCursor?: string }');
+  assert.equal(say('locate_users', 'locate.users', keeper(list)), `${plain} · each item brings loginEmail; a person without the role has no details.harbor`);
+  for (const entity of [keeper(list, {}, false), keeper(list, { roleTag: '' })]) {
+    assert.equal(users(entity)?.returns, '{ items: Row[]; nextCursor?: string }');
+    assert.equal(say('locate_users', 'locate.users', entity), plain);
+  }
 });

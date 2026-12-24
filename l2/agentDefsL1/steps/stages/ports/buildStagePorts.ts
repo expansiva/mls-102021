@@ -260,7 +260,7 @@ function stageFunction(
   // A `transition` without `patch` fields still writes the state.
   const state = fn.function === 'transition' ? stateField(l4) : null;
   const written = [...(selected ?? []), ...(state ? [state.name] : [])];
-  out.sentence = portSentence(fn.function, fn.capability, family, { entity: l4, written });
+  out.sentence = portSentence(fn.function, fn.capability, family, { moduleName, entity: l4, written });
   if (selected) {
     out.writeFields = selected;
     if (fn.function === 'update' || fn.function.startsWith('edit_')) {

@@ -243,8 +243,27 @@ const SECOND_FUNCTIONS: ReadonlyMap<string, string> = new Map([
   [LIST_CONTACTS_FUNCTION, LIST_CONTACTS_CAPABILITY],
 ]);
 
-/** What a sentence reads besides the catalog: the L4 entity and the paths the function writes. */
+/** Reads that filter by the module role. A person without it is not returned. */
+const ROLE_ONLY_READS: ReadonlySet<string> = new Set(['read_byId', 'locate_byName', 'locate_byDocument']);
+const ROLE_ONLY_NOTE = 'only records that already have the role of this module: any other person is not returned';
+const ROLE_ONLY_USERS_NOTE = 'locate_users reads who does not have it yet';
+const ATTACH_KEEPS_NOTE = 'a person that already exists keeps the stored data: what was sent is not written, only the role is given';
+
+/** A platform record (mdm) that is a role of the module. */
+function isPlatformRole(family: 'mdm' | 'ddm' | 'tdm', entity: Record<string, unknown>): boolean {
+  return family === 'mdm' && typeof entity.roleTag === 'string' && entity.roleTag.trim() !== '';
+}
+
+/** The L4 declares the derived login e-mail inside `details.<module>`: a person without the role has no such block. */
+function loginEmailInModule(entity: Record<string, unknown>, moduleName: string): boolean {
+  const details = record(record(record(entity.record)?.fields)?.details);
+  const branch = record(record(details?.fields)?.[moduleName]);
+  return record(record(branch?.fields)?.loginEmail)?.derived === true;
+}
+
+/** What a sentence reads besides the catalog: the module, the L4 entity and the paths the function writes. */
 export interface SentenceSubject {
+  moduleName: string;
   entity: Record<string, unknown>;
   written: readonly string[];
 }
@@ -259,8 +278,18 @@ function uniqueKeyColumns(entity: Record<string, unknown>): string[][] {
 
 /** What the function refuses or does not do, taken from the L4 entity. Each item is one more part of the sentence. */
 function sentenceWarnings(name: string, family: 'mdm' | 'ddm' | 'tdm', subject: SentenceSubject): string[] {
-  const { entity, written } = subject;
+  const { moduleName, entity, written } = subject;
   const out: string[] = [];
+  if (isPlatformRole(family, entity)) {
+    if (ROLE_ONLY_READS.has(name)) {
+      const users = record(entity.capabilities)?.['locate.users'] !== undefined;
+      out.push(users ? `${ROLE_ONLY_NOTE}; ${ROLE_ONLY_USERS_NOTE}` : ROLE_ONLY_NOTE);
+    }
+    if (name === 'register_createOrAttach') out.push(ATTACH_KEEPS_NOTE);
+    if (name === 'locate_users' && loginEmailInModule(entity, moduleName)) {
+      out.push(`each item brings loginEmail; a person without the role has no details.${moduleName}`);
+    }
+  }
   if (family === 'tdm') {
     const touches = (column: string) => written.some(path => path === column || path.startsWith(`${column}.`));
     for (const columns of uniqueKeyColumns(entity)) {
@@ -1292,6 +1321,9 @@ function signatureOf(
     const patch = id === 'edit.platformFields' ? platformPatch(writes, entity, moduleName) : namespacePatch(writes, moduleName, entity);
     if (patch.type) setType('patch', patch.type);
     if (patch.missing) return seal(params, returns, patch.missing);
+  }
+  if (id === 'locate.users' && isPlatformRole(family, entity) && loginEmailInModule(entity, moduleName)) {
+    returns = returns.replace('items: Row[]', 'items: Array<Row & { loginEmail?: string }>');
   }
   return seal(params, returns, null);
 }

@@ -140,7 +140,7 @@ test('each fixture port compiles, names every function, and a second run writes 
     assert.match(abastecimento, /locate_byColumn\([^)]*\): Promise<\{ items: AbastecimentoRecord\[\]; pageSize: number \}>/u);
     assert.match(ordemSource, /locate_byColumn\([^)]*\): Promise<\{ items: OrdemManutencaoRecord\[\]; pageSize: number \}>/u);
     const motorista = files.get(`_${PROJECT}_/l1/${MODULE}/layer_2_application/ports/MotoristaPort.ts`) ?? '';
-    assert.match(motorista, /locate_users\([^)]*roleTagMode\?: "with" \| "without"[^)]*\): Promise<\{ items: MotoristaRecord\[\]; nextCursor\?: string \}>/u);
+    assert.match(motorista, /locate_users\([^)]*roleTagMode\?: "with" \| "without"[^)]*\): Promise<\{ items: Array<MotoristaRecord & \{ loginEmail\?: string \}>; nextCursor\?: string \}>/u);
     for (const [name, source] of files) {
       if (name.endsWith('OrdemManutencaoPort.ts')) continue;
       assert.equal(source.includes(searchNote), false, name);
