@@ -389,3 +389,29 @@ test('locate_users seeds the login also when the module declares no login e-mail
   assert.equal(block.includes('assert.equal(readMapped'), false);
   assert.match(emit(port.data.record.fields), /const email = await seedLogin\(withRole, 'driver'\);/u);
 });
+
+test('the value an edit writes comes from the L4 limits, and the role is seeded with the required block', () => {
+  const entity = MDM[0];
+  const { built, port } = builtOf(entity);
+  const fields = port.data.record.fields.map(field => field.name.endsWith('countryCode') ? { ...field, maxLength: 2, pattern: '^[A-Z]{2}$' } : field);
+  const adapter: L1AdapterDef = JSON.parse(JSON.stringify(built.adapter)) as L1AdapterDef;
+  const edit = adapter.data.functions.find(fn => fn.capability === 'edit.platformFields');
+  assert.ok(edit);
+  edit.writes = ['details.identification.countryCode'];
+  adapter.data.fieldMap = [
+    ...(adapter.data.fieldMap ?? []),
+    { from: `${MODULE}.tier`, to: `${MODULE}.tier`, required: true, type: 'string' },
+    { from: `${MODULE}.open`, to: `${MODULE}.open`, required: true, type: 'boolean' },
+    { from: `${MODULE}.note`, to: `${MODULE}.note`, required: false, type: 'string' },
+  ];
+  const source = emitMdmAdapterTest({
+    adapter, project: PROJECT,
+    fields: [...fields, { name: `details.${MODULE}.tier`, type: '"gold" | "silver"', required: true }],
+  }).source;
+  const block = source.split(/\ntest\(/u).find(item => item.startsWith(`"${entity}.${edit.function}`)) ?? '';
+  const written = /"countryCode":"([^"]*)"/u.exec(block)?.[1] ?? '';
+  assert.match(written, /^[A-Z]{2}$/u);
+  assert.notEqual(written, 'BR');
+  assert.match(source, /const ROLE_BLOCK: Record<string, string \| number \| boolean> = \{ "tier": "silver", "open": false \};/u);
+  assert.match(source, /attachRole\(created\.mdmId, roleTag, ROLE_BLOCK\);/u);
+});

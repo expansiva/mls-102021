@@ -8,6 +8,7 @@
 
 import type { AdapterFunction, L1AdapterDef, MdmFieldMapEntry } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { ASSIGN_ROLE_FUNCTION, LIST_CONTACTS_FUNCTION, type PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { textSample } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/sampleText.js';
 import { declaresAtTop } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
 import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
@@ -64,8 +65,9 @@ export function emitMdmAdapterTest(input: MdmAdapterTestEmitInput): MdmAdapterTe
     construct: `new ${entity}Adapter(ctx)`,
     extraImports: [`import { ${entity}Adapter } from './${entity}Adapter.js';`],
     roleDetails: roleDetailsFor(input.adapter.data.fieldMap ?? []),
+    roleBlock: roleBlockFor(input.adapter.data.fieldMap ?? [], input.fields, moduleName),
     folder: input.folder,
-  }) + '\n' + HELPERS + '\n\n' + body + '\n';
+  }) + '\n' + helpersFor(roleBlockFor(input.adapter.data.fieldMap ?? [], input.fields, moduleName)) + '\n\n' + body + '\n';
   return { source, pending, testCount: countTests(source) };
 }
 
@@ -92,8 +94,9 @@ export function emitMdmRecordAdapterTest(input: MdmAdapterTestEmitInput): MdmAda
     construct: `new ${entity}Adapter(null as never, ctx)`,
     extraImports: [`import { ${entity}Adapter } from './${entity}Adapter.js';`],
     roleDetails: roleDetailsFor(target?.fieldMap ?? []),
+    roleBlock: roleBlockFor(target?.fieldMap ?? [], input.fields, moduleName),
     folder: input.folder,
-  }) + '\n' + HELPERS + '\n\n' + body + '\n';
+  }) + '\n' + helpersFor(roleBlockFor(target?.fieldMap ?? [], input.fields, moduleName)) + '\n\n' + body + '\n';
   return { source, pending, testCount: countTests(source) };
 }
 
@@ -106,6 +109,8 @@ interface FileHeaderInput {
   extraImports: string[];
   /** Flat runtime keys the entity needs to be readable by the adapter translator (required fieldMap entries). */
   roleDetails: string;
+  /** The module block the role is seeded with; empty when the L4 requires no field of it. */
+  roleBlock: string;
   folder?: string;
 }
 
@@ -134,6 +139,7 @@ function fileHeader(input: FileHeaderInput): string {
     `const TABLES = getMdmTableNames('development');`,
     `const ACTOR = 'l1f2@example.com';`,
     `const ROLE_DETAILS: Record<string, string | number | boolean> = ${input.roleDetails};`,
+    ...(input.roleBlock ? [`const ROLE_BLOCK: Record<string, string | number | boolean> = ${input.roleBlock};`] : []),
     '',
     `let pool: Pool | null = null;`,
     `let schema = '';`,
@@ -351,6 +357,31 @@ function readMapped(details: Record<string, unknown> | undefined, pathName: stri
   return current;
 }`;
 
+/** A role with no block, or with part of it, is a record the translator refuses: the seed gives the whole required block. */
+function helpersFor(roleBlock: string): string {
+  return roleBlock ? HELPERS.replace('attachRole(created.mdmId, roleTag);', 'attachRole(created.mdmId, roleTag, ROLE_BLOCK);') : HELPERS;
+}
+
+/**
+ * The required fields of the module block, as the L4 marks them. Each value is one the edit test does not write
+ * (`false`, the last member of the list, another number), so a write that does not happen is still seen.
+ */
+export function roleBlockFor(fieldMap: readonly MdmFieldMapEntry[], fields: readonly PortField[], moduleName: string): string {
+  const parts: string[] = [];
+  for (const entry of fieldMap) {
+    const [head, leaf, ...deeper] = entry.to.split('.');
+    if (head !== moduleName || leaf === undefined || deeper.length > 0 || !entry.required || entry.readOnly || entry.type === 'list' || entry.type === 'object') continue;
+    const field = fields.find(item => item.name === `details.${entry.to}` || item.name === entry.to);
+    const members = field?.enum ?? literalMembers(field?.type ?? '');
+    const value = members.length > 0 ? members[members.length - 1]
+      : entry.type === 'boolean' ? false
+        : entry.type === 'number' ? 7
+          : textSample(entry.to, 3, field);
+    if (value !== undefined) parts.push(`${JSON.stringify(leaf)}: ${JSON.stringify(value)}`);
+  }
+  return parts.length > 0 ? `{ ${parts.join(', ')} }` : '';
+}
+
 interface RenderCtx {
   entity: string;
   moduleName: string;
@@ -467,6 +498,10 @@ function editPlatformTest(title: string, fn: AdapterFunction, ctx: RenderCtx): s
   const write = (fn.writes ?? []).find(path => !path.startsWith('roleTag:')) ?? 'identification.name';
   const mapped = ctx.fieldMap.find(entry => entry.from === write)?.to ?? write.split('.').pop() ?? 'name';
   const written = writtenValue(write, fn, ctx);
+  if (written === undefined) {
+    ctx.pending.push(`${title}: no value fits the limits of ${write}`);
+    return `test(${JSON.stringify(title)}, { skip: ${JSON.stringify(`not measured: no value fits the limits of ${write}`)} }, () => undefined);`;
+  }
   const patch = patchFromWrite(write, written);
   return `test(${JSON.stringify(`${title} writes the document and refuses a row without the role`)}, { skip: !optedIn && skipReason }, async () => {
   const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'edit-me', false);
@@ -739,7 +774,10 @@ function writtenValue(pathName: string, fn: AdapterFunction, ctx: RenderCtx): un
   const richer = typeAt(patchType, pathName.replace(/^details\./u, ''));
   const leafName = pathName.split('.').pop() ?? pathName;
   if (richer && (richer.includes('{') || richer.endsWith('[]'))) return fillObject(richer, leafName, ctx, 1, true);
-  return sampleFor(pathName, ctx.fields, ctx);
+  const mapped = ctx.fieldMap.find(entry => entry.from === pathName.replace(/^details\./u, ''))?.to ?? leafName;
+  // What the seed stores under this key.
+  const stored: unknown[] = ['edit-me', 'BR', `sample-${mapped}`];
+  return sampleFor(pathName, ctx.fields, ctx, stored);
 }
 
 function typeAt(type: string, pathName: string): string | null {
@@ -753,16 +791,22 @@ function typeAt(type: string, pathName: string): string | null {
   return current;
 }
 
-function sampleFor(pathName: string, fields: readonly PortField[], ctx: RenderCtx): unknown {
-  const leaf = fields.find(field => field.name === pathName || field.name.endsWith(`.${pathName.split('.').pop() ?? ''}`));
-  if (!leaf) return 'changed-name';
-  if (leaf.type === 'number' || leaf.type === 'integer') return 2020;
+/** A new value for one field: inside its L4 limits and not the seeded one. `undefined` when the limits give none. */
+function sampleFor(pathName: string, fields: readonly PortField[], ctx: RenderCtx, stored: readonly unknown[]): unknown {
+  const leafName = pathName.split('.').pop() ?? pathName;
+  const leaf = fields.find(field => field.name === pathName) ?? fields.find(field => field.name.endsWith(`.${leafName}`));
+  const text = (limits: PortField | undefined): string | undefined => [1, 2, 3].map(seed => textSample(leafName, seed, limits))
+    .find(value => value !== undefined && !stored.includes(value));
+  if (!leaf) return text(undefined);
+  // The seed stores 2020 in a required number.
+  if (leaf.type === 'number' || leaf.type === 'integer') return 2021;
   const literals = literalMembers(leaf.type);
   if (literals.length > 1) return literals[1];
   if (literals.length === 1) return literals[0];
-  if (leaf.type === 'boolean' || leaf.type.startsWith('boolean')) return true;
+  // The seed stores `true` in a required boolean.
+  if (leaf.type === 'boolean' || leaf.type.startsWith('boolean')) return false;
   if (leaf.type.includes('{') || leaf.type.endsWith('[]')) return fillObject(leaf.type, leaf.name.split('.').pop() ?? leaf.name, ctx, 1);
-  return 'changed-name';
+  return text(leaf);
 }
 
 function literalMembers(kind: string): string[] {

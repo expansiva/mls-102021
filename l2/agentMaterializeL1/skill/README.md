@@ -96,6 +96,10 @@ arquivo órfão.
   plataforma o guarda (`hexagonal/emitters/mdmStoredPath.ts`, que a seed também usa). Quem ainda não tem o papel
   não tem o bloco `details.<módulo>`: quando o tipo o diz opcional, o bloco ausente sai ausente; presente e
   incompleto continua `MDM_RECORD_SHAPE`.
+- **Teste gerado do adaptador de papel** (`hexagonal/emitters/mdmAdapterTestEmitter.ts`) — o valor novo de um campo
+  da plataforma sai do `maxLength`/`pattern` do L4 e difere do semeado; o papel é semeado com o bloco do módulo
+  inteiro (os campos que o L4 marca como obrigatórios, com valor que a edição não grava). `locate_users` sempre
+  semeia o login.
 - **Lacuna declarada de função de adaptador** — a checagem recusou a função duas vezes e o `tsc` não entrou:
   o join grava o método que lança `AppError` com `STATUS.unavailable` (501) e a mensagem
   `<Adaptador>.<função> was not generated` (`declaredUnavailableMethod`). O texto do `tsc` não entra no
