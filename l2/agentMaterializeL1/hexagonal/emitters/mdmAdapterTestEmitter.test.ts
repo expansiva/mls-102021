@@ -204,6 +204,42 @@ test('fleet mdm adapter tests compile, skip without the database, and a second w
   }
 });
 
+test('d1_561 s2: the users test reads loginEmail where the return of locate_users declares it', () => {
+  const { built, port } = builtOf('Motorista');
+  const atTop = '{ items: Array<Row & { loginEmail?: string }>; nextCursor?: string }';
+  const cases = [
+    { returns: atTop, read: 'loginEmail' },
+    { returns: '{ items: Row[]; nextCursor?: string }', read: 'details.manutencaoFrota.loginEmail' },
+  ];
+  for (const { returns, read } of cases) {
+    const declare = <T extends { function: string; returns: string }>(fn: T): T => fn.function === 'locate_users' ? { ...fn, returns } : fn;
+    const adapter: L1AdapterDef = { ...built.adapter, data: { ...built.adapter.data, functions: built.adapter.data.functions.map(declare) } };
+    const casePort = { ...port, data: { ...port.data, functions: port.data.functions.map(declare) } };
+    const emitted = emitMdmAdapterTest({ adapter, fields: port.data.record.fields, project: PROJECT });
+    const usersTest = emitted.source.slice(emitted.source.indexOf('test("Motorista.locate_users'));
+    assert.ok(usersTest.includes(`readMapped(hit as unknown as Record<string, unknown>, "${read}"), email)`), usersTest);
+    // Only the users test moves: read_byId keeps the module path.
+    assert.match(emitted.source, /readMapped\(found as unknown as Record<string, unknown>, "details\.manutencaoFrota\.loginEmail"\)/u);
+
+    const root = mkdtempSync(path.join(tmpdir(), 'l1-mdm-users-test-'));
+    try {
+      const moduleRoot = path.join(root, 'l1', MODULE);
+      for (const folder of ['layer_1_external/adapters', 'layer_2_application/ports']) mkdirSync(path.join(moduleRoot, folder), { recursive: true });
+      const portSource = emitPort(casePort, PROJECT);
+      const bodies = new Map(adapter.data.functions.map(fn => [fn.function, handBody(fn, 'MotoristaRecord')]));
+      const joined = joinAdapter(adapter, bodies, PROJECT, new Map([['Motorista', portSource]]));
+      assert.ok(!('missing' in joined));
+      writeFileSync(path.join(moduleRoot, 'layer_2_application/ports/MotoristaPort.ts'), portSource);
+      writeFileSync(path.join(moduleRoot, 'layer_1_external/adapters/MotoristaAdapter.ts'), joined.source);
+      writeFileSync(path.join(moduleRoot, 'layer_1_external/adapters/MotoristaAdapter.test.ts'), emitted.source);
+      const errors = typecheck(root);
+      assert.equal(errors, '', errors);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
 function vendorAdapter(writes: string[], patchType: string): L1AdapterDef {
   return {
     schemaVersion: M1_DEFINITION_SCHEMA,

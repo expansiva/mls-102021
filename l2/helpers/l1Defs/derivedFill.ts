@@ -114,6 +114,19 @@ export function filledDerivedPaths(source: string, leaves: readonly string[]): s
   return [...found];
 }
 
+/** `Row & { <leaf>?: … }`: the port return adds the leaf beside the record, not inside it. */
+export function declaresAtTop(returns: string, leaf: string): boolean {
+  const file = ts.createSourceFile('returns.ts', `type Returns = ${returns};`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const added = (node: ts.Node): boolean => {
+    if (ts.isIntersectionTypeNode(node)) {
+      return node.types.some(part => ts.isTypeLiteralNode(part)
+        && part.members.some(member => member.name !== undefined && ts.isIdentifier(member.name) && member.name.text === leaf));
+    }
+    return ts.forEachChild(node, child => added(child) || undefined) ?? false;
+  };
+  return added(file);
+}
+
 /**
  * The derived leaves a whole adapter `.ts` fills from a platform call, by the method that fills them: `{ method: [leaf, …] }`. A leaf is a name (`loginEmail`, not its path).
  */

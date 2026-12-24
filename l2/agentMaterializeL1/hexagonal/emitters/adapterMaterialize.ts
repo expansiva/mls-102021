@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { filledDerivedLeaves, filledDerivedPaths } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
+import { declaresAtTop, filledDerivedLeaves, filledDerivedPaths } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
 import { storedPathOf, type StoredLeafKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmStoredPath.js';
 
 import { ASSIGN_ROLE_FUNCTION, LIST_CONTACTS_FUNCTION } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
@@ -547,7 +547,8 @@ export function checkAdapterMethod(
         const leaf = wanted.split('.').pop() ?? '';
         if (!leaf) continue;
         const filledHere = [...minePaths].some(path => path === leaf || path.endsWith(`.${leaf}`));
-        const atPath = minePaths.has(wanted);
+        // d1_561 s2: the top of the record is right only where this function's own return declares the leaf there.
+        const atPath = minePaths.has(wanted) || (minePaths.has(leaf) && declaresAtTop(fn.returns, leaf));
         if (filledHere && !atPath) {
           problems.push(`derived field ${leaf} must be at ${wanted} of the returned record, not at the top`);
           continue;

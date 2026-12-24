@@ -2177,11 +2177,20 @@ test('d1_561 s2: the translator reads a person without the role, and reads detai
   const edit = byName('edit_moduleNamespace');
   const bodies = new Map([
     ['read_byId', `${methodHead(byName('read_byId'), record)} {\n  const [found] = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  if (!found || !this.hasRole(found)) return null;\n  return this.fromMdm(found);\n}`],
-    [users.function, `${methodHead(users, record)} {\n  const page = await this.ctx.mdm.identity.listUsers({ ...(name ? { name } : {}), ...(status ? { status } : {}), ...(roleTag ? { roleTag } : {}), ...(roleTagMode ? { roleTagMode } : {}) });\n  const reads = await this.ctx.mdm.collection.getMany({ mdmIds: page.items.map(item => item.mdmId) });\n  const items = await Promise.all(reads.map(async read => ({ ...this.fromMdm(read), loginEmail: (await this.ctx.mdm.identity.getLoginEmail(read.mdmId)) ?? undefined })));\n  return { items };\n}`],
+    [users.function, `${methodHead(users, record)} {\n  const page = await this.ctx.mdm.identity.listUsers({ ...(name !== undefined ? { name } : {}), ...(status !== undefined ? { status } : {}), ...(roleTag !== undefined ? { roleTag } : {}), ...(roleTagMode !== undefined ? { roleTagMode } : {}) });\n  const reads = await this.ctx.mdm.collection.getMany({ mdmIds: page.items.map(item => item.mdmId) });\n  const items = await Promise.all(reads.map(async read => ({ ...this.fromMdm(read), loginEmail: (await this.ctx.mdm.identity.getLoginEmail(read.mdmId)) ?? undefined })));\n  return { items };\n}`],
     [edit.function, `${methodHead(edit, record)} {\n  const found = await this.ctx.mdm.entity.get({ mdmId });\n  this.assertRole(found);\n  return this.fromMdm(found);\n}`],
   ]);
   const joined = joinAdapter(adapterDef, bodies, project, new Map([[entity, portSource]]), new Map([[entity, modelSource]]));
   assert.ok('source' in joined);
+  // The check on the derived field, with the two defs as the stages wrote them: the top of the record only where the return declares it.
+  const derivedFields = [...derivedLeafNames(portDefFile.content), ...derivedEntityPaths(entityDef.content)];
+  assert.ok(derivedFields.includes('details.care.loginEmail'), derivedFields.join(', '));
+  assert.match(users.returns, /Row & \{ loginEmail\?: string \}/u);
+  const check = (fn: AdapterFunction, body: string): string[] =>
+    checkAdapterMethod(body, fn, allowedCalls('mdm'), record, methodCheckContext(adapterDef, fn), { derivedFields });
+  assert.deepEqual(check(users, bodies.get(users.function) ?? ''), []);
+  const atTop = `${methodHead(byName('read_byId'), record)} {\n  const [found] = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  if (!found || !this.hasRole(found)) return null;\n  return { ...this.fromMdm(found), loginEmail: (await this.ctx.mdm.identity.getLoginEmail(found.mdmId)) ?? undefined };\n}`;
+  assert.deepEqual(check(byName('read_byId'), atTop), ['derived field loginEmail must be at details.care.loginEmail of the returned record, not at the top']);
   assert.match(joined.source, /const extra_identification_tags = this\.mdmKey\(flat, 'tags'\);/u);
   assert.match(joined.source, /\.\.\.\(block_care === undefined \|\| block_care === null \? \{\} : \{ care: \{/u);
 

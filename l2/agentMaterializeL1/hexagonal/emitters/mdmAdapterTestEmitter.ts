@@ -8,6 +8,7 @@
 
 import type { AdapterFunction, L1AdapterDef, MdmFieldMapEntry } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { ASSIGN_ROLE_FUNCTION, LIST_CONTACTS_FUNCTION, type PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { declaresAtTop } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
 import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
 export interface MdmAdapterTestEmitInput {
@@ -447,6 +448,8 @@ function locateByTagTest(title: string, fn: AdapterFunction, ctx: RenderCtx): st
 
 function locateUsersTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
   const login = hasLoginEmail(ctx.fields);
+  // d1_561 s2: read the e-mail where this function's return declares it.
+  const emailPath = declaresAtTop(fn.returns, 'loginEmail') ? 'loginEmail' : loginPath(ctx.fields);
   return `test(${JSON.stringify(`${title} lists the row that carries the role`)}, { skip: !optedIn && skipReason }, async () => {
   const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'user-one', false);
   await seedBare(${JSON.stringify(ctx.subtype)}, 'user-two');
@@ -455,7 +458,7 @@ function locateUsersTest(title: string, fn: AdapterFunction, ctx: RenderCtx): st
   const ids = page.items.map((row: { id: string }) => row.id);
   assert.equal(ids.includes(withRole), true);
   ${login ? `const hit = page.items.find((row: { id: string }) => row.id === withRole);
-  assert.equal(readMapped(hit as unknown as Record<string, unknown>, ${JSON.stringify(loginPath(ctx.fields))}), email);` : ''}
+  assert.equal(readMapped(hit as unknown as Record<string, unknown>, ${JSON.stringify(emailPath)}), email);` : ''}
 });`;
 }
 
