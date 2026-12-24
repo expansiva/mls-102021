@@ -3,7 +3,7 @@
 /**
  * Each listed L1 agent keeps a people-facing `skill/README.md` with the four
  * sections. Production `.ts` under `l2/` must not read that folder.
- * `skills/` (plural) stays allowed. A new `l2/agent*` is either listed or a bench.
+ * `skills/` (plural) stays allowed. A new `l2/agent*` must be listed.
  */
 
 import assert from 'node:assert/strict';
@@ -19,7 +19,6 @@ const AGENTS = [
   'agentPlannerL1',
   'agentNewReleaseL1',
 ] as const;
-const BENCHES = ['agentProvaDecision', 'agentReplayDecision', 'agentReplayReasoning'] as const;
 const PATH_PREFIXES = ['steps/', 'hexagonal/', 'helpers/', 'docs/', 'testing/', 'skills/'] as const;
 
 function skipDir(name: string): boolean {
@@ -135,13 +134,13 @@ function missingSections(): string[] {
 }
 
 function agentsOutsideLists(): string[] {
-  const listed = new Set<string>([...AGENTS, ...BENCHES]);
+  const listed = new Set<string>(AGENTS);
   const outside: string[] = [];
   for (const name of readdirSync(L2_ROOT)) {
     if (!name.startsWith('agent')) continue;
     const full = join(L2_ROOT, name);
     if (!statSync(full).isDirectory()) continue;
-    if (!listed.has(name)) outside.push(`${name} is not in the skill list or the bench list`);
+    if (!listed.has(name)) outside.push(`${name} is not in the skill list`);
   }
   return outside.sort();
 }
@@ -220,7 +219,7 @@ test('each listed L1 agent has skill/README.md with sections 1 to 4', () => {
   assert.deepEqual(missing, [], missing.join('\n'));
 });
 
-test('every l2/agent* is listed or a bench', () => {
+test('every l2/agent* is listed', () => {
   const outside = agentsOutsideLists();
   assert.deepEqual(outside, [], outside.join('\n'));
 });
