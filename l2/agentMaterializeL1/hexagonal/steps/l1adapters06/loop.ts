@@ -30,6 +30,7 @@ import {
   onlyThrowsUnavailable,
   CALCULATED_DETAILS_NOTE,
   joinAdapter,
+  isCodeWritten,
   reuseDecision,
   methodAtLine,
   methodHead,
@@ -416,7 +417,17 @@ export async function functionWork(project: number, moduleName: string, units: r
       }
       const named = mode.refresh === true && (mode.onlyAdapters ?? []).includes(adapter.artifactId);
       if (named) {
-        out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: mode.dry !== true, fileKept: kept, reason: mode.dry ? 'would redo: named in only' : 'redo: named in only' });
+        // A code-written method is rewritten with its adapter (`redo: named in only` keeps the join open) and is not a call.
+        const code = isCodeWritten(adapter, fn);
+        const reason = code
+          ? (mode.dry ? 'code: rewritten by the join' : 'redo: named in only, written by the join')
+          : (mode.dry ? 'would redo: named in only' : 'redo: named in only');
+        out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: !code && mode.dry !== true, fileKept: kept, reason });
+        continue;
+      }
+      // d1_559 s2: the join writes this method. No model call, and no accepted record.
+      if (isCodeWritten(adapter, fn)) {
+        out.push({ arg, artifactId: adapter.artifactId, entityId: adapter.data.entityId, family, pending: false, fileKept: kept, reason: 'code: written by the join' });
         continue;
       }
       const stopped = await compileStopReason(project, moduleName, adapter, fn);
@@ -955,7 +966,7 @@ function checkStopped(note: AttemptNote): boolean {
 /** A tsc refusal that has not reached the stop. The stub on disk is not a finished adapter. */
 async function compileOpen(project: number, moduleName: string, adapter: L1AdapterDef, fn: AdapterFunction): Promise<boolean> {
   const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
-  if (!family) return false;
+  if (!family || isCodeWritten(adapter, fn)) return false;
   const attempt = await readAttempt(project, moduleName, adapter.data.entityId, fn.function, hashOf(fn, family));
   if (!attempt || (attempt.compileAttempts ?? 0) >= COMPILE_STOP) return false;
   // A refusal the check closed stays open only until the join writes its method (the previous one or the declared error) and records `joinedHash`.
@@ -1010,7 +1021,7 @@ export async function declaredGap(project: number, moduleName: string, units: re
 
 async function needsRepair(project: number, moduleName: string, units: readonly M12Unit[], adapter: L1AdapterDef, fn: AdapterFunction): Promise<boolean> {
   const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
-  if (!family) return false;
+  if (!family || isCodeWritten(adapter, fn)) return false;
   const { decision } = await decideFunction(project, moduleName, units, adapter, fn, false);
   if (decision.reason.startsWith('redo: check')) {
     const gap = await declaredGap(project, moduleName, units, adapter, fn);
@@ -1075,7 +1086,7 @@ export async function planJoin(project: number, moduleName: string, units: reado
     const bodies = new Map<string, string>();
     for (const fn of adapter.data.functions) {
       const family = adapter.data.family === 'tdm' || adapter.data.family === 'mdm' ? adapter.data.family : null;
-      if (!family) continue;
+      if (!family || isCodeWritten(adapter, fn)) continue;
       const { saved, decision } = await decideFunction(project, moduleName, units, adapter, fn, false);
       if (saved && !decision.pending) bodies.set(fn.function, saved.body);
     }
@@ -1188,7 +1199,8 @@ export async function planJoin(project: number, moduleName: string, units: reado
       continue;
     }
     const assigned = assignCompileErrors(joined.methods, hits, compiler);
-    const functionNames = new Set(adapter.data.functions.map(item => item.function));
+    // A compile error inside a code-written method is a generator defect, like one inside a translator.
+    const functionNames = new Set(adapter.data.functions.filter(item => !isCodeWritten(adapter, item)).map(item => item.function));
     const translatorHits = [...assigned.byFunction.entries()].filter(([name]) => !functionNames.has(name));
     if (translatorHits.length > 0) {
       generatorFault = `TRANSLATOR ${translatorHits.map(([name, problems]) => `${name}: ${problems.join(' ')}`).join(' | ')}`;

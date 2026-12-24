@@ -31,6 +31,7 @@ import {
   reuseDecision,
   allowedCalls,
   joinAdapter,
+  isCodeWritten,
   projectFromMdm,
   projectToMdm,
   methodHead,
@@ -42,6 +43,8 @@ import {
 } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/adapterMaterialize.js';
 import { emitDomainEntity } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/domainEmitter.js';
 import { emitPort, emitStagePort } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/portEmitter.js';
+import { emitMdmAdapterTest } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmAdapterTestEmitter.js';
+import { fieldsFromDomainText } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { typecheckStrict } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/strictCompile.js';
 import { emitTable, materializeTableFile } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
 
@@ -1844,4 +1847,201 @@ void test('d1_547 s5: a create of a table whose details is only calculated passe
   assert.deepEqual((await repo.findOne({ where: { id: 'a' } }))?.details, {});
   assert.equal(onlyThrowsUnavailable("async create(): Promise<Shelf> {\n  throw new AppError('PLATFORM_X', 'no', 501);\n}"), true);
   assert.equal(onlyThrowsUnavailable(body), false);
+});
+
+interface ContactRow {
+  id: string;
+  version: number;
+  details: { base: { contacts: Array<{ mdmId: string; title: string }> }; workshop?: { specialty?: string; night?: boolean } };
+}
+
+interface ContactAdapter {
+  read_byId(mdmId: string): Promise<ContactRow | null>;
+  locate_byRole(): Promise<ContactRow[]>;
+  assign_role(mdmId: string, fields: { specialty: string; night?: boolean }): Promise<ContactRow>;
+  link_contact(mdmId: string, value: string, contactType?: string): Promise<ContactRow>;
+  unlink(from: string, to: string): Promise<void>;
+}
+
+test('d1_559 s2: the code writes assign_role, link_contact and unlink, proved on the memory MDM', async () => {
+  const entity = 'Mechanic';
+  const moduleName = 'workshop';
+  const role = 'workshop.Mechanic';
+  const project = 102099;
+  const l4 = {
+    entityId: entity,
+    kind: 'role',
+    subtype: 'Person',
+    roleTag: role,
+    capabilities: {
+      'read.byId': 'Reads one mechanic.',
+      'locate.byTag': 'Lists the mechanics.',
+      'edit.moduleNamespace': 'Gives the role to the chosen person, informs or corrects the specialty.',
+      'link.contact': 'Adds a phone of the mechanic.',
+      unlink: 'Ends a contact of the mechanic.',
+    },
+    record: {
+      fields: {
+        id: { type: 'uuid', required: true },
+        version: { type: 'number', required: true },
+        details: {
+          type: 'object',
+          required: true,
+          fields: {
+            identification: { type: 'object', fields: { name: { type: 'string', required: true } } },
+            base: {
+              type: 'object',
+              fields: { contacts: { type: 'object', collection: true, required: true, filledBy: 'platform' } },
+            },
+            workshop: { type: 'object', fields: { specialty: { type: 'string', required: true }, night: { type: 'boolean' } } },
+          },
+        },
+      },
+    },
+  };
+  const l4Path = `l4/${moduleName}/ontology/${entity}.defs.ts`;
+  const l4Text = `export const mechanic = ${JSON.stringify(l4)} as const;\nexport default mechanic;\n`;
+  const domainFiles = buildDomain(project, moduleName, [{ path: l4Path, text: l4Text }]);
+  const entityDef = domainFiles.find(file => file.path.endsWith(`/${entity}.defs.ts`));
+  assert.ok(entityDef);
+  const entityDefinition = parseDefObject(entityDef.content, entityDef.path) as { artifactId: string; data: DomainEntityData };
+  const modelSource = emitDomainEntity({ project, moduleName, artifactId: entityDefinition.artifactId, data: entityDefinition.data, ontology: l4 });
+  const stage = buildStagePorts(project, moduleName, [{ path: l4Path, text: l4Text }], domainFiles.map(file => ({ path: `l1/${moduleName}/${file.path}`, text: file.content })));
+  const portDefFile = stage.files.find(file => file.path.endsWith(`/${entity}Port.defs.ts`));
+  assert.ok(portDefFile);
+  const portSource = emitStagePort(parseDefObject(portDefFile.content, portDefFile.path) as StagePortDefinition, project);
+  const previousMls = (globalThis as { mls?: unknown }).mls;
+  (globalThis as { mls: unknown }).mls = stageStudio(project, [
+    { level: 4, folder: `${moduleName}/ontology`, shortName: entity, extension: '.defs.ts', content: l4Text },
+    ...domainFiles.map(file => stageSeed(moduleName, 1, file.path, file.content)),
+    ...stage.files.map(file => stageSeed(moduleName, 1, file.path, file.content)),
+  ]);
+  let adapterDef: L1AdapterDef;
+  try {
+    const persisted = await runPersistenceStage5({ project, moduleName, unitsDone: [] });
+    const written = persisted.files.find(file => file.path.endsWith(`/${entity}Adapter.defs.ts`));
+    assert.ok(written);
+    adapterDef = parseDefObject(written.content, written.path) as L1AdapterDef;
+  } finally {
+    (globalThis as { mls?: unknown }).mls = previousMls;
+  }
+  const byName = (name: string): AdapterFunction => {
+    const found = adapterDef.data.functions.find(fn => fn.function === name);
+    assert.ok(found, name);
+    return found;
+  };
+  assert.deepEqual(adapterDef.data.functions.filter(fn => isCodeWritten(adapterDef, fn)).map(fn => fn.function), ['assign_role', 'link_contact', 'unlink']);
+  assert.deepEqual(writesAllowedByCapability(byName('assign_role').capability, 'assign_role'), ['ctx.mdm.entity.attachRole']);
+  assert.ok((writesAllowedByCapability('edit.moduleNamespace', 'edit_moduleNamespace') as string[]).includes('ctx.mdm.entity.update'));
+
+  const edit = byName('edit_moduleNamespace');
+  const record = `${entity}Record`;
+  const bodies = new Map([
+    ['read_byId', `${methodHead(byName('read_byId'), record)} {\n  const [found] = await this.ctx.mdm.collection.getMany({ mdmIds: [mdmId] });\n  if (!found || !this.hasRole(found)) return null;\n  return this.fromMdm(found);\n}`],
+    ['locate_byRole', `${methodHead(byName('locate_byRole'), record)} {\n  const page = await this.ctx.mdm.collection.listByType({ type: '${role}', subtype: 'Person', tags: ['${role}'] });\n  const reads = await this.ctx.mdm.collection.getMany({ mdmIds: page.items.map(item => item.mdmId) });\n  return reads.map(read => this.fromMdm(read));\n}`],
+    [edit.function, `${methodHead(edit, record)} {\n  const found = await this.ctx.mdm.entity.get({ mdmId });\n  this.assertRole(found);\n  return this.fromMdm(found);\n}`],
+  ]);
+  const joined = joinAdapter(adapterDef, bodies, project, new Map([[entity, portSource]]), new Map([[entity, modelSource]]));
+  assert.ok('source' in joined);
+  const emittedTest = emitMdmAdapterTest({ adapter: adapterDef, fields: fieldsFromDomainText(entityDef.content, l4Text), project }).source;
+  assert.match(emittedTest, /Mechanic\.assign_role gives the role once/u);
+  assert.match(emittedTest, /adapter\.assign_role\(created\.mdmId, \{"specialty":"specialty-1"\}\)/u);
+  assert.match(emittedTest, /statusCode === 409/u);
+  assert.match(emittedTest, /Mechanic\.edit_moduleNamespace writes the namespace/u);
+  assert.equal(emittedTest.includes('assign_role(withRole'), false);
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'l1-role-contact-'));
+  for (const folder of ['layer_3_domain/entities', 'layer_2_application/ports', 'layer_1_external/adapters']) mkdirSync(path.join(dir, folder), { recursive: true });
+  writeFileSync(path.join(dir, `layer_3_domain/entities/${entity}.ts`), modelSource);
+  writeFileSync(path.join(dir, `layer_2_application/ports/${entity}Port.ts`), portSource);
+  const adapterFile = path.join(dir, `layer_1_external/adapters/${entity}Adapter.ts`);
+  writeFileSync(adapterFile, joined.source);
+  writeFileSync(path.join(dir, `layer_1_external/adapters/${entity}Adapter.test.ts`), emittedTest);
+  assert.equal(typecheckStrict(dir), '', joined.source);
+
+  const loaded = await import(pathToFileURL(adapterFile).href) as { MechanicAdapter: new (ctx: unknown) => ContactAdapter };
+  const data = createMemoryDataRuntime({ sandbox: true });
+  const platform = createRequestContext(data, { sandbox: true });
+  const ctx = createRequestContext(data, { sandbox: true, moduleId: moduleName });
+  const adapter = new loaded.MechanicAdapter(ctx);
+  const person = async (name: string, docId: string): Promise<string> =>
+    (await platform.mdm.entity.create({ details: { subtype: 'Person', name, docType: 'Other', docId, countryCode: 'US' } })).mdmId;
+  const status = (code: number) => (error: unknown): boolean => error instanceof AppError && error.statusCode === code;
+  const titles = async (id: string): Promise<string[]> => (await adapter.read_byId(id))?.details.base.contacts.map(item => item.title) ?? [];
+  const relations = async (id: string): Promise<string[]> =>
+    ((await ctx.mdm.collection.relatedOfMany({ mdmIds: [id], type: 'HasContact' }))[id] ?? []).map(item => item.mdmId);
+  const channelOf = async (id: string, title: string): Promise<string> => {
+    const found = (await adapter.read_byId(id))?.details.base.contacts.find(item => item.title === title);
+    assert.ok(found, title);
+    return found.mdmId;
+  };
+  const version = async (id: string): Promise<number> => (await ctx.mdm.entity.get({ mdmId: id })).version;
+
+  // No role: the platform would accept the contact, the adapter does not.
+  const first = await person('Ana', 'T-1');
+  await assert.rejects(adapter.link_contact(first, '+15550100'), status(404));
+  await assert.rejects(adapter.unlink(first, first), status(404));
+  assert.deepEqual(await relations(first), []);
+
+  // Gives the role; the second time is 409 and the module block stays.
+  const given = await adapter.assign_role(first, { specialty: 'brakes', night: true });
+  assert.equal(given.id, first);
+  const listed = await adapter.locate_byRole();
+  assert.deepEqual(listed.map(item => [item.id, item.details.workshop]), [[first, { specialty: 'brakes', night: true }]]);
+  await assert.rejects(adapter.assign_role(first, { specialty: 'engine' }), status(409));
+  assert.deepEqual((await adapter.read_byId(first))?.details.workshop, { specialty: 'brakes', night: true });
+
+  // A phone appears in the record; the same value again changes nothing.
+  const linked = await adapter.link_contact(first, '+15550100');
+  assert.deepEqual(linked.details.base.contacts.map(item => item.title), ['+15550100']);
+  assert.deepEqual(await titles(first), ['+15550100']);
+  const phone = await channelOf(first, '+15550100');
+  const channel = await ctx.mdm.entity.get({ mdmId: phone });
+  assert.equal((channel.details as { contactType?: string }).contactType, 'Phone');
+  const settled = await version(first);
+  await adapter.link_contact(first, '+15550100');
+  assert.equal(await version(first), settled);
+  assert.deepEqual(await titles(first), ['+15550100']);
+  assert.deepEqual(await relations(first), [phone]);
+
+  // The same phone on a second record is one channel.
+  const second = await person('Bia', 'T-2');
+  await adapter.assign_role(second, { specialty: 'paint' });
+  await adapter.link_contact(second, '+15550100');
+  assert.equal(await channelOf(second, '+15550100'), phone);
+
+  // A second contact keeps the first; the type is the parameter, never read from the value.
+  await adapter.link_contact(first, '+15550100', 'WhatsApp');
+  const whatsapp = (await relations(first)).find(id => id !== phone);
+  assert.ok(whatsapp);
+  assert.equal(((await ctx.mdm.entity.get({ mdmId: whatsapp })).details as { contactType?: string }).contactType, 'WhatsApp');
+  await adapter.unlink(first, whatsapp);
+  await adapter.link_contact(first, '+1 (555) 0199');
+  assert.deepEqual(await titles(first), ['+15550100', '+1 (555) 0199']);
+
+  // Ending one of two, even when the platform holds it twice.
+  await platform.mdm.entity.link({ fromId: first, toId: phone, type: 'HasContact' });
+  assert.equal((await relations(first)).filter(id => id === phone).length, 2);
+  await adapter.unlink(first, phone);
+  assert.deepEqual(await titles(first), ['+1 (555) 0199']);
+  assert.equal((await relations(first)).includes(phone), false);
+  assert.deepEqual(await titles(second), ['+15550100']);
+  const ended = await version(first);
+  await adapter.unlink(first, phone);
+  assert.equal(await version(first), ended);
+
+  // An ended number registered again comes back once.
+  await adapter.link_contact(first, '+15550100');
+  assert.deepEqual(await titles(first), ['+1 (555) 0199', '+15550100']);
+  assert.equal((await relations(first)).filter(id => id === phone).length, 1);
+
+  // A record that already has a contact written outside the adapter keeps it.
+  const third = await person('Caio', 'T-3');
+  await adapter.assign_role(third, { specialty: 'tires' });
+  const mail = await ctx.mdm.entity.create({ details: { subtype: 'ContactChannel', name: 'c@example.test', contactType: 'Email', value: 'c@example.test' } });
+  await ctx.mdm.entity.link({ fromId: third, toId: mail.mdmId, type: 'HasContact' });
+  await ctx.mdm.entity.update({ mdmId: third, expectedVersion: await version(third), patch: { contacts: [{ mdmId: mail.mdmId, title: 'c@example.test' }] } });
+  await adapter.link_contact(third, '+15550111');
+  assert.deepEqual(await titles(third), ['c@example.test', '+15550111']);
+  rmSync(dir, { recursive: true, force: true });
 });

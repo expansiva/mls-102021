@@ -64,6 +64,11 @@ arquivo órfão.
   corpo aceito, com o recorte do def mudado, ou nomeada no comando (`hexagonal/emitters/adapterMaterialize.ts`,
   `reuseDecision`). Caso de uso: arquivo presente e sem `force` nem nome em `onlyUnits` fica, mesmo com
   `defHash` diferente. Mesma entrada não chama o modelo. **Não é** o `report.json`.
+- **Método de adaptador escrito pelo código** — no adaptador de papel (`mdm` com `roleTag`), `assign_role`,
+  `link.contact` e `unlink` não vão ao modelo nem têm corpo aceito: o join os escreve
+  (`isCodeWritten`, `codeMethod` em `hexagonal/emitters/adapterMaterialize.ts`). Papel repetido é 409; o canal é
+  achado por tipo (`Phone` quando não vem) e valor, como veio; o vínculo não se duplica; `unlink` encerra todas
+  as relações ativas entre os dois e tira o contato do resumo. `link` segue com o modelo.
 - **Lacuna declarada de função de adaptador** — a checagem recusou a função duas vezes e o `tsc` não entrou:
   o join grava o método que lança `AppError` com `STATUS.unavailable` (501) e a mensagem
   `<Adaptador>.<função> was not generated` (`declaredUnavailableMethod`). O texto do `tsc` não entra no
@@ -107,7 +112,7 @@ arquivo órfão.
 |---|---|---|
 | `ports05` (`hexagonal/steps/ports05`) | grava o `.ts` da porta e, com `refresh`, o da tabela, só se falta ou se o texto mudou | código |
 | `domain10` (`hexagonal/steps/domain10` e `steps/domain10`) | entidade, erros e tabela de etapa; depois as unidades de domínio já selecionadas | código |
-| `l1adapters06` (`hexagonal/steps/l1adapters06`) | tabela por código; cada função tdm/mdm; junta o `.ts` | código + **modelo** por função |
+| `l1adapters06` (`hexagonal/steps/l1adapters06`) | tabela por código; cada função tdm/mdm, menos as que o código escreve; junta o `.ts` | código + **modelo** por função |
 | `usecases08` (`hexagonal/steps/usecases08`) | um caso de uso por chamada; arquivo que existe fica | código junta; **modelo** escreve o corpo |
 | `endpoints07` (`hexagonal/steps/endpoints07`) | grava `assembly.ts`; a montagem que não fecha para sem gravar. Lê `layer_2_application/endpoints`, que as etapas não escrevem, então no módulo de hoje não sai um `.ts` por endpoint | código |
 | `refusals09` (`hexagonal/steps/refusals09`) | só no módulo com caso `v3`, antes do `endpoints07`: grava `layer_1_external/refusalMessages.ts`, as frases das recusas num bloco i18n (`en` pelo código, a língua do módulo pelo modelo). O arquivo que existe só é refeito pelo `target` dele, que roda só este passo | código + **modelo**, uma chamada |

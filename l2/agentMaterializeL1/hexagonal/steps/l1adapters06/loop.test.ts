@@ -1949,3 +1949,36 @@ test('d1_477 s1kbc: the adapter loop schedules one join when the last late answe
   assert.deepEqual(late.sort(), ['BoxAdapter.list', 'BoxAdapter.read_byId']);
   assert.deepEqual(normal.sort(), late.sort());
 });
+
+test('d1_559 s2: a code-written function is not a model call and the join writes it', async () => {
+  useAdapterCompiler(async () => '');
+  const files = install([{ function: 'read_byId' }]);
+  const folder = `${MODULE}/layer_1_external/adapters`;
+  const definition: M1Definition = {
+    schemaVersion: M1_DEFINITION_SCHEMA,
+    artifactType: 'l1Adapter',
+    artifactId: 'BoxAdapter',
+    moduleName: MODULE,
+    status: 'pending',
+    dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1',
+      entityId: 'Box',
+      family: 'mdm',
+      source: `l4/${MODULE}/ontology/Box.defs.ts`,
+      binding: { kind: 'mdm' },
+      roleTag: `${MODULE}.Box`,
+      subtype: 'AssetGeneric',
+      fieldMap: [{ from: 'identification.name', to: 'name', required: true, type: 'string' }],
+      functions: [{ capability: 'unlink', function: 'unlink', params: [{ name: 'from', type: 'string' }, { name: 'to', type: 'string' }], returns: 'void', catalog: 'Closes a relationship.' }],
+    },
+  };
+  files[keyOf({ project: PROJECT, level: 1, folder, shortName: 'BoxAdapter', extension: '.defs.ts' })].content = render(definition, folder);
+  const phase = createPhase();
+  const out = await runPhase(phase, context());
+  assert.equal(out.some(item => item.type === 'add-step'), false);
+  assert.match(textOf(out), /adapter calls: 0/u);
+  assert.match(textOf(out), /BoxAdapter\.unlink code: written by the join/u);
+  const written = files[keyOf({ project: PROJECT, level: 1, folder: ADAPTERS, shortName: 'BoxAdapter', extension: '.ts' })];
+  assert.match(written.content, /async unlink\(from: string, to: string\): Promise<void> \{\s+const read = await this\.ctx\.mdm\.entity\.get\(\{ mdmId: from \}\);\s+this\.assertRole\(read\);/u);
+});

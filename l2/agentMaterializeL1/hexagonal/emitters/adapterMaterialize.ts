@@ -13,6 +13,7 @@ import ts from 'typescript';
 import { filledDerivedLeaves, filledDerivedPaths } from '/_102021_/l2/helpers/l1Defs/derivedFill.js';
 import { storedPathOf, type StoredLeafKind } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/mdmStoredPath.js';
 
+import { ASSIGN_ROLE_FUNCTION } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import type { AdapterFunction, L1AdapterDef, L1TableDef, MdmFieldMapEntry, TableColumn } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
 import { adapterRelFolder, rowTypeName } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 import { repositoryNameOf } from '/_102021_/l2/agentMaterializeL1/hexagonal/emitters/tableEmitter.js';
@@ -50,8 +51,10 @@ const CONTROL_KEYS = new Set(['mdmId', 'id', 'version', 'expectedVersion', 'wher
 /**
  * Write calls one capability may make.
  * `'read'` means a read: a write call is refused. An empty list means this capability writes nothing.
+ * `assign_role` shares the capability of `edit_moduleNamespace`, so the function name decides it.
  */
-export function writesAllowedByCapability(capability: string): readonly string[] | 'read' {
+export function writesAllowedByCapability(capability: string, functionName = ''): readonly string[] | 'read' {
+  if (functionName === ASSIGN_ROLE_FUNCTION) return ['ctx.mdm.entity.attachRole'];
   if (capability === 'create') return ['repo.insert', 'repo.upsert'];
   if (capability === 'update' || capability === 'transition') return ['repo.update'];
   if (capability === 'delete') return ['repo.delete'];
@@ -354,7 +357,7 @@ export function checkAdapterMethod(
   const allowedSet = new Set(allowed);
   const writes = new Set(fn.writes ?? []);
   const writesDeclared = Array.isArray(fn.writes);
-  const capabilityWrites = writesAllowedByCapability(fn.capability);
+  const capabilityWrites = writesAllowedByCapability(fn.capability, fn.function);
   const groups = new Set(role?.groups ?? []);
   const readerNames = new Set(role?.readers ?? (role?.fromMdm ? [role.fromMdm] : []));
   const params = new Set(method.parameters.map(param => param.name.getText()));
@@ -769,7 +772,93 @@ export function methodAtLine(methods: readonly JoinedMethod[], line: number): st
 }
 
 /**
- * Joins accepted method bodies into one adapter file.
+ * d1_559 s2. Role, contact and end of a relationship of a role adapter: the code writes the method, no model.
+ * The platform does not refuse a second `attachRole` (it replaces the module block) nor a second `link` (it duplicates
+ * the relationship), and it does not write the contact summary, so those three rules live in the method.
+ */
+export function isCodeWritten(adapter: L1AdapterDef, fn: AdapterFunction): boolean {
+  const data = adapter.data;
+  if (data.family !== 'mdm' || !data.roleTag || !data.fieldMap || !data.subtype) return false;
+  return fn.function === ASSIGN_ROLE_FUNCTION || fn.capability === 'link.contact' || fn.capability === 'unlink';
+}
+
+export function codeMethod(adapter: L1AdapterDef, fn: AdapterFunction, recordName: string): string | null {
+  if (!isCodeWritten(adapter, fn)) return null;
+  const [first, second, third] = fn.params.map(param => param.name);
+  if (!first || !second) throw new Error(`agentMaterializeL1: ${adapter.artifactId}.${fn.function} needs two params`);
+  const head = `${methodHead(fn, recordName)} {`;
+  const read = `  const read = await this.ctx.mdm.entity.get({ mdmId: ${first} });`;
+  if (fn.function === ASSIGN_ROLE_FUNCTION) {
+    return [
+      head,
+      read,
+      `  if (this.hasRole(read)) throw new AppError('ALREADY_REGISTERED', 'the record already carries the role tag', 409);`,
+      `  await this.ctx.mdm.entity.attachRole(${first}, ${quote(adapter.data.roleTag ?? '')}, ${second});`,
+      ...returnRecord(adapter, first),
+      '}',
+    ].join('\n');
+  }
+  if (fn.capability === 'link.contact') {
+    if (!third) throw new Error(`agentMaterializeL1: ${adapter.artifactId}.${fn.function} has no contact type param`);
+    return [
+      head,
+      read,
+      '  this.assertRole(read);',
+      `  const type = ${third} ?? 'Phone';`,
+      `  const channel = await this.ctx.mdm.entity.findByContact(type, ${second})`,
+      `    ?? await this.ctx.mdm.entity.create({ details: { subtype: 'ContactChannel', name: ${second}, contactType: type, value: ${second} } });`,
+      `  const related = await this.ctx.mdm.collection.relatedOfMany({ mdmIds: [${first}], type: 'HasContact' });`,
+      `  if (!(related[${first}] ?? []).some(ref => ref.direction === 'from' && ref.mdmId === channel.mdmId)) {`,
+      `    await this.ctx.mdm.entity.link({ fromId: ${first}, toId: channel.mdmId, type: 'HasContact' });`,
+      '  }',
+      '  // A link raises the version of the record: the summary starts from the list read again.',
+      `  const current = await this.ctx.mdm.entity.get({ mdmId: ${first} });`,
+      '  const contacts = current.details.contacts ?? [];',
+      `  if (!contacts.some(item => item.mdmId === channel.mdmId && item.title === ${second})) {`,
+      '    await this.ctx.mdm.entity.update({',
+      `      mdmId: ${first},`,
+      '      expectedVersion: current.version,',
+      `      patch: { contacts: [...contacts.filter(item => item.mdmId !== channel.mdmId), { mdmId: channel.mdmId, title: ${second} }] },`,
+      '    });',
+      '  }',
+      ...returnRecord(adapter, first),
+      '}',
+    ].join('\n');
+  }
+  return [
+    head,
+    read,
+    '  this.assertRole(read);',
+    `  const related = await this.ctx.mdm.collection.relatedOfMany({ mdmIds: [${first}] });`,
+    `  for (const ref of related[${first}] ?? []) {`,
+    `    if (ref.mdmId === ${second}) await this.ctx.mdm.entity.unlink({ relationshipId: ref.relationshipId });`,
+    '  }',
+    `  const current = await this.ctx.mdm.entity.get({ mdmId: ${first} });`,
+    '  const contacts = current.details.contacts ?? [];',
+    `  if (contacts.some(item => item.mdmId === ${second})) {`,
+    '    await this.ctx.mdm.entity.update({',
+    `      mdmId: ${first},`,
+    '      expectedVersion: current.version,',
+    `      patch: { contacts: contacts.filter(item => item.mdmId !== ${second}) },`,
+    '    });',
+    '  }',
+    '}',
+  ].join('\n');
+}
+
+/** The record as `read_byId` returns it, derived fields included. An adapter without that function maps the read. */
+function returnRecord(adapter: L1AdapterDef, id: string): string[] {
+  const byId = adapter.data.functions.find(item => item.capability === 'read.byId');
+  if (!byId) return [`  return this.fromMdm(await this.ctx.mdm.entity.get({ mdmId: ${id} }));`];
+  return [
+    `  const record = await this.${byId.function}(${id});`,
+    `  if (!record) throw new AppError('NOT_FOUND', 'the record does not carry the role tag', 404);`,
+    '  return record;',
+  ];
+}
+
+/**
+ * Joins accepted method bodies into one adapter file. A code-written function needs no body and ignores one.
  * A missing function returns the missing names and no source.
  * The same def and the same bodies always return the same text.
  */
@@ -784,14 +873,14 @@ export function joinAdapter(
   /** Folder of the adapter `.defs.ts` (`<module>/layer_1_external/persistence` or the relative folder). */
   defFolder?: string,
 ): JoinResult {
-  const missing = adapter.data.functions.filter(fn => !bodies.has(fn.function)).map(fn => fn.function);
+  const missing = adapter.data.functions.filter(fn => !bodies.has(fn.function) && !isCodeWritten(adapter, fn)).map(fn => fn.function);
   if (missing.length > 0) return { missing };
   const entity = adapter.data.entityId;
   const domain = usesDomainEntityTypes(entity, portSources);
   const record = rowTypeName(entity, domain);
   const typeName = record;
   const folder = `${adapter.moduleName}/${adapterRelFolder(adapter.moduleName, defFolder)}`;
-  const rendered = adapter.data.functions.map(fn => bodies.get(fn.function) ?? '');
+  const rendered = adapter.data.functions.map(fn => codeMethod(adapter, fn, record) ?? bodies.get(fn.function) ?? '');
   const translators = translatorMethods(adapter, portSources, entitySources);
   const shown = domain ? rendered.map(dropRecordSuffix) : rendered;
   const shownTranslators = domain ? translators.map(dropRecordSuffix) : translators;

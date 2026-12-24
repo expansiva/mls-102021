@@ -7,7 +7,7 @@
  */
 
 import type { AdapterFunction, L1AdapterDef, MdmFieldMapEntry } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildFase2.js';
-import type { PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
+import { ASSIGN_ROLE_FUNCTION, type PortField } from '/_102021_/l2/agentDefsL1/steps/stages/shared/buildPort.js';
 import { adapterRelFolder } from '/_102021_/l2/agentMaterializeL1/hexagonal/portShape.js';
 
 export interface MdmAdapterTestEmitInput {
@@ -362,6 +362,8 @@ interface RenderCtx {
 
 function renderMdmTest(fn: AdapterFunction, ctx: RenderCtx): string {
   const title = `${ctx.entity}.${fn.function}`;
+  // By name: `assign_role` has the capability of `edit_moduleNamespace` and another proof.
+  if (fn.function === ASSIGN_ROLE_FUNCTION) return assignRoleTest(title, fn, ctx);
   if (isPlatformOnly(fn)) return platformTest(title, fn);
   if (fn.capability.startsWith('register.')) return registerTest(title, fn, ctx);
   if (fn.capability === 'read.byId') return readByIdTest(title, fn, ctx);
@@ -514,6 +516,19 @@ function editNamespaceTest(title: string, fn: AdapterFunction, ctx: RenderCtx): 
   assert.equal(Number((await sqlDocument(withRole))?.version), before + 2);
   const withoutRole = await seedBare(${JSON.stringify(ctx.subtype)}, 'ns-bare');
   await assert.rejects(() => adapter.${fn.function}(withoutRole, ${JSON.stringify(patch)}), (error: unknown) => error instanceof AppError && error.code === 'NOT_FOUND' && error.statusCode === 404);
+});`;
+}
+
+/** A person with no role gets it with the module block; the second time is 409. */
+function assignRoleTest(title: string, fn: AdapterFunction, ctx: RenderCtx): string {
+  const param = fn.params[1];
+  const fields = JSON.stringify(fillObject(param?.type ?? '{}', param?.name ?? 'fields', ctx, 1));
+  return `test(${JSON.stringify(`${title} gives the role once and writes the namespace`)}, { skip: !optedIn && skipReason }, async () => {
+  const created = await ctx.mdm.entity.create({ details: { subtype: ${JSON.stringify(ctx.subtype)}, name: 'assign-me', countryCode: 'BR', ...ROLE_DETAILS } as never });
+  await adapter.${fn.function}(created.mdmId, ${fields});
+  assert.equal(await sqlRoleTags(created.mdmId, ${JSON.stringify(ctx.roleTag)}), 1);
+  assert.deepEqual(readMapped((await sqlDocument(created.mdmId))?.details as Record<string, unknown>, ${JSON.stringify(ctx.moduleName)}), ${fields});
+  await assert.rejects(() => adapter.${fn.function}(created.mdmId, ${fields}), (error: unknown) => error instanceof AppError && error.statusCode === 409);
 });`;
 }
 
