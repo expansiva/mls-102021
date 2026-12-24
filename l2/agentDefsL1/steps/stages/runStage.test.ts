@@ -1013,24 +1013,6 @@ test('d1_551 s2: stage 6 again after the end writes nothing', async () => {
   }
 });
 
-test('d1_551 s2: reopen, redo and newRelease after the end are refused and leave no file', async () => {
-  const host = installFinishHost();
-  try {
-    await stagesUpTo(6);
-    const snapshot = () => Object.entries(host.files).map(([key, file]) => `${key} ${file.status} ${file.content}`);
-    const before = snapshot();
-    for (const command of ['6 reopen', '2 reopen keep', '3 redo oneRoute', '4 redo oneCase', 'newRelease']) {
-      const run = await drive(`@@agentDefsL1 ${MODULE} /stage ${command}`);
-      assert.equal(run.status, 'failed', command);
-      assert.match(run.text, /the defs of library are finished and their stage record is gone; \/rebuild starts over/u, command);
-      assert.deepEqual(snapshot(), before, command);
-    }
-    assert.deepEqual(agentFiles(host), []);
-  } finally {
-    host.restore();
-  }
-});
-
 test('d1_551 s2: without stages.json and without the assembly def the error stays', async () => {
   installStudio();
   const run = await drive(`@@agentDefsL1 ${MODULE} /stage 6`);

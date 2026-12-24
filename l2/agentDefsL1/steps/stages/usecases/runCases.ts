@@ -61,7 +61,7 @@ interface UnitAttempt {
   model: string;
 }
 
-interface UnitRow {
+export interface UnitRow {
   name: string;
   model: string;
   cost: number;
@@ -73,7 +73,7 @@ interface UnitRow {
   packageChars?: number;
 }
 
-interface CasesReport {
+export interface CasesReport {
   generatedBy: 'agentDefsL1';
   stage: 'cases';
   module: string;

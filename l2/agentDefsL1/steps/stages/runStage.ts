@@ -9,7 +9,7 @@ const V1_CONTROLLERS = 'layer_1_external/adapters/http/controllers';
 const STAGES_FOLDER = 'pipeline/agentDefsL1';
 const STAGES_NAME = 'stages';
 
-interface StorFile {
+export interface StorFile {
   project?: number | string;
   level?: number | string;
   folder?: string;
@@ -224,17 +224,21 @@ async function runRebuild(project: number, moduleName: string): Promise<StageOut
 }
 
 async function runStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false): Promise<StageOutcome> {
+  let remounted = '';
   if (await isFinishedAndCleaned(project, moduleName)) {
-    if (reopen || redo.length > 0) throw finishedRefusal(moduleName);
-    return { trace: `nothing to do: the defs of ${moduleName} are finished; /rebuild starts over` };
+    if (!reopen && redo.length === 0) return { trace: `nothing to do: the defs of ${moduleName} are finished; /rebuild starts over` };
+    remounted = `${await remountRecord(project, moduleName)}\n`;
   }
-  const outcome = await executeStage(project, moduleName, stage, reopen, redo, keepNext);
+  const ran = await executeStage(project, moduleName, stage, reopen, redo, keepNext);
+  const outcome = { ...ran, trace: `${remounted}${ran.trace}` };
   if (outcome.modelStep || !await isFinished(project, moduleName)) return outcome;
   return { ...outcome, trace: `${outcome.trace}\n${await removeAgentFolder(project, moduleName)}` };
 }
 
-function finishedRefusal(moduleName: string): Error {
-  return new Error(`the defs of ${moduleName} are finished and their stage record is gone; /rebuild starts over`);
+/** `removeAgentFolder` took the record of a finished module: the commands that redo a part of it write it again from the defs. */
+async function remountRecord(project: number, moduleName: string): Promise<string> {
+  const { rebuildStageRecord } = await import('/_102021_/l2/agentDefsL1/steps/stages/rebuildRecord.js');
+  return rebuildStageRecord(project, moduleName);
 }
 
 /** A finished module has the assembly def and no `stages.json`: `removeAgentFolder` took it. */
@@ -298,13 +302,14 @@ async function removeEmptyFolders(project: number, moduleName: string): Promise<
 }
 
 async function runNewRelease(project: number, moduleName: string): Promise<StageOutcome> {
-  // Refused before `markNewReleaseOpen` writes `stage4.json`, which would bring the agent folder back (d1_551).
-  if (await isFinishedAndCleaned(project, moduleName)) throw finishedRefusal(moduleName);
+  // Before `markNewReleaseOpen`, which writes `stage4.json`: the remounted record has to be there first.
+  const remounted = await isFinishedAndCleaned(project, moduleName) ? `${await remountRecord(project, moduleName)}\n` : '';
   const { runNewReleaseStages } = await import('/_102021_/l2/agentDefsL1/steps/stages/newRelease.js');
-  return runNewReleaseStages(project, moduleName, {
+  const outcome = await runNewReleaseStages(project, moduleName, {
     executeStage,
     restoreStaleStage,
   });
+  return { ...outcome, trace: `${remounted}${outcome.trace}` };
 }
 
 /** Runs one recorded stage. `newRelease` calls this; it does not copy the stage runners. */
@@ -538,7 +543,7 @@ async function deleteRel(project: number, moduleName: string, rel: string): Prom
   return true;
 }
 
-function moduleFiles(project: number, moduleName: string): StorFile[] {
+export function moduleFiles(project: number, moduleName: string): StorFile[] {
   const found: StorFile[] = [];
   for (const file of Object.values(mls.stor.files as Record<string, StorFile | undefined>)) {
     if (!file || Number(file.project) !== project || file.status === 'deleted') continue;
@@ -599,7 +604,7 @@ interface FileInfo {
   extension: string;
 }
 
-function locate(project: number, moduleName: string, rel: string): FileInfo {
+export function locate(project: number, moduleName: string, rel: string): FileInfo {
   assertRel(rel);
   const slash = rel.lastIndexOf('/');
   const dir = slash < 0 ? '' : rel.slice(0, slash);
@@ -628,7 +633,7 @@ async function readRel(project: number, moduleName: string, rel: string): Promis
   return readText(existing);
 }
 
-async function writeText(info: FileInfo, text: string): Promise<void> {
+export async function writeText(info: FileInfo, text: string): Promise<void> {
   const key = mls.stor.getKeyToFile(info);
   let stored = mls.stor.files[key] as StorFile | undefined;
   if (!stored || stored.status === 'deleted') {
@@ -639,7 +644,7 @@ async function writeText(info: FileInfo, text: string): Promise<void> {
   await mls.stor.localStor.setContent(stored as unknown as mls.stor.IFileInfo, { contentType: 'string', content: text });
 }
 
-async function readText(file: StorFile): Promise<string> {
+export async function readText(file: StorFile): Promise<string> {
   if (file.getValueInfo) {
     const local = await file.getValueInfo();
     if (typeof local?.content === 'string') return local.content;

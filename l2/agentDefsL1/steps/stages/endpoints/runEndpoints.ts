@@ -53,7 +53,7 @@ interface UnitAttempt {
   model: string;
 }
 
-interface UnitRow {
+export interface UnitRow {
   name: string;
   model: string;
   cost: number;
@@ -70,7 +70,7 @@ interface UnitRow {
   packageChars?: number;
 }
 
-interface EndpointReport {
+export interface EndpointReport {
   generatedBy: 'agentDefsL1';
   /** Marks the report of this stage. The use-case stage kept the same file name before the order changed, and its rows are not these. */
   stage: 'endpoints';
@@ -503,7 +503,7 @@ async function signaturesOf(route: EndpointRoutePlan, inventory: ModuleInventory
  * The inventory of the L4 the New Release diff starts from (`l4diff.json` names its release), read once and only when a row needs it.
  * Null when the diff or the copy of that release is not in the stor.
  */
-function diffBase(project: number, moduleName: string): () => Promise<ModuleInventory | null> {
+export function diffBase(project: number, moduleName: string): () => Promise<ModuleInventory | null> {
   let cached: Promise<ModuleInventory | null> | undefined;
   return () => {
     cached ??= (async () => {
