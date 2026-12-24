@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.ts" enhancement="_blank"/>
 
 import { dropTsOfMovedDef } from '/_102021_/l2/agentDefsL1/steps/stages/defWriter.js';
+import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 import { requireDefsSystemPrompt } from '/_102021_/l2/agentDefsL1/defsAlias.js';
 import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { levelFiles, readStageFiles, readText, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
@@ -52,6 +53,8 @@ interface CasesJob {
   errors: string[];
   previousAnswer: string;
   queue: string[];
+  /** A list call of a New Release: only these routes and the cases they ask enter the accepted list. */
+  newRoutes?: string[];
 }
 
 interface UnitAttempt {
@@ -134,6 +137,67 @@ export async function canonicalRedoCases(project: number, moduleName: string, na
   if (missing.length > 0) throw new Error(`redo names a use case that is not in the list: ${missing.join(', ')}`);
   const wanted = new Set(names);
   return order.filter(name => wanted.has(name));
+}
+
+/** Routes of the module with no row in the accepted list: the ones the contracts brought after it. */
+export async function routesWithoutCases(project: number, moduleName: string): Promise<string[]> {
+  const report = await readReport(project, moduleName);
+  if (!report?.list) throw new Error(`runCases: ${moduleName} has no accepted list`);
+  const known = new Set(report.list.candidates.map(item => item.route));
+  const inventory = await readInventoryFromStor(project, moduleName);
+  return inventory.routes.map(item => item.routeId).filter(route => !known.has(route)).sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+/** The list call for routes added to a finished list. The defs on disk go as the existing use cases. */
+export function newRoutesListStep(project: number, moduleName: string, newRoutes: readonly string[]): mls.msg.AIAgentStep {
+  return casesStep({ project, module: moduleName, kind: 'list', unit: 'list', attempt: 1, cost: 0, errors: [], previousAnswer: '', queue: ['list'], newRoutes: [...newRoutes] });
+}
+
+export interface Retired {
+  routes: string[];
+  cases: string[];
+  pages: string[];
+}
+
+/**
+ * The routes of the list that left the contracts. Their rows leave; a use case that had a route and has none now leaves
+ * with its def, its `.ts` and its notes, and so does a page with no route. No model call.
+ */
+export async function retireRoutes(project: number, moduleName: string): Promise<Retired> {
+  const report = await readReport(project, moduleName);
+  if (!report?.list) throw new Error(`runCases: ${moduleName} has no accepted list`);
+  const inventory = await readInventoryFromStor(project, moduleName);
+  const live = new Set(inventory.routes.map(item => item.routeId));
+  const gone = report.list.candidates.filter(item => !live.has(item.route));
+  if (!gone.length) return { routes: [], cases: [], pages: [] };
+  const kept = report.list.candidates.filter(item => live.has(item.route));
+  const served = new Set(kept.flatMap(item => item.usecases));
+  const cases = [...new Set(gone.flatMap(item => item.usecases).filter(name => !served.has(name)))].sort((a, b) => a.localeCompare(b, 'en'));
+  const livePages = new Set(inventory.routes.map(item => item.pageId));
+  const pages = [...new Set(gone.map(item => item.route.split('.')[1] ?? '').filter(page => page !== '' && !livePages.has(page)))].sort((a, b) => a.localeCompare(b, 'en'));
+  for (const name of cases) await deleteUnit(project, moduleName, `${folderFor('usecase').folder}/${name}.defs.ts`);
+  for (const page of pages) await deleteUnit(project, moduleName, `${folderFor('httpController').folder}/${page}.defs.ts`);
+  const left = new Set(cases);
+  await dropNotes(project, moduleName, where => left.has(where));
+  // Written last: after a fall in the middle the rows are still there and the next run removes the rest.
+  await writeReport(project, moduleName, {
+    ...blankReport(moduleName, report),
+    list: { create: report.list.create.filter(item => !left.has(item.name)), candidates: kept },
+    units: report.units.filter(row => !left.has(row.name)),
+    notGenerated: report.notGenerated.filter(item => !left.has(item.name)),
+    queue: report.queue.filter(name => !left.has(name)),
+  });
+  return { routes: gone.map(item => item.route).sort((a, b) => a.localeCompare(b, 'en')), cases, pages };
+}
+
+/** The def and the `.ts` beside it. */
+async function deleteUnit(project: number, moduleName: string, rel: string): Promise<void> {
+  const { deleteFile } = await import('/_102027_/l2/libStor.js');
+  const info = locate(project, moduleName, rel);
+  for (const extension of ['.defs.ts', '.ts']) {
+    const file = mls.stor.files[mls.stor.getKeyToFile({ ...info, extension })] as StorFile | undefined;
+    if (file && file.status !== 'deleted') await deleteFile(file as unknown as mls.stor.IFileInfo);
+  }
 }
 
 /** Stage 4 runner. The list is the first model step. Files are written by the hooks, after an accepted answer. */
@@ -282,6 +346,10 @@ async function afterList(
   const errors = parsed.answer ? checkBusinessCases(pkg, loaded.pages, parsed.answer) : parsed.errors;
   if (parsed.answer && !errors.length) {
     await remember(job, model, spent, elapsed, 'accepted', []);
+    if (job.newRoutes) {
+      const added = await addToList(job, job.newRoutes, parsed.answer);
+      return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted the list for the new route(s). New use case(s): ${added.join(', ') || 'none'}.`)];
+    }
     const queue = parsed.answer.create.map(item => item.name);
     const report = await readReport(job.project, job.module);
     await writeReport(job.project, job.module, { ...blankReport(job.module, report), list: parsed.answer, queue });
@@ -293,6 +361,21 @@ async function afterList(
     ];
   }
   return repairOrFail(context, parentStep, step, hookSequential, job, model, spent, elapsed, errors);
+}
+
+/** Only the rows of the new routes and the new cases they name enter; every other row stays as it is on disk. Returns those cases. */
+async function addToList(job: CasesJob, newRoutes: readonly string[], answer: BusinessCasesAnswer): Promise<string[]> {
+  const report = await readReport(job.project, job.module);
+  if (!report?.list) throw new Error(`runCases: ${job.module} has no accepted list`);
+  const fresh = new Set(newRoutes);
+  const rows = answer.candidates.filter(item => fresh.has(item.route));
+  const named = new Set(rows.flatMap(item => item.usecases));
+  const create = answer.create.filter(item => named.has(item.name));
+  await writeReport(job.project, job.module, {
+    ...blankReport(job.module, report),
+    list: { create: [...report.list.create, ...create], candidates: [...report.list.candidates, ...rows] },
+  });
+  return create.map(item => item.name);
 }
 
 async function afterBody(
@@ -791,7 +874,8 @@ function parseJob(prompt: string): CasesJob {
   const queue = Array.isArray(raw.queue) ? raw.queue.filter((item): item is string => typeof item === 'string') : [];
   if (!moduleName || !unit || !kind || !Number.isInteger(project) || project <= 0) throw new Error('Cases step prompt needs module, unit, kind and project.');
   if (!Number.isInteger(attempt) || attempt < 1) throw new Error('Cases step prompt needs attempt.');
-  return { project, module: moduleName, kind, unit, attempt, cost: Number.isFinite(cost) ? cost : 0, errors, previousAnswer, queue };
+  const newRoutes = Array.isArray(raw.newRoutes) ? raw.newRoutes.filter((item): item is string => typeof item === 'string') : undefined;
+  return { project, module: moduleName, kind, unit, attempt, cost: Number.isFinite(cost) ? cost : 0, errors, previousAnswer, queue, ...(newRoutes ? { newRoutes } : {}) };
 }
 
 function modelOf(step: mls.msg.AIAgentStep): string {

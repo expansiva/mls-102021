@@ -80,7 +80,16 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
     const listed = await hooks.executeStage(project, moduleName, 4, false);
     return finishNewRelease(project, moduleName, { ...listed, trace: `${listed.trace} New release opened the use-case list once.` }, 'repeat');
   }
-  if (work) return redoByTasks(project, moduleName, hooks, diff, work);
+  if (work) {
+    const { newRoutesListStep, routesWithoutCases } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js');
+    // The list is asked before anything leaves: a case of a retired route is still there for a new one to take.
+    const fresh = await routesWithoutCases(project, moduleName);
+    if (fresh.length) {
+      const trace = `${stage3.trace} New release asks the use cases of the new route(s): ${fresh.join(', ')}.`;
+      return finishNewRelease(project, moduleName, { trace, modelStep: newRoutesListStep(project, moduleName, fresh) }, 'repeat');
+    }
+    return redoByTasks(project, moduleName, hooks, diff, work);
+  }
   if (sameDiff(report?.newRelease?.diff, diff)) {
     await hooks.restoreStaleStage(project, moduleName, 4);
     return finishNewRelease(project, moduleName, { trace: `New release for ${moduleName}: 0 unit(s). The same diff is already recorded.` }, 'done');
@@ -100,8 +109,10 @@ export async function runNewReleaseStages(project: number, moduleName: string, h
   return finishNewRelease(project, moduleName, { ...outcome, trace: `${outcome.trace} New release touched: ${listed}.` }, 'done');
 }
 
-/** Stage 4 of a module with `backend.json`. With no body to redo, the page defs and the record are still closed by code. */
+/** Stage 4 of a module with `backend.json`. The retired routes leave first. With no body to redo, the page defs and the record are still closed by code. */
 async function redoByTasks(project: number, moduleName: string, hooks: NewReleaseHooks, diff: readonly L4DiffItem[], work: TaskWork): Promise<StageOutcome> {
+  const { closeListedCases, retireRoutes } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js');
+  const retired = await retireRoutes(project, moduleName);
   const report = await readStage4(project, moduleName);
   const asked = report?.newRelease?.routes ?? [];
   const same = report?.newRelease?.touched !== undefined && sameDiff(report.newRelease.diff, diff);
@@ -114,7 +125,6 @@ async function redoByTasks(project: number, moduleName: string, hooks: NewReleas
   } else if (report?.queue?.length) {
     outcome = await hooks.executeStage(project, moduleName, 4, false);
   } else {
-    const { closeListedCases } = await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js');
     const errors = await closeListedCases(project, moduleName);
     if (errors.length) throw new Error(`Stage 4 of ${moduleName} was not closed:\n${errors.join('\n')}`);
     outcome = { trace: same
@@ -124,7 +134,11 @@ async function redoByTasks(project: number, moduleName: string, hooks: NewReleas
   if (!same) await writeNewRelease(project, moduleName, diff, touched, { work: work.key, routes: asked });
   const listed = units.length ? units.join(', ') : 'none';
   const lines = work.lines.map(line => `\n${line}`).join('');
-  return finishNewRelease(project, moduleName, { ...outcome, trace: `${outcome.trace} New release touched: ${listed}.${lines}` }, 'done');
+  const left = retired.routes.length
+    ? ` Retired route(s): ${retired.routes.join(', ')}. Removed use case(s): ${retired.cases.join(', ') || 'none'}; page(s): ${retired.pages.join(', ') || 'none'}.`
+    : '';
+  // With a body still to write, the release is not done: the next run finds the same tasks and says so.
+  return finishNewRelease(project, moduleName, { ...outcome, trace: `${outcome.trace} New release touched: ${listed}.${left}${lines}` }, outcome.modelStep ? 'repeat' : 'done');
 }
 
 /** The routes already sent to the model for these same tasks. Another task set starts with none. */

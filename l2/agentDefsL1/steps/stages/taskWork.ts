@@ -24,14 +24,20 @@ export interface OperationRoutes {
   routes: string[];
 }
 
+/** `name` and `on` as a body def keeps a notice. No `on` when no outbound row has the id of the task. */
+interface Notice {
+  name: string;
+  on?: string;
+}
+
 interface OperationTask extends OperationRoutes {
   item: string;
 }
 
 export interface TaskWork {
   operations: OperationTask[];
-  /** `name` and `on` as a body def keeps the notice. No `on` when no outbound row has the id of the task. */
-  notices: Array<{ item: string; name: string; on?: string }>;
+  /** Each form a body def may keep of the notice of a task: the one of the L4 of now and the one of the L4 the diff starts from. */
+  notices: Array<{ item: string; rows: Notice[] }>;
   /** `where` of the layer 1 origins of the selected suggestions. */
   origins: string[];
   /** Routes of the operations with a task. */
@@ -76,7 +82,7 @@ export async function readTaskWork(project: number, moduleName: string, diff: re
     if (!task.item.startsWith(prefix)) continue;
     const id = task.item.slice(prefix.length);
     // A notice that left still takes the bodies that publish it: they are written again without it.
-    if (id.startsWith(EVENT)) notices.push({ item: task.item, ...await noticeOf(project, moduleName, id.slice(EVENT.length)) });
+    if (id.startsWith(EVENT)) notices.push({ item: task.item, rows: await noticesOf(project, moduleName, id.slice(EVENT.length)) });
     if (NO_SCREEN.test(id) || task.do === 'remove') continue;
     const operation = backend.operations.find(item => item.operationId === id);
     if (!operation) throw new Error(`tobe_backend.json of ${moduleName} has the task ${task.item} and backend.json has no such operation. Nothing was run.`);
@@ -93,14 +99,13 @@ export async function readTaskWork(project: number, moduleName: string, diff: re
   };
 }
 
-/** The task names the outbound `id`; a body keeps its `event` and `on`. A notice that left is only in the L4 the diff starts from. */
-async function noticeOf(project: number, moduleName: string, outboundId: string): Promise<{ name: string; on?: string }> {
-  let row = await readOutboundEvent(project, moduleName, outboundId);
-  if (!row) {
-    const baseId = await readDiffBaseId(project, moduleName);
-    if (baseId) row = await readOutboundEvent(project, moduleName, outboundId, baseId);
-  }
-  return row ? { name: row.event, on: row.on } : { name: outboundId };
+/** The task names the outbound `id`; a body keeps its `event` and `on`, which may still be the ones from before a rename. */
+async function noticesOf(project: number, moduleName: string, outboundId: string): Promise<Notice[]> {
+  const now = await readOutboundEvent(project, moduleName, outboundId);
+  const baseId = await readDiffBaseId(project, moduleName);
+  const before = baseId ? await readOutboundEvent(project, moduleName, outboundId, baseId) : null;
+  const rows = [now, before].flatMap(row => row ? [{ name: row.event, on: row.on }] : []);
+  return rows.length ? rows : [{ name: outboundId }];
 }
 
 /** A suggestion with no `origins`, or not selected, chooses nothing. */
@@ -117,7 +122,8 @@ async function selectedOrigins(project: number, moduleName: string): Promise<str
 
 /**
  * The listed use cases to redo, one entry per cause: the candidates of the routes of each operation, of any other route
- * that went to the model (it had no prose), the publishers of each notice and the cases of the origins.
+ * that went to the model (it had no prose), the publishers of each notice, the cases of the origins and the listed cases
+ * that have no def yet (a new route asked for them).
  */
 export function unitsOfTasks(
   work: TaskWork,
@@ -129,18 +135,20 @@ export function unitsOfTasks(
   const ordered = (names: readonly string[]): string[] => [...new Set(names.filter(name => listed.has(name)))].sort((a, b) => a.localeCompare(b, 'en'));
   const candidates = (routes: readonly string[]): string[] => ordered((report?.list?.candidates ?? [])
     .flatMap(row => typeof row.route === 'string' && routeHit(row.route, new Set(routes)) ? row.usecases ?? [] : []));
+  const unwritten = ordered([...listed].filter(name => !bodies.has(name)));
   return [
+    ...(unwritten.length ? [{ item: 'new case', units: unwritten }] : []),
     ...work.operations.map(item => ({ item: item.item, units: candidates(item.routes) })),
     ...asked.filter(route => !work.routes.includes(route)).map(route => ({ item: `route:${route}`, units: candidates([route]) })),
     ...work.notices.map(notice => ({
       item: notice.item,
-      units: ordered([...bodies].filter(([, body]) => publishes(body, notice)).map(([name]) => name)),
+      units: ordered([...bodies].filter(([, body]) => notice.rows.some(row => publishes(body, row))).map(([name]) => name)),
     })),
     ...work.origins.map(where => ({ item: `origin:${where}`, units: ordered([where]) })),
   ];
 }
 
-function publishes(body: Record<string, unknown>, notice: TaskWork['notices'][number]): boolean {
+function publishes(body: Record<string, unknown>, notice: Notice): boolean {
   return Array.isArray(body.events) && body.events.some((event: unknown) => {
     if (!event || typeof event !== 'object') return false;
     const { name, on } = event as { name?: unknown; on?: unknown };

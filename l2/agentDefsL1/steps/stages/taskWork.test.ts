@@ -201,7 +201,7 @@ async function command(text: string): Promise<{ status: string; trace: string; p
 }
 
 
-const OUTBOUND = (carries: string[]): string => defs({ outbound: [{ id: 'announceBin', kind: 'event', event: 'binAdded', on: 'Bin.create', entityRefs: ['Bin'], description: 'A bin was added', carries }] });
+const OUTBOUND = (carries: string[], event = 'binAdded'): string => defs({ outbound: [{ id: 'announceBin', kind: 'event', event, on: 'Bin.create', entityRefs: ['Bin'], description: 'A bin was added', carries }] });
 
 function operation(operationId: string, kind: 'see' | 'do', writes: string[]) {
   return { operationId, kind, basis: [], does: `Does ${operationId}.`, refuses: [], reads: [], writes };
@@ -222,6 +222,18 @@ function answered(step: mls.msg.AIAgentStep, tool: string, answer: unknown): mls
   step.interaction = { model: 'test', cost: 0.01, payload: [{ type: 'function', function: { name: tool, arguments: answer } }] } as mls.msg.AIAgentStep['interaction'];
   return step;
 }
+
+interface ListAnswer {
+  create: Array<{ name: string; description: string }>;
+  candidates: Array<{ route: string | undefined; usecases: string[] }>;
+}
+
+const FIRST_LIST: ListAnswer = {
+  create: [{ name: 'browseStock', description: 'The clerk lists bins.' }, { name: 'fileStock', description: 'The clerk files a bin.' }],
+  candidates: [{ route: ROUTES[0], usecases: ['browseStock'] }, { route: ROUTES[1], usecases: ['fileStock'] }],
+};
+/** What the model answers to the next list calls. */
+let listAnswer = FIRST_LIST;
 
 /** Answers every model step a command planted and returns what was asked: route ids and use case names. */
 async function answer(planted: readonly mls.msg.AIAgentStep[], prose: string): Promise<string[]> {
@@ -247,10 +259,7 @@ async function answer(planted: readonly mls.msg.AIAgentStep[], prose: string): P
     await agent.beforePromptStep!(meta, ctx, parentOf(ctx), step, 1);
     const writes = job.unit === 'fileStock' ? [{ port: 'BinPort', function: 'create', args: ['{ code: input.code }'], fields: ['code'] }] : [];
     const reply = job.kind === 'list'
-      ? answered(step, 'writeBusinessCases', {
-        create: [{ name: 'browseStock', description: 'The clerk lists bins.' }, { name: 'fileStock', description: 'The clerk files a bin.' }],
-        candidates: [{ route: ROUTES[0], usecases: ['browseStock'] }, { route: ROUTES[1], usecases: ['fileStock'] }],
-      })
+      ? answered(step, 'writeBusinessCases', listAnswer)
       : answered(step, 'writeStageUsecase', {
         input: [{ name: 'code', type: 'string', required: true }],
         output: `export interface ${job.unit}Output {\n  ok: boolean;\n}`,
@@ -314,12 +323,15 @@ async function release(files: Files, prose?: string): Promise<{ asked: string[][
   const before = layer(files);
   const asked: string[][] = [];
   let traces = '';
-  for (let turn = 0; turn < 3; turn += 1) {
+  for (let turn = 0; turn < 5; turn += 1) {
     const ran = await run('/stage newRelease', prose);
     traces += `${ran.trace}\n`;
+    // Done comes only after the last body: a turn that asked the model is never the done one.
+    if (ran.asked.length) assert.match(ran.trace, /newRelease: repeat$/u, ran.trace);
     if (ran.asked.length) asked.push(ran.asked);
     if (ran.trace.includes('newRelease: done')) break;
   }
+  assert.match(traces, /newRelease: done\n$/u, traces);
   await run('/stage 5');
   await run('/stage 6');
   assert.deepEqual(live(files).filter(path => path.startsWith(`${AGENT}/`)), [], traces);
@@ -439,4 +451,163 @@ test('d1_553 s2: a route with no prose goes back with no task, and its case is r
     `${page.slice(0, page.indexOf('= {') + 2)}${JSON.stringify(def, null, 2)} as const;\n`);
   const result = await release(files);
   assert.deepEqual(result.asked, [[ROUTES[1]], ['fileStock']]);
+});
+
+interface AddedRoute {
+  page: string;
+  action: string;
+  kind: 'qry' | 'cmd';
+}
+
+const COUNT: AddedRoute = { page: 'bins', action: 'countBins', kind: 'qry' };
+const LABEL: AddedRoute = { page: 'bins', action: 'labelBin', kind: 'cmd' };
+const OPEN: AddedRoute = { page: 'crates', action: 'openCrate', kind: 'qry' };
+const idOf = (route: AddedRoute): string => `${MODULE}.${route.page}.${route.action}`;
+const caseFile = (name: string): string => `layer_2_application/usecases/${name}.defs.ts`;
+
+function routeText(route: AddedRoute): string {
+  const cmd = route.kind === 'cmd';
+  return `  /**
+   * Purpose: ${route.action}.
+   * Input: The code.
+   * Processing: By the code.
+   * Output: Whether it finished.
+   */
+  '${idOf(route)}': {
+    kind: '${route.kind}';${cmd ? "\n    writes: 'Bin.create';" : ''}
+    input: { code: string };
+    output: { ok: boolean };
+    rules: ['codeUnique'];
+    access: { actors: ['clerk']; grants: ['${cmd ? 'keep' : 'see'}']; scope: 'organization' };
+  };
+`;
+}
+
+/** The contracts, the approved operations and the tasks of the module after the L2 added or dropped routes. */
+function plan(files: Files, added: readonly AddedRoute[], tasks: ReadonlyArray<[AddedRoute, 'create' | 'remove']>, drop: readonly string[] = []): void {
+  const bins = added.filter(route => route.page === 'bins');
+  const kept = drop.includes('saveBin') ? CONTRACT.slice(0, CONTRACT.indexOf('  /**\n   * Purpose: Save a bin.')) + '}\n' : CONTRACT;
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'bins', extension: '.defs.ts' }, `${kept.slice(0, kept.lastIndexOf('}'))}${bins.map(routeText).join('')}}\n`);
+  for (const route of added.filter(item => item.page !== 'bins')) {
+    seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: route.page, extension: '.defs.ts' },
+      `/// <mls fileReference="_${PROJECT}_/l2/${MODULE}/web/contracts/${route.page}.defs.ts" enhancement="_blank"/>\n\nexport interface CratesContracts {\n${routeText(route)}}\n`);
+  }
+  const operations = [
+    ...OPERATIONS.filter(item => !drop.includes(item.operationId.split('.').pop()!)),
+    ...added.map(route => operation(`web.${route.page}.${route.action}`, route.kind === 'qry' ? 'see' : 'do', route.kind === 'cmd' ? ['Bin'] : [])),
+  ];
+  seedRootJson(files, 'backend', { schemaVersion: '2026-12-23-backend-v2', moduleName: MODULE, operations, tables: [{ entity: 'Bin' }] });
+  seedRootJson(files, 'tobe_backend', {
+    schemaVersion: '2026-12-23-tobe-v1', moduleName: MODULE, notes: [],
+    tasks: tasks.map(([route, task]) => ({ item: `operation:web.${route.page}.${route.action}`, do: task, why: 'the L4 changed' })),
+  });
+}
+
+/** The candidates each page def records, by route. */
+function served(files: Files): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [path, text] of layer(files)) {
+    if (!path.startsWith('layer_1_external/http_controllers/') || !path.endsWith('.defs.ts')) continue;
+    const def = JSON.parse(text.slice(text.indexOf('= {') + 2, text.lastIndexOf(' as const'))) as { routes: Array<{ route: string; usecases: string[] }> };
+    for (const row of def.routes) out[row.route.slice(MODULE.length + 1)] = row.usecases;
+  }
+  return out;
+}
+
+/** An answer that also moves the candidates of the old routes: only the rows of the new routes and their new cases may enter. */
+function listFor(rows: ReadonlyArray<[AddedRoute, string]>, create: readonly string[] = []): void {
+  listAnswer = {
+    create: [...create, 'straySweep'].map(name => ({ name, description: `The clerk does ${name}.` })),
+    candidates: [
+      { route: ROUTES[0], usecases: ['straySweep'] }, { route: ROUTES[1], usecases: ['browseStock'] },
+      ...rows.map(([route, name]) => ({ route: idOf(route), usecases: [name] })),
+    ],
+  };
+}
+
+function seedTs(files: Files, path: string): void {
+  const [folder, shortName] = [path.slice(0, path.lastIndexOf('/')), path.slice(path.lastIndexOf('/') + 1, -'.defs.ts'.length)];
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/${folder}`, shortName, extension: '.ts' }, `code of ${shortName}`);
+}
+
+const OLD = { 'bins.listBins': ['browseStock'], 'bins.saveBin': ['fileStock'] };
+
+test('d1_553 s3: a new operation that takes an existing case asks the list once and keeps every other candidate', async () => {
+  const files = await finishedModule();
+  plan(files, [COUNT], [[COUNT, 'create']]);
+  listFor([[COUNT, 'browseStock']]);
+  const before = layer(files);
+  const result = await release(files);
+  assert.deepEqual(result.asked, [[idOf(COUNT)], ['list'], ['browseStock']]);
+  assert.deepEqual(served(files), { ...OLD, 'bins.countBins': ['browseStock'] });
+  assert.equal(layer(files).get(caseFile('fileStock')), before.get(caseFile('fileStock')));
+  assert.ok(!layer(files).has(caseFile('straySweep')), result.traces);
+});
+
+test('d1_553 s3: a new operation that asks a new case writes it and no other', async () => {
+  const files = await finishedModule();
+  plan(files, [LABEL], [[LABEL, 'create']]);
+  listFor([[LABEL, 'labelStock']], ['labelStock']);
+  const before = layer(files);
+  const result = await release(files);
+  assert.deepEqual(result.asked, [[idOf(LABEL)], ['list'], ['labelStock']]);
+  assert.deepEqual(served(files), { ...OLD, 'bins.labelBin': ['labelStock'] });
+  assert.ok(layer(files).has(caseFile('labelStock')), result.traces);
+  assert.ok(!layer(files).has(caseFile('straySweep')), result.traces);
+  for (const name of ['browseStock', 'fileStock']) assert.equal(layer(files).get(caseFile(name)), before.get(caseFile(name)), name);
+});
+
+test('d1_553 s3: a retired route keeps the case that serves another and takes the one that serves no other, with its .ts', async () => {
+  const files = await finishedModule();
+  plan(files, [COUNT], [[COUNT, 'create']]);
+  listFor([[COUNT, 'browseStock']]);
+  await release(files);
+  seedTs(files, caseFile('browseStock'));
+
+  // The case of the retired route serves another one: it stays, byte for byte.
+  plan(files, [], [[COUNT, 'remove']]);
+  const shared = await release(files);
+  assert.deepEqual(shared.asked, []);
+  assert.deepEqual(shared.changed, ['layer_1_external/http_controllers/bins.defs.ts'], shared.traces);
+  assert.deepEqual(served(files), OLD);
+
+  plan(files, [], [[{ page: 'bins', action: 'saveBin', kind: 'cmd' }, 'remove']], ['saveBin']);
+  const alone = await release(files);
+  assert.deepEqual(alone.asked, []);
+  assert.deepEqual(served(files), { 'bins.listBins': ['browseStock'] });
+  assert.deepEqual(alone.changed.filter(path => path.includes('usecases/')), [caseFile('fileStock'), 'layer_2_application/usecases/fileStock.ts']);
+  assert.ok(!layer(files).has(caseFile('fileStock')) && !layer(files).has('layer_2_application/usecases/fileStock.ts'), alone.traces);
+  assert.match(alone.traces, /Removed use case\(s\): fileStock; page\(s\): none\./u);
+});
+
+test('d1_553 s3: a page left with no route leaves with its .ts, and the case only it served', async () => {
+  const files = await finishedModule();
+  plan(files, [OPEN], [[OPEN, 'create']]);
+  listFor([[OPEN, 'peekCrate']], ['peekCrate']);
+  const added = await release(files);
+  assert.deepEqual(added.asked, [[idOf(OPEN)], ['list'], ['peekCrate']]);
+  const page = 'layer_1_external/http_controllers/crates.defs.ts';
+  seedTs(files, page);
+  seedTs(files, caseFile('peekCrate'));
+
+  files[fileKey({ project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'crates', extension: '.defs.ts' })]!.status = 'deleted';
+  plan(files, [], [[OPEN, 'remove']]);
+  const gone = await release(files);
+  assert.deepEqual(gone.asked, []);
+  assert.deepEqual([...layer(files).keys()].filter(path => /crates|peekCrate/u.test(path)), [], gone.traces);
+  assert.deepEqual(served(files), OLD);
+});
+
+test('d1_553: a renamed event still finds the case that publishes the old name, and only it', async () => {
+  const files = await finishedModule();
+  seed(files, { project: PROJECT, level: 4, folder: MODULE, shortName: 'integration', extension: '.defs.ts' }, OUTBOUND(['code'], 'binStored'));
+  seedTasks(files, ['operation:event.announceBin']);
+  const result = await release(files);
+  assert.deepEqual(result.asked, [['fileStock']]);
+  // The port index names the events of the L4, so it moves too, by code.
+  assert.deepEqual(result.changed, [
+    'layer_2_application/ports/Ports.defs.ts', 'layer_2_application/ports/Ports.ts',
+    'layer_2_application/usecases/fileStock.defs.ts', 'layer_2_application/usecases/fileStock.ts',
+  ]);
+  assert.match(layer(files).get(caseFile('fileStock')) ?? '', /"binStored"/u);
 });
