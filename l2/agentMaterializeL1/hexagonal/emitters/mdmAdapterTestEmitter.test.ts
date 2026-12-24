@@ -378,3 +378,14 @@ test('d1_474 s6e: locate.byTag of a role adapter is proved by listing the role r
   assert.equal(/locate_byTag/u.test(emitted.source), false);
 });
 
+test('locate_users seeds the login also when the module declares no login e-mail, and checks the e-mail only when it does', () => {
+  const entity = MDM[1];
+  const { built, port } = builtOf(entity);
+  const emit = (fields: typeof port.data.record.fields) => emitMdmAdapterTest({ adapter: built.adapter, fields, project: PROJECT }).source;
+  const without = emit(port.data.record.fields.filter(field => !field.name.endsWith('loginEmail')));
+  const block = without.split(/\ntest\(/u).find(item => item.startsWith(`"${entity}.locate_users`)) ?? '';
+  assert.match(block, /await seedLogin\(withRole, 'driver'\);/u);
+  assert.equal(block.includes('const email'), false);
+  assert.equal(block.includes('assert.equal(readMapped'), false);
+  assert.match(emit(port.data.record.fields), /const email = await seedLogin\(withRole, 'driver'\);/u);
+});

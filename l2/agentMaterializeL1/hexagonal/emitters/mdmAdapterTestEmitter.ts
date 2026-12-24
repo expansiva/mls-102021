@@ -453,7 +453,8 @@ function locateUsersTest(title: string, fn: AdapterFunction, ctx: RenderCtx): st
   return `test(${JSON.stringify(`${title} lists the row that carries the role`)}, { skip: !optedIn && skipReason }, async () => {
   const withRole = await seedWithRole(${JSON.stringify(ctx.subtype)}, ${JSON.stringify(ctx.roleTag)}, 'user-one', false);
   await seedBare(${JSON.stringify(ctx.subtype)}, 'user-two');
-  ${login ? `const email = await seedLogin(withRole, 'driver');` : ''}
+  // The platform lists as users only who has a login.
+  ${login ? 'const email = ' : ''}await seedLogin(withRole, 'driver');
   const page = await adapter.${fn.function}(${statusAllArgs(fn)});
   const ids = page.items.map((row: { id: string }) => row.id);
   assert.equal(ids.includes(withRole), true);
