@@ -24,7 +24,7 @@ arquivo órfão.
 | o `.ts` ao lado de cada def de porta, tabela e domínio | texto emitido por código | o runtime; as rotas e os casos de uso importam o que precisam |
 | o `.ts` do adaptador e o corpo do caso de uso e da rota | cabeça por código, corpo pelo modelo, juntados por código | a montagem, as rotas, o runtime |
 | `l1/<m>/layer_1_external/assembly.ts` | raiz de composição | o runtime; `usecaseDts` exige o arquivo antes das rotas |
-| `l1/<m>/pipeline/agentMaterializeL1/<camada>/<unidade>.json` | recibo da unidade | este agente (reuso) e o hash do smoke |
+| `l1/<m>/pipeline/agentMaterializeL1/<camada>/<unidade>.json` | recibo da unidade (sai com a pasta quando o módulo termina inteiro) | este agente (reuso) e o hash do smoke |
 | `l1/<m>/pipeline/agentMaterializeL1/report.json` | `partial` ou `complete`, com a contagem de casos de uso e de rotas no disco | quem roda o procedimento; `{"report":true}` só reescreve este arquivo |
 | `l1/<m>/pipeline/agentMaterializeL1/registration.json` | como o registro no `l5` terminou | o finalize |
 | `l5/project.json` (a parte de backend do módulo) | controllers, tabelas, montagem | o runtime |
@@ -118,6 +118,20 @@ arquivo órfão.
   saíram:** o relatório pode dizer gerado com `COMPILE_UNAVAILABLE_L1`, e o smoke é que conta as rotas
   executadas.
 
+- **Terminou inteiro, a pasta sai** (d1_555, `steps/finalize80/agentM12Finalize.ts`, `closeRun`) — a rodada cobriu o
+  módulo (sem `target`, `scope` vazio ou igual ao módulo), o relatório é `complete` e a contagem não tem caso de uso nem
+  rota não gerados. Então o finalize (ou o `{"report":true}`) apaga tudo sob `l1/<m>/pipeline/agentMaterializeL1/`, o
+  `report.json` por último, e as pastas vazias onde o programa sabe remover. O resumo do relatório vai no resultado da
+  tarefa. Senão nada se apaga, e a linha `Run folder kept:` diz o que segurou. O `improve.defs.ts` e o caderno não saem.
+  A sequência não muda: materializar (`partial`, falta a fumaça), `smokeCli --write`, `{"report":true}` (`complete`, a
+  pasta sai).
+- **Repetir um módulo terminado** — pedido por `scope`, sem `target`, `force`, `only`, `onlyUnits` nem `refresh`, sem a
+  pasta e com todo def com o seu `.ts` (fora o `integration/outbound`), mais `refusalMessages.ts` e `seeds.ts` onde o
+  módulo os pede: responde `nothing to do: <m> is finished` e não grava nada.
+- **Sem a fumaça anterior** — `lastCleanSmokeCommit` (`testing/smoke/smokeWrite.ts`) acha a fumaça anterior pelo histórico
+  do git do `smoke.json`. Com o arquivo fora do módulo, a comparação com a rodada anterior deixa de existir, e a fumaça
+  vale só pelo que ela mesma confere.
+
 ## 3. Passos
 
 | passo | o que decide | código ou modelo |
@@ -132,7 +146,7 @@ arquivo órfão.
 | `usecaseDts` (agente em `hexagonal/steps/usecases08`) | o `.d.ts` dos casos de uso, depois da montagem e antes da rota | código |
 | `routes10` (`hexagonal/steps/routes10`) | uma rota por chamada, junta na página; caso de uso ausente vira rota declarada e não gerada; com `refresh`, junta a página de novo dos corpos guardados, sem chamada | código junta; **modelo** escreve o corpo |
 | `register70` (`steps/register70`) | registra o módulo no `l5`, ou diz que a página importa arquivo ausente | código |
-| `finalize80` (`steps/finalize80`) | escreve o `report.json`; com `target` de def ausente, tira o órfão | código |
+| `finalize80` (`steps/finalize80`) | escreve o `report.json`; módulo que terminou inteiro perde a pasta do agente; com `target` de def ausente, tira o órfão | código |
 
 A conferência da entrada sai por código (d1_548): `hexagonal/emitters/routeInputSchema.ts` faz, do `input` do
 contrato L2, o esquema de cada rota; a página o guarda numa constante e chama `checkRouteInput` (`_102034_`,

@@ -27,7 +27,7 @@ import { loadRoutes } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/rout
 import { orphanOfTarget, type M12Orphan } from '/_102021_/l2/agentMaterializeL1/helpers/m12Orphans.js';
 import { stampScope } from '/_102021_/l2/agentMaterializeL1/helpers/m12Stamp.js';
 import { pendingModelWork, pendingScope, pendingText } from '/_102021_/l2/agentMaterializeL1/helpers/m12Pending.js';
-import { reportScope } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
+import { finishedText, isFinishedModule, reportScope } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
 import { unitNeedsLlm } from '/_102021_/l2/agentMaterializeL1/helpers/m12Materialize.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/ports05/agentM12Ports.js';
 import '/_102021_/l2/agentMaterializeL1/hexagonal/steps/l1adapters06/agentM12L1Adapters.js';
@@ -187,6 +187,10 @@ async function beforePromptImplicit(agent: IAgentMeta, context: mls.msg.Executio
   const request: M12Request = { scope: invocation.scope, target: invocation.target, force: invocation.force, ...(invocation.scratch === undefined ? {} : { scratch: invocation.scratch }), ...(invocation.asserted ? { asserted: true } : {}), ...(invocation.onlyFunction ? { onlyFunction: invocation.onlyFunction } : {}), ...(invocation.onlyAdapters?.length ? { onlyAdapters: invocation.onlyAdapters } : {}), ...(invocation.onlyUnits?.length ? { onlyUnits: invocation.onlyUnits } : {}), ...(invocation.maxCost !== undefined ? { maxCost: invocation.maxCost } : {}), ...(invocation.calls !== undefined ? { calls: invocation.calls } : {}), ...(invocation.lost !== undefined ? { lost: invocation.lost } : {}), ...(invocation.refresh ? { refresh: true } : {}), ...(invocation.dry ? { dry: true } : {}) };
   const plan = await planModules(invocation.project, request);
   if (plan.refusal) return statusOnly(plan.refusal);
+  // d1_555: asking again for a finished module, by scope and with nothing to reopen, plans no step and writes nothing.
+  const plainScope = request.scope && !request.target && !request.force && !request.refresh && !request.onlyFunction && !request.onlyUnits && !request.onlyAdapters;
+  const [only] = plan.modules;
+  if (plainScope && only && !only.problems.length && await isFinishedModule(invocation.project, only.module)) return statusOnly(finishedText(only.module));
   if (request.dry) {
     const outside = [...new Set(plan.modules.flatMap(item => item.layers.filter(layer => !HEX_DRY_LAYERS.has(layer))))];
     if (outside.length) return statusOnly(`dry with refresh covers only the hexagonal layers: ${outside.join(', ')}`);

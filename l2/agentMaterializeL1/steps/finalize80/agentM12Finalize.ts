@@ -1,6 +1,7 @@
 /// <mls fileReference="_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.ts" enhancement="_blank"/>
 
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
+import { deleteFile } from '/_102027_/l2/libStor.js';
 import { M12_FINALIZE_AGENT_NAME, M12_LAYERS, clip, errorText, parseM12StepInvocation, type M12Layer, type M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, m12Result, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
 import { M12_UNIT_STATUS_VERSION, readJsonOptional, readOptional, readUnitStatus, storExists, writeJson, type M12UnitState, type M12UnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
@@ -292,6 +293,47 @@ function runFiles(project: number, moduleName: string): M12StorEntry[] {
 
 export const finishedText = (moduleName: string): string => `nothing to do: ${moduleName} is finished`;
 
+/** What keeps the run folder: the run covered part of the module, the report is not `complete`, or a use case or route was not generated. */
+function heldBy(run: M12RunArgs, report: M12Report): string[] {
+  const held: string[] = [];
+  if (!registersModule(run, report.moduleName)) held.push('the run did not cover the whole module');
+  if (report.status !== 'complete') held.push(`the report is ${report.status}`);
+  if (report.coverage?.usecases.notGenerated) held.push(`${report.coverage.usecases.notGenerated} use case(s) not generated`);
+  if (report.coverage?.routes.notGenerated) held.push(`${report.coverage.routes.notGenerated} route(s) not generated`);
+  return held;
+}
+
+/**
+ * d1_555: a module that finished whole loses this agent's run folder, `report.json` last so that a fall in the middle can be resumed, then the empty
+ * folders where the host can. The notebook at the root of the module is outside it. Otherwise nothing is deleted. One line that says which.
+ */
+export async function closeRun(run: M12RunArgs, report: M12Report): Promise<string> {
+  const held = heldBy(run, report);
+  if (held.length) return `Run folder kept: ${held.join('; ')}.`;
+  const last = reportFile(run.project, report.moduleName);
+  const isReport = (file: M12StorEntry): boolean => file.folder === last.folder && file.shortName === last.shortName && file.extension === last.extension;
+  const files = runFiles(run.project, report.moduleName).sort((left, right) => Number(isReport(left)) - Number(isReport(right)));
+  for (const file of files) await deleteFile(file as unknown as mls.stor.IFileInfo);
+  return `Run folder removed: ${files.length} file(s). ${await removeEmptyFolders(run.project, report.moduleName)}`;
+}
+
+/** The host keeps a folder that still holds a file and returns those files; `pipeline/` stays while another folder or file is in it. */
+async function removeEmptyFolders(project: number, moduleName: string): Promise<string> {
+  const { hostRemoveDir } = await import('/_102035_/l2/solution/fs.js');
+  const removeDir = hostRemoveDir();
+  if (!removeDir) return 'Folders not removed (this program cannot remove folders).';
+  const lines: string[] = [];
+  for (const folder of [runFolder(moduleName), `${moduleName}/pipeline`]) {
+    const held = await removeDir(project, 1, folder);
+    if (held.length) {
+      lines.push(`Folder ${folder}/ kept, it holds: ${held.join(', ')}.`);
+      break;
+    }
+    lines.push(`Folder ${folder}/ removed.`);
+  }
+  return lines.join(' ');
+}
+
 /** The report of one module from the receipts that exist (`finalize80` and `{"report":true}`): reads, never generates. */
 export async function writeModuleReport(run: M12RunArgs, selected: readonly M12Unit[], problems: Array<{ defRef: string; code: string; detail: string }>): Promise<{ report: M12Report }> {
   const { project, module: moduleName } = run;
@@ -332,7 +374,7 @@ export async function reportScope(project: number, scope: string): Promise<strin
       continue;
     }
     const { report } = await writeModuleReport(run, selected, problems);
-    lines.push('', `## ${moduleName}: ${report.status}`, summarizeM12Report(report));
+    lines.push('', `## ${moduleName}: ${report.status}`, await closeRun(run, report), summarizeM12Report(report));
   }
   return lines.join('\n');
 }
@@ -353,7 +395,8 @@ async function beforePromptStep(_agent: IAgentMeta, context: mls.msg.ExecutionCo
       ];
     }
     const { report } = await writeModuleReport(run, selected, problems);
-    const summary = clip(summarizeM12Report(report), 6000);
+    const cleanup = await closeRun(run, report);
+    const summary = clip(`${cleanup}\n${summarizeM12Report(report)}`, 6000);
     return [
       addM12Step(context, parentStep.stepId, m12Result('Materialization report', summary, 'finalize80-report')),
       updateM12Status(context, parentStep, step, hookSequential, 'completed', `Report: ${report.status}`),
