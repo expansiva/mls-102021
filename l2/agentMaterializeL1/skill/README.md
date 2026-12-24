@@ -107,6 +107,7 @@ arquivo órfão.
   rodada devolve a recusa e não abre passo. Com `target`, não recusa por essa regra.
 - **Smoke, `report.json`, `partial` × `complete`** — o relatório é `complete` só quando não há unidade
   aberta (lacuna declarada não abre), não falta recibo, não há def fora do plano e o smoke está ok.
+  Unidade sem recibo e com o `.ts` no lugar conta como `reused`; sem recibo e sem `.ts` é recibo que falta.
   Sem `smoke.json` válido: `partial` e `SMOKE_PENDING`. Hash dos recibos e dos contratos diferente do que
   o smoke correu: `SMOKE_STALE`. Caso que bloqueia: `SMOKE_BLOCKED` (5xx ou 501, exceção, saída fora do
   tipo, diferença contra o último smoke limpo, zero rotas executadas quando havia rota planejada). Recusa
@@ -177,7 +178,8 @@ proibida responde e não executa.
   rota já aceita nem tabela de seed já coberta: `routeWork` e `seedWork` não recebem `force`. A rota
   reabre pelo `onlyUnits`. Domínio, porta e tabela de etapa ignoram `force` no `placeByCode`.
 - `{"report":true,"scope":"<m>"}` — só reescreve o relatório. Não gera. A contagem de rotas e de casos de
-  uso está nesse arquivo.
+  uso está nesse arquivo. Num módulo terminado e limpo (sem `pipeline/agentMaterializeL1` e com todo `.ts`
+  no lugar), responde `nothing to do: <m> is finished` e não grava.
 - `{"scope":"<m>","dry":true}` — lista e não grava. Sozinho conta só as funções de adaptador
   (`helpers/m12Pending.ts`): não conta caso de uso, rota nem seed. Com `refresh`, recusa o módulo que
   tenha domínio ou rotas (`agentMaterializeL1.ts`), isto é, o módulo completo da forma nova.

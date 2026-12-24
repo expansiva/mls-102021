@@ -3,16 +3,18 @@
 import type { IAgentAsync, IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { M12_FINALIZE_AGENT_NAME, M12_LAYERS, clip, errorText, parseM12StepInvocation, type M12Layer, type M12RunArgs } from '/_102021_/l2/agentMaterializeL1/helpers/m12Core.js';
 import { addM12Step, m12Result, updateM12Status } from '/_102021_/l2/agentMaterializeL1/helpers/m12Intents.js';
-import { readJsonOptional, readOptional, readUnitStatus, writeJson, type M12UnitState, type M12UnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
+import { M12_UNIT_STATUS_VERSION, readJsonOptional, readOptional, readUnitStatus, storExists, writeJson, type M12UnitState, type M12UnitStatus } from '/_102021_/l2/agentMaterializeL1/helpers/m12Io.js';
 import { orphanOfTarget, removeOrphan } from '/_102021_/l2/agentMaterializeL1/helpers/m12Orphans.js';
-import { registrationFile, reportFile, seedDropsFile, smokeFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
+import { registrationFile, reportFile, runFolder, seedDropsFile, smokeFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
 import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
-import { registersModule, requestModules, storEntries, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
+import { moduleDefEntries, registersModule, requestModules, storEntries, type M12StorEntry, type M12Unit } from '/_102021_/l2/agentMaterializeL1/helpers/m12Units.js';
 import { smokeInputsHash, smokeState, type M12SmokeState, type SmokeFile } from '/_102021_/l2/agentMaterializeL1/helpers/m12Smoke.js';
 import { arrivalPendingText, type D1PendingArrival } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Contracts.js';
 import { readD1Input } from '/_102021_/l2/helpers/l1Defs/d1Legacy/input20Io.js';
 import type { EndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/runEndpoints.js';
 import { storEndpointsIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/storIo.js';
+import { hasV3Usecase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/assemblyFacts.js';
+import { refusalFileRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/refusals09/refusalTexts.js';
 import { loadRoutes } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/routes10/loop.js';
 import { loadUsecaseDefs, usecaseFileRef } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/loopUsecases.js';
 import { isStageUsecase } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/usecases08/usecasePackage.js';
@@ -255,18 +257,54 @@ export async function readSmokeState(project: number, moduleName: string): Promi
   return smokeState(file, await smokeInputsHash(receipts, contracts));
 }
 
+function keptWithoutReceipt(unit: M12Unit): M12UnitStatus {
+  return {
+    schemaVersion: M12_UNIT_STATUS_VERSION, layer: unit.layer, unitId: unit.unitId, defRef: unit.defRef, status: 'reused',
+    code: '', attempt: 0, diagnostic: '', inputHash: '', outputs: {}, updatedAt: '',
+  };
+}
+
+/**
+ * d1_555: the module is finished and clean: nothing of this agent's run folder is left, every def has its `.ts` (`integration/outbound` has none),
+ * and the two files without a def are there when the module asks for them (refusal texts, seeds). Reads the stor, writes nothing.
+ */
+export async function isFinishedModule(project: number, moduleName: string): Promise<boolean> {
+  const entries = storEntries();
+  if (runFiles(project, moduleName).length) return false;
+  const defs = moduleDefEntries(project, moduleName, entries);
+  if (!defs.length) return false;
+  const unwritten = defs.some(def => !(def.folder === `${moduleName}/layer_1_external/integration` && def.shortName === 'outbound')
+    && !storExists({ project, level: 1, folder: def.folder, shortName: def.shortName, extension: '.ts' }));
+  if (unwritten) return false;
+  const persistence = `${moduleName}/layer_1_external/persistence`;
+  if (defs.some(def => def.folder === persistence && def.shortName.endsWith('Table'))
+    && !storExists({ project, level: 1, folder: persistence, shortName: 'seeds', extension: '.ts' })) return false;
+  const io = storEndpointsIo(project);
+  return !await hasV3Usecase(io, moduleName) || await io.read(refusalFileRef(moduleName)) !== null;
+}
+
+/** Live files of this agent's run folder of one module. */
+function runFiles(project: number, moduleName: string): M12StorEntry[] {
+  const folder = runFolder(moduleName);
+  return storEntries().filter(file => file.project === project && file.level === 1 && file.status !== 'deleted'
+    && (file.folder === folder || file.folder.startsWith(`${folder}/`)));
+}
+
+export const finishedText = (moduleName: string): string => `nothing to do: ${moduleName} is finished`;
+
 /** The report of one module from the receipts that exist (`finalize80` and `{"report":true}`): reads, never generates. */
 export async function writeModuleReport(run: M12RunArgs, selected: readonly M12Unit[], problems: Array<{ defRef: string; code: string; detail: string }>): Promise<{ report: M12Report }> {
   const { project, module: moduleName } = run;
   const units: M12UnitStatus[] = [];
   const missing: string[] = [];
-  const read = async (layer: M12Layer, unitId: string): Promise<void> => {
-    const status = await readUnitStatus(project, moduleName, layer, unitId);
-    if (status) units.push(status);
-    else missing.push(`${layer}/${unitId}`);
-  };
   // Only the units this run selected: a dependency from an earlier run is not reported again.
-  for (const unit of selected) await read(unit.layer, unit.unitId);
+  for (const unit of selected) {
+    const status = await readUnitStatus(project, moduleName, unit.layer, unit.unitId);
+    if (status) units.push(status);
+    // d1_555: a finished module keeps no receipts. The `.ts` in place is what says the unit is there.
+    else if (storExists(unit.output)) units.push(keptWithoutReceipt(unit));
+    else missing.push(`${unit.layer}/${unit.unitId}`);
+  }
   const registration = registersModule(run, moduleName)
     ? await readJsonOptional<{ action: string; detail: string }>(registrationFile(project, moduleName))
     : null;
@@ -288,6 +326,11 @@ export async function reportScope(project: number, scope: string): Promise<strin
   for (const moduleName of found.modules) {
     const run: M12RunArgs = { project, module: moduleName, scope, target: '', force: false };
     const { selected, problems } = await loadRun(run);
+    // d1_555: a finished module with no new smoke has nothing to report, and writing one would bring the run folder back.
+    if (!problems.length && await isFinishedModule(project, moduleName)) {
+      lines.push('', finishedText(moduleName));
+      continue;
+    }
     const { report } = await writeModuleReport(run, selected, problems);
     lines.push('', `## ${moduleName}: ${report.status}`, summarizeM12Report(report));
   }

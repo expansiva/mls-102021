@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { memoryIo } from '/_102021_/l2/agentMaterializeL1/hexagonal/steps/endpoints07/libraryFixture.js';
-import { applyHexCoverage, buildM12Report, hexCoverage, summarizeM12Report } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
+import { applyHexCoverage, buildM12Report, hexCoverage, reportScope, summarizeM12Report, writeModuleReport } from '/_102021_/l2/agentMaterializeL1/steps/finalize80/agentM12Finalize.js';
+import { loadRun } from '/_102021_/l2/agentMaterializeL1/helpers/m12Phase.js';
+import type { M12FileInfo } from '/_102021_/l2/agentMaterializeL1/helpers/m12Names.js';
+import { M1_DEFINITION_SCHEMA, renderDefinition } from '/_102021_/l2/helpers/l1Defs/definition.js';
 
 const MODULE = 'desk';
 
@@ -71,4 +74,82 @@ void test('d1_508 s3: a route is generated, declared by the model, notGenerated,
   const report = buildM12Report(1, MODULE, [], [], [], null);
   applyHexCoverage(report, coverage);
   assert.match(summarizeM12Report(report), /Coverage: routes 4 = 1 \+ 1 \+ 1 \+ absent 1/);
+});
+
+const PROJECT = 1;
+const PORTS = `${MODULE}/layer_2_application/ports`;
+const RECEIPTS = `${MODULE}/pipeline/agentMaterializeL1/ports`;
+
+interface FakeFile extends M12FileInfo { status: string; content: string; getContent(): Promise<string>; getValueInfo(): Promise<{ content: string }> }
+const keyOf = (info: M12FileInfo): string => `${info.project}_${info.level}_${info.folder}/${info.shortName}${info.extension}`;
+
+function add(files: Record<string, FakeFile>, folder: string, shortName: string, extension: string, content: string): void {
+  const stored: FakeFile = { project: PROJECT, level: 1, folder, shortName, extension, status: 'changed', content, getContent: async () => stored.content, getValueInfo: async () => ({ content: stored.content }) };
+  files[keyOf(stored)] = stored;
+}
+
+function portDef(artifactId: string): string {
+  const rendered = renderDefinition({
+    schemaVersion: M1_DEFINITION_SCHEMA, artifactType: 'l1Port', artifactId, moduleName: MODULE, status: 'pending', dependencies: [],
+    data: {
+      generatedBy: 'agentDefsL1', entityId: artifactId.replace(/Port$/u, ''), family: 'tdm', entityType: 'tdm', source: `l4/${MODULE}/ontology/Row.defs.ts`,
+      record: { fields: [{ name: 'id', type: 'string', required: true }] }, functions: [], notImplemented: [],
+    },
+  } as never, `_${PROJECT}_/l1/${PORTS}/${artifactId}.defs.ts`);
+  assert.ok('source' in rendered, JSON.stringify(rendered));
+  return rendered.source;
+}
+
+/** A module of two ports, in an in-memory stor. */
+function install(): Record<string, FakeFile> {
+  const files: Record<string, FakeFile> = {};
+  for (const id of ['OnePort', 'TwoPort']) add(files, PORTS, id, '.defs.ts', portDef(id));
+  (globalThis as { mls: unknown }).mls = {
+    actualProject: PROJECT,
+    stor: {
+      files,
+      getKeyToFile: keyOf,
+      addOrUpdateFile: async (info: M12FileInfo) => { if (!files[keyOf(info)]) add(files, info.folder, info.shortName, info.extension, ''); return files[keyOf(info)]; },
+      localStor: { setContent: async (file: FakeFile, value: { content?: string | null }) => { file.content = value.content ?? ''; return true; } },
+      server: { loadProjectInfoIfNeeded: async () => undefined },
+    },
+  };
+  return files;
+}
+
+const receipt = (unitId: string): string => JSON.stringify({
+  schemaVersion: '2026-10-05-m12-unit-v1', layer: 'ports', unitId, defRef: `_${PROJECT}_/l1/${PORTS}/${unitId}.defs.ts`, status: 'done',
+  code: '', attempt: 1, diagnostic: '', inputHash: 'x', outputs: {}, updatedAt: 't',
+});
+
+const RUN = { project: PROJECT, module: MODULE, scope: MODULE, target: '', force: false };
+const reportOf = async () => (await writeModuleReport(RUN, (await loadRun(RUN)).selected, [])).report;
+
+void test('d1_555 s1: a unit with no receipt and its .ts in place is reused; without the .ts it is missing; a receipt decides', async () => {
+  const files = install();
+  add(files, PORTS, 'OnePort', '.ts', 'export interface OnePort {}\n');
+  const report = await reportOf();
+  assert.equal(report.counts.reused, 1);
+  assert.deepEqual(report.byLayer.ports, { reused: 1 });
+  assert.deepEqual(report.missing, ['ports/TwoPort']);
+
+  add(files, RECEIPTS, 'OnePort', '.json', receipt('OnePort'));
+  add(files, RECEIPTS, 'TwoPort', '.json', receipt('TwoPort'));
+  const withReceipts = await reportOf();
+  assert.equal(withReceipts.counts.done, 2);
+  assert.equal(withReceipts.counts.reused, 0);
+  assert.deepEqual(withReceipts.missing, []);
+});
+
+void test('d1_555 s1: report on a finished module says nothing to do and writes nothing', async () => {
+  const files = install();
+  add(files, PORTS, 'OnePort', '.ts', 'export interface OnePort {}\n');
+  add(files, PORTS, 'TwoPort', '.ts', 'export interface TwoPort {}\n');
+  const before = Object.keys(files).sort();
+  assert.match(await reportScope(PROJECT, MODULE), new RegExp(`nothing to do: ${MODULE} is finished`, 'u'));
+  assert.deepEqual(Object.keys(files).sort(), before);
+
+  delete files[keyOf({ project: PROJECT, level: 1, folder: PORTS, shortName: 'TwoPort', extension: '.ts' })];
+  assert.match(await reportScope(PROJECT, MODULE), /No status for: ports\/TwoPort/u);
+  assert.ok(files[keyOf({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentMaterializeL1`, shortName: 'report', extension: '.json' })]);
 });
