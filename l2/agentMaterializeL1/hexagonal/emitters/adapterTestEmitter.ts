@@ -51,7 +51,8 @@ export function emitAdapterTest(input: AdapterTestEmitInput): string {
     shape: richestObject(functions),
     // A date of the L4 is a TEXT column: it takes a date all the same.
     columns: new Map(input.table.data.columns.map((column, position) => [column.name, { sql: column.type === 'date' ? 'DATE' : columnPostgresType(column).sql, position }])),
-    keys: [input.table.data.primaryKey, ...input.table.data.uniqueKeys.map(key => key.columns)],
+    // A def read from disk is not type-checked: one that states no key has no unique column.
+    keys: [input.table.data.primaryKey ?? [], ...(input.table.data.uniqueKeys ?? []).map(key => key.columns)],
   };
   const body = functions.map(fn => renderTest(fn, entity, record, leaves, optional, values)).join('\n\n');
   const folder = adapterRelFolder(moduleName, input.folder);
