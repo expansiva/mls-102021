@@ -622,6 +622,9 @@ export function projectOutput(results: Record<string, unknown>, map: Readonly<Re
 export function pick(value: unknown, path: string): unknown {
   return value ?? path;
 }
+export function checkInput(params: unknown): unknown {
+  return params;
+}
 `;
 
 void test('d1_511 s4c: assembly helpers keep the signature and the JSDoc, and drop the code-written calls', () => {
@@ -631,6 +634,7 @@ void test('d1_511 s4c: assembly helpers keep the signature and the JSDoc, and dr
   assert.match(text, /export function pick\(value: unknown, path: string\): unknown/);
   assert.equal(text.includes('authorizeRoute'), false);
   assert.equal(text.includes('actorOf'), false);
+  assert.equal(text.includes('checkInput'), false);
   assert.equal(text.includes('stamped'), false);
   assert.equal(text.includes('MODULE'), false);
   const pack = routePackage({
@@ -647,6 +651,7 @@ void test('d1_511 s4c: assembly helpers keep the signature and the JSDoc, and dr
   const next = pack.indexOf('## Error category to status');
   assert.ok(section >= 0 && next > section);
   assert.match(pack.slice(section, next), /projectOutput\(results: Record<string, unknown>, map: Readonly<Record<string, string>>\)/);
+  assert.equal(pack.includes('checkInput'), false);
   const empty = routePackage({
     route: route('desk_readTicket', ['ReadTicket'], 'desk.readTicket'),
     page: 'desk',

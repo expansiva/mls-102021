@@ -44,7 +44,7 @@ export function kindOfDef(value: unknown): RouteKind {
   return 'read';
 }
 
-const SKIP_HELPERS = new Set(['authorizeRoute', 'actorOf']);
+const SKIP_HELPERS = new Set(['authorizeRoute', 'actorOf', 'checkInput']);
 
 /** JSDoc sitting immediately before `exportAt`, or empty. */
 function precedingJsdoc(source: string, exportAt: number): string {
@@ -87,7 +87,8 @@ function bodyBrace(source: string, exportAt: number): number {
 
 /**
  * JSDoc and signature of each exported function in `assembly.ts`, in file order.
- * The code writes `authorizeRoute` and `actorOf` itself, so they stay out. Bodies stay out.
+ * The code writes `authorizeRoute` and `actorOf` itself, so they stay out. `checkInput` stays out
+ * too: the generated page does not import it. Bodies stay out.
  * No file, or no callable helper, is `(none)`.
  */
 export function assemblyHelpers(source: string): string {
