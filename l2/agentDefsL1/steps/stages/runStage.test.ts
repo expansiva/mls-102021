@@ -1,10 +1,13 @@
 /// <mls fileReference="_102021_/l2/agentDefsL1/steps/stages/runStage.test.ts" enhancement="_blank"/>
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
+import { L4_DIFF_SCHEMA } from '/_102035_/l2/solution/poolPlan.js';
 import { bindStageRunner, sha256Hex, staleLaterStages, type StageRunRequest, type StagesDocument, type StageRecord } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 
 const PROJECT = 102099;
@@ -414,18 +417,20 @@ async function reopenDefRun(defFolder: string, kindStage: number, reopenAt: numb
   const folder = `${MODULE}/${defFolder}`;
   const notes: Record<number, string> = { 1: 'layer_3_domain/note.txt', 2: 'layer_2_application/ports/note.txt', 3: 'layer_1_external/http_controllers/note.txt', 4: 'layer_2_application/usecases/note.txt', 5: 'layer_1_external/persistence/note.txt', 6: 'layer_1_external/note.txt' };
   let pass = 0;
+  let held = false;
   const restore = [1, 2, 3, 4, 5, 6].map(n => bindStageRunner(n, async () => {
     const files = [{ path: notes[n], content: `note-${n}` }];
     if (n === kindStage) {
       pass += 1;
       files.push({ path: `${defFolder}/page.defs.ts`, content: pass === 1 ? 'def-v1' : second });
     }
-    return { files };
+    // A model step on the first stage 6 keeps `stages.json`, so the module can still be reopened (d1_551).
+    const hold = n === 6 && !held;
+    if (hold) held = true;
+    return { files, ...(hold ? { modelStep: { type: 'agent', stepId: 0, nextSteps: [] } as unknown as mls.msg.AIAgentStep } : {}) };
   }));
   try {
     assert.equal((await drive(`@@agentDefsL1 ${MODULE} /rebuild`)).status, 'completed');
-    // A use case left not generated keeps `stages.json` after stage 6, so the module can still be reopened (d1_551).
-    seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, '{"notGenerated":[{"name":"lend","reason":"no body"}]}');
     for (let n = 2; n <= 6; n += 1) assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage ${n}`)).status, 'completed');
     seed(host.files, { project: PROJECT, level: 1, folder, shortName: 'page', extension: '.ts' }, 'generated-from-v1');
     assert.equal((await drive(`@@agentDefsL1 ${MODULE} /stage ${reopenAt} reopen`)).status, 'completed');
@@ -508,8 +513,10 @@ test('d1_480 s2: a stopped unit resumes alone', async () => {
   });
   try {
     const first = await drive(`@@agentDefsL1 ${MODULE} /rebuild`);
-    assert.equal(first.status, 'completed');
+    // `/rebuild` goes to the end: a stage left incomplete ends the step as failed, with the way to go on.
+    assert.equal(first.status, 'failed');
     assert.match(first.text, /Pending units: beta/);
+    assert.match(first.text, /\/stage to continue/);
     assert.equal(stagesDoc(host.files).stages[0].complete, false);
     const alpha = host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_3_domain`, shortName: 'alpha', extension: '.txt' })];
     const second = await drive(`@@agentDefsL1 ${MODULE} /stage 1`);
@@ -949,12 +956,14 @@ test('d1_551 s2: without a notebook the empty pipeline folder leaves too', async
   }
 });
 
-test('d1_551 s2: a use case not generated keeps the agent folder', async () => {
+test('d1_566 s1: a use case not generated does not keep the agent folder, and the message names it', async () => {
   const host = installFinishHost({ notGenerated: true });
   try {
-    await stagesUpTo(6);
-    assert.deepEqual(agentFiles(host), ['route', 'stage4', 'stages']);
-    assert.deepEqual(host.deleted, []);
+    await stagesUpTo(5);
+    const run = await drive(`@@agentDefsL1 ${MODULE} /stage 6`);
+    assert.equal(run.status, 'completed');
+    assert.deepEqual(agentFiles(host), []);
+    assert.match(run.text, /\nNot generated: lend \(no body\)\./u);
   } finally {
     host.restore();
   }
@@ -1018,4 +1027,339 @@ test('d1_551 s2: without stages.json and without the assembly def the error stay
   const run = await drive(`@@agentDefsL1 ${MODULE} /stage 6`);
   assert.equal(run.status, 'failed');
   assert.match(run.text, /stages\.json is missing for library\. Run \/rebuild first\./u);
+});
+
+/** A module of one entity and one page of two routes: every stage runs with its own writer. */
+function seedModule(files: Record<string, StoredFile>): void {
+  const contract = `/// <mls fileReference="_${PROJECT}_/l2/${MODULE}/web/contracts/bins.defs.ts" enhancement="_blank"/>
+
+export interface BinRow { id: string; code: string }
+
+export interface BinsContracts {
+  /**
+   * Purpose: List bins.
+   * Input: The page and the code.
+   * Processing: Pages the rows.
+   * Output: The page of bins.
+   */
+  '${MODULE}.bins.listBins': {
+    kind: 'qry';
+    input: { page: number; pageSize: number; code: string };
+    output: { items: BinRow[]; page: number; pageSize: number; hasMore: boolean };
+    rules: ['codeUnique'];
+    access: { actors: ['clerk']; grants: ['see']; scope: 'organization' };
+  };
+  /**
+   * Purpose: Save a bin.
+   * Input: The code.
+   * Processing: Writes the code.
+   * Output: Whether the write finished.
+   */
+  '${MODULE}.bins.saveBin': {
+    kind: 'cmd';
+    writes: 'Bin.create';
+    input: { code: string };
+    output: { ok: boolean };
+    rules: ['codeUnique'];
+    access: { actors: ['clerk']; grants: ['keep']; scope: 'organization' };
+  };
+}
+`;
+  const l4Def = (folder: string, shortName: string, value: unknown): void => seed(files, { project: PROJECT, level: 4, folder, shortName, extension: '.defs.ts' }, `export const definition = ${JSON.stringify(value)} as const;\n`);
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'bins', extension: '.defs.ts' }, contract);
+  l4Def(`${MODULE}/ontology`, 'Bin', {
+    entityId: 'Bin', title: 'Bin', description: 'A bin', kind: 'record', class: 'Bin', roleTag: `${MODULE}.Bin`, rules: ['codeUnique'],
+    record: { fields: { id: { type: 'uuid', derived: true }, code: { type: 'string' } } }, capabilities: {},
+  });
+  l4Def(MODULE, 'rules', { rules: { codeUnique: 'The code is unique.' } });
+  const grant = (grantId: string): unknown => ({ grantId, actorRef: 'clerk', title: grantId, description: grantId, entityRefs: ['Bin'], dataScope: { mode: 'organization', description: 'All' }, disclosure: { mode: 'fullRecord', description: 'All' } });
+  l4Def(MODULE, 'access', { actors: [{ actorId: 'clerk', title: 'Clerk', description: 'A clerk', personEntity: '' }], grants: [grant('see'), grant('keep')] });
+  l4Def(MODULE, 'integration', { outbound: [] });
+  for (const [folder, shortName] of [['endpoints', 'promptStageEndpoint'], ['usecases', 'promptStageBusinessCases'], ['usecases', 'promptStageUsecaseBody']]) {
+    seed(files, { project: 102021, level: 2, folder: `agentDefsL1/steps/stages/${folder}`, shortName, extension: '.md' }, readFileSync(fileURLToPath(new URL(`./${folder}/${shortName}.md`, import.meta.url)), 'utf8'));
+  }
+}
+
+const LIST_BINS = `${MODULE}.bins.listBins`;
+const SAVE_BIN = `${MODULE}.bins.saveBin`;
+const NEEDS = { needs: ['From input.code, I need the code of the matching record.'] };
+const CASES = {
+  create: [{ name: 'findStock', description: 'The clerk lists the bins.' }, { name: 'keepStock', description: 'The clerk saves a bin.' }],
+  candidates: [{ route: LIST_BINS, usecases: ['findStock'] }, { route: SAVE_BIN, usecases: ['keepStock'] }],
+};
+
+/** The recorded answer of one unit: `list`, a route id or a use case name. */
+function recorded(unit: string): unknown {
+  if (unit === 'list') return CASES;
+  if (unit.includes('.')) return NEEDS;
+  return { input: [{ name: 'code', type: 'string', required: true }], output: `export interface ${unit}Output {\n  ok: boolean;\n}`, reads: [], writes: [], rules: [], access: [{ actor: 'clerk', how: 'The clerk comes from the context.' }], gaps: [], errors: [], notes: [] };
+}
+
+interface HostRun {
+  /** Units sent to the model, in order. */
+  asked: string[];
+  /** Every prompt the model got. */
+  sent: string[];
+  statuses: Array<{ planId: string; status: string; trace: string }>;
+  planted: mls.msg.AIAgentStep[];
+  last: { planId: string; status: string; trace: string };
+}
+
+/**
+ * The task of one command, through the agent hooks: each planted step in order, a fan-out one unit at a time, until a
+ * step fails, nothing is left, or `fallsAt` says the task died before that step ran.
+ */
+async function runTask(command: string, answer: (unit: string) => unknown = recorded, fallsAt: (planId: string) => boolean = () => false): Promise<HostRun> {
+  const agent = createAgent();
+  const ctx = context(command);
+  const root = ctx.task!.iaCompressed!.nextSteps![0] as mls.msg.AIAgentStep;
+  const run: HostRun = { asked: [], sent: [], statuses: [], planted: [], last: { planId: '', status: '', trace: '' } };
+  const queue = (await agent.beforePromptImplicit!(meta(), ctx, command)).filter((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  while (queue.length) {
+    const intent = queue.shift() as mls.msg.AgentIntentAddStep & { executionMode?: { args: string[] } };
+    const planId = intent.step.planning?.planId ?? '';
+    if (fallsAt(planId)) break;
+    const fan = intent.executionMode?.args;
+    for (const arg of fan ?? [undefined]) {
+      const step = { ...intent.step, ...(arg === undefined ? {} : { prompt: arg }) } as mls.msg.AIAgentStep;
+      const parent = arg === undefined ? root : intent.step as mls.msg.AIAgentStep;
+      let out = await agent.beforePromptStep!(meta(), ctx, parent, step, 1, arg);
+      if (out[0]?.type === 'prompt_ready') {
+        const ready = out[0] as mls.msg.AgentIntentPromptReady & { systemPrompt: string; humanPrompt: string; tools: Array<{ function: { name: string } }> };
+        const unit = arg ?? (JSON.parse(String(step.prompt)) as { unit: string }).unit;
+        run.asked.push(unit);
+        run.sent.push(`${ready.systemPrompt}\n${ready.humanPrompt}`);
+        step.interaction = { model: 'test', cost: 0.01, payload: [{ type: 'function', function: { name: ready.tools[0].function.name, arguments: answer(unit) } }] } as mls.msg.AIAgentStep['interaction'];
+        out = await agent.afterPromptStep!(meta(), ctx, parent, step, 2);
+      }
+      const done = out.findIndex(item => item.type === 'update-status');
+      out.forEach((item, index) => {
+        if (item.type !== 'add-step') return;
+        assert.ok(index < done, `${planId}: the next step goes in before this one completes`);
+        run.planted.push(item.step as mls.msg.AIAgentStep);
+        queue.push(item);
+      });
+      const status = out[done] as mls.msg.AgentIntentUpdateStatus;
+      run.last = { planId, status: status.status, trace: status.traceMsg ?? '' };
+      run.statuses.push(run.last);
+    }
+    if (run.last.status === 'failed') {
+      assert.deepEqual(queue.map(item => item.step.planning?.planId), [], 'a step that fails plants nothing');
+    }
+  }
+  return run;
+}
+
+/** Every file of the module under l1, with its content. */
+function moduleTree(files: Record<string, StoredFile>): Record<string, string> {
+  return Object.fromEntries(live(files).filter(file => file.level === 1).map(file => [`${file.folder}/${file.shortName}${file.extension}`, file.content]).sort());
+}
+
+/** The tree of a `/rebuild` with no fall. */
+async function referenceTree(): Promise<Record<string, string>> {
+  const host = installStudio();
+  seedModule(host.files);
+  await runTask(`@@agentDefsL1 ${MODULE} /rebuild`);
+  return moduleTree(host.files);
+}
+
+const EVERY_UNIT = [LIST_BINS, SAVE_BIN, 'list', 'findStock', 'keepStock'];
+
+test('d1_566 s3: /rebuild runs the six stages and the cleanup in one task', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const records: string[] = [];
+  const local = (globalThis as unknown as { mls: { stor: { localStor: { setContent: (file: StoredFile, value: { content?: string | null }) => Promise<boolean> } } } }).mls.stor.localStor;
+  const real = local.setContent;
+  local.setContent = async (file, value) => {
+    if (file.shortName === 'stages' && value.content) records.push(value.content);
+    return real(file, value);
+  };
+  const run = await runTask(`@@agentDefsL1 ${MODULE} /rebuild`);
+  assert.deepEqual(run.statuses.filter(item => item.status !== 'completed'), []);
+  assert.deepEqual(run.asked, EVERY_UNIT);
+  assert.match(run.last.trace, new RegExp(`The defs of ${MODULE} are finished\\. Removed: `, 'u'));
+  assert.match(run.last.trace, /Stage 6: 1 file\(s\)\./u);
+  const tree = Object.keys(moduleTree(host.files));
+  assert.deepEqual(tree.filter(path => path.includes('/pipeline/agentDefsL1/')), []);
+  assert.ok(tree.includes(`${MODULE}/layer_1_external/assembly.defs.ts`));
+  assert.ok(tree.includes(`${MODULE}/layer_2_application/usecases/keepStock.defs.ts`));
+  // The mark rides in the steps, not in the record or in what the model reads.
+  assert.deepEqual(run.planted.filter(step => (JSON.parse(String(step.prompt)) as { direct?: boolean }).direct !== true), []);
+  assert.ok(records.length > 0);
+  assert.equal(records.some(text => text.includes('direct')), false);
+  assert.equal(run.sent.some(text => /"direct"/u.test(text)), false);
+  const again = await runTask(`@@agentDefsL1 ${MODULE} /stage`);
+  assert.equal(again.last.trace, `nothing to do: the defs of ${MODULE} are finished; /rebuild starts over`);
+  assert.deepEqual([again.asked, again.planted], [[], []]);
+});
+
+test('d1_566 s3: /stage <m> continues from each of the six stages', async () => {
+  const reference = await referenceTree();
+  for (const stage of [1, 2, 3, 4, 5, 6]) {
+    const host = installStudio();
+    seedModule(host.files);
+    const restore = bindStageRunner(stage, async () => { throw new Error('fell'); });
+    const first = await runTask(`@@agentDefsL1 ${MODULE} /rebuild`);
+    restore();
+    assert.equal(first.last.status, 'failed', `stage ${stage}`);
+    assert.equal(first.last.trace, `fell\nRun @@agentDefsL1 ${MODULE} /stage to continue.`, `stage ${stage}`);
+    const second = await runTask(`@@agentDefsL1 ${MODULE} /stage`);
+    assert.deepEqual(second.statuses.filter(item => item.status !== 'completed'), [], `stage ${stage}`);
+    assert.deepEqual([...first.asked, ...second.asked], EVERY_UNIT, `stage ${stage}`);
+    assert.deepEqual(moduleTree(host.files), reference, `stage ${stage}`);
+  }
+});
+
+test('d1_566 s3: /stage <m> takes up a stage 4 cut between two bodies, and a cleanup cut in the middle', async () => {
+  const reference = await referenceTree();
+  const cut = installStudio();
+  seedModule(cut.files);
+  let bodies = 0;
+  const first = await runTask(`@@agentDefsL1 ${MODULE} /rebuild`, recorded, planId => planId === 'stage4-body' && ++bodies === 2);
+  const second = await runTask(`@@agentDefsL1 ${MODULE} /stage`);
+  assert.deepEqual([...first.asked, ...second.asked], EVERY_UNIT);
+  assert.deepEqual(moduleTree(cut.files), reference);
+
+  const host = installStudio();
+  seedModule(host.files);
+  const local = (globalThis as unknown as { mls: { stor: { localStor: { deleteFile: (file: StoredFile) => Promise<void> } } } }).mls.stor.localStor;
+  const real = local.deleteFile;
+  let cleared = 0;
+  local.deleteFile = async file => {
+    if (file.folder === `${MODULE}/pipeline/agentDefsL1` && ++cleared === 2) throw new Error('fell');
+    return real(file);
+  };
+  const fallen = await runTask(`@@agentDefsL1 ${MODULE} /rebuild`);
+  local.deleteFile = real;
+  assert.equal(fallen.last.status, 'failed');
+  assert.match(fallen.last.trace, /fell\nRun @@agentDefsL1 library \/stage to continue\./u);
+  const cleaned = await runTask(`@@agentDefsL1 ${MODULE} /stage`);
+  assert.equal(cleaned.last.status, 'completed');
+  assert.deepEqual([cleaned.asked, cleaned.planted], [[], []]);
+  assert.deepEqual(moduleTree(host.files), reference);
+});
+
+test('d1_566 s3: a route or a list refused twice stops the run, with the reason and the command', async () => {
+  const routes = installStudio();
+  seedModule(routes.files);
+  const route = await runTask(`@@agentDefsL1 ${MODULE} /rebuild`, unit => unit === SAVE_BIN ? { needs: [] } : recorded(unit));
+  assert.equal(route.last.planId, 'stage3-join-2');
+  assert.equal(route.last.status, 'failed');
+  assert.match(route.last.trace, new RegExp(`Stage 3 of ${MODULE} is not complete\\.\\n- ${SAVE_BIN}: needs: at least one sentence.*\\nRun @@agentDefsL1 ${MODULE} /stage to continue\\.$`, 'u'));
+  assert.equal(route.last.trace.includes(`- ${LIST_BINS}`), false);
+  assert.equal(route.asked.includes('list'), false);
+
+  const lists = installStudio();
+  seedModule(lists.files);
+  const list = await runTask(`@@agentDefsL1 ${MODULE} /rebuild`, unit => unit === 'list' ? { create: [{ name: 'Desk', description: 'no' }], candidates: [] } : recorded(unit));
+  assert.equal(list.last.status, 'failed');
+  assert.match(list.last.trace, new RegExp(`Stage 4 of ${MODULE} is not complete\\.\\n- list: .*camelCase.*\\nRun @@agentDefsL1 ${MODULE} /stage to continue\\.$`, 'u'));
+});
+
+test('d1_566 s3: a route that failed twice before a fall stops the continuation, and the command after it asks it again', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  // The task dies before the join of the second wave reads the second refusal.
+  await runTask(`@@agentDefsL1 ${MODULE} /rebuild`, unit => unit === SAVE_BIN ? { needs: [] } : recorded(unit), planId => planId === 'stage3-join-2');
+  const stopped = await runTask(`@@agentDefsL1 ${MODULE} /stage`);
+  assert.deepEqual([stopped.asked, stopped.planted], [[], []]);
+  assert.equal(stopped.last.status, 'failed');
+  assert.match(stopped.last.trace, new RegExp(`- ${SAVE_BIN}: needs: at least one sentence.*\\nRun @@agentDefsL1 ${MODULE} /stage to continue\\.$`, 'u'));
+  const again = await runTask(`@@agentDefsL1 ${MODULE} /stage`);
+  assert.deepEqual(again.asked, [SAVE_BIN, 'list', 'findStock', 'keepStock']);
+  assert.deepEqual(again.statuses.filter(item => item.status !== 'completed'), []);
+  assert.match(again.last.trace, /are finished/u);
+});
+
+test('d1_566 s3: /stage <m> <n> and newRelease plant no next stage', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const restore = bindStageRunner(3, async () => { throw new Error('fell'); });
+  await runTask(`@@agentDefsL1 ${MODULE} /rebuild`);
+  restore();
+  const three = await runTask(`@@agentDefsL1 ${MODULE} /stage 3`);
+  assert.deepEqual(three.planted.map(step => step.planning?.planId), ['stage3-endpoint', 'stage3-join']);
+  assert.equal(three.last.trace, `Stage 3 of ${MODULE} is settled.`);
+  const four = await runTask(`@@agentDefsL1 ${MODULE} /stage 4`);
+  assert.deepEqual(four.planted.map(step => step.planning?.planId), ['stage4-list', 'stage4-body', 'stage4-body']);
+  assert.deepEqual([...three.planted, ...four.planted].filter(step => String(step.prompt).includes('direct')), []);
+  const reopened = await runTask(`@@agentDefsL1 ${MODULE} /stage 2 reopen`);
+  assert.deepEqual(reopened.planted, []);
+
+  // A New Release on a record that stops at stage 4.
+  const restoreFive = bindStageRunner(5, async () => { throw new Error('fell'); });
+  await runTask(`@@agentDefsL1 ${MODULE} /rebuild`);
+  restoreFive();
+  seed(host.files, { project: PROJECT, level: 4, folder: `${MODULE}/pool/l1/web`, shortName: 'l4diff', extension: '.json' }, JSON.stringify({ schemaVersion: L4_DIFF_SCHEMA, items: [] }));
+  const release = await runTask(`@@agentDefsL1 ${MODULE} /stage newRelease`);
+  assert.equal(release.last.status, 'completed', release.last.trace);
+  assert.deepEqual(release.planted.filter(step => step.planning?.planId === 'stage' || String(step.prompt).includes('direct')), []);
+});
+
+/** A New Release round on a record that stops before `stopped`, with an empty L4 diff. */
+async function releaseRound(files: Record<string, StoredFile>, stopped: number): Promise<HostRun> {
+  seedModule(files);
+  const restore = bindStageRunner(stopped, async () => { throw new Error('fell'); });
+  await runTask(`@@agentDefsL1 ${MODULE} /rebuild`);
+  restore();
+  seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/pool/l1/web`, shortName: 'l4diff', extension: '.json' }, JSON.stringify({ schemaVersion: L4_DIFF_SCHEMA, items: [] }));
+  return runTask(`@@agentDefsL1 ${MODULE} /stage newRelease`);
+}
+
+test('d1_566: /stage <m> with a New Release on repeat writes nothing and asks for /stage <m> newRelease', async () => {
+  const host = installStudio();
+  // The round had no accepted list: it opens it and asks to be run again.
+  const release = await releaseRound(host.files, 4);
+  assert.match(release.statuses.find(item => item.planId === 'stage')!.trace, /newRelease: repeat$/u);
+  const before = JSON.stringify(host.files);
+  const run = await runTask(`@@agentDefsL1 ${MODULE} /stage`);
+  assert.equal(run.last.status, 'failed');
+  assert.equal(run.last.trace, `The New Release of ${MODULE} is not done. Run /stage ${MODULE} newRelease.`);
+  assert.deepEqual([run.asked, run.planted], [[], []]);
+  assert.equal(JSON.stringify(host.files), before);
+});
+
+test('d1_566: /stage <m> with a New Release done continues with stages 5 and 6', async () => {
+  const host = installStudio();
+  const release = await releaseRound(host.files, 5);
+  assert.match(release.last.trace, /newRelease: done$/u);
+  const run = await runTask(`@@agentDefsL1 ${MODULE} /stage`);
+  assert.deepEqual(run.statuses.filter(item => item.status !== 'completed'), []);
+  assert.deepEqual(run.asked, []);
+  assert.match(run.statuses[0].trace, /^Stage 5 written for /u);
+  assert.match(run.last.trace, /are finished\. Removed: [\s\S]*Stage 6: 1 file\(s\)\./u);
+});
+
+test('d1_566 s3: an error that names its own command does not also ask to continue', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const restore = bindStageRunner(5, async () => { throw new Error('fell'); });
+  await runTask(`@@agentDefsL1 ${MODULE} /rebuild`);
+  restore();
+  const writeStage4 = (change: (doc: StagesDocument) => void): void => {
+    const doc = stagesDoc(host.files);
+    change(doc);
+    seed(host.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, JSON.stringify(doc));
+  };
+
+  writeStage4(doc => staleLaterStages(doc.stages, 3));
+  const stale = await runTask(`@@agentDefsL1 ${MODULE} /stage`);
+  assert.equal(stale.last.status, 'failed');
+  assert.equal(stale.last.trace, `stage 4 of ${MODULE} has an accepted list and no pending use case but is not closed. Run /stage ${MODULE} 4 redo <u1,u2> to redo only the named use cases, or /stage ${MODULE} 4 reopen to redo and pay for all of them.`);
+
+  writeStage4(doc => { delete doc.stages.find(item => item.n === 4)!.stale; });
+  host.files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_2_application/usecases`, shortName: 'findStock', extension: '.defs.ts' })].status = 'deleted';
+  const closing = await runTask(`@@agentDefsL1 ${MODULE} /stage`);
+  assert.equal(closing.last.status, 'failed');
+  assert.equal(closing.last.trace, `Stage 4 of ${MODULE} was not closed:\nusecase findStock has no file\nRun /stage ${MODULE} 4 reopen.`);
+  assert.deepEqual([stale.asked, stale.planted, closing.asked, closing.planted], [[], [], [], []]);
+});
+
+test('d1_566 s3: /stage <m> with no record and no finished defs asks for /rebuild', async () => {
+  const host = installStudio();
+  seedModule(host.files);
+  const run = await runTask(`@@agentDefsL1 ${MODULE} /stage`);
+  assert.equal(run.last.status, 'failed');
+  assert.equal(run.last.trace, `stages.json is missing for ${MODULE}. Run /rebuild first.`);
 });

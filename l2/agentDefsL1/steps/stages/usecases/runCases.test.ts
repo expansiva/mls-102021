@@ -9,10 +9,10 @@ import type { EndpointAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/endpo
 import type { EndpointPlan, EndpointRoutePlan } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import type { StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
-import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+import { beforeStage, bindStageRunner, sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { renderD2ContractV2 } from '/_102020_/l2/helpers/contractV2/render.js';
-import { afterStageCases, beforeStageCases, CASES_COST_LIMIT, canonicalRedoCases, runCasesStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js';
+import { afterStageCases, beforeStageCases, canonicalRedoCases, closeListedCases, runCasesStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js';
 import { USECASE_SCHEMA, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { IMPROVE_NOTES_SCHEMA_VERSION, improveNotesInfo, readImproveNotes, type ImproveNote, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 import { displayPath } from '/_102035_/l2/solution/fs.js';
@@ -329,7 +329,7 @@ void test('d1_491 s5c: the list step opens, and an old stage 4 report is ignored
   assert.equal(prompt.includes('interpretations'), false);
 });
 
-void test('d1_491 s5c: a list accepted twice-refused stops, and the cost ceiling stops before the call', async () => {
+void test('d1_491 s5c: a list accepted twice-refused stops', async () => {
   const { files } = installStudio();
   const made = controllers();
   seedWorld(files, made[0]?.text ?? '');
@@ -340,28 +340,11 @@ void test('d1_491 s5c: a list accepted twice-refused stops, and the cost ceiling
   assert.match(traceOf(first), /camelCase/u);
   const second = await drive(nextStep(first), 'writeBusinessCases', bad);
   assert.equal(statusOf(second), 'failed');
+  assert.equal(second.some(intent => intent.type === 'add-step'), false, 'no third list call is planted');
   assert.equal(reportFile(files).units.find(unit => unit.name === 'list')?.gate, 'failed');
-
-  const capped = installStudio();
-  seedWorld(capped.files, made[0]?.text ?? '');
-  seed(capped.files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
-    generatedBy: 'agentDefsL1', stage: 'cases', module: MODULE, units: [], notGenerated: [], cost: CASES_COST_LIMIT, calls: 1, notes: [], task: 'task-1', taskCalls: 1, taskCost: CASES_COST_LIMIT, queue: ['list'],
-  })}\n`);
-  const ctx = context();
-  const cappedStep = {
-    type: 'agent', stepId: 2, interaction: null, stepTitle: 'stage4-list', status: 'waiting_human_input', nextSteps: [],
-    agentName: 'agentDefsL1',
-    prompt: JSON.stringify({ project: PROJECT, module: MODULE, kind: 'list', unit: 'list', attempt: 1, cost: 0, errors: [], previousAnswer: '', queue: ['list'] }),
-    rags: [],
-    planning: { planId: 'stage4-list', dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
-  } as mls.msg.AIAgentStep;
-  const stopped = await beforeStageCases(ctx, parentOf(ctx), cappedStep, 1);
-  assert.equal(statusOf(stopped), 'failed');
-  assert.match(traceOf(stopped), /before the call/u);
-  assert.equal(stopped.some(intent => intent.type === 'prompt_ready'), false);
 });
 
-void test('a new task passes when an earlier task already spent past the cost limit', async () => {
+void test('a new task counts its own calls and cost from zero', async () => {
   const { files } = installStudio();
   const made = controllers();
   seedWorld(files, made[0]?.text ?? '');
@@ -378,17 +361,134 @@ void test('a new task passes when an earlier task already spent past the cost li
   assert.equal(saved.taskCost, 0);
 });
 
-void test('the same task stops when its own cost reaches the limit', async () => {
+/** Stages 1 to 3 recorded, then stage 4 opened. */
+async function openRecordedStage4(files: Record<string, StoredFile>, controllerText: string): Promise<mls.msg.AIAgentStep> {
+  const controllerPath = 'layer_1_external/http_controllers/desk.defs.ts';
+  const doc = {
+    module: MODULE,
+    stages: [
+      { n: 1, files: [], finishedAt: 't', complete: true },
+      { n: 2, files: [], finishedAt: 't', complete: true },
+      { n: 3, files: [{ path: controllerPath, sha256: await sha256Hex(controllerText) }], finishedAt: 't', unitsDone: ['desk.alpha', 'desk.beta'], complete: true },
+    ],
+  };
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify(doc, null, 2)}\n`);
+  const opened = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [] });
+  return opened.modelStep as mls.msg.AIAgentStep;
+}
+
+/** Answers every step the stage plants, one by one. Returns the prompts sent for each unit and the last intents. */
+async function answerAll(first: mls.msg.AIAgentStep, answer: (unit: string) => unknown, cost: number): Promise<{ asked: Map<string, number>; last: mls.msg.AgentIntent[] }> {
+  const asked = new Map<string, number>();
+  let step: mls.msg.AIAgentStep | undefined = first;
+  let last: mls.msg.AgentIntent[] = [];
+  while (step) {
+    const { unit } = JSON.parse(String(step.prompt)) as { unit: string };
+    const ctx = context();
+    const ready = await beforeStageCases(ctx, parentOf(ctx), step, 1);
+    assert.equal(ready[0]?.type, 'prompt_ready', `${unit}: ${JSON.stringify(ready)}`);
+    asked.set(unit, (asked.get(unit) ?? 0) + 1);
+    assert.ok((asked.get(unit) ?? 0) <= 2, `${unit} is not asked a third time`);
+    const tool = unit === 'list' ? 'writeBusinessCases' : 'writeStageUsecase';
+    last = await afterStageCases(ctx, parentOf(ctx), withAnswer(step, tool, answer(unit), cost), 2);
+    step = last.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step')?.step as mls.msg.AIAgentStep | undefined;
+  }
+  return { asked, last };
+}
+
+function plainBody(usecase: string): UsecaseAnswer {
+  return { ...bodyAnswer(), output: `export interface ${usecase}Output {\n  bin: Bin;\n}`, gaps: [], errors: [], notes: [] };
+}
+
+void test('d1_566 s1: stage 4 passes 40 calls and US$ 3 and closes, and no unit is asked a third time', async () => {
   const { files } = installStudio();
   const made = controllers();
-  seedWorld(files, made[0]?.text ?? '');
-  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' }, `${JSON.stringify({
-    generatedBy: 'agentDefsL1', stage: 'cases', module: MODULE, units: [], notGenerated: [], cost: 3.05, calls: 4, notes: [], task: 'task-1', taskCalls: 2, taskCost: CASES_COST_LIMIT, queue: ['list'],
-  })}\n`);
-  const ctx = context();
-  const stopped = await beforeStageCases(ctx, parentOf(ctx), listStep(), 1);
-  assert.equal(statusOf(stopped), 'failed');
-  assert.match(traceOf(stopped), /stage 4 stopped before the call: cost 3 reached the limit 3/u);
+  const original = made[0]?.text ?? '';
+  seedWorld(files, original);
+  const names = Array.from({ length: 45 }, (_, index) => `restock${String.fromCharCode(65 + Math.floor(index / 26))}${String.fromCharCode(65 + index % 26)}`);
+  const list = {
+    create: names.map(name => ({ name, description: `The clerk runs ${name}.` })),
+    candidates: [
+      { route: 'desk.alpha', usecases: names.slice(0, 20) },
+      { route: 'desk.beta', usecases: names.slice(20) },
+    ],
+  };
+  const refused = names[2] ?? '';
+  const first = await openRecordedStage4(files, original);
+  const { asked, last } = await answerAll(first, unit => unit === 'list' ? list : unit === refused ? refusedBody() : plainBody(unit), 0.08);
+  assert.equal(statusOf(last), 'completed');
+  assert.match(traceOf(last), /Stage 4 of shelf is closed/u);
+  assert.deepEqual([...asked.keys()], ['list', ...names]);
+  assert.equal(asked.get(refused), 2);
+  const saved = reportFile(files) as ReturnType<typeof reportFile> & { calls: number; taskCalls: number; taskCost: number };
+  assert.equal(saved.calls, 47);
+  assert.equal(saved.taskCalls, 47);
+  assert.ok(saved.taskCost > 3 && saved.cost > 3, `${saved.taskCost} ${saved.cost}`);
+  assert.deepEqual(saved.notGenerated?.map(item => item.name), [refused]);
+  assert.equal(stagesDoc(files).stages.find(item => item.n === 4)?.complete, true);
+});
+
+void test('d1_566 s1: a case not generated is said in the notebook and in the last message, and the agent folder leaves', async () => {
+  const { files } = installStudio();
+  const made = controllers();
+  const original = made[0]?.text ?? '';
+  seedWorld(files, original);
+  const first = await openRecordedStage4(files, original);
+  const { last } = await answerAll(first, unit => unit === 'list' ? listAnswer() : unit === 'audit' ? refusedBody() : bodyAnswer(), 0.01);
+  assert.match(traceOf(last), /Not generated: audit \(.*MissingPort/u);
+
+  const notes = await notebook();
+  assert.deepEqual(notes.map(note => [note.where, note.subject, note.origin, note.importance]), [
+    ['restock', 'shelfLimit', 'model', 'must'],
+    ['audit', 'useCaseNotGenerated', 'code', 'none'],
+  ]);
+  const written = notes.find(note => note.where === 'audit');
+  assert.match(written?.decided ?? '', /^The generator could not write the use case audit: .*MissingPort.*There is nothing to change in the L4\.$/u);
+  assert.equal(written?.l4ShouldSay, '');
+
+  // A record written again from the defs has no reason: closing again keeps the note that has it.
+  const reportKey = fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage4', extension: '.json' });
+  const report = files[reportKey].content;
+  files[reportKey].content = `${JSON.stringify({ ...reportFile(files), notGenerated: [{ name: 'audit', reason: 'the def declares notGenerated' }] })}\n`;
+  assert.deepEqual(await closeListedCases(PROJECT, MODULE), []);
+  assert.deepEqual(await notebook(), notes);
+  files[reportKey].content = report;
+
+  // No body call reads it: a redo of the other case does not see it.
+  const other = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [], redo: ['restock'] });
+  const ready = await beforeStageCases(context(), parentOf(context()), other.modelStep as mls.msg.AIAgentStep, 1);
+  assert.doesNotMatch((ready[0] as { humanPrompt?: string }).humanPrompt ?? '', /useCaseNotGenerated|The generator could not write/u);
+  await afterStageCases(context(), parentOf(context()), withAnswer(other.modelStep as mls.msg.AIAgentStep, 'writeStageUsecase', bodyAnswer()), 2);
+  assert.deepEqual((await notebook()).map(note => note.where).sort(), ['audit', 'restock']);
+
+  const restores = [5, 6].map(n => bindStageRunner(n, async () => ({ files: [{ path: `layer_1_external/stage${n}.defs.ts`, content: `stage ${n}` }] })));
+  try {
+    let message = '';
+    for (const stage of [5, 6]) {
+      const step = { type: 'agent', stepId: 2, prompt: JSON.stringify({ command: 'stage', project: PROJECT, moduleName: MODULE, stage }) } as mls.msg.AIAgentStep;
+      const ran = await beforeStage(context(), parentOf(context()), step, 1);
+      assert.equal(statusOf(ran), 'completed', traceOf(ran));
+      message = traceOf(ran);
+    }
+    assert.match(message, /The defs of shelf are finished/u);
+    assert.match(message, /^Not generated: audit \(.*MissingPort.*\)\.$/mu);
+    assert.deepEqual(Object.values(files).filter(file => file.folder.startsWith(`${MODULE}/pipeline/agentDefsL1`) && file.status !== 'deleted'), []);
+    assert.equal((await notebook()).some(note => note.where === 'audit' && note.subject === 'useCaseNotGenerated'), true);
+  } finally {
+    for (const restore of restores) restore();
+  }
+});
+
+void test('d1_566 s1: an accepted redo of a case not generated takes its note', async () => {
+  const { files } = installStudio();
+  const made = controllers();
+  const original = made[0]?.text ?? '';
+  seedWorld(files, original);
+  const first = await openRecordedStage4(files, original);
+  await answerAll(first, unit => unit === 'list' ? listAnswer() : unit === 'audit' ? refusedBody() : bodyAnswer(), 0.01);
+  const redo = await runCasesStage4({ project: PROJECT, moduleName: MODULE, unitsDone: [], redo: ['audit'] });
+  await answerAll(redo.modelStep as mls.msg.AIAgentStep, () => ({ ...bodyAnswer(), notes: [] }), 0.01);
+  assert.deepEqual((await notebook()).map(note => note.where), ['restock']);
 });
 
 void test('d1_491 s5c: the stage writes bodies, the note, a not-generated case, and only usecases on the controllers', async () => {
@@ -724,7 +824,8 @@ void test('d1_528 r1: a redo that ends not generated keeps no old note', async (
   const dropped = await drive(nextStep(repair), 'writeStageUsecase', refusedBody());
   assert.equal(statusOf(dropped), 'completed');
   assert.equal(reportFile(files).notGenerated?.some(item => item.name === 'restock'), true);
-  assert.deepEqual((await notebook()).map(row => [row.where, row.subject]), [['audit', 'auditOld']]);
+  // Closing the stage gives each case not generated (`audit` already was) its one note.
+  assert.deepEqual((await notebook()).map(row => [row.where, row.subject]), [['audit', 'useCaseNotGenerated'], ['restock', 'useCaseNotGenerated']]);
 });
 
 void test('d1_528 r1: in a redo of two cases the first does not get the old note of the second, and gets the note of a third', async () => {
@@ -993,3 +1094,209 @@ void test('d1_560: a cited rule that neither the module nor the platform defines
   await humanPromptOf(nextStep(listed));
   assert.deepEqual(reportFile(files).notes, ['rule in neither the module nor the platform catalog: rule-nobody-knows']);
 });
+
+/** The task dies right after the first write of `stage4.json` that `when` accepts: every later write throws. */
+function fallAfter(when: (report: ReturnType<typeof reportFile>) => boolean): { fell: () => boolean; restore: () => void } {
+  const local = (globalThis as unknown as { mls: { stor: { localStor: { setContent: (file: StoredFile, value: { content?: string | null }) => Promise<boolean> } } } }).mls.stor.localStor;
+  const real = local.setContent;
+  let fell = false;
+  local.setContent = async (file, value) => {
+    if (fell) throw new Error('fell');
+    const done = await real(file, value);
+    if (file.shortName === 'stage4' && value.content) fell = when(JSON.parse(value.content) as ReturnType<typeof reportFile>);
+    return done;
+  };
+  return { fell: () => fell, restore: () => { local.setContent = real; } };
+}
+
+/** The task dies on the first write of this file. */
+function fallOn(shortName: string): { restore: () => void } {
+  const local = (globalThis as unknown as { mls: { stor: { localStor: { setContent: (file: StoredFile, value: { content?: string | null }) => Promise<boolean> } } } }).mls.stor.localStor;
+  const real = local.setContent;
+  let fell = false;
+  local.setContent = async (file, value) => {
+    if (fell) throw new Error('fell');
+    const done = await real(file, value);
+    if (file.shortName === shortName) fell = true;
+    return done;
+  };
+  return { restore: () => { local.setContent = real; } };
+}
+
+/** `/stage <m> 4`: the first run of the stage and its continuation after a fall. */
+async function stage4Command(): Promise<{ intents: mls.msg.AgentIntent[]; step?: mls.msg.AIAgentStep }> {
+  const step = { type: 'agent', stepId: 2, prompt: JSON.stringify({ command: 'stage', project: PROJECT, moduleName: MODULE, stage: 4 }) } as mls.msg.AIAgentStep;
+  const intents = await beforeStage(context(), parentOf(context()), step, 1);
+  const planted = intents.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+  return { intents, step: planted?.step as mls.msg.AIAgentStep | undefined };
+}
+
+/** Stages 1 to 3 recorded, then `/stage <m> 4`. */
+async function startStage4(files: Record<string, StoredFile>): Promise<mls.msg.AIAgentStep> {
+  const original = controllers()[0]?.text ?? '';
+  seedWorld(files, original);
+  const controllerPath = 'layer_1_external/http_controllers/desk.defs.ts';
+  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stages', extension: '.json' }, `${JSON.stringify({
+    module: MODULE,
+    stages: [
+      { n: 1, files: [], finishedAt: 't', complete: true },
+      { n: 2, files: [], finishedAt: 't', complete: true },
+      { n: 3, files: [{ path: controllerPath, sha256: await sha256Hex(original) }], finishedAt: 't', unitsDone: ['desk.alpha', 'desk.beta'], complete: true },
+    ],
+  }, null, 2)}\n`);
+  const opened = await stage4Command();
+  assert.ok(opened.step, traceOf(opened.intents));
+  return opened.step;
+}
+
+/** Answers the steps the stage plants until it plants none, or until the task falls. Adds each prompt to `asked`. */
+async function answerCounting(
+  first: mls.msg.AIAgentStep | undefined,
+  answer: (unit: string) => unknown,
+  asked: Map<string, string[]>,
+  fell: () => boolean = () => false,
+): Promise<mls.msg.AgentIntent[]> {
+  let step = first;
+  let last: mls.msg.AgentIntent[] = [];
+  while (step && !fell()) {
+    const { unit } = JSON.parse(String(step.prompt)) as { unit: string };
+    const ready = await beforeStageCases(context(), parentOf(context()), step, 1);
+    assert.equal(ready[0]?.type, 'prompt_ready', `${unit}: ${JSON.stringify(ready)}`);
+    asked.set(unit, [...asked.get(unit) ?? [], (ready[0] as { humanPrompt?: string }).humanPrompt ?? '']);
+    last = await afterStageCases(context(), parentOf(context()), withAnswer(step, unit === 'list' ? 'writeBusinessCases' : 'writeStageUsecase', answer(unit)), 2);
+    step = last.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step')?.step as mls.msg.AIAgentStep | undefined;
+  }
+  return last;
+}
+
+function counts(asked: Map<string, string[]>): Record<string, number> {
+  return Object.fromEntries([...asked].map(([unit, prompts]) => [unit, prompts.length]));
+}
+
+function bodyOf(unit: string): unknown {
+  return unit === 'list' ? listAnswer() : plainBody(unit);
+}
+
+/** The try after a fall carries the errors of the refused one. The refused answer is not on disk. */
+function assertRepairAfterFall(prompts: string[], error: RegExp): void {
+  const [first = '', second = ''] = prompts;
+  assert.doesNotMatch(first, /# Previous answer \(refused\)/u);
+  assert.equal(second.startsWith(`${first}\n# Previous answer (refused)\n\n# Repair 1\n`), true, second.slice(first.length));
+  assert.match(second.slice(first.length), error);
+}
+
+/** Stage 4 of the shelf is recorded complete and the page def names the use cases. */
+function assertClosed(files: Record<string, StoredFile>): void {
+  const stage4 = stagesDoc(files).stages.find(item => item.n === 4);
+  assert.equal(stage4?.complete, true, JSON.stringify(stage4));
+  assert.deepEqual(stage4?.unitsDone, ['list', 'restock', 'audit']);
+  assert.deepEqual(definition(stored(files, 'layer_1_external/http_controllers', 'desk', '.defs.ts')).routes.map(route => route.usecases), [['restock'], ['audit']]);
+}
+
+void test('d1_566 s2: a fall right after an accepted body does not ask it again', async () => {
+  const { files } = installStudio();
+  const first = await startStage4(files);
+  const asked = new Map<string, string[]>();
+  const fall = fallAfter(report => report.units.some(row => row.name === 'restock' && row.gate === 'accepted'));
+  await answerCounting(first, bodyOf, asked, fall.fell);
+  fall.restore();
+  const resumed = await stage4Command();
+  await answerCounting(resumed.step, bodyOf, asked);
+  assert.deepEqual(counts(asked), { list: 1, restock: 1, audit: 1 });
+  assertClosed(files);
+});
+
+void test('d1_566 s2: a fall right after the second refusal of a case does not ask it a third time', async () => {
+  const { files } = installStudio();
+  const first = await startStage4(files);
+  const asked = new Map<string, string[]>();
+  const answer = (unit: string): unknown => unit === 'restock' ? refusedBody() : bodyOf(unit);
+  const fall = fallAfter(report => report.units.some(row => row.name === 'restock' && row.gate === 'notGenerated'));
+  await answerCounting(first, answer, asked, fall.fell);
+  fall.restore();
+  const resumed = await stage4Command();
+  const last = await answerCounting(resumed.step, answer, asked);
+  assert.deepEqual(counts(asked), { list: 1, restock: 2, audit: 1 });
+  assert.match(traceOf(last), /Not generated: restock \(.*MissingPort/u);
+  assert.deepEqual(reportFile(files).notGenerated?.map(item => item.name), ['restock']);
+  assertClosed(files);
+});
+
+void test('d1_566 s2: a case refused once before a fall is asked once more, not twice', async () => {
+  const { files } = installStudio();
+  const first = await startStage4(files);
+  const asked = new Map<string, string[]>();
+  const answer = (unit: string): unknown => unit === 'restock' ? refusedBody() : bodyOf(unit);
+  const fall = fallAfter(report => report.units.some(row => row.name === 'restock' && row.gate === 'refused'));
+  await answerCounting(first, answer, asked, fall.fell);
+  fall.restore();
+  const resumed = await stage4Command();
+  await answerCounting(resumed.step, answer, asked);
+  assert.deepEqual(counts(asked), { list: 1, restock: 2, audit: 1 });
+  assertRepairAfterFall(asked.get('restock') ?? [], /MissingPort/u);
+  assert.deepEqual(reportFile(files).units.find(row => row.name === 'restock')?.attempts.map(item => item.n), [1, 2]);
+  assert.deepEqual(reportFile(files).notGenerated?.map(item => item.name), ['restock']);
+  assertClosed(files);
+});
+
+void test('d1_566 s2: a fall right after the accepted list does not ask the list again', async () => {
+  const { files } = installStudio();
+  const first = await startStage4(files);
+  const asked = new Map<string, string[]>();
+  const fall = fallAfter(report => report.units.some(row => row.name === 'list' && row.gate === 'accepted'));
+  await answerCounting(first, bodyOf, asked, fall.fell);
+  fall.restore();
+  const resumed = await stage4Command();
+  await answerCounting(resumed.step, bodyOf, asked);
+  assert.deepEqual(counts(asked), { list: 1, restock: 1, audit: 1 });
+  assertClosed(files);
+});
+
+void test('d1_566 s2: a list refused once before a fall is asked once more, not twice', async () => {
+  const { files } = installStudio();
+  const first = await startStage4(files);
+  const asked = new Map<string, string[]>();
+  const bad = (): unknown => ({ create: [{ name: 'Desk', description: 'no' }], candidates: [] });
+  const fall = fallAfter(report => report.units.some(row => row.name === 'list' && row.gate === 'refused'));
+  await answerCounting(first, bad, asked, fall.fell);
+  fall.restore();
+  const resumed = await stage4Command();
+  const last = await answerCounting(resumed.step, bad, asked);
+  assert.deepEqual(counts(asked), { list: 2 });
+  assertRepairAfterFall(asked.get('list') ?? [], /camelCase/u);
+  assert.equal(statusOf(last), 'failed');
+  // The stage failed with its two tries: the next run of the command is a new round and asks again.
+  const again = await stage4Command();
+  await answerCounting(again.step, bodyOf, asked);
+  assert.deepEqual(counts(asked), { list: 3, restock: 1, audit: 1 });
+  assert.equal(asked.get('list')?.[2], asked.get('list')?.[0], 'a new round sends the first request');
+  assertClosed(files);
+});
+
+for (const [name, fault] of [
+  ['right after the last body', () => fallAfter(report => report.units.some(row => row.name === 'audit' && row.gate === 'accepted'))],
+  ['with a page def written and the record not', () => fallOn('desk')],
+] as const) {
+  void test(`d1_566 s2: a fall ${name} closes by code, with no call`, async () => {
+    const { files } = installStudio();
+    const first = await startStage4(files);
+    const asked = new Map<string, string[]>();
+    const answer = (unit: string): unknown => unit === 'audit' ? refusedBody() : bodyOf(unit);
+    // The last case ends not generated on the first run of the fixture, or accepted: both close the same way.
+    const used = name === 'right after the last body' ? bodyOf : answer;
+    const fall = fault();
+    await answerCounting(first, used, asked);
+    fall.restore();
+    assert.equal(stagesDoc(files).stages.find(item => item.n === 4)?.complete, false);
+    const resumed = await stage4Command();
+    assert.equal(resumed.step, undefined, 'no model step');
+    assert.equal(statusOf(resumed.intents), 'completed', traceOf(resumed.intents));
+    assert.match(traceOf(resumed.intents), /Stage 4 of shelf is closed/u);
+    assert.deepEqual(counts(asked), { list: 1, restock: 1, audit: used === answer ? 2 : 1 });
+    if (used === answer) {
+      assert.match(traceOf(resumed.intents), /Not generated: audit \(.*MissingPort/u);
+      assert.equal((await notebook()).some(note => note.where === 'audit' && note.subject === 'useCaseNotGenerated'), true);
+    }
+    assertClosed(files);
+  });
+}

@@ -8,6 +8,7 @@ import { folderFor } from '/_102021_/l2/agentDefsL1/steps/stages/layout.js';
 const V1_CONTROLLERS = 'layer_1_external/adapters/http/controllers';
 const STAGES_FOLDER = 'pipeline/agentDefsL1';
 const STAGES_NAME = 'stages';
+const STAGE_NUMBERS = [1, 2, 3, 4, 5, 6];
 
 export interface StorFile {
   project?: number | string;
@@ -64,6 +65,8 @@ export interface StageRunRequest {
    * every other one keeps its prose, even when its signature moved. Absent on any other run.
    */
   ask?: readonly string[];
+  /** The stage is recorded and not complete: this run continues it, after a fall or with units left. */
+  resume?: boolean;
 }
 
 export interface StageRunResult {
@@ -78,6 +81,8 @@ export interface StageRunResult {
   notes?: readonly string[];
   /** Paths written outside `l1/<module>`, such as the Improve file. */
   outside?: readonly string[];
+  /** A stage with nothing left to ask that was not closed: it closes by code and writes its own record. Returns the trace. */
+  close?: () => Promise<string>;
 }
 
 export type StageRunner = (request: StageRunRequest) => Promise<StageRunResult>;
@@ -158,20 +163,24 @@ export async function startStageCommand(agent: IAgentMeta, context: mls.msg.Exec
     const v1 = await v1Mark(project, parsed.moduleName);
     if (v1) return refusalIntents(agent, context, `Refused: ${parsed.moduleName} is a v1 module (${v1}). Nothing was deleted.`);
   }
-  const step: mls.msg.AIAgentStep = {
+  return [opened(agent, context, parsed), addStep(context, commandStep(parsed.command, { ...parsed, project }))];
+}
+
+/** A step that runs by code: the command as typed, and each next stage a `direct` run plants. */
+function commandStep(command: 'rebuild' | 'stage', prompt: StagePrompt): mls.msg.AIAgentStep {
+  return {
     type: 'agent',
     stepId: 0,
     interaction: null,
-    stepTitle: parsed.command,
+    stepTitle: command,
     status: 'waiting_human_input',
     nextSteps: [],
     agentName: 'agentDefsL1',
-    prompt: JSON.stringify({ ...parsed, project }),
+    prompt: JSON.stringify(prompt),
     rags: [],
     onFailure: 'wait_after_prompt',
-    planning: { planId: parsed.command, dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
+    planning: { planId: command, dependsOn: [], executionMode: 'sequential', executionHost: 'client' },
   } as mls.msg.AIAgentStep;
-  return [opened(agent, context, parsed), addStep(context, step)];
 }
 
 export async function beforeStage(
@@ -189,15 +198,75 @@ export async function beforeStage(
       ? await runRebuild(project, moduleName)
       : body.newRelease === true
         ? await runNewRelease(project, moduleName)
-        : await runStage(project, moduleName, Number(body.stage), body.reopen === true, body.redo ?? [], body.keepNext === true);
+        : body.stage === undefined
+          ? await continueStages(project, moduleName)
+          : await runStage(project, moduleName, Number(body.stage), body.reopen === true, body.redo ?? [], body.keepNext === true);
+    if (body.direct && !outcome.modelStep && outcome.ran !== undefined) {
+      return await endDirectStep(context, parentStep, step, hookSequential, project, moduleName, outcome.ran, outcome.trace);
+    }
     const done = updateStatus(context, parentStep, step, hookSequential, 'completed', outcome.trace);
     // The new step goes in before this one completes: once it completes with nothing pending, the host closes the root step and refuses a child (HTTP 409, measured 16/12).
-    const planted = plantStageModel(context, outcome.modelStep);
+    const planted = plantStageModel(context, body.direct && outcome.modelStep ? markDirect(outcome.modelStep) : outcome.modelStep);
     return planted.length ? [...planted, done] : [done];
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return [updateStatus(context, parentStep, step, hookSequential, 'failed', message)];
+    // An error that already gives a command keeps the only order: a continuation would stop at the same place.
+    const ordered = /(?:^|\s)\/(?:stage|rebuild)\b/u.test(message);
+    const next = body.direct && !ordered && hasRecord(project, moduleName) ? `\n${continueLine(moduleName)}` : '';
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', `${message}${next}`)];
   }
+}
+
+/** The mark of a run that goes to the end rides in the prompt of each step it plants: never in `stages.json`, never in what the model reads. */
+function markDirect(step: mls.msg.AIAgentStep): mls.msg.AIAgentStep {
+  return {
+    ...step,
+    prompt: JSON.stringify({ ...JSON.parse(step.prompt || '{}') as object, direct: true }),
+    nextSteps: (step.nextSteps ?? []).map(item => item.type === 'agent' ? markDirect(item as mls.msg.AIAgentStep) : item),
+  };
+}
+
+export function continueLine(moduleName: string): string {
+  return `Run @@agentDefsL1 ${moduleName} /stage to continue.`;
+}
+
+/**
+ * The end of the last step of `stage` in a `direct` run. Only a stage complete on the record plants the next one, and
+ * the new step goes in before this one completes (see `beforeStage`). Not complete: the step fails with what is missing.
+ */
+export async function endDirectStep(
+  context: mls.msg.ExecutionContext,
+  parentStep: mls.msg.AIAgentStep,
+  step: mls.msg.AIAgentStep,
+  hookSequential: number,
+  project: number,
+  moduleName: string,
+  stage: number,
+  trace: string,
+): Promise<mls.msg.AgentIntent[]> {
+  const gap = await stageGap(project, moduleName, stage);
+  if (gap) return [updateStatus(context, parentStep, step, hookSequential, 'failed', `${trace}\n${gap}`)];
+  const done = updateStatus(context, parentStep, step, hookSequential, 'completed', trace);
+  if (await isFinishedAndCleaned(project, moduleName)) return [done];
+  const next = commandStep('stage', { command: 'stage', moduleName, project, direct: true });
+  return [addHookStep(context, next), done];
+}
+
+/** Undefined when the record holds `stage` complete; else the units it misses, the error of each and the command that continues. */
+export async function stageGap(project: number, moduleName: string, stage: number): Promise<string | undefined> {
+  if (await isFinishedAndCleaned(project, moduleName)) return undefined;
+  const record = (await readStages(project, moduleName)).stages.find(item => item.n === stage);
+  if (isStageDone(record)) return undefined;
+  const text = await readRel(project, moduleName, `${STAGES_FOLDER}/stage${stage}.json`);
+  const report = JSON.parse(text ?? '{}') as { units?: Array<{ name: string; gate: string; errors?: string[] }>; queue?: string[] };
+  const rows = new Map((report.units ?? []).map(row => [row.name, row]));
+  const open = (report.units ?? []).filter(row => row.gate !== 'accepted' && row.gate !== 'notGenerated').map(row => row.name);
+  const missing = [...new Set([...open, ...report.queue ?? []])].sort((a, b) => a.localeCompare(b, 'en'));
+  return [
+    `Stage ${stage} of ${moduleName} is not complete.`,
+    ...missing.map(name => `- ${name}: ${rows.get(name)?.errors?.join(' | ') || 'no answer was read'}`),
+    continueLine(moduleName),
+  ].join('\n');
 }
 
 interface StagePrompt {
@@ -210,6 +279,8 @@ interface StagePrompt {
   keepNext?: boolean;
   /** `/stage <m> newRelease`: stages 1–3 by code, then stage 4 redo of the bodies the L4 diff touches. */
   newRelease?: boolean;
+  /** `/rebuild <m>` and `/stage <m>`: each stage left complete plants the next one, down to the cleanup. */
+  direct?: boolean;
   /** Units `/stage <m> 3 redo` or `/stage <m> 4 redo` drops from `unitsDone`. Empty when the command is not redo. */
   redo?: string[];
 }
@@ -217,6 +288,8 @@ interface StagePrompt {
 export interface StageOutcome {
   trace: string;
   modelStep?: mls.msg.AIAgentStep;
+  /** The stage this command ran. Read by a `direct` run that ends with no model step. */
+  ran?: number;
 }
 
 async function runRebuild(project: number, moduleName: string): Promise<StageOutcome> {
@@ -225,19 +298,48 @@ async function runRebuild(project: number, moduleName: string): Promise<StageOut
   await deleteModuleTree(project, moduleName);
   await writeStages(project, moduleName, { module: moduleName, stages: [] });
   const outcome = await executeStage(project, moduleName, 1, false);
-  return { ...outcome, trace: `Rebuilt ${moduleName}. ${outcome.trace}` };
+  return { ...outcome, trace: `Rebuilt ${moduleName}. ${outcome.trace}`, ran: 1 };
 }
 
 async function runStage(project: number, moduleName: string, stage: number, reopen: boolean, redo: readonly string[] = [], keepNext = false): Promise<StageOutcome> {
   let remounted = '';
   if (await isFinishedAndCleaned(project, moduleName)) {
-    if (!reopen && redo.length === 0) return { trace: `nothing to do: the defs of ${moduleName} are finished; /rebuild starts over` };
+    if (!reopen && redo.length === 0) return nothingToDo(moduleName);
     remounted = `${await remountRecord(project, moduleName)}\n`;
   }
   const ran = await executeStage(project, moduleName, stage, reopen, redo, keepNext);
-  const outcome = { ...ran, trace: `${remounted}${ran.trace}` };
+  const outcome = { ...ran, trace: `${remounted}${ran.trace}`, ran: stage };
   if (outcome.modelStep || !await isFinished(project, moduleName)) return outcome;
   return { ...outcome, trace: `${outcome.trace}\n${await removeAgentFolder(project, moduleName)}` };
+}
+
+/**
+ * `/stage <m>`: the first stage the record misses (no row, not complete, or stale). With none missing, only the cleanup is left.
+ * A New Release on `repeat` is not continued here: only its own command finishes it.
+ */
+async function continueStages(project: number, moduleName: string): Promise<StageOutcome> {
+  if (await isFinishedAndCleaned(project, moduleName)) return nothingToDo(moduleName);
+  const { stages } = await readStages(project, moduleName);
+  const { readStage4 } = await import('/_102021_/l2/agentDefsL1/steps/stages/newRelease.js');
+  if ((await readStage4(project, moduleName))?.newRelease?.state === 'repeat') {
+    throw new Error(`The New Release of ${moduleName} is not done. Run /stage ${moduleName} newRelease.`);
+  }
+  const missing = STAGE_NUMBERS.find(n => !isStageDone(stages.find(item => item.n === n)));
+  if (missing === undefined) return { trace: await removeAgentFolder(project, moduleName) };
+  return runStage(project, moduleName, missing, false);
+}
+
+function nothingToDo(moduleName: string): StageOutcome {
+  return { trace: `nothing to do: the defs of ${moduleName} are finished; /rebuild starts over` };
+}
+
+function isStageDone(record: StageRecord | undefined): boolean {
+  return record !== undefined && record.complete !== false && record.stale !== true;
+}
+
+function hasRecord(project: number, moduleName: string): boolean {
+  const stored = mls.stor.files[mls.stor.getKeyToFile(stagesInfo(project, moduleName))] as StorFile | undefined;
+  return stored !== undefined && stored.status !== 'deleted';
 }
 
 /** `removeAgentFolder` took the record of a finished module: the commands that redo a part of it write it again from the defs. */
@@ -248,20 +350,22 @@ async function remountRecord(project: number, moduleName: string): Promise<strin
 
 /** A finished module has the assembly def and no `stages.json`: `removeAgentFolder` took it. */
 async function isFinishedAndCleaned(project: number, moduleName: string): Promise<boolean> {
-  const stages = mls.stor.files[mls.stor.getKeyToFile(stagesInfo(project, moduleName))] as StorFile | undefined;
-  if (stages && stages.status !== 'deleted') return false;
+  if (hasRecord(project, moduleName)) return false;
   return await readRel(project, moduleName, `${folderFor('assembly').folder}/assembly.defs.ts`) !== undefined;
 }
 
-/** Stages 1 to 6 recorded, none pending or stale, and no use case left not generated. */
+/** Stages 1 to 6 recorded, none pending or stale. A use case left not generated does not hold the folder: the message and the notebook say it. */
 async function isFinished(project: number, moduleName: string): Promise<boolean> {
   const { stages } = await readStages(project, moduleName);
-  if (![1, 2, 3, 4, 5, 6].every(n => stages.some(item => item.n === n))) return false;
-  if (stages.some(item => item.complete === false || item.stale === true)) return false;
+  return STAGE_NUMBERS.every(n => isStageDone(stages.find(item => item.n === n)));
+}
+
+/** One line per use case of `stage4.json` left not generated, with the reason. Read before that file is deleted. */
+async function notGeneratedLines(project: number, moduleName: string): Promise<string[]> {
   const text = await readRel(project, moduleName, `${STAGES_FOLDER}/stage4.json`);
-  if (text === undefined) return true;
-  const report = JSON.parse(text) as { notGenerated?: unknown[] };
-  return !report.notGenerated?.length;
+  if (text === undefined) return [];
+  const report = JSON.parse(text) as { notGenerated?: Array<{ name: string; reason: string }> };
+  return (report.notGenerated ?? []).map(item => `Not generated: ${item.name} (${item.reason}).`);
 }
 
 /**
@@ -270,6 +374,7 @@ async function isFinished(project: number, moduleName: string): Promise<boolean>
  */
 async function removeAgentFolder(project: number, moduleName: string): Promise<string> {
   const { stages } = await readStages(project, moduleName);
+  const missing = await notGeneratedLines(project, moduleName);
   const { deleteFile } = await import('/_102027_/l2/libStor.js');
   const folder = `${moduleName}/${STAGES_FOLDER}`;
   const isStages = (file: StorFile): boolean => file.folder === folder && file.shortName === STAGES_NAME && file.extension === '.json';
@@ -286,6 +391,7 @@ async function removeAgentFolder(project: number, moduleName: string): Promise<s
     `The defs of ${moduleName} are finished. Removed: ${removed.sort((a, b) => a.localeCompare(b, 'en')).join(', ')}.`,
     await removeEmptyFolders(project, moduleName),
     ...summary,
+    ...missing,
   ].join('\n');
 }
 
@@ -328,16 +434,21 @@ export async function executeStage(project: number, moduleName: string, stage: n
     const prior = previous.find(item => item.n === expected);
     if (!prior || prior.complete === false) throw new Error(`stage ${expected} is not recorded.`);
   }
-  const drifted = await changedFile(project, moduleName, previous);
+  let mine = recorded.find(item => item.n === stage && item.stale !== true);
+  const staleMine = recorded.find(item => item.n === stage && item.stale === true);
+  const last = recorded.filter(item => item.stale !== true).reduce((max, item) => Math.max(max, item.n), 0);
+  const continues = Boolean(mine && mine.complete === false && stage === last && !reopen && redo.length === 0);
+  // A close of stage 4 cut in the middle left page defs of stage 3 already rewritten, with the record not yet: the close writes them again.
+  const cases = stage === 4 && continues ? await import('/_102021_/l2/agentDefsL1/steps/stages/usecases/runCases.js') : undefined;
+  const closing = await cases?.casesAwaitClose(project, moduleName) === true;
+  const pageDefs = `${folderFor('httpController').folder}/`;
+  const drifted = await changedFile(project, moduleName, previous, path => closing && path.startsWith(pageDefs));
   if (drifted) throw new Error(`stage ${drifted.stage} file changed: ${drifted.path}`);
   const usecaseFolder = folderFor('usecase').folder;
   const oldUsecaseStage = recorded.some(item => item.n === 3 && item.files.some(file => file.path === usecaseFolder || file.path.startsWith(`${usecaseFolder}/`)));
   if (stage >= 3 && oldUsecaseStage && !(stage === 3 && reopen)) {
     throw new Error('stage 3 in this module holds use cases (the old order). Run /stage <module> 3 reopen first.');
   }
-  let mine = recorded.find(item => item.n === stage && item.stale !== true);
-  const staleMine = recorded.find(item => item.n === stage && item.stale === true);
-  const last = recorded.filter(item => item.stale !== true).reduce((max, item) => Math.max(max, item.n), 0);
   if (mine && stage !== last && !reopen && redo.length === 0) {
     throw new Error(`stage ${stage} is already recorded and is not the last stage. Pass reopen to run it again.`);
   }
@@ -345,7 +456,7 @@ export async function executeStage(project: number, moduleName: string, stage: n
   if (!runner) throw new Error(`stage ${stage} is not implemented yet`);
   const removed: string[] = [];
   let pendingLater: number[] = [];
-  let resume = Boolean(mine && mine.complete === false && stage === last && !reopen && redo.length === 0);
+  let resume = continues;
   let redoNames: string[] = [];
   if (redo.length > 0) {
     if (reopen) throw new Error('redo and reopen are different commands.');
@@ -390,7 +501,8 @@ export async function executeStage(project: number, moduleName: string, stage: n
     }
   }
   const unitsDone = resume && mine?.unitsDone ? [...mine.unitsDone] : [];
-  const result = await runner({ project, moduleName, unitsDone, ...(redoNames.length > 0 ? { redo: redoNames } : {}), ...(ask ? { ask } : {}) });
+  const result = await runner({ project, moduleName, unitsDone, ...(redoNames.length > 0 ? { redo: redoNames } : {}), ...(ask ? { ask } : {}), ...(continues ? { resume: true } : {}) });
+  if (result.close) return { trace: await result.close() };
   const written = await writeResultFiles(project, moduleName, result.files, removed);
   // A stale rerun keeps the old files through the runner (it reuses them by signature). Drop only paths the new output left out. A throw above leaves the stale record untouched.
   if (!resume && staleMine && !reopen) {
@@ -485,10 +597,11 @@ function pendingUnits(entry: StageRecord, result: StageRunResult): string[] {
   return units.filter(id => !done.has(id));
 }
 
-async function changedFile(project: number, moduleName: string, stages: readonly StageRecord[]): Promise<{ stage: number; path: string } | undefined> {
+async function changedFile(project: number, moduleName: string, stages: readonly StageRecord[], rewritten: (path: string) => boolean): Promise<{ stage: number; path: string } | undefined> {
   for (const stage of stages) {
     if (stage.complete === false) continue;
     for (const file of stage.files) {
+      if (rewritten(file.path)) continue;
       const text = await readRel(project, moduleName, file.path);
       if (text === undefined) return { stage: stage.n, path: file.path };
       if (await sha256Hex(text) !== file.sha256) return { stage: stage.n, path: file.path };
@@ -660,7 +773,7 @@ export async function readText(file: StorFile): Promise<string> {
 }
 
 type Parsed =
-  | { ok: true; command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; keepNext?: boolean; newRelease?: boolean; redo?: string[] }
+  | { ok: true; command: 'rebuild' | 'stage'; moduleName: string; stage?: number; reopen?: boolean; keepNext?: boolean; newRelease?: boolean; redo?: string[]; direct?: boolean }
   | { ok: false; message: string };
 
 function parseCommand(value: string): Parsed {
@@ -673,14 +786,15 @@ function parseCommand(value: string): Parsed {
   if (!/^[a-z][A-Za-z0-9]*$/u.test(moduleName)) return { ok: false, message: `Invalid module name: ${moduleName}` };
   if (command === '/rebuild') {
     if (tokens.length > 2) return { ok: false, message: `Unexpected extra argument: ${tokens.slice(2).join(' ')}.` };
-    return { ok: true, command: 'rebuild', moduleName };
+    return { ok: true, command: 'rebuild', moduleName, direct: true };
   }
   const stageText = tokens[2] ?? '';
+  if (!stageText) return { ok: true, command: 'stage', moduleName, direct: true };
   if (stageText === 'newRelease') {
     if (tokens.length > 3) return { ok: false, message: `Unexpected extra argument: ${tokens.slice(3).join(' ')}.` };
     return { ok: true, command: 'stage', moduleName, newRelease: true };
   }
-  if (!/^[1-7]$/u.test(stageText)) return { ok: false, message: `Stage must be from 1 to 7. Got: ${stageText || '(missing)'}.` };
+  if (!/^[1-7]$/u.test(stageText)) return { ok: false, message: `Stage must be from 1 to 7. Got: ${stageText}.` };
   const extra = tokens.slice(3);
   if (extra[0] === 'redo') {
     if (stageText !== '3' && stageText !== '4') return { ok: false, message: 'redo is only for stage 3 or 4.' };
@@ -708,7 +822,8 @@ function opened(agent: IAgentMeta, context: mls.msg.ExecutionContext, parsed: { 
   const redo = parsed.redo && parsed.redo.length > 0 ? ` redo ${parsed.redo.join(',')}` : '';
   const label = parsed.newRelease
     ? 'newRelease'
-    : parsed.command === 'rebuild' ? '/rebuild' : `/stage ${parsed.stage}${parsed.reopen ? ' reopen' : ''}${parsed.keepNext ? ' keep' : ''}${redo}`;
+    : parsed.command === 'rebuild' ? '/rebuild'
+      : parsed.stage === undefined ? '/stage' : `/stage ${parsed.stage}${parsed.reopen ? ' reopen' : ''}${parsed.keepNext ? ' keep' : ''}${redo}`;
   return {
     type: 'add-message-ai',
     skipRootLLM: true,

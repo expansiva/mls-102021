@@ -1,5 +1,18 @@
 # agentDefsL1
 
+## 2026-12-24 (d1_566)
+
+- One command goes to the end. `/rebuild <m>` runs stages 1 to 6 and the cleanup
+  in the same task; `/stage <m>` with no number continues from the first stage the
+  record misses. A stage not complete stops with the units, their errors and the
+  command. `/stage <m> <n>`, `reopen`, `redo` and `newRelease` plant nothing new.
+- No cost or call ceiling in stages 3 and 4. The loop is closed by two tries per
+  unit, three waves in stage 3 and a queue that only shrinks.
+- The agent folder leaves even with a use case not generated: the final message
+  names it and the notebook keeps one `code` note per case, `importance: none`.
+- A continuation after a fall does not ask a recorded unit again. The unit whose
+  answer was being processed is asked again.
+
 ## 2026-12-23 (d1_546, second adjustment)
 
 - Two field descriptions of the `writeStageUsecase` tool, no gate. `type` of a

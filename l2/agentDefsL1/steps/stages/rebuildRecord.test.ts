@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { IAgentMeta } from '/_102027_/l2/aiAgentBase.js';
 import { createAgent } from '/_102021_/l2/agentDefsL1/agentDefsL1.js';
 import { rebuildStageRecord } from '/_102021_/l2/agentDefsL1/steps/stages/rebuildRecord.js';
+import { bindStageRunner, runStage6 } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 
 const PROJECT = 102099;
 const MODULE = 'shelf';
@@ -278,7 +279,7 @@ async function run(text: string): Promise<string> {
 
 /**
  * The six stages of the invented module. `cleaned` lost the agent folder when stage 6 finished; `kept` is the same
- * module with the record on disk, held back by a `notGenerated` entry that leaves again before it is used.
+ * module with the record on disk, held back by a model step on stage 6.
  */
 async function finishedModule(): Promise<{ cleaned: Files; kept: Files }> {
   const files = install({});
@@ -300,11 +301,13 @@ async function finishedModule(): Promise<{ cleaned: Files; kept: Files }> {
   assert.deepEqual(live(files).filter(path => path.startsWith(`${AGENT}/`)), []);
 
   const kept = install(before);
-  const report = json<Record<string, unknown>>(kept, 'stage4');
-  const info = { project: PROJECT, level: 1, folder: AGENT, shortName: 'stage4', extension: '.json' };
-  seed(kept, info, JSON.stringify({ ...report, notGenerated: [{ name: 'fileStock', reason: 'held' }] }));
-  await run('/stage 6');
-  seed(kept, info, JSON.stringify(report));
+  const restore = bindStageRunner(6, async request => ({ ...await runStage6(request), modelStep: { type: 'agent', stepId: 0, nextSteps: [] } as unknown as mls.msg.AIAgentStep }));
+  try {
+    const ran = await command('/stage 6');
+    assert.equal(ran.status, 'completed', ran.trace);
+  } finally {
+    restore();
+  }
   return { cleaned: files, kept };
 }
 

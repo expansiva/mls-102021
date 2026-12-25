@@ -9,7 +9,7 @@ import { levelFiles, readStageFiles, readText, type StageUsecaseSourceFile } fro
 import { parseDefObject } from '/_102021_/l2/agentDefsL1/steps/stages/domain/buildDomain.js';
 import { planOfPages, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { interfacesNamedBy } from '/_102021_/l2/agentDefsL1/steps/routePackage.js';
-import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+import { continueLine, endDirectStep, sha256Hex, stageGap, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { USECASE_SCHEMA, WRITE_STAGE_USECASE, WRITE_STAGE_USECASE_PARAMETERS, parseUsecaseAnswer, type UsecaseAnswer } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyAnswer.js';
 import { checkUsecaseBody, normalizeUsecaseBody } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyGate.js';
 import { bodyGateFacts, renderBodyPackage, unknownRuleIds, type BodyPackageInput, type BodyRouteContract, type BodySourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/bodyPackage.js';
@@ -28,12 +28,6 @@ import { closeCases, refreshHashes, type CloseCandidate } from '/_102021_/l2/age
 import { askUnit } from '/_102021_/l2/helpers/waves/waves.js';
 import { readImproveNotes, replaceImproveNotes, type ImproveNote, type ImproveNoteDraft } from '/_102035_/l2/solution/improve/notes.js';
 
-/** Hard stop before the next stage 4 call. */
-export const CASES_COST_LIMIT = 3;
-
-/** Model calls of one task. */
-export const CASES_CALL_LIMIT = 40;
-
 const PLAN_LIST = 'stage4-list';
 const PLAN_BODY = 'stage4-body';
 const NOT_DEFINED = 'This operation is not defined yet.';
@@ -42,6 +36,8 @@ const NOTES_PRODUCER = 'agentDefsL1';
 const NOTES_LAYER = 1;
 /** `where` of a note about a table. It is not of a use case. */
 const TABLE_WHERE = 'table:';
+/** Subject of the note the code writes for a use case left not generated. */
+const NOT_GENERATED_SUBJECT = 'useCaseNotGenerated';
 const SAME_MATTER = 'same matter noted by:';
 
 interface CasesJob {
@@ -56,6 +52,8 @@ interface CasesJob {
   queue: string[];
   /** A list call of a New Release: only these routes and the cases they ask enter the accepted list. */
   newRoutes?: string[];
+  /** The run goes to the end: the close of the stage plants the next one. */
+  direct?: boolean;
 }
 
 interface UnitAttempt {
@@ -90,7 +88,7 @@ export interface CasesReport {
   openAt?: { name: string; at: number };
   task: string;
   taskCalls: number;
-  /** USD spent by calls of `task`. A new task starts at 0. The cost ceiling reads this, not `cost`. */
+  /** USD spent by calls of `task`. A new task starts at 0. */
   taskCost: number;
   queue: string[];
   /** Written by `/stage <m> newRelease`. The runner keeps it on every rewrite of this file. */
@@ -212,7 +210,9 @@ export async function runCasesStage4(request: StageRunRequest): Promise<StageRun
   if (!report?.list || !accepted) {
     await dropCaseNotes(request.project, request.moduleName);
     const queue = ['list'];
-    await writeReport(request.project, request.moduleName, { ...blankReport(request.moduleName, null), queue });
+    // A list refused once before a fall keeps its try: one more, not two.
+    const refusedOnce = request.resume === true ? report?.units.find(row => row.name === 'list' && row.gate === 'refused') : undefined;
+    await writeReport(request.project, request.moduleName, { ...blankReport(request.moduleName, refusedOnce ? report : null), queue });
     return {
       files: [],
       units: ['list'],
@@ -222,17 +222,17 @@ export async function runCasesStage4(request: StageRunRequest): Promise<StageRun
         module: request.moduleName,
         kind: 'list',
         unit: 'list',
-        attempt: 1,
+        ...nextTry(refusedOnce),
         cost: 0,
-        errors: [],
-        previousAnswer: '',
         queue,
       }),
     };
   }
   const pending = report.queue.filter(name => name !== 'list');
   if (!pending.length) {
-    throw new Error(`stage 4 of ${request.moduleName} has an accepted list and no pending use case but is not closed. Run /stage ${request.moduleName} 4 reopen.`);
+    if (!request.resume) throw new Error(`stage 4 of ${request.moduleName} has an accepted list and no pending use case but is not closed. Run /stage ${request.moduleName} 4 redo <u1,u2> to redo only the named use cases, or /stage ${request.moduleName} 4 reopen to redo and pay for all of them.`);
+    // A fall after the last body: every answer is on disk and only the code part of the close is left.
+    return { files: [], close: () => closeByCode(request.project, request.moduleName) };
   }
   return {
     files: [],
@@ -243,13 +243,32 @@ export async function runCasesStage4(request: StageRunRequest): Promise<StageRun
       module: request.moduleName,
       kind: 'body',
       unit: pending[0] ?? '',
-      attempt: 1,
+      ...nextTry(report.units.find(row => row.name === pending[0])),
       cost: 0,
-      errors: [],
-      previousAnswer: '',
       queue: pending,
     }),
   };
+}
+
+/**
+ * The request of a unit taken up again. One refused before the fall carries its errors; the refused answer is not on disk.
+ * A unit never asked, or opened by `redo`, has no error and gets the first request.
+ */
+function nextTry(row: UnitRow | undefined): Pick<CasesJob, 'attempt' | 'errors' | 'previousAnswer'> {
+  if (row?.gate !== 'refused' || !row.errors.length) return { attempt: 1, errors: [], previousAnswer: '' };
+  return { attempt: row.attempts.length + 1, errors: [...row.errors], previousAnswer: '' };
+}
+
+/** True when the accepted list has no use case left to ask. */
+export async function casesAwaitClose(project: number, moduleName: string): Promise<boolean> {
+  const report = await readReport(project, moduleName);
+  return Boolean(report?.list) && report?.units.some(row => row.name === 'list' && row.gate === 'accepted') === true && !report.queue.some(name => name !== 'list');
+}
+
+async function closeByCode(project: number, moduleName: string): Promise<string> {
+  const closed = await closeAndTell(project, moduleName);
+  if (closed.errors.length) throw new Error(`Stage 4 of ${moduleName} was not closed:\n${closed.errors.join('\n')}\nRun /stage ${moduleName} 4 reopen.`);
+  return closed.trace;
 }
 
 /** Redo keeps the accepted list and rewrites only the named bodies. The previous cost of each row stays. */
@@ -292,21 +311,26 @@ async function openRedo(request: StageRunRequest, redo: readonly string[]): Prom
   };
 }
 
-/** Counts one call. At the ceiling, the step fails and the model is not called. */
+/** Counts one call on the stage report, before the model is asked. */
 export async function beforeStageCases(
   context: mls.msg.ExecutionContext,
   parentStep: mls.msg.AIAgentStep,
   step: mls.msg.AIAgentStep,
   hookSequential: number,
 ): Promise<mls.msg.AgentIntent[]> {
+  let job: CasesJob | undefined;
   try {
-    const job = parseJob(step.prompt || '');
-    const stopped = await guardCall(context, parentStep, step, hookSequential, job);
-    if (stopped) return stopped;
+    job = parseJob(step.prompt || '');
+    await countCall(context, job);
     return await preparePrompt(context, parentStep, step, hookSequential, job);
   } catch (error) {
-    return [updateStatus(context, parentStep, step, hookSequential, 'failed', error instanceof Error ? error.message : String(error))];
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', thrown(error, job))];
   }
+}
+
+function thrown(error: unknown, job: CasesJob | undefined): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return job?.direct ? `${message}\n${continueLine(job.module)}` : message;
 }
 
 /** One repair, then a stop for the list. A body refused twice is recorded as not generated and the queue continues. */
@@ -329,7 +353,7 @@ export async function afterStageCases(
     if (job.kind === 'list') return await afterList(context, parentStep, step, hookSequential, job, model, spent, elapsed);
     return await afterBody(context, parentStep, step, hookSequential, job, model, spent, elapsed);
   } catch (error) {
-    return [updateStatus(context, parentStep, step, hookSequential, 'failed', error instanceof Error ? error.message : String(error))];
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', thrown(error, job))];
   }
 }
 
@@ -348,14 +372,17 @@ async function afterList(
   const pkg = buildBusinessCasesPackage(loaded.controllers, loaded.usecases, loaded.l4);
   const errors = parsed.answer ? checkBusinessCases(pkg, loaded.pages, parsed.answer) : parsed.errors;
   if (parsed.answer && !errors.length) {
-    await remember(job, model, spent, elapsed, 'accepted', []);
+    const answer = parsed.answer;
+    // The gate, the list and the queue go in one write: a fall never leaves an accepted list that is not there.
     if (job.newRoutes) {
-      const added = await addToList(job, job.newRoutes, parsed.answer);
-      return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted the list for the new route(s). New use case(s): ${added.join(', ') || 'none'}.`)];
+      const list = (await readReport(job.project, job.module))?.list;
+      if (!list) throw new Error(`runCases: ${job.module} has no accepted list`);
+      const added = addToList(list, job.newRoutes, answer);
+      await remember(job, model, spent, elapsed, 'accepted', errors, [], () => ({ list: added.list }));
+      return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted the list for the new route(s). New use case(s): ${added.names.join(', ') || 'none'}.`)];
     }
-    const queue = parsed.answer.create.map(item => item.name);
-    const report = await readReport(job.project, job.module);
-    await writeReport(job.project, job.module, { ...blankReport(job.module, report), list: parsed.answer, queue });
+    const queue = answer.create.map(item => item.name);
+    await remember(job, model, spent, elapsed, 'accepted', errors, [], () => ({ list: answer, queue }));
     if (!queue.length) return closeStage(context, parentStep, step, hookSequential, job, 'Accepted the list.');
     const next = casesStep({ ...job, kind: 'body', unit: queue[0] ?? '', attempt: 1, cost: 0, errors: [], previousAnswer: '', queue });
     return [
@@ -366,19 +393,16 @@ async function afterList(
   return repairOrFail(context, parentStep, step, hookSequential, job, model, spent, elapsed, errors);
 }
 
-/** Only the rows of the new routes and the new cases they name enter; every other row stays as it is on disk. Returns those cases. */
-async function addToList(job: CasesJob, newRoutes: readonly string[], answer: BusinessCasesAnswer): Promise<string[]> {
-  const report = await readReport(job.project, job.module);
-  if (!report?.list) throw new Error(`runCases: ${job.module} has no accepted list`);
+/** Only the rows of the new routes and the new cases they name enter; every other row of the list stays. Returns the list and those cases. */
+function addToList(list: BusinessCasesAnswer, newRoutes: readonly string[], answer: BusinessCasesAnswer): { list: BusinessCasesAnswer; names: string[] } {
   const fresh = new Set(newRoutes);
   const rows = answer.candidates.filter(item => fresh.has(item.route));
   const named = new Set(rows.flatMap(item => item.usecases));
   const create = answer.create.filter(item => named.has(item.name));
-  await writeReport(job.project, job.module, {
-    ...blankReport(job.module, report),
-    list: { create: [...report.list.create, ...create], candidates: [...report.list.candidates, ...rows] },
-  });
-  return create.map(item => item.name);
+  return {
+    list: { create: [...list.create, ...create], candidates: [...list.candidates, ...rows] },
+    names: create.map(item => item.name),
+  };
 }
 
 async function afterBody(
@@ -401,8 +425,11 @@ async function afterBody(
   if (parsed.answer && !errors.length) {
     await writeBody(job, loaded, report.list, notebook, parsed.answer);
     const refused = await writeCaseNotes(job, parsed.answer.notes);
-    await remember(job, model, spent, elapsed, 'accepted', [], refused);
-    await dropNotGenerated(job);
+    // The gate and the queue go in one write: a fall never leaves an accepted case to be asked again.
+    await remember(job, model, spent, elapsed, 'accepted', [], refused, saved => ({
+      queue: restOf(job),
+      notGenerated: saved.notGenerated.filter(item => item.name !== job.unit),
+    }));
     return advance(context, parentStep, step, hookSequential, job, `Accepted ${job.unit}.${refused.map(line => ` ${line}.`).join('')}`);
   }
   const previous = report.units.find(item => item.name === job.unit);
@@ -422,10 +449,10 @@ async function afterBody(
   const rendered = renderNotGeneratedDef(job.project, job.module, job.unit, created?.description ?? '', routeNeeds(report.list, loaded, job.unit), NOT_DEFINED);
   await dropTsOfMovedDef(job.project, job.module, modulePath(job.module, rendered.path), rendered.content);
   await writeText(locate(job.project, job.module, modulePath(job.module, rendered.path)), rendered.content);
-  await remember(job, model, spent, elapsed, 'notGenerated', errors);
-  const saved = await readReport(job.project, job.module);
-  const notGenerated = [...(saved?.notGenerated ?? []).filter(item => item.name !== job.unit), { name: job.unit, reason }];
-  await writeReport(job.project, job.module, { ...blankReport(job.module, saved), notGenerated });
+  await remember(job, model, spent, elapsed, 'notGenerated', errors, [], saved => ({
+    queue: restOf(job),
+    notGenerated: [...saved.notGenerated.filter(item => item.name !== job.unit), { name: job.unit, reason }],
+  }));
   return advance(context, parentStep, step, hookSequential, job, `Not generated: ${job.unit} (${reason}).`);
 }
 
@@ -437,14 +464,17 @@ async function advance(
   job: CasesJob,
   trace: string,
 ): Promise<mls.msg.AgentIntent[]> {
-  const rest = job.queue.filter(name => name !== job.unit);
-  await setQueue(job.project, job.module, rest);
+  const rest = restOf(job);
   if (!rest.length) return closeStage(context, parentStep, step, hookSequential, job, trace);
   const next = casesStep({ ...job, kind: 'body', unit: rest[0] ?? '', attempt: 1, cost: 0, errors: [], previousAnswer: '', queue: rest });
   return [
     addStep(context, parentStep.stepId, next),
     updateStatus(context, parentStep, step, hookSequential, 'completed', `${trace} Next: ${rest[0]}.`),
   ];
+}
+
+function restOf(job: CasesJob): string[] {
+  return job.queue.filter(name => name !== job.unit);
 }
 
 async function closeStage(
@@ -455,21 +485,31 @@ async function closeStage(
   job: CasesJob,
   trace: string,
 ): Promise<mls.msg.AgentIntent[]> {
-  const report = await readReport(job.project, job.module);
-  if (!report?.list) throw new Error(`runCases: ${job.module} has no accepted list`);
-  const sameMatter = sameMatterLines(await readNotebook(job.project, job.module));
-  const gone: string[] = [];
-  const errors = await closeListedCases(job.project, job.module, gone);
-  if (errors.length) {
-    return [updateStatus(context, parentStep, step, hookSequential, 'failed', `failed:\n${errors.join('\n')}`)];
+  const closed = await closeAndTell(job.project, job.module);
+  if (closed.errors.length) {
+    // Continuing would close by code again and stop at the same place: the way out is the reopen.
+    const next = job.direct ? `\nRun @@agentDefsL1 ${job.module} /stage 4 reopen.` : '';
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', `failed:\n${closed.errors.join('\n')}${next}`)];
   }
+  if (job.direct) return endDirectStep(context, parentStep, step, hookSequential, job.project, job.module, 4, `${trace} ${closed.trace}`);
+  return [updateStatus(context, parentStep, step, hookSequential, 'completed', `${trace} ${closed.trace}`)];
+}
+
+/** Closes stage 4 by code and says how: what was not generated, what left and which matters repeat. */
+async function closeAndTell(project: number, moduleName: string): Promise<{ errors: string[]; trace: string }> {
+  const report = await readReport(project, moduleName);
+  if (!report?.list) throw new Error(`runCases: ${moduleName} has no accepted list`);
+  const sameMatter = sameMatterLines(await readNotebook(project, moduleName));
+  const gone: string[] = [];
+  const errors = await closeListedCases(project, moduleName, gone);
+  if (errors.length) return { errors, trace: '' };
   const notes = [...report.notes.filter(line => !line.startsWith(SAME_MATTER)), ...sameMatter];
-  await writeReport(job.project, job.module, { ...blankReport(job.module, report), notes });
+  await writeReport(project, moduleName, { ...blankReport(moduleName, report), notes });
   const pending = report.notGenerated ?? [];
   const tail = (pending.length
     ? ` Not generated: ${pending.map(item => `${item.name} (${item.reason})`).join('; ')}`
     : '') + (gone.length ? ` Removed: ${gone.join(', ')}.` : '');
-  return [updateStatus(context, parentStep, step, hookSequential, 'completed', `${trace} Stage 4 of ${job.module} is closed.${tail}${sameMatter.map(line => ` ${line}.`).join('')}`)];
+  return { errors: [], trace: `Stage 4 of ${moduleName} is closed.${tail}${sameMatter.map(line => ` ${line}.`).join('')}` };
 }
 
 /**
@@ -484,6 +524,8 @@ export async function closeListedCases(project: number, moduleName: string, remo
   const usecaseFiles = loaded.usecases.map(file => modulePath(moduleName, file.path)).filter(path => path.includes('/usecases/'));
   const closed = closeCases(loaded.controllers, report.list.candidates as CloseCandidate[], usecaseFiles);
   if (closed.errors.length) return closed.errors;
+  // Before `stages.json` marks the stage complete: a fall in between closes it again and the note is there.
+  await writeNotGeneratedNotes(project, moduleName, report.notGenerated ?? []);
   for (const file of closed.files) {
     const dropped = await dropTsOfMovedDef(project, moduleName, file.path, file.content);
     if (dropped) removed.push(dropped);
@@ -527,7 +569,10 @@ async function repairOrFail(
   const attempts = (previous?.attempts.length ?? 0) + 1;
   const verdict = askUnit({ calls, attempts });
   await remember(job, model, spent, elapsed, verdict.ask ? 'refused' : 'failed', errors);
-  if (!verdict.ask) return [updateStatus(context, parentStep, step, hookSequential, 'failed', `failed:\n${errors.join('\n')}`)];
+  if (!verdict.ask) {
+    const gap = job.direct ? await stageGap(job.project, job.module, 4) : undefined;
+    return [updateStatus(context, parentStep, step, hookSequential, 'failed', gap ?? `failed:\n${errors.join('\n')}`)];
+  }
   const next = casesStep({ ...job, attempt: job.attempt + 1, cost: job.cost + spent, errors, previousAnswer: rawAnswerText(step) });
   return [
     addStep(context, parentStep.stepId, next),
@@ -583,20 +628,44 @@ async function dropNotes(project: number, moduleName: string, leaves: (where: st
 /** One line per matter that more than one `where` noted. */
 function sameMatterLines(notes: readonly ImproveNote[]): string[] {
   const matters = new Map<string, Set<string>>();
-  for (const note of notes) matters.set(note.subject, (matters.get(note.subject) ?? new Set<string>()).add(note.where));
+  for (const note of notes.filter(item => !isNotGeneratedNote(item))) matters.set(note.subject, (matters.get(note.subject) ?? new Set<string>()).add(note.where));
   return [...matters]
     .filter(([, wheres]) => wheres.size > 1)
     .sort((a, b) => a[0].localeCompare(b[0], 'en'))
     .map(([subject, wheres]) => `${SAME_MATTER} ${subject} — ${[...wheres].sort((a, b) => a.localeCompare(b, 'en')).join(', ')}`);
 }
 
-async function dropNotGenerated(job: CasesJob): Promise<void> {
-  const saved = await readReport(job.project, job.module);
-  if (!saved?.notGenerated.some(item => item.name === job.unit)) return;
-  await writeReport(job.project, job.module, {
-    ...blankReport(job.module, saved),
-    notGenerated: saved.notGenerated.filter(item => item.name !== job.unit),
-  });
+/** Says only that the generator failed. No body call reads it: it is no decision about the business. */
+function isNotGeneratedNote(note: ImproveNote): boolean {
+  return note.producer === NOTES_PRODUCER && note.origin === 'code' && note.subject === NOT_GENERATED_SUBJECT;
+}
+
+/**
+ * One note per use case left not generated, written when stage 4 closes, after the last body. `importance` is `none`: the
+ * Improve ignores it, so it never turns into a change of the L4. An accepted redo of the case replaces it, by `where`.
+ * A case that has its note keeps it: a record written again from the defs no longer has the reason.
+ */
+async function writeNotGeneratedNotes(project: number, moduleName: string, notGenerated: CasesReport['notGenerated']): Promise<void> {
+  if (!notGenerated.length) return;
+  const noted = new Set((await readNotebook(project, moduleName)).filter(isNotGeneratedNote).map(note => note.where));
+  const units = notGenerated
+    .filter(item => !noted.has(item.name))
+    .map(item => ({ where: item.name, origin: 'code' as const, notes: [notGeneratedDraft(item.name, item.reason)] }));
+  if (!units.length) return;
+  const result = await replaceImproveNotes(project, moduleName, NOTES_LAYER, { producer: NOTES_PRODUCER, units });
+  if (result.refused.length) throw new Error(`the notebook refused the note of ${result.refused.map(item => `${item.where} (${item.reason})`).join(', ')}`);
+}
+
+function notGeneratedDraft(name: string, reason: string): ImproveNoteDraft {
+  return {
+    subject: NOT_GENERATED_SUBJECT,
+    l4Names: [],
+    l4Says: 'Nothing: this is not a matter of the L4.',
+    decided: `The generator could not write the use case ${name}: ${reason}. There is nothing to change in the L4.`,
+    ifWrong: 'The routes of this use case answer that the operation is not defined.',
+    l4ShouldSay: '',
+    importance: 'none',
+  };
 }
 
 function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, notebook: readonly ImproveNote[]): BodyPackageInput {
@@ -627,7 +696,7 @@ function bodyInput(job: CasesJob, loaded: Loaded, list: BusinessCasesAnswer, not
     l4Files: loaded.l4,
     modelFiles: loaded.models,
     portFiles: loaded.ports,
-    notebook,
+    notebook: notebook.filter(note => !isNotGeneratedNote(note)),
     ...(current ? { current } : {}),
     ...(loaded.retiredRules.length ? { retiredRules: loaded.retiredRules } : {}),
     ...(plan ? { plan } : {}),
@@ -709,24 +778,12 @@ async function readLevel(project: number, moduleName: string, level: number): Pr
   return found;
 }
 
-async function guardCall(
-  context: mls.msg.ExecutionContext,
-  parentStep: mls.msg.AIAgentStep,
-  step: mls.msg.AIAgentStep,
-  hookSequential: number,
-  job: CasesJob,
-): Promise<mls.msg.AgentIntent[] | null> {
+async function countCall(context: mls.msg.ExecutionContext, job: CasesJob): Promise<void> {
   const report = await readReport(job.project, job.module);
   const taskId = context.task?.PK || '';
   const sameTask = !report?.task || report.task === taskId;
   const taskCalls = sameTask ? report?.taskCalls ?? 0 : 0;
   const taskCost = sameTask ? report?.taskCost ?? 0 : 0;
-  if (taskCost >= CASES_COST_LIMIT || taskCalls >= CASES_CALL_LIMIT) {
-    const reason = taskCost >= CASES_COST_LIMIT
-      ? `cost ${taskCost} reached the limit ${CASES_COST_LIMIT}`
-      : `calls ${taskCalls} reached the limit ${CASES_CALL_LIMIT}`;
-    return [updateStatus(context, parentStep, step, hookSequential, 'failed', `stage 4 stopped before the call: ${reason}.`)];
-  }
   await writeReport(job.project, job.module, {
     ...blankReport(job.module, report),
     calls: (report?.calls ?? 0) + 1,
@@ -735,7 +792,6 @@ async function guardCall(
     taskCost,
     openAt: { name: job.unit, at: Date.now() },
   });
-  return null;
 }
 
 async function preparePrompt(
@@ -782,6 +838,7 @@ async function remember(
   gate: UnitRow['gate'],
   errors: string[],
   refusedNotes: readonly string[] = [],
+  also: (saved: CasesReport) => Partial<CasesReport> = () => ({}),
 ): Promise<void> {
   const report = await readReport(job.project, job.module);
   const units = report?.units ? [...report.units] : [];
@@ -803,7 +860,8 @@ async function remember(
   const cost = units.reduce((sum, item) => sum + item.cost, 0);
   const taskCost = (report?.taskCost ?? 0) + spent;
   const notes = mergeNotes(report?.notes ?? [], refusedNotes);
-  await writeReport(job.project, job.module, { ...blankReport(job.module, report), units, cost, taskCost, notes, openAt: undefined });
+  const saved = blankReport(job.module, report);
+  await writeReport(job.project, job.module, { ...saved, units, cost, taskCost, notes, openAt: undefined, ...also(saved) });
 }
 
 async function packageCharsOf(job: CasesJob): Promise<number> {
@@ -814,11 +872,6 @@ async function packageCharsOf(job: CasesJob): Promise<number> {
   const report = await readReport(job.project, job.module);
   if (!report?.list) return 0;
   return renderBodyPackage(bodyInput(job, loaded, report.list, await readNotebook(job.project, job.module))).length;
-}
-
-async function setQueue(project: number, moduleName: string, queue: string[]): Promise<void> {
-  const report = await readReport(project, moduleName);
-  await writeReport(project, moduleName, { ...blankReport(moduleName, report), queue });
 }
 
 function mergeNotes(...groups: ReadonlyArray<readonly string[]>): string[] {
@@ -880,7 +933,7 @@ function parseJob(prompt: string): CasesJob {
   if (!moduleName || !unit || !kind || !Number.isInteger(project) || project <= 0) throw new Error('Cases step prompt needs module, unit, kind and project.');
   if (!Number.isInteger(attempt) || attempt < 1) throw new Error('Cases step prompt needs attempt.');
   const newRoutes = Array.isArray(raw.newRoutes) ? raw.newRoutes.filter((item): item is string => typeof item === 'string') : undefined;
-  return { project, module: moduleName, kind, unit, attempt, cost: Number.isFinite(cost) ? cost : 0, errors, previousAnswer, queue, ...(newRoutes ? { newRoutes } : {}) };
+  return { project, module: moduleName, kind, unit, attempt, cost: Number.isFinite(cost) ? cost : 0, errors, previousAnswer, queue, ...(newRoutes ? { newRoutes } : {}), ...(raw.direct === true ? { direct: true } : {}) };
 }
 
 function modelOf(step: mls.msg.AIAgentStep): string {

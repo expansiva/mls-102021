@@ -13,7 +13,7 @@ export function createAgent(): IAgentAsync {
     agentName: 'agentDefsL1',
     agentProject: 102021,
     agentFolder: 'agentDefsL1',
-    agentDescription: 'L1 defs v2. /rebuild clears one module under l1 and runs stage 1. /stage runs one stage of that module. /route runs one contract route. /run runs the module. /publish writes defs from accepted routes and blind reads, with no model call.',
+    agentDescription: 'L1 defs v2. /rebuild clears one module under l1 and runs every stage to the end. /stage <module> continues from the first stage missing; /stage <module> <n> runs that stage only. /route runs one contract route. /run runs the module. /publish writes defs from accepted routes and blind reads, with no model call.',
     visibility: 'public',
     beforePromptImplicit,
     beforePromptStep,

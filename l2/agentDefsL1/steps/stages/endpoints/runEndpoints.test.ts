@@ -14,7 +14,7 @@ import { sha256Hex, type StagesDocument } from '/_102021_/l2/agentDefsL1/steps/s
 import { dropTsOfMovedDef } from '/_102021_/l2/agentDefsL1/steps/stages/defWriter.js';
 import { closeCases } from '/_102021_/l2/agentDefsL1/steps/stages/usecases/closeCases.js';
 import { buildEndpointRequests } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
-import { ENDPOINT_COST_LIMIT, joinStageEndpoints, runEndpointsStage3 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
+import { joinStageEndpoints, runEndpointsStage3 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/runEndpoints.js';
 
 const PROJECT = 102099;
 const MODULE = 'shelf';
@@ -379,24 +379,7 @@ test('a wrong answer asks for a repair with the exact error, and the second refu
   assert.equal(report(files).units.find(row => row.name === unit)?.gate, 'failed');
 });
 
-test('cost at the limit stops before the call', async () => {
-  const { files } = installStudio();
-  l4(files);
-  await recorded(files);
-  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
-  const row = report(files);
-  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({ ...row, cost: ENDPOINT_COST_LIMIT, taskCost: ENDPOINT_COST_LIMIT }, null, 2)}\n`);
-  const agent = createAgent();
-  const ctx = context();
-  const fan = opened.step as mls.msg.AIAgentStep;
-  const child = childStep(fan, fanMode(fan).args[0] ?? '');
-  const stopped = await agent.beforePromptStep!(meta(), ctx, fan, child, 2, child.prompt);
-  const status = stopped.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
-  assert.equal(status?.status, 'failed');
-  assert.match(status?.traceMsg ?? '', /stopped before the call/u);
-});
-
-test('a new task passes when an earlier task already spent past the cost limit', async () => {
+test('a child of a new task leaves the shared report of the earlier task as it was', async () => {
   const { files } = installStudio();
   l4(files);
   await recorded(files);
@@ -414,20 +397,67 @@ test('a new task passes when an earlier task already spent past the cost limit',
   assert.equal(saved.taskCost, 3.05);
 });
 
-test('the same task stops when its own cost reaches the limit', async () => {
+/** The bins contract with `total` more list routes. */
+function manyRoutes(total: number): string {
+  const routes = Array.from({ length: total }, (_, index) => `  /**
+   * Purpose: List bins ${index}.
+   * Input: The code.
+   * Processing: Reads the rows.
+   * Output: The bins.
+   */
+  '${MODULE}.bins.listBins${index}': {
+    kind: 'qry';
+    input: { code: string };
+    output: { items: BinRow[] };
+    rules: ['codeUnique'];
+    access: { actors: ['clerk']; grants: ['see']; scope: 'organization' };
+  };
+`).join('');
+  return CONTRACT.replace('export interface BinsContracts {\n', `export interface BinsContracts {\n${routes}`);
+}
+
+test('d1_566 s1: stage 3 passes 40 routes and US$ 2, and no route is asked a third time', async () => {
   const { files } = installStudio();
   l4(files);
+  seed(files, { project: PROJECT, level: 2, folder: `${MODULE}/web/contracts`, shortName: 'bins', extension: '.defs.ts' }, manyRoutes(43));
   await recorded(files);
   const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
-  const row = report(files);
-  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({ ...row, cost: 3.05, task: 'task-1', taskCost: ENDPOINT_COST_LIMIT }, null, 2)}\n`);
   const agent = createAgent();
   const ctx = context();
-  const fan = opened.step as mls.msg.AIAgentStep;
-  const stopped = await agent.beforePromptStep!(meta(), ctx, fan, childStep(fan, fanMode(fan).args[0] ?? ''), 2, fanMode(fan).args[0] ?? '');
-  const status = stopped.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status');
-  assert.equal(status?.status, 'failed');
-  assert.match(status?.traceMsg ?? '', /stage 3 stopped before the call: cost 2 reached the limit 2/u);
+  const routes = fanMode(opened.step).args;
+  assert.equal(routes.length, 45);
+  const [once, twice] = [routes[0] ?? '', routes[1] ?? ''];
+  const asked = new Map<string, number>();
+  let fan = opened.step as mls.msg.AIAgentStep;
+  let join = opened.prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage3-join')?.step as mls.msg.AIAgentStep | undefined;
+  let args: string[] = routes;
+  let trace = '';
+  while (join) {
+    for (const unit of args) {
+      const child = childStep(fan, unit);
+      const ready = await agent.beforePromptStep!(meta(), ctx, fan, child, 2, unit);
+      assert.equal(ready[0]?.type, 'prompt_ready', `${unit}: ${JSON.stringify(ready)}`);
+      asked.set(unit, (asked.get(unit) ?? 0) + 1);
+      const refuse = unit === twice || (unit === once && asked.get(unit) === 1);
+      await agent.afterPromptStep!(meta(), ctx, fan, withAnswer(child, refuse ? { needs: [] } : answerFor(unit), 0.06), 3);
+    }
+    const planted = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), join, 4);
+    trace = (planted.find((intent): intent is mls.msg.AgentIntentUpdateStatus => intent.type === 'update-status'))?.traceMsg ?? '';
+    const added = planted.filter((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step');
+    args = (added[0] as unknown as { executionMode?: { args: string[] } } | undefined)?.executionMode?.args ?? [];
+    fan = added[0]?.step as mls.msg.AIAgentStep;
+    join = added[1]?.step as mls.msg.AIAgentStep | undefined;
+  }
+  assert.equal(trace, `Stage 3 of ${MODULE} is settled.`);
+  assert.equal(asked.size, 45);
+  assert.equal(asked.get(once), 2);
+  assert.equal(asked.get(twice), 2);
+  assert.equal([...asked.values()].reduce((sum, count) => sum + count, 0), 47);
+  const saved = report(files) as ReturnType<typeof report> & { taskCalls: number; taskCost: number };
+  assert.equal(saved.taskCalls, 47);
+  assert.ok(saved.taskCost > 2 && saved.cost > 2, `${saved.taskCost} ${saved.cost}`);
+  assert.equal(saved.units.filter(row => row.gate === 'accepted').length, 44);
+  assert.equal(saved.units.find(row => row.name === twice)?.gate, 'failed');
 });
 
 test('stage 4 starts only when stage 3 is complete', async () => {
@@ -803,29 +833,6 @@ test('a resume requeues an accepted route whose signature moved and counts the n
   assert.ok(Math.abs((row?.cost ?? 0) - 0.25) < 1e-9);
 });
 
-test('the join holds the next wave when the task is already at the cost ceiling', async () => {
-  const { files } = installStudio();
-  l4(files);
-  await recorded(files);
-  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
-  const agent = createAgent();
-  const ctx = context();
-  const unit = fanMode(opened.step).args[0] ?? '';
-  const fan = opened.step as mls.msg.AIAgentStep;
-  const step = childStep(fan, unit);
-  await agent.beforePromptStep!(meta(), ctx, fan, step, 2, unit);
-  await agent.afterPromptStep!(meta(), ctx, fan, withAnswer(step, { needs: [] }), 3);
-  const row = report(files) as { taskCost?: number };
-  seed(files, { project: PROJECT, level: 1, folder: `${MODULE}/pipeline/agentDefsL1`, shortName: 'stage3', extension: '.json' }, `${JSON.stringify({ ...row, task: 'task-1', taskCost: ENDPOINT_COST_LIMIT }, null, 2)}\n`);
-  const join = opened.prepared.find((intent): intent is mls.msg.AgentIntentAddStep => intent.type === 'add-step' && intent.step.planning?.planId === 'stage3-join');
-  assert.ok(join);
-  const held = await agent.beforePromptStep!(meta(), ctx, parentOf(ctx), join.step as mls.msg.AIAgentStep, 4);
-  assert.equal(held.some(item => (item as { executionMode?: unknown }).executionMode), false, 'the join does not open a wave at the ceiling');
-  const joined = await joinStageEndpoints(PROJECT, MODULE, 'task-1');
-  assert.deepEqual(joined.next, []);
-  assert.match(joined.stopped ?? '', /cost 2(\.\d+)? reached the limit 2/u);
-});
-
 function defText(files: Record<string, StoredFile>, page: string): string {
   return files[fileKey({ project: PROJECT, level: 1, folder: `${MODULE}/layer_1_external/http_controllers`, shortName: page, extension: '.defs.ts' })]?.content ?? '';
 }
@@ -1030,4 +1037,123 @@ test('d1_544 s1: the notes of an operation left out do not come with the screen'
   const plan = planOfPages(await readInventoryFromStor(PROJECT, MODULE), ['bins']);
   assert.deepEqual(plan?.operations.map(item => item.operationId), ['web.bins.save', 'event.binFiled']);
   assert.deepEqual(plan?.notes.map(item => item.subject), ['mine', 'event', 'table', 'loose']);
+});
+
+/** One route of a fan-out, through the agent hooks. Returns the prompt that was sent. */
+async function askRoute(fan: mls.msg.AIAgentStep, unit: string, answer: unknown): Promise<string> {
+  const agent = createAgent();
+  const ctx = context();
+  const child = childStep(fan, unit);
+  const ready = await agent.beforePromptStep!(meta(), ctx, fan, child, 2, unit);
+  assert.equal(ready[0]?.type, 'prompt_ready', `${unit}: ${JSON.stringify(ready)}`);
+  await agent.afterPromptStep!(meta(), ctx, fan, withAnswer(child, answer), 3);
+  return (ready[0] as { humanPrompt?: string }).humanPrompt ?? '';
+}
+
+const LIST_BINS = `${MODULE}.bins.listBins`;
+const SAVE_BIN = `${MODULE}.bins.saveBin`;
+
+/** `/stage <m> 3` from stages 1 and 2, with no join: what the next run of the command finds is a fall before it. */
+async function startStage3(): Promise<{ files: Record<string, StoredFile>; fan: mls.msg.AIAgentStep }> {
+  const { files } = installStudio();
+  l4(files);
+  await recorded(files);
+  const opened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  return { files, fan: opened.step as mls.msg.AIAgentStep };
+}
+
+function stage3Record(files: Record<string, StoredFile>): { complete?: boolean; unitsDone?: string[] } | undefined {
+  return stagesDoc(files).stages.find(item => item.n === 3);
+}
+
+test('d1_566 s2: routes accepted before a fall without the join are not asked again', async () => {
+  const { files, fan } = await startStage3();
+  for (const unit of [LIST_BINS, SAVE_BIN]) await askRoute(fan, unit, answerFor(unit));
+  const resumed = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  assert.equal(resumed.step, undefined, JSON.stringify(fanMode(resumed.step).args));
+  assert.equal(stage3Record(files)?.complete, true);
+  assert.equal(defText(files, 'bins').split('From input.code, I need the code of the matching record.').length - 1, 2);
+  const saved = report(files);
+  assert.deepEqual(saved.units.map(row => [row.name, row.gate, row.calls]).sort(), [[LIST_BINS, 'accepted', 1], [SAVE_BIN, 'accepted', 1]]);
+  assert.equal(saved.calls, 2);
+  assert.equal(saved.cost, 0.02);
+});
+
+test('d1_566 s2: after a fall only the route with no answer is asked', async () => {
+  const { files, fan } = await startStage3();
+  await askRoute(fan, LIST_BINS, answerFor(LIST_BINS));
+  const resumed = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  assert.deepEqual(fanMode(resumed.step).args, [SAVE_BIN]);
+  await askRoute(resumed.step as mls.msg.AIAgentStep, SAVE_BIN, answerFor(SAVE_BIN));
+  await joinStageEndpoints(PROJECT, MODULE, 'task-1');
+  assert.equal(stage3Record(files)?.complete, true);
+  assert.equal(report(files).calls, 2);
+});
+
+test('d1_566 s2: a fall in the middle of the join asks nothing again', async () => {
+  const { files, fan } = await startStage3();
+  for (const unit of [LIST_BINS, SAVE_BIN]) await askRoute(fan, unit, answerFor(unit));
+  const local = (globalThis as unknown as { mls: { stor: { localStor: { setContent: (file: StoredFile, value: unknown) => Promise<boolean> } } } }).mls.stor.localStor;
+  const real = local.setContent;
+  local.setContent = async (file, value) => {
+    if (file.shortName === 'stages') throw new Error('fell');
+    return real(file, value);
+  };
+  await assert.rejects(joinStageEndpoints(PROJECT, MODULE, 'task-1'), /fell/u);
+  local.setContent = real;
+  const resumed = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  assert.equal(resumed.step, undefined, JSON.stringify(fanMode(resumed.step).args));
+  assert.equal(stage3Record(files)?.complete, true);
+});
+
+test('d1_566 s2: an answer accepted before the signature of the route moved is asked again', async () => {
+  const { files, fan } = await startStage3();
+  for (const unit of [LIST_BINS, SAVE_BIN]) await askRoute(fan, unit, answerFor(unit));
+  // A new field on an entity the routes use.
+  seed(files, { project: PROJECT, level: 4, folder: `${MODULE}/ontology`, shortName: 'Bin', extension: '.defs.ts' }, defs({
+    entityId: 'Bin', title: 'Bin', description: 'A bin', kind: 'record', class: 'Bin', roleTag: `${MODULE}.Bin`, rules: ['codeUnique'],
+    record: { fields: { id: { type: 'uuid', derived: true }, code: { type: 'string' }, size: { type: 'number' } } }, capabilities: {},
+  }));
+  const resumed = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  assert.deepEqual([...fanMode(resumed.step).args].sort(), [LIST_BINS, SAVE_BIN]);
+});
+
+test('d1_566 s2: a route refused before a fall goes back as its repair, and is not asked a third time', async () => {
+  const { files, fan } = await startStage3();
+  await askRoute(fan, LIST_BINS, { needs: [] });
+  await askRoute(fan, SAVE_BIN, answerFor(SAVE_BIN));
+  const resumed = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  assert.deepEqual(fanMode(resumed.step).args, [LIST_BINS]);
+  const prompt = await askRoute(resumed.step as mls.msg.AIAgentStep, LIST_BINS, { needs: [] });
+  assert.match(prompt, /# Previous answer \(refused\)\n\{"needs":\[\]\}\n# Repair 1\n[\s\S]*needs: at least one sentence/u);
+  const joined = await joinStageEndpoints(PROJECT, MODULE, 'task-1');
+  assert.deepEqual(joined.next, []);
+  const row = report(files).units.find(item => item.name === LIST_BINS);
+  assert.deepEqual([row?.gate, row?.calls], ['failed', 2]);
+});
+
+test('d1_566 s2: a route that failed before a fall is not asked again by the continuation, and is by the run after it', async () => {
+  const { files, fan } = await startStage3();
+  await askRoute(fan, LIST_BINS, { needs: [] });
+  await askRoute(fan, SAVE_BIN, answerFor(SAVE_BIN));
+  const wave = await joinStageEndpoints(PROJECT, MODULE, 'task-1', 1);
+  assert.deepEqual(wave.next.map(item => item.unit), [LIST_BINS]);
+  await askRoute(fan, LIST_BINS, { needs: [] });
+  // Fall before the join of wave 2.
+  const resumed = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  assert.equal(resumed.step, undefined, JSON.stringify(fanMode(resumed.step).args));
+  const row = report(files).units.find(item => item.name === LIST_BINS);
+  assert.deepEqual([row?.gate, row?.calls], ['failed', 2]);
+  assert.equal(stage3Record(files)?.complete, false);
+  const again = await openStage(`@@agentDefsL1 ${MODULE} /stage 3`);
+  assert.deepEqual(fanMode(again.step).args, [LIST_BINS]);
+  const prompt = await askRoute(again.step as mls.msg.AIAgentStep, LIST_BINS, answerFor(LIST_BINS));
+  assert.equal(prompt.includes('Previous answer'), false);
+});
+
+test('d1_566 s2: reopen after a fall asks every route, as before', async () => {
+  const { fan } = await startStage3();
+  for (const unit of [LIST_BINS, SAVE_BIN]) await askRoute(fan, unit, answerFor(unit));
+  const reopened = await openStage(`@@agentDefsL1 ${MODULE} /stage 3 reopen`);
+  assert.deepEqual([...fanMode(reopened.step).args].sort(), [LIST_BINS, SAVE_BIN]);
 });

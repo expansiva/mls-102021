@@ -6,7 +6,7 @@ import { answeredCall } from '/_102021_/l2/agentDefsL1/steps/run/callLog.js';
 import { operationsWithoutRoute, pageOperations, readDiffBaseId, readInventoryFromRelease, readInventoryFromStor, type ModuleInventory } from '/_102021_/l2/agentDefsL1/steps/inventory.js';
 import { listAccepted, readBodies, readStage4 } from '/_102021_/l2/agentDefsL1/steps/stages/newRelease.js';
 import { routeEntityScopes } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/routeScope.js';
-import { sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument, type StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
+import { endDirectStep, sha256Hex, type StageRecord, type StageRunRequest, type StageRunResult, type StagesDocument, type StageWrittenFile } from '/_102021_/l2/agentDefsL1/steps/stages/runStage.js';
 import { portsForEntity, readStageFiles, scopeContract, type StageUsecaseSourceFile } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/stageSupport.js';
 import { buildEndpointRequests, type EndpointPlan, type EndpointRoutePlan } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointRequests.js';
 import { writeEndpointFiles } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/writeEndpoints.js';
@@ -23,15 +23,9 @@ import {
 } from '/_102021_/l2/agentDefsL1/steps/stages/endpoints/endpointGate.js';
 import { askUnit, MAX_WAVES, planWave, type WaveUnit } from '/_102021_/l2/helpers/waves/waves.js';
 
-/** Hard stop before the next endpoint call. Read by the stage 3 hooks. */
-export const ENDPOINT_COST_LIMIT = 2;
-
-/** Model calls of one task. Read by the stage 3 hooks. */
-export const ENDPOINT_CALL_LIMIT = 40;
-
 const PLAN_ID = 'stage3-endpoint';
 const JOIN_ID = 'stage3-join';
-/** The host runs at most this many routes of one wave at once. A wave may pass the call ceiling by this many calls. */
+/** The host runs at most this many routes of one wave at once. */
 const MAX_PARALLEL = 10;
 
 
@@ -82,7 +76,7 @@ export interface EndpointReport {
   openAt?: { name: string; at: number };
   task: string;
   taskCalls: number;
-  /** USD spent by calls of `task`. A new task starts at 0. The cost ceiling reads this, not `cost`. */
+  /** USD spent by calls of `task`. A new task starts at 0. */
   taskCost: number;
   queue: string[];
 }
@@ -128,7 +122,7 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
   const redo = new Set(redoIds);
   const stored = await readReport(request.project, request.moduleName);
   // A start from the first route opens a new round: the rows stay only as the reuse key (signature and gate), with no cost, calls or attempts.
-  // A redo keeps the previous cost so the ceiling covers the whole stage.
+  // A redo keeps the previous cost, so the cost of the stage stays whole.
   const fresh = request.unitsDone.length === 0 && redo.size === 0;
   const prior: EndpointReport | null = stored && fresh ? roundStart(stored) : stored;
   const rows = new Map<string, UnitRow>((prior?.units ?? []).map(row => [row.name, row]));
@@ -138,13 +132,15 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
   const writtenNeeds = await readWrittenNeeds(request.project, request.moduleName, loaded.plan);
   const scopes = await readScopes(request.project, request.moduleName, loaded);
   const base = diffBase(request.project, request.moduleName);
+  const fallen = new Map<string, string[]>();
+  let takenCalls = 0;
   for (const route of loaded.plan.routes) {
     if (redo.has(route.routeId)) {
       const row = rows.get(route.routeId);
       if (row) {
         row.gate = 'refused';
         row.errors = [];
-        // The tries of the first round do not count against this one; the cost stays, so the ceiling covers the stage.
+        // The tries of the first round do not count against this one; the cost stays.
         row.calls = 0;
         row.attempts = [];
       }
@@ -155,6 +151,27 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
     let kept = rows.get(route.routeId);
     const written = (writtenNeeds.get(route.routeId)?.length ?? 0) > 0;
     const keys = await signaturesOf(route, loaded.inventory, scopes.get(route.routeId));
+    // A continuation: what a route file holds for the signature of now is taken as the join would take it.
+    const file = request.resume && !request.ask?.includes(route.routeId) ? await readRouteFile(request.project, request.moduleName, route.routeId) : null;
+    if (file && file.signature === keys.signature) {
+      const held = kept?.gate === 'accepted' && written && kept.signature === keys.signature;
+      const accepted = file.gate === 'accepted' && file.needs.length > 0 && !held;
+      // A failed route the join already read is a new round: it is asked again.
+      const failed = file.gate === 'failed' && !(kept?.gate === 'failed' && kept.attempts.length > 0);
+      if (accepted || failed || file.gate === 'refused') {
+        const row = kept ?? blankRow(route.routeId);
+        takenCalls += takeRouteFile(row, file, keys, route, loaded).calls;
+        rows.set(route.routeId, row);
+        if (accepted) {
+          fallen.set(route.routeId, file.needs);
+          done.push(route.routeId);
+        } else if (file.gate === 'refused') {
+          // The file stays: the fan-out sends the repair, with the refusal and the previous answer.
+          queue.push(route.routeId);
+        }
+        continue;
+      }
+    }
     // With `ask`, the caller chose the routes: the signature does not send any other one back, and a named one is not reused.
     const chosen = request.ask !== undefined;
     if (chosen && written && !request.ask?.includes(route.routeId)) {
@@ -190,10 +207,13 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
     queue.push(route.routeId);
   }
   const answers = await answersFor(request.project, request.moduleName, loaded.plan, new Set(done));
+  for (const [routeId, needs] of fallen) answers.set(routeId, { needs });
   const files = writeEndpointFiles(request.moduleName, loaded.plan, loaded.inventory.grants, loaded.stage1, loaded.stage2, answers);
   await writeReport(request.project, request.moduleName, {
     ...blankReport(request.moduleName, prior),
     units: [...rows.values()],
+    cost: [...rows.values()].reduce((sum, row) => sum + row.cost, 0),
+    calls: (prior?.calls ?? 0) + takenCalls,
     queue,
     notes: mergeNotes(prior?.notes ?? [], loaded.plan.routes.flatMap(route => route.divergences)),
   });
@@ -209,7 +229,7 @@ export async function runEndpointsStage3(request: StageRunRequest): Promise<Stag
   };
 }
 
-/** Counts one route call on the route file. At the ceiling, the step fails and the model is not called. The shared report is not written here. */
+/** Counts one route call on the route file. The shared report is not written here. */
 export async function beforeStageEndpoint(
   context: mls.msg.ExecutionContext,
   parentStep: mls.msg.AIAgentStep,
@@ -222,8 +242,6 @@ export async function beforeStageEndpoint(
   try {
     const job = await jobOf(parentStep, step, args);
     if (!job) return [updateStatus(context, parentStep, step, hookSequential, 'completed', 'Stage 3 fan-out has no route on this step.')];
-    const stopped = await guardCall(context, parentStep, step, hookSequential, job);
-    if (stopped) return stopped;
     const file = await readRouteFile(job.project, job.module, job.unit);
     await writeRouteFile(job.project, job.module, job.unit, {
       ...blankRoute(file),
@@ -260,6 +278,7 @@ export async function afterStageEndpoint(
     const parsed = readAnswer(step);
     const errors = parsed.answer ? checkEndpointAnswer(route, parsed.answer) : parsed.errors;
     const file = await readRouteFile(job.project, job.module, job.unit);
+    const signature = await endpointSignature(route, loaded.inventory);
     const elapsed = file?.startedAt ? Math.max(0, Date.now() - file.startedAt) : 0;
     const attempt = { n: job.attempt, errors: [...errors], cost: spent, model, ms: elapsed };
     if (parsed.answer && !errors.length) {
@@ -274,6 +293,7 @@ export async function afterStageEndpoint(
         ms: (file?.ms ?? 0) + elapsed,
         needs: parsed.answer.needs,
         raw: JSON.stringify(parsed.answer),
+        signature,
       });
       return [updateStatus(context, parentStep, step, hookSequential, 'completed', `Accepted ${route.routeId}.`)];
     }
@@ -291,6 +311,7 @@ export async function afterStageEndpoint(
       model: model || file?.model || '',
       ms: (file?.ms ?? 0) + elapsed,
       raw: rawAnswerText(step),
+      signature,
     });
     const trace = verdict.ask ? `Repair ${job.attempt}: ${errors.join(' | ')}` : `failed:\n${errors.join('\n')}`;
     return [updateStatus(context, parentStep, step, hookSequential, 'completed', trace)];
@@ -375,6 +396,8 @@ interface RouteFile {
   needs: string[];
   raw: string;
   startedAt?: number;
+  /** Signature of the route when the answer was read. A continuation takes the answer only for this one. */
+  signature?: string;
 }
 
 /** One route the join still has to ask, with the refused text. */
@@ -386,16 +409,15 @@ export interface EndpointJoinNext {
 }
 
 export interface EndpointJoinResult {
-  /** Refused routes with fewer than 2 attempts. Empty when the round is settled or the ceiling holds the wave. */
+  /** Refused routes with fewer than 2 attempts. Empty when the round is settled or the wave ceiling holds it. */
   next: EndpointJoinNext[];
-  /** Set when the ceiling holds the next wave. A wave already opened is not stopped here. */
+  /** Set when the wave ceiling holds the next wave. */
   stopped?: string;
 }
 
 /**
  * Single writer of the shared stage 3 state. Reads every route file and writes `stage3.json`, each page def once
- * and `stages.json` once.
- * The ceiling is checked here, before the next wave. A wave already opened is not cut, so it may pass the call ceiling by up to 10 calls.
+ * and `stages.json` once. A round ends by the attempts of each route and by `MAX_WAVES`; cost and calls are only recorded.
  */
 export async function joinStageEndpoints(project: number, moduleName: string, taskId: string, wave = 1): Promise<EndpointJoinResult> {
   const loaded = await loadModule(project, moduleName);
@@ -412,27 +434,13 @@ export async function joinStageEndpoints(project: number, moduleName: string, ta
     if (!file || file.gate === 'pending') continue;
     let row = units.find(item => item.name === route.routeId);
     if (!row) {
-      row = { name: route.routeId, model: '', cost: 0, calls: 0, ms: 0, gate: 'refused', errors: [], attempts: [], signature: '' };
+      row = blankRow(route.routeId);
       units.push(row);
     }
-    const fresh = file.attempts.filter(attempt => !row.attempts.some(item => item.n === attempt.n));
-    const deltaCalls = Math.max(0, file.calls - row.calls);
-    row.calls += deltaCalls;
-    calls += deltaCalls;
-    taskCalls += deltaCalls;
-    const spent = fresh.reduce((sum, attempt) => sum + attempt.cost, 0);
-    row.cost += spent;
-    taskCost += spent;
-    row.ms += fresh.reduce((sum, attempt) => sum + attempt.ms, 0);
-    row.attempts = [...row.attempts, ...fresh.map(attempt => ({ n: attempt.n, errors: attempt.errors, cost: attempt.cost, model: attempt.model }))];
-    row.gate = file.gate;
-    row.errors = file.errors;
-    row.model = file.model || row.model;
-    const keys = await signaturesOf(route, loaded.inventory, scopes.get(route.routeId));
-    row.signature = keys.signature;
-    if (keys.scopeSignature !== undefined) row.scopeSignature = keys.scopeSignature;
-    else delete row.scopeSignature;
-    row.packageChars = JSON.stringify(packageOf(route, loaded), null, 2).length;
+    const added = takeRouteFile(row, file, await signaturesOf(route, loaded.inventory, scopes.get(route.routeId)), route, loaded);
+    calls += added.calls;
+    taskCalls += added.calls;
+    taskCost += added.cost;
   }
   const accepted = new Set(units.filter(row => row.gate === 'accepted').map(row => row.name));
   const answers = await answersFor(project, moduleName, loaded.plan, accepted);
@@ -460,22 +468,15 @@ export async function joinStageEndpoints(project: number, moduleName: string, ta
   });
   let next: EndpointJoinNext[] = [];
   let stopped: string | undefined;
-  const ceiling = taskCost >= ENDPOINT_COST_LIMIT || taskCalls >= ENDPOINT_CALL_LIMIT;
-  if (ceiling) {
-    stopped = taskCost >= ENDPOINT_COST_LIMIT
-      ? `cost ${taskCost} reached the limit ${ENDPOINT_COST_LIMIT}`
-      : `calls ${taskCalls} reached the limit ${ENDPOINT_CALL_LIMIT}`;
-  } else {
-    const room = Math.max(0, ENDPOINT_CALL_LIMIT - taskCalls);
-    const planned = planWave(waveUnits, { wave, room, maxWaves: MAX_WAVES });
-    if (planned.kind === 'ceiling') {
-      stopped = `wave ceiling ${MAX_WAVES}: still open: ${planned.open.join(', ')}`;
-    } else if (planned.kind === 'repair') {
-      next = planned.run.map(name => {
-        const file = files.get(name);
-        return { unit: name, attempt: (file?.attempts.length ?? 0) + 1, errors: file?.errors ?? [], previousAnswer: file?.raw ?? '' };
-      });
-    }
+  // Room for every route: no call budget cuts a wave.
+  const planned = planWave(waveUnits, { wave, room: waveUnits.length, maxWaves: MAX_WAVES });
+  if (planned.kind === 'ceiling') {
+    stopped = `wave ceiling ${MAX_WAVES}: still open: ${planned.open.join(', ')}`;
+  } else if (planned.kind === 'repair') {
+    next = planned.run.map(name => {
+      const file = files.get(name);
+      return { unit: name, attempt: (file?.attempts.length ?? 0) + 1, errors: file?.errors ?? [], previousAnswer: file?.raw ?? '' };
+    });
   }
   const queue = [
     ...next.map(item => item.unit),
@@ -495,6 +496,29 @@ export async function joinStageEndpoints(project: number, moduleName: string, ta
   delete saved.openAt;
   await writeReport(project, moduleName, saved);
   return stopped ? { next, stopped } : { next };
+}
+
+function blankRow(routeId: string): UnitRow {
+  return { name: routeId, model: '', cost: 0, calls: 0, ms: 0, gate: 'refused', errors: [], attempts: [], signature: '' };
+}
+
+/** Puts on the row what its route file holds and the row does not yet. Returns the calls and the cost added. */
+function takeRouteFile(row: UnitRow, file: RouteFile, keys: RouteKeys, route: EndpointRoutePlan, loaded: Loaded): { calls: number; cost: number } {
+  const fresh = file.attempts.filter(attempt => !row.attempts.some(item => item.n === attempt.n));
+  const calls = Math.max(0, file.calls - row.calls);
+  const cost = fresh.reduce((sum, attempt) => sum + attempt.cost, 0);
+  row.calls += calls;
+  row.cost += cost;
+  row.ms += fresh.reduce((sum, attempt) => sum + attempt.ms, 0);
+  row.attempts = [...row.attempts, ...fresh.map(attempt => ({ n: attempt.n, errors: attempt.errors, cost: attempt.cost, model: attempt.model }))];
+  if (file.gate !== 'pending') row.gate = file.gate;
+  row.errors = file.errors;
+  row.model = file.model || row.model;
+  row.signature = keys.signature;
+  if (keys.scopeSignature !== undefined) row.scopeSignature = keys.scopeSignature;
+  else delete row.scopeSignature;
+  row.packageChars = JSON.stringify(packageOf(route, loaded), null, 2).length;
+  return { calls, cost };
 }
 
 /** Entities each route uses, from the accepted stage 4 list. Empty while there is no accepted list: every route then keeps every entity. */
@@ -559,27 +583,6 @@ interface Loaded {
   stage2: StageUsecaseSourceFile[];
   plan: ReturnType<typeof buildEndpointRequests>;
   facts: EndpointFacts;
-}
-
-async function guardCall(
-  context: mls.msg.ExecutionContext,
-  parentStep: mls.msg.AIAgentStep,
-  step: mls.msg.AIAgentStep,
-  hookSequential: number,
-  job: EndpointJob,
-): Promise<mls.msg.AgentIntent[] | null> {
-  const report = await readReport(job.project, job.module);
-  const taskId = context.task?.PK || '';
-  const sameTask = !report?.task || report.task === taskId;
-  const taskCalls = sameTask ? report?.taskCalls ?? 0 : 0;
-  const taskCost = sameTask ? report?.taskCost ?? 0 : 0;
-  if (taskCost >= ENDPOINT_COST_LIMIT || taskCalls >= ENDPOINT_CALL_LIMIT) {
-    const reason = taskCost >= ENDPOINT_COST_LIMIT
-      ? `cost ${taskCost} reached the limit ${ENDPOINT_COST_LIMIT}`
-      : `calls ${taskCalls} reached the limit ${ENDPOINT_CALL_LIMIT}`;
-    return [updateStatus(context, parentStep, step, hookSequential, 'failed', `stage 3 stopped before the call: ${reason}.`)];
-  }
-  return null;
 }
 
 async function preparePrompt(
@@ -704,19 +707,23 @@ async function openNextWave(
   wave: number,
 ): Promise<mls.msg.AgentIntent[]> {
   const raw: unknown = JSON.parse(step.prompt || parentStep.prompt || '{}');
-  const body = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as { project?: unknown; module?: unknown } : {};
+  const body = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as { project?: unknown; module?: unknown; direct?: unknown } : {};
   const project = Number(body.project);
+  const direct = body.direct === true;
   const moduleName = typeof body.module === 'string' ? body.module : '';
   if (!moduleName || !Number.isInteger(project) || project <= 0) {
     return [updateStatus(context, parentStep, step, hookSequential, 'failed', 'Stage 3 join needs module and project.')];
   }
   const joined = await joinStageEndpoints(project, moduleName, context.task?.PK || '', wave);
   if (joined.stopped || joined.next.length === 0) {
-    return [updateStatus(context, parentStep, step, hookSequential, 'completed', joined.stopped ?? `Stage 3 of ${moduleName} is settled.`)];
+    const settled = joined.stopped ?? `Stage 3 of ${moduleName} is settled.`;
+    // A direct run looks at the record, not at this status: a route left open stops it here.
+    if (direct) return endDirectStep(context, parentStep, step, hookSequential, project, moduleName, 3, settled);
+    return [updateStatus(context, parentStep, step, hookSequential, 'completed', settled)];
   }
   const nextWave = wave + 1;
   const args = joined.next.map(item => item.unit);
-  const prompt = JSON.stringify({ project, module: moduleName, queue: args });
+  const prompt = JSON.stringify({ project, module: moduleName, queue: args, ...(direct ? { direct } : {}) });
   const fanId = `${PLAN_ID}-${nextWave}`;
   return [
     { ...addStep(context, parentStep.stepId, fanoutStep(prompt, fanId, args.length)), executionMode: { type: 'parallel', args, maxParallel: MAX_PARALLEL } } as mls.msg.AgentIntent,
@@ -896,6 +903,7 @@ function blankRoute(file: RouteFile | null): RouteFile {
     ms: file?.ms ?? 0,
     needs: file?.needs ?? [],
     raw: file?.raw ?? '',
+    ...(file?.signature !== undefined ? { signature: file.signature } : {}),
   };
 }
 
@@ -945,6 +953,7 @@ function parseRouteFile(text: string, routeId: string): RouteFile {
     needs,
     raw: typeof raw.raw === 'string' ? raw.raw : '',
     ...(typeof raw.startedAt === 'number' ? { startedAt: raw.startedAt } : {}),
+    ...(typeof raw.signature === 'string' ? { signature: raw.signature } : {}),
   };
 }
 
