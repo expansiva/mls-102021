@@ -243,6 +243,53 @@ test('normalizeUsecaseBody quotes only literal and union args', () => {
   assert.deepEqual(body.reads[0].args, ['ownerId', 'parentId', 'Active', 'a note']);
 });
 
+/** A port with two closed lists, to send each arg shape to. */
+function listFacts(): BodyGateFacts {
+  return {
+    ...facts(),
+    ports: [{
+      port: 'TicketPort',
+      entity: 'Ticket',
+      function: 'locate_byDocument',
+      params: [
+        { name: 'docType', type: '"SSN" | "CPF"' },
+        { name: 'status', type: '"Active" | "Inactive" | "all"' },
+        { name: 'tagMode', type: '"with" | "without"' },
+      ],
+    }],
+  };
+}
+
+function listRead(args: string[]): UsecaseAnswer {
+  return answer({ reads: [{ port: 'TicketPort', function: 'locate_byDocument', args }], writes: [] });
+}
+
+test('d1_566 s5: an arg of a closed list that is a value of run time is accepted and written as it came', () => {
+  for (const args of [
+    ['input.docType', "'Active'", "'without'"],
+    ['input.details.identification.docType', "input.x ? 'Active' : 'all'", '"with"'],
+    ['resulting docType', 'input.x ? "Active" : "all"', 'input.tagMode'],
+  ]) {
+    assert.deepEqual(check(listFacts(), listRead(args)), [], args.join(', '));
+  }
+  const kept = ['input.docType', "input.x ? 'Active' : 'all'", 'resulting tagMode'];
+  assert.deepEqual(normalizeUsecaseBody(listFacts(), listRead(kept)).reads[0].args, kept);
+});
+
+test('d1_566 s5: a fixed value outside the closed list is refused, quoted or not', () => {
+  for (const value of ['"RG"', "'RG'", 'RG', '""']) {
+    const refused = check(listFacts(), listRead([value, '"Active"', '"with"']));
+    assert.equal(refused.length, 1, value);
+    assert.ok(refused[0].startsWith('read TicketPort.locate_byDocument arg 1 must be one of "SSN", "CPF";'), refused[0]);
+  }
+});
+
+test('d1_566 s5: a fixed value in single quotes is written with double quotes', () => {
+  const body = listRead(["'CPF'", "'Active'", 'without']);
+  assert.deepEqual(check(listFacts(), body), []);
+  assert.deepEqual(normalizeUsecaseBody(listFacts(), body).reads[0].args, ['"CPF"', '"Active"', '"without"']);
+});
+
 test('(g) accepts version and refuses an HTTP form input', () => {
   const version = answer({ input: [{ name: 'version', type: 'number', required: true }] });
   assert.deepEqual(check(facts(), version), []);

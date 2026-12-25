@@ -1,5 +1,14 @@
 # agentDefsL1
 
+## 2026-12-24 (d1_566, second adjustment)
+
+- `reads[].args` of a param that is a closed list: only a fixed value has to be a
+  member (the whole text in double or single quotes, or one word), and it is
+  written with double quotes. Anything else is a value of run time
+  (`input.<field>`, an expression, a phrase) and is accepted as it came. Before,
+  a right answer such as `input.docType` or `'Active'` was refused. The error
+  message, the prompt and the tool description did not change.
+
 ## 2026-12-24 (d1_566)
 
 - One command goes to the end. `/rebuild <m>` runs stages 1 to 6 and the cleanup

@@ -236,15 +236,15 @@ function checkReadArgs(read: UsecaseRead, params: readonly BodyGateParam[], erro
     if (!param) return;
     const members = literalMembers(param.type);
     if (!members) return;
-    const bare = bareLiteral(arg);
-    if (bare !== null && members.includes(bare)) return;
+    const fixed = fixedValue(arg);
+    if (fixed === null || members.includes(fixed)) return;
     const listedMembers = members.map(member => `"${member}"`).join(', ');
     errors.push(`read ${read.port}.${read.function} arg ${index + 1} must be one of ${listedMembers}; params: ${listed}`);
   });
 }
 
 /**
- * Quotes the arg of a literal param or a union of literals.
+ * Quotes, with double quotes, the arg that is a member of a literal param or of a union of literals.
  * Sets `required: false` on a required input whose name, or its last segment, is
  * an optional leaf of an entity this use case writes.
  * `id` and `version` are not L4 leaves, so they stay as the model sent them.
@@ -269,9 +269,8 @@ export function normalizeUsecaseBody(facts: BodyGateFacts, answer: UsecaseAnswer
         args: read.args.map((arg, index) => {
           const members = literalMembers(port.params[index]?.type ?? '');
           if (!members) return arg;
-          const bare = bareLiteral(arg);
-          if (bare !== null && members.includes(bare)) return `"${bare}"`;
-          return arg;
+          const value = fixedValue(arg) ?? arg;
+          return members.includes(value) ? `"${value}"` : arg;
         }),
       };
     }),
@@ -340,10 +339,13 @@ function literalMembers(type: string): string[] | null {
   return members;
 }
 
-/** The member inside optional quotes. `null` when the arg is not a plain token. */
-function bareLiteral(arg: string): string | null {
-  const quoted = /^"([^"]*)"$/u.exec(arg);
-  if (quoted) return quoted[1];
-  if (arg.includes('"')) return null;
-  return arg;
+/**
+ * The value the arg fixes: the whole text in double or single quotes, or one word.
+ * `null` for anything else, which is a value of run time (`input.kind`, an expression, a phrase saying where it comes from).
+ */
+function fixedValue(arg: string): string | null {
+  const text = arg.trim();
+  const quoted = /^(?:"([^"]*)"|'([^']*)')$/u.exec(text);
+  if (quoted) return quoted[1] ?? quoted[2];
+  return /^[\p{L}\p{M}\p{N}_$]*$/u.test(text) ? text : null;
 }
